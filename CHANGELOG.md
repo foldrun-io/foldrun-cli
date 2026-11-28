@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [37.0.4] — 2026-11-28
+
+- fix(koder): started in the home folder it works in ~/koder; the agent never reaches foldrun's own folders ([ba6fdcf](https://github.com/foldrun-io/foldrun-cli/commit/ba6fdcf))
+
 ## [37.0.3] — 2026-11-28
 
 - feat(doctor): name every local network fault with its fix (FOL-481) ([6e47c29](https://github.com/foldrun-io/foldrun-cli/commit/6e47c29))
