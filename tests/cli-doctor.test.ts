@@ -14,6 +14,10 @@ import { spawn } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
+// The runner's own proxy or Claude Code settings must not become doctor's findings here.
+const QUIET_ENV = Object.fromEntries(
+  ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "NODE_TLS_REJECT_UNAUTHORIZED", "NO_PROXY", "no_proxy"].map((v) => [v, ""]),
+);
 
 function serve(handler: http.RequestListener) {
   return new Promise<{ url: string; close: () => void }>((resolve) => {
@@ -28,7 +32,7 @@ function serve(handler: http.RequestListener) {
 function run(args: string[], extraEnv: Record<string, string> = {}): Promise<{ out: string; code: number }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, ...args], {
-      env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...extraEnv },
+      env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...QUIET_ENV, ...extraEnv },
     });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
@@ -156,5 +160,28 @@ test("doctor: big calls freezing on the main address while the named front compl
   } finally {
     main.close();
     front.close();
+  }
+});
+
+test("doctor: a proxy variable pointing at a dead local port is a ✗ with the fix (FOL-481)", async () => {
+  const api = await serve((req, res) => {
+    res.writeHead(req.url === "/v1/healthz" ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  // A port nothing listens on: bind one, note it, close it.
+  const port = await new Promise<number>((resolve) => {
+    const s = http.createServer().listen(0, "127.0.0.1", () => {
+      const p = (s.address() as { port: number }).port;
+      s.close(() => resolve(p));
+    });
+  });
+  try {
+    const { out, code } = await run(["doctor", "--url", api.url, "--token", "k"], { https_proxy: `http://127.0.0.1:${port}` });
+    assert.equal(code, 1);
+    assert.match(out, new RegExp(`✗ local\\s+your shell sends connections through a proxy on this computer that is not answering \\(https_proxy=127\\.0\\.0\\.1:${port}\\)`));
+    assert.match(out, /fix: turn that VPN or proxy app on, or run: unset http_proxy/);
+    assert.match(out, /✓ clock\s+within \d+ s of the server's/);
+  } finally {
+    api.close();
   }
 });

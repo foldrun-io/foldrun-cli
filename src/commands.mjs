@@ -5969,6 +5969,22 @@ async function doctor(flags) {
   // Set or unset, never the value: two of these are a key and a proxy URL
   // that may carry one.
   line(true, "env", ["FOLDRUN_URL", "FOLDRUN_TOKEN", "FOLDRUN_TIMEOUT", "HTTPS_PROXY"].map((v) => (env(v) ? `${v} set` : c.dim(`${v} unset`))).join(" · "));
+  // What on this computer would get in the way, with the fix (FOL-481).
+  const { localFaults, causeOf, causeOfStatus, clockSkewSeconds } = await import("./net-causes.mjs");
+  const fixLine = (/** @type {{ fix: string }} */ f) => console.log(`  ${" ".repeat(12)}${c.dim("fix:")} ${f.fix}`);
+  {
+    let target;
+    try {
+      target = new URL(remoteUrl(flags) ?? "").hostname;
+    } catch {
+      // no platform yet: every proxy counts
+    }
+    for (const f of await localFaults(process.env, undefined, { host: target })) {
+      if (f.level === "warn") console.log(`  ${c.yellow("!")} ${"local".padEnd(9)} ${f.cause}`);
+      else line(false, "local", f.cause);
+      fixLine(f);
+    }
+  }
   // Which model credential a local run would use — said, not judged: a
   // machine that only drives the platform needs none.
   try {
@@ -6038,8 +6054,26 @@ async function doctor(flags) {
       const fields = ["version", "role"].filter((k) => body[k] != null).map((k) => `${k} ${body[k]}`).join(" · ");
       const firstLine = text.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
       line(res.ok, "healthz", `GET /v1/healthz ${res.status} in ${took()}${fields ? ` · ${fields}` : ""}${res.ok ? "" : ` — ${(res.headers.get("content-type") ?? "?").split(";")[0]}: ${firstLine.slice(0, 120)}`}`);
+      if (!res.ok) {
+        const f = causeOfStatus(res.status, body);
+        if (f) {
+          console.log(`  ${" ".repeat(12)}${f.cause}`);
+          fixLine(f);
+        }
+      }
+      // A clock far off breaks every certificate check and sign-in code.
+      const skew = clockSkewSeconds(res.headers.get("date"));
+      if (skew !== null && Math.abs(skew) > 300) {
+        line(false, "clock", `this computer's clock is ${Math.round(Math.abs(skew) / 60)} minutes ${skew > 0 ? "ahead of" : "behind"} the server's`);
+        fixLine({ fix: "set the date, time and time zone to automatic in your system settings" });
+      } else if (skew !== null) line(true, "clock", `within ${Math.abs(skew)} s of the server's`);
     } catch (err) {
       line(false, "healthz", `${explain(err)} ${c.dim(`(${took()})`)}`);
+      const f = causeOf(err, { host });
+      if (f) {
+        console.log(`  ${" ".repeat(12)}${f.cause}`);
+        fixLine(f);
+      }
     }
     await doctorRoad(url, line);
   }
