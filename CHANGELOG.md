@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [37.0.3] — 2026-11-28
+
+- feat(doctor): name every local network fault with its fix (FOL-481) ([6e47c29](https://github.com/foldrun-io/foldrun-cli/commit/6e47c29))
+
+### test
+
+- run net-causes.test.ts in npm test (FOL-481) ([1bb96f6](https://github.com/foldrun-io/foldrun-cli/commit/1bb96f6))
+
 ## [37.0.2] — 2026-11-28
 
 ### deps
