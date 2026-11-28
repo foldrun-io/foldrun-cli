@@ -15000,8 +15000,14 @@ async function packFolder(dir) {
   const left = [];
   let total = 0;
   const realDir = fs.realpathSync(dir);
+  // foldrun's own folders never leave in a snapshot, even when the folder holds them (a home folder kept in git).
+  const own = ownFolders();
   for (const rel of names) {
     const abs = path.join(dir, rel);
+    if (own.some((d) => inOwnFolder(d, abs))) {
+      left.push(`${rel} (foldrun's own folder)`);
+      continue;
+    }
     let st;
     try {
       st = fs.lstatSync(abs);
@@ -19588,6 +19594,69 @@ async function foldrunPlanLabel(/** @type {any} */ s) {
 /** The engine's tools that change files, by the path they name. */
 const FILE_CHANGES = new Set(["Write", "Edit"]);
 
+/** The folder koder works in when it is started in the home folder. */
+export const KODER_HOME_FOLDER = "koder";
+
+/** Where a session started in `dir` works. The home folder holds foldrun's
+ *  sign-in (~/.foldrun), which the agent must never read, and the sandbox will
+ *  not take it as its folder: a person at a terminal is moved to ~/koder (made
+ *  if missing) and told so; a script is refused with the same way out. Any
+ *  other folder that holds the sign-in (FOLDRUN_HOME inside a project) is
+ *  refused at the first turn, as before. (28 Nov 2026: a tester ran `koder`
+ *  in ~ and every turn was refused.) */
+export function homeFolderChoice(/** @type {string} */ dir, /** @type {boolean} */ atTerminal) {
+  const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const home = real(os.homedir());
+  if (real(dir) !== home) return dir;
+  const creds = real(credentialsDir());
+  if (!(creds === home || insideFolder(home, creds))) return dir;
+  const to = path.join(home, KODER_HOME_FOLDER);
+  if (!atTerminal) throw new Error(`this is your home folder, which holds foldrun's sign-in (${homeTilde(credentialsDir())}) — run from a project folder, e.g. mkdir -p ~/${KODER_HOME_FOLDER} && cd ~/${KODER_HOME_FOLDER}`);
+  if (fs.existsSync(to) && !fs.statSync(to).isDirectory()) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${KODER_HOME_FOLDER} is a file — cd into a project folder and run koder there`);
+  fs.mkdirSync(to, { recursive: true });
+  // ~/koder must be a folder of its own: not a link back to the home folder, nor one holding the sign-in (Codex).
+  const lands = real(to);
+  if (lands === home || lands === creds || insideFolder(lands, creds)) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${KODER_HOME_FOLDER} leads back to it — cd into a project folder and run koder there`);
+  console.log(`  ${c.violet("◆")} ${c.dim(`your home folder holds foldrun's sign-in, so koder works in ~/${KODER_HOME_FOLDER} — cd into a project to work on it`)}`);
+  return to;
+}
+
+/** foldrun's own folders on this computer: the sign-in, its settings, its cache. */
+function ownFolders() {
+  return [...new Set([credentialsDir(), configDir(), cacheDir()].map((d) => path.resolve(d)))];
+}
+
+/** `p` is inside the own folder `d`, by its real path, or as written when `d`
+ *  is not made yet (insideFolder needs it to exist; a first write could make it — Codex). */
+function inOwnFolder(/** @type {string} */ d, /** @type {string} */ p) {
+  if (insideFolder(d, p)) return true;
+  if (fs.existsSync(d)) return false;
+  const rel = path.relative(d, path.resolve(p));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/** Why a file tool's call reaches into foldrun's own folders, or "". `s.dir` may
+ *  hold them (koder in the home folder); the walls deny them too, this says so
+ *  first and also holds while the walls are down. */
+export function ownFolderCall(/** @type {any} */ s, /** @type {string} */ name, /** @type {any} */ input) {
+  if (!["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "Symbols", "LS"].includes(name) || !input || typeof input !== "object") return "";
+  const own = ownFolders();
+  const named = [input.file_path, input.notebook_path, input.path, ...(Array.isArray(input.edits) ? input.edits.map((/** @type {any} */ e) => e?.file_path) : [])].filter((p) => typeof p === "string" && p);
+  for (const p of named) {
+    const abs = path.resolve(s.dir, p);
+    let real = abs;
+    try { real = fs.realpathSync(abs); } catch { /* not there (yet): the path as written */ }
+    if (own.some((d) => inOwnFolder(d, abs) || inOwnFolder(d, real))) return `${p} is inside foldrun's own folder (its sign-in, settings or cache), which the agent never reads or changes.`;
+  }
+  // A search from a folder that holds one of them: only inside the walls, which leave them out.
+  if (name === "Glob" || name === "Grep") {
+    const root = path.resolve(s.dir, typeof input.path === "string" && input.path ? input.path : ".");
+    const walls = s.sandboxOff !== true && s.box?.current?.();
+    if (!walls && own.some((d) => insideFolder(root, d))) return `${root} holds foldrun's own folder (its sign-in), and the sandbox is not running to leave it out — search a folder inside it instead.`;
+  }
+  return "";
+}
+
 /**
  * cloud_agents: the agent on this computer hands work to agents on the
  * platform (20 Nov 2026). The folder goes once, as `foldrun code`'s cloud
@@ -20702,9 +20771,11 @@ async function codeLocalTurn(s, text) {
     // without asking (Codex).
     // As the CLI itself reads it: a relative FOLDRUN_HOME is from where the
     // CLI was started, not from the folder (Codex).
+    // The last net: a session started in the home folder is moved to a project
+    // folder before it begins (homeFolderChoice); one that got here anyway is refused.
     const creds = path.resolve(credentialsDir());
     if (bothInside(s.dir, creds) || insideFolder(s.dir, creds)) {
-      console.log(`  ${c.red("✗")} ${c.dim(`foldrun keeps its sign-in in ${homeTilde(credentialsDir())}, inside this folder — the agent could read it; work from a folder that does not hold it, or move FOLDRUN_HOME`)}\n`);
+      console.log(`  ${c.red("✗")} ${c.dim(`foldrun keeps its sign-in in ${homeTilde(credentialsDir())}, inside this folder — the agent could read it; work from a project folder (koder ~/koder), or move FOLDRUN_HOME`)}\n`);
       return;
     }
     /** @type {{ id: string, key: string, gatewayUrl: string, kind?: string } | null} */
@@ -21203,6 +21274,12 @@ async function codeLocalTurn(s, text) {
     const rewindLabel = plainText(typeof s.turnTyped === "string" ? s.turnTyped : text).replace(/\s+/g, " ").trim().slice(0, 80) || "(a message)";
     /** @type {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} */
     const canUseTool = (name, input, opts, child, readsOnly) => {
+      // foldrun's own folders (the sign-in, settings, cache) are never the agent's, even when the session's
+      // folder holds them (koder in the home folder): a file tool that names one is refused — before the reads
+      // that run unasked — and a search over a folder holding one runs only inside the walls, which leave them
+      // out (28 Nov 2026).
+      const ownHit = ownFolderCall(s, name, input);
+      if (ownHit) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: ownHit });
       // The foldrun engine asks about every call: what only looks inside
       // the folder runs, as Claude Code would let it.
       // Each tool's own field, read as core reads it (Codex).
@@ -22485,12 +22562,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     const start = chosenProfile(flags);
     if (start?.name) flags = { ...flags, profile: start.name };
   }
-  const dir = path.resolve(positional[0] ?? ".");
+  let dir = path.resolve(positional[0] ?? ".");
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
     // `foldrun code to my-project` (19 Nov 2026, a tester): the dashes left off.
     if (positional[0] === "to" && positional[1]) throw new Error(`${dir} is not a folder — did you mean \`foldrun code --to ${positional[1]}\`?`);
     throw new Error(`${dir} is not a folder`);
   }
+  dir = homeFolderChoice(dir, typeof flags.task !== "string" && Boolean(process.stdin.isTTY));
   // Git only for the cloud (FOL-274; owner, 24 Nov 2026: "why git is forced?"): this computer works in any folder.
   let repo = inGitRepo(dir);
   const url = platformFor(flags, "code");

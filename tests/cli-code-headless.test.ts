@@ -412,3 +412,39 @@ test("-p on this computer: ask_person is refused with nobody to ask, and the age
     s.close();
   }
 });
+
+test("koder in a script, started in the home folder that holds foldrun's sign-in, is refused with the way out and makes nothing (28 Nov 2026)", { timeout: 60_000 }, async () => {
+  const d = repo();
+  const home = path.join(d, ".foldrun");
+  fs.mkdirSync(home, { recursive: true });
+  let calls = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    "GET /v1/me": () => ({ account: "acme" }),
+    "POST /v1/messages": () => {
+      calls++;
+      return modelStream([{ type: "text", text: "should not run" }]);
+    },
+  });
+  seedKey(home, s.url);
+  try {
+    const r = await new Promise<{ out: string; err: string; code: number }>((resolve) => {
+      const child = spawn(process.execPath, [CLI, "code", "--local", "--to", "desk", "-p", "hi", "--output-format", "json", "--url", s.url, "--token", "k"], {
+        cwd: d,
+        env: { ...process.env, HOME: d, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1" },
+      });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (x) => (out += x));
+      child.stderr.on("data", (x) => (err += x));
+      child.stdin.end();
+      child.on("close", (code) => resolve({ out, err, code: code ?? 1 }));
+    });
+    assert.notEqual(r.code, 0);
+    assert.match(r.err + r.out, /home folder, which holds foldrun's sign-in .*mkdir -p ~\/koder/);
+    assert.equal(fs.existsSync(path.join(d, "koder")), false, "a script is not moved: nothing is made");
+    assert.equal(calls, 0, "no model call");
+  } finally {
+    s.close();
+  }
+});

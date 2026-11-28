@@ -1486,7 +1486,8 @@ export function insideFolder(/** @type {string} */ dir, /** @type {unknown} */ p
     } else cur = next;
   }
   const rel = path.relative(root, cur);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  // A name that only starts with two dots (`..cache`) is inside (Codex, 28 Nov 2026).
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 // ------------------------------------------------ what a person set for themselves
