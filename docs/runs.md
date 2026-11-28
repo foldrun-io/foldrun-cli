@@ -283,7 +283,7 @@ read by all its steps, `50k`), **≥ secs** and **conversation** (a
 `foldrun runs --tool web --tool-error`, `--agent`, `--model`, `--min-tokens`,
 `--min-secs`, `--context` and `--view <name>` do the same (`foldrun runs views` lists
 yours), and `GET …/runs` takes `tool`, `tool_error`, `agent`, `model`,
-`min_tokens`, `min_secs`, `context`, `customer`. Tools and models are searchable on runs from
+`min_tokens`, `min_secs`, `context`, `customer`, `request`. Tools and models are searchable on runs from
 19 Oct 2026; tokens and time on every run.
 
 ## Insights
@@ -718,6 +718,38 @@ takes `inputs: ["briefs/brief.pdf"]` on `POST …/agents/<agent>/run` and
   run's trail (`inputs: photo.jpg → no text (reason)`), and the run goes on.
   A `.txt` never replaces an input of the same name; text, data and code
   files are left as they are.
+
+### A start whose answer was lost
+
+A start can reach the platform and make its run while the answer never gets
+back: the connection drops, the laptop sleeps, the process is killed. Sent
+again, it would make a second run and bill for both. Give the start a
+`request`: an id you make before you send it (a UUID is the usual), on
+`POST …/agents/<agent>/run`. Send it again with
+the same `request` and you get the same run back, with `replayed: true`,
+for as long as the run is kept ([how long a run is kept](#how-long-a-run-is-kept)),
+not just for the 24 hours an `Idempotency-Key` lasts. `GET …/runs?request=<id>`
+finds it without starting anything. One id is one start: an id already used
+for another agent, another conversation, a test run or another end customer is
+refused (`409` with `code: "request_reused"`, naming the run it started).
+
+What a retry can be answered:
+
+| Answer | What it means | What to do |
+|---|---|---|
+| `200`, `replayed: true` | the run this id started, made earlier | carry on with it |
+| `409`, `code: "request_reused"` | the id started something else | make a new id for a new start |
+| `409`, `code: "request_pending"` | that start is not finished yet (only while a self-hosted install moves its records into its database) | wait the `Retry-After` seconds and send it again |
+| `410`, `code: "request_run_gone"` | its run was deleted | nothing was started; start again with a new id if you want one |
+
+A run's request id is kept as long as the run is. Once the run is past how
+long runs are kept and gone, the id is forgotten. A self-hosted install
+without a database finds request ids in the run records, so a deleted run's
+id is forgotten at once and there is no `410`.
+
+A same-`Idempotency-Key` retry is answered from that key's 24-hour cache with
+the first answer as it was, so its body has no `replayed: true`. The
+`Idempotent-Replayed: true` header says so instead.
 
 ## End customers
 
