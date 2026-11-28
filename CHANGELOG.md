@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [37.0.5] — 2026-11-28
+
+### docs
+
+- sync api.md and runs.md from foldrun-docs (FOL-482 request ids) ([2662951](https://github.com/foldrun-io/foldrun-cli/commit/2662951))
+
 ## [37.0.4] — 2026-11-28
 
 - fix(koder): started in the home folder it works in ~/koder; the agent never reaches foldrun's own folders ([ba6fdcf](https://github.com/foldrun-io/foldrun-cli/commit/ba6fdcf))
