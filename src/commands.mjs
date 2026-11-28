@@ -2965,6 +2965,40 @@ const RETRY_STATUS = new Set([429, 502, 503, 504]);
 /** How long a Retry-After kept on an error may be: a day. Each caller caps it as it needs (the cloud follow at its budget, FOL-579). */
 const RETRY_AFTER_KEPT_S = 24 * 3600;
 
+/** Most times one request is sent again for a busy door, and the seconds it
+ *  may wait in all (FOLDRUN_BUSY_WAIT; 0 turns the waiting off). */
+const BUSY_TRIES = 12;
+const busyBudget = () => {
+  const n = Number(process.env.FOLDRUN_BUSY_WAIT ?? 90);
+  return Number.isFinite(n) && n >= 0 ? n : 90;
+};
+
+/**
+ * Is this answer the door's "come back later" (code busy_account or
+ * busy_install, nothing started)? How long it asks to wait, else null. Reads
+ * a copy of the body, so the real answer is still whole for the caller.
+ * @param {Response} res @returns {Promise<{ seconds: number } | null>}
+ */
+/** @param {any} body */
+const isDoorBusy = (body) => {
+  const code = body?.code ?? body?.error?.code;
+  return code === "busy_account" || code === "busy_install";
+};
+
+export async function doorBusy(res) {
+  if (res.status !== 429 && res.status !== 503) return null;
+  let body;
+  try {
+    body = await res.clone().json();
+  } catch {
+    return null;
+  }
+  const code = body?.code ?? body?.error?.code;
+  if (code !== "busy_account" && code !== "busy_install") return null;
+  const header = Number(res.headers.get("retry-after") ?? body?.retry_after);
+  return { seconds: Number.isFinite(header) && header >= 0 ? Math.min(Math.ceil(header), 60) : 3 };
+}
+
 /** Retry-After as milliseconds — seconds or an HTTP date — else one second, never past the timeout. */
 function retryAfterMs(res, seconds) {
   const h = res.headers.get("retry-after");
@@ -3044,11 +3078,25 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
     }
   };
   let res = await attempt();
+  // The door's "busy" (FOL-477): the platform turned the request away before
+  // starting anything — a deploy, a run start or an upload past the account's
+  // limit (429), or the install's (503) — and said when to come back. Waited
+  // out by itself, the same request, the same Idempotency-Key, up to
+  // FOLDRUN_BUSY_WAIT seconds in all (90; 0 asks only once).
+  let busyWaited = 0;
+  for (let tries = 1; ; tries++) {
+    const busy = await doorBusy(res);
+    if (!busy || tries >= BUSY_TRIES || busyWaited + busy.seconds > busyBudget()) break;
+    busyWaited += busy.seconds;
+    process.stderr.write(`${c.dim(`foldrun is busy — ${method} ${target.pathname} will be sent again in ${busy.seconds}s (waited ${busyWaited}s of at most ${busyBudget()}s)`)}\n`);
+    await sleep(busy.seconds * 1000);
+    res = await attempt();
+  }
   // A 429 is retried once for any method that is safe to send twice: every
   // read, and a write that carries its Idempotency-Key (all of ours do — the
   // platform answers the second with the first's result, never a second run).
   const repeatable = !WRITE_METHODS.has(method) || method === "PUT" || method === "DELETE" || Boolean(/** @type {any} */ (headers)["idempotency-key"]);
-  if (retry && ((method === "GET" && RETRY_STATUS.has(res.status)) || (res.status === 429 && repeatable))) {
+  if (retry && ((method === "GET" && RETRY_STATUS.has(res.status) && !(await doorBusy(res))) || (res.status === 429 && repeatable && !(await doorBusy(res))))) {
     await sleep(retryAfterMs(res, seconds));
     res = await attempt();
   }
@@ -3445,7 +3493,7 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry
     // reader hunting for an outage that never happened.
     // The account's waiting limit (FOL-100): the sentence says why; where
     // to see the figures is the CLI's to add.
-    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 429 ? rateLimitHint(res, body) : (body?.code ?? body?.error?.code) === "waiting_cap" ? " — `foldrun usage compute` shows the runs waiting and the limit" : billingRefusalHint(body);
+    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : isDoorBusy(body) ? " — the CLI waited and asked again; it is still full. Nothing was started: send it again in a minute (FOLDRUN_BUSY_WAIT=<seconds> sets how long the CLI waits)" : res.status === 429 ? rateLimitHint(res, body) : (body?.code ?? body?.error?.code) === "waiting_cap" ? " — `foldrun usage compute` shows the runs waiting and the limit" : billingRefusalHint(body);
     // The API's error envelope ({type:"error", error:{message, code, runId}}) holds the sentence in error.message;
     // read as a string it printed "[object Object]".
     const said = typeof body?.error === "string" ? body.error : typeof body?.error?.message === "string" ? body.error.message : "";
@@ -9250,7 +9298,7 @@ async function extractAnswer(res, url, flags, apiPath) {
   }
   if (!res.ok) {
     const said = typeof body.error === "string" ? body.error : typeof body.error?.message === "string" ? body.error.message : typeof body.message === "string" ? body.message : `${apiPath.split("?")[0]} → HTTP ${res.status}`;
-    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 429 ? rateLimitHint(res, body) : "";
+    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : isDoorBusy(body) ? " — the CLI waited and asked again; it is still full. Nothing was started: send it again in a minute (FOLDRUN_BUSY_WAIT=<seconds> sets how long the CLI waits)" : res.status === 429 ? rateLimitHint(res, body) : "";
     throw new HttpError(`${said}${hint}`, res.status, body);
   }
   const h = res.headers.get("retry-after");

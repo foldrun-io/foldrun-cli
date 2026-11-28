@@ -80,3 +80,55 @@ test("api spec: stdout, or --out <file>", async () => {
   const bad = await at(s.url, "api", "nope");
   assert.equal(bad.code, 1);
 });
+
+// ---- the door's "busy" (FOL-477)
+
+const busy = (code = "busy_account", after = 0) =>
+  raw(JSON.stringify({ error: "this account already has 2 starting runs in progress, its limit — nothing was started.", code, retry_after: after }), "application/json", { "retry-after": String(after) }, code === "busy_install" ? 503 : 429);
+
+test("a busy door is waited out until it opens, the same request and the same key, and it says so", async () => {
+  let n = 0;
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-live": () => running,
+    "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => (++n <= 3 ? busy(n === 2 ? "busy_install" : "busy_account", 0) : { ok: true, runId: "run-live", status: "failed" }),
+  });
+  const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const posts = s.seen.filter((x) => x.method === "POST");
+  assert.equal(posts.length, 4, "three busy answers, then the one that went through");
+  assert.equal(new Set(posts.map((p) => p.headers["idempotency-key"])).size, 1, "one key throughout");
+  assert.match(r.out, /foldrun is busy/);
+});
+
+test("a door that stays busy ends with a message that says nothing was started, not a rate-limit loop", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-live": () => running,
+    "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => busy("busy_account", 0),
+  });
+  const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /still full.*Nothing was started/);
+  assert.doesNotMatch(r.out, /already waited once/);
+  assert.ok(s.seen.filter((x) => x.method === "POST").length <= 12);
+});
+
+test("FOLDRUN_BUSY_WAIT=0 asks only once", async () => {
+  process.env.FOLDRUN_BUSY_WAIT = "0";
+  try {
+    const s = await serve({
+      "/v1/workspaces": () => WORKSPACES,
+      "/v1/workspaces/blog-desk/runs/run-live": () => running,
+      "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => busy("busy_account", 1),
+    });
+    const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
+    s.close();
+    assert.notEqual(r.code, 0);
+    assert.equal(s.seen.filter((x) => x.method === "POST").length, 1);
+  } finally {
+    delete process.env.FOLDRUN_BUSY_WAIT;
+  }
+});
