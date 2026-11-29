@@ -27647,8 +27647,41 @@ async function usageSessionCmd(flags) {
   return 0;
 }
 
+/** `foldrun usage --calls`: how this account's model calls through the gateway
+ *  went (GET /v1/account/diagnostics[/calls]): totals by client and model, or
+ *  with --list the newest calls one by one. Counts only. */
+async function usageCallsCmd(flags) {
+  const url = platformFor(flags, "usage");
+  const days = flags.days === undefined ? 7 : Number(flags.days);
+  if (!Number.isInteger(days) || days < 1 || days > 14) throw new Error("--days is a whole number of days, 1 to 14, with --calls");
+  const q = new URLSearchParams({ days: String(days) });
+  for (const k of ["client", "model", "parallel", "limit"]) if (flags[k] !== undefined && flags[k] !== true) q.set(k, String(flags[k]));
+  if (flags.errors !== undefined && flags.errors !== "false") q.set("errors", "1");
+  if (flags.list === true || flags.parallel !== undefined || flags.errors !== undefined) {
+    const r = await remoteCall(url, flags, `/v1/account/diagnostics/calls?${q}`);
+    if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return 0; }
+    if (!r.calls.length) { console.log(`\n  ${c.dim("no model calls match")}\n`); return 0; }
+    console.log(`\n  ${c.bold("newest model calls")}  ${c.dim("when · client · model · status · time · tools offered/called/at once/errors · stop")}`);
+    for (const x of r.calls) console.log(`  ${new Date(x.at).toISOString().slice(5, 19).replace("T", " ")}  ${x.client}  ${x.model}  ${x.status}  ${x.ms}ms  tools ${x.tools}/${x.toolCalls}/${x.parallelCalls}/${x.toolErrors}  ${c.dim(x.stopReason ?? "")}${x.repeatedCalls ? c.yellow(`  repeated ${x.repeatedCalls}`) : ""}`);
+    console.log();
+    return 0;
+  }
+  const r = await remoteCall(url, flags, `/v1/account/diagnostics?days=${days}`);
+  if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return 0; }
+  if (!r.byClient.length) { console.log(`\n  ${c.dim(`no model calls in the last ${r.days} day${r.days === 1 ? "" : "s"}`)}\n`); return 0; }
+  const rows = (title, list) => {
+    console.log(`\n  ${c.bold(title)}  ${c.dim(`last ${r.days} day${r.days === 1 ? "" : "s"} · calls · 5xx · 429 · p50/p95 ms · tool calls · several at once · tool errors`)}`);
+    for (const x of list) console.log(`  ${String(x.key).padEnd(24)} ${String(x.calls).padStart(6)} ${String(x.failed).padStart(4)} ${String(x.limited).padStart(4)}  ${x.p50}/${x.p95}  ${x.toolCalls}  ${x.parallelRuns}  ${x.toolErrors}`);
+  };
+  rows("by client", r.byClient);
+  rows("by model", r.byModel);
+  console.log();
+  return 0;
+}
+
 async function usageCmd(flags) {
   if (flags.session !== undefined) return usageSessionCmd(flags);
+  if (flags.calls !== undefined) return usageCallsCmd(flags);
   const url = platformFor(flags, "usage");
   const days = flags.days === undefined ? 56 : Number(flags.days);
   if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error("--days is a whole number of days, 1 to 365");

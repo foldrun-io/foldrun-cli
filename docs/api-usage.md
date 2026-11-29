@@ -560,3 +560,26 @@ stops and a worker finishing a step never need a permit.
   Idempotency-Key; the dashboard shows "busy, trying again".
 - The limits are the `admission.*` [settings](environment): two deploys and two
   run starts at once and four uploads per account by default.
+## Diagnostics: how your model calls went
+
+Every model call that goes through foldrun (koder, Claude Code, Claude
+Desktop, the Anthropic SDKs) is recorded for your account as **counts and
+words only**: when, client and version, model, status, how long, tokens in and
+out, how many tools the request offered, how many tool calls the reply made,
+how many of them in one reply, how many repeated the same tool, how many tool
+results came back as errors, and why the reply stopped. Never a prompt, a
+reply, a tool's input, a URL or a tool's result. Kept 14 days, deleted with
+the account, visible only to your account.
+
+- Dashboard: **Diagnostics**: last 7 days by client and by model, then the
+  newest calls.
+- CLI: `foldrun usage --calls` (totals) and `foldrun usage --calls --list`
+  (the newest calls); `--parallel <n>` keeps replies with at least *n* tool
+  calls, `--errors` keeps failures and tool errors. See [cli](cli.md).
+- API: `GET /v1/account/diagnostics` and `GET /v1/account/diagnostics/calls`
+  ([api](api.md)).
+
+How to read it: a client that opens a browser window for every step shows as
+replies with several tool calls at once (`parallel`) or the same tool twice
+(`repeated`); a tool that keeps failing shows in *tool errors*; a slow
+provider shows in p95. Rate limits (429) and 5xx are counted apart.
