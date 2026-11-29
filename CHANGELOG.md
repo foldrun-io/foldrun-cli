@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.0.3] — 2026-11-29
+
+### docs
+
+- sync budgets-and-billing (FOL-492) ([202c5f6](https://github.com/foldrun-io/foldrun-cli/commit/202c5f6))
+
 ## [39.0.2] — 2026-11-29
 
 ### deps
