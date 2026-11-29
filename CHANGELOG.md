@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.0.0] — 2026-11-29
+
+### Breaking changes
+
+- a computer key kept from an earlier CLI is no longer (567dac3)
+
+- feat(code)!: koder calls models only through your foldrun login (FOL-375) ([567dac3](https://github.com/foldrun-io/foldrun-cli/commit/567dac3))
+- feat(sessions): --take --wait waits for an answer; the skill names the MCP tools (FOL-495) ([6854800](https://github.com/foldrun-io/foldrun-cli/commit/6854800))
+
 ## [38.1.0] — 2026-11-29
 
 ### New in the public API
