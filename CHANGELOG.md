@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.2.0] — 2026-11-29
+
+### deps
+
+- @foldrun/core 33.2.1 ([2ea90a6](https://github.com/foldrun-io/foldrun-cli/commit/2ea90a6))
+
+### feat
+
+- talk, cloud browse and find call /v1/transcribe, /v1/browse, /v1/account/search (FOL-518) ([c66f2b2](https://github.com/foldrun-io/foldrun-cli/commit/c66f2b2))
+
 ## [39.1.2] — 2026-11-29
 
 ### deps
