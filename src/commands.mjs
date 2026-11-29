@@ -20068,8 +20068,8 @@ function folderStamp(/** @type {string} */ d) {
 
 /** Every file of foldrun's own folders by (dev, ino), every folder walked with its stamp (so a change in
  *  any of them, however deep, is seen), and whether the walk saw everything: no folder it could not read,
- *  no bound reached. */
-function walkOwnFolders(/** @type {string[]} */ roots) {
+ *  no bound reached. Exported for the self-update tests (FOL-542). */
+export function walkOwnFolders(/** @type {string[]} */ roots) {
   /** @type {Set<string>} */
   const ids = new Set();
   /** @type {Map<string, string>} */

@@ -1136,6 +1136,8 @@ async function workerMain() {
 }
 
 if (process.argv[2] === "--worker" && process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  // A detached worker loaded from a staged version holds that version while it runs (FOL-542).
+  await import("./self-update.mjs").then((m) => m.holdOwnVersion()).catch(() => {});
   workerMain().then(
     () => process.exit(0),
     (err) => {

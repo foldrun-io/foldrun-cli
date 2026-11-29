@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { updateKind, skipReason, announcement, checkAndUpdate, stagedUpdate, readState, activeBin, versionsDir, installDir, stateFile, CHECK_EVERY_MS, HANDED_OVER, autoUpdateSetting, setAutoUpdate } from "../src/self-update.mjs";
+import { spawn, spawnSync } from "node:child_process";
+import { updateKind, skipReason, announcement, checkAndUpdate, stagedUpdate, readState, activeBin, versionsDir, installDir, stateFile, CHECK_EVERY_MS, HANDED_OVER, autoUpdateSetting, setAutoUpdate, pruneAtStart, sweepTrash, takeLock, holdVersionOf, selectStaged } from "../src/self-update.mjs";
 
 test("updateKind: a newer minor or patch installs, a newer major is only announced, nothing else", () => {
   assert.equal(updateKind("27.2.0", "27.1.0"), "install");
@@ -171,7 +171,7 @@ test("checkAndUpdate: a failed install or a copy that is not the version asked f
   assert.ok(readState(u.env, npmCopy).checkedAt, "it does not ask again until tomorrow");
 });
 
-test("stage: the active version, the one before and any retired less than a week ago stay; older ones go", unix, () => {
+test("stage: the active version, the one before and one replaced under an hour ago stay; one replaced over a week ago goes", unix, () => {
   const n = fakeNpm("27.2.0");
   const stageAs = (v: string) => assert.equal(checkAndUpdate({ current: "27.1.0", env: { ...fakeNpm(v).env, FOLDRUN_HOME: n.home }, pkgRoot: npmCopy }).did, "updated");
   for (const v of ["27.2.0", "27.3.0", "27.4.0"]) stageAs(v);
@@ -238,3 +238,359 @@ test("the CLI: a command in a git checkout starts no background update", () => {
   spawnSync(process.execPath, [cli, "accounts"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_FORCE_TTY: "1" } });
   assert.equal(fs.existsSync(path.join(home, "updates")), false, "nothing checked, nothing written");
 });
+
+// FOL-542: a replaced version is kept only while something runs on it. 17 kept a week were 15,000
+// folders — too many for koder's index of foldrun's own folders to finish.
+const HOUR = 3600_000;
+/** A real installed copy (…/node_modules/foldrun in a temporary folder): its record names its real path,
+ *  as copyId does on every platform. */
+function installedCopy() {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "global-")), "node_modules", "foldrun");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+/** A home whose installation has 27.100.0 active, 27.99.0 before it, and one replaced version for each
+ *  entry of `retired` (version → how long ago), each `folders` folders deep; each says in its own
+ *  package.json that it registers its processes, unless `registers` is false. */
+function retiredHome(retired: Record<string, number>, { folders = 3, registers = true } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-retired-"));
+  const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+  const pkgRoot = installedCopy();
+  const root = versionsDir(env, pkgRoot);
+  const now = Date.now();
+  for (const v of ["27.100.0", "27.99.0", ...Object.keys(retired)]) {
+    const pkg = path.join(root, v, "node_modules");
+    for (let i = 0; i < folders; i++) fs.mkdirSync(path.join(pkg, `dep${i}`), { recursive: true });
+    fs.writeFileSync(path.join(pkg, "dep0", "index.js"), "");
+    fs.mkdirSync(path.join(pkg, "foldrun"), { recursive: true });
+    fs.writeFileSync(path.join(pkg, "foldrun", "package.json"), JSON.stringify({ name: "foldrun", version: v, ...(registers ? { foldrun: { registersRunning: true } } : {}) }));
+  }
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  const record = { version: "27.100.0", before: "27.99.0", for: fs.realpathSync(pkgRoot), at: ago(0), retired: Object.fromEntries(Object.entries(retired).map(([v, ms]) => [v, ago(ms)])) };
+  const activeJson = path.join(root, "active.json");
+  fs.writeFileSync(activeJson, JSON.stringify(record));
+  const list = () => fs.readdirSync(root).filter((d) => /^\d/.test(d)).sort();
+  const trash = () => fs.readdirSync(root).filter((d) => d.startsWith(".trash-"));
+  const running = (v: string, pid: number) => {
+    fs.mkdirSync(path.join(root, v, ".running"), { recursive: true });
+    fs.writeFileSync(path.join(root, v, ".running", String(pid)), new Date().toISOString());
+  };
+  /** The sweeps a start asked for (a detached child in real life). */
+  const sweeps: string[] = [];
+  const prune = (o: { env?: NodeJS.ProcessEnv; now?: number; beforeLock?: () => void } = {}) => pruneAtStart(o.env ?? env, pkgRoot, o.now ?? Date.now(), (r: string) => void sweeps.push(r), o.beforeLock);
+  const active = () => JSON.parse(fs.readFileSync(activeJson, "utf8"));
+  return { home, env, pkgRoot, root, activeJson, list, trash, running, sweeps, prune, active, ago };
+}
+const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid!;
+
+test("pruneAtStart: 20 versions replaced 2 h ago with nothing on them go; the active one and the one before stay", () => {
+  const h = retiredHome(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`27.${i}.0`, 2 * HOUR])));
+  assert.equal(h.list().length, 22);
+  h.prune();
+  assert.deepEqual(h.list(), ["27.100.0", "27.99.0"]);
+  const a = h.active();
+  assert.deepEqual([a.version, a.before, a.retired], ["27.100.0", "27.99.0", {}], "the record keeps active and before, and forgets what went");
+  assert.ok(!fs.existsSync(path.join(installDir(h.env, h.pkgRoot), "lock")), "the lock is given back");
+});
+
+test("pruneAtStart: kept while a live process runs on it, or replaced under an hour ago; a dead pid holds nothing; a week is the limit", () => {
+  const h = retiredHome({ "27.1.0": 2 * HOUR, "27.2.0": 10 * 60_000, "27.3.0": 2 * HOUR, "27.4.0": 8 * 24 * HOUR, "27.5.0": 2 * HOUR });
+  h.running("27.1.0", process.pid);
+  h.running("27.3.0", deadPid());
+  h.running("27.4.0", process.pid);
+  h.running("27.5.0", 0);
+  h.prune();
+  assert.deepEqual(h.list(), ["27.1.0", "27.100.0", "27.2.0", "27.99.0"]);
+  // The process ends: at the next start it goes.
+  fs.rmSync(path.join(h.root, "27.1.0", ".running", String(process.pid)));
+  h.prune();
+  assert.deepEqual(h.list(), ["27.100.0", "27.2.0", "27.99.0"]);
+});
+
+test("pruneAtStart (P1): a version whose own package.json does not say it registers its processes keeps the week, empty .running or not", () => {
+  const h = retiredHome({ "27.1.0": 2 * HOUR, "27.2.0": 6 * 24 * HOUR }, { registers: false });
+  fs.mkdirSync(path.join(h.root, "27.2.0", ".running"));
+  h.prune();
+  assert.deepEqual(h.list(), ["27.1.0", "27.100.0", "27.2.0", "27.99.0"], "a session on a release before registration leaves no pid file: no proof nothing runs");
+  // No package.json at all (an odd folder): the same.
+  fs.rmSync(path.join(h.root, "27.1.0", "node_modules", "foldrun", "package.json"));
+  h.prune({ now: Date.now() + 2 * 24 * HOUR });
+  assert.deepEqual(h.list(), ["27.1.0", "27.100.0", "27.99.0"], "27.2.0 is past its week; 27.1.0 is not");
+  h.prune({ now: Date.now() + 8 * 24 * HOUR });
+  assert.deepEqual(h.list(), ["27.100.0", "27.99.0"]);
+});
+
+test("pruneAtStart (P1): a start deletes nothing and holds no lock it keeps — it renames to versions/.trash-*, gives the lock back, and leaves the deleting to a detached sweep", () => {
+  const h = retiredHome({ "27.1.0": 2 * HOUR, "27.2.0": 2 * HOUR });
+  h.prune();
+  assert.deepEqual(h.list(), ["27.100.0", "27.99.0"]);
+  const trash = h.trash();
+  assert.equal(trash.length, 2);
+  for (const t of trash) assert.match(t, /^\.trash-27\.[12]\.0-[0-9a-f]{8}$/);
+  assert.ok(fs.existsSync(path.join(h.root, trash[0], "node_modules", "dep0", "index.js")), "still on disk: renamed, not deleted");
+  assert.deepEqual(h.sweeps, [h.root], "the sweep is started once, for this versions folder");
+  const release = takeLock(h.env, h.pkgRoot);
+  assert.ok(release, "a foldrun update right after is not told busy");
+  release!();
+  sweepTrash(h.root);
+  assert.deepEqual(h.trash(), [], "the sweep deletes the trash");
+  // Nothing eligible and no trash: no lock, no sweep. Leftover trash alone: swept.
+  h.prune();
+  assert.deepEqual(h.sweeps, [h.root]);
+  fs.mkdirSync(path.join(h.root, ".trash-27.7.0-deadbeef", "x"), { recursive: true });
+  h.prune();
+  assert.deepEqual(h.sweeps, [h.root, h.root], "leftover trash is swept");
+  // A staging folder left over goes the same way.
+  const staging = path.join(h.root, ".staging-1-abcd");
+  fs.mkdirSync(staging);
+  fs.utimesSync(staging, new Date(Date.now() - 2 * HOUR), new Date(Date.now() - 2 * HOUR));
+  sweepTrash(h.root);
+  h.prune();
+  assert.ok(!fs.existsSync(staging));
+  assert.equal(h.trash().length, 1);
+});
+
+test("pruneAtStart (P2): an unreadable .running counts as in use", () => {
+  const h = retiredHome({ "27.1.0": 2 * HOUR, "27.2.0": 2 * HOUR });
+  // Not a folder: readdir fails (ENOTDIR) — as EACCES, EIO or EMFILE would.
+  fs.writeFileSync(path.join(h.root, "27.1.0", ".running"), "");
+  h.prune();
+  assert.deepEqual(h.list(), ["27.1.0", "27.100.0", "27.99.0"]);
+});
+
+test("pruneAtStart (P2): the record is read again under the lock and only its retired entries change — never a version or before from a stale read", () => {
+  const h = retiredHome({ "27.1.0": 2 * HOUR });
+  fs.mkdirSync(path.join(h.root, "27.101.0"));
+  h.prune({
+    // Between the start's look and its lock, an update makes 27.101.0 active (as stage writes it):
+    // 27.99.0 was replaced just now.
+    beforeLock: () => {
+      const a = h.active();
+      fs.writeFileSync(h.activeJson, JSON.stringify({ ...a, version: "27.101.0", before: "27.100.0", retired: { ...a.retired, "27.99.0": h.ago(0) } }));
+    },
+  });
+  const after = h.active();
+  assert.deepEqual([after.version, after.before], ["27.101.0", "27.100.0"], "the update's record stands");
+  assert.deepEqual(Object.keys(after.retired), ["27.99.0"], "27.1.0 forgotten, 27.99.0 (just replaced) kept");
+  assert.deepEqual(h.list(), ["27.100.0", "27.101.0", "27.99.0"]);
+});
+
+test("pruneAtStart: the active version and the one before are never removed — old, idle, with updates off; nothing while an update holds the lock or without a record", () => {
+  const h = retiredHome({ "27.1.0": 2 * HOUR });
+  const a = h.active();
+  a.retired["27.99.0"] = h.ago(30 * 24 * HOUR);
+  fs.writeFileSync(h.activeJson, JSON.stringify(a));
+  fs.writeFileSync(path.join(installDir(h.env, h.pkgRoot), "lock"), "an update");
+  h.prune();
+  assert.equal(h.list().length, 3, "an update is running: it prunes itself");
+  fs.rmSync(path.join(installDir(h.env, h.pkgRoot), "lock"));
+  h.prune({ env: { ...h.env, FOLDRUN_NO_AUTO_UPDATE: "1" }, now: Date.now() + 365 * 24 * HOUR });
+  assert.deepEqual(h.list(), ["27.100.0", "27.99.0"]);
+  // No record of this installation: nothing is known to be active, so nothing goes.
+  const b = retiredHome({ "27.1.0": 2 * HOUR });
+  fs.rmSync(b.activeJson);
+  b.prune();
+  assert.equal(b.list().length, 3);
+  pruneAtStart(b.env, path.join(path.sep, "src", "foldrun-cli"), Date.now(), () => assert.fail("a git checkout sweeps nothing"));
+  assert.equal(b.list().length, 3, "a git checkout prunes nothing");
+});
+
+test("pruneAtStart: over that home, the index of foldrun's own folders is complete again once the trash is swept (koder reads hard-linked files)", async () => {
+  const { walkOwnFolders } = await import("../src/commands.mjs");
+  const h = retiredHome(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`27.${i}.0`, 2 * HOUR])), { folders: 550 });
+  assert.equal(walkOwnFolders([h.home]).complete, false, "22 versions of 550 folders are past the walk's bound");
+  h.prune();
+  sweepTrash(h.root);
+  assert.equal(walkOwnFolders([h.home]).complete, true);
+});
+
+test("takeLock (P2): a stale lock is taken over by one process only — the second that saw it stale puts the first one's fresh lock back and stands aside", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-lock-"));
+  const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+  const pkgRoot = installedCopy();
+  const file = path.join(installDir(env, pkgRoot), "lock");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const stale = () => {
+    fs.writeFileSync(file, "crashed");
+    fs.utimesSync(file, new Date(Date.now() - 2 * HOUR), new Date(Date.now() - 2 * HOUR));
+  };
+  stale();
+  let second: (() => void) | null = null;
+  // Both see it stale; the second takes it over first, between the first one's look and its rename.
+  const first = takeLock(env, pkgRoot, () => {
+    second = takeLock(env, pkgRoot);
+  });
+  assert.ok(second, "one takes it over");
+  assert.equal(first, null, "the other does not");
+  const owner = fs.readFileSync(file, "utf8");
+  assert.match(owner, new RegExp(`^${process.pid}\\.`), "the lock on disk is the winner's fresh one");
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith("lock.")), [], "nothing set aside is left");
+  assert.equal(takeLock(env, pkgRoot), null, "held");
+  (second as (() => void) | null)!();
+  assert.ok(!fs.existsSync(file));
+  stale();
+  const alone = takeLock(env, pkgRoot);
+  assert.ok(alone, "a stale lock alone is taken over");
+  alone!();
+});
+
+test("holdVersionOf (P2): a pid file that could not be written is tried once more at the next call, then given up; never a stub version folder", () => {
+  const vroot = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-hold-")), "versions");
+  const bin = (v: string) => path.join(vroot, v, "node_modules", "foldrun", "bin", "foldrun.mjs");
+  for (const v of ["27.1.0", "27.2.0"]) fs.mkdirSync(path.join(vroot, v), { recursive: true });
+  // .running cannot be made (a file is in the way): the first try fails.
+  fs.writeFileSync(path.join(vroot, "27.1.0", ".running"), "");
+  assert.equal(holdVersionOf(bin("27.1.0")), false);
+  fs.rmSync(path.join(vroot, "27.1.0", ".running"));
+  assert.equal(holdVersionOf(bin("27.1.0")), true, "retried at the next opportunity");
+  assert.ok(fs.existsSync(path.join(vroot, "27.1.0", ".running", String(process.pid))));
+  assert.equal(holdVersionOf(bin("27.1.0")), true, "held: not written again");
+  fs.writeFileSync(path.join(vroot, "27.2.0", ".running"), "");
+  assert.equal(holdVersionOf(bin("27.2.0")), false);
+  assert.equal(holdVersionOf(bin("27.2.0")), false);
+  fs.rmSync(path.join(vroot, "27.2.0", ".running"));
+  assert.equal(holdVersionOf(bin("27.2.0")), false, "twice is the limit");
+  assert.equal(holdVersionOf(bin("27.3.0")), false, "a version gone");
+  assert.ok(!fs.existsSync(path.join(vroot, "27.3.0")), "is not brought back as a stub");
+  assert.equal(holdVersionOf(path.join(os.tmpdir(), "x", "bin", "foldrun.mjs")), false, "not a version folder");
+});
+
+test("selectStaged (P2): the version handed over to is registered before anything is loaded from it; gone by then, this copy runs", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-select-"));
+  const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+  const pkgRoot = installedCopy();
+  const vdir = versionsDir(env, pkgRoot);
+  const make = (v: string) => {
+    fs.mkdirSync(path.join(vdir, v, "node_modules", "foldrun", "bin"), { recursive: true });
+    fs.writeFileSync(path.join(vdir, v, "node_modules", "foldrun", "bin", "foldrun.mjs"), "");
+    fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: v, for: fs.realpathSync(pkgRoot) }));
+  };
+  make("99.0.0");
+  let seen = false;
+  const bin = selectStaged("27.1.0", env, pkgRoot, () => {
+    seen = fs.existsSync(path.join(vdir, "99.0.0", ".running", String(process.pid)));
+  });
+  assert.equal(seen, true, "registered before the check and the import");
+  assert.equal(bin, path.join(vdir, "99.0.0", "node_modules", "foldrun", "bin", "foldrun.mjs"));
+  make("99.1.0");
+  assert.equal(selectStaged("27.1.0", env, pkgRoot, () => fs.renameSync(path.join(vdir, "99.1.0"), path.join(vdir, ".trash-99.1.0-0000"))), null, "pruned meanwhile: run this copy");
+  assert.ok(!fs.existsSync(path.join(vdir, "99.1.0")), "and no stub left where it was");
+});
+
+test("the CLI: the version handed over to is registered by the start, before it is loaded; a start renames what nothing runs on, updates off or not, and a detached child deletes it", async () => {
+  const repo = path.join(import.meta.dirname, "..");
+  const installed = installedCopy();
+  for (const f of ["bin", "src", "package.json"]) fs.cpSync(path.join(repo, f), path.join(installed, f), { recursive: true });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const vdir = versionsDir({ FOLDRUN_HOME: home }, installed);
+  const pkg = path.join(vdir, "99.0.0", "node_modules", "foldrun");
+  fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
+  const running = path.join(vdir, "99.0.0", ".running");
+  // The staged bin registers nothing itself (a release before FOL-542): the start did it.
+  fs.writeFileSync(path.join(pkg, "bin", "foldrun.mjs"), `import fs from "node:fs"; console.log(fs.readdirSync(${JSON.stringify(running)}).join(",") + "|" + process.pid);\n`);
+  for (const v of ["98.0.0", "97.0.0"]) {
+    fs.mkdirSync(path.join(vdir, v, "node_modules", "foldrun"), { recursive: true });
+    fs.writeFileSync(path.join(vdir, v, "node_modules", "foldrun", "package.json"), JSON.stringify({ foldrun: { registersRunning: true } }));
+  }
+  const ago = new Date(Date.now() - 2 * HOUR).toISOString();
+  fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "99.0.0", before: "98.0.0", for: fs.realpathSync(installed), retired: { "98.0.0": ago, "97.0.0": ago } }));
+  const run = (extra: Record<string, string> = {}) => spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), "--version"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, CI: "1", ...extra } });
+  const [held, pid] = run().stdout.trim().split("|");
+  assert.equal(held, pid, "the start wrote the staged version's pid file before loading it");
+  assert.deepEqual(fs.readdirSync(running), [], "and took it out when it exited");
+  assert.ok(!fs.existsSync(path.join(installed, ".running")), "the global copy marks nothing of its own");
+  assert.equal(fs.existsSync(path.join(vdir, "97.0.0")), true, "a copy that hands over leaves that to the version it runs");
+  const r = run({ FOLDRUN_NO_AUTO_UPDATE: "1" });
+  assert.equal(r.status, 0);
+  assert.deepEqual(fs.readdirSync(vdir).filter((d) => /^\d/.test(d)).sort(), ["98.0.0", "99.0.0"], "a start sheds what nothing runs on, updates off or not");
+  for (let i = 0; i < 100 && fs.readdirSync(vdir).some((d) => d.startsWith(".trash-")); i++) await new Promise((res) => setTimeout(res, 100));
+  assert.deepEqual(fs.readdirSync(vdir).filter((d) => d.startsWith(".trash-")), [], "the detached child deleted the trash");
+});
+
+test("the code worker: a detached worker loaded from a staged version registers it while it runs", { skip: process.platform === "win32" ? "symlinked node_modules" : false }, async () => {
+  const repo = path.join(import.meta.dirname, "..");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const vdir = versionsDir({ FOLDRUN_HOME: home }, installedCopy());
+  const pkg = path.join(vdir, "99.0.0", "node_modules", "foldrun");
+  fs.mkdirSync(pkg, { recursive: true });
+  for (const f of ["src", "package.json"]) fs.cpSync(path.join(repo, f), path.join(pkg, f), { recursive: true });
+  fs.symlinkSync(path.join(repo, "node_modules"), path.join(pkg, "node_modules"));
+  const child = spawn(process.execPath, [path.join(pkg, "src", "code-worker.mjs"), "--worker"], { stdio: ["pipe", "ignore", "ignore"], env: { ...process.env, FOLDRUN_HOME: home } });
+  const file = path.join(vdir, "99.0.0", ".running", String(child.pid));
+  try {
+    for (let i = 0; i < 100 && !fs.existsSync(file); i++) await new Promise((res) => setTimeout(res, 100));
+    assert.ok(fs.existsSync(file), "its pid file is there while it runs");
+  } finally {
+    const done = new Promise((res) => child.once("exit", res));
+    child.stdin!.end();
+    child.kill();
+    await done;
+  }
+});
+
+test("selectStaged (Codex, round 3): a version this start could not register is not handed over to — this copy runs", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-select-"));
+  const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+  const pkgRoot = installedCopy();
+  const vdir = versionsDir(env, pkgRoot);
+  fs.mkdirSync(path.join(vdir, "98.0.0", "node_modules", "foldrun", "bin"), { recursive: true });
+  fs.writeFileSync(path.join(vdir, "98.0.0", "node_modules", "foldrun", "bin", "foldrun.mjs"), "");
+  fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "98.0.0", for: fs.realpathSync(pkgRoot) }));
+  const running = path.join(vdir, "98.0.0", ".running");
+  fs.mkdirSync(running);
+  fs.chmodSync(running, 0o500);
+  try {
+    assert.equal(selectStaged("27.1.0", env, pkgRoot), null);
+  } finally {
+    fs.chmodSync(running, 0o700);
+  }
+});
+
+test("takeLock (Codex, round 3): taking over a stale lock is guarded — a live guard means stand aside; a guard left by a dead process long ago is cleared and the next start takes over", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-lock-"));
+  const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+  const pkgRoot = installedCopy();
+  const file = path.join(installDir(env, pkgRoot), "lock");
+  const guard = `${file}.takeover`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const old = new Date(Date.now() - 2 * HOUR);
+  fs.writeFileSync(file, "crashed");
+  fs.utimesSync(file, old, old);
+  // Another process is taking it over right now (a fresh guard, a live pid): this one stands aside, the stale
+  // lock untouched, the guard kept.
+  fs.writeFileSync(guard, String(process.pid));
+  assert.equal(takeLock(env, pkgRoot), null);
+  assert.equal(fs.readFileSync(file, "utf8"), "crashed");
+  assert.ok(fs.existsSync(guard));
+  // An old guard of a live process is kept too.
+  fs.utimesSync(guard, old, old);
+  assert.equal(takeLock(env, pkgRoot), null);
+  assert.ok(fs.existsSync(guard), "its process lives: kept");
+  // An old guard of a process that is gone: cleared (this start still stands aside), the next takes over.
+  fs.writeFileSync(guard, "2147483646");
+  fs.utimesSync(guard, old, old);
+  assert.equal(takeLock(env, pkgRoot), null);
+  assert.ok(!fs.existsSync(guard), "cleared");
+  const release = takeLock(env, pkgRoot);
+  assert.ok(release, "taken over");
+  assert.ok(!fs.existsSync(guard), "no guard left");
+  release!();
+});
+
+test("takeLock (Codex, round 4): an old lock whose process still lives is not taken over", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-lock-"));
+  const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+  const pkgRoot = installedCopy();
+  const file = path.join(installDir(env, pkgRoot), "lock");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const old = new Date(Date.now() - 2 * HOUR);
+  fs.writeFileSync(file, `${process.pid}.abcdef`);
+  fs.utimesSync(file, old, old);
+  assert.equal(takeLock(env, pkgRoot), null, "its process lives");
+  fs.writeFileSync(file, "2147483646.abcdef");
+  fs.utimesSync(file, old, old);
+  const release = takeLock(env, pkgRoot);
+  assert.ok(release, "its process is gone: taken over");
+  release!();
+});
+

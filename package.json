@@ -11,6 +11,9 @@
   "engines": {
     "node": ">=22"
   },
+  "foldrun": {
+    "registersRunning": true
+  },
   "dependencies": {
     "@foldrun/core": "33.3.0",
     "gray-matter": "^4.0.3"

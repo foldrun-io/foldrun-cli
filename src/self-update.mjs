@@ -11,8 +11,24 @@
 //     only a temporary folder.
 //   - The next start says so in one line. A new MAJOR may break what worked:
 //     it is only announced; `foldrun update` takes it.
-//   - The version before stays, and a replaced version is kept a week (a
-//     session still open on it after that may fail to load a file).
+//   - The active version and the one before stay. Any other replaced
+//     version is kept only while something runs on it (FOL-542): each
+//     process started from a staged version — a command, the background
+//     child, a code worker — writes versions/<v>/.running/<pid> and takes it
+//     out when it exits; a crash leaves it, and a pid that is not alive holds
+//     nothing. A start registers the version it hands over to BEFORE loading
+//     it, then looks again that it is still there. A replaced version goes
+//     once it was replaced over an hour ago (a start may still be loading
+//     it), no live process holds it and its own package.json says it
+//     registers (`"foldrun": { "registersRunning": true }` — a release
+//     before that leaves no pid file, so its empty .running proves nothing);
+//     and after a week whatever the pid files say. An unreadable .running
+//     counts as in use.
+//     Nothing is deleted at a start: it decides without the lock whether
+//     anything may go, and only then renames it, under the lock, to
+//     versions/.trash-<v>-<random>; a detached child deletes the trash.
+//     17 kept versions were 15,000 folders, too many for koder's index of
+//     foldrun's own folders to finish.
 //     FOLDRUN_NO_AUTO_UPDATE=1 turns all of it off, hand-over included —
 //     the way back if a release misbehaves.
 // Every installation keeps its own record, versions and notices under
@@ -36,8 +52,12 @@ import { foldrunDirs } from "./dirs.mjs";
 
 export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 const LOCK_STALE_MS = 30 * 60 * 1000;
-/** A week after a version stops being the active one, it may be deleted. */
+/** A week after a version stops being the active one, it is deleted whatever runs on it. */
 const RETIRED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+/** Before an hour, it is kept even with no process on it: a start may be loading it. */
+const RETIRED_GRACE_MS = 60 * 60 * 1000;
+/** In a version's folder: one file for each process running from it, named by its pid. */
+const RUNNING = ".running";
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 const OWN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -92,6 +112,242 @@ const handedFrom = process.env[HANDED_OVER];
 delete process.env[HANDED_OVER];
 const PKG_ROOT =
   handedFrom && path.isAbsolute(handedFrom) && copyId(OWN_ROOT).startsWith(copyId(updatesRoot()) + path.sep) ? handedFrom : OWN_ROOT;
+
+/** The version folder (updates/<id>/versions/<v>) this copy is staged in, or null: a global install, a
+ *  checkout, an npx cache, a project's own copy. */
+const OWN_VERSION_DIR = (() => {
+  try {
+    const real = copyId(OWN_ROOT);
+    const vdir = path.dirname(path.dirname(real));
+    const ok =
+      path.basename(path.dirname(real)) === "node_modules" &&
+      VERSION.test(path.basename(vdir)) &&
+      path.basename(path.dirname(vdir)) === "versions" &&
+      vdir.startsWith(copyId(updatesRoot()) + path.sep);
+    return ok ? vdir : null;
+  } catch {
+    return null;
+  }
+})();
+/** Version folders this process wrote its pid file in, and how many times each was tried. */
+const held = new Set();
+/** @type {Map<string, number>} */
+const holdTries = new Map();
+
+/**
+ * Write versions/<v>/.running/<pid> (this process's start time) in the version folder `dir`, taken out
+ * when the process exits. Never creates the version folder itself: a version gone already is not
+ * brought back as a stub. A failed write is tried once more at the next call (the next start, the
+ * session's next turn), then given up. Whether this process now holds `dir`. Never throws.
+ */
+function holdDir(/** @type {string} */ dir) {
+  if (held.has(dir)) return true;
+  const tries = holdTries.get(dir) ?? 0;
+  if (tries >= 2) return false;
+  holdTries.set(dir, tries + 1);
+  try {
+    const run = path.join(dir, RUNNING);
+    try {
+      fs.mkdirSync(run, { mode: 0o700 });
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e)?.code !== "EEXIST") throw e;
+    }
+    const file = path.join(run, String(process.pid));
+    fs.writeFileSync(file, new Date().toISOString() + "\n", { mode: 0o600 });
+    held.add(dir);
+    process.once("exit", () => {
+      try {
+        fs.rmSync(file, { force: true });
+      } catch {}
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A process running from a staged version says so: versions/<v>/.running/<pid>, taken out when it exits
+ * (best effort; a crash leaves it, and the pruner ignores a pid not alive). Nothing for a copy that is not
+ * staged. Called at every start, by the detached background child and code worker, and between a
+ * session's turns (the retry of a write that failed). Never throws.
+ */
+export function holdOwnVersion() {
+  if (OWN_VERSION_DIR) holdDir(OWN_VERSION_DIR);
+}
+
+/** The version folder of a staged bin (versions/<v>/node_modules/foldrun/bin/foldrun.mjs), or null. */
+const versionDirOf = (/** @type {string} */ bin) => {
+  const v = path.resolve(bin, "..", "..", "..", "..");
+  return VERSION.test(path.basename(v)) && path.basename(path.dirname(v)) === "versions" ? v : null;
+};
+
+/** Hold the version folder of the staged bin `bin` for this process (holdDir); false when it could not be. */
+export function holdVersionOf(/** @type {string} */ bin) {
+  const dir = versionDirOf(bin);
+  return dir ? holdDir(dir) : false;
+}
+
+/**
+ * What a start hands over to: the active staged bin (activeBin), registered as running BEFORE anything is
+ * imported from it, then looked at again — a version a pruner took meanwhile is not run (null: this copy
+ * runs, as when no newer version is active). `afterHold` is for tests.
+ * @param {string} own
+ */
+export function selectStaged(own, env = process.env, pkgRoot = PKG_ROOT, afterHold = () => {}) {
+  try {
+    const bin = activeBin(own, env, pkgRoot);
+    if (!bin) return null;
+    // Unregistered, a session's version could be swept while it runs (Codex): this copy runs instead.
+    if (!holdVersionOf(bin)) return null;
+    afterHold();
+    return fs.existsSync(bin) ? bin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a process is alive: signal 0 reaches it, or it is someone else's (EPERM). */
+const alive = (/** @type {number} */ pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e)?.code === "EPERM";
+  }
+};
+
+/** Whether a live process runs from the version folder `dir`. No .running: none. One that cannot be read
+ *  (EACCES, EIO, EMFILE, not a folder…): in use — only a positive "nothing runs here" lets it go. */
+function inUse(/** @type {string} */ dir) {
+  /** @type {string[]} */
+  let names;
+  try {
+    names = fs.readdirSync(path.join(dir, RUNNING));
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e)?.code !== "ENOENT";
+  }
+  return names.some((n) => /^[1-9]\d*$/.test(n) && alive(Number(n)));
+}
+
+/** Whether the version in `dir` registers the processes that run from it: its own package.json says
+ *  `"foldrun": { "registersRunning": true }`. A release before that leaves no pid file, so an empty
+ *  .running proves nothing for it. */
+function registersRunning(/** @type {string} */ dir) {
+  return readJson(path.join(dir, "node_modules", "foldrun", "package.json")).foldrun?.registersRunning === true;
+}
+
+/**
+ * Whether the entry `d` of the versions folder `root` may go: a version not in `keep` replaced over a week
+ * ago; or over an hour ago when it registers its processes and no live one holds it; or a staging folder
+ * left over. Never throws (false).
+ * @param {string} root @param {string} d @param {string[]} keep @param {Record<string, string>} retired @param {number} now
+ */
+function eligible(root, d, keep, retired, now) {
+  try {
+    const full = path.join(root, d);
+    if (d.startsWith(".staging-")) return now - fs.statSync(full).mtimeMs > LOCK_STALE_MS;
+    if (!VERSION.test(d) || keep.includes(d)) return false;
+    const gone = Date.parse(retired[d] ?? "");
+    const age = now - (Number.isFinite(gone) ? gone : fs.statSync(full).mtimeMs);
+    return age > RETIRED_KEEP_MS || (age > RETIRED_GRACE_MS && registersRunning(full) && !inUse(full));
+  } catch {
+    return false;
+  }
+}
+
+const TRASH = ".trash-";
+
+/**
+ * Under the lock: rename every eligible entry of `root` to `.trash-<name>-<random>` (one rename each —
+ * the deleting is sweepTrash's, in a background child). The versions that went.
+ * @param {string} root @param {string[]} keep @param {Record<string, string>} retired
+ */
+function trashVersions(root, keep, retired, now = Date.now()) {
+  /** @type {string[]} */
+  const gone = [];
+  for (const d of fs.readdirSync(root)) {
+    if (!eligible(root, d, keep, retired, now)) continue;
+    try {
+      fs.renameSync(path.join(root, d), path.join(root, `${TRASH}${d}-${crypto.randomBytes(4).toString("hex")}`));
+      if (VERSION.test(d)) gone.push(d);
+    } catch {}
+  }
+  return gone;
+}
+
+/** Delete every `.trash-*` of the versions folder `root` (the background child). Never throws. */
+export function sweepTrash(/** @type {string} */ root) {
+  try {
+    for (const d of fs.readdirSync(root))
+      if (d.startsWith(TRASH))
+        try {
+          fs.rmSync(path.join(root, d), { recursive: true, force: true });
+        } catch {}
+  } catch {}
+}
+
+/** Under the lock: active.json read again, and only its `retired` entries for `gone` taken out — never a
+ *  version or before from an older read. */
+function forgetRetired(/** @type {string[]} */ gone, env = process.env, pkgRoot = PKG_ROOT) {
+  if (!gone.length) return;
+  const a = readJson(activeFile(env, pkgRoot));
+  if (a.for !== copyId(pkgRoot) || !a.retired || typeof a.retired !== "object") return;
+  const retired = { ...a.retired };
+  for (const v of gone) delete retired[v];
+  writeJson(activeFile(env, pkgRoot), { ...a, retired });
+}
+
+/** What the active record keeps, or null without a record of this installation's own. */
+function keeping(env = process.env, pkgRoot = PKG_ROOT) {
+  const a = readJson(activeFile(env, pkgRoot));
+  if (a.for !== copyId(pkgRoot) || !VERSION.test(String(a.version ?? ""))) return null;
+  return {
+    keep: [String(a.version), ...(VERSION.test(String(a.before ?? "")) ? [String(a.before)] : [])],
+    /** @type {Record<string, string>} */
+    retired: { ...(a.retired && typeof a.retired === "object" ? a.retired : {}) },
+  };
+}
+
+/**
+ * At a start: never deletes. Decides, without the lock, whether any replaced version may go (eligible —
+ * never the active one nor the one before, FOLDRUN_NO_AUTO_UPDATE or not); only then takes the lock, reads
+ * the record again, renames what is still eligible to trash and gives the lock back. Whatever trash there
+ * is, a detached child deletes (`sweep`). Skipped while an update holds the lock (it prunes itself), and
+ * when there is no record of this installation's own. Never throws, never waits. `beforeLock` runs
+ * between the look and the lock (tests).
+ */
+export function pruneAtStart(env = process.env, pkgRoot = PKG_ROOT, now = Date.now(), sweep = startSweep, beforeLock = () => {}) {
+  try {
+    if (!npmShaped(pkgRoot)) return;
+    const root = versionsDir(env, pkgRoot);
+    /** @type {string[]} */
+    let names;
+    try {
+      names = fs.readdirSync(root);
+    } catch {
+      return;
+    }
+    let trash = names.some((d) => d.startsWith(TRASH));
+    const k = keeping(env, pkgRoot);
+    if (k && names.some((d) => eligible(root, d, k.keep, k.retired, now))) {
+      beforeLock();
+      const release = takeLock(env, pkgRoot);
+      if (release) {
+        try {
+          const again = keeping(env, pkgRoot);
+          if (again) {
+            forgetRetired(trashVersions(root, again.keep, again.retired, now), env, pkgRoot);
+            trash ||= fs.readdirSync(root).some((d) => d.startsWith(TRASH));
+          }
+        } finally {
+          release();
+        }
+      }
+    }
+    if (trash) sweep(root, env);
+  } catch {}
+}
 
 /** The copy this one checks, stages and announces as (tests). */
 export const actingFor = () => PKG_ROOT;
@@ -276,28 +532,67 @@ export function isGlobalInstall(pkgRoot = PKG_ROOT, env = process.env) {
   return copyId(path.join((root.out.split("\n").pop() ?? "").trim(), "foldrun")) === copyId(pkgRoot);
 }
 
-/** This installation's update lock: a release function, or null when held. */
-function takeLock(env = process.env, pkgRoot = PKG_ROOT) {
+/**
+ * This installation's update lock: a release function, or null when held. Exported for the tests;
+ * `afterStat` runs between seeing a stale lock and taking it over (tests).
+ */
+export function takeLock(env = process.env, pkgRoot = PKG_ROOT, afterStat = () => {}) {
   const dir = installDir(env, pkgRoot);
   const file = path.join(dir, "lock");
   const mine = `${process.pid}.${crypto.randomBytes(6).toString("hex")}`;
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    // Only a very old lock is taken back, and by one process only (Codex): taking over is itself guarded by
+    // a second file made with wx, so of all that saw the lock stale exactly one may replace it; that one
+    // looks again (the same stale file, same inode and time) before removing it, and nothing waits between
+    // its steps. A takeover file left by a process that died in those few steps is old and its process gone:
+    // only then is it cleared, and the next start tries again.
+    /** @type {fs.Stats | null} */
+    let seen = null;
     try {
-      // Only a very old lock is taken back. Two installs at once would cost
-      // a second download, never a broken CLI: each stages in its own folder.
-      if (Date.now() - fs.statSync(file).mtimeMs > LOCK_STALE_MS) fs.rmSync(file, { force: true });
+      seen = fs.statSync(file);
     } catch {}
-    fs.writeFileSync(file, mine, { flag: "wx", mode: 0o600 });
-    return () => {
+    // Old is not enough: a lock whose process still lives is its (a long update), whatever its age (Codex).
+    let holder = 0;
+    try {
+      holder = Number(fs.readFileSync(file, "utf8").trim().split(".")[0]);
+    } catch {}
+    if (seen && Date.now() - seen.mtimeMs > LOCK_STALE_MS && !(holder > 0 && alive(holder))) {
+      afterStat();
+      const guard = `${file}.takeover`;
       try {
-        if (fs.readFileSync(file, "utf8").trim() === mine) fs.rmSync(file, { force: true });
-      } catch {}
-    };
+        fs.writeFileSync(guard, String(process.pid), { flag: "wx", mode: 0o600 });
+      } catch {
+        try {
+          const g = fs.statSync(guard);
+          const pid = Number(fs.readFileSync(guard, "utf8").trim());
+          if (Date.now() - g.mtimeMs > LOCK_STALE_MS && !(pid > 0 && alive(pid))) fs.rmSync(guard, { force: true });
+        } catch {}
+        return null;
+      }
+      try {
+        const now = fs.statSync(file);
+        if (now.ino !== seen.ino || now.dev !== seen.dev || now.mtimeMs !== seen.mtimeMs) return null;
+        fs.rmSync(file, { force: true });
+        fs.writeFileSync(file, mine, { flag: "wx", mode: 0o600 });
+      } finally {
+        fs.rmSync(guard, { force: true });
+      }
+      return releaseOf(file, mine);
+    }
+    fs.writeFileSync(file, mine, { flag: "wx", mode: 0o600 });
+    return releaseOf(file, mine);
   } catch {
     return null;
   }
 }
+
+/** Letting go of the lock `file` this process wrote as `mine`: only while it is still ours. */
+const releaseOf = (/** @type {string} */ file, /** @type {string} */ mine) => () => {
+  try {
+    if (fs.readFileSync(file, "utf8").trim() === mine) fs.rmSync(file, { force: true });
+  } catch {}
+};
 
 /** What every ordinary command needs from a release, as bin/foldrun.mjs
  *  calls it: these load and are functions, or the release is not made
@@ -313,7 +608,7 @@ console.log("loaded");
  * Install `version` into this installation's versions/<version> and make it
  * active, after its own `--version` exits 0 naming it. A version folder,
  * once there, is never replaced. Keeps the active version, the one before
- * and any retired less than a week ago. Returns null, or why it failed.
+ * and the replaced ones `eligible` keeps. Returns null, or why it failed.
  * @param {string} version
  */
 export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
@@ -366,19 +661,9 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
   } catch (e) {
     return `could not make it active: ${/** @type {Error} */ (e).message}`.slice(0, 300);
   }
+  // Still under the caller's lock: what may go is renamed to trash (checkAndUpdate has it deleted).
   try {
-    const now = Date.now();
-    for (const d of fs.readdirSync(root)) {
-      const full = path.join(root, d);
-      if (VERSION.test(d) && d !== version && d !== before) {
-        const gone = Date.parse(retired[d] ?? "");
-        if (now - (Number.isFinite(gone) ? gone : fs.statSync(full).mtimeMs) > RETIRED_KEEP_MS) {
-          fs.rmSync(full, { recursive: true, force: true });
-          delete retired[d];
-        }
-      } else if (d.startsWith(".staging-") && now - fs.statSync(full).mtimeMs > LOCK_STALE_MS) fs.rmSync(full, { recursive: true, force: true });
-    }
-    writeJson(activeFile(env, pkgRoot), { ...record, retired });
+    forgetRetired(trashVersions(root, before ? [version, before] : [version], retired), env, pkgRoot);
   } catch {}
   return null;
 }
@@ -389,12 +674,27 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
  * takes a new major too); a new major is otherwise noted for the next
  * start. `install: false` only asks and changes nothing.
  * Only the global copy may stage (the caller checks: isGlobalInstall).
- * @param {{ current: string, install?: boolean, major?: boolean, env?: NodeJS.ProcessEnv, pkgRoot?: string }} o
+ * The versions it replaced are deleted after the lock is given back, by `sweep` (a detached child by
+ * default; the background child deletes them itself).
+ * @param {{ current: string, install?: boolean, major?: boolean, env?: NodeJS.ProcessEnv, pkgRoot?: string, sweep?: (root: string, env: NodeJS.ProcessEnv) => void }} o
  */
-export function checkAndUpdate({ current, install = true, major = false, env = process.env, pkgRoot = PKG_ROOT }) {
+export function checkAndUpdate({ current, install = true, major = false, env = process.env, pkgRoot = PKG_ROOT, sweep = startSweep }) {
   const release = takeLock(env, pkgRoot);
   if (!release) return { did: "busy" };
   try {
+    return checkAndUpdateLocked({ current, install, major, env, pkgRoot });
+  } finally {
+    release();
+    try {
+      const root = versionsDir(env, pkgRoot);
+      if (fs.readdirSync(root).some((d) => d.startsWith(TRASH))) sweep(root, env);
+    } catch {}
+  }
+}
+
+/** checkAndUpdate, its lock held. @param {{ current: string, install: boolean, major: boolean, env: NodeJS.ProcessEnv, pkgRoot: string }} o */
+function checkAndUpdateLocked({ current, install, major, env, pkgRoot }) {
+  {
     const now = new Date().toISOString();
     const prev = readState(env, pkgRoot);
     const save = (/** @type {Record<string, any>} */ s) => writeState(s, env, pkgRoot);
@@ -426,8 +726,6 @@ export function checkAndUpdate({ current, install = true, major = false, env = p
     }
     save({ checkedAt: now, latest, state: "updated", from: base, to: latest, at: now });
     return { did: "updated", latest };
-  } finally {
-    release();
   }
 }
 
@@ -450,11 +748,13 @@ export function autoUpdate(current, { env = process.env, write = (/** @type {str
 
 /**
  * A long `foldrun code` session (FOL-261): the same daily check, run by the
- * session between turns — never during one. Never throws.
+ * session between turns — never during one. A pid file that could not be
+ * written at the start is tried again here (holdOwnVersion). Never throws.
  * @param {string} current
  */
 export function sessionCheck(current, { env = process.env } = {}) {
   try {
+    holdOwnVersion();
     if (!npmShaped(PKG_ROOT) || skipReason({ env })) return;
     startCheck(current, env);
   } catch {}
@@ -500,10 +800,39 @@ function startCheck(/** @type {string} */ current, /** @type {NodeJS.ProcessEnv}
   } catch {}
 }
 
-// The detached child: the global copy only (an npx run or a project's own
-// pinned copy asks nothing and stages nothing).
+/**
+ * Delete the trash of the versions folder `root` in a detached child (`--background-sweep`, no npm
+ * asked): a start never waits for a recursive delete. Never throws.
+ * @param {string} root @param {NodeJS.ProcessEnv} env
+ */
+export function startSweep(root, env = process.env) {
+  try {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--background-sweep", root], { detached: true, stdio: "ignore", env: { ...env, ...homeEnv(env) }, cwd: os.homedir(), windowsHide: true });
+    // A launch that fails later (EAGAIN) is reported as an event: heard here, so it never ends the person's
+    // command; the trash waits for the next sweep (Codex).
+    child.on("error", () => {});
+    child.unref();
+  } catch {}
+}
+
+/** A versions folder of this home's updates (updates/<id>/versions): the only kind a sweep child deletes in. */
+const isVersionsRoot = (/** @type {string} */ root) => path.isAbsolute(root) && path.basename(root) === "versions" && path.dirname(path.dirname(copyId(root))) === copyId(updatesRoot());
+
+// The detached children. Each registers first when it runs from a staged version. --background-check:
+// the global copy only (an npx run or a project's own pinned copy asks nothing and stages nothing); it
+// deletes the trash it finds and what its update replaced. --background-sweep <versions folder>: only
+// the trash.
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]) && process.argv[2] === "--background-check") {
   try {
-    if (isGlobalInstall()) checkAndUpdate({ current: String(process.argv[3] ?? "") });
+    holdOwnVersion();
+    if (npmShaped(PKG_ROOT)) sweepTrash(versionsDir());
+    if (isGlobalInstall()) checkAndUpdate({ current: String(process.argv[3] ?? ""), sweep: sweepTrash });
+  } catch {}
+}
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]) && process.argv[2] === "--background-sweep") {
+  try {
+    holdOwnVersion();
+    const root = String(process.argv[3] ?? "");
+    if (isVersionsRoot(root)) sweepTrash(root);
   } catch {}
 }

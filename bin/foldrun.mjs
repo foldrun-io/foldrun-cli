@@ -98,15 +98,23 @@ const ownVersion = () => {
 // updates itself later. When it is done, the process ends with its exit
 // code; nothing below runs. FOLDRUN_NO_AUTO_UPDATE=1 skips it — the way
 // back if a release misbehaves.
+// The staged version is registered as running here (its
+// versions/<v>/.running/<pid>) BEFORE anything is imported from it, and
+// looked at again after: gone, this copy runs (FOL-542). The copy that runs
+// the command registers itself when it is staged, and hands the replaced
+// versions nothing runs on to trash — renamed, never deleted here; a
+// detached child deletes them. Neither ever stops a start.
 {
-  const { activeBin, HANDED_OVER } = await import("../src/self-update.mjs");
-  const staged = activeBin(ownVersion());
+  const { selectStaged, HANDED_OVER, holdOwnVersion, pruneAtStart } = await import("../src/self-update.mjs");
+  const staged = selectStaged(ownVersion());
   if (staged) {
     process.env[HANDED_OVER] = path.resolve(HERE, "..");
     process.once("beforeExit", (code) => process.exit(code));
     await import(pathToFileURL(staged).href);
     await new Promise(() => {});
   }
+  holdOwnVersion();
+  pruneAtStart();
 }
 
 // Before anything prints: a platform's text never writes escape sequences to
