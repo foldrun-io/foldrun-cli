@@ -243,7 +243,11 @@ account turned **extra usage** on (`foldrun billing extra-usage on`). Then it
 is paid from the balance at the listed price, up to an optional **limit** for
 the plan period (`--limit <usd>`; `--no-limit` removes it). Extra usage is off
 by default. Calls and runs check what is spent and held against the limit
-together, so work started at once cannot pass it between them.
+together, so work started at once cannot pass it between them. Under a limit,
+a model call is held at the most it could cost (every input byte a token, room
+for what the provider adds, every output token it may ask for), not at a guess,
+and charged what it really cost when it ends — so near the limit a call may be
+refused that would have fit. With no limit, a call is held at its estimate.
 
 ### Renewal
 
