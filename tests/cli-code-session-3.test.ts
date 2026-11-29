@@ -51,7 +51,9 @@ async function alone(t: { send: (x: string) => unknown, until: (re: RegExp, from
 
 function onTerminal(args: string[], home: string, extraEnv: Record<string, string> = {}) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, cli, ...args], {
+  const size = extraEnv.PTY_SIZE?.split("x");
+  const argv = size ? ["/bin/sh", "-c", `stty rows ${size[1]} cols ${size[0]}; exec "$@"`, "sh", process.execPath, cli, ...args] : [process.execPath, cli, ...args];
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", ...argv], {
     env: { ...outerEnv(), FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: process.env.FOLDRUN_TEST_RESOURCES ?? "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", ...extraEnv },
   });
   let out = "";
@@ -275,6 +277,62 @@ test("a message queued with Tab while a turn runs is sent when that turn has fin
   }
 });
 
+test("a line typed and not sent when a turn ends stays on the input line through the queued turn after it, and Enter there sends it into that turn", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "d1", name: "Bash", input: { command: "sleep 3" } }]),
+    () => sse([{ type: "text", text: "first done" }]),
+    () => sse([{ type: "tool_use", id: "d2", name: "Bash", input: { command: "sleep 3" } }]),
+    () => sse([{ type: "text", text: "second done" }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-dq/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-dq", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("first\r");
+    at = await t.until(/sleep 3[\s\S]*allow\? \[y\]es/, at, 30_000);
+    t.send("y\r");
+    await new Promise((r) => setTimeout(r, 400));
+    t.send("second");
+    await new Promise((r) => setTimeout(r, 60));
+    t.send("\t");
+    at = await t.until(/⏭ second · queued for after this turn \(1\)/, at);
+    // Typed, never sent: the turn ends with it on the line.
+    t.send("my draft");
+    at = await t.until(/first done/, at, 30_000);
+    at = await t.until(/❯ second · from the queue/, at);
+    at = await t.until(/sleep 3[\s\S]*allow\? \[y\]es/, at, 30_000);
+    t.send("y\r");
+    // The queued turn runs: the draft is on its input line, not held out of sight until the next prompt.
+    at = await t.until(/desk\u00a0❯ my draft/, at, 5_000);
+    t.send("\r");
+    at = await t.until(/↳ my draft · the agent reads it after what it is doing now/, at, 5_000);
+    at = await t.until(/second done/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    // Sent once, into the queued turn; the next prompt starts empty, not with the old draft on it.
+    assert.match(JSON.stringify(asked[3]?.messages ?? []), /my draft/);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.doesNotMatch(t.out().slice(at), /my draft/);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
 test("on a turn on this computer what is typed shows on the working line — after a permission prompt, while a command runs — and Enter sends it into the turn (FOL-306)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
@@ -319,6 +377,228 @@ test("on a turn on this computer what is typed shows on the working line — aft
   }
   // It reached the agent in this turn, with the command's result.
   assert.match(JSON.stringify(asked[1]?.messages ?? []), /also check the readme/);
+});
+
+for (const how of ["typed", "dismissed", "pasted"] as const) {
+  test(`a draft that is the start of a /command (${how}), put back on a queued turn's line: typed, its list shows at once and Enter takes what is shown; put away or pasted, it stays away (FOL-494, Codex)`, { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+    const d = repo();
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+    const asked: any[] = [];
+    const turns = [
+      () => sse([{ type: "tool_use", id: "d1", name: "Bash", input: { command: "sleep 3" } }]),
+      () => sse([{ type: "text", text: "first done" }]),
+      () => sse([{ type: "tool_use", id: "d2", name: "Bash", input: { command: "sleep 4" } }]),
+      () => sse([{ type: "text", text: "second done" }]),
+    ];
+    const s = await serve({
+      [`GET ${WS}`]: () => ({ name: "desk" }),
+      [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+      [`GET ${WS}/sessions/code-dr/messages`]: () => ({ messages: [] }),
+      "GET /v1/me": () => signIn(s.url),
+      "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+      "POST /v1/messages": (b) => {
+        asked.push(JSON.parse(String(b)));
+        return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+      },
+    });
+    const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-dr", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", PTY_SIZE: "120x40" });
+    try {
+      let at = await t.until(/\w ❯ /);
+      t.send("first\r");
+      at = await t.until(/sleep 3[\s\S]*\[y\]es/, at, 30_000);
+      t.send("y\r");
+      await new Promise((r) => setTimeout(r, 400));
+      t.send("second");
+      await new Promise((r) => setTimeout(r, 60));
+      t.send("\t");
+      at = await t.until(/second · queued for after this turn \(1\)/, at);
+      // Typed, never sent: "/re", the start of several commands — its list put away with Esc, or pasted.
+      if (how === "pasted") t.send("\x1b[200~/re\x1b[201~");
+      else t.send("/re");
+      if (how === "dismissed") {
+        await new Promise((r) => setTimeout(r, 300));
+        t.send("\x1b");
+      }
+      at = await t.until(/first done/, at, 30_000);
+      at = await t.until(/second · from the queue/, at);
+      at = await t.until(/sleep 4[\s\S]*\[y\]es/, at, 30_000);
+      t.send("y\r");
+      // The queued turn's line has the draft, and before any key: its list under it, or none.
+      at = await t.until(/❯ \/re/, at, 5_000);
+      await new Promise((r) => setTimeout(r, 500));
+      const before = t.out().slice(at).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+      const chosen = /❯ (\/re[a-z]+)/.exec(before)?.[1];
+      if (how === "typed") assert.ok(chosen, `the list is shown before a key: ${JSON.stringify(before.slice(-600))}`);
+      else assert.equal(chosen, undefined, `no list for a line it was put away for: ${JSON.stringify(before.slice(-600))}`);
+      t.send("\r");
+      // Enter takes exactly what was shown: the chosen command, or the line as it is (no command by that name).
+      if (how === "typed") at = await t.until(new RegExp(`⏭ ${(chosen as string).replace("/", "\\/")} · runs after this turn`), at, 5_000);
+      else at = await t.until(/› \/re · runs now, beside the turn[\s\S]*\/re is not a command — did you mean/, at, 5_000);
+      at = await t.until(/second done/, at, 30_000);
+      // Never words for the agent.
+      assert.doesNotMatch(JSON.stringify(asked.slice(2).map((x) => x.messages.at(-1))), /\/re/);
+    } finally {
+      t.child.kill();
+      s.close();
+    }
+  });
+}
+
+for (const how of ["typed", "dismissed", "pasted"] as const) {
+  test(`a /re draft (${how}) left on the line when a turn ends with nothing queued: the prompt opens its list only for one typed, so Enter takes /re as it is otherwise (FOL-494, Codex)`, { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+    const d = repo();
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+    const asked: any[] = [];
+    const turns = [
+      () => sse([{ type: "tool_use", id: "d1", name: "Bash", input: { command: "sleep 3" } }]),
+      () => sse([{ type: "text", text: "first done" }]),
+    ];
+    const s = await serve({
+      [`GET ${WS}`]: () => ({ name: "desk" }),
+      [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+      [`GET ${WS}/sessions/code-di/messages`]: () => ({ messages: [] }),
+      "GET /v1/me": () => signIn(s.url),
+      "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+      "POST /v1/messages": (b) => {
+        asked.push(JSON.parse(String(b)));
+        return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+      },
+    });
+    const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-di", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", PTY_SIZE: "120x40" });
+    try {
+      let at = await t.until(/\w ❯ /);
+      t.send("first\r");
+      at = await t.until(/sleep 3[\s\S]*\[y\]es/, at, 30_000);
+      t.send("y\r");
+      await new Promise((r) => setTimeout(r, 400));
+      if (how === "pasted") t.send("\x1b[200~/re\x1b[201~");
+      else t.send("/re");
+      if (how === "dismissed") {
+        await new Promise((r) => setTimeout(r, 300));
+        t.send("\x1b");
+      }
+      at = await t.until(/first done/, at, 30_000);
+      at = await t.until(/desk ❯ (?:\x1b\[[0-9;?]*[A-Za-z])*\/re/, at, 10_000);
+      await new Promise((r) => setTimeout(r, 600));
+      const before = t.out().slice(at).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+      const chosen = /❯ (\/re[a-z]+)/.exec(before)?.[1];
+      if (how === "typed") assert.equal(chosen, "/review", `the prompt's list for a typed line: ${JSON.stringify(before)}`);
+      else assert.equal(chosen, undefined, `no list for a line it was put away for: ${JSON.stringify(before)}`);
+      t.send("\r");
+      if (how === "typed") at = await t.until(/nothing is changed since the last commit — nothing to review/, at, 10_000);
+      else at = await t.until(/\/re is not a command — did you mean/, at, 10_000);
+      assert.equal(asked.length, 2, "nothing sent to the agent");
+      t.send("/quit\r");
+      assert.equal(await t.done, 0);
+    } finally {
+      t.child.kill();
+      s.close();
+    }
+  });
+}
+
+test("a message typed during a turn that is wider than the screen wraps onto more rows, every letter in order, the cursor at its end (FOL-499)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 6; echo slept" } }]),
+    () => sse([{ type: "text", text: "Finished." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-tw/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-tw", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", COLUMNS: "80" });
+  // No spaces, so a row's own leading spaces are only the indent.
+  const long = Array.from({ length: 190 }, (_, i) => String.fromCharCode(97 + (i % 26)) + (i % 26 === 25 ? "|" : "")).join("");
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("one\r");
+    at = await t.until(/sleep 6; echo slept[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Enter: tell the agent now/, at, 5_000);
+    for (let k = 0; k < long.length; k += 10) {
+      t.send(long.slice(k, k + 10));
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    await new Promise((r) => setTimeout(r, 600));
+    // The last frame drawn: from its input line to the end of the frame (synchronized output's close).
+    const raw = t.out();
+    const from = raw.lastIndexOf("❯");
+    const frame = raw.slice(from + 1, raw.indexOf("\x1b[?2026l", from));
+    const rows = frame.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split(/\r?\n/);
+    assert.ok(rows.length >= 3, `wrapped onto rows: ${JSON.stringify(rows)}`);
+    assert.equal(rows.map((r) => r.trim()).join(""), long, "every letter, in order, none cut with …");
+    assert.ok(rows.slice(1).every((r) => /^ {4,}\S/.test(r)), `the rows under the first start under its text: ${JSON.stringify(rows)}`);
+    // The cursor on the last row (none up: it is the last row drawn), at the cell after its text: the input
+    // line's lead ("  <project> ❯ ") plus that row's text (Codex).
+    const lead = raw.slice(raw.lastIndexOf("\n", from) + 1, from).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\r").pop()!;
+    const indent = [...lead].length + 2;
+    const lastText = rows.at(-1)!.trim();
+    assert.ok(frame.endsWith(`\r\x1b[${indent + lastText.length}C\x1b[?25h`), `the cursor after the text: ${JSON.stringify(frame.slice(-40))}`);
+    assert.doesNotMatch(frame, /\x1b\[\d+A\r\x1b\[\d+C\x1b\[\?25h$/, "no row up: the cursor stays on the last row");
+    // Ctrl-A: the cursor to the start of the message, on the first row — up as many rows as are under it.
+    t.send("\x01");
+    await new Promise((r) => setTimeout(r, 400));
+    const raw2 = t.out();
+    const from2 = raw2.lastIndexOf("❯");
+    const frame2 = raw2.slice(from2 + 1, raw2.indexOf("\x1b[?2026l", from2));
+    assert.ok(frame2.endsWith(`\x1b[${rows.length - 1}A\r\x1b[${indent}C\x1b[?25h`), `the cursor on the first row: ${JSON.stringify(frame2.slice(-40))}`);
+    t.send("\x05");
+    await new Promise((r) => setTimeout(r, 200));
+    t.send("\r");
+    at = await t.until(/Finished\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    assert.equal(await t.ended(), 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  assert.ok(JSON.stringify(asked[1]?.messages ?? []).includes(long), "the whole message reached the agent");
+});
+
+test("an input line held to one row on a short screen marks what is cut below it with … (FOL-499, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let n = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-t1/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => (++n === 1 ? sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 6; echo slept" } }]) : sse([{ type: "text", text: "Finished." }])),
+  });
+  // 11 rows: room for one row of the input line only.
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-t1", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", PTY_SIZE: "80x11" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("one\r");
+    at = await t.until(/sleep 6; echo slept[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Enter: tell the agent now/, at, 5_000);
+    t.send("abcdefghij".repeat(20));
+    await new Promise((r) => setTimeout(r, 400));
+    t.send("\x01");
+    await new Promise((r) => setTimeout(r, 400));
+    const raw = t.out();
+    const from = raw.lastIndexOf("❯");
+    const frame = raw.slice(from + 1, raw.indexOf("\x1b[?2026l", from)).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+    assert.match(frame, /^…abcdefghij/, `the one row shown says more is under it: ${JSON.stringify(frame.slice(0, 40))}`);
+    assert.equal(frame.split(/\r?\n/).length, 1, "one row");
+  } finally {
+    t.child.kill();
+    s.close();
+  }
 });
 
 test("a line typed while the turn looks up the plan answers nothing: no question about a key, none made — the sign-in is the key (FOL-306; 29 Nov 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
@@ -1963,4 +2243,64 @@ test("an answer sent back from a trusted session never starts a turn by itself (
   }
   assert.equal(p.asked.length, 0, "no turn, no model call");
   assert.deepEqual(p.takes, []);
+});
+
+test("a ticker stopped while its console.log wrapper makes the line draws no frozen row after it (FOL-494, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+  const mod = path.join(import.meta.dirname, "..", "src/commands.mjs");
+  const script = [
+    `const { startTicker } = await import(${JSON.stringify(mod)});`,
+    "const wait = (ms) => new Promise((r) => setTimeout(r, ms));",
+    "const stop = startTicker(Date.now());",
+    "await wait(300);",
+    "console.log({ [Symbol.for('nodejs.util.inspect.custom')]: () => (stop(), 'STOPPED-INSIDE') });",
+    "console.log('AFTER');",
+    "await wait(400);",
+    "process.exit(0);",
+  ].join("\n");
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, "--input-type=module", "-e", script], { env: { ...outerEnv(), TERM: "xterm-256color", COLUMNS: "100", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (x) => (out += x));
+  child.stderr.on("data", (x) => (out += x));
+  const code = await new Promise<number>((r) => child.on("close", (c) => r(c ?? 1)));
+  assert.equal(code, 0, out);
+  assert.ok(out.slice(0, out.indexOf("STOPPED-INSIDE")).includes("working"), out);
+  const after = out.slice(out.indexOf("STOPPED-INSIDE"));
+  assert.doesNotMatch(after, /working/, `no row drawn after the stop: ${JSON.stringify(after)}`);
+  assert.doesNotMatch(after, /\x1b\[\?25l/, "the cursor not hidden again");
+  assert.match(after, /\x1b\[\?2026l/, "the update it opened is closed");
+});
+
+// Two cloud sub-agents run side by side (the engine runs calls with no readOnly: false together) and each started
+// its own working rows over the turn's. Stopped in the other order, the last stop put back the first one's
+// console.log: every line printed after the turn — the new prompt's included — drew a "working" row under it and
+// hid the cursor again (owner, 28 Nov 2026: "the new prompt after a turn is glitchy"). One ticker on screen at a time.
+test("a ticker started while another is drawn takes it down: stopped in any order, nothing draws after both are stopped", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+  const mod = path.join(import.meta.dirname, "..", "src/commands.mjs");
+  const script = [
+    `const { startTicker } = await import(${JSON.stringify(mod)});`,
+    "const wait = (ms) => new Promise((r) => setTimeout(r, ms));",
+    "const a = startTicker(Date.now());",
+    "await wait(300);",
+    "const b = startTicker(Date.now());",
+    "await wait(300);",
+    "a();",
+    "b();",
+    "console.log('AFTER-BOTH');",
+    "console.log('second line');",
+    "await wait(400);",
+    "process.exit(0);",
+  ].join("\n");
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, "--input-type=module", "-e", script], { env: { ...outerEnv(), TERM: "xterm-256color", COLUMNS: "100", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (x) => (out += x));
+  child.stderr.on("data", (x) => (out += x));
+  const code = await new Promise<number>((r) => child.on("close", (c) => r(c ?? 1)));
+  assert.equal(code, 0, out);
+  const before = out.slice(0, out.indexOf("AFTER-BOTH"));
+  const after = out.slice(out.indexOf("AFTER-BOTH"));
+  assert.ok(before.includes("working"), `the rows were drawn while a ticker ran:\n${out}`);
+  // Two tickers never drew at once: the first was taken down (its rows cleared) before the second drew.
+  assert.doesNotMatch(after, /working/, `no working row once both are stopped:\n${JSON.stringify(after)}`);
+  assert.doesNotMatch(after, /\x1b\[\?25l/, "the cursor is not hidden again after both are stopped");
+  assert.match(before, /\x1b\[\?25h\s*$/, "the cursor is shown when the last one stops");
 });

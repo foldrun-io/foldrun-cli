@@ -13,8 +13,8 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { serve, raw } from "./fake-platform.ts";
 import {
   folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
-import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS } from "../src/code-session.mjs";
-import { foldrunDocsCall, sessionMessageOf, goalVerdict, usageBlock } from "../src/commands.mjs";
+import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
+import { foldrunDocsCall, sessionMessageOf, goalVerdict, usageBlock, startTicker } from "../src/commands.mjs";
 
 const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
 
@@ -30,6 +30,81 @@ function repo(files: Record<string, string>): string {
   git("commit", "-qm", "base");
   return d;
 }
+
+test("wrappedRows: rows as a narrower terminal lays them out — a wide character goes to the next row whole (FOL-494, Codex)", () => {
+  assert.deepEqual(wrappedRows("", 10), { rows: 1, caretRow: -1 }, "no cursor asked for: -1");
+  assert.deepEqual(wrappedRows("", 10, 0), { rows: 1, caretRow: 0 });
+  assert.equal(wrappedRows("x".repeat(10), 10).rows, 1, "exactly as wide: one row");
+  assert.equal(wrappedRows("x".repeat(11), 10).rows, 2);
+  // Codex's case: 4 cells of indent and 37 two-cell characters (78 cells) at 39 columns: 17, 19, 1 — three rows, not two.
+  const wide = `    ${"字".repeat(37)}`;
+  assert.equal(wrappedRows(wide, 39).rows, 3);
+  assert.equal(wrappedRows(wide, 39, 4 + 2 * 17).caretRow, 1, "the 18th character starts the second row");
+  assert.equal(wrappedRows(wide, 39, 4 + 2 * 36).caretRow, 2, "the last one is alone on the third");
+  assert.equal(wrappedRows(wide, 39, 78).caretRow, 2, "after the last: held to the last row");
+  // ASCII as the old cells / cols count had it, the cursor at a row's end on the next row.
+  for (const [n, cols, caret, row] of [[25, 10, 0, 0], [25, 10, 9, 0], [25, 10, 10, 1], [25, 10, 24, 2], [20, 10, 20, 1]] as const) {
+    const r = wrappedRows("x".repeat(n), cols, caret);
+    assert.deepEqual(r, { rows: Math.ceil(n / cols), caretRow: Math.min(Math.ceil(n / cols) - 1, Math.floor(caret / cols)) }, `${n} at ${cols}, caret ${caret}`);
+    assert.equal(r.caretRow, row);
+  }
+});
+
+test("formatSecs: rounded once, so no field ever shows 60 and units change cleanly", () => {
+  assert.equal(formatSecs(0.4), "0.4s");
+  assert.equal(formatSecs(12.3), "12s");
+  assert.equal(formatSecs(65), "1m 05s");
+  assert.equal(formatSecs(3700), "1h 01m");
+  assert.equal(formatSecs(9.94), "9.9s");
+  assert.equal(formatSecs(9.96), "10s");
+  assert.equal(formatSecs(59.4), "59s");
+  assert.equal(formatSecs(59.6), "1m 00s");
+  assert.equal(formatSecs(119.7), "2m 00s");
+  assert.equal(formatSecs(3599.4), "59m 59s");
+  assert.equal(formatSecs(3599.6), "1h 00m");
+  assert.equal(formatSecs(-1), "");
+  assert.equal(formatSecs(NaN), "");
+  // No field reads 60 anywhere through two hours, a tenth of a second at a time.
+  for (let t = 0; t < 7200; t += 0.05) assert.doesNotMatch(formatSecs(t), /(^|\D)60[sm]/, String(t));
+  // The live rows: as wide within a unit, so what follows the time does not shift.
+  assert.equal(tickerSecs(9.9).length, tickerSecs(10).length);
+  assert.equal(tickerSecs(60).length, tickerSecs(3599).length);
+  assert.equal(tickerSecs(3600).length, tickerSecs(60).length);
+  assert.equal(tickerSecs(12).trimEnd(), "12s");
+});
+
+test("the working row: one ticker at a time, and console.log given back as it was whichever stops first", () => {
+  const plain = console.log;
+  const out: string[] = [];
+  const write = process.stdout.write;
+  const tty = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  const env = { TERM: process.env.TERM, FOLDRUN_NO_TICKER: process.env.FOLDRUN_NO_TICKER };
+  process.stdout.write = ((chunk: unknown) => (out.push(String(chunk)), true)) as typeof process.stdout.write;
+  Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
+  process.env.TERM = "dumb";
+  delete process.env.FOLDRUN_NO_TICKER;
+  try {
+    for (const order of ["first", "last"]) {
+      const a = startTicker(Date.now());
+      const wrapped = console.log;
+      const b = startTicker(Date.now());
+      if (order === "first") (a(), b());
+      else (b(), a());
+      assert.equal(console.log, plain, `console.log as it was, the ${order} stopped first`);
+      // A wrapper someone kept after its ticker stopped prints the line alone, no frozen working row with it.
+      out.length = 0;
+      wrapped("a line");
+      assert.ok(out.join("").includes("a line"));
+      assert.ok(!out.join("").includes("working"), "no stale row drawn");
+    }
+  } finally {
+    process.stdout.write = write;
+    if (tty) Object.defineProperty(process.stdout, "isTTY", tty);
+    else delete (process.stdout as { isTTY?: boolean }).isTTY;
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    console.log = plain;
+  }
+});
 
 const SKILL = "---\nname: release-notes\ndescription: Write release notes. Use when asked for a changelog entry.\n---\nNotes go in NOTES.md, newest first.\n";
 
@@ -443,6 +518,59 @@ test("on a terminal: / shows the commands under the line, typing narrows them, �
     await t.type("/quit\r");
     assert.equal(await t.done, 0);
     if (process.env.SHOW_SCREEN) console.log(t.out());
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
+test("a cloud turn hands a pasted /re to the queued turn after it with its list still away: Enter there takes /re as it is (FOL-494, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+  const d = repo({ "a.txt": "a\n" });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let gets = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: () => ({ ok: true, runId: RUN, snapshot: ID, context: "code-me" }),
+    // Each turn's run is first looked at 3 s in: time to type while it goes.
+    [`GET ${WS}/runs/${RUN}`]: async () => {
+      gets++;
+      await new Promise((r) => setTimeout(r, 3000));
+      return {
+        id: RUN, flow: "adhoc:coder", status: "completed", snapshot: { id: ID }, startedAt: "2026-11-24T01:00:00.000Z", finishedAt: "2026-11-24T01:00:05.000Z",
+        steps: [{ agent: "coder", group: 1, status: "completed", attempts: 1, costUsd: 0.02, events: [{ t: "2026-11-24T01:00:01.000Z", type: "text", text: "Looked." }], result: "Looked." }],
+      };
+    },
+    [`GET ${WS}/runs/${RUN}/archive`]: () => raw(JSON.stringify({ status: "unchanged" }), "application/json"),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
+  try {
+    let at = await t.until(/desk ❯ /);
+    await t.type("look\r");
+    at = await t.until(/send it\? \[y\]es/, at);
+    await t.type("y\r");
+    at = await t.until(/the agent is on it/, at);
+    await t.type("second");
+    await t.type("\t");
+    at = await t.until(/second · queued for after this turn \(1\)/, at);
+    await t.type("\x1b[200~/re\x1b[201~");
+    at = await t.until(/second · from the queue/, at, 20_000);
+    const asked = /send it\? \[y\]es/.exec(t.out().slice(at));
+    if (asked) await t.type("y\r");
+    else {
+      // Not asked again: wait until the run is under way.
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    at = await t.until(/the agent is on it/, at, 20_000);
+    await t.type("\r");
+    // In the queued turn, beside it: the line as it was, no command taken from a list.
+    at = await t.until(/› \/re · runs now, beside the turn[\s\S]*\/re is not a command — did you mean[\s\S]*no change to the folder/, at, 10_000);
+    assert.equal(gets, 2, "one look at each turn's run");
+    at = await t.until(/desk ❯ /, at, 20_000);
+    await t.type("/quit\r");
+    assert.equal(await t.done, 0);
   } finally {
     t.child.kill();
     s.close();

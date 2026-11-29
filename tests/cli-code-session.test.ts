@@ -1317,6 +1317,18 @@ test("typing during a turn: ←/→, Home/End, Ctrl-A/Ctrl-E, Backspace and Dele
     // A grapheme of several characters is as wide as its widest: 👍🏽 and 👩‍💻 are two cells, not four (Codex).
     assert.deepEqual(inputView("👍🏽x", 4, 20), { shown: "👍🏽x", col: 2 });
     assert.deepEqual(inputView("👩‍💻ab", "👩‍💻".length, 20), { shown: "👩‍💻ab", col: 2 });
+    // During a turn what is typed wraps onto rows instead (FOL-499): whole graphemes, the cursor's row and cell.
+    const { inputRows } = await import("../src/commands.mjs");
+    assert.deepEqual(inputRows("abcdefghij", 10, 4, 5), { rows: ["abcd", "efgh", "ij"], row: 2, col: 2, above: false, below: false });
+    assert.deepEqual(inputRows("abcdefgh", 8, 4, 5), { rows: ["abcd", "efgh", ""], row: 2, col: 0, above: false, below: false }, "at the end of a full row: a row of its own");
+    assert.deepEqual(inputRows("abcdefgh", 5, 4, 5), { rows: ["abcd", "efgh"], row: 1, col: 1, above: false, below: false });
+    assert.deepEqual(inputRows("abc日本", 3, 4, 5), { rows: ["abc", "日本"], row: 1, col: 0, above: false, below: false }, "a wide one is never cut; the cursor before it is where it is drawn");
+    assert.deepEqual(inputRows("ab👩‍💻cd", 2, 3, 5), { rows: ["ab", "👩‍💻c", "d"], row: 1, col: 0, above: false, below: false });
+    assert.deepEqual(inputRows("", 0, 4, 5), { rows: [""], row: 0, col: 0, above: false, below: false });
+    // Taller than allowed: the rows around the cursor's, and which ends are cut.
+    assert.deepEqual(inputRows("aaaabbbbccccdddd", 15, 4, 2), { rows: ["cccc", "dddd"], row: 1, col: 3, above: true, below: false });
+    assert.deepEqual(inputRows("aaaabbbbccccdddd", 1, 4, 2), { rows: ["aaaa", "bbbb"], row: 0, col: 1, above: false, below: true });
+    assert.deepEqual(inputRows("aaaabbbbccccdddd", 6, 4, 2), { rows: ["aaaa", "bbbb"], row: 1, col: 2, above: false, below: true });
     const { displayWidth } = await import("../src/code-session.mjs");
     assert.equal(displayWidth("👍🏽👩‍💻e\u0301日"), 2 + 2 + 1 + 2);
     assert.equal(displayWidth("🇦🇺❤️"), 4, "a flag and an emoji-presentation heart are two each");
@@ -1697,6 +1709,45 @@ test("/resume find finds a conversation by a line only a tool printed and goes b
     at = await t.until(/a fresh conversation/, at);
     t.send("hello\r");
     at = await t.until(/a new start/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    // Typed in /resume's list (owner, 28 Nov 2026): the rows narrow to the words, and the first searches what was said.
+    t.send("/resume\r");
+    const opening = at;
+    at = await t.until(/type to search the conversations[\s\S]*type to search · ↑↓ to move/, at);
+    const chosenAtOpen = /❯ (\d+\. [^\n]{0,30})/.exec(t.out().slice(opening, at))?.[1];
+    assert.ok(chosenAtOpen, "a row is chosen when the list opens");
+    await new Promise((r) => setTimeout(r, 100));
+    // A search cleared with Esc is the list as it opened: the same row chosen, so Enter does what it did (Codex).
+    t.send("zz");
+    at = await t.until(/Esc to clear/, at);
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\x1b");
+    const cleared = at;
+    at = await t.until(/type to search · ↑↓ to move · Enter to choose · Esc to cancel/, at);
+    const rowsNow = t.out().slice(cleared, at);
+    assert.equal(/❯ (\d+\. [^\n]{0,30})/.exec(rowsNow.slice(rowsNow.lastIndexOf("⌕")))?.[1], chosenAtOpen, "the row chosen at the start again");
+    // A paste is words in the search line, never keys: its Ctrl-C does not close the list, its Ctrl-U clears
+    // nothing, and a long one stays on one row, as wide as the screen at most (Codex).
+    await new Promise((r) => setTimeout(r, 100));
+    t.send(`\x1b[200~ab\x03\x15${"q".repeat(120)}\x1b[201~`);
+    const pasted = at;
+    at = await t.until(/Esc to clear/, at);
+    const frame = t.out().slice(pasted, at).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+    assert.match(frame, /⌕ …q+/, "the end of the long query in view");
+    assert.doesNotMatch(frame, /cancel|nothing chosen/i);
+    for (const line of frame.split(/\r?\n/)) assert.ok([...line.split("\r").pop()!].length <= 80, `one row each: ${JSON.stringify(line)}`);
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\x1b");
+    at = await t.until(/Esc to cancel/, at);
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("printing");
+    at = await t.until(/Search what was said: “printing”[\s\S]*the printing one[\s\S]*Esc to clear/, at);
+    t.send("\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7ferr-zx81");
+    at = await t.until(/Search what was said: “err-zx81”/, at);
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\r");
+    at = await t.until(/ 1  the printing one · [^\n]* · local turn 1 · tool output\s+ERR-ZX81\s+go back to which\? a number, or Enter to stay:/, at);
+    t.send("\r");
     at = await t.until(/\w ❯ /, at);
     // The words are in no message and in no command: only in what the command printed.
     t.send("/resume find err-zx81\r");

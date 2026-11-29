@@ -70,6 +70,19 @@ test("a secret stops it before anything leaves the machine — named by file and
   assert.ok(!r.out.includes(key));
 });
 
+test("git that cannot be run is said as that, with why — never as a folder to `git init` with empty brackets (FOL-494, Codex)", async () => {
+  const d = repo({ "ok.txt": "fine\n" });
+  const s = await serve({});
+  // No git on the PATH: the CLI itself is started by its own path.
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cli-snap-nogit-"));
+  const r = await cli(["snapshot", "push", d, "--to", "desk", "--url", s.url, "--token", "k"], { env: { PATH: empty } });
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.equal(s.seen.length, 0, "nothing sent");
+  assert.match(r.out, /git could not be run to list the folder's files, so the folder is not sent \(.*ENOENT/);
+  assert.doesNotMatch(r.out, /git init|\(\)/);
+});
+
 test("not a git folder, an unknown verb, and --help (which runs nothing)", async () => {
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cli-snap-plain-"));
   fs.writeFileSync(path.join(plain, "x.txt"), "x");

@@ -25,7 +25,7 @@ import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -15062,18 +15062,22 @@ async function snapshotCmd(positional, flags, layout) {
  */
 async function packFolder(dir) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`${dir} is not a folder`);
-  const git = spawnSync("git", ["-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 });
-  if (git.error || git.status !== 0) {
-    throw new Error(`${dir} is not in a git repository — a snapshot sends what git would commit, so \`git init\` it first (${String(git.stderr ?? git.error?.message ?? "").trim().split("\n")[0]})`);
+  // git and the reads are waited for, not run in one block: `foldrun code` draws its getting-ready row while the
+  // folder is packed, and a large repository held the event loop long enough that the counter stood still.
+  const git = await gitListing(dir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  // git that could not be run is said as that, not as a folder to `git init` (Codex).
+  if (git.error) throw new Error(`git could not be run to list the folder's files, so the folder is not sent (${gitWhy(git)})`);
+  if (git.status !== 0) {
+    throw new Error(`${dir} is not in a git repository — a snapshot sends what git would commit, so \`git init\` it first (${gitWhy(git)})`);
   }
   const { packSnapshot, SnapshotRefused, SNAPSHOT_LIMITS } = await import("@foldrun/core/snapshot-archive");
   const { uploadSecretFindings } = await import("@foldrun/core/scan");
   const names = [...new Set(git.stdout.toString("utf8").split("\0").filter(Boolean))].sort();
   // Of those, the ones git does not track yet: sent because .gitignore does
   // not leave them out — named in the preview (FOL-212).
-  const others = spawnSync("git", ["-C", dir, "ls-files", "-z", "--others", "--exclude-standard"], { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 });
+  const others = await gitListing(dir, ["ls-files", "-z", "--others", "--exclude-standard"]);
   // Not answered: the preview could not name them, so nothing goes (Codex).
-  if (others.error || others.status !== 0) throw new Error(`could not list the files git does not track yet in ${dir}, so the folder is not sent (${String(others.stderr ?? others.error?.message ?? "").trim().split("\n")[0]})`);
+  if (others.error || others.status !== 0) throw new Error(`could not list the files git does not track yet in ${dir}, so the folder is not sent (${gitWhy(others)})`);
   const notTracked = new Set(others.stdout.toString("utf8").split("\0").filter(Boolean));
   const entries = [];
   const left = [];
@@ -15115,9 +15119,11 @@ async function packFolder(dir) {
     if (st.size > SNAPSHOT_LIMITS.maxFileBytes) throw new Error(`${rel} is ${st.size} bytes — the most for one file is ${SNAPSHOT_LIMITS.maxFileBytes}; add it to .gitignore or remove it`);
     total += st.size;
     if (total > SNAPSHOT_LIMITS.maxTotalBytes) throw new Error(`the folder is past ${SNAPSHOT_LIMITS.maxTotalBytes} bytes — leave out build output and dependencies (.gitignore)`);
-    entries.push({ path: rel, mode: st.mode & 0o111 ? 0o755 : 0o644, content: fs.readFileSync(abs) });
+    entries.push({ path: rel, mode: st.mode & 0o111 ? 0o755 : 0o644, content: await fs.promises.readFile(abs) });
   }
   if (!entries.length) throw new Error(`nothing to send — git sees no files in ${dir}`);
+  // A frame drawn before the scan and the packing, which run as one block each.
+  await new Promise((r) => setImmediate(r));
 
   const scan = uploadSecretFindings(entries.map((e) => ({ path: e.path, content: e.content.toString("utf8") })));
   if (scan.findings.length) {
@@ -15139,6 +15145,33 @@ async function packFolder(dir) {
   const paths = entries.map((e) => e.path);
   const untracked = paths.filter((x) => notTracked.has(x));
   return { packed, left, unscanned, summary, paths, untracked };
+}
+
+/** The first line of why git did not answer: its own words, else the error, else its exit status. @param {{ status: number | null, stderr?: Buffer, error?: Error }} r */
+function gitWhy(r) {
+  const said = String(r.stderr?.length ? r.stderr : r.error?.message ?? "").trim().split("\n")[0];
+  return said || `git ended with status ${r.status}`;
+}
+
+/**
+ * `git -C <dir> <args>` with its output as bytes, waited for without holding the event loop, answered in
+ * spawnSync's shape (status, stdout, stderr, error) so packFolder reads it as it did.
+ * @param {string} dir @param {string[]} args
+ * @returns {Promise<{ status: number | null, stdout: Buffer, stderr: Buffer | undefined, error?: Error }>}
+ */
+function gitListing(dir, args) {
+  return new Promise((resolve) => {
+    execFile("git", ["-C", dir, ...args], { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = /** @type {any} */ (err)?.code;
+      const said = Buffer.from(stderr ?? "");
+      // As spawnSync answers: an exit with a status is git's own answer, its stderr the reason; one that could not
+      // start (no git: ENOENT) or was cut (too much output) has no stderr but the error, so the callers'
+      // `stderr ?? error.message` says why instead of "()" (Codex).
+      const started = typeof code === "number";
+      const out = { status: err ? (started ? code : null) : 0, stdout: Buffer.from(stdout ?? ""), stderr: said.length || started || !err ? said : undefined };
+      resolve(err && !started ? { ...out, error: err } : out);
+    });
+  });
 }
 
 /** Throws away what is waiting in the terminal: keys pressed before a
@@ -16124,7 +16157,7 @@ async function codeTurn(s, task, include = []) {
   // From the first moment of the turn the keyboard is read here: nothing
   // typed while the folder packs, uploads or runs waits in the terminal for
   // a prompt to read later (Codex).
-  let typeAhead = startTypeAhead(onInt, undefined, queueOf(s));
+  let typeAhead = turnTypeAhead(s, onInt, undefined);
   // The getting-ready rows show what is typed while the folder is packed and sent (Codex).
   readyInput = { typed: () => typeAhead.text(), hint: () => (typeAhead.running() ? QUEUE_HINT : "") };
   /** The getting-ready rows again after a question, while the folder goes up and the run starts (Codex). */
@@ -16135,7 +16168,7 @@ async function codeTurn(s, task, include = []) {
    *  each is a view over the input line (FOL-434). */
   const keyboardBack = async () => {
     const t = await typeAhead.stop();
-    if (t) s.typeAhead = s.typeAhead ? `${s.typeAhead} ${t}` : t;
+    if (t) keepDraft(s, s.typeAhead ? `${s.typeAhead} ${t}` : t, typeAhead);
   };
   let run;
   let runId;
@@ -16800,7 +16833,10 @@ async function cloudAgentNames(/** @type {any} */ s) {
  * @param {any} s
  * @param {{ agent: string, prompt: string, description: string }} job
  * @param {AbortSignal} signal
- * @param {{ pause: () => void, resume: () => void, typed?: () => string, hint?: () => string }} h
+ * It draws no working row of its own: the turn's rows show it as a job row while it runs (liveCloudRuns), so a
+ * question asked meanwhile by a call beside it is never drawn over, whichever comes first (Codex, FOL-494). Its
+ * lines go through `h.say`, the turn's printer, which holds them while a question is open.
+ * @param {{ say: (line: string) => void }} h
  */
 async function runCloudSub(s, job, signal, h) {
   const { url, flags, ws } = s;
@@ -16808,19 +16844,17 @@ async function runCloudSub(s, job, signal, h) {
   /** @type {string | null} */
   let id = null;
   let unsure = false;
-  let tick = () => {};
   const stop = async () => {
     if (!id) return unsure ? ` A cloud run may have started without its id reaching here (foldrun runs --to ${ws}).` : " Nothing was started.";
     try {
       await remoteCall(url, flags, `${base}/runs/${enc(id)}/stop`, { method: "POST", body: "{}" });
       return ` The cloud run ${id} was told to stop.`;
     } catch {
-      console.log(`  ${c.amber("!")} ${c.grey(`the platform did not take the stop for ${id} — foldrun stop ${id} --to ${plainText(ws)}`)}`);
+      h.say(`  ${c.amber("!")} ${c.grey(`the platform did not take the stop for ${id} — foldrun stop ${id} --to ${plainText(ws)}`)}`);
       return ` The platform did not confirm the stop of ${id}.`;
     }
   };
   if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
-  h.pause();
   try {
     let started;
     try {
@@ -16841,9 +16875,8 @@ async function runCloudSub(s, job, signal, h) {
       throw new Error(`${url} started no run it could name`);
     }
     liveCloudRuns.set(id, { label: `cloud sub-agent ${job.agent}: ${job.description}`, startedAt: Date.now() });
-    console.log(`  ${c.violet("☁")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${id} ·`)} ${c.grey(clipLine(plainText(job.description)))}`);
+    h.say(`  ${c.violet("☁")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${id} ·`)} ${c.grey(clipLine(plainText(job.description)))}`);
     const t0 = Date.now();
-    tick = startTicker(t0, h.typed, h.hint?.() ?? "");
     let faults = 0;
     while (!signal.aborted) {
       try {
@@ -16858,8 +16891,6 @@ async function runCloudSub(s, job, signal, h) {
       }
       break;
     }
-    tick();
-    tick = () => {};
     if (signal.aborted) return { text: `Stopped by the person.${await stop()}`, isError: true };
     const run = await remoteCall(url, flags, `${base}/runs/${enc(id)}`);
     const own = (run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
@@ -16869,19 +16900,16 @@ async function runCloudSub(s, job, signal, h) {
     costNote(s, cloudRow({ kind: "cloud-agent", turn: costTurn(s), label: String(job.agent), run }));
     s.here.cloudAgents = (s.here.cloudAgents ?? 0) + 1;
     const ok = run.status === "completed";
-    console.log(`  ${ok ? c.green("✓") : c.red("✗")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${plainText(String(run.status))} · ${formatSecs((Date.now() - t0) / 1000)} · ${formatCost(cost)}`)}`);
+    h.say(`  ${ok ? c.green("✓") : c.red("✗")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${plainText(String(run.status))} · ${formatSecs((Date.now() - t0) / 1000)} · ${formatCost(cost)}`)}`);
     if (!ok) return { text: `The cloud sub-agent did not finish (run ${id}: ${plainText(String(run.status))}).${reply ? ` What it said:\n\n${reply.slice(0, AGENT_ANSWER_MAX)}` : ""}`, isError: true };
     return { text: `${(reply || "(it gave no answer)").slice(0, AGENT_ANSWER_MAX)}${reply.length > AGENT_ANSWER_MAX ? "\n[cut: the answer was longer]" : ""}\n\n[cloud run ${id} · it ran in the project's sandbox and saw none of this folder; anything it made there stayed there]`, isError: false };
   } catch (err) {
-    tick();
     if (signal.aborted) return { text: `Stopped by the person.${await stop()}`, isError: true };
     // It was started and then lost sight of: stopped, so the job is not paid for twice.
     if (id) return { text: `The cloud sub-agent's run ${id} was started, but its result could not be had (${plainText(explain(err))}).${await stop()} Tell the person; \`foldrun runs ${id} --to ${ws}\` shows what it did. Do not start it again unless they ask.`, isError: true };
     return { text: `The cloud sub-agent could not be run: ${plainText(explain(err))}.${unsure ? ` A run may have started without its id reaching here (foldrun runs --to ${ws}).` : ""} Do the job here, or say what you wanted it for.`, isError: true };
   } finally {
     if (id) liveCloudRuns.delete(id);
-    tick();
-    h.resume();
   }
 }
 
@@ -17489,9 +17517,10 @@ const QUEUE_HINT = "Enter or Tab: queue it for after the turn (/queue)";
  * @param {(text: string) => void} [onSend]
  * @param {{ add: (text: string) => boolean, back: () => string | null }} [queue] add: false when it was not taken (it stays on the line)
  * @param {string} [initial] what is on the line already
+ * @param {boolean} [initialClosed] its list was put away (Esc) or it was pasted: no list until it changes
  */
-function startTypeAhead(onInt, onSend, queue, initial = "") {
-  if (!codeInteractive || !process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") return { text: () => "", running: () => false, stop: async () => "" };
+function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = false) {
+  if (!codeInteractive || !process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") return { text: () => "", running: () => false, stop: async () => "", closedOn: () => null };
   const decoder = new StringDecoder("utf8");
   // A draft the keyboard was stopped on (a prompt came): drawn again as it was (FOL-306).
   // Cut by characters, never inside one (Codex).
@@ -17546,7 +17575,9 @@ function startTypeAhead(onInt, onSend, queue, initial = "") {
   let listTopAt = 0;
   let fileFrom = -1; // where the @path starts, for an @file list
   /** @type {string | null} */
-  let closedFor = null; // Esc, or a paste: no list until the line changes
+  let closedFor = initialClosed && text ? text : null; // Esc, or a paste: no list until the line changes
+  /** @type {string | null} */
+  let closedAtStop = null; // the text its list was put away for when the reader stopped (carried with the draft)
   // Only where the working rows can draw it (as they draw the input line): keys never act on a list not shown.
   const listable = process.stdout.isTTY === true && process.env.TERM !== "dumb" && !process.env.FOLDRUN_NO_TICKER;
   const relist = () => {
@@ -17573,9 +17604,12 @@ function startTypeAhead(onInt, onSend, queue, initial = "") {
     typeAheadCaret = { text, at };
     typeAheadList = { text, hits, at: listAt, top: listTopAt };
   };
-  publish();
   let carry = "";
   let pasting = false;
+  // A draft put back on the line (a queued turn's start) has its list made and shown at once, as typing it would
+  // have: Enter as the first key then takes only a command the person can see under the line (Codex, FOL-494).
+  relist();
+  publish();
   /** @type {NodeJS.Timeout | undefined} */
   let escTimer;
   const onData = (/** @type {Buffer} */ d) => {
@@ -17741,6 +17775,7 @@ function startTypeAhead(onInt, onSend, queue, initial = "") {
           if (process.stdin.listenerCount("data") === 0) process.stdin.pause();
         }
         const t = text;
+        closedAtStop = closedFor !== null && closedFor === t ? t : null;
         set("");
         hits = [];
         publish();
@@ -17751,7 +17786,44 @@ function startTypeAhead(onInt, onSend, queue, initial = "") {
       claimed = true;
       return raw ? t : t.trim();
     },
+    /** After stop(): the text the line's list was put away for (Esc, a paste) when that was all of it, else null. */
+    closedOn: () => closedAtStop,
   };
+}
+
+/**
+ * What goes on the next line when a turn's keyboard stops, local or cloud turn alike: the text, and whether its
+ * list stays away — only when the reader's list was put away (Esc) or the text pasted for exactly this text; a
+ * draft joined to more is a new line (Codex, FOL-494). The next turn's reader and the idle prompt both read it.
+ * @param {any} s @param {string} text @param {{ closedOn?: () => string | null }} reader
+ */
+function keepDraft(s, text, reader) {
+  s.typeAhead = text;
+  const closedOn = reader.closedOn?.();
+  s.typeAheadClosed = text && typeof closedOn === "string" && closedOn.trim() === text ? text : null;
+}
+
+/**
+ * The turn's keyboard, started with what still waits for the line (s.typeAhead) already on it. Only the idle
+ * prompt used to put that text back, so a turn that starts without it (a queued message, a goal's next round)
+ * hid the draft for the whole turn: Enter there could not send it, and it came back joined to whatever was typed
+ * since, on the prompt after. Left where it was when no keyboard is read here, or when it is too long for the line.
+ * @param {any} s
+ * @param {() => void} onInt
+ * @param {((text: string) => void) | undefined} onSend
+ */
+function turnTypeAhead(s, onInt, onSend) {
+  const draft = typeof s.typeAhead === "string" ? s.typeAhead : "";
+  const fits = draft !== "" && [...draft].length <= TYPE_AHEAD_MAX;
+  // A draft whose list was put away (Esc) or that was pasted keeps it away: an unchanged line never reopens a list
+  // Enter could take a command from (Codex, FOL-494).
+  const closed = fits && s.typeAheadClosed === draft;
+  const reader = startTypeAhead(onInt, onSend, queueOf(s), fits ? draft : "", closed);
+  if (fits && reader.running()) {
+    s.typeAhead = "";
+    s.typeAheadClosed = null;
+  }
+  return reader;
 }
 
 /** The keyboard reader started last (FOL-434): an older one's stop leaves the terminal to it. */
@@ -17872,6 +17944,9 @@ function holdReadyTicker() {
   stop?.();
 }
 
+/** How to take down the ticker on the screen now, if one is: startTicker stops it before it draws its own. @type {(() => void) | null} */
+let liveTicker = null;
+
 /** The prompt's lead (account · project) for the input line under a running turn; set by the prompt loop. */
 let tickerLead = "";
 
@@ -17927,6 +18002,60 @@ export function inputView(t, at, room) {
   return { shown: `${lead ? "…" : ""}${text(s, e)}${e < gs.length ? "…" : ""}`, col: lead + width(s, k) };
 }
 
+/** The input line's rows during a turn, as last drawn: the / list under it counts them (FOL-499). */
+let inputRowsNow = 1;
+
+/**
+ * What is typed during a turn, wrapped onto rows of at most `room` cells each, as the idle prompt wraps it
+ * (owner, 29 Nov 2026: "text too long should go to the next line"); one row that slid along under the cursor
+ * made letters seem to jump and vanish (FOL-499). Graphemes stay whole. A text taller than `max` rows shows
+ * the `max` rows around the cursor's, and says which ends are cut: `above` / `below`. `row` is the cursor's
+ * row, an index into `rows`; `col` its cell in that row (0-based). A cursor at the end of a full row goes to
+ * the start of a row of its own, as a terminal puts it.
+ * @param {string} t
+ * @param {number} at an index into t
+ * @param {number} room
+ * @param {number} max
+ * @returns {{ rows: string[], row: number, col: number, above: boolean, below: boolean }}
+ */
+export function inputRows(t, at, room, max) {
+  room = Math.max(1, room);
+  max = Math.max(1, max);
+  /** @type {string[]} */
+  const all = [""];
+  let w = 0;
+  let row = -1;
+  let col = 0;
+  for (const g of graphemes.segment(t)) {
+    const gw = displayWidth(g.segment);
+    // A grapheme that does not fit on the row starts the next one (a wide one is never cut in two).
+    if (w > 0 && w + gw > room) {
+      all.push("");
+      w = 0;
+    }
+    // The cursor stands before this grapheme, where it is drawn.
+    if (row < 0 && g.index >= at) {
+      row = all.length - 1;
+      col = w;
+    }
+    all[all.length - 1] += g.segment;
+    w += gw;
+  }
+  if (row < 0) {
+    // At the end: on a row of its own when the last one is full.
+    if (w >= room) {
+      all.push("");
+      w = 0;
+    }
+    row = all.length - 1;
+    col = w;
+  }
+  if (all.length <= max) return { rows: all, row, col, above: false, below: false };
+  // The cursor's row the last shown, or as low as it can be near the start.
+  const from = Math.min(Math.max(0, row - max + 1), all.length - max);
+  return { rows: all.slice(from, from + max), row: row - from, col, above: from > 0, below: from + max < all.length };
+}
+
 /**
  * @param {number} since
  * @param {() => string} [typed] what is being typed for the next message
@@ -17937,13 +18066,19 @@ export function inputView(t, at, room) {
  * @param {{ input?: boolean }} [opts] input: the input line drawn even with no hint (the getting-ready rows,
  *   a turn that reads the keyboard), so the rows never jump from three to one.
  */
-function startTicker(since, typed = () => "", hint = /** @type {string | (() => string)} */ (""), { input = false } = {}) {
+export function startTicker(since, typed = () => "", hint = /** @type {string | (() => string)} */ (""), { input = false } = {}) {
   // One clock from Enter: the turn's ticker, and one started again after a question, count from when the
   // message was sent, never from later (the clock was seen going back, 2.7s → 1.9s, 26 Nov 2026).
   if (readySince !== null) since = Math.min(since, readySince);
   /** The hint, read on every draw (the getting-ready rows learn it once the turn reads the keyboard). */
   const hintNow = typeof hint === "function" ? hint : () => hint;
   holdReadyTicker();
+  // One ticker on the screen at a time. A second started while one still ran (a cloud sub-agent's own, with the
+  // turn's started again under it by a line printed meanwhile) wrapped console.log in the first's wrapper: once
+  // both were stopped, console.log was left as the first's, and every line after drew its frozen row again —
+  // the counter seen stuck mid-turn (owner, 28 Nov 2026). The one before is taken down first, so the console.log
+  // each one keeps is always the plain one.
+  liveTicker?.();
   if (!process.stdout.isTTY || process.env.FOLDRUN_NO_TICKER) return () => {};
   // A terminal that cannot move its cursor (TERM=dumb) keeps the one row it had: no blank rows, no input line
   // the hint did not ask for — rows it cannot go back up to would stay on the screen.
@@ -17953,11 +18088,13 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
   const jobsOn = roomy && readCodePrefs().jobs !== false;
   const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
   const log = console.log;
+  let stopped = false;
   let shown = false;
-  /** The cells of each line drawn last time (the working row, and the input
+  /** Each line drawn last time, as plain text (the working row, and the input
    *  line when there is one): a terminal made narrower since may have wrapped
-   *  them, so clear() counts their rows at the width there is now (Codex). */
-  /** @type {number[]} */
+   *  them, so clear() counts their rows at the width there is now, a wide
+   *  character moved whole to the next row (Codex). */
+  /** @type {string[]} */
   let drawn = [];
   /** The column the last frame left the cursor at on the input line (1-based), 0 when it was not shown there. */
   let caretCol = 0;
@@ -17998,7 +18135,7 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
   };
   const draw = (advance = true) => {
     const cols = (process.stdout.columns || 80) - 1;
-    const secs = formatSecs((Date.now() - since) / 1000);
+    const secs = tickerSecs((Date.now() - since) / 1000);
     // Everything on one row, measured (Codex): spinner, word, time first;
     // then the rail, what it is doing, and the next message, as room allows.
     let left = cols - displayWidth(`  ⠋ working ${secs}`);
@@ -18026,14 +18163,14 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
     const jobs = jobsOn ? liveJobs() : [];
     const jobLines = jobs.slice(0, JOB_ROWS_MAX).map((j, k) => {
       const spin = c.sweep(frames[(frame + k * 3) % frames.length], HUE.violet, HUE.cyan, ((frame + k * 3) % 10) / 5);
-      const when = formatSecs((Date.now() - j.startedAt) / 1000);
+      const when = tickerSecs((Date.now() - j.startedAt) / 1000);
       const tail = ` · ${when}${j.id ? ` · ${j.id}` : ""}`;
       const room = cols - displayWidth(`    ⠋ ${j.where} · `) - displayWidth(tail);
       const label = room > 8 ? clipCells(oneLine(j.label), room) : "";
       return `    ${spin} ${c.cyan(j.where)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}`;
     });
     if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides these`)}`);
-    const jobWidths = jobLines.map((l) => displayWidth(plainText(l)));
+    const jobTexts = jobLines.map((l) => plainText(l));
     // (TERM=dumb: the two rows it always had when a hint asked for them, no blank rows.)
     if (hintText || input) {
       // Two rows: the working row, then the input line — what is typed, its
@@ -18047,18 +18184,29 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
       // terminal tests wait for), so nothing takes a running turn for one.
       const lead = tickerLead && full - displayWidth(`${tickerLead} `) >= 20 ? tickerLead : "";
       const room = full - (lead ? displayWidth(`${lead} `) : 0);
-      // What is typed, the part around the cursor in view (FOL-348); the cursor's cell in it.
+      // What is typed, wrapped onto as many rows as it takes (FOL-499) where the cursor can go up to them; one
+      // row with the part around the cursor in view where it cannot (TERM=dumb, FOL-348).
       const view = inputView(t, caret, Math.max(1, room));
-      const typedText = t ? view.shown : c.dim(clipCells(hintText, Math.max(1, room)));
+      const lines = roomy && t ? inputRows(t, caret, Math.max(1, room), Math.max(1, Math.min(10, Math.floor(((process.stdout.rows || 24) - 6) / 3)))) : null;
+      const typedText = t ? (lines ? /** @type {string} */ (lines.rows[0]) : view.shown) : c.dim(clipCells(hintText, Math.max(1, room)));
       // No hint: nothing reads the keyboard now (a turn getting ready, a reader handed back). The row is kept, so
       // the rows do not jump, but no input line and no cursor is drawn on it — a key typed then is never shown as
       // if it were taken (FOL-434: the owner's `/per` under "working", with no hint, was the terminal's own echo).
       const reading = Boolean(hintText) || Boolean(t);
-      const second = reading ? `  ${lead ? `${lead}\u00a0` : ""}❯ ${t ? view.shown : clipCells(hintText, Math.max(1, room))}${waiting}` : waiting ? `  ${waiting}` : "";
-      const inputRow = reading ? `  ${lead ? `${c.bold(c.cyan(lead))}\u00a0` : ""}${c.violet("❯")} ${typedText}${waiting ? c.cyan(waiting) : ""}` : waiting ? `  ${c.cyan(waiting)}` : "";
+      const last = lines ? lines.rows.length - 1 : 0;
+      // The rows after the first start under the first's text, so the message reads as one block; "…" in the
+      // cell before the text marks rows cut above or below (FOL-499).
+      const indent = displayWidth(`  ${lead ? `${lead}\u00a0` : ""}❯ `);
+      const second = reading ? `  ${lead ? `${lead}\u00a0` : ""}❯ ${t ? (lines ? /** @type {string} */ (lines.rows[0]) : view.shown) : clipCells(hintText, Math.max(1, room))}${last === 0 ? waiting : ""}` : waiting ? `  ${waiting}` : "";
+      const firstMark = lines?.above || (lines?.below && last === 0) ? c.dim("…") : " ";
+      const inputRow = reading ? `  ${lead ? `${c.bold(c.cyan(lead))}\u00a0` : ""}${c.violet("❯")}${firstMark}${typedText}${waiting && last === 0 ? c.cyan(waiting) : ""}` : waiting ? `  ${c.cyan(waiting)}` : "";
+      const moreRows = lines ? lines.rows.slice(1).map((r, k) => `${" ".repeat(indent - 1)}${lines.below && k === last - 1 ? c.dim("…") : " "}${r}${waiting && k === last - 1 ? c.cyan(waiting) : ""}`) : [];
+      const moreTexts = moreRows.map((r) => plainText(r));
+      inputRowsNow = 1 + moreRows.length;
       // The cursor where the next key goes: after the chevron while the line is empty, at its column in what
-      // is typed otherwise (1-based). A terminal that cannot move its cursor (TERM=dumb) keeps it hidden.
-      const cursorAt = roomy && reading ? displayWidth(`  ${lead ? `${lead}\u00a0` : ""}❯ `) + (t ? view.col : 0) + 1 : 0;
+      // is typed otherwise (1-based), on its own row. A terminal that cannot move its cursor (TERM=dumb) keeps it hidden.
+      const caretRow = lines ? lines.row : 0;
+      const cursorAt = roomy && reading ? indent + (t ? (lines ? lines.col : view.col) : 0) + 1 : 0;
       // The / list (or @file list) under the input line, as the prompt draws it (FOL-434): only under the text it
       // was made for, and only where the cursor can come back up to the line.
       const list = typeAheadList;
@@ -18068,8 +18216,10 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
       const listTopNow = list.at < list.top ? list.at : list.at >= list.top + fit ? list.at - fit + 1 : list.top;
       const listed = roomy && t && fit >= 2 && list.text === t && list.hits.length ? listRows(list.hits, list.at, listTopNow, cols - 2, fit).map((r) => `  ${r}`) : [];
       lastList = listKey();
-      paint(roomy ? ["", head, ...jobLines, "", inputRow, ...listed] : [head, inputRow], cursorAt, listed.length);
-      drawn = roomy ? [0, displayWidth(plainText(head)), ...jobWidths, 0, displayWidth(second)] : [displayWidth(plainText(head)), displayWidth(second)];
+      // The cursor goes back up to its own row: the rows under it (the rest of the message, the list) are below
+      // where the next frame starts counting, and its \x1b[J clears them with the rest (FOL-499).
+      paint(roomy ? ["", head, ...jobLines, "", inputRow, ...moreRows, ...listed] : [head, inputRow], cursorAt, last - caretRow + listed.length);
+      drawn = roomy ? ["", plainText(head), ...jobTexts, "", second, ...moreTexts.slice(0, caretRow)] : [plainText(head), second];
       shown = true;
       return;
     }
@@ -18078,21 +18228,21 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
     const room = left - displayWidth(" · next: ");
     const shownText = t && room > 8 ? clipCellsEnd(t, room) : "";
     const row = `${head}${waiting ? c.cyan(waiting) : ""}${shownText ? `${c.dim(" · next: ")}${shownText}` : ""}`;
-    const rowWidth = displayWidth(plainText(`${head}${waiting}${shownText ? ` · next: ${shownText}` : ""}`));
+    const rowText = plainText(`${head}${waiting}${shownText ? ` · next: ${shownText}` : ""}`);
     lastList = listKey();
     paint(roomy ? ["", row, ...jobLines] : [row]);
-    drawn = roomy ? [0, rowWidth, ...jobWidths] : [rowWidth];
+    drawn = roomy ? ["", rowText, ...jobTexts] : [rowText];
     shown = true;
   };
   /** Back to the first row drawn, counted at the width there is now (a narrower terminal wraps them). */
   const upToFirst = () => {
     const cols = Math.max(1, process.stdout.columns || 80);
-    let up = drawn.reduce((n, w) => n + Math.max(1, Math.ceil(w / cols)), 0) - 1;
+    let up = drawn.reduce((n, t) => n + wrappedRows(t, cols).rows, 0) - 1;
     // The cursor stands on the input line at its column, not at the end: when a narrower terminal wraps that
     // line, it is on one of its first rows, and the rows below it are not to go up (FOL-348, Codex).
     if (caretCol > 0 && drawn.length) {
-      const lastRows = Math.max(1, Math.ceil(/** @type {number} */ (drawn[drawn.length - 1]) / cols));
-      up -= lastRows - 1 - Math.min(lastRows - 1, Math.floor((caretCol - 1) / cols));
+      const last = wrappedRows(/** @type {string} */ (drawn[drawn.length - 1]), cols, caretCol - 1);
+      up -= last.rows - 1 - last.caretRow;
     }
     // In steps of at most 99 rows (the controls the guard lets through), however far it reflowed (Codex).
     let moves = "";
@@ -18105,11 +18255,18 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
     shown = false;
   };
   console.log = (...args) => {
+    // Kept by someone after this ticker stopped: the line alone, never this ticker's rows drawn again.
+    if (stopped) return log(...args);
     // The line printed and the rows drawn again under it as one update, where the terminal has it.
     writeControl("\x1b[?2026h");
     clear();
-    log(...args);
-    draw(false);
+    try {
+      log(...args);
+    } finally {
+      // Stopped while the line was made (Codex): no frozen row drawn after it; the update is closed either way.
+      if (stopped) writeControl("\x1b[?2026l");
+      else draw(false);
+    }
   };
   // The cursor hidden while the line redraws, so it does not jump along it; shown again however the process ends,
   // and the rows taken down with it, so none is left above the shell's prompt (Codex).
@@ -18146,10 +18303,10 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
     }
   }, 40);
   draw();
-  let stopped = false;
-  return () => {
+  const stop = () => {
     if (stopped) return;
     stopped = true;
+    if (liveTicker === stop) liveTicker = null;
     clearInterval(timer);
     clearInterval(keys);
     clear();
@@ -18159,6 +18316,8 @@ function startTicker(since, typed = () => "", hint = /** @type {string | (() => 
     process.off("SIGTERM", onTerm);
     console.log = log;
   };
+  liveTicker = stop;
+  return stop;
 }
 
 /**
@@ -18725,24 +18884,40 @@ async function codeSecond(url, flags, ws, agent, want, s) {
  * Enter to choose, Esc, q or Ctrl-C for none. `tick` is ticked and where
  * the cursor starts.
  * `signal` aborting, or the keyboard closing, is none too.
- * @param {{ title: string, subtitle?: string, choices: Array<{ v: string, name: string, note: string }>, tick?: string | null, start?: string, signal?: AbortSignal }} o
+ * `search` (a list that can be searched, /resume's): every key typed goes into a search line instead — the
+ * rows shown are those holding every word typed, under a first row that is `search.prefix` + the words
+ * (/resume find …, what was said in them); Backspace takes a letter back, Esc empties the line, then cancels.
+ * @param {{ title: string, subtitle?: string, choices: Array<{ v: string, name: string, note: string }>, tick?: string | null, start?: string, signal?: AbortSignal, search?: { prefix: string, name: string, note: string, hint: string } }} o
  * @returns {Promise<string | null>}
  */
-function pickOne({ title, subtitle = "", choices, tick = null, start = undefined, signal = undefined }) {
+function pickOne({ title, subtitle = "", choices: all, tick = null, start = undefined, signal = undefined, search = undefined }) {
   holdReadyTicker();
+  let choices = all;
+  let query = "";
+  // The rows holding every word typed, the search of what was said in them first (owner, 28 Nov 2026).
+  const filter = () => {
+    const words = searchWords(query);
+    choices = !words.length || !search ? all : [{ v: `${search.prefix}${query.trim()}`, name: `${search.name} “${query.trim()}”`, note: search.note }, ...all.filter((x) => words.every((w) => `${x.name} ${x.note}`.toLowerCase().includes(w)))];
+    // Nothing searched (cleared with Esc, Backspace or Ctrl-U): the list as it opened, Enter doing what it did then (Codex).
+    at = words.length ? 0 : first;
+  };
   // The cursor starts at `start` when it is given (a command's list: what it did typed alone), else at the tick.
-  let at = Math.max(0, choices.findIndex((x) => x.v === (start === undefined ? tick : start)));
-  const width = Math.max(...choices.map((x) => x.name.length));
+  const first = Math.max(0, all.findIndex((x) => x.v === (start === undefined ? tick : start)));
+  let at = first;
   const fit = (/** @type {string} */ t) => clipCells(t, (process.stdout.columns || 80) - 3);
+  const searchRoom = () => Math.max(1, (process.stdout.columns || 80) - 1 - displayWidth("  ⌕ "));
   const rows = () => {
+    const width = Math.max(...choices.map((x) => x.name.length));
     // A list taller than the terminal shows a window that follows the
     // cursor (the whole catalogue of models is longer than a screen).
-    const room = Math.max(3, (process.stdout.rows || 24) - (subtitle ? 8 : 7));
+    const room = Math.max(3, (process.stdout.rows || 24) - (subtitle ? 8 : 7) - (search ? 1 : 0));
     const from = choices.length <= room ? 0 : Math.min(Math.max(0, at - Math.floor(room / 2)), choices.length - room);
     const to = Math.min(choices.length, from + room);
     return [
       `  ${c.bold(fit(title))}`,
       ...(subtitle ? [`  ${c.dim(fit(subtitle))}`] : []),
+      // Clipped to the room after its own lead ("  ⌕ "), so it stays one row and the redraw goes up as far (Codex).
+      ...(search ? [`  ${c.cyan("⌕")} ${query ? clipCellsEnd(plainText(query), searchRoom()) : c.dim(clipCells(search.hint, searchRoom()))}`] : []),
       "",
       ...(from > 0 ? [`    ${c.dim(`↑ ${from} more`)}`] : []),
       ...choices.slice(from, to).map((x, j) => {
@@ -18755,7 +18930,7 @@ function pickOne({ title, subtitle = "", choices, tick = null, start = undefined
       }),
       ...(to < choices.length ? [`    ${c.dim(`↓ ${choices.length - to} more`)}`] : []),
       "",
-      `  ${c.dim(fit("↑↓ to move · Enter to choose · Esc to cancel"))}`,
+      `  ${c.dim(fit(search ? `type to search · ↑↓ to move · Enter to choose · Esc to ${query ? "clear" : "cancel"}` : "↑↓ to move · Enter to choose · Esc to cancel"))}`,
     ];
   };
   let drawn = 0;
@@ -18789,6 +18964,27 @@ function pickOne({ title, subtitle = "", choices, tick = null, start = undefined
     };
     /** One key; true when the picker is over. */
     const key = (/** @type {string} */ k) => {
+      // A searchable list: letters (j, k, q and digits too) go into the search line, arrows still move.
+      if (search && k !== "\x1b" && k !== "\x03" && !k.startsWith("\x1b")) {
+        if (k === "\r" || k === "\n") {
+          if (!choices.length) return false;
+        } else {
+          if (k === "\x7f" || k === "\b") query = [...query].slice(0, -1).join("");
+          else if (k === "\x15") query = "";
+          else if (/^[^\x00-\x1f\x7f]$/u.test(k) && query.length < 200) query += k;
+          else return false;
+          filter();
+          draw();
+          return false;
+        }
+      }
+      if (search && query && k === "\x1b") {
+        query = "";
+        filter();
+        draw();
+        return false;
+      }
+      if (!choices.length && k !== "\x1b" && k !== "\x03") return false;
       if (k === "\x1b[A" || k === "\x1bOA" || k === "k") at = (at + choices.length - 1) % choices.length;
       else if (k === "\x1b[B" || k === "\x1bOB" || k === "j") at = (at + 1) % choices.length;
       else if (k === "\r" || k === "\n") return done(/** @type {{ v: string }} */ (choices[at]).v), true;
@@ -18812,7 +19008,22 @@ function pickOne({ title, subtitle = "", choices, tick = null, start = undefined
           else if (seq[0] === "\x1b[201~") pasted = false;
           else if (!pasted) key(seq[0]);
         } else if (pasted) {
-          buf = buf.slice(/** @type {string} */ ([...buf][0]).length);
+          // Pasted into a search line as words, never as a key (FOL-434; Codex): up to the next control sequence,
+          // line breaks and tabs as spaces, other controls (Ctrl-C, Ctrl-U, Backspace) dropped; then one filter
+          // and one draw for the whole of it.
+          const end = buf.indexOf("\x1b");
+          // The paste's end mark cut across two reads: wait for the rest of it, never drop its Esc.
+          if (end === 0 && /^\x1b(?:\[[0-?]*[ -/]*|O)?$/.test(buf)) return;
+          const text = end < 0 ? buf : end === 0 ? "\x1b" : buf.slice(0, end);
+          buf = buf.slice(text.length);
+          if (search) {
+            const add = text.replace(/[\r\n\t]/g, " ").replace(/[\x00-\x1f\x7f]/g, "");
+            if (add) {
+              query = [...`${query}${add}`].slice(0, 200).join("");
+              filter();
+              draw();
+            }
+          }
         } else if (buf[0] === "\x1b" && /^\x1b(?:\[[0-?]*[ -/]*|O)?$/.test(buf)) {
           lone = setTimeout(() => !over && (buf = "", key("\x1b")), 40);
           return;
@@ -20240,7 +20451,7 @@ async function codeLocalTurn(s, text) {
   };
   // Not during /compact (s.noSteer): that turn takes no message, so Enter queues (Codex).
   const onSend = steers && !s.noSteer ? onSendNow : undefined;
-  let typeAhead = startTypeAhead(onInt, onSend, queueOf(s));
+  let typeAhead = turnTypeAhead(s, onInt, onSend);
   // The input line's hint, when the keyboard is read for this turn (FOL-325).
   const inputHint = () => (typeAhead.running() ? (onSend ? STEER_HINT : QUEUE_HINT) : "");
   // What is typed shows on the working line as it is typed, on every turn on this computer (FOL-306).
@@ -21445,6 +21656,9 @@ async function codeLocalTurn(s, text) {
                 changes = `It changed ${named}, but its patch did not go in: ${plainText(explain(err))}`;
               }
             }
+            // The turn goes on after the patch: its working row comes back, not only at the model's next tool call
+            // (a reply with none left the turn with no row at all until it ended).
+            if (!cancel.asked && !turnOver && !questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
           }
         }
         const head = ok ? answer || "(it gave no answer)" : `It did not finish.${answer ? ` What it had said:\n\n${answer}` : ""}`;
@@ -21476,13 +21690,8 @@ async function codeLocalTurn(s, text) {
       if (job.where === "cloud") {
         if (typeof s.turnCeilingUsd === "number") return { text: "This turn has a spend ceiling the person set, and a cloud agent's cost is not counted in it — so no cloud agent is started in this turn. Do the work here, or tell the person what is left for a cloud agent.", isError: true };
         return runCloudSub(s, { agent: job.cloudAgent, prompt: job.prompt, description: job.description }, signal, {
-          typed: typedNow,
-          hint: inputHint,
-          pause: () => stopTicker(),
-          resume: () => {
-            stopTicker();
-            if (!cancel.asked && !turnOver && !questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
-          },
+          // Printed over the turn's rows, or held until the question on the screen is answered (FOL-382).
+          say: (line) => (questionOpen ? heldNotices.push(() => console.log(line)) : console.log(line)),
         });
       }
       const left = AGENT_TURNS_A_TURN - agentTurns;
@@ -22075,7 +22284,7 @@ async function codeLocalTurn(s, text) {
     // The same handing back a prompt may be waiting on (Codex): whichever took the text, it is counted once.
     const typed = (await typeAhead.stop(true)).trim();
     if (pending.some((e) => e.sent)) console.log(`  ${c.dim("the agent did not get to your message: it is on the next line, to send")}`);
-    s.typeAhead = [s.typeAhead, ...pending.splice(0).map((e) => e.t), typed].filter(Boolean).join(" ");
+    keepDraft(s, [s.typeAhead, ...pending.splice(0).map((e) => e.t), typed].filter(Boolean).join(" "), typeAhead);
     process.off("SIGINT", onInt);
   }
   const ok = result?.subtype === "success" && !result?.is_error;
@@ -25227,7 +25436,7 @@ function listFit() {
   // Counted as if the job rows were on (no file read per key): at worst a row spare.
   const jobs = liveJobs().length;
   const jobRows = Math.min(jobs, JOB_ROWS_MAX) + (jobs > JOB_ROWS_MAX ? 1 : 0);
-  return Math.min(LIST_ROWS, (process.stdout.rows || 24) - (4 + jobRows) - 2);
+  return Math.min(LIST_ROWS, (process.stdout.rows || 24) - (4 + jobRows) - 2 - (inputRowsNow - 1));
 }
 
 /** The first of a list shown, moved only as far as keeps the chosen one in view. */
@@ -25327,6 +25536,11 @@ function slashMenu(rl, all, promptCells, status = () => /** @type {string[]} */ 
   return {
     refresh,
     erase,
+    /** The list kept away for this line until it changes: a draft put back whose list was put away or that was pasted. */
+    closeFor(/** @type {string} */ line) {
+      closedFor = line;
+      hits = [];
+    },
     get open() {
       return shown > 0 && listing;
     },
@@ -25695,8 +25909,11 @@ async function readCodeMessage(state, completer, s) {
     rl.prompt();
     // What was typed while the last turn ran: on the line, to edit or send.
     if (s?.typeAhead) {
+      // Its list put away, or pasted, during the turn: not opened again here for the same line (Codex, FOL-494).
+      if (s.typeAheadClosed === s.typeAhead) menu?.closeFor(s.typeAhead);
       rl.write(s.typeAhead);
       s.typeAhead = "";
+      s.typeAheadClosed = null;
     }
     // The status line from the start, not only after a key (FOL-269).
     if (menu) setImmediate(() => !settled && menu.refresh());
