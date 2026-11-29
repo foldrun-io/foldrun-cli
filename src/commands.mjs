@@ -2910,6 +2910,12 @@ export class HttpError extends Error {
     super(message);
     this.status = status;
     this.body = body;
+    /** The API's error `code`, from `error.code` or the top level (FOL-482: request_reused, request_pending, …). @type {string | undefined} */
+    this.code = undefined;
+    /** The run the error names, from `error.runId` or the top level. @type {string | undefined} */
+    this.runId = undefined;
+    /** Retry-After, in milliseconds, when the platform sent one. @type {number | undefined} */
+    this.retryAfterMs = undefined;
   }
 }
 
@@ -2940,9 +2946,11 @@ function retryAfterMs(res, seconds) {
  * whether it might have been done. `route: false` asks exactly `url` (a
  * check of what that address itself says).
  * @param {string} url @param {string} apiPath @param {RequestInit} [init]
- * @param {{ token?: string, seconds?: number, route?: boolean }} [opts]
+ * `retry: false` turns the one internal retry off: a caller that must see every send itself (startRun, FOL-482: a
+ * 429 hidden by a retry, then a Ctrl-C before the second send, would read as "nothing was sent") owns the backoff.
+ * @param {{ token?: string, seconds?: number, route?: boolean, retry?: boolean }} [opts]
  */
-async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, route = true } = {}) {
+async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, route = true, retry = true } = {}) {
   const routes = route && groupOf(url) ? credentialsDir() : null;
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   const method = (init.method ?? "GET").toUpperCase();
@@ -2970,7 +2978,7 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
     return `${unknown}${next ? `${unknown ? "; " : " — "}the next request goes through ${hostOf(next)}` : ""}`;
   };
   const attempt = async () => {
-    if (stop?.aborted || stopBefore?.aborted) throw new Error(`stopped before ${method} ${target.pathname} was sent`);
+    if (stop?.aborted || stopBefore?.aborted) throw Object.assign(new Error(`stopped before ${method} ${target.pathname} was sent`), { notSent: true });
     try {
       return await fetch(target, { ...rest, headers, signal: stop ? AbortSignal.any([stop, AbortSignal.timeout(seconds * 1000)]) : AbortSignal.timeout(seconds * 1000) });
     } catch (err) {
@@ -2987,14 +2995,15 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   // read, and a write that carries its Idempotency-Key (all of ours do — the
   // platform answers the second with the first's result, never a second run).
   const repeatable = !WRITE_METHODS.has(method) || method === "PUT" || method === "DELETE" || Boolean(/** @type {any} */ (headers)["idempotency-key"]);
-  if ((method === "GET" && RETRY_STATUS.has(res.status)) || (res.status === 429 && repeatable)) {
+  if (retry && ((method === "GET" && RETRY_STATUS.has(res.status)) || (res.status === 429 && repeatable))) {
     await sleep(retryAfterMs(res, seconds));
     res = await attempt();
   }
   if (routes) noteWorked(routes, url, target.origin);
   updateNotice(res);
   const refused = await versionRefusal(res, target);
-  if (refused) throw new Error(refused);
+  // The platform answered and did nothing: a final refusal, never a lost answer (FOL-482).
+  if (refused) throw Object.assign(new Error(refused), { definite: true });
   return res;
 }
 
@@ -3283,10 +3292,10 @@ async function renewedToken(url, flags) {
  * that is down — and used to be read as {} and reported as a bare "HTTP
  * 403". Now the status, the content-type and the first line say so.
  * @param {string} url @param {Record<string, any>} flags @param {string} apiPath @param {RequestInit} [init]
- * @param {{ seconds?: number, sent?: { token?: string } }} [opts] sent: filled with the token the call went as
+ * @param {{ seconds?: number, sent?: { token?: string }, retry?: boolean }} [opts] sent: filled with the token the call went as; retry: false — no internal retry (see remoteFetch)
  * @returns {Promise<any>}
  */
-async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent } = {}) {
+async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry } = {}) {
   const token = await renewedToken(url, flags);
   // Which sign-in the call went as, for a caller that keeps the answer for it (a renewal may change it).
   if (sent) sent.token = String(token ?? "");
@@ -3294,7 +3303,7 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent } = {}
     url,
     apiPath,
     { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } },
-    { token, seconds: seconds ?? timeoutSeconds(flags) },
+    { token, seconds: seconds ?? timeoutSeconds(flags), ...(retry === false ? { retry: false } : {}) },
   );
   const text = await res.text();
   let body;
@@ -3315,10 +3324,314 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent } = {}
     // reader hunting for an outage that never happened.
     // The account's waiting limit (FOL-100): the sentence says why; where
     // to see the figures is the CLI's to add.
-    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 429 ? rateLimitHint(res, body) : body?.code === "waiting_cap" ? " — `foldrun usage compute` shows the runs waiting and the limit" : billingRefusalHint(body);
-    throw new HttpError(`${body.error ?? `${apiPath} → HTTP ${res.status}`}${hint}`, res.status, body);
+    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 429 ? rateLimitHint(res, body) : (body?.code ?? body?.error?.code) === "waiting_cap" ? " — `foldrun usage compute` shows the runs waiting and the limit" : billingRefusalHint(body);
+    // The API's error envelope ({type:"error", error:{message, code, runId}}) holds the sentence in error.message;
+    // read as a string it printed "[object Object]".
+    const said = typeof body?.error === "string" ? body.error : typeof body?.error?.message === "string" ? body.error.message : "";
+    const failure = new HttpError(`${said || `${apiPath} → HTTP ${res.status}`}${hint}`, res.status, body);
+    // Where the platform put them: in the envelope's `error`, or at the top level (older answers).
+    const code = body?.error?.code ?? body?.code;
+    if (typeof code === "string") /** @type {any} */ (failure).code = code;
+    const failedRun = body?.error?.runId ?? body?.runId;
+    if (typeof failedRun === "string") /** @type {any} */ (failure).runId = failedRun;
+    const after = res.headers.get("retry-after");
+    if (after) /** @type {any} */ (failure).retryAfterMs = retryAfterMs(res, 60);
+    throw failure;
   }
   return body;
+}
+
+// ------------------------------------------------- starting a run, safely (FOL-482)
+
+/** What the platform allows as a `request` id: 8–128 of [A-Za-z0-9._-], a letter or digit first. */
+export const REQUEST_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/;
+
+/**
+ * A start whose answer was lost and could not be found again. It is NOT "not started": the run may exist and
+ * bill. `request` is the id that finds it.
+ */
+export class StartUnknownError extends Error {
+  /** @param {string} request @param {string} ws @param {string} why @param {string} [profile] the account the start used @param {string} [url] the platform it was sent to */
+  constructor(request, ws, why, profile, url) {
+    // The account goes in the command: run under another signed-in account, the same project name answers
+    // "no run" there while this one bills (Codex, FOL-482).
+    super(`whether the run started is UNKNOWN (${why}) — \`foldrun runs --request ${request} --to ${ws}${profile && profile !== TOKEN_START ? ` --profile ${profile}` : ""}${profile === TOKEN_START && url ? ` --url ${url}` : ""}\`${profile === TOKEN_START ? " (with the same key this start used: --token or FOLDRUN_TOKEN)" : ""} shows the run if there is one; do not start it again before looking`);
+    this.request = request;
+    this.name = "StartUnknownError";
+  }
+}
+
+const START_TRIES = 4;
+
+/** The longest a platform that knows `request` is trusted to still hold an id: proof of support is not proof of retention. */
+// 20 hours: a platform that knows request ids keeps a run's request record at least a day (the shortest
+// runs.retention_days is 1) and a header key's answer 24 hours, so inside 20 hours a repeat is always answered
+// with the first run; past it the record may be pruned and a resend could start a second one (Codex, FOL-482).
+const RESEND_LIMIT_MS = 20 * 3_600_000;
+const TOKEN_START = "\u0000token";
+/** The signed-in account a start used, for the find command; null when it cannot be told. @param {Record<string, any>} flags */
+function profileOfStart(flags) {
+  // A start made with a key of its own (--token, FOLDRUN_TOKEN) was not made by any saved profile: naming one
+  // would ask another account. The command then says to use the same key.
+  if (typeof flags.token === "string" || env("FOLDRUN_TOKEN")) return TOKEN_START;
+  try {
+    const p = chosenProfile(flags);
+    return p && typeof p.name === "string" ? p.name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Who a pending record belongs to: the key the call sends — a --token or FOLDRUN_TOKEN (by a hash of it), else the
+ * credentials profile's account (the id /v1/me names, saved at login), else the profile's name. Never throws.
+ * @param {string} _url @param {Record<string, any>} flags @returns {string}
+ */
+export function accountKey(_url, flags) {
+  try {
+    const token = flags.token ?? env("FOLDRUN_TOKEN");
+    if (typeof token === "string" && token) return `token:${crypto.createHash("sha256").update(token).digest("hex").slice(0, 24)}`;
+    const p = chosenProfile(flags);
+    if (p) return `account:${String(p.account ?? p.name ?? "")}`;
+  } catch {
+    /* no sign-in: nobody's */
+  }
+  return "";
+}
+
+/** How long to wait between tries to learn what a lost start did; short, and settable so tests need not sleep. */
+const startBackoffMs = (/** @type {number} */ i) => {
+  const set = Number(env("FOLDRUN_START_BACKOFF_MS"));
+  return Number.isFinite(set) && set >= 0 && env("FOLDRUN_START_BACKOFF_MS") !== undefined ? set : 500 * 2 ** i;
+};
+
+/**
+ * Where a start's id is kept until its run id is known, so a koder that is killed (or whose answer was lost) can
+ * find the run again: ONE FILE PER START in a directory beside the saved sessions, named by the request id. Nothing
+ * is read-modified-written, so two koder processes never lose each other's records; a record is added by a temp file
+ * and a rename, and dropped by deleting its one file. Kept apart from the session's own record so a script's one-off
+ * cloud turn in a folder that works locally still leaves it.
+ * @typedef {{ request: string, ws: string, url: string, agent: string, at: string, context?: string, dir?: string, account?: string }} PendingStart
+ */
+const pendingDir = () => path.join(credentialsDir(), "code-pending-starts");
+
+/** The starts of this folder, platform, project and ACCOUNT that never learnt their run id. @param {string} dir @param {string} url @param {string} ws @param {string} [account] */
+export function pendingStarts(dir, url, ws, account = "") {
+  const folder = path.resolve(dir);
+  /** @type {PendingStart[]} */
+  const out = [];
+  let names;
+  try {
+    names = fs.readdirSync(pendingDir());
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    if (!name.endsWith(".json") || name.startsWith(".")) continue;
+    try {
+      const p = JSON.parse(fs.readFileSync(path.join(pendingDir(), name), "utf8"));
+      if (p && typeof p.request === "string" && REQUEST_ID_SHAPE.test(p.request) && `${p.request}.json` === name && p.dir === folder && p.url === url && p.ws === ws && (p.account ?? "") === account && typeof p.agent === "string") out.push(p);
+    } catch {
+      /* half-written or not ours: skipped */
+    }
+  }
+  return out.sort((x, y) => String(x.at).localeCompare(String(y.at)));
+}
+
+/** Throws when it cannot be written (startRun warns and still sends). @param {string} dir @param {PendingStart} rec */
+export function pendingAdd(dir, rec) {
+  if (!REQUEST_ID_SHAPE.test(rec.request)) throw new Error("not a request id");
+  const root = pendingDir();
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const temp = path.join(root, `.${rec.request}.${process.pid}.${crypto.randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(temp, JSON.stringify({ ...rec, dir: path.resolve(dir) }, null, 2), { mode: 0o600 });
+    fs.renameSync(temp, path.join(root, `${rec.request}.json`));
+  } catch (err) {
+    fs.rmSync(temp, { force: true });
+    throw err;
+  }
+}
+
+/** Only the record of the same account is removed. @param {string} _dir @param {string} request @param {string} [account] */
+export function pendingDrop(_dir, request, account = "") {
+  try {
+    if (!REQUEST_ID_SHAPE.test(request)) return;
+    const file = path.join(pendingDir(), `${request}.json`);
+    if ((JSON.parse(fs.readFileSync(file, "utf8"))?.account ?? "") !== account) return;
+    fs.rmSync(file, { force: true });
+  } catch {
+    /* a record left behind is only looked up again, and found or not */
+  }
+}
+
+/**
+ * Platforms (by url) that have shown they know `request` — a start answer or a list row carrying it. One that has
+ * not may be older than FOL-482 and replay an Idempotency-Key for only 24 hours.
+ * @type {Set<string>}
+ */
+const knowsRequest = new Set();
+
+/**
+ * What the platform says about a request id: the run it started, nothing (the platform answered, and every row it
+ * listed carries `request`, or it listed none), or unknown (it could not be asked, its answer was not a list, or
+ * it is a platform that ignores ?request= and lists untagged rows — those say nothing about this id). Starts nothing.
+ * @param {string} url @param {Record<string, any>} flags @param {string} ws @param {string} request
+ * @returns {Promise<{ state: "found", runId: string } | { state: "none" } | { state: "unknown" }>}
+ */
+export async function lookupRequest(url, flags, ws, request) {
+  try {
+    const answer = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs?request=${encodeURIComponent(request)}`, {}, { seconds: 15 });
+    if (!Array.isArray(answer?.runs)) return { state: "unknown" };
+    const rows = answer.runs;
+    if (rows.some((/** @type {any} */ r) => typeof r?.request === "string")) knowsRequest.add(url);
+    // Only a row that names this request is taken: a platform too old to know ?request= ignores it and lists its
+    // runs, and its rows carry no `request`, so a lone row there must never be mistaken for this start.
+    const row = rows.find((/** @type {any} */ r) => r?.request === request);
+    const id = row?.id ?? row?.runId;
+    if (typeof id === "string" && RUN_ID_SHAPE.test(id)) return { state: "found", runId: id };
+    if (rows.length === 0 || rows.every((/** @type {any} */ r) => typeof r?.request === "string")) return { state: "none" };
+    return { state: "unknown" };
+  } catch {
+    return { state: "unknown" };
+  }
+}
+
+/**
+ * The run a request id started, or null: `GET …/runs?request=<id>`, which starts nothing. Null also when the
+ * platform cannot be asked just now — the caller then sends the same start again, which is safe by the id.
+ * @param {string} url @param {Record<string, any>} flags @param {string} ws @param {string} request
+ * @returns {Promise<{ runId: string, request: string, replayed: true, recovered: true } | null>}
+ */
+export async function runOfRequest(url, flags, ws, request) {
+  const got = await lookupRequest(url, flags, ws, request);
+  return got.state === "found" ? { runId: got.runId, request, replayed: true, recovered: true } : null;
+}
+
+/**
+ * Start an agent's run in the cloud exactly once. The `request` id is made by the caller BEFORE this is called and
+ * is the same for every send of the one start — in the body, and as the Idempotency-Key header, which is all a
+ * platform older than FOL-482 dedups by; the platform answers a repeat with the first run (replayed: true).
+ * When the answer is lost (a cut connection, a timeout, a 5xx/429, a 2xx that names no run) the run is looked up
+ * by that id and, if it is there, carried on with; if not, the same start is sent again with the same id; and if
+ * that still cannot be known, StartUnknownError says so — never "not started". Once any send's outcome was
+ * unknown, nothing later turns that into a plain refusal.
+ * `keep: { dir }` records the id in the folder's pending file BEFORE the first send (a record that cannot be written is warned about, not fatal) and
+ * clears it only once the run id is validated or the start is known not to have happened.
+ * @param {string} url @param {Record<string, any>} flags @param {string} ws @param {string} agent
+ * @param {Record<string, any>} payload the body without `request`
+ * @param {{ request: string, stopBefore?: AbortSignal, keep?: { dir: string, context?: string } }} o
+ * @returns {Promise<any>} the platform's answer, or { runId, request, recovered: true } for a run found by its id
+ */
+export async function startRun(url, flags, ws, agent, payload, { request, stopBefore, keep }) {
+  if (!REQUEST_ID_SHAPE.test(request)) throw new Error(`internal: ${JSON.stringify(request)} is not a request id the platform accepts`);
+  const route = `/v1/workspaces/${enc(ws)}/agents/${enc(agent)}/run`;
+  // The record only matters across a restart: within this process the same id on every send (body and
+  // Idempotency-Key) is what keeps one start one run. So a home that cannot be written (read-only, CI) still
+  // starts, with a warning that a start lost to a restart then has to be found by hand.
+  let kept = false;
+  const account = accountKey(url, flags);
+  if (keep) {
+    try {
+      pendingAdd(keep.dir, { request, ws, url, agent, account, at: new Date().toISOString(), ...(keep.context ? { context: keep.context } : {}) });
+      kept = true;
+    } catch (err) {
+      console.error(`  ${c.amber("!")} ${c.grey(`could not keep a record of this start (${plainText(explain(err)).slice(0, 120)}): if koder is stopped before the platform answers, \`foldrun runs --request ${request} --to ${plainText(ws)}\` finds it`)}`);
+    }
+  }
+  const known = () => { if (kept && keep) pendingDrop(keep.dir, request, account); };
+  /** Some send's answer was lost: the run may exist. */
+  let uncertain = false;
+  /** @type {any} */
+  let lost = null;
+  /** A refusal that proves nothing started — unless an earlier send's outcome is unknown. @param {Error} e @returns {never} */
+  const refuse = (e) => {
+    if (!uncertain) {
+      known();
+      throw e;
+    }
+    throw new StartUnknownError(request, ws, `an earlier send's answer was lost, and the next was then refused: ${plainText(explain(e)).slice(0, 100)}`, profileOfStart(flags), url);
+  };
+  let wait = 0;
+  /** When the first send went (in this process). A platform older than FOL-482 replays an Idempotency-Key for 24 hours only. */
+  let firstSentAt = 0;
+  /** Why a further send was not made: the id may no longer be honoured. @type {string} */
+  let held = "";
+  for (let i = 0; i < START_TRIES; i++) {
+    if (i > 0 && !stopBefore?.aborted) await sleep(wait);
+    if (lost) {
+      // Ask before sending anything: the first send may have been taken.
+      const found = await runOfRequest(url, flags, ws, request);
+      if (found) {
+        known();
+        return found;
+      }
+      if (stopBefore?.aborted) break; // stopped: no new send, and what the first did is unknown
+    }
+    // Never RESEND (same id) unless the id is surely honoured. A platform that has not shown it knows `request` keeps
+    // only a header key, which can expire in 120 s when its worker died mid-request: no resend at all. One that knows
+    // it is trusted for 20 hours from the first send (RESEND_LIMIT_MS), no longer.
+    if (firstSentAt && !knowsRequest.has(url)) {
+      held = "this platform has not shown it knows request ids, and an older one can forget the key within minutes — the same start is not sent again";
+      break;
+    }
+    if (firstSentAt && Date.now() - firstSentAt >= RESEND_LIMIT_MS) {
+      held = "the first send is more than 20 hours old, past what the platform is sure to remember — the same start is not sent again";
+      break;
+    }
+    wait = startBackoffMs(i);
+    try {
+      firstSentAt ||= Date.now();
+      // retry: false — every send is seen here, so a 429 is never hidden by the transport's own retry (a Ctrl-C
+      // during its wait would then have read as "nothing was sent").
+      const got = await remoteCall(url, flags, route, /** @type {RequestInit} */ ({ method: "POST", headers: { "idempotency-key": request }, body: JSON.stringify({ ...payload, request }), ...(stopBefore ? { stopBefore } : {}) }), { retry: false });
+      if (typeof got?.request === "string") knowsRequest.add(url);
+      const id = got?.runId;
+      if (typeof id === "string" && RUN_ID_SHAPE.test(id)) {
+        known();
+        return got;
+      }
+      // A 2xx that names no run (empty, not JSON, a proxy's page): the run may exist all the same.
+      uncertain = true;
+      lost = new Error(`the platform answered without naming a run (${plainText(JSON.stringify(got ?? null)).slice(0, 80)})`);
+    } catch (err) {
+      const e = /** @type {any} */ (err);
+      if (e instanceof HttpError) {
+        if (e.code === "request_pending" || e.code === "request_reused" || e.code === "request_run_gone") knowsRequest.add(url);
+        if (e.code === "request_pending") {
+          // The first send is still being taken: wait as told, send the same one again.
+          wait = Math.min(e.retryAfterMs ?? 1000, 30_000);
+          uncertain = true;
+          lost ??= e;
+          continue;
+        }
+        if (e.code === "request_reused") {
+          refuse(new HttpError(`this request id was already used for a different agent, conversation, test mode or customer${e.runId ? ` (it started run ${e.runId})` : ""} — nothing was started`, e.status, e.body));
+        }
+        if (e.code === "request_run_gone") {
+          // A run existed for this id: it was started, whatever else is true now.
+          known();
+          throw Object.assign(new HttpError(`the run this request started${e.runId ? ` (${e.runId})` : ""} was started and has since been deleted — it is not running; a new request starts it again`, e.status, e.body), { startedThenDeleted: true });
+        }
+        // Refused outright: nothing started (a 5xx, 429 or 408 is different — the platform may have taken it).
+        if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) refuse(e);
+        // A 429 says when to come back: the backoff is ours now (the transport no longer waits and retries).
+        if (e.status === 429 && e.retryAfterMs) wait = Math.max(wait, Math.min(e.retryAfterMs, 30_000));
+      } else if (e?.notSent === true) {
+        // Stopped before this send: it did not go. Nothing earlier lost → nothing started.
+        if (!uncertain) {
+          known();
+          throw e;
+        }
+        break;
+      } else if (e?.definite === true) {
+        refuse(e); // e.g. the platform refuses this CLI's API version: it answered, and did nothing
+      }
+      uncertain = true;
+      lost = e;
+    }
+  }
+  throw new StartUnknownError(request, ws, held ? `${held}; the last answer: ${plainText(explain(lost)).slice(0, 100)}` : plainText(explain(lost)).slice(0, 160), profileOfStart(flags), url);
 }
 
 /**
@@ -11812,12 +12125,14 @@ async function runsCmd(flags, layout) {
   // only its newest twenty of any status ever arrived.
   // Search (FOL-72 step 9): by what happened inside a run, filtered by the
   // platform; --view <name> starts from a saved search (the dashboard's).
+  // --request (FOL-482): the run a cloud start's request id started. Asked of the platform, which starts nothing.
+  if (flags.request !== undefined && (typeof flags.request !== "string" || !REQUEST_ID_SHAPE.test(flags.request))) throw new Error("--request takes the request id of a start (8–128 letters, digits, . _ -) — koder prints it when a start's answer is lost");
   const search = new URLSearchParams();
-  for (const [flag, key] of [["tool", "tool"], ["agent", "agent"], ["model", "model"], ["min-tokens", "min_tokens"], ["min-secs", "min_secs"], ["context", "context"], ["customer", "customer"]]) {
+  for (const [flag, key] of [["tool", "tool"], ["agent", "agent"], ["model", "model"], ["min-tokens", "min_tokens"], ["min-secs", "min_secs"], ["context", "context"], ["customer", "customer"], ["request", "request"]]) {
     if (flags[flag] !== undefined && flags[flag] !== true) search.set(key, String(flags[flag]));
   }
   if (flags["tool-error"] === true) search.set("tool_error", "1");
-  const searching = [...search.keys()].some((k) => ["tool", "tool_error", "agent", "model", "min_tokens", "min_secs", "context", "customer"].includes(k));
+  const searching = [...search.keys()].some((k) => ["tool", "tool_error", "agent", "model", "min_tokens", "min_secs", "context", "customer", "request"].includes(k));
   // A view's flow or text filters here, after the fetch: ask for the ceiling
   // as for a status, or matches past the newest few go missing (Codex review).
   const localText = typeof flags.flow === "string" || typeof flags.q === "string";
@@ -11845,6 +12160,8 @@ async function runsCmd(flags, layout) {
     // checked here as well, so a platform from before it lists none, not all.
     if (typeof flags.context === "string" && r.context?.id !== flags.context) return false;
     if (typeof flags.customer === "string" && r.customer !== flags.customer) return false;
+    // A platform from before the filter lists everything: a row that names another request is not the one asked for.
+    if (typeof flags.request === "string" && r.request !== flags.request) return false; // strict: an older platform's rows carry no request
     // A view's flow and free text (the runs page's): "agent: x" is a direct run.
     // The dashboard names a run by what ran (whatRan): a direct agent run's
     // or an eval's own name, without adhoc:/eval: (Codex review).
@@ -11865,14 +12182,18 @@ async function runsCmd(flags, layout) {
   };
   const collected = [];
   let more = false;
+  /** --request: a desk listed rows and none carries `request` — it ignored the filter and cannot answer by id. */
+  let blind = false;
   for (let round = 0; ; round++) {
     const answers = await pool(names, 8, async (ws) => {
       try {
-        const forApi = new URLSearchParams([...search].filter(([k]) => ["tool", "tool_error", "agent", "model", "min_tokens", "min_secs", "context", "customer"].includes(k)));
+        const forApi = new URLSearchParams([...search].filter(([k]) => ["tool", "tool_error", "agent", "model", "min_tokens", "min_secs", "context", "customer", "request"].includes(k)));
         forApi.set("limit", String(perWorkspace));
         if (cursor) forApi.set("before", cursor);
         const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs?${forApi}`);
         // A platform from before paging answers no `next` and ignores before=.
+        // Looking up a request id, only a real list is an answer: an HTML error page read as {} is not "no run".
+        if (search.has("request") && !Array.isArray(answer?.runs)) throw new Error("the platform's answer was not a list of runs");
         return { ws, runs: (answer.runs ?? []).map((r) => ({ ...r, workspace: ws })), next: answer.next ?? null, unpaged: !("next" in answer) };
       } catch (err) {
         // A cursor the platform refuses is the caller's mistake, not a desk
@@ -11882,6 +12203,7 @@ async function runsCmd(flags, layout) {
         return { ws, runs: [], next: null, unpaged: false };
       }
     });
+    if (typeof flags.request === "string" && answers.some((a) => a.runs.length > 0 && !a.runs.some((r) => typeof r.request === "string"))) blind = true;
     // --all promises every run: an unpaged answer would end the loop after
     // the newest 500 per workspace and call that complete.
     if ((cursor || flags.all === true) && answers.some((a) => a.unpaged)) {
@@ -11913,6 +12235,15 @@ async function runsCmd(flags, layout) {
   const rows = flags.all === true ? collected : collected.slice(from, from + limit);
   const next =
     flags.all === true ? null : collected.length > from + limit ? runCursor(rows.at(-1)) : more ? cursor : null;
+
+  // --request: only an empty list, or rows that carry `request`, is a definite answer; anything else is UNKNOWN, never "no runs".
+  if (typeof flags.request === "string" && !rows.length && (blind || unreachable.length)) {
+    const why = unreachable.length ? "the platform could not be asked just now" : "this platform cannot answer by request id (it ignored the filter), so whether that start went through is unknown";
+    if (flags.json === true) console.log(JSON.stringify({ runs: [], request: flags.request, known: false, reason: why }, null, 2));
+    else console.log(`\n  ${c.amber("!")} ${why} — it may have started a run; \`foldrun runs${flags.to ? ` --to ${plainText(String(flags.to))}` : ""}\` lists runs to look by time, and do not start it again before looking\n`);
+    for (const [ws, w] of unreachable) console.error(`  ${c.red("✗")} ${ws}  ${c.dim(w)}`);
+    return 1;
+  }
 
   if (flags.json === true) {
     console.log(JSON.stringify({ runs: rows, next }, null, 2));
@@ -16116,6 +16447,8 @@ async function codeTurn(s, task, include = []) {
   // apply", and the session goes on.
   /** @type {{ asked: boolean, runId: string | null, stop: "none" | "inflight" | "acked", phase: "run" | "patch", stopPromise: Promise<unknown> | null, onAsk: Set<() => void>, beforeAsk?: () => Promise<void> }} */
   const cancel = { asked: false, runId: null, stop: "none", phase: "run", stopPromise: null, onAsk: new Set() };
+  /** Aborted by the first Ctrl-C: no new start is sent after it (FOL-482). */
+  const startStop = new AbortController();
   const stop = () => {
     if (!cancel.runId || cancel.stop !== "none") return;
     cancel.stop = "inflight";
@@ -16148,6 +16481,7 @@ async function codeTurn(s, task, include = []) {
       return;
     }
     cancel.asked = true;
+    startStop.abort();
     // A question open now (send it?) closes, as at the apply prompt (Codex).
     for (const f of [...cancel.onAsk]) f();
     console.log(`\n  ${c.amber("stopping")} …`);
@@ -16226,16 +16560,19 @@ async function codeTurn(s, task, include = []) {
     const snap = await pushPacked(url, flags, ws, packed);
     console.log(`  ${c.cyan("↑")} ${c.grey(`sent the folder · ${packed.files} file${packed.files === 1 ? "" : "s"} · ${formatBytes(packed.bytes)}${snap.reused && s.turns ? " · unchanged since the last turn" : ""}`)}`);
     if (cancel.asked) return "cancelled";
+    // The id of this start, made before the first send and used for every send of it: a lost answer is then
+    // looked up by it, never answered with a second billable run (FOL-482). startRun keeps it in the folder's pending
+    // file until the run's id is known (and does not send when that cannot be written), so a koder that is killed
+    // here finds the run again on --continue. Starts left over from before are looked up first, never overwritten.
+    const request = crypto.randomUUID();
+    await resolvePending(s, "note");
+    if (cancel.asked) return "cancelled";
     let started;
-    try {
-      started = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/agents/${enc(agent)}/run`, {
-        method: "POST",
-        body: JSON.stringify({ task, snapshot: String(snap.snapshotId), context: s.context, ...(include.length ? { messages: include } : {}), ...(flags.test === true ? { test: true } : {}) }),
-      });
-    } catch (err) {
-      // The platform may have taken the run before the answer was lost.
-      if (cancel.asked) throw new Error(`${explain(err)} — the run may have started anyway: \`foldrun runs --to ${ws}\` shows it, and \`foldrun stop <run-id>\` stops it`);
-      throw err;
+    // The turn's Ctrl-C stops any further send; the lookup of a start that may have gone through still runs.
+    started = await startRun(url, flags, ws, agent, { task, snapshot: String(snap.snapshotId), context: s.context, ...(include.length ? { messages: include } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: startStop.signal, keep: { dir, context: s.context } });
+    if (started?.recovered) {
+      console.log(`  ${c.dim("the answer to the start was lost — the platform has the run; going on with it")}`);
+      if (flags.test === true) started.test = true;
     }
     runId = started?.runId;
     // What the run really took: only those senders get its answer back (FOL-345, Codex).
@@ -16564,6 +16901,79 @@ async function offerGit(/** @type {string} */ dir, /** @type {any} */ s = null) 
   return true;
 }
 
+/** How long a start the platform has no run for is still looked for: past this, a lookup that answers "none" drops it. */
+const PENDING_DAYS = 7;
+
+/**
+ * The cloud starts of this folder that never learnt their run id (FOL-482): the platform is asked which run each
+ * request id started — nothing is sent that could start one. A record is cleared only when its run was found
+ * (then it is reported, and followed per `mode`), or when the platform answered "none" long after; an unreachable
+ * lookup, or "none" for a start that may still be in flight, keeps it and says so.
+ * mode: "ask" asks whether to follow a live run (a terminal); "follow" follows it to its end (a script's turn,
+ * which has no one to ask); "note" only reports (a turn about to start another).
+ * @param {any} s @param {"ask" | "follow" | "note"} mode
+ * @returns {Promise<{ found: string[], unresolved: string[] }>} the run ids found, and the request ids still unknown
+ */
+export async function resolvePending(s, mode) {
+  const { url, flags, ws, dir } = s;
+  const out = { found: /** @type {string[]} */ ([]), unresolved: /** @type {string[]} */ ([]) };
+  const account = accountKey(url, flags);
+  for (const p of pendingStarts(dir, url, ws, account)) {
+    const got = await lookupRequest(url, flags, ws, p.request);
+    const find = `foldrun runs --request ${p.request} --to ${plainText(ws)}`;
+    if (got.state !== "found") {
+      const old = Date.now() - Date.parse(p.at) > PENDING_DAYS * 86_400_000;
+      if (got.state === "none" && old) {
+        pendingDrop(dir, p.request, account);
+        console.log(`  ${c.amber("!")} ${c.grey(`a cloud start from more than ${PENDING_DAYS} days ago has no run on the platform — dropped`)}`);
+        continue;
+      }
+      out.unresolved.push(p.request);
+      /** @type {Set<string>} */
+      const said = (s.pendingSaid ??= new Set());
+      if (mode !== "note" || !said.has(p.request)) {
+        said.add(p.request);
+        console.log(`  ${c.amber("!")} ${c.grey(`a cloud start (request ${p.request}) did not report its run, and ${got.state === "none" ? "the platform names no run for it yet" : "the platform could not say (not reachable, or too old to look a request up)"} — it may still be running; kept: \`${find}\` asks again`)}${mode === "note" ? "" : "\n"}`);
+      }
+      continue;
+    }
+    const id = got.runId;
+    pendingDrop(dir, p.request, account);
+    out.found.push(id);
+    console.log(`  ${c.amber("!")} ${c.grey(`a cloud start was left without its answer — the platform started run ${id} for it`)}`);
+    let run;
+    try {
+      run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(id)}`);
+    } catch (err) {
+      console.log(`    ${c.grey(`it could not be read now (${plainText(explain(err))}) — foldrun report ${id} --to ${plainText(ws)}`)}\n`);
+      continue;
+    }
+    s.lastRun = id;
+    if (!isLive(run)) {
+      console.log(`    ${c.grey(`it ended ${plainText(String(run.status))} — foldrun report ${id} --to ${plainText(ws)} shows it, and \`foldrun report ${id} patch --to ${plainText(ws)}\` its changes`)}\n`);
+      continue;
+    }
+    const yes = mode === "follow" || (mode === "ask" && process.stdin.isTTY ? /^y(es)?$/i.test((await promptVisible("    it is still running — follow it here? [y/N] ")).trim()) : false);
+    if (!yes) {
+      console.log(`    ${c.grey(`still running — foldrun report ${id} --to ${plainText(ws)} follows it; foldrun stop ${id} --to ${plainText(ws)} stops it`)}\n`);
+      continue;
+    }
+    const seen = new Map();
+    const open = new Map();
+    const view = { skipResult: true, quiet: flags.verbose !== true };
+    printNew(run, seen, open, view);
+    const end = (await followRemote(url, flags, ws, id, seen, open, { holdOpen: true, ...view })) ?? run;
+    flushCalls(open);
+    // A stream that ended cleanly can hand back the last LIVE snapshot: that is not the run ending.
+    if (isLive(end)) {
+      console.log(`    ${c.grey(`the stream ended while run ${id} is still ${plainText(String(end.status))} — \`foldrun report ${id} --to ${plainText(ws)}\` follows it; \`foldrun stop ${id} --to ${plainText(ws)}\` stops it`)}\n`);
+      continue;
+    }
+    console.log(`    ${c.grey(`run ${id} ended ${plainText(String(end.status))} — \`foldrun report ${id} patch --to ${plainText(ws)}\` shows what it changed`)}\n`);
+  }
+  return out;
+}
+
 function sessionCarry(/** @type {any} */ s) {
   if (!(Array.isArray(s.cloudOwed) && s.cloudOwed.length) && (!Array.isArray(s.transcript) || !s.transcript.length) && !s.shownMessages?.size && !(Array.isArray(s.trusted) && s.trusted.length) && typeof s.goal !== "string" && !(Array.isArray(s.todos) && s.todos.length) && !(Array.isArray(s.past) && s.past.length) && typeof s.label !== "string") return {};
   const owner = typeof s.owner === "string" ? { owner: s.owner } : {};
@@ -16838,14 +17248,16 @@ async function cloudAgentNames(/** @type {any} */ s) {
  * lines go through `h.say`, the turn's printer, which holds them while a question is open.
  * @param {{ say: (line: string) => void }} h
  */
-async function runCloudSub(s, job, signal, h) {
+export async function runCloudSub(s, job, signal, h) {
   const { url, flags, ws } = s;
   const base = `/v1/workspaces/${enc(ws)}`;
   /** @type {string | null} */
   let id = null;
   let unsure = false;
+  // Made before the first send and reused for every send of this one start (FOL-482).
+  const request = crypto.randomUUID();
   const stop = async () => {
-    if (!id) return unsure ? ` A cloud run may have started without its id reaching here (foldrun runs --to ${ws}).` : " Nothing was started.";
+    if (!id) return unsure ? ` Whether a cloud run started is UNKNOWN: \`foldrun runs --request ${request} --to ${ws}\` shows it.` : " Nothing was started.";
     try {
       await remoteCall(url, flags, `${base}/runs/${enc(id)}/stop`, { method: "POST", body: "{}" });
       return ` The cloud run ${id} was told to stop.`;
@@ -16858,14 +17270,10 @@ async function runCloudSub(s, job, signal, h) {
   try {
     let started;
     try {
-      started = await remoteCall(url, flags, `${base}/agents/${enc(job.agent)}/run`, /** @type {RequestInit} */ ({
-        method: "POST",
-        body: JSON.stringify({ task: job.prompt, ...(flags.test === true ? { test: true } : {}) }),
-        stopBefore: signal,
-      }));
+      started = await startRun(url, flags, ws, job.agent, { task: job.prompt, ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context } });
     } catch (err) {
-      const before = /^stopped before /.test(String(/** @type {any} */ (err)?.message));
-      if (!before && !(err instanceof HttpError && err.status >= 400 && err.status < 500)) unsure = true;
+      // startRun looks a lost answer up by its id; only what it could not find out is unknown.
+      if (err instanceof StartUnknownError) unsure = true;
       throw err;
     }
     id = started?.runId;
@@ -16904,10 +17312,14 @@ async function runCloudSub(s, job, signal, h) {
     if (!ok) return { text: `The cloud sub-agent did not finish (run ${id}: ${plainText(String(run.status))}).${reply ? ` What it said:\n\n${reply.slice(0, AGENT_ANSWER_MAX)}` : ""}`, isError: true };
     return { text: `${(reply || "(it gave no answer)").slice(0, AGENT_ANSWER_MAX)}${reply.length > AGENT_ANSWER_MAX ? "\n[cut: the answer was longer]" : ""}\n\n[cloud run ${id} · it ran in the project's sandbox and saw none of this folder; anything it made there stayed there]`, isError: false };
   } catch (err) {
+    // A deleted run was started, whatever else is true (also after a stop): never "nothing was started".
+    if (/** @type {any} */ (err)?.startedThenDeleted) return { text: `${signal.aborted ? "Stopped by the person. " : ""}The cloud sub-agent WAS started and its run has since been deleted (${plainText(explain(err))}). It is not running. Tell the person; do not start it again unless they ask.`, isError: true };
     if (signal.aborted) return { text: `Stopped by the person.${await stop()}`, isError: true };
     // It was started and then lost sight of: stopped, so the job is not paid for twice.
     if (id) return { text: `The cloud sub-agent's run ${id} was started, but its result could not be had (${plainText(explain(err))}).${await stop()} Tell the person; \`foldrun runs ${id} --to ${ws}\` shows what it did. Do not start it again unless they ask.`, isError: true };
-    return { text: `The cloud sub-agent could not be run: ${plainText(explain(err))}.${unsure ? ` A run may have started without its id reaching here (foldrun runs --to ${ws}).` : ""} Do the job here, or say what you wanted it for.`, isError: true };
+    // Said plainly, and without "do the job here": a run that may exist must not be started a second time.
+    if (err instanceof StartUnknownError) return { text: `Whether the cloud sub-agent started is UNKNOWN: ${plainText(explain(err))}. Tell the person; do not start it again unless they ask.`, isError: true };
+    return { text: `The cloud sub-agent could not be run: ${plainText(explain(err))}.${unsure ? ` A run may have started without its id reaching here (foldrun runs --request ${request} --to ${ws}).` : ""} Do the job here, or say what you wanted it for.`, isError: true };
   } finally {
     if (id) liveCloudRuns.delete(id);
   }
@@ -20132,7 +20544,7 @@ async function cloudRoom(/** @type {any} */ s) {
  * @param {{ pool: CloudPool, asked: boolean, at: { turn: number, tid: unknown, context: unknown }, say: (print: () => void) => void, approveApply: (n: number, lines: string[], patch: Buffer | string, dir: string, at: string) => Promise<boolean | { patch: Buffer, taken: string[], refused: string[] }>, changed: (files: string[]) => void, approveUpload: (pack: any, dest: string) => Promise<boolean> }} h
  * @returns {Promise<{ text: string, isError?: boolean }>}
  */
-async function startCloudJobs(s, job, signal, h) {
+export async function startCloudJobs(s, job, signal, h) {
   const { url, flags, ws, dir } = s;
   const agent = job.folder ? String(s.agent) : String(job.agent);
   const base = `/v1/workspaces/${enc(ws)}`;
@@ -20190,19 +20602,17 @@ async function startCloudJobs(s, job, signal, h) {
   const numbers = job.tasks.map(() => pool.next++);
   /** @type {Array<{ n: number, id: string, task: string }>} */
   const started = [];
-  /** @type {Array<{ n: number, task: string, why: string }>} */
+  /** @type {Array<{ n: number, task: string, why: string, unknown?: boolean, gone?: boolean, request?: string }>} */
   const refused = [];
   let unsureHere = false;
   await Promise.all(
     job.tasks.map(async (task, k) => {
       const n = /** @type {number} */ (numbers[k]);
+      // One id per job, made before its first send (FOL-482): a lost answer is looked up by it.
+      const request = crypto.randomUUID();
       try {
-        const got = await remoteCall(url, flags, `${base}/agents/${enc(agent)}/run`, /** @type {RequestInit} */ ({
-          method: "POST",
-          body: JSON.stringify({ task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }),
-          // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
-          stopBefore: signal,
-        }));
+        // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
+        const got = await startRun(url, flags, ws, agent, { task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context } });
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
@@ -20221,10 +20631,17 @@ async function startCloudJobs(s, job, signal, h) {
         }
         j.finished = watchCloudJob(s, j, signal, h);
       } catch (err) {
-        // Refused outright (4xx), or stopped before it was sent, started nothing; anything else may have.
-        const before = /^stopped before /.test(String(/** @type {any} */ (err)?.message));
-        const no = before || (err instanceof HttpError && err.status >= 400 && err.status < 500);
-        if (!no) pool.unsure = unsureHere = true;
+        // Refused outright (4xx), or stopped before it was sent, started nothing. A start that startRun could not
+        // find out about is UNKNOWN, and is said so: it used to be listed as "not started" (FOL-482).
+        if (err instanceof StartUnknownError) {
+          pool.unsure = unsureHere = true;
+          refused.push({ n, task, why: plainText(explain(err)), unknown: true, request });
+          return;
+        }
+        if (/** @type {any} */ (err)?.startedThenDeleted) {
+          refused.push({ n, task, why: plainText(explain(err)), gone: true });
+          return;
+        }
         refused.push({ n, task, why: plainText(explain(err)) });
       }
     }),
@@ -20234,11 +20651,12 @@ async function startCloudJobs(s, job, signal, h) {
   if (signal.aborted) {
     // A start sent before the stop whose answer never came may have started a run: said, with how to find it (Codex).
     await stopCloudPool(s, pool, h.at);
-    return { text: `Stopped by the person.${started.length ? ` The cloud runs were told to stop: ${started.map((r) => r.id).join(", ")}.` : unsureHere ? " A start whose answer did not come may have started a run: foldrun runs shows it." : " Nothing was started."} Nothing was put into the folder.`, isError: true };
+    const deleted = refused.filter((r) => r.gone);
+    return { text: `Stopped by the person.${started.length ? ` The cloud runs were told to stop: ${started.map((r) => r.id).join(", ")}.` : unsureHere ? " A start whose answer did not come may have started a run: foldrun runs shows it." : deleted.length ? "" : " Nothing was started."}${deleted.map((r) => `\n#${r.n} WAS started and its run has since been deleted (${r.why}) — it is not running; do not start it again unless asked.`).join("")}${refused.filter((r) => r.unknown).map((r) => `\nWhether #${r.n} started is UNKNOWN — request ${r.request}: \`foldrun runs --request ${r.request} --to ${ws}\` shows its run, if any.`).join("")} Nothing was put into the folder.`, isError: true };
   }
   h.say(() => {
     for (const r of started) console.log(`  ${c.violet("☁")} ${c.white(`cloud job #${r.n}`)} ${c.grey(`· ${r.id} ·`)} ${c.grey(clipLine(plainText(r.task)))}`);
-    for (const r of refused) console.log(`  ${c.red("✗")} ${c.white(`cloud job #${r.n}`)} ${c.grey(`not started: ${clipLine(r.why)}`)}`);
+    for (const r of refused) console.log(`  ${c.red("✗")} ${c.white(`cloud job #${r.n}`)} ${c.grey(r.unknown ? `start UNKNOWN: ${clipLine(r.why)}` : r.gone ? `started, since deleted: ${clipLine(r.why)}` : `not started: ${clipLine(r.why)}`)}`);
   });
   const text = cloudStartedText({ started, refused, unsure: unsureHere, room, folder: job.folder, running: cloudRunning(pool), ws: String(ws) });
   return started.length ? { text } : { text, isError: true };
@@ -22869,6 +23287,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const fromStdin = flags.task === "\u0000stdin";
       const tasks = fromStdin ? stdinMessages() : (async function* () { yield String(flags.task).trim(); })();
       console.log(`\n  ${c.bold("koder from foldrun.io")} ${c.dim(plainText(`· the ${agent} agent · project ${ws} · ${homeTilde(dir)} · session ${s.context}`))}\n`);
+      await resolvePending(s, "follow");
       for await (const task of tasks) {
         // A script's turn is part of the session too: the cloud is told what the
         // folder holds, and a later /local hears what this turn did (Codex).
@@ -22988,6 +23407,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file"}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
   if (/** @type {any} */ (s).bypass === true) console.log(`    ${c.red("BYPASS")} ${c.grey("nothing is asked, outside the sandbox and for cloud jobs too — your last /permissions choice; /permissions relaxed turns it off")}`);
   console.log(`    ${[["/help", "commands"], ["!cmd", "shell"], ["@", "+ Tab a file"], ["Ctrl-C", "stops a turn"]].map(([k, v]) => `${c.cyan(String(k))} ${c.grey(String(v))}`).join(c.grey("  ·  "))}\n`);
+  await resolvePending(s, "ask");
   const historyFile = path.join(credentialsDir(), "code-history");
   // The folder's own commands and skills (24 Nov 2026): read at the start
   // and after every turn — the agent may have written one.

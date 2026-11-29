@@ -1468,7 +1468,10 @@ test("MCP, sub-agents, todos and an added folder in one session: a server starts
   assert.match(JSON.stringify(asked[4].messages.at(-1)), /a\.txt holds one line\./);
   // The cloud run was started with the prompt alone: no copy of the folder.
   const run = s.seen.find((x) => x.method === "POST" && x.url === `${WS}/agents/coder/run`);
-  assert.deepEqual(JSON.parse(run!.body), { task: "What is six times seven?" });
+  // The prompt and the start's request id (FOL-482), nothing else.
+  const { request: startId, ...rest } = JSON.parse(run!.body);
+  assert.deepEqual(rest, { task: "What is six times seven?" });
+  assert.match(String(startId), /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/);
   assert.equal(s.seen.some((x) => /snapshots/.test(x.url)), false);
   // The call answered once it had started; the result came between calls or to the wait (FOL-382).
   assert.match(JSON.stringify(asked[5].messages.at(-1)), /Started 1 cloud job[\s\S]*#1 run run-sub-1/);

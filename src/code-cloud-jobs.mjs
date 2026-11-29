@@ -117,7 +117,7 @@ export function cloudAskLine(o) {
 
 /**
  * What the agent hears when a call has started its jobs.
- * @param {{ started: Array<{ n: number, id: string, task: string }>, refused: Array<{ n: number, task: string, why: string }>, unsure: boolean, room: string, folder: boolean, running: number, ws: string }} o
+ * @param {{ started: Array<{ n: number, id: string, task: string }>, refused: Array<{ n: number, task: string, why: string, unknown?: boolean, gone?: boolean }>, unsure: boolean, room: string, folder: boolean, running: number, ws: string }} o
  */
 export function cloudStartedText(o) {
   const clip = (/** @type {string} */ t) => (t.length > 120 ? `${t.slice(0, 120)}…` : t).replace(/\s+/g, " ");
@@ -126,11 +126,24 @@ export function cloudStartedText(o) {
     lines.push(`Started ${o.started.length} cloud job${o.started.length === 1 ? "" : "s"}${o.folder ? " on a copy of this folder" : ""}; they run on the platform while you go on:`);
     for (const j of o.started) lines.push(`#${j.n} run ${j.id} — ${clip(j.task)}`);
   }
-  if (o.refused.length) {
-    lines.push(`Not started (${o.refused.length}):`);
-    for (const j of o.refused) lines.push(`#${j.n} — ${clip(j.task)}: ${j.why}`);
+  // A start whose answer was lost and could not be found again is not "not started" (FOL-482): it may be running
+  // and billing, and saying otherwise sends the agent to start it a second time.
+  const notStarted = o.refused.filter((j) => !j.unknown && !j.gone);
+  const gone = o.refused.filter((j) => j.gone);
+  const unknown = o.refused.filter((j) => j.unknown);
+  if (notStarted.length) {
+    lines.push(`Not started (${notStarted.length}):`);
+    for (const j of notStarted) lines.push(`#${j.n} — ${clip(j.task)}: ${j.why}`);
   }
-  if (o.unsure) lines.push(`One start went unanswered and may be running anyway: foldrun runs --to ${o.ws} shows it.`);
+  if (gone.length) {
+    lines.push(`Started, and since deleted (${gone.length}) — each ran or is gone; do not start them again unless asked:`);
+    for (const j of gone) lines.push(`#${j.n} — ${clip(j.task)}: ${j.why}`);
+  }
+  if (unknown.length) {
+    lines.push(`Whether these started is UNKNOWN (${unknown.length}) — do not start them again; each may be running:`);
+    for (const j of unknown) lines.push(`#${j.n} — ${clip(j.task)}: ${j.why}`);
+  }
+  if (o.unsure && !unknown.length) lines.push(`One start went unanswered and may be running anyway: foldrun runs --to ${o.ws} shows it.`);
   if (o.room) lines.push(o.room);
   if (o.started.length) {
     lines.push(`Each job's result comes to you here as it finishes, between your tool calls (${o.running} running in this turn now). Go on with other work meanwhile; do not do the same work yourself.${o.folder ? " A job's changes go into the folder only after the person says yes, so read changed files again before you edit them." : ""} Before you end your reply, call cloud_jobs with wait: true to collect the rest — a job still running when your reply ends is waited for, and its result goes with the person's next message.`);
