@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.0.2] — 2026-11-29
+
+### deps
+
+- @foldrun/core 33.0.1 ([52364ae](https://github.com/foldrun-io/foldrun-cli/commit/52364ae))
+
 ## [39.0.1] — 2026-11-29
 
 - fix(code): a script's turn on this computer reads waiting messages with --include-messages (FOL-495) ([f97cd47](https://github.com/foldrun-io/foldrun-cli/commit/f97cd47))
