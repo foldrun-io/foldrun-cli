@@ -711,11 +711,16 @@ export function readSessions(file) {
   }
 }
 
-export function lastSession(file, dir, ws) {
-  const s = readSessions(file)[path.resolve(dir)];
-  if (!s || typeof s.context !== "string") return null;
-  if (ws && s.ws && s.ws !== ws) return null;
-  return s;
+/** `from`: the folder the session was started in, when it works elsewhere (the home folder, moved to ~/koder):
+ *  its saved conversation counts too. `ok`: what a conversation must be to be taken up (its server, agent,
+ *  place…) — the newest of those that are, so a newer one that cannot be hides no older one that can (FOL-491). */
+export function lastSession(file, dir, ws, /** @type {string | undefined} */ from = undefined, /** @type {(s: any) => boolean} */ ok = () => true) {
+  const all = readSessions(file);
+  const found = [...new Set([dir, ...(from ? [from] : [])].map((d) => path.resolve(d)))]
+    .map((d) => all[d])
+    .filter((s) => s && typeof s === "object" && typeof s.context === "string" && !(ws && s.ws && s.ws !== ws) && ok(s))
+    .sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")));
+  return found[0] ?? null;
 }
 
 export function rememberSession(file, dir, entry) {
@@ -1280,9 +1285,10 @@ export function replyPaths(/** @type {unknown} */ text) {
 // in the person's own folder, its model calls through a gateway key made for
 // this computer (owner, 20 Nov 2026: one engine, foldrun's; Claude Code gone).
 
-/** What a folder was last worked on with: its project and where. */
-export function folderChoice(/** @type {string} */ file, /** @type {string} */ dir) {
-  const s = readSessions(file)[path.resolve(dir)];
+/** What a folder was last worked on with: its project and where. `entry`: a saved conversation to read it
+ *  from instead (the one --continue takes up, which may be another folder's — FOL-491). */
+export function folderChoice(/** @type {string} */ file, /** @type {string} */ dir, /** @type {any} */ entry = undefined) {
+  const s = entry ?? readSessions(file)[path.resolve(dir)];
   if (!s || typeof s !== "object") return null;
   return {
     ws: typeof s.ws === "string" ? s.ws : null,
@@ -1468,7 +1474,71 @@ export function insideFolder(/** @type {string} */ dir, /** @type {unknown} */ p
   } catch {
     return false;
   }
-  const abs = path.isAbsolute(p) ? p : `${root}${path.sep}${p}`;
+  const cur = placeOf(path.isAbsolute(p) ? p : `${root}${path.sep}${p}`);
+  if (cur === null) return false;
+  const rel = path.relative(root, cur);
+  // A name that only starts with two dots (`..cache`) is inside (Codex, 28 Nov 2026).
+  if (rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))) return true;
+  // The same folder spelled otherwise (another case on macOS, where a link's real path keeps the case it was
+  // given): the file system's own (dev, ino) decides, not the letters (Codex, FOL-491).
+  return identityBelow(root, cur);
+}
+
+/**
+ * The part of `p` that exists and the names below it that do not, `p` read as
+ * insideFolder reads it (links followed, then the rest kept as names).
+ * @returns {{ base: string, rest: string[] } | null}
+ */
+export function existingPart(/** @type {string} */ p) {
+  let base = p;
+  /** @type {string[]} */
+  const rest = [];
+  for (;;) {
+    try {
+      fs.lstatSync(base);
+      return { base, rest };
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT" && /** @type {NodeJS.ErrnoException} */ (e).code !== "ENOTDIR") return null;
+    }
+    const up = path.dirname(base);
+    if (up === base) return null;
+    rest.unshift(path.basename(base));
+    base = up;
+  }
+}
+
+/** `p` (its links already followed) is the folder `root`, or below it, by (dev, ino): the nearest part
+ *  of `p` that exists, and each folder above it, against `root`'s. What does not exist yet is below
+ *  whatever holds it, so it changes nothing. */
+function identityBelow(/** @type {string} */ root, /** @type {string} */ p) {
+  /** @type {fs.BigIntStats} */
+  let want;
+  try {
+    want = fs.statSync(root, { bigint: true });
+  } catch {
+    return false;
+  }
+  const at = existingPart(p);
+  if (!at) return false;
+  for (let cur = at.base; ; ) {
+    try {
+      const st = fs.statSync(cur, { bigint: true });
+      if (st.dev === want.dev && st.ino === want.ino) return true;
+    } catch {
+      return false;
+    }
+    const up = path.dirname(cur);
+    if (up === cur) return false;
+    cur = up;
+  }
+}
+
+/** The place an absolute path names, read one part at a time as insideFolder reads it: each link followed
+ *  before a ".." goes up from it (so never path.resolve, which drops a ".." before the link is read); from
+ *  the first part that does not exist, the names as written. Null for a link that leads nowhere or any
+ *  other error. */
+export function placeOf(/** @type {string} */ abs) {
+  if (!abs || abs.includes("\0") || !path.isAbsolute(abs)) return null;
   const parsed = path.parse(abs);
   let cur = parsed.root;
   let missing = false;
@@ -1488,7 +1558,7 @@ export function insideFolder(/** @type {string} */ dir, /** @type {unknown} */ p
     try {
       st = fs.lstatSync(next);
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") return false;
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") return null;
       missing = true;
       cur = next;
       continue;
@@ -1497,14 +1567,18 @@ export function insideFolder(/** @type {string} */ dir, /** @type {unknown} */ p
       try {
         cur = fs.realpathSync(next);
       } catch {
-        return false;
+        return null;
       }
     } else cur = next;
   }
-  const rel = path.relative(root, cur);
-  // A name that only starts with two dots (`..cache`) is inside (Codex, 28 Nov 2026).
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+  return cur;
 }
+
+/** Names compared as this computer's file system usually does: macOS and Windows by default ignore case
+ *  (and macOS the Unicode form). On a case-sensitive volume there this says "the same" too often — a refusal
+ *  too many, never one too few. */
+export const sameName = (/** @type {string} */ a, /** @type {string} */ b) =>
+  process.platform === "darwin" || process.platform === "win32" ? a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase() : a === b;
 
 // ------------------------------------------------ what a person set for themselves
 

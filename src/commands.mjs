@@ -25,7 +25,7 @@ import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -15391,7 +15391,7 @@ async function snapshotCmd(positional, flags, layout) {
  * `snapshot push`, `agent run --snapshot` and `foldrun code`, so the three
  * send exactly the same thing.
  */
-async function packFolder(dir) {
+export async function packFolder(dir) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`${dir} is not a folder`);
   // git and the reads are waited for, not run in one block: `foldrun code` draws its getting-ready row while the
   // folder is packed, and a large repository held the event loop long enough that the counter stood still.
@@ -15416,6 +15416,9 @@ async function packFolder(dir) {
   const realDir = fs.realpathSync(dir);
   // foldrun's own folders never leave in a snapshot, even when the folder holds them (a home folder kept in git).
   const own = ownFolders();
+  // A second name (a hard link) of a file in foldrun's own folders: no path says so, its (dev, ino) does —
+  // looked up in one index, its folders' stamps checked at each look (Codex, FOL-491).
+  const links = ownLinks();
   for (const rel of names) {
     const abs = path.join(dir, rel);
     if (own.some((d) => inOwnFolder(d, abs))) {
@@ -15424,7 +15427,7 @@ async function packFolder(dir) {
     }
     let st;
     try {
-      st = fs.lstatSync(abs);
+      st = fs.lstatSync(abs, { bigint: true });
     } catch {
       continue; // tracked, but deleted on disk: it is not in the folder now
     }
@@ -15447,10 +15450,47 @@ async function packFolder(dir) {
       left.push(`${rel} (${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a submodule" : "not a plain file"})`);
       continue;
     }
-    if (st.size > SNAPSHOT_LIMITS.maxFileBytes) throw new Error(`${rel} is ${st.size} bytes — the most for one file is ${SNAPSHOT_LIMITS.maxFileBytes}; add it to .gitignore or remove it`);
-    total += st.size;
+    // The bytes come from one descriptor, and the checks are of that descriptor: the file looked at above
+    // (a path replaced since is not sent), and its own (dev, ino) and names (Codex, FOL-491).
+    /** @type {number} */
+    let fd;
+    try {
+      fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    } catch (e) {
+      // Left out only when it is seen to be gone or to be another file now (a link put in its place
+      // fails O_NOFOLLOW); a file still there that cannot be read stops the snapshot, as before (Codex).
+      /** @type {fs.BigIntStats | null} */
+      let again = null;
+      try {
+        again = fs.lstatSync(abs, { bigint: true });
+      } catch (e2) {
+        if (/** @type {NodeJS.ErrnoException} */ (e2).code !== "ENOENT") throw e;
+      }
+      if (again && again.dev === st.dev && again.ino === st.ino) throw e;
+      left.push(`${rel} (changed while it was read)`);
+      continue;
+    }
+    /** @type {Buffer} */
+    let content;
+    try {
+      const now = fs.fstatSync(fd, { bigint: true });
+      if (!now.isFile() || now.dev !== st.dev || now.ino !== st.ino) {
+        left.push(`${rel} (changed while it was read)`);
+        continue;
+      }
+      if (links(now)) {
+        left.push(`${rel} (foldrun's own folder)`);
+        continue;
+      }
+      if (now.size > BigInt(SNAPSHOT_LIMITS.maxFileBytes)) throw new Error(`${rel} is ${now.size} bytes — the most for one file is ${SNAPSHOT_LIMITS.maxFileBytes}; add it to .gitignore or remove it`);
+      content = fs.readFileSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (content.length > SNAPSHOT_LIMITS.maxFileBytes) throw new Error(`${rel} is ${content.length} bytes — the most for one file is ${SNAPSHOT_LIMITS.maxFileBytes}; add it to .gitignore or remove it`);
+    total += content.length;
     if (total > SNAPSHOT_LIMITS.maxTotalBytes) throw new Error(`the folder is past ${SNAPSHOT_LIMITS.maxTotalBytes} bytes — leave out build output and dependencies (.gitignore)`);
-    entries.push({ path: rel, mode: st.mode & 0o111 ? 0o755 : 0o644, content: await fs.promises.readFile(abs) });
+    entries.push({ path: rel, mode: Number(st.mode) & 0o111 ? 0o755 : 0o644, content });
   }
   if (!entries.length) throw new Error(`nothing to send — git sees no files in ${dir}`);
   // A frame drawn before the scan and the packing, which run as one block each.
@@ -15951,7 +15991,7 @@ async function choosePatchFiles(dir, patch, ask, pad = "  ") {
  * files were taken and refused.
  */
 /** @param {{ asked: boolean, onAsk?: Set<() => void>, beforeAsk?: () => Promise<void> } | null} [cancel] a turn's Ctrl-C state: pressed means "do not apply" */
-async function applyPatch(dir, patch, flags, label, cancel = null, /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] } | null} */ part = null) {
+export async function applyPatch(dir, patch, flags, label, cancel = null, /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] } | null} */ part = null) {
   const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
   const pre = spawnSync("git", ["-C", dir, "rev-parse", "--show-prefix"], { encoding: "utf8" });
   if (top.status !== 0 || pre.status !== 0) throw new Error(`${dir} is not in a git repository — the patch is applied with git`);
@@ -15981,15 +16021,23 @@ async function applyPatch(dir, patch, flags, label, cancel = null, /** @type {{ 
   // patch claims for it.
   const touched = git("--numstat", "-z");
   if (touched.status !== 0 || touched.error) throw new Error(`git could not read the patch: ${String(touched.stderr || touched.error?.message).trim()}`);
+  // foldrun's own folders (an XDG settings folder inside a home folder kept in git, say) are never written by a patch (Codex).
+  // With the XDG folders in use, ~/.foldrun is among them: making it would change which folder foldrun reads.
+  const own = ownFolders();
+  const links = ownLinks();
   for (const rel of numstatPaths(String(touched.stdout))) {
-    /** @type {fs.Stats | null} */
+    /** @type {fs.BigIntStats | null} */
     let st = null;
     try {
-      st = fs.lstatSync(path.join(root, rel));
+      st = fs.lstatSync(path.join(root, rel), { bigint: true });
     } catch {
       /* a new file */
     }
     if (st?.isSymbolicLink()) odd.push(`${rel} is a link in this folder`);
+    const verdict = st ? links(st) : "";
+    if (own.some((d) => inOwnFolder(d, path.join(root, rel))) || verdict) {
+      throw new Error(`the patch changes ${plainText(rel)}, ${verdict ? ownLinkWhy(verdict) : "inside foldrun's own folder (its sign-in, settings or cache)"}, which no patch may write — not applied. The patch is kept at ${keepPatch(patch, label)}`);
+    }
   }
   if (odd.length) {
     throw new Error(`the patch makes or changes a link, a submodule, a rename or a copy, which foldrun's patches never do — not applied:\n${plainText(odd.join("\n"))}\nThe patch is kept at ${keepPatch(patch, label)}`);
@@ -19959,38 +20007,369 @@ export function homeFolderChoice(/** @type {string} */ dir, /** @type {boolean} 
   return to;
 }
 
-/** foldrun's own folders on this computer: the sign-in, its settings, its cache. */
+/** foldrun's own folders on this computer: the sign-in, its settings, its cache. With the XDG folders in use
+ *  and no ~/.foldrun, ~/.foldrun too: making it would make foldrun read it instead (dirs.mjs), so whatever
+ *  writes it changes which folder foldrun trusts (Codex, FOL-491). */
 function ownFolders() {
-  return [...new Set([credentialsDir(), configDir(), cacheDir()].map((d) => path.resolve(d)))];
+  const dirs = [credentialsDir(), configDir(), cacheDir()];
+  if (foldrunDirs().layout === "xdg") dirs.push(path.join(os.homedir(), ".foldrun"));
+  return [...new Set(dirs.map((d) => path.resolve(d)))];
 }
 
 /** `p` is inside the own folder `d`, by its real path, or as written when `d`
- *  is not made yet (insideFolder needs it to exist; a first write could make it — Codex). */
+ *  is not made yet (insideFolder needs it to exist; a first write could make it — Codex):
+ *  then the nearest part of `d` that exists is matched by (dev, ino), and the names
+ *  below it as the file system compares them — another case on macOS (Codex, FOL-491). */
 function inOwnFolder(/** @type {string} */ d, /** @type {string} */ p) {
   if (insideFolder(d, p)) return true;
   if (fs.existsSync(d)) return false;
   const rel = path.relative(d, path.resolve(p));
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+  if (rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))) return true;
+  const dp = placeOf(path.resolve(d));
+  const pp = placeOf(path.isAbsolute(p) ? p : path.resolve(p));
+  const dAt = dp === null ? null : existingPart(dp);
+  const pAt = pp === null ? null : existingPart(pp);
+  if (!dAt || !pAt || pAt.rest.length < dAt.rest.length || !dAt.rest.every((n, i) => sameName(n, pAt.rest[i]))) return false;
+  try {
+    const a = fs.statSync(dAt.base, { bigint: true });
+    const b = fs.statSync(pAt.base, { bigint: true });
+    return a.dev === b.dev && a.ino === b.ino;
+  } catch {
+    return false;
+  }
+}
+
+/** The most entries read, and folders entered, when foldrun's own folders are walked for the (dev, ino) of
+ *  their files — the work, not only what is kept (Codex). Past either, the index says it is not complete. */
+const OWN_WALK_ENTRIES = 200_000;
+const OWN_WALK_DIRS = 10_000;
+/** @typedef {{ key: string, ids: Set<string>, dirs: Map<string, string>, complete: boolean }} OwnIndex */
+/** @type {OwnIndex | null} */
+let ownIndex = null;
+
+const inodeOf = (/** @type {fs.BigIntStats} */ st) => `${st.dev}:${st.ino}`;
+/** A folder as it is now: any name made, removed or replaced in it changes this. */
+function folderStamp(/** @type {string} */ d) {
+  try {
+    const st = fs.lstatSync(d, { bigint: true });
+    return `${st.dev}:${st.ino}:${st.mtimeNs}:${st.ctimeNs}`;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT" ? "none" : "?";
+  }
+}
+
+/** Every file of foldrun's own folders by (dev, ino), every folder walked with its stamp (so a change in
+ *  any of them, however deep, is seen), and whether the walk saw everything: no folder it could not read,
+ *  no bound reached. */
+function walkOwnFolders(/** @type {string[]} */ roots) {
+  /** @type {Set<string>} */
+  const ids = new Set();
+  /** @type {Map<string, string>} */
+  const dirs = new Map();
+  /** @type {Set<string>} */
+  const seen = new Set();
+  let complete = true;
+  let entries = 0;
+  let entered = 0;
+  /** @type {string[]} */
+  const queue = [];
+  for (const r of roots) {
+    const at = folderStamp(r);
+    dirs.set(r, at);
+    if (at === "none") continue;
+    try {
+      const real = fs.realpathSync(r);
+      const st = fs.statSync(real, { bigint: true });
+      if (st.isDirectory()) queue.push(real);
+      else ids.add(inodeOf(st));
+    } catch {
+      complete = false;
+    }
+  }
+  for (let next = 0; next < queue.length; next++) {
+    const d = queue[next];
+    if (seen.has(d)) continue;
+    seen.add(d);
+    if (++entered > OWN_WALK_DIRS) {
+      complete = false;
+      break;
+    }
+    const at = folderStamp(d);
+    dirs.set(d, at);
+    /** @type {fs.Dir | null} */
+    let list = null;
+    try {
+      list = fs.opendirSync(d);
+      // One entry at a time: a huge folder is not read whole before the bound counts it.
+      for (let e = list.readSync(); e; e = list.readSync()) {
+        if (++entries > OWN_WALK_ENTRIES) break;
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) queue.push(p);
+        else if (!e.isSymbolicLink()) {
+          try {
+            const st = fs.lstatSync(p, { bigint: true });
+            if (st.isDirectory()) queue.push(p);
+            else if (!st.isSymbolicLink()) ids.add(inodeOf(st));
+          } catch (err) {
+            // Gone meanwhile: its folder's stamp has changed, so the index is made again. Any other error (a
+            // folder listed but not searchable, EIO) leaves a file unseen: the index is not complete (Codex).
+            if (/** @type {any} */ (err)?.code !== "ENOENT") complete = false;
+          }
+        }
+      }
+    } catch {
+      complete = false;
+    } finally {
+      try {
+        list?.closeSync();
+      } catch {
+        /* closed */
+      }
+    }
+    if (entries > OWN_WALK_ENTRIES) {
+      complete = false;
+      break;
+    }
+  }
+  return { ids, dirs, complete };
+}
+
+/** The index of foldrun's own files, checked to be as the folders are now — every folder walked has the
+ *  stamp it had, looked at on every use (cheap: one lstat a folder) — else made again. Nothing is taken on
+ *  time alone: a file made or replaced in foldrun's folders a moment ago is in it (Codex, FOL-491). */
+function ownIndexNow() {
+  const roots = ownFolders();
+  const key = roots.join("\0");
+  if (ownIndex?.key === key && [...ownIndex.dirs].every(([d, at]) => folderStamp(d) === at)) return ownIndex;
+  ownIndex = { key, ...walkOwnFolders(roots) };
+  return ownIndex;
+}
+
+/**
+ * Whether a file (its bigint stats, from the descriptor that is read where there is one) is another name of
+ * a file in foldrun's own folders — "own" — or has other names that could not all be checked, the index being
+ * incomplete — "unchecked" — or neither, "". Only a file with more than one name is looked up, and each look
+ * checks the index's stamps; it is walked again only when they changed (Codex, FOL-491).
+ */
+function ownLinks() {
+  // One operation (a snapshot, a patch, a tool call) checks the stamps once, at its first file with more than
+  // one name, and keeps that index: thousands of hard links must not each stat every folder again (Codex).
+  /** @type {ReturnType<typeof ownIndexNow> | null} */
+  let idx = null;
+  return (/** @type {fs.BigIntStats} */ st) => {
+    if (!st.isFile() || st.nlink < 2n) return "";
+    idx ??= ownIndexNow();
+    if (idx.ids.has(inodeOf(st))) return "own";
+    return idx.complete ? "" : "unchecked";
+  };
+}
+
+/** Which tool call is being decided: ownWalls keeps one ownLinks check for each, not one for each file. */
+let ownOp = 0;
+/** A new tool call is being decided: the next own-file check looks at the folders' stamps again. */
+export const ownCallStarts = () => void ownOp++;
+/** @type {{ op: number, check: ReturnType<typeof ownLinks> } | null} */
+let ownOpLinks = null;
+const ownLinksForCall = () => {
+  if (!ownOpLinks || ownOpLinks.op !== ownOp) ownOpLinks = { op: ownOp, check: ownLinks() };
+  return ownOpLinks.check;
+};
+
+/** What a refusal says of a file ownLinks did not pass. */
+const ownLinkWhy = (/** @type {string} */ verdict) =>
+  verdict === "own"
+    ? "a second name (a hard link) of a file in foldrun's own folder (its sign-in, settings or cache)"
+    : "a file with more than one name (hard links), and foldrun's own folders are too large or unreadable to rule out that one of them is there";
+
+/** The walls handed to the engine, with foldrun's own files left out where core itself walks and reads:
+ *  each file core's Glob and Grep list, and Grep's check of each file it read (its path's identity against
+ *  the descriptor's), passes canRead — a hard link to a file of foldrun's own does not (Codex, FOL-491).
+ *  Only a file with more than one name costs a look, and that look checks the index's stamps. */
+export function ownWalls(/** @type {any} */ walls) {
+  if (!walls) return walls;
+  return Object.create(walls, {
+    canRead: {
+      value: (/** @type {string} */ file) => {
+        if (!walls.canRead(file)) return false;
+        try {
+          return ownLinksForCall()(fs.statSync(file, { bigint: true })) === "";
+        } catch {
+          return true; // not there: nothing to read, the walls' answer stands
+        }
+      },
+    },
+  });
+}
+
+/**
+ * Where core's Glob and Grep walk from, worked out as core works it out (engine-tools searchRoot, then
+ * Glob's lead): the path given with its links followed (its folder's, when it is not there), then the
+ * pattern's folders before its first wildcard joined to THAT — a ".." in them goes up from the real
+ * place, not from the link (Codex) — and followed again.
+ * @param {string} dir @param {unknown} given @param {unknown} [pattern]
+ */
+function coreSearchRoot(dir, given, pattern) {
+  const real = (/** @type {string} */ p) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return null;
+    }
+  };
+  let root = dir;
+  if (typeof given === "string" && given) {
+    const abs = path.resolve(dir, given);
+    const up = real(path.dirname(abs));
+    root = real(abs) ?? (up === null ? abs : path.join(up, path.basename(abs)));
+  }
+  root = real(root) ?? root;
+  if (typeof pattern !== "string") return root;
+  const segs = pattern.replace(/^\.\//, "").split("/");
+  const wild = segs.findIndex((g) => /[*?{]/.test(g));
+  const fixed = wild < 0 ? segs.slice(0, -1) : segs.slice(0, wild);
+  if (!fixed.length) return root;
+  const deeper = path.join(root, ...fixed);
+  return real(deeper) ?? deeper;
+}
+
+/** Core Grep's own numbers (engine-tools: WALK_DIRS, WALK_FILES, SEARCH_FILE_BYTES, SKIP_DIRS), not exported by it. */
+const CORE_WALK_DIRS = 20_000;
+const CORE_WALK_FILES = 20_000;
+const CORE_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
+const CORE_SKIP_DIRS = new Set([".git", "node_modules"]);
+
+/**
+ * With the sandbox off, nothing reaches core's reads of the files Grep searches (no walls to ask, no hook), so
+ * the files core WILL open are looked at before it runs: its walk (the same skips, bounds and order), then its
+ * glob filter (core's own matcher, by name or by path as core tests it), then its size bound — and only those
+ * are looked up, so a hard link core would never open does not refuse the search (Codex, FOL-491). The walk
+ * is asynchronous: a large folder does not stop the terminal. Why the search is refused, or "".
+ * @param {any} s @param {any} input
+ */
+export async function ownGrepCall(s, input) {
+  if (!input || typeof input !== "object") return "";
+  if (s.sandboxOff !== true && s.box?.current?.()) return ""; // inside the walls core asks ownWalls of each file
+  const root = coreSearchRoot(s.dir, input.path);
+  /** @type {fs.Stats} */
+  let top;
+  try {
+    top = await fs.promises.stat(root);
+  } catch {
+    return ""; // core says it does not exist
+  }
+  if (top.isFile()) return ""; // one file named: ownFolderCall looked at it by its path
+  const filter = typeof input.glob === "string" ? input.glob : "";
+  /** @type {((text: string) => boolean) | null} */
+  let match = null;
+  if (filter) {
+    const { globMatcher, globProblem } = await import("@foldrun/core/engine-loop");
+    if (globProblem(filter)) return ""; // core refuses the glob itself
+    match = globMatcher(filter.replace(/^\.\//, ""));
+  }
+  const anyDepth = !filter.includes("/");
+  /** @type {string[]} */
+  const listed = [];
+  /** @type {string[]} */
+  const stack = [""];
+  let dirs = 0;
+  walk: while (stack.length) {
+    if (++dirs > CORE_WALK_DIRS) break;
+    const rel = /** @type {string} */ (stack.pop());
+    /** @type {fs.Dirent[]} */
+    let entries;
+    try {
+      entries = await fs.promises.readdir(path.join(root, rel), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (!CORE_SKIP_DIRS.has(e.name)) stack.push(child);
+      } else if (e.isFile()) {
+        listed.push(child);
+        if (listed.length >= CORE_WALK_FILES) break walk;
+      }
+    }
+  }
+  // One check for the whole search: the folders' stamps are looked at once, not once a file (Codex).
+  const links = ownLinks();
+  for (const rel of listed) {
+    if (match && !match(anyDepth ? path.posix.basename(rel) : rel)) continue;
+    /** @type {fs.BigIntStats} */
+    let st;
+    try {
+      st = await fs.promises.lstat(path.join(root, rel), { bigint: true });
+    } catch {
+      continue; // gone meanwhile
+    }
+    if (st.size > BigInt(CORE_SEARCH_FILE_BYTES)) continue; // core does not read it
+    const verdict = links(st);
+    if (verdict) return `${rel} under ${root} is ${ownLinkWhy(verdict)}, which the agent never reads, and the sandbox is not running to leave it out — search a folder that does not hold it, or narrow the glob.`;
+  }
+  return "";
 }
 
 /** Why a file tool's call reaches into foldrun's own folders, or "". `s.dir` may
  *  hold them (koder in the home folder); the walls deny them too, this says so
  *  first and also holds while the walls are down. */
 export function ownFolderCall(/** @type {any} */ s, /** @type {string} */ name, /** @type {any} */ input) {
-  if (!["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "Symbols", "LS"].includes(name) || !input || typeof input !== "object") return "";
+  if (!input || typeof input !== "object") return "";
   const own = ownFolders();
-  const named = [input.file_path, input.notebook_path, input.path, ...(Array.isArray(input.edits) ? input.edits.map((/** @type {any} */ e) => e?.file_path) : [])].filter((p) => typeof p === "string" && p);
-  for (const p of named) {
+  const walls = s.sandboxOff !== true && s.box?.current?.();
+  // A command: the walls keep these folders from it. Without them (no sandbox, or bash_outside) nothing can — a
+  // command reaches a path in ways no check reads — so one that names one plainly is refused, and told why (Codex).
+  if ((name === "Bash" && !walls) || name === OUTSIDE_TOOL) {
+    // The field the executor runs: with job, the text written to that job's input; else the command (Codex).
+    const command = String((input.job !== undefined ? input.stdin : input.command) ?? "");
+    const home = os.homedir();
+    for (const d of own) {
+      let real = d;
+      try { real = fs.realpathSync(d); } catch { /* not made yet */ }
+      const spelled = new Set([d, real]);
+      for (const p of [d, real]) {
+        const fromHome = path.relative(home, p);
+        if (fromHome && !fromHome.startsWith("..") && !path.isAbsolute(fromHome)) for (const h of ["~", "$HOME", "${HOME}"]) spelled.add(`${h}/${fromHome}`);
+        const fromDir = path.relative(s.dir, p);
+        if (fromDir && !fromDir.startsWith("..") && !path.isAbsolute(fromDir)) spelled.add(fromDir);
+      }
+      const esc = (/** @type {string} */ x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(?:^|[\\s'"=:(<>]|\\./)(?:${[...spelled].map(esc).join("|")})(?=$|[\\s'"/;|&)<>])`);
+      if (re.test(command)) return `This command names foldrun's own folder (its sign-in, settings or cache), which the agent never reads or changes. ${name === OUTSIDE_TOOL ? "A command outside the sandbox" : "With the sandbox off, a command"} runs with no walls, so koder cannot keep it from that folder — only refuse one that names it. Do not reach it another way; say what you needed it for.`;
+    }
+    return "";
+  }
+  if (!["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "Symbols", "LS"].includes(name)) return "";
+  /** Whether a file is foldrun's own under another name: checked once for this call (ownLinks). */
+  const links = ownLinks();
+  /** Why the path `p` is foldrun's own, or "". */
+  const ownPath = (/** @type {string} */ p) => {
     const abs = path.resolve(s.dir, p);
     let real = abs;
     try { real = fs.realpathSync(abs); } catch { /* not there (yet): the path as written */ }
     if (own.some((d) => inOwnFolder(d, abs) || inOwnFolder(d, real))) return `${p} is inside foldrun's own folder (its sign-in, settings or cache), which the agent never reads or changes.`;
+    /** @type {fs.BigIntStats | null} */
+    let st = null;
+    try { st = fs.statSync(real, { bigint: true }); } catch { /* not there */ }
+    const verdict = st ? links(st) : "";
+    if (verdict) return `${p} is ${ownLinkWhy(verdict)}, which the agent never reads or changes.`;
+    return "";
+  };
+  const named = [input.file_path, input.notebook_path, input.path, ...(Array.isArray(input.edits) ? input.edits.map((/** @type {any} */ e) => e?.file_path) : [])].filter((p) => typeof p === "string" && p);
+  for (const p of named) {
+    const hit = ownPath(p);
+    if (hit) return hit;
   }
   // A search from a folder that holds one of them: only inside the walls, which leave them out.
   if (name === "Glob" || name === "Grep") {
-    const root = path.resolve(s.dir, typeof input.path === "string" && input.path ? input.path : ".");
-    const walls = s.sandboxOff !== true && s.box?.current?.();
+    // Where core walks, worked out as core does (Codex): the path given, then the pattern's lead.
+    const root = coreSearchRoot(s.dir, input.path, name === "Glob" ? input.pattern : undefined);
+    if (root !== path.resolve(s.dir, typeof input.path === "string" && input.path ? input.path : ".")) {
+      const hit = ownPath(root);
+      if (hit) return hit;
+    }
     if (!walls && own.some((d) => insideFolder(root, d))) return `${root} holds foldrun's own folder (its sign-in), and the sandbox is not running to leave it out — search a folder inside it instead.`;
+    // Grep's files with the sandbox off: ownGrepCall, after this, looks at those core will open.
   }
   return "";
 }
@@ -21618,14 +21997,22 @@ async function codeLocalTurn(s, text) {
     const rewindJournal = rewindOf(s);
     let rewindTurn = 0;
     const rewindLabel = plainText(typeof s.turnTyped === "string" ? s.turnTyped : text).replace(/\s+/g, " ").trim().slice(0, 80) || "(a message)";
-    /** @type {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} */
+    /** @typedef {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} CanUseTool */
+    /** @type {CanUseTool} */
     const canUseTool = (name, input, opts, child, readsOnly) => {
+      ownCallStarts();
       // foldrun's own folders (the sign-in, settings, cache) are never the agent's, even when the session's
       // folder holds them (koder in the home folder): a file tool that names one is refused — before the reads
       // that run unasked — and a search over a folder holding one runs only inside the walls, which leave them
       // out (28 Nov 2026).
       const ownHit = ownFolderCall(s, name, input);
       if (ownHit) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: ownHit });
+      // With the sandbox off, Grep's files core will open are looked at first (ownGrepCall, Codex).
+      if (name === "Grep") return ownGrepCall(s, input).then((hit) => (hit ? { behavior: /** @type {const} */ ("deny"), message: hit } : canUseOwnChecked(name, input, opts, child, readsOnly)));
+      return canUseOwnChecked(name, input, opts, child, readsOnly);
+    };
+    /** canUseTool past the checks of foldrun's own folders. @type {CanUseTool} */
+    const canUseOwnChecked = (name, input, opts, child, readsOnly) => {
       // The foldrun engine asks about every call: what only looks inside
       // the folder runs, as Claude Code would let it.
       // Each tool's own field, read as core reads it (Codex).
@@ -22269,7 +22656,7 @@ async function codeLocalTurn(s, text) {
                 }
               : {}),
             hooks: { PostToolUse: [{ hooks: [afterTool] }] },
-            ...(walls ? { localSandbox: walls } : { engineHostShell: true, sandbox: { enabled: false } }),
+            ...(walls ? { localSandbox: ownWalls(walls) } : { engineHostShell: true, sandbox: { enabled: false } }),
             // Symbols' language servers: in this project's own package cache, writable inside the walls (FOL-297).
             toolsDir: path.join(packageCacheFor(s.dir), "lsp"),
             jobs: childJobs,
@@ -22442,7 +22829,7 @@ async function codeLocalTurn(s, text) {
               })),
             ],
             hooks: { PostToolUse: [{ hooks: [afterTool] }] },
-            ...(walls ? { localSandbox: walls } : { engineHostShell: true, sandbox: { enabled: false } }),
+            ...(walls ? { localSandbox: ownWalls(walls) } : { engineHostShell: true, sandbox: { enabled: false } }),
             ...(serverTools.length ? { serverTools } : {}),
             // Symbols' language servers: in this project's own package cache, writable inside the walls (FOL-297).
             toolsDir: path.join(packageCacheFor(s.dir), "lsp"),
@@ -22912,6 +23299,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (positional[0] === "to" && positional[1]) throw new Error(`${dir} is not a folder — did you mean \`foldrun code --to ${positional[1]}\`?`);
     throw new Error(`${dir} is not a folder`);
   }
+  // Where it was started: --continue from the home folder finds the conversation saved there before the move too.
+  const startedIn = dir;
   dir = homeFolderChoice(dir, typeof flags.task !== "string" && Boolean(process.stdin.isTTY));
   // Git only for the cloud (FOL-274; owner, 24 Nov 2026: "why git is forced?"): this computer works in any folder.
   let repo = inGitRepo(dir);
@@ -22946,7 +23335,20 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // 20 Nov 2026: "ask them if this session want to run on cloud or local");
   // --continue goes on where its conversation was; a script gets the old
   // answer. The project is asked once per folder.
-  const chosen = folderChoice(sessionsFile, dir);
+  // --continue: the conversation taken up is chosen first, the newest that can be taken up here — this
+  // server, agent, the place the flags name and, on this computer, foldrun's engine — of this folder's and,
+  // started in the home folder, the home folder's; where it works and its project come from it (FOL-491, Codex).
+  const flagMode = flags.local === true || onlyHere ? "local" : flags.cloud === true ? "cloud" : null;
+  const continued =
+    flags.continue === true
+      ? lastSession(sessionsFile, dir, typeof flags.to === "string" ? flags.to : undefined, startedIn !== dir ? startedIn : undefined, (e) =>
+          (typeof flags.context !== "string" || e.context === flags.context) &&
+          (e.url === undefined || e.url === url) &&
+          (e.agent === undefined || e.agent === agent) &&
+          (flagMode === null || (e.mode ?? "cloud") === flagMode) &&
+          ((e.mode ?? "cloud") !== "local" || e.engine === "foldrun"))
+      : null;
+  const chosen = continued ? folderChoice(sessionsFile, dir, continued) : folderChoice(sessionsFile, dir);
   const asking = typeof flags.task !== "string" && Boolean(process.stdin.isTTY && process.stdout.isTTY);
   // The coding agents on this computer learn to message koder sessions through the inbox (owner, 29 Nov 2026, FOL-495):
   // a skill each, foldrun's own file only, never over a person's; said once, when first written.
@@ -23026,7 +23428,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // --continue: the last conversation of this folder (19 Nov 2026).
   // --continue with a conversation named: the folder's saved one when it is that one (what `foldrun sessions
   // search` prints), so its goal, todos and what each side was told come back with it — and are not written over.
-  const saved = flags.continue === true ? lastSession(sessionsFile, dir, ws) : null;
+  const saved = continued && (!continued.ws || continued.ws === ws) ? continued : null;
   const last = saved && (typeof flags.context !== "string" || saved.context === flags.context) ? saved : null;
   // The same conversation only on the same server, agent and place (Codex).
   const resumed = last && (last.url === undefined || last.url === url) && (last.agent === undefined || last.agent === agent) && (last.mode ?? "cloud") === mode && (mode !== "local" || last.engine === engine) ? last : null;
