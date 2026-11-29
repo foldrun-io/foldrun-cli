@@ -12,6 +12,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.4.1] — 2026-11-29
+
+- test(code): R7-3 takes 1s or 2s for a ~1.5 s quiet stream (CI flake on release 39.4.1) ([4361a81](https://github.com/foldrun-io/foldrun-cli/commit/4361a81))
+- fix(code): a cloud start and a live watch ride out network failures (FOL-563) ([010b9fa](https://github.com/foldrun-io/foldrun-cli/commit/010b9fa))
+
 ## [39.4.0] — 2026-11-29
 
 - fix(code): a link put in a file's place is left out of the snapshot even when it reuses the file's inode (FOL-573) ([0eabffa](https://github.com/foldrun-io/foldrun-cli/commit/0eabffa))
