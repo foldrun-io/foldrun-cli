@@ -576,3 +576,56 @@ test("an own folder whose files cannot be looked at (listed, not searchable) lea
   }
 });
 
+
+test("FOL-504: the engine's canReadOpened refuses the file opened when it is another name of foldrun's own, by its identity", async () => {
+  const { ownOpened } = await import("../src/commands.mjs");
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "koder-project-")));
+  const mine = path.join(home, ".foldrun", "opened-504.json");
+  fs.mkdirSync(path.dirname(mine), { recursive: true });
+  fs.writeFileSync(mine, "{}");
+  fs.linkSync(mine, path.join(project, "looks-harmless.json"));
+  fs.writeFileSync(path.join(project, "plain.txt"), "x");
+  const id = (f: string) => {
+    const st = fs.statSync(f, { bigint: true });
+    return { dev: st.dev, ino: st.ino, nlink: st.nlink };
+  };
+  assert.equal(ownOpened(path.join(project, "looks-harmless.json"), id(path.join(project, "looks-harmless.json")), {}), false);
+  assert.equal(ownOpened(path.join(project, "plain.txt"), id(path.join(project, "plain.txt")), {}), true);
+  // The project's name removed after core opened it: the descriptor shows one name, still foldrun's own (Codex).
+  const opened = id(mine);
+  fs.rmSync(path.join(project, "looks-harmless.json"));
+  assert.equal(ownOpened(path.join(project, "looks-harmless.json"), { ...opened, nlink: 1n }, {}), false);
+  fs.rmSync(mine);
+  // A file foldrun makes after an earlier look is refused at the next pass, with no pause between (Codex).
+  const grepPass = {};
+  assert.equal(ownOpened(path.join(project, "plain.txt"), id(path.join(project, "plain.txt")), grepPass), true);
+  const fresh = path.join(home, ".foldrun", "made-later-504.json");
+  fs.writeFileSync(fresh, "{}");
+  fs.linkSync(fresh, path.join(project, "later.json"));
+  assert.equal(ownOpened(path.join(project, "later.json"), id(path.join(project, "later.json")), {}), false, "a new pass looks again");
+  fs.rmSync(fresh);
+});
+
+test("FOL-504: an index that cannot finish refuses no ordinary file, only one with other names", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async () => {
+  const { ownOpened } = await import("../src/commands.mjs");
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "koder-project-")));
+  const shut = path.join(home, ".foldrun", "shut-504");
+  fs.mkdirSync(shut, { recursive: true });
+  fs.chmodSync(shut, 0o000);
+  try {
+    const one = path.join(project, "one.txt");
+    fs.writeFileSync(one, "x");
+    const two = path.join(project, "two.txt");
+    fs.writeFileSync(two, "y");
+    fs.linkSync(two, path.join(project, "two-again.txt"));
+    const id = (f: string) => {
+      const st = fs.statSync(f, { bigint: true });
+      return { dev: st.dev, ino: st.ino, nlink: st.nlink };
+    };
+    assert.equal(ownOpened(one, id(one), {}), true, "one name, not in the index: read");
+    assert.equal(ownOpened(two, id(two), {}), false, "other names the index could not rule out: refused");
+  } finally {
+    fs.chmodSync(shut, 0o755);
+    fs.rmSync(shut, { recursive: true });
+  }
+});

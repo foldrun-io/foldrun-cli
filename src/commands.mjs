@@ -20183,6 +20183,31 @@ const ownLinksForCall = () => {
   return ownOpLinks.check;
 };
 
+/** The engine's canReadOpened (FOL-504): Read and Grep ask about the file as it was opened — the descriptor
+ *  whose bytes are used, not a path looked at before — so a path swapped for a hard link to a file of
+ *  foldrun's own between koder's check and core's read is refused. One index look for each tool call. The look
+ *  is made whatever the link count: an open descriptor outlives its name, so a link removed between core's
+ *  open and its stat leaves one name on a file of foldrun's own (Codex). */
+export const ownOpened = (
+  /** @type {string} */ _file,
+  /** @type {{ dev: bigint, ino: bigint, nlink: bigint }} */ st,
+  /** @type {object} */ pass = {},
+) => {
+  // Core's pass (33.3.0): one for all the files a Grep asks about after its reads, a new one for each Read. The
+  // index is checked against the folders once a pass — after the bytes were read — and never kept across
+  // passes: a file foldrun made after an earlier look must not pass (Codex). Thousands of folders make a look
+  // costly, so a Grep over thousands of files looks once, not once a file.
+  let check = ownOpenedPasses.get(pass);
+  if (!check) ownOpenedPasses.set(pass, (check = ownLinks()));
+  // A file with one name is still looked up (its other name may have been removed after core opened it), but
+  // only a match refuses it: an index too large to finish must not refuse every ordinary file (Codex). A file
+  // that shows other names is refused when the index could not rule them out, as everywhere else.
+  const verdict = check(/** @type {any} */ ({ dev: st.dev, ino: st.ino, nlink: st.nlink < 2n ? 2n : st.nlink, isFile: () => true }));
+  return verdict === "" || (verdict === "unchecked" && st.nlink < 2n);
+};
+/** @type {WeakMap<object, ReturnType<typeof ownLinks>>} */
+const ownOpenedPasses = new WeakMap();
+
 /** What a refusal says of a file ownLinks did not pass. */
 const ownLinkWhy = (/** @type {string} */ verdict) =>
   verdict === "own"
@@ -22674,6 +22699,7 @@ async function codeLocalTurn(s, text) {
               if (ok && !bothInside(s.dir, f)) s.privateSeen = true;
               return ok;
             },
+            canReadOpened: ownOpened,
             maxTurns: Math.min(AGENT_TURNS_EACH, left),
             canUseTool: childCan,
             abortController: childAbort,
@@ -22848,6 +22874,7 @@ async function codeLocalTurn(s, text) {
               if (ok && !bothInside(s.dir, f)) s.privateSeen = true;
               return ok;
             },
+            canReadOpened: ownOpened,
             // No limit unless the person set one (/permissions steps): the engine stops only when the model is done.
             ...(turnSteps(s) ? { maxTurns: turnSteps(s) } : {}),
             history,
