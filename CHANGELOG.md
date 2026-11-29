@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.1.0] — 2026-11-29
+
+### New in the public API
+
+- the `--request` flag
+
+- feat(code): a cloud start whose answer is lost never starts a second run (FOL-482) ([a9b1020](https://github.com/foldrun-io/foldrun-cli/commit/a9b1020))
+
+### test
+
+- FOL-482 sub-agent test uses the hooks shape main has now (typecheck) ([a7ee92f](https://github.com/foldrun-io/foldrun-cli/commit/a7ee92f))
+
 ## [39.0.4] — 2026-11-29
 
 - fix(code): what is typed during a turn wraps and is kept; /resume finds; one ticker (FOL-494, FOL-499) ([fd6ec54](https://github.com/foldrun-io/foldrun-cli/commit/fd6ec54))
