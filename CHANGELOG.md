@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.3.1] — 2026-11-29
+
+- fix(billing): no old platform plan in the CLI (FOL-396) ([ba42425](https://github.com/foldrun-io/foldrun-cli/commit/ba42425))
+
+### deps
+
+- @foldrun/core 33.5.0 ([7445c04](https://github.com/foldrun-io/foldrun-cli/commit/7445c04))
+
+### docs
+
+- sync from foldrun-docs (FOL-396, FOL-564) ([a6db681](https://github.com/foldrun-io/foldrun-cli/commit/a6db681))
+
 ## [39.3.0] — 2026-11-29
 
 - feat(code): koder offers foldrun_extract and shows it as Extract; disallowedTools read in every form (FOL-519) ([58c83f9](https://github.com/foldrun-io/foldrun-cli/commit/58c83f9))
