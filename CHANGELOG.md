@@ -12,6 +12,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.4.0] — 2026-11-29
+
+- fix(code): a link put in a file's place is left out of the snapshot even when it reuses the file's inode (FOL-573) ([0eabffa](https://github.com/foldrun-io/foldrun-cli/commit/0eabffa))
+- feat(code): koder's transcript told apart at a glance — your message on a band, thinking in teal italics (FOL-568) ([edd21df](https://github.com/foldrun-io/foldrun-cli/commit/edd21df))
+
 ## [39.3.1] — 2026-11-29
 
 - fix(billing): no old platform plan in the CLI (FOL-396) ([ba42425](https://github.com/foldrun-io/foldrun-cli/commit/ba42425))
