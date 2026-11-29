@@ -493,7 +493,7 @@ test("R7-3. an open stream is ended at the budget's deadline, counted from the l
     // FOLDRUN_TIMEOUT=5: the idle clock alone would be 20 s; the 1.5 s budget ends the stream first.
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { FOLDRUN_TIMEOUT: "5", FOLDRUN_FOLLOW_BACKOFF_MS: "0", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
     assert.notEqual(r.code, 0, r.out);
-    assert.match(r.out, /went quiet for 2s — lost sight of r1/);
+    assert.match(r.out, /went quiet for [12]s — lost sight of r1/); // ~1.5 s: rounds either way (CI flake 29 Nov)
     assert.match(r.out, /NOT stopped/);
     assert.equal(p.reads(), 0, "no read past the deadline");
     assert.equal(p.connections(), 1);
