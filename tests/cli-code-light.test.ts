@@ -20,7 +20,17 @@ const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 const PROBE = path.join(import.meta.dirname, "fixtures", "weight-probe.mjs");
 const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
 const hasHooks = typeof (module as unknown as { registerHooks?: unknown }).registerHooks === "function";
-const skip = !hasPty ? "needs python3's pty" : !hasHooks ? "needs module.registerHooks (Node 22.15+)" : false;
+/** A controlling terminal: /dev/tty opens. Git hooks and agent shells have none, and the pty tests there have hung; CI has none either, but runs them. */
+function hasTerminal(): boolean {
+  if (process.env.CI) return true;
+  try {
+    fs.closeSync(fs.openSync("/dev/tty", "r"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+const skip = !hasPty ? "needs python3's pty" : !hasHooks ? "needs module.registerHooks (Node 22.15+)" : !hasTerminal() ? "needs a terminal (none here; CI runs it)" : false;
 
 function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-light-"));
@@ -57,6 +67,10 @@ function onTerminal(args: string[], home: string, out: string) {
   const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, "--import", PROBE, CLI, ...args], {
     env: { ...env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: process.env.FOLDRUN_TEST_RESOURCES ?? "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", FOLDRUN_NO_AUTO_UPDATE: "1", FOLDRUN_WEIGHT_OUT: out },
   });
+  // A stuck session must not outlive its test: closing the pty hangs up what runs on it.
+  const watchdog = setTimeout(() => child.kill("SIGKILL"), 85_000);
+  watchdog.unref();
+  child.on("close", () => clearTimeout(watchdog));
   let screen = "";
   child.stdout.on("data", (x) => (screen += x));
   child.stderr.on("data", (x) => (screen += x));
