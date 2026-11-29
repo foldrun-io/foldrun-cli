@@ -1,6 +1,6 @@
 {
   "name": "foldrun",
-  "version": "39.4.3",
+  "version": "39.5.0",
   "description": "Agents are just folders. Write them, check them, run them — on your machine.",
   "license": "FSL-1.1-ALv2",
   "type": "module",
