@@ -15490,7 +15490,9 @@ export async function packFolder(dir) {
       } catch (e2) {
         if (/** @type {NodeJS.ErrnoException} */ (e2).code !== "ENOENT") throw e;
       }
-      if (again && again.dev === st.dev && again.ino === st.ino) throw e;
+      // Still a plain file with the same (dev, ino): the same file, unreadable. A link in its place can
+      // carry the removed file's inode number (Linux reuses it at once), so the type is checked too (FOL-573).
+      if (again && again.isFile() && again.dev === st.dev && again.ino === st.ino) throw e;
       left.push(`${rel} (changed while it was read)`);
       continue;
     }

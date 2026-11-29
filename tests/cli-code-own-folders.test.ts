@@ -440,6 +440,42 @@ test("round 3 P2 snapshot: a tracked file that is still there but cannot be read
   assert.deepEqual(r.left.sort(), ["gone.txt (changed while it was read)", "linked.txt (changed while it was read)"]);
 });
 
+test("FOL-573 snapshot: a link put in a file's place with the file's own inode number is left out, not taken as unreadable", async () => {
+  const { packFolder } = await import("../src/commands.mjs");
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "koder-project-")));
+  execFileSync("git", ["init", "-q", project]);
+  fs.writeFileSync(path.join(project, "plain.txt"), "plain\n");
+  const linked = path.join(project, "linked.txt");
+  fs.writeFileSync(linked, "linked\n");
+  const was = fs.lstatSync(linked, { bigint: true });
+  const open = fs.openSync;
+  const lstat = fs.lstatSync;
+  let swapped = false;
+  (fs as any).openSync = (p: any, ...rest: any[]) => {
+    if (p === linked && !swapped) {
+      swapped = true;
+      fs.rmSync(linked);
+      fs.symlinkSync(path.join(project, "plain.txt"), linked);
+    }
+    return (open as any)(p, ...rest);
+  };
+  // Linux may give the new link the removed file's inode number at once: make it so here.
+  (fs as any).lstatSync = (p: any, o?: any) => {
+    const st: any = (lstat as any)(p, o);
+    if (swapped && p === linked && st.isSymbolicLink()) return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { dev: was.dev, ino: was.ino });
+    return st;
+  };
+  let r;
+  try {
+    r = await packFolder(project);
+  } finally {
+    (fs as any).openSync = open;
+    (fs as any).lstatSync = lstat;
+  }
+  assert.deepEqual(r.paths, ["plain.txt"]);
+  assert.deepEqual(r.left, ["linked.txt (changed while it was read)"]);
+});
+
 test("round 3 P2 Grep: with the sandbox off only the files core will open are looked at — its glob, its size bound — and the walk does not hold the terminal", async () => {
   const { ownGrepCall } = await import("../src/commands.mjs");
   const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "koder-project-")));
