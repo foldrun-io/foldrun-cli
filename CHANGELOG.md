@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.1.2] — 2026-11-29
+
+### deps
+
+- @foldrun/core 33.2.0 ([22c1488](https://github.com/foldrun-io/foldrun-cli/commit/22c1488))
+
 ## [39.1.1] — 2026-11-29
 
 - fix(code): koder's own folders stay out of reach at the edges — sandbox off, hard links, cloud patches, --continue (FOL-491) ([328f524](https://github.com/foldrun-io/foldrun-cli/commit/328f524))
