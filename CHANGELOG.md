@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.4.2] — 2026-11-29
+
+### deps
+
+- @foldrun/core 33.6.0 ([a8ad34a](https://github.com/foldrun-io/foldrun-cli/commit/a8ad34a))
+
 ## [39.4.1] — 2026-11-29
 
 - test(code): R7-3 takes 1s or 2s for a ~1.5 s quiet stream (CI flake on release 39.4.1) ([4361a81](https://github.com/foldrun-io/foldrun-cli/commit/4361a81))
