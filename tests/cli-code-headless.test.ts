@@ -498,3 +498,71 @@ test("koder in a script, started in the home folder that holds foldrun's sign-in
     s.close();
   }
 });
+
+// FOL-495: a script's turn on this computer reads what other sessions sent only with --include-messages, and may
+// answer with session_send the senders of those messages — no one else.
+test("-p on this computer: --include-messages brings waiting messages in, settled used; a send from a script stays refused, even to their sender", { timeout: 60_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const seen: string[] = [];
+  const posted: string[] = [];
+  let calls = 0;
+  const note = { id: "sm-1", workspace: "desk", context: "code-t1", from: "ana@acme.test", sender: "user:u1", fromContext: "claude-x-k3x9", text: "reply with pong", at: "2026-11-29T01:00:00.000Z" };
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    [`GET ${WS}/sessions/code-t1/messages`]: () => ({ context: "code-t1", messages: [note] }),
+    [`POST ${WS}/sessions/code-t1/messages/take`]: (b) => (JSON.parse(String(b)).ids ? { taken: [{ id: "sm-1" }], hold: "lt-aaaaaaaaaaaaaaaaaaaaaaaa" } : { used: 1 }),
+    [`POST ${WS}/sessions/claude-x-k3x9/messages`]: (b) => (posted.push(`claude-x-k3x9:${JSON.parse(String(b)).text}`), { ok: true, message: { id: "sm-r" } }),
+    [`POST ${WS}/sessions/code-other/messages`]: (b) => (posted.push(`code-other:${JSON.parse(String(b)).text}`), { ok: true, message: { id: "sm-o" } }),
+    "POST /v1/messages": (b) => {
+      calls++;
+      seen.push(JSON.stringify(JSON.parse(String(b)).messages));
+      if (calls === 1) return modelStream([{ type: "tool_use", id: "s1", name: "session_send", input: { to: "claude-x-k3x9", text: "pong" } }]);
+      if (calls === 2) return modelStream([{ type: "tool_use", id: "s2", name: "session_send", input: { to: "code-other", text: "secrets" } }]);
+      return modelStream([{ type: "text", text: "Answered." }]);
+    },
+  });
+  try {
+    const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-t1", "--include-messages", "-p", "answer the message", "--output-format", "json"]);
+    assert.equal(r.code, 0, r.err);
+    assert.match(seen[0]!, /reply with pong/, "the message is in the turn");
+    assert.match(seen[0]!, /This turn runs from a script: your final answer goes to the script/, "the model is told where its answer goes");
+    assert.equal(posted.length, 0, "reading a message is not consent to answer it (Codex)");
+    assert.match(seen[1]!, /runs from a script with no one to ask/);
+    const settles = s.seen.filter((x) => x.method === "POST" && x.url === `${WS}/sessions/code-t1/messages/take`).map((x) => JSON.parse(x.body));
+    assert.deepEqual(settles.at(-1), { hold: "lt-aaaaaaaaaaaaaaaaaaaaaaaa", outcome: "used" }, "the held message is settled used once the model read it");
+  } finally {
+    s.close();
+  }
+  // Without --include-messages: not in the turn, and session_send is refused.
+  calls = 0;
+  seen.length = 0;
+  posted.length = 0;
+  const s2 = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s2.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    [`GET ${WS}/sessions/code-t2/messages`]: () => ({ context: "code-t2", messages: [{ ...note, context: "code-t2" }] }),
+    [`POST ${WS}/sessions/claude-x-k3x9/messages`]: () => (posted.push("sent"), { ok: true }),
+    "POST /v1/messages": (b) => {
+      calls++;
+      seen.push(JSON.stringify(JSON.parse(String(b)).messages));
+      if (calls === 1) return modelStream([{ type: "tool_use", id: "s1", name: "session_send", input: { to: "claude-x-k3x9", text: "pong" } }]);
+      return modelStream([{ type: "text", text: "Could not." }]);
+    },
+  });
+  try {
+    const r = await runIn(home, s2.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-t2", "-p", "answer the message", "--output-format", "json"]);
+    assert.equal(r.code, 0, r.err);
+    assert.doesNotMatch(seen[0]!, /reply with pong/);
+    assert.equal(posted.length, 0);
+  } finally {
+    s2.close();
+  }
+});
