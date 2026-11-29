@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [38.1.0] — 2026-11-29
+
+### New in the public API
+
+- the `--take` flag
+- the `--home` flag
+
+- feat(sessions): any coding agent talks to koder sessions — a skill for each, an inbox it can take from (FOL-495) ([257fa6c](https://github.com/foldrun-io/foldrun-cli/commit/257fa6c))
+
 ## [38.0.0] — 2026-11-29
 
 ### Breaking changes
