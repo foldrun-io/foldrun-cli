@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.2.2] — 2026-11-29
+
+- fix(code): a replaced version is kept only while something runs on it — koder's own-folder index finishes again (FOL-542) ([ccd02e0](https://github.com/foldrun-io/foldrun-cli/commit/ccd02e0))
+
 ## [39.2.1] — 2026-11-29
 
 - fix(code): Read and Grep check foldrun's own files by the file core opened, not a path looked at before (FOL-504) ([d4ae6c0](https://github.com/foldrun-io/foldrun-cli/commit/d4ae6c0))
