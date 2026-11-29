@@ -1,5 +1,5 @@
 // The web tool's browse, run in a cloud browser (FOL-267): the default web place in foldrun code (`/where web cloud`, FOL-383). One page per
-// call through the gateway's POST /v1/foldrun/browse (FOL-313) — the same door every app uses, with the session's
+// call through the gateway's POST /v1/browse (FOL-313; /v1/foldrun/browse before FOL-518) — the same door every app uses, with the session's
 // own key, priced per call. Never retried by itself: a call whose outcome is unknown may have run (and cost).
 
 import crypto from "node:crypto";
@@ -107,13 +107,15 @@ export async function cloudBrowse(o, body, signal) {
   const both = signal ? AbortSignal.any([signal, timer.signal]) : timer.signal;
   let res;
   try {
-    res = await doFetch(`${o.gatewayUrl.replace(/\/+$/, "")}/v1/foldrun/browse`, {
+    const base = o.gatewayUrl.replace(/\/+$/, "");
+    // One key per call: a retry by a proxy in between is answered from the first, never charged twice.
+    const idem = crypto.randomUUID();
+    const send = (/** @type {string} */ route) => doFetch(`${base}${route}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "x-api-key": o.key,
-        // One key per call: a retry by a proxy in between is answered from the first, never charged twice.
-        "idempotency-key": crypto.randomUUID(),
+        "idempotency-key": idem,
         ...(o.userAgent ? { "user-agent": o.userAgent } : {}),
       },
       body: JSON.stringify(body),
@@ -121,6 +123,10 @@ export async function cloudBrowse(o, body, signal) {
       redirect: "error",
       signal: both,
     });
+    res = await send("/v1/browse");
+    // A platform from before FOL-518 (29 Nov 2026) has only the old spelling: its 404 opened no page, so the old
+    // route is asked once. Goes when every environment serves /v1/browse (FOL-520).
+    if (res.status === 404) res = await send("/v1/foldrun/browse");
   } catch (err) {
     clearTimeout(t);
     if (signal?.aborted) return { text: "stopped — if the request had already left, the page may have been opened and paid for", isError: true };

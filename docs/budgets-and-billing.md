@@ -305,7 +305,7 @@ month's limit is reached).
 foldrun's own tools are priced per use, set by the operator and listed at
 `/v1/pricing` (`tools`). The prices below are charged per call on the API's
 server tools (`web_search`, `web_fetch`, `web_browse` on `/v1/messages`) and
-the cloud browser for a laptop (`/v1/foldrun/browse`); a step's own web tool
+the cloud browser for a laptop (`/v1/browse`); a step's own web tool
 in a run is paid as the run's compute instead. Each call is paid from the
 plan's allowance first; past it, from the balance only with extra usage on,
 else it is refused like any other work. A call that fails costs nothing.

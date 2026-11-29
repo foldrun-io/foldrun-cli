@@ -7025,7 +7025,7 @@ async function statusLineRoute(/** @type {Record<string, string | undefined>} */
 /**
  * `foldrun talk` — speak a prompt. Records from the microphone until you stop
  * talking (2 s of quiet) or `--max` seconds, sends the recording to the
- * foldrun gateway's POST /v1/foldrun/transcribe, where foldrun's own Whisper
+ * foldrun gateway's POST /v1/transcribe, where foldrun's own Whisper
  * pods turn it into text (the Persian model for Persian), and prints the
  * words. `--file <audio>` transcribes a file instead.
  *
@@ -7064,7 +7064,12 @@ async function talkCmd(flags) {
     // Claude Code kills a skill's command at 2 minutes and drops the prompt:
     // the whole of `talk` stays inside 110 s, recording included.
     const wait = Math.max(10_000, TALK_DEADLINE_MS - (Date.now() - started));
-    res = await fetch(`${base}/v1/foldrun/transcribe?lang=${lang}`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "audio/wav", "user-agent": USER_AGENT }, body: wav, signal: AbortSignal.timeout(wait) });
+    const signal = AbortSignal.timeout(wait);
+    const send = (/** @type {string} */ route) => fetch(`${base}${route}?lang=${lang}`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "audio/wav", "user-agent": USER_AGENT }, body: wav, signal });
+    res = await send("/v1/transcribe");
+    // A platform from before FOL-518 (29 Nov 2026) knows only the old spelling; a 404 ran nothing, so it is asked
+    // there once. Goes when every environment serves /v1/transcribe (FOL-520).
+    if (res.status === 404) res = await send(LEGACY_TOOL_ROUTES["/v1/transcribe"]);
   } catch (err) {
     throw new Error(`the gateway at ${base} did not answer (${err.name === "TimeoutError" ? "no transcript in time — try a shorter recording" : err.message})`);
   }
@@ -7080,6 +7085,9 @@ async function talkCmd(flags) {
   say(`  ${c.dim(`${j.language ?? "?"} · ${j.model ?? "?"} · ${j.seconds ?? "?"} s`)}\n`);
   return 0;
 }
+
+/** The tool routes' spellings before FOL-518 (29 Nov 2026), asked only after the new one answers 404. */
+const LEGACY_TOOL_ROUTES = { "/v1/transcribe": "/v1/foldrun/transcribe" };
 
 const TALK_MAX_SECONDS = 120;
 /** All of `foldrun talk`, recording to words: under Claude Code's 2-minute
@@ -29909,7 +29917,14 @@ async function findCmd(positional, flags) {
   const url = platformFor(flags, "find");
   const q = positional.join(" ").trim();
   if (!q) throw new Error("`foldrun find <words>` — a name, a run id, or words from a run's headline");
-  const { hits = [] } = await remoteCall(url, flags, `/v1/search?q=${enc(q)}`);
+  let hits = [];
+  try {
+    ({ hits = [] } = await remoteCall(url, flags, `/v1/account/search?q=${enc(q)}`));
+  } catch (err) {
+    // A platform from before FOL-518 (29 Nov 2026) answers account find at the old path; goes with FOL-520.
+    if (!(err instanceof HttpError) || err.status !== 404) throw err;
+    ({ hits = [] } = await remoteCall(url, flags, `/v1/search?q=${enc(q)}`));
+  }
   if (flags.json === true) {
     console.log(JSON.stringify(hits, null, 2));
     return 0;

@@ -619,7 +619,7 @@ test("preferences shows and sets the theme", async () => {
 test("changelog prints each release's notes; find prints ranked hits", async () => {
   const s = await serve({
     "/v1/changelog": (_b, q) => ({ version: "v2026.10.02.1", limit: q.get("limit"), releases: [{ version: "v2026.10.02.1", released_at: "2026-10-02T00:00:00Z", previous: null, components: {}, notes: { features: [{ subject: "canvas paste" }], fixes: ["a fix"], docs: [], other: [] } }] }),
-    "/v1/search": (_b, q) => ({ hits: q.get("q") === "digest" ? [{ kind: "flow", title: "digest", subtitle: "schedule · 0 9 * * 1", workspace: "blog-desk", href: "/x" }, { kind: "run", title: "run-9", subtitle: "digest — good", workspace: "blog-desk", status: "completed", href: "/y" }] : [] }),
+    "/v1/account/search": (_b, q) => ({ hits: q.get("q") === "digest" ? [{ kind: "flow", title: "digest", subtitle: "schedule · 0 9 * * 1", workspace: "blog-desk", href: "/x" }, { kind: "run", title: "run-9", subtitle: "digest — good", workspace: "blog-desk", status: "completed", href: "/y" }] : [] }),
   });
   const cl = await at(s.url, "changelog", "--limit", "3");
   const f = await at(s.url, "find", "digest");
@@ -630,6 +630,15 @@ test("changelog prints each release's notes; find prints ranked hits", async () 
   assert.match(f.out, /flow\s+digest\s+blog-desk · schedule/);
   assert.match(f.out, /run\s+run-9 completed/);
   assert.match(none.out, /nothing matches "zzz"/);
+});
+
+test("find on a platform from before FOL-518: /v1/account/search answers 404, the old /v1/search is asked", async () => {
+  const s = await serve({ "/v1/search": () => ({ hits: [{ kind: "flow", title: "digest", subtitle: "manual", workspace: "blog-desk", href: "/x" }] }) });
+  const f = await at(s.url, "find", "digest");
+  s.close();
+  assert.equal(f.code, 0, f.out);
+  assert.match(f.out, /flow\s+digest/);
+  assert.deepEqual(s.seen.map((x) => x.url), ["/v1/account/search", "/v1/search"]);
 });
 
 test("changelog leads with the API: its version, breaking changes by version, deprecations; quiet when none", async () => {

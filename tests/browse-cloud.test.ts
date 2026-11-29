@@ -1,4 +1,4 @@
-// The web in the cloud (FOL-383 default, FOL-267): the web tool's browse through the gateway's POST /v1/foldrun/browse.
+// The web in the cloud (FOL-383 default, FOL-267): the web tool's browse through the gateway's POST /v1/browse.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -37,7 +37,7 @@ test("cloudBrowse: the key, an Idempotency-Key per call, the page back; a screen
   try {
     const page = await cloudBrowse({ gatewayUrl: "https://gw.example/", key: "k1", shotsDir: shots, fetchImpl: ok as any }, { url: "https://a.example/", mode: "markdown" });
     assert.deepEqual(page, { text: "https://a.example/\n\n# Hello", isError: false });
-    assert.equal(seen[0].url, "https://gw.example/v1/foldrun/browse");
+    assert.equal(seen[0].url, "https://gw.example/v1/browse");
     assert.equal(seen[0].headers["x-api-key"], "k1");
     const shot = await cloudBrowse({ gatewayUrl: "https://gw.example", key: "k1", shotsDir: shots, fetchImpl: ok as any }, { url: "https://a.example/", mode: "screenshot" });
     const file = /screenshot saved: (\S+)/.exec(shot.text)?.[1] as string;
@@ -56,4 +56,20 @@ test("cloudBrowse: the key, an Idempotency-Key per call, the page back; a screen
   } finally {
     fs.rmSync(shots, { recursive: true, force: true });
   }
+});
+
+test("cloudBrowse on a platform from before FOL-518: a 404 at /v1/browse opened nothing, so the old route is asked once with the same key", async () => {
+  const seen: any[] = [];
+  const old = async (url: any, init: any) => {
+    seen.push({ url: String(url), key: init.headers["idempotency-key"] });
+    return String(url).endsWith("/v1/foldrun/browse") ? res(200, { url: "https://a.example/", text: "# Old" }) : res(404, { type: "error", error: { type: "not_found_error", message: "not a route" } });
+  };
+  const page = await cloudBrowse({ gatewayUrl: "https://gw.example", key: "k1", shotsDir: os.tmpdir(), fetchImpl: old as any }, { url: "https://a.example/", mode: "markdown" });
+  assert.deepEqual(page, { text: "https://a.example/\n\n# Old", isError: false });
+  assert.deepEqual(seen.map((x) => x.url), ["https://gw.example/v1/browse", "https://gw.example/v1/foldrun/browse"]);
+  assert.equal(seen[0].key, seen[1].key, "one call, one Idempotency-Key");
+  let calls = 0;
+  const newer = async () => { calls++; return res(502, { type: "error", error: { type: "api_error", message: "lost the pod", code: "outcome_unknown" } }); };
+  await cloudBrowse({ gatewayUrl: "https://gw.example", key: "k1", shotsDir: os.tmpdir(), fetchImpl: newer as any }, { url: "https://a.example/" });
+  assert.equal(calls, 1, "only a 404 is asked again");
 });

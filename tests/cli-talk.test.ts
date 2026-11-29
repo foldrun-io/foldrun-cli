@@ -1,5 +1,5 @@
 // `foldrun talk` (11 Nov 2026): a recording to the gateway's
-// POST /v1/foldrun/transcribe, the words back on stdout — what Claude Code's
+// POST /v1/transcribe, the words back on stdout — what Claude Code's
 // /talk skill pastes as the prompt. The microphone is not used here: --file
 // takes the place of a recording.
 //
@@ -38,7 +38,7 @@ function wavFile(name = "a.wav"): string {
 }
 
 test("talk --plain sends the WAV with the gateway key from Claude Code's env and prints only the words", async () => {
-  const s = await serve({ "POST /v1/foldrun/transcribe": () => ({ text: "  سلام، این فایل را بخوان  ", language: "fa", model: "whisper-large-fa-v1", seconds: 1 }) });
+  const s = await serve({ "POST /v1/transcribe": () => ({ text: "  سلام، این فایل را بخوان  ", language: "fa", model: "whisper-large-fa-v1", seconds: 1 }) });
   const r = await cli(["talk", "--plain", "--lang", "fa", "--file", wavFile()], { env: { ...NO_SETTINGS, ANTHROPIC_BASE_URL: `${s.url}/`, ANTHROPIC_AUTH_TOKEN: "mda_gw" } });
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -49,7 +49,7 @@ test("talk --plain sends the WAV with the gateway key from Claude Code's env and
 });
 
 test("talk reads the gateway from ~/.claude/settings.json when the shell has none, and --url/--key win over both", async () => {
-  const s = await serve({ "POST /v1/foldrun/transcribe": () => ({ text: "hello there", language: "en", model: "whisper-large-v3-turbo", seconds: 1 }) });
+  const s = await serve({ "POST /v1/transcribe": () => ({ text: "hello there", language: "en", model: "whisper-large-v3-turbo", seconds: 1 }) });
   fs.mkdirSync(path.join(dir, ".claude"), { recursive: true });
   fs.writeFileSync(path.join(dir, ".claude", "settings.json"), JSON.stringify({ env: { ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "mda_from_settings" } }));
   const fromSettings = await cli(["talk", "--plain", "--file", wavFile()], { env: NO_SETTINGS });
@@ -75,13 +75,13 @@ test("talk refuses, before recording, with no gateway, Anthropic's own URL, or b
   assert.match((await cli(["talk", "--lang", "fa;x", "--file", wavFile()], { env })).out, /--lang is auto/);
   assert.match((await cli(["talk", "--max", "500", "--file", wavFile()], { env })).out, /--max is a number of seconds, 1 to 120/);
 
-  const s = await serve({ "POST /v1/foldrun/transcribe": () => failing(429, { type: "error", error: { type: "rate_limit_error", message: "this key may send 30 recordings a minute — wait a moment" } }) });
+  const s = await serve({ "POST /v1/transcribe": () => failing(429, { type: "error", error: { type: "rate_limit_error", message: "this key may send 30 recordings a minute — wait a moment" } }) });
   const limited = await cli(["talk", "--plain", "--file", wavFile()], { env: { ...NO_SETTINGS, ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "x" } });
   s.close();
   assert.equal(limited.code, 1);
   assert.match(limited.out, /refused it \(429\): this key may send 30 recordings a minute/);
 
-  const blank = await serve({ "POST /v1/foldrun/transcribe": () => ({ text: " [BLANK_AUDIO] ", language: "en" }) });
+  const blank = await serve({ "POST /v1/transcribe": () => ({ text: " [BLANK_AUDIO] ", language: "en" }) });
   const silent = await cli(["talk", "--plain", "--file", wavFile()], { env: { ...NO_SETTINGS, ANTHROPIC_BASE_URL: blank.url, ANTHROPIC_AUTH_TOKEN: "x" } });
   blank.close();
   assert.equal(silent.code, 1, "Whisper's [BLANK_AUDIO] is not a prompt");
@@ -117,7 +117,7 @@ else {
 }
 
 test("talk records until the quiet after speech — a report split across chunks still stops it — and sends a 16 kHz WAV", async () => {
-  const s = await serve({ "POST /v1/foldrun/transcribe": () => ({ text: "یک دو سه", language: "fa", model: "whisper-large-fa-v1", seconds: 2 }) });
+  const s = await serve({ "POST /v1/transcribe": () => ({ text: "یک دو سه", language: "fa", model: "whisper-large-fa-v1", seconds: 2 }) });
   const started = Date.now();
   const r = await cli(["talk", "--plain", "--no-beep", "--mic", "test", "--max", "20"], { env: { ...NO_SETTINGS, FOLDRUN_FFMPEG: fakeFfmpeg(), ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "mda_gw" } });
   s.close();
@@ -137,7 +137,7 @@ test("talk stops a microphone that never starts on its own clock, and says what 
 });
 
 test("a word said at once and short (\"yes\") ends the recording at the quiet after it, not as quiet before speaking", async () => {
-  const s = await serve({ "POST /v1/foldrun/transcribe": () => ({ text: "yes", language: "en", model: "whisper-large-v3-turbo", seconds: 1 }) });
+  const s = await serve({ "POST /v1/transcribe": () => ({ text: "yes", language: "en", model: "whisper-large-v3-turbo", seconds: 1 }) });
   const started = Date.now();
   const r = await cli(["talk", "--plain", "--no-beep", "--mic", "test", "--max", "20"], { env: { ...NO_SETTINGS, FOLDRUN_FFMPEG: fakeFfmpeg(), FAKE_FFMPEG: "short", ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "x" } });
   s.close();
@@ -156,4 +156,13 @@ test("a WAV already in shape but over 120 s goes through ffmpeg, which cuts it, 
   const r = await cli(["talk", "--plain", "--file", long], { env: { ...NO_SETTINGS, FOLDRUN_FFMPEG: path.join(dir, "no-ffmpeg-here"), ANTHROPIC_BASE_URL: "https://gw.example.test", ANTHROPIC_AUTH_TOKEN: "x" } });
   assert.equal(r.code, 1);
   assert.match(r.out, /needs ffmpeg/, "sent to ffmpeg to be cut (absent here), not uploaded at full length");
+});
+
+test("talk on a platform from before FOL-518: /v1/transcribe answers 404, the old route is asked once", async () => {
+  const s = await serve({ "POST /v1/foldrun/transcribe": () => ({ text: "old door", language: "en", model: "whisper-large-v3-turbo", seconds: 1 }) });
+  const r = await cli(["talk", "--plain", "--lang", "en", "--file", wavFile()], { env: { ...NO_SETTINGS, ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "mda_gw" } });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.out, "old door\n");
+  assert.deepEqual(s.seen.map((x: any) => x.path ?? x.url), ["/v1/transcribe", "/v1/foldrun/transcribe"]);
 });

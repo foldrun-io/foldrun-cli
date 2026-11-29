@@ -1833,7 +1833,7 @@ test("the web in the cloud by default (FOL-383, FOL-267): the web tool browses t
     "GET /v1/account/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/foldrun/browse": (b) => {
+    "POST /v1/browse": (b) => {
       browsed.push({ body: JSON.parse(String(b)) });
       return { url: "https://shop.example/", text: "# Shop\nThree hats." };
     },
@@ -1850,7 +1850,7 @@ test("the web in the cloud by default (FOL-383, FOL-267): the web tool browses t
     // A cloud browse is not asked by default (owner, 26 Nov 2026: /permissions web ask turns asking on).
     await t.until(/Read the page\./, at, 30_000);
     assert.doesNotMatch(t.out().slice(at), /\[y\]es/, "nothing asked before the cloud browse");
-    const door = (s as any).seen.find((x: any) => x.url === "/v1/foldrun/browse");
+    const door = (s as any).seen.find((x: any) => x.url === "/v1/browse");
     assert.equal(door.headers["x-api-key"], "k", "the session's own key: the sign-in");
     assert.ok(door.headers["idempotency-key"], "an Idempotency-Key");
     assert.equal(browsed.length, 1, "one call, through the door");

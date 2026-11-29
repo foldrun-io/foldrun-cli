@@ -244,6 +244,13 @@ never a platform route. The gateway's address is shown when the key is made
 | `POST /v1/messages/count_tokens` | what a request would count |
 | `GET /v1/models` | the models the key can call: on foldrun's models, only those on foldrun's price list (a model the list does not price is refused, so it is not shown); a key signed in to a Claude plan sees the whole list |
 | `GET /v1/usage` | the key's spend (`?format=line` for one line) |
+| `POST /v1/transcribe` | a recording to text (WAV, 16 kHz mono; `?lang=auto\|fa\|en`): `{text, language, model, seconds}` — what `foldrun talk` sends |
+| `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
+| `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
+
+Every tool is a short name under `/v1`, never the platform's name (29 Nov 2026):
+the older `/v1/foldrun/transcribe`, `/v1/foldrun/browse` and
+`/v1/foldrun/review` were removed and answer `404` with where the route went.
 
 Any Anthropic SDK or client works: `ANTHROPIC_BASE_URL=<gateway>`,
 `ANTHROPIC_AUTH_TOKEN=<key>`. The format is the same whatever runs the call:
@@ -372,7 +379,7 @@ account (`too_many_requests` past that). It is charged by the browser-minute,
 one minute at least (a call is cut off at 45 seconds, so each is one minute),
 and only when the page came back.
 
-The same browser call without a model: `POST $GATEWAY/v1/foldrun/browse` with
+The same browser call without a model: `POST $GATEWAY/v1/browse` with
 `{url, steps?, mode?, allowed_domains?, blocked_domains?}` answers `{url,
 text}` or `{url, screenshot}` (what `foldrun code`'s cloud browser uses).
 Errors are the same codes, as `400` (`invalid_tool_input`), `429`, `502`
@@ -468,12 +475,12 @@ it; the reviewer can be wrong.
 The same review without a model of your own:
 
 ```sh
-curl "$GATEWAY/v1/foldrun/review" -H "x-api-key: $KEY" \
+curl "$GATEWAY/v1/review" -H "x-api-key: $KEY" \
   -H "content-type: application/json" -H "Idempotency-Key: review-42" \
   -d "$(jq -n --arg diff "$(git diff)" '{diff: $diff, against: "anthropic"}')"
 ```
 
-`POST $GATEWAY/v1/foldrun/review` takes the same `diff`, `files`,
+`POST $GATEWAY/v1/review` takes the same `diff`, `files`,
 `instructions` and `max_tokens`, and the reviewer as `model`
 (`provider/model`) or as `against`: the provider of the model that wrote the
 change, for the platform's own choice of another provider's model. It
