@@ -20,6 +20,8 @@
 // stays exact) and still filtered when they land on a terminal. `--json` needs
 // no exception: JSON.stringify writes control characters as \u escapes.
 
+import { displayWidth, clipCells, bandLead } from "./code-session.mjs";
+
 /** The SGR parameters paint() in commands.mjs uses: reset, bold, dim,
  *  italic, underline and their ends, and TEXT colours — 16, 256 (38;5;n) or
  *  true colour (38;2;r;g;b). Never a background, conceal (8) or reverse (7):
@@ -28,7 +30,7 @@ const OUR_SGR = new Set(["", "0", "1", "2", "3", "4", "22", "23", "24", "39", "3
 
 /** The CLI's palette: a violet → cyan brand sweep, and a colour per kind of
  *  thing. Every colour reads on a dark and a light background alike. */
-/** @type {Record<"violet" | "cyan" | "blue" | "green" | "red" | "amber" | "pink" | "grey", [number, number, number]>} */
+/** @type {Record<"violet" | "cyan" | "blue" | "green" | "red" | "amber" | "pink" | "grey" | "thought", [number, number, number]>} */
 export const HUE = {
   violet: [167, 139, 250],
   cyan: [34, 211, 238],
@@ -38,6 +40,8 @@ export const HUE = {
   amber: [251, 191, 36],
   pink: [244, 114, 182],
   grey: [128, 136, 152],
+  // The model's thinking: a soft teal, apart from the violet brand, the cyan, the green and the grey.
+  thought: [94, 196, 180],
 };
 /** How many shades a sweep has between its two ends. */
 export const SWEEP_STEPS = 12;
@@ -154,6 +158,67 @@ const OUR_CONTROLS = /^(?:\r|\u001b\[2K|\u001b\[K|\u001b\[\?2004[hl]|\u001b\[\?2
 export function writeControl(seq, stream = process.stdout) {
   if (!OUR_CONTROLS.test(seq)) throw new Error("writeControl: not one of the CLI's own controls");
   return (stream.__foldrunRawWrite ?? stream.write.bind(stream))(seq);
+}
+
+// The band behind what the person sent (FOL-568). A BACKGROUND is exactly what terminalSafe refuses from any
+// text, so it is in neither OUR_SGR nor PALETTE_SGR: only bandRows() below makes these escapes, from plain
+// text, and writeBand() writes them past the guard. A reply, a tool result or a file that carries them
+// loses them like any other background.
+const BAND = {
+  // Neutral greys, as VS Code's chat draws a message: 236 / 254 in the 256-colour grey ramp (Apple Terminal has no true colour).
+  dark: { cube: "48;5;236", true: "48;2;48;50;60", text: { cube: "38;5;255", true: "38;2;236;238;244" } },
+  light: { cube: "48;5;254", true: "48;2;232;234;240", text: { cube: "38;5;234", true: "38;2;30;34;46" } },
+};
+
+/** Text with every escape sequence and control character taken out, a newline or tab as a space. */
+const bare = (/** @type {unknown} */ t) => String(t ?? "").replace(UNSAFE, "").replace(/[\t\n]/g, " ");
+
+/**
+ * The person's message as bands: each row on a background tint padded to the full width, a clear text colour
+ * on it, its mark (❯ ┃) in violet. The rows are cut by cells, graphemes whole, never past the width.
+ * @param {Array<{ mark?: string, text: string }>} rows plain text; anything that is not is made so here
+ * @param {number} columns
+ * @param {{ light?: boolean, trueColour?: boolean }} [look]
+ * @returns {string[]}
+ */
+export function bandRows(rows, columns, look = {}) {
+  const b = BAND[look.light ? "light" : "dark"];
+  const k = look.trueColour ? "true" : "cube";
+  const width = Math.max(1, Math.floor(columns) || 80);
+  const violet = rgbSgr(HUE.violet, look.trueColour === true);
+  return rows.map(({ mark, text }) => {
+    const m = mark ? bare(mark) : "";
+    // The mark's cells come from the same budget sentRows wraps by (bandLead): "  ❯ ", a compact "❯ ", or none.
+    const tier = bandLead(width);
+    const lead = tier === 4 ? (m ? `  ${m} ` : "    ") : tier === 2 ? (m ? `${m} ` : "  ") : "";
+    // The text stops one cell short of the width. No padding is printed: erase-to-end-of-line (EL) paints the rest
+    // of the row in the band's background, so no guess at how wide a terminal draws a glyph can wrap the row.
+    const body = clipCells(bare(text), Math.max(0, width - 1 - displayWidth(lead)));
+    const head = m && tier ? `${tier === 4 ? "  " : ""}\u001b[${violet}m${m}\u001b[${b.text[k]}m ` : lead;
+    return `\u001b[${b[k]};${b.text[k]}m${head}${body}\u001b[K\u001b[0m`;
+  });
+}
+
+/**
+ * Print the person's own message as a band — the one place this CLI writes a background. The rows pass
+ * through bandRows (plain text in, the CLI's escapes out) and go to the stream past the guard, by the
+ * raw path writeFrame uses. Nothing else gets here: the guard still removes every background from the rest.
+ * @param {Array<{ mark?: string, text: string }>} rows
+ * @param {number} columns
+ * @param {{ light?: boolean, trueColour?: boolean }} [look]
+ * @param {Guardable} [stream]
+ */
+export function writeBand(rows, columns, look = {}, stream = process.stdout) {
+  const out = `${bandRows(rows, columns, look).join("\n")}\n`;
+  return (stream.__foldrunRawWrite ?? stream.write.bind(stream))(out);
+}
+
+/** Whether the terminal is light: COLORFGBG's last field is 7 or 15 (`auto`), or the person chose `light`. */
+export function isLightTerminal(theme = "auto", env = process.env) {
+  if (theme === "light") return true;
+  if (theme === "dark") return false;
+  const last = String(env.COLORFGBG ?? "").split(";").pop();
+  return last === "7" || last === "15";
 }
 
 /**

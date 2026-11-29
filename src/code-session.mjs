@@ -16,7 +16,7 @@ import { configDir } from "./credentials.mjs";
 export const CODE_GROUPS = [
   { group: "Where & how", commands: [
     ["/where [local|local+cloud|cloud|send <task>|web here|cloud]", "where this session works (and web here|cloud: where the agent's web search, fetch and browse run — the cloud by default): this computer only (the agent sends nothing to the cloud), this computer with agents in the cloud, or the cloud (on a copy; you apply what comes back) — send <task> sends one task to the cloud and you stay where you are"],
-    ["/model [<model>|effort <level>|thinking on|off]", "the model and how it thinks: Default, Max, Fast or any model behind foldrun's proxy (/model deepseek/deepseek-chat sets it straight away); effort: how hard it thinks — low, medium, high, xhigh, max, or default (the model's own), the effort: line of the agent's file, here and in the cloud; thinking on|off: a summary of its thinking above each reply, dimmed (off by default, remembered for you on this computer; /export --thinking writes it too)"],
+    ["/model [<model>|effort <level>|thinking on|off|theme auto|dark|light]", "the model and how it thinks: Default, Max, Fast or any model behind foldrun's proxy (/model deepseek/deepseek-chat sets it straight away); effort: how hard it thinks — low, medium, high, xhigh, max, or default (the model's own), the effort: line of the agent's file, here and in the cloud; thinking on|off: a summary of its thinking above each reply, in teal italics (off by default, remembered for you on this computer; /export --thinking writes it too); theme auto|dark|light: the colours of your message's band — auto follows the terminal (COLORFGBG), dark or light sets it"],
   ] },
   { group: "Give it a job", commands: [
     ["/plan <task>", "the agent reads and says how it would do it — nothing is changed or run (this computer)"],
@@ -176,7 +176,7 @@ export function commandMenu(name, st) {
         choices: [
           { v: "/model", name: "Model…", note: "Default, Max, Fast or any model behind foldrun's proxy" },
           { v: "/model effort", name: "How hard it thinks…", note: st.effort ? `now ${st.effort === "default" ? "the model's own" : st.effort}` : "low to max, or the model's own" },
-          { v: st.thinking === true ? "/model thinking off" : "/model thinking on", name: st.thinking === true ? "Hide its thinking" : "Show its thinking", note: st.thinking === true ? "replies only" : "a summary, dimmed, above each reply" },
+          { v: st.thinking === true ? "/model thinking off" : "/model thinking on", name: st.thinking === true ? "Hide its thinking" : "Show its thinking", note: st.thinking === true ? "replies only" : "a summary, in teal italics, above each reply" },
           { v: "/model second", name: "A second opinion…", note: "another provider's model debates and reviews code when the agent asks" },
         ],
         tick: null,
@@ -652,10 +652,63 @@ export function cutRows(line, room) {
  * @returns {string[]}
  */
 export function sentBlock(text, columns, c) {
+  // The plain transcript (NO_COLOR, no terminal, or one too narrow for a band) keeps its pre-FOL-568 layout; only
+  // East Asian Wide characters now count two cells (the shared width fix), so a line of them wraps where it fits.
   // "  ❯ " is four cells; one more kept free, so the last column is never written (a terminal wraps there).
   const rows = marginLines(text, Math.max(10, columns - 5));
   if (!rows.length) rows.push("");
   return rows.map((r, k) => `  ${c.mark(k === 0 ? MARKS.sent : MARKS.sentBar)}${r ? ` ${c.text(r)}` : ""}`);
+}
+
+/** The narrowest terminal a band is drawn on; below it the message is the plain ❯ ┃ block (Codex, FOL-568: at one
+ *  or two columns no grapheme fits beside the kept-free last column). */
+export const BAND_MIN_COLUMNS = 16;
+
+/**
+ * The cells the mark takes before a sent row, from the cells a row may use (one short of the width, so the last
+ * column is never written): "  ❯ " is 4, a compact "❯ " is 2, and on a terminal too narrow for either, 0 — the
+ * words alone. sentRows wraps and bandRows draws by this same budget, so no word is cut after being wrapped.
+ * @param {number} columns
+ * @returns {0 | 2 | 4}
+ */
+export function bandLead(columns) {
+  const avail = Math.max(1, Math.floor(columns) || 80) - 1;
+  return avail >= 14 ? 4 : avail >= 6 ? 2 : 0;
+}
+
+/**
+ * The rows of what the person sent, as plain parts: the mark and the row's text (FOL-568: the band draws them).
+ * @param {string} text plain text, no terminal control in it
+ * @param {number} columns
+ * @returns {Array<{ mark: string, text: string }>}
+ */
+export function sentRows(text, columns) {
+  // The mark's cells (bandLead) and one more kept free, so the last column is never written (a terminal wraps there).
+  const room = Math.max(2, Math.max(1, Math.floor(columns) || 80) - 1 - bandLead(columns));
+  /** @type {string[]} */
+  let rows = marginLines(text, room >= 10 ? room : Infinity);
+  // Under ten cells marginLines would not go narrower: cut by cells, graphemes whole, nothing dropped.
+  if (room < 10) {
+    rows = rows.flatMap((line) => {
+      /** @type {string[]} */
+      const cut = [];
+      let cur = "";
+      let w = 0;
+      for (const [g, gw] of cellsOf(line)) {
+        if (cur && w + /** @type {number} */ (gw) > room) {
+          cut.push(cur);
+          cur = "";
+          w = 0;
+        }
+        cur += g;
+        w += /** @type {number} */ (gw);
+      }
+      cut.push(cur);
+      return cut;
+    });
+  }
+  if (!rows.length) rows.push("");
+  return rows.map((r, k) => ({ mark: k === 0 ? MARKS.sent : MARKS.sentBar, text: r }));
 }
 
 /**
@@ -870,11 +923,27 @@ export function homeTilde(/** @type {string} */ dir, home = process.env.HOME ?? 
 
 // ---------------------------------------------------------- screen width
 
+/** Every range Unicode marks East Asian Width W or F (Unicode 16.0.0), as start,end pairs: what terminals
+ *  draw two cells wide. Generated from the Unicode database (FOL-568, Codex: a hand list missed ⌚ and ︙). */
+const WIDE = [0x1100,0x115f,0x231a,0x231b,0x2329,0x232a,0x23e9,0x23ec,0x23f0,0x23f0,0x23f3,0x23f3,0x25fd,0x25fe,0x2614,0x2615,0x2630,0x2637,0x2648,0x2653,0x267f,0x267f,0x268a,0x268f,0x2693,0x2693,0x26a1,0x26a1,0x26aa,0x26ab,0x26bd,0x26be,0x26c4,0x26c5,0x26ce,0x26ce,0x26d4,0x26d4,0x26ea,0x26ea,0x26f2,0x26f3,0x26f5,0x26f5,0x26fa,0x26fa,0x26fd,0x26fd,0x2705,0x2705,0x270a,0x270b,0x2728,0x2728,0x274c,0x274c,0x274e,0x274e,0x2753,0x2755,0x2757,0x2757,0x2795,0x2797,0x27b0,0x27b0,0x27bf,0x27bf,0x2b1b,0x2b1c,0x2b50,0x2b50,0x2b55,0x2b55,0x2e80,0x2e99,0x2e9b,0x2ef3,0x2f00,0x2fd5,0x2ff0,0x303e,0x3041,0x3096,0x3099,0x30ff,0x3105,0x312f,0x3131,0x318e,0x3190,0x31e5,0x31ef,0x321e,0x3220,0x3247,0x3250,0xa48c,0xa490,0xa4c6,0xa960,0xa97c,0xac00,0xd7a3,0xf900,0xfaff,0xfe10,0xfe19,0xfe30,0xfe52,0xfe54,0xfe66,0xfe68,0xfe6b,0xff01,0xff60,0xffe0,0xffe6,0x16fe0,0x16fe4,0x16ff0,0x16ff1,0x17000,0x187f7,0x18800,0x18cd5,0x18cff,0x18d08,0x1aff0,0x1aff3,0x1aff5,0x1affb,0x1affd,0x1affe,0x1b000,0x1b122,0x1b132,0x1b132,0x1b150,0x1b152,0x1b155,0x1b155,0x1b164,0x1b167,0x1b170,0x1b2fb,0x1d300,0x1d356,0x1d360,0x1d376,0x1f004,0x1f004,0x1f0cf,0x1f0cf,0x1f18e,0x1f18e,0x1f191,0x1f19a,0x1f200,0x1f202,0x1f210,0x1f23b,0x1f240,0x1f248,0x1f250,0x1f251,0x1f260,0x1f265,0x1f300,0x1f320,0x1f32d,0x1f335,0x1f337,0x1f37c,0x1f37e,0x1f393,0x1f3a0,0x1f3ca,0x1f3cf,0x1f3d3,0x1f3e0,0x1f3f0,0x1f3f4,0x1f3f4,0x1f3f8,0x1f43e,0x1f440,0x1f440,0x1f442,0x1f4fc,0x1f4ff,0x1f53d,0x1f54b,0x1f54e,0x1f550,0x1f567,0x1f57a,0x1f57a,0x1f595,0x1f596,0x1f5a4,0x1f5a4,0x1f5fb,0x1f64f,0x1f680,0x1f6c5,0x1f6cc,0x1f6cc,0x1f6d0,0x1f6d2,0x1f6d5,0x1f6d7,0x1f6dc,0x1f6df,0x1f6eb,0x1f6ec,0x1f6f4,0x1f6fc,0x1f7e0,0x1f7eb,0x1f7f0,0x1f7f0,0x1f90c,0x1f93a,0x1f93c,0x1f945,0x1f947,0x1f9ff,0x1fa70,0x1fa7c,0x1fa80,0x1fa89,0x1fa8f,0x1fac6,0x1face,0x1fadc,0x1fadf,0x1fae9,0x1faf0,0x1faf8,0x20000,0x2fffd,0x30000,0x3fffd];
+/** Whether a code point is in WIDE, by binary search over its pairs. */
+function wide(/** @type {number} */ cp) {
+  let lo = 0;
+  let hi = WIDE.length / 2 - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cp < /** @type {number} */ (WIDE[2 * mid])) hi = mid - 1;
+    else if (cp > /** @type {number} */ (WIDE[2 * mid + 1])) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
 /** The cells a character takes on screen: wide (CJK, emoji) 2, combining marks 0. */
 function cells(/** @type {string} */ ch) {
   const cp = /** @type {number} */ (ch.codePointAt(0));
   if ((cp >= 0x300 && cp <= 0x36f) || (cp >= 0x200b && cp <= 0x200f) || (cp >= 0xfe00 && cp <= 0xfe0f)) return 0;
-  if ((cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe4f) || (cp >= 0xff00 && cp <= 0xff60) || (cp >= 0xffe0 && cp <= 0xffe6) || (cp >= 0x1f300 && cp <= 0x1faff) || (cp >= 0x20000 && cp <= 0x3fffd)) return 2;
+  if (cp >= 0x1100 && wide(cp)) return 2;
   return 1;
 }
 
@@ -1607,7 +1676,7 @@ export const sameName = (/** @type {string} */ a, /** @type {string} */ b) =>
 
 const prefsFile = () => path.join(configDir(), "code-prefs.json");
 
-/** @typedef {{ thinking?: boolean, tips?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
+/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", tips?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
 
 /** Only the kinds and choices foldrun knows, from a file a person may have edited. @param {unknown} v */
 function filesPref(v) {
@@ -1628,7 +1697,7 @@ function filesPref(v) {
 export function readCodePrefs() {
   try {
     const doc = JSON.parse(fs.readFileSync(prefsFile(), "utf8"));
-    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && doc.turnSteps >= 5 && doc.turnSteps <= 99999 ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && doc.turnSteps >= 5 && doc.turnSteps <= 99999 ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
   } catch {
     return {};
   }
@@ -1638,7 +1707,7 @@ export function readCodePrefs() {
 export function writeCodePrefs(prefs) {
   try {
     fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && prefs.turnSteps >= 5 && prefs.turnSteps <= 99999 ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && prefs.turnSteps >= 5 && prefs.turnSteps <= 99999 ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
     return true;
   } catch {
     return false;

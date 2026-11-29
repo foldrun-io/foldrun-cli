@@ -1,7 +1,7 @@
 // CLI commands. Kept separate from bin/ so the environment is set before the
 // core is imported — single-workspace mode is read at module load.
 
-import { writeExact, writeControl, writeFrame, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade } from "./terminal.mjs";
+import { writeExact, writeControl, writeFrame, writeBand, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
 import http from "node:http";
@@ -25,7 +25,7 @@ import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -79,6 +79,8 @@ const c = {
   blue: hue("blue"),
   pink: hue("pink"),
   grey: hue("grey"),
+  thought: hue("thought"),
+  italic: paint(3),
   // The terminal's own text colour: always readable, dark or light.
   white: (/** @type {unknown} */ x) => String(x),
   sweep,
@@ -3756,10 +3758,21 @@ function answerFor(/** @type {any} */ s, /** @type {string} */ text) {
   return formatAnswer(text, process.stdout.columns || 80, s?.headless || typeof s?.flags?.task === "string" || !process.stdout.isTTY ? { ...ANSWER_STYLE, marks: false } : ANSWER_STYLE);
 }
 
-/** What the person sent, as its own section (FOL-356): a blank line, then ❯ and a violet bar down its rows. */
-function sentMessage(/** @type {string} */ text) {
-  return `\n${sentBlock(plainText(text), process.stdout.columns || 80, { mark: c.violet, text: (x) => c.bold(c.white(x)) }).join("\n")}`;
+/**
+ * What the person sent, as its own section (FOL-356): a blank line, then its rows. On a colour terminal each row is a
+ * band (FOL-568: a tint to the full width, bright or dark text by the terminal's theme, the ❯ mark on the first), written
+ * by terminal.mjs's writeBand — the one way this CLI prints a background. With NO_COLOR or no terminal: ❯ and ┃, no escapes.
+ */
+function printSent(/** @type {string} */ text) {
+  const columns = process.stdout.columns || 80;
+  const plain = plainText(text);
+  if (!colour || columns < BAND_MIN_COLUMNS) return console.log(`\n${sentBlock(plain, columns, { mark: c.violet, text: (x) => c.bold(c.white(x)) }).join("\n")}`);
+  console.log("");
+  writeBand(sentRows(plain, columns), columns, { light: isLightTerminal(readCodePrefs().theme ?? "auto"), trueColour });
 }
+
+/** A person at a terminal (not a script's --print run, not redirected output): what FOL-568's new presentation is for. */
+const interactiveOut = (/** @type {any} */ s) => !(s?.headless || typeof s?.flags?.task === "string" || !process.stdout.isTTY);
 
 /** One tool call, the code view's way. */
 function codeToolLine(start, done, agent) {
@@ -23054,8 +23067,10 @@ async function codeLocalTurn(s, text) {
             thought.push(summary);
             const { lines, more } = thinkingLines(summary, 30, (process.stdout.columns || 80) - 6);
             stopTicker();
-            console.log(`\n  ${c.dim("✻ thinking")}`);
-            for (const l of lines) console.log(`    ${c.dim(l)}`);
+            // Teal italics only for a person at a terminal in colour; a script's run and redirected output keep it dim.
+            const look = interactiveOut(s) && colour ? (/** @type {string} */ x) => c.thought(c.italic(x)) : c.dim;
+            console.log(`\n  ${look("✻ thinking")}`);
+            for (const l of lines) console.log(`    ${look(l)}`);
             if (more) console.log(`    ${c.dim(`… ${more} more line${more === 1 ? "" : "s"} (/export --thinking writes all of it)`)}`);
             if (!cancel.asked && !turnOver && !questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
           }
@@ -24515,7 +24530,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const rows = Number(/** @type {any} */ (prompt).echoRows) || 0;
       const erase = rows > 0 && rows <= 99 && rows < (process.stdout.rows || 24) && process.stdin.isTTY === true && process.stdout.isTTY === true && process.env.TERM !== "dumb";
       if (erase) writeControl(`\x1b[${rows}A\r\x1b[J`);
-      if (erase || !process.stdin.isTTY) console.log(sentMessage(line.startsWith("\\/") ? line.slice(1) : line));
+      if (erase || !process.stdin.isTTY) printSent(line.startsWith("\\/") ? line.slice(1) : line);
       // Too tall to take back (it scrolled past the top): the echo stays, and the message's end is marked so the
       // answer does not run on from it (Codex, FOL-356).
       else if (rows > 1 && process.stdout.isTTY === true && process.env.TERM !== "dumb") console.log(`  ${c.violet("┃")} ${c.grey(`(${rows} lines sent)`)}`);
@@ -24659,6 +24674,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // /model holds how hard it thinks and whether its thinking shows; /setup what the agent reads and reaches (FOL-263, owner).
       else if (name === "/model" && w0 === "effort") [name, rest] = ["#effort", after];
       else if (name === "/model" && w0 === "thinking") [name, rest] = ["#thinking", after];
+      else if (name === "/model" && w0 === "theme") [name, rest] = ["#theme", after];
       // A second opinion from another provider's model: one of /model's choices (FOL-418), no command of its own.
       else if (name === "/model" && w0 === "second") [name, rest] = ["#second", after];
       else if (name === "/setup" && w0 === "instructions" && !after) [name, rest] = ["#memory", ""];
@@ -25368,11 +25384,23 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (!saved) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
         else if (rest === "off") say("thinking is not shown");
         else if (/** @type {any} */ (await import("@foldrun/core/engine-loop")).ENGINE_FEATURES?.thinking !== true) say("saved — but this foldrun's engine cannot ask for it yet: update foldrun (`foldrun update`) and it shows");
-        else say(`a summary of the model's thinking is shown above its reply, dimmed — for you, in every folder, from the next message. It costs nothing more: the model thinks the same either way (how hard it thinks is /model effort)${s.mode === "cloud" ? ". A turn in the cloud does not return it: it shows on this computer (/where local)" : ""}`);
+        else say(`a summary of the model's thinking is shown above its reply, in teal italics — for you, in every folder, from the next message. It costs nothing more: the model thinks the same either way (how hard it thinks is /model effort)${s.mode === "cloud" ? ". A turn in the cloud does not return it: it shows on this computer (/where local)" : ""}`);
         // Asking for the summaries changes the request's thinking setting: the messages are read again once (FOL-262, Codex).
         if (saved && (prefs.thinking === true) !== (rest === "on") && s.mode === "local" && /** @type {any} */ (await import("@foldrun/core/engine-loop")).ENGINE_FEATURES?.thinking === true) await hint("tools", { what: `/model thinking ${rest}` });
       } else if (rest) say("/model thinking · /model thinking on · /model thinking off — how hard it thinks is /model effort (low to max)");
-      else say(`thinking is ${prefs.thinking === true ? "shown: a summary, dimmed, above the reply (on this computer; a turn in the cloud does not return it)" : "not shown"} · /model thinking ${prefs.thinking === true ? "off" : "on"}`);
+      else say(`thinking is ${prefs.thinking === true ? "shown: a summary, in teal italics, above the reply (on this computer; a turn in the cloud does not return it)" : "not shown"} · /model thinking ${prefs.thinking === true ? "off" : "on"}`);
+      continue;
+    }
+    // The colours of the person's message band (FOL-568): one of /model's choices, kept with the other display prefs.
+    if (name === "#theme") {
+      const prefs = readCodePrefs();
+      const word = rest.trim().toLowerCase();
+      if (word === "auto" || word === "dark" || word === "light") {
+        const { theme: _was, ...others } = prefs;
+        const saved = writeCodePrefs(word === "auto" ? others : { ...others, theme: word });
+        say(saved ? `colours: ${word}${word === "auto" ? " — the band follows the terminal (COLORFGBG)" : ""}, from your next message` : "could not keep that choice");
+      } else if (word) say("/model theme · /model theme auto · /model theme dark · /model theme light");
+      else say(`colours: ${prefs.theme ?? "auto"} (${isLightTerminal(prefs.theme ?? "auto") ? "light" : "dark"} band) · /model theme auto|dark|light`);
       continue;
     }
     if (name === "/queue") {
