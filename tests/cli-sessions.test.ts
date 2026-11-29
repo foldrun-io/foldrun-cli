@@ -188,3 +188,43 @@ test("a message a turn on a computer used reads so in the list, not as waiting (
   assert.match(r.out, /used in a turn on a computer/);
   assert.doesNotMatch(r.out, /waiting/);
 });
+
+// An outside coding agent's inbox (FOL-495): --take claims what waits, prints it, and only then settles it used.
+test("sessions messages --take: claims the waiting ones, prints them, then settles the hold as used", async () => {
+  const s = await serve({
+    [`GET ${WS}/sessions/claude-shop-k3x9/messages`]: (_b, q) => ({ context: "claude-shop-k3x9", messages: q.get("waiting") === "1" ? [{ ...waitingNote, id: "sm-1", context: "claude-shop-k3x9" }, { ...waitingNote, id: "sm-2", context: "claude-shop-k3x9", text: "taken meanwhile" }] : [] }),
+    [`POST ${WS}/sessions/claude-shop-k3x9/messages/take`]: (body) => (JSON.parse(body).ids ? { taken: [{ id: "sm-1" }], hold: "h-1" } : { ok: true }),
+  });
+  const r = await at(s.url, "sessions", "messages", "claude-shop-k3x9", "--take", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const takes = s.seen.filter((x) => x.method === "POST" && x.url === `${WS}/sessions/claude-shop-k3x9/messages/take`);
+  assert.deepEqual(JSON.parse(takes[0].body), { ids: ["sm-1", "sm-2"] });
+  assert.deepEqual(JSON.parse(takes[1].body), { hold: "h-1", outcome: "used" });
+  assert.match(r.out, /the API now answers on \/v2/);
+  assert.doesNotMatch(r.out, /taken meanwhile/, "only what this look claimed is shown");
+  assert.match(r.out, /taken: the next look shows only new ones/);
+});
+
+test("sessions messages --take: nothing waiting claims nothing; --take with --with or --sent is refused", async () => {
+  const s = await serve({ [`GET ${WS}/sessions/claude-x/messages`]: () => ({ context: "claude-x", messages: [] }) });
+  const r = await at(s.url, "sessions", "messages", "claude-x", "--take", "--to", "desk");
+  const bad = await at(s.url, "sessions", "messages", "claude-x", "--take", "--with", "code-a", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /nothing waiting for claude-x/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.out, /--take reads what waits/);
+});
+
+test("sessions messages --take: a hold that lapsed before it was settled is said, and exits 1", async () => {
+  const s = await serve({
+    [`GET ${WS}/sessions/claude-y/messages`]: () => ({ context: "claude-y", messages: [{ ...waitingNote, id: "sm-9", context: "claude-y" }] }),
+    [`POST ${WS}/sessions/claude-y/messages/take`]: (body) => (JSON.parse(body).ids ? { taken: [{ id: "sm-9" }], hold: "h-9" } : { used: 0 }),
+  });
+  const r = await at(s.url, "sessions", "messages", "claude-y", "--take", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /waited again before they were marked read/);
+});

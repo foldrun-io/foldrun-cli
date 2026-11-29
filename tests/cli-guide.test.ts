@@ -143,3 +143,56 @@ test("the bundled docs match ../foldrun-docs when it is beside this checkout", a
   });
   assert.equal(out.code, 0, out.o);
 });
+
+// FOL-495: every coding agent on this computer learns to message koder sessions, as a skill.
+test("guide --home: a skill for Claude Code and the shared agents folder; a person's own skill is kept; --off takes only foldrun's and stays off", async () => {
+  const { SKILL_OWNED, writeAgentHomeFiles } = await import("../src/guide.mjs");
+  const home = tmp();
+  fs.mkdirSync(path.join(home, ".claude"));
+  fs.mkdirSync(path.join(home, ".codex"));
+  const env = { HOME: home, FOLDRUN_HOME: path.join(home, "fr") };
+  const claude = path.join(home, ".claude", "skills", "foldrun-sessions", "SKILL.md");
+  const shared = path.join(home, ".agents", "skills", "foldrun-sessions", "SKILL.md");
+  fs.mkdirSync(path.dirname(shared), { recursive: true });
+  fs.writeFileSync(shared, "my own skill\n");
+  const r = await cli(["guide", "--home"], { env });
+  assert.equal(r.code, 0, r.out);
+  const text = fs.readFileSync(claude, "utf8");
+  assert.ok(text.startsWith("---\nname: foldrun-sessions\n"));
+  assert.ok(text.includes(SKILL_OWNED));
+  assert.match(text, /Never type into another session's terminal/);
+  assert.match(text, /foldrun sessions messages <your-name> --take/);
+  assert.equal(fs.readFileSync(shared, "utf8"), "my own skill\n", "a person's skill of the same name is never overwritten");
+  assert.match(r.out, /kept \(not foldrun's/);
+  // No agent folder → nothing written there.
+  const bare = tmp();
+  assert.deepEqual(writeAgentHomeFiles(bare, {}).map((x: any) => x.result), ["absent", "absent"]);
+  assert.equal(fs.existsSync(path.join(bare, ".agents")), false);
+  // --off: foldrun's file goes, the person's stays, and the choice is kept.
+  const rm = await cli(["guide", "--home", "--off"], { env });
+  assert.equal(rm.code, 0, rm.out);
+  assert.equal(fs.existsSync(claude), false);
+  assert.equal(fs.readFileSync(shared, "utf8"), "my own skill\n");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, "fr", "code-prefs.json"), "utf8")).agentSkills, false);
+  // FOLDRUN_NO_AGENT_FILES=1 writes nothing.
+  assert.deepEqual(writeAgentHomeFiles(home, { FOLDRUN_NO_AGENT_FILES: "1" }), []);
+  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(bare, { recursive: true, force: true });
+});
+
+test("the account rules block points a coding agent at the session inbox, never a terminal", () => {
+  assert.match(agentRulesBlock(), /never type into its terminal/);
+  assert.match(agentRulesBlock(), /foldrun sessions messages <your-name> --take/);
+});
+
+test("guide --home refuses --check and --print before writing anything", async () => {
+  const home = tmp();
+  fs.mkdirSync(path.join(home, ".claude"));
+  for (const extra of ["--check", "--print"]) {
+    const r = await cli(["guide", "--home", extra], { env: { HOME: home, FOLDRUN_HOME: path.join(home, "fr") } });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /not with --check or --print/);
+  }
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills")), false);
+  fs.rmSync(home, { recursive: true, force: true });
+});

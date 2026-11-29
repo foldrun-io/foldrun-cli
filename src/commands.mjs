@@ -10,7 +10,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules } from "./guide.mjs";
+import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE } from "./code-session.mjs";
@@ -8684,6 +8684,19 @@ async function rerunCmd(runId, flags, layout) {
  * missing or old (for CI); `--print` writes the block to stdout.
  */
 async function guideCmd(flags, layout) {
+  // This computer's coding agents (FOL-495): the skill that tells each how to talk to koder sessions.
+  if (flags.home === true) {
+    if (flags.check === true || flags.print === true) throw new Error("--home writes this computer's coding-agent skill: not with --check or --print");
+    const prefs = readCodePrefs();
+    const remove = flags.off === true;
+    // The choice first: an opt-out that could not be kept is not promised (Codex).
+    if (!writeCodePrefs(remove ? { ...prefs, agentSkills: false } : (({ agentSkills, ...rest }) => rest)(prefs)) && remove) throw new Error("could not save the choice to keep it out, so koder would write it again — nothing was taken out");
+    const rows = remove ? removeAgentHomeFiles(os.homedir()) : writeAgentHomeFiles(os.homedir(), { ...process.env, FOLDRUN_NO_AGENT_FILES: "" });
+    console.log();
+    for (const r of rows) console.log(`  ${r.result === "failed" ? c.red("✗") : c.green("✓")} ${r.file}  ${c.dim(`${r.result}${r.result === "kept" ? " (not foldrun's: left as it is)" : r.result === "absent" && !remove ? ` (no ${r.for} here)` : ""} · ${r.for}`)}`);
+    console.log(`\n  ${c.dim(remove ? "taken out; koder will not write them again — `foldrun guide --home` puts them back" : "coding agents on this computer now know how to message koder sessions · `foldrun guide --home --off` takes it out")}\n`);
+    return rows.some((r) => r.result === "failed") ? 1 : 0;
+  }
   if (flags.print === true) {
     process.stdout.write(`${agentRulesBlock()}\n`);
     return 0;
@@ -9905,6 +9918,39 @@ async function sessionsCmd(positional, flags, layout) {
   }
   if (verb === "messages" || verb === "ls") {
     if (!context) throw new Error("`foldrun sessions messages <conversation>` — the conversation id `foldrun code` shows in its session line");
+    // An outside coding agent's inbox (FOL-495): what waits for it, taken, so the next look shows only new ones.
+    if (flags.take === true) {
+      if (flags.with !== undefined || flags.sent === true) throw new Error("--take reads what waits for <conversation>: not with --with or --sent");
+      const waiting = await remoteCall(url, flags, `${base(context)}?waiting=1`);
+      const fresh = Array.isArray(waiting?.messages) ? waiting.messages.filter((/** @type {any} */ m) => m && typeof m.id === "string") : [];
+      /** @type {any[]} */
+      let taken = [];
+      /** @type {string | null} */
+      let hold = null;
+      if (fresh.length) {
+        const got = await remoteCall(url, flags, `${base(context)}/take`, { method: "POST", body: JSON.stringify({ ids: fresh.slice(0, 100).map((/** @type {any} */ m) => m.id) }) });
+        const ids = new Set((Array.isArray(got?.taken) ? got.taken : []).map((/** @type {any} */ m) => m?.id));
+        taken = fresh.filter((/** @type {any} */ m) => ids.has(m.id));
+        hold = typeof got?.hold === "string" ? got.hold : null;
+      }
+      const text = flags.json === true
+        ? `${JSON.stringify(taken, null, 2)}\n`
+        : !taken.length
+          ? `\n  ${c.dim(`nothing waiting for ${plainText(context)}`)}\n\n`
+          : `\n${taken.map((/** @type {any} */ m) => sessionMessageLine(m)).join("\n")}\n\n  ${c.dim(`taken: the next look shows only new ones${fresh.length > 100 ? " · more wait: --take again" : ""}`)}\n\n`;
+      // Settled as used only once the words are out: a broken pipe or a crash before it leaves the hold to
+      // lapse on the platform (10 minutes), and the messages wait again (Codex).
+      await new Promise((done, fail) => process.stdout.write(text, (err) => (err ? fail(err) : done(undefined))));
+      if (hold) {
+        const done = await remoteCall(url, flags, `${base(context)}/take`, { method: "POST", body: JSON.stringify({ hold, outcome: "used" }) });
+        // The hold lapsed before it was settled (a stalled pipe past 10 minutes): another look may have taken them too (Codex).
+        if (typeof done?.used === "number" && done.used < taken.length) {
+          console.error(`  ${c.amber("·")} ${c.dim(`${taken.length - done.used} of these had waited again before they were marked read — another look may show them as well`)}`);
+          return 1;
+        }
+      }
+      return 0;
+    }
     const other = typeof flags.with === "string" ? flags.with : null;
     if (flags.with !== undefined && typeof flags.with !== "string") throw new Error("--with names the other conversation: `foldrun sessions messages <conversation> --with <other>`");
     // The thread with another conversation (FOL-307), or what this one sent.
@@ -22604,6 +22650,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // answer. The project is asked once per folder.
   const chosen = folderChoice(sessionsFile, dir);
   const asking = typeof flags.task !== "string" && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  // The coding agents on this computer learn to message koder sessions through the inbox (owner, 29 Nov 2026, FOL-495):
+  // a skill each, foldrun's own file only, never over a person's; said once, when first written.
+  // Never from under a test runner: a test at a pseudo-terminal must not write the real home (it did, 29 Nov 2026).
+  if (asking && !process.env.NODE_TEST_CONTEXT && readCodePrefs().agentSkills !== false) {
+    const wrote = writeAgentHomeFiles(os.homedir()).filter((r) => r.result === "created");
+    if (wrote.length) console.log(`  ${c.dim(`taught ${wrote.map((r) => r.for).join(" and ")} to message koder sessions (a skill: ${wrote.map((r) => homeTilde(r.file)).join(", ")}) · \`foldrun guide --home --off\` takes it out`)}`);
+  }
   /** @type {"local" | "cloud" | null} */
   let mode = flags.local === true || onlyHere ? "local" : flags.cloud === true ? "cloud" : chosen?.mode ?? null;
   // A flag answers; else what this folder had (asked again below, at a terminal).
