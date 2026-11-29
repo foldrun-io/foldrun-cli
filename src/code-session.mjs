@@ -33,7 +33,7 @@ export const CODE_GROUPS = [
     ["/undo [patch|<turn>]", "take back changes, newest first: patch takes back the last patch applied from the cloud; <turn> takes back what the agent changed on this computer from that turn on (the conversation stays). Alone: everything that can be taken back"],
   ] },
   { group: "Conversations", commands: [
-    ["/resume [number|all|new|find <words>]", "go back to an earlier conversation of this folder, by its name and date (this one is kept in its place); new starts a fresh one — the agent forgets the earlier turns; find <words> searches what was said in them"],
+    ["/resume [number|all|new|find <words>]", "go back to an earlier conversation of this folder, by its name and date (this one is kept in its place); new starts a fresh one — the agent forgets the earlier turns; find <words> searches what was said in them; typed alone, its list takes words to search too"],
     ["/rename <name>", "name this conversation, here and in the cloud: /resume shows the name in place of its first message; /rename alone also renames the project"],
     ["/compact [what to keep]", "shorten the conversation to the agent's own summary, so a long session stays fast (this computer)"],
     ["/export [copy|--thinking] [file]", "copy puts the agent's last reply on the clipboard; otherwise this session's messages and replies go to a file (--thinking: with the thinking summaries /model thinking showed)"],
@@ -142,7 +142,7 @@ export const CODE_TIPS = [
  *   past?: Array<{ said: string, at?: string }>, turns?: Array<{ turn: number, label: string }>,
  *   todos?: Array<{ content: string, status?: string }>, queue?: string[], mcp?: Array<{ name: string, state: string, source?: string }>,
  *   explained?: boolean, tips?: boolean, repo?: boolean, line?: boolean, patch?: string, effort?: string, auto?: boolean, update?: string }} st
- * @returns {{ title: string, subtitle: string, choices: Array<{ v: string, name: string, note: string, ask?: string, optional?: boolean, path?: boolean }>, tick: string | null, start: string } | null}
+ * @returns {{ title: string, subtitle: string, choices: Array<{ v: string, name: string, note: string, ask?: string, optional?: boolean, path?: boolean }>, tick: string | null, start: string, search?: { prefix: string, name: string, note: string, hint: string } } | null}
  */
 
 /** @typedef {"local-only" | "local" | "cloud"} WhereChoice */
@@ -347,6 +347,8 @@ export function commandMenu(name, st) {
     }
     case "/resume": {
       const past = (st.past ?? []).slice(0, 20);
+      // Typed in the list: the conversations whose name or date holds the words, under a search of what was said in them (owner, 28 Nov 2026).
+      const search = { prefix: "/resume find ", name: "Search what was said:", note: "messages, answers and tool output kept here", hint: "type to search the conversations" };
       // None kept here: New and Find stay (Find reads its own index), the cursor on Find so Enter clears nothing (Codex).
       if (!past.length) {
         return {
@@ -358,6 +360,7 @@ export function commandMenu(name, st) {
           ],
           tick: null,
           start: "/resume find ",
+          search,
         };
       }
       return {
@@ -371,6 +374,7 @@ export function commandMenu(name, st) {
         ],
         tick: null,
         start: "/resume ",
+        search,
       };
     }
     case "/undo": {
@@ -770,11 +774,24 @@ export function folderRelative(/** @type {unknown} */ text) {
 /** 0.4 → "0.4s", 12.3 → "12s", 65 → "1m 05s", 3700 → "1h 01m". */
 export function formatSecs(/** @type {number} */ secs) {
   if (!Number.isFinite(secs) || secs < 0) return "";
-  if (secs < 10) return `${secs.toFixed(1)}s`;
-  if (secs < 60) return `${Math.round(secs)}s`;
-  const m = Math.floor(secs / 60);
-  if (m < 60) return `${m}m ${String(Math.round(secs % 60)).padStart(2, "0")}s`;
+  // Rounded once, before it is split into units: rounding each field on its own showed 9.96 as "10.0s" and
+  // 119.7 as "1m 60s" (owner, 28 Nov 2026).
+  const tenths = Math.round(secs * 10) / 10;
+  if (tenths < 10) return `${tenths.toFixed(1)}s`;
+  const whole = Math.round(secs);
+  if (whole < 60) return `${whole}s`;
+  const m = Math.floor(whole / 60);
+  if (m < 60) return `${m}m ${String(whole % 60).padStart(2, "0")}s`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+/**
+ * formatSecs for a row redrawn in place: padded to the widest text of its unit ("59s" as wide as "9.9s",
+ * "1m 05s" as "59m 59s"), so what follows it on the row does not shift each time a digit is dropped.
+ */
+export function tickerSecs(/** @type {number} */ secs) {
+  const t = formatSecs(secs);
+  return t.padEnd(t.length <= 4 ? 4 : 7);
 }
 
 /** 20480 → "20 KB". */
@@ -853,6 +870,35 @@ export const displayWidth = (/** @type {string} */ t) => {
   for (const { segment } of clusters.segment(t)) n += graphemeCells(segment);
   return n;
 };
+
+/**
+ * How a terminal `cols` wide lays one drawn row out after it was made narrower: the physical rows it takes, and
+ * the row of the cell `caretCells` cells into it (-1: none). A wide character never splits across a row end — it
+ * goes to the next row whole, leaving the last cell blank — so the rows are counted grapheme by grapheme, not as
+ * cells / cols (Codex, FOL-494). A row exactly as wide as the terminal is one row.
+ * @param {string} text plain text, no controls @param {number} cols @param {number} [caretCells]
+ * @returns {{ rows: number, caretRow: number }}
+ */
+export function wrappedRows(text, cols, caretCells = -1) {
+  const width = Math.max(1, cols);
+  let row = 0;
+  let used = 0;
+  let before = 0;
+  let caretRow = -1;
+  for (const [, w] of cellsOf(text)) {
+    const next = w > 0 && used + w > width ? row + 1 : row;
+    if (caretCells >= 0 && caretRow < 0 && before >= caretCells) caretRow = next;
+    if (next !== row) {
+      row = next;
+      used = 0;
+    }
+    used += w;
+    before += w;
+  }
+  // The cursor after the last character: on the row after a full one.
+  if (caretCells >= 0 && caretRow < 0) caretRow = used >= width ? row + 1 : row;
+  return { rows: row + 1, caretRow: Math.min(row, caretRow) };
+}
 
 /** At most n cells of a text, its start kept, … where cut. */
 export function clipCells(/** @type {string} */ t, /** @type {number} */ n) {
