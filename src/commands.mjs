@@ -5529,6 +5529,15 @@ function openInBrowser(target) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** `--wait 90s` / `5m` / `1h` for `sessions messages --take`: milliseconds, at most an hour. */
+export function waitDuration(/** @type {string} */ v) {
+  const m = /^(\d+(?:\.\d+)?)\s*([smh]?)$/i.exec(v.trim());
+  if (!m) throw new Error(`--wait takes a time like 90s, 5m or 1h — not ${JSON.stringify(v)}`);
+  const ms = Number(m[1]) * ({ s: 1_000, m: 60_000, h: 3_600_000 }[(m[2] || "s").toLowerCase()] ?? 1_000);
+  if (ms > 3_600_000) throw new Error("--wait is at most an hour (1h): look again after it");
+  return ms;
+}
+
 /**
  * `foldrun login [--url]` — sign this machine in from the browser.
  *
@@ -9921,17 +9930,41 @@ async function sessionsCmd(positional, flags, layout) {
     // An outside coding agent's inbox (FOL-495): what waits for it, taken, so the next look shows only new ones.
     if (flags.take === true) {
       if (flags.with !== undefined || flags.sent === true) throw new Error("--take reads what waits for <conversation>: not with --with or --sent");
-      const waiting = await remoteCall(url, flags, `${base(context)}?waiting=1`);
-      const fresh = Array.isArray(waiting?.messages) ? waiting.messages.filter((/** @type {any} */ m) => m && typeof m.id === "string") : [];
+      // --wait [90s|5m|1h]: an answer is not immediate, so wait for the first one (10 minutes unless said, at most an hour),
+      // looking every 5 seconds — one GET each, nothing claimed until something is there (FOL-495).
+      // A time the flag reader could not take (`--wait 5min`, `--wait 90`) is left beside it: refused, never the default (Codex).
+      if (flags.wait === true && positional.length > 2) throw new Error(`--wait takes a time like 90s, 5m or 1h — not ${JSON.stringify(positional[2])}`);
+      const waitMs = flags.wait === undefined ? 0 : flags.wait === true ? 600_000 : waitDuration(String(flags.wait));
+      const deadline = Date.now() + waitMs;
+      // Each look keeps to the time left (at least 5 s), so a stalled platform cannot hold the wait past it (Codex).
+      const look = async () => {
+        const left = Math.ceil((deadline - Date.now()) / 1000);
+        const got = await remoteCall(url, flags, `${base(context)}?waiting=1`, {}, waitMs > 0 ? { seconds: Math.max(5, Math.min(left, timeoutSeconds(flags))) } : {});
+        return Array.isArray(got?.messages) ? got.messages.filter((/** @type {any} */ m) => m && typeof m.id === "string") : [];
+      };
+      /** @type {any[]} */
+      let fresh = [];
       /** @type {any[]} */
       let taken = [];
       /** @type {string | null} */
       let hold = null;
-      if (fresh.length) {
-        const got = await remoteCall(url, flags, `${base(context)}/take`, { method: "POST", body: JSON.stringify({ ids: fresh.slice(0, 100).map((/** @type {any} */ m) => m.id) }) });
-        const ids = new Set((Array.isArray(got?.taken) ? got.taken : []).map((/** @type {any} */ m) => m?.id));
-        taken = fresh.filter((/** @type {any} */ m) => ids.has(m.id));
-        hold = typeof got?.hold === "string" ? got.hold : null;
+      let said = false;
+      // Look, claim; another reader may win the claim, and then this one keeps waiting until the deadline (Codex).
+      for (;;) {
+        fresh = await look();
+        if (fresh.length) {
+          const got = await remoteCall(url, flags, `${base(context)}/take`, { method: "POST", body: JSON.stringify({ ids: fresh.slice(0, 100).map((/** @type {any} */ m) => m.id) }) });
+          const ids = new Set((Array.isArray(got?.taken) ? got.taken : []).map((/** @type {any} */ m) => m?.id));
+          taken = fresh.filter((/** @type {any} */ m) => ids.has(m.id));
+          hold = typeof got?.hold === "string" ? got.hold : null;
+          if (taken.length) break;
+        }
+        if (Date.now() >= deadline) break;
+        if (!said && flags.json !== true) {
+          said = true;
+          console.error(`  ${c.dim(`waiting for a message to ${plainText(context)}, up to ${formatSecs(Math.round(waitMs / 1000))} — Ctrl-C stops`)}`);
+        }
+        await sleep(Math.min(5_000, Math.max(0, deadline - Date.now())));
       }
       const text = flags.json === true
         ? `${JSON.stringify(taken, null, 2)}\n`

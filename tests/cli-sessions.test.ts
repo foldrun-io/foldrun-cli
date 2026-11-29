@@ -228,3 +228,36 @@ test("sessions messages --take: a hold that lapsed before it was settled is said
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /waited again before they were marked read/);
 });
+
+test("sessions messages --take --wait: looks again until a message comes, then takes it; a bad time is refused", async () => {
+  let looks = 0;
+  const s = await serve({
+    [`GET ${WS}/sessions/claude-w/messages`]: () => ({ context: "claude-w", messages: ++looks < 2 ? [] : [{ ...waitingNote, id: "sm-w", context: "claude-w", text: "the answer" }] }),
+    [`POST ${WS}/sessions/claude-w/messages/take`]: (body) => (JSON.parse(body).ids ? { taken: [{ id: "sm-w" }], hold: "h-w" } : { used: 1 }),
+  });
+  const r = await at(s.url, "sessions", "messages", "claude-w", "--take", "--wait", "30s", "--to", "desk");
+  const bad = await at(s.url, "sessions", "messages", "claude-w", "--take", "--wait", "2h", "--to", "desk");
+  const typo = await at(s.url, "sessions", "messages", "claude-w", "--take", "--wait", "5min", "--to", "desk");
+  s.close();
+  assert.notEqual(typo.code, 0, "a time the flag reader left aside is refused, not the 10-minute default");
+  assert.match(typo.out, /--wait takes a time like 90s/);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(looks >= 2, "it looked again");
+  assert.match(r.out, /waiting for a message to claude-w/);
+  assert.match(r.out, /the answer/);
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.out, /at most an hour/);
+});
+
+test("sessions messages --take --wait: another reader won the claim, so it waits on for the next one", async () => {
+  let looks = 0;
+  const s = await serve({
+    [`GET ${WS}/sessions/claude-r/messages`]: () => (++looks, { context: "claude-r", messages: [{ ...waitingNote, id: looks < 2 ? "sm-lost" : "sm-mine", context: "claude-r", text: looks < 2 ? "theirs" : "mine" }] }),
+    [`POST ${WS}/sessions/claude-r/messages/take`]: (body) => { const b = JSON.parse(body); return b.ids ? (b.ids[0] === "sm-lost" ? { taken: [], refused: ["sm-lost"], hold: "h-0" } : { taken: [{ id: "sm-mine" }], hold: "h-1" }) : { used: 1 }; },
+  });
+  const r = await at(s.url, "sessions", "messages", "claude-r", "--take", "--wait", "30s", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /mine/);
+  assert.doesNotMatch(r.out, /nothing waiting/);
+});

@@ -301,7 +301,7 @@ const HELP = `foldrun — agents are just folders
   foldrun message <run-id> "…" say something to a running agent — it hears it after its next tool call
   foldrun sessions                          the project's conversations, the most recently used first: id, turns, last agent and status (--limit, --to, --json)
   foldrun sessions send <conversation> "…"  message another conversation of the project — it waits until that session's person includes it in a turn (--from <conversation>, --to, --json)
-  foldrun sessions messages <conversation>  what a conversation was sent, oldest first (--waiting only those not yet in a turn, --take print what waits and take it — a coding agent's inbox, --sent what it sent, --with <other> the thread with another both ways, --to, --json)
+  foldrun sessions messages <conversation>  what a conversation was sent, oldest first (--waiting only those not yet in a turn, --take print what waits and take it — a coding agent's inbox, --wait [5m] with --take waits for the first one, --sent what it sent, --with <other> the thread with another both ways, --to, --json)
   foldrun sessions search <words>  find a foldrun code conversation kept on this computer by what was said in it — messages, replies, tool calls and their output (--here this folder only, --json)
   foldrun rerun <run-id>    run it again from a step (--from <n>) or from an agent's step (--agent <name>); --instruction "…" tells that step something else this once; --wait
   foldrun rerun --status failed [--since 24h] [--until 2h] [--flow f]  rerun every run a filter matches, from --from <n> (default 1) — lists, asks (--dry-run, --to)

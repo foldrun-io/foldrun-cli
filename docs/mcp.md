@@ -148,6 +148,10 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 | `answer_question` | answer an agent's question mid-step | `POST …/runs/<id>/answer` |
 | `message_run` | say something to a running agent | `POST …/runs/<id>/message` |
 | `stop_run` | stop a run | `POST …/runs/<id>/stop` |
+| `list_sessions` | the project's conversations — koder sessions, local and cloud — newest first | `GET …/sessions` |
+| `send_session_message` | message a koder session (`to`, `text`, `from` your return address); it reads it at its next turn | `POST …/sessions/<id>/messages` |
+| `session_messages` | what a conversation was sent — your inbox with `waiting: true`, a thread with `with` | `GET …/sessions/<id>/messages` |
+| `mark_session_messages_read` | mark the ids you read, so they stop showing as waiting | `POST …/sessions/<id>/messages/take` |
 | `create_workspace` | a new, blank project — an `AGENTS.md` and nothing else; refused when the name is taken | `POST /v1/workspaces` |
 | `write_file` | create or replace one file — an agent, a flow, knowledge, a skill, `AGENTS.md` (`message` for the revision, `if_match` below) | `PUT …/source` |
 | `delete_file` | delete one file or folder | `DELETE …/source` |
