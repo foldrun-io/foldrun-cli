@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
-import { serve, raw } from "./fake-platform.ts";
+import { serve, raw, signIn } from "./fake-platform.ts";
 import { streamEvent } from "../src/commands.mjs";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
@@ -271,14 +271,14 @@ function modelStream(content: Array<{ type: "text"; text: string } | { type: "to
   return raw(out, "text/event-stream");
 }
 
-async function localPlatform(d: string) {
+async function localPlatform(d: string, actor: Record<string, unknown> = {}) {
   const said: string[] = [];
   let calls = 0;
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url, actor),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       calls++;
@@ -293,10 +293,7 @@ async function localPlatform(d: string) {
   return { s, said };
 }
 
-const seedKey = (home: string, url: string) =>
-  fs.writeFileSync(path.join(home, "code-local-keys.json"), JSON.stringify({ [`${url}#acme`]: { id: "key-1", key: "fr_gw_test", gatewayUrl: url, kind: "account" } }), { mode: 0o600 });
-
-function runIn(home: string, url: string, args: string[]): Promise<{ out: string; err: string; code: number }> {
+function runIn(home: string, url: string, args: string[], input = ""): Promise<{ out: string; err: string; code: number }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, ...args, "--url", url, "--token", "k"], {
       env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1" },
@@ -305,7 +302,7 @@ function runIn(home: string, url: string, args: string[]): Promise<{ out: string
     let err = "";
     child.stdout.on("data", (x) => (out += x));
     child.stderr.on("data", (x) => (err += x));
-    child.stdin.end();
+    child.stdin.end(input);
     child.on("close", (code) => resolve({ out, err, code: code ?? 1 }));
   });
 }
@@ -314,7 +311,6 @@ test("-p on this computer: a file change only with --yes; without it the agent i
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const { s, said } = await localPlatform(d);
-  seedKey(home, s.url);
   try {
     const no = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "change hello", "--output-format", "json"]);
     assert.equal(no.code, 0, no.err);
@@ -335,16 +331,72 @@ test("-p on this computer: a file change only with --yes; without it the agent i
   }
 });
 
-test("-p on this computer with no model key says so and asks nothing (the next stdin line is not taken as an answer)", { timeout: 60_000 }, async () => {
+test("-p on this computer: the models are called with the sign-in itself, at the models URL /v1/me names, and nothing is kept beside it (owner, 29 Nov 2026)", { timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const { s } = await localPlatform(d);
   try {
+    const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "change hello", "--yes", "--output-format", "json"]);
+    assert.equal(r.code, 0, r.err);
+    const models = s.seen.filter((x: any) => x.url === "/v1/messages");
+    assert.ok(models.length > 0);
+    for (const m of models) assert.equal(m.headers.authorization, "Bearer k", "the sign-in's own token");
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/keys").length, 0, "no key is made for the computer");
+    assert.equal(fs.existsSync(path.join(home, "code-local-keys.json")), false, "no per-computer key file");
+  } finally {
+    s.close();
+  }
+});
+
+test("-p on this computer with a sign-in that has no model access: refused with `foldrun login`, asks nothing, calls no model and makes no key", { timeout: 60_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s } = await localPlatform(d, { modelAccess: null });
+  try {
+    // A "y" waiting on stdin: were anything asked, it would be taken as the answer.
+    const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "hi", "--output-format", "json"], "y\n");
+    assert.equal(r.code, 1, r.out + r.err);
+    assert.equal(lines(r.out)[0].is_error, true);
+    assert.match(r.err, /✗ this sign-in cannot call foldrun's models — `foldrun login`/);
+    assert.doesNotMatch(r.err + r.out, /\[y\/N\]|make it\?|swap it\?|make that instead\?/);
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/messages").length, 0, "no model call");
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/keys").length, 0, "no key made");
+    assert.equal(fs.existsSync(path.join(home, "code-local-keys.json")), false);
+  } finally {
+    s.close();
+  }
+});
+
+test("-p on this computer with a key that is not a `foldrun login` sign-in (made by hand, with model access): refused, no model call", { timeout: 60_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s } = await localPlatform(d, { origin: "api" });
+  try {
     const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "hi", "--output-format", "json"]);
     assert.equal(r.code, 1, r.out + r.err);
     assert.equal(lines(r.out)[0].is_error, true);
-    assert.match(r.err, /no model key on this computer yet/);
-    assert.doesNotMatch(r.err, /make it\?/);
+    assert.match(r.err, /✗ this key is not a `foldrun login` sign-in, so koder cannot call models with it — `foldrun login` signs this computer in/);
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/messages").length, 0, "no model call");
+  } finally {
+    s.close();
+  }
+});
+
+test("--input-format stream-json on this computer, no model access: the first turn is refused as a JSON result and the session stops there, exit 1, no crash", { timeout: 60_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s } = await localPlatform(d, { modelAccess: null });
+  try {
+    const input = `${JSON.stringify({ type: "user", text: "first" })}\n${JSON.stringify({ type: "user", text: "second" })}\n`;
+    const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "--input-format", "stream-json", "--output-format", "json"], input);
+    assert.equal(r.code, 1, r.out + r.err);
+    const all = lines(r.out);
+    // A failed turn ends a stream-json session (as a failed cloud run does), so one result.
+    assert.equal(all.length, 1, r.out);
+    assert.equal(all[0].is_error, true);
+    assert.match(r.err, /✗ this sign-in cannot call foldrun's models/);
+    assert.doesNotMatch(r.err, /TypeError|Cannot read properties/);
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/messages").length, 0);
   } finally {
     s.close();
   }
@@ -392,7 +444,7 @@ test("-p on this computer: ask_person is refused with nobody to ask, and the age
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       calls++;
@@ -401,7 +453,6 @@ test("-p on this computer: ask_person is refused with nobody to ask, and the age
       return modelStream([{ type: "text", text: "Decided myself." }]);
     },
   });
-  seedKey(home, s.url);
   try {
     const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "pick a colour", "--output-format", "json"]);
     assert.equal(r.code, 0, r.err);
@@ -420,13 +471,12 @@ test("koder in a script, started in the home folder that holds foldrun's sign-in
   let calls = 0;
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "POST /v1/messages": () => {
       calls++;
       return modelStream([{ type: "text", text: "should not run" }]);
     },
   });
-  seedKey(home, s.url);
   try {
     const r = await new Promise<{ out: string; err: string; code: number }>((resolve) => {
       const child = spawn(process.execPath, [CLI, "code", "--local", "--to", "desk", "-p", "hi", "--output-format", "json", "--url", s.url, "--token", "k"], {

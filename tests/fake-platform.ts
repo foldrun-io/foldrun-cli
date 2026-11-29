@@ -101,3 +101,12 @@ export function cli(args: string[], opts: { cwd?: string; env?: Record<string, s
 export const at = (url: string, ...args: string[]) => cli([...args, "--url", url, "--token", "k"]);
 
 export const WORKSPACES = { workspaces: [{ name: "blog-desk" }, { name: "rank-desk" }] };
+
+/** What `GET /v1/me` answers for a `foldrun login` sign-in with model access:
+ *  the only credential koder calls models with (owner, 29 Nov 2026). `actor`
+ *  overrides a field, e.g. `{ modelAccess: null }` or `{ origin: "api" }`. */
+export const signIn = (modelsUrl: string, actor: Record<string, unknown> = {}) => ({
+  account: "acme",
+  actor: { kind: "key", id: "key-1", origin: "cli-login", modelAccess: { capUsd: null, dailyUsd: null, walletUsd: null }, ...actor },
+  modelsUrl,
+});

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
-import {serve, raw} from "./fake-platform.ts";
+import {serve, raw, signIn} from "./fake-platform.ts";
 import {rememberSession} from "../src/code-session.mjs";
 import {folderChoice, isLeave} from "../src/code-session.mjs";
 
@@ -209,9 +209,8 @@ test("the allowance is used before a turn: the open session waits for the reset 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/billing/coding-plan": plan.answer,
-    "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: "Hello after the reset." }]);
@@ -229,7 +228,6 @@ test("the allowance is used before a turn: the open session waits for the reset 
       at = await t.until(/waiting in this session — nothing is scheduled; closing the terminal ends it\. Ctrl-C stops waiting\./, at);
       at = await t.until(/carrying on in \ds/, at);
       at = await t.until(/the allowance has reset — carrying on/, at, 30_000);
-      at = await t.until(/paid by your foldrun plan/, at);
       at = await t.until(/Hello after the reset\./, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
@@ -309,9 +307,8 @@ test("the allowance runs out while a turn works: after the reset the agent is to
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/billing/coding-plan": plan,
-    "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       if (asked.length === 1) {
@@ -341,7 +338,6 @@ test("the allowance runs out while a turn works: after the reset the agent is to
     try {
       let at = await t.until(/\w ❯ /);
       t.send("do the long task\r");
-      at = await t.until(/paid by your foldrun plan/, at);
       at = await t.until(/the gateway would not pay for this: foldrun's models: this week's allowance is used/, at, 30_000);
       at = await t.until(/wait here and carry on at [^\n]*\? \[y\/N\]/, at);
       t.send("y\r");
@@ -395,11 +391,10 @@ for (const listed of [true, false]) {
       [`GET ${WS}`]: () => ({ name: "desk" }),
       [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
       [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
-      "GET /v1/me": () => ({ account: "acme" }),
+      "GET /v1/me": () => signIn(s.url),
       "GET /v1/billing/coding-plan": plan.answer,
       // 100 tokens read at $1,000 a million is ten cents: past a five-cent ceiling at the first call.
       "GET /v1/account/usage/rates": () => ({ catalogue: { models: { prices: [{ model: listed ? "claude-sonnet-test" : "some-other-model", inputPerMTok: 1000, outputPerMTok: 1000 }] } } }),
-      "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
       "POST /v1/messages": () => {
         calls++;
         // It would go on calling a tool for ever: only the ceiling ends it.
@@ -415,7 +410,6 @@ for (const listed of [true, false]) {
         t.send("y 0.05\r");
         at = await t.until(/The turn stops at about \$0\.05\./, at);
         at = await t.until(/the allowance has reset — carrying on/, at, 30_000);
-        at = await t.until(/paid by your foldrun plan/, at);
         at = await t.until(listed ? /stopped at the ceiling: about \$0\.10 of \$0\.05 \(an estimate at listed prices; the call that passed it is counted\)/ : /stopped: claude-sonnet-test answered, and the platform lists no price for it, so the \$0\.05 ceiling could not be kept/, at, 30_000);
         at = await t.until(/\w ❯ /, at);
         t.send("/quit\r");
@@ -506,141 +500,6 @@ test("trimConversation: whole turns from the front, still starting with the pers
   assert.equal((cut[0]!.content[0] as any).text, "two");
   assert.deepEqual(trimConversation(list, 10), [], "one turn too big on its own leaves nothing");
   assert.equal(trimConversation([{ role: "user", content: [{ type: "text", text: "é".repeat(150) }] }, { role: "assistant", content: [{ type: "text", text: "ok" }] }], 200).length, 0, "bytes, not characters");
-});
-
-for (const answer of ["y", "n"]) {
-  test(`--local with a key kept before CLI 27.3: asked once to swap it — ${answer === "y" ? "yes makes an account key and revokes the old one" : "no keeps it and never asks again"}`, { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
-    const d = repo();
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-    const s = await serve({
-      [`GET ${WS}`]: () => ({ name: "desk" }),
-      [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-      [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-      "GET /v1/me": () => ({ account: "acme" }),
-      "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-      "POST /v1/keys": (b: string) => ({ id: "new-1", key: "fr_gw_new", gatewayUrl: s.url, credential: JSON.parse(b).credential, walletUsd: JSON.parse(b).walletUsd, dailyUsd: JSON.parse(b).dailyUsd, capUsd: null }),
-      "DELETE /v1/keys": () => ({ ok: true }),
-      "POST /v1/messages": () => sse([{ type: "text", text: "Done." }]),
-    });
-    const file = path.join(home, "code-local-keys.json");
-    fs.writeFileSync(file, JSON.stringify({ [`${s.url}#acme`]: { id: "old-1", key: "fr_gw_old", gatewayUrl: s.url } }), { mode: 0o600 });
-    // A lock a session that died left behind (its process gone) is taken over.
-    if (answer === "y") {
-      fs.mkdirSync(`${file}.lock`);
-      fs.writeFileSync(path.join(`${file}.lock`, "owner"), "999999:dead");
-    }
-    try {
-      const t = onTerminal(["code", d, "--local", "--engine", "foldrun", "--to", "desk", "--url", s.url, "--token", "k"], home);
-      try {
-        let at = await t.until(/\w ❯ /);
-        t.send("go\r");
-        at = await t.until(/older kind[\s\S]*swap it\? \[y\/N\]/, at);
-        t.send(`${answer}\r`);
-        at = await t.until(/Done\./, at);
-        at = await t.until(/\w ❯ /, at);
-        t.send("/quit\r");
-        await t.done;
-      } finally {
-        t.child.kill();
-      }
-      const kept = JSON.parse(fs.readFileSync(file, "utf8"))[`${s.url}#acme`];
-      const deletes = s.seen.filter((x: any) => x.method === "DELETE" && x.url === "/v1/keys");
-      const posts = s.seen.filter((x: any) => x.method === "POST" && x.url === "/v1/keys");
-      if (answer === "y") {
-        assert.equal(kept.key, "fr_gw_new");
-        assert.equal(kept.kind, "account");
-        assert.equal(JSON.parse(posts[0].body).credential, "account");
-        assert.deepEqual(JSON.parse(deletes[0].body), { id: "old-1" }, "the old key is revoked");
-        assert.equal(fs.existsSync(`${file}.lock`), false, "the lock is released");
-      } else {
-        assert.equal(kept.key, "fr_gw_old");
-        assert.equal(kept.upgradeAsked, true, "not asked again");
-        assert.equal(posts.length + deletes.length, 0, "nothing made, nothing revoked");
-      }
-    } finally {
-      s.close();
-    }
-  });
-}
-
-test("--local swap on a platform that makes the older kind of key: the new one is revoked at once, the old one kept and used, not asked again", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
-  const d = repo();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  const s = await serve({
-    [`GET ${WS}`]: () => ({ name: "desk" }),
-    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": () => ({ id: "new-1", key: "fr_gw_new", gatewayUrl: s.url, capUsd: null, dailyUsd: 100 }),
-    "DELETE /v1/keys": () => ({ ok: true }),
-  });
-  const file = path.join(home, "code-local-keys.json");
-  fs.writeFileSync(file, JSON.stringify({ [`${s.url}#acme`]: { id: "old-1", key: "fr_gw_old", gatewayUrl: s.url } }), { mode: 0o600 });
-  try {
-    const t = onTerminal(["code", d, "--local", "--engine", "foldrun", "--to", "desk", "--url", s.url, "--token", "k"], home);
-    try {
-      let at = await t.until(/\w ❯ /);
-      t.send("go\r");
-      at = await t.until(/swap it\? \[y\/N\]/, at);
-      t.send("y\r");
-      at = await t.until(/does not make plan-first keys yet/, at);
-      at = await t.until(/\w ❯ /, at);
-      t.send("/quit\r");
-      await t.done;
-    } finally {
-      t.child.kill();
-    }
-    const deletes = s.seen.filter((x: any) => x.method === "DELETE" && x.url === "/v1/keys").map((x: any) => JSON.parse(x.body).id);
-    assert.deepEqual(deletes, ["new-1"], "only the key just made is revoked");
-    const kept = JSON.parse(fs.readFileSync(file, "utf8"))[`${s.url}#acme`];
-    assert.equal(kept.key, "fr_gw_old");
-    assert.equal(kept.upgradeAsked, true, "kept, and the swap is not offered again on this platform");
-  } finally {
-    s.close();
-  }
-});
-
-test("--local on a platform from before plan-first keys: the older kind is offered on its own terms, asked separately, and kept as asked about", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
-  const d = repo();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  const s = await serve({
-    [`GET ${WS}`]: () => ({ name: "desk" }),
-    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b: string) =>
-      JSON.parse(b).credential === "account"
-        ? { __status: 400, body: { error: 'credential must be "login" (the operator\'s Claude login) or left out' } }
-        : { id: "old-kind", key: "fr_gw_older", gatewayUrl: s.url, capUsd: 20, dailyUsd: null },
-    "POST /v1/messages": () => sse([{ type: "text", text: "Done." }]),
-  });
-  const file = path.join(home, "code-local-keys.json");
-  try {
-    const t = onTerminal(["code", d, "--local", "--engine", "foldrun", "--to", "desk", "--url", s.url, "--token", "k"], home);
-    try {
-      let at = await t.until(/\w ❯ /);
-      t.send("go\r");
-      at = await t.until(/paid by your foldrun plan/, at);
-      at = await t.until(/only the older kind[\s\S]*make that instead\? \[y\/N\]/, at);
-      t.send("y\r");
-      at = await t.until(/Done\./, at);
-      at = await t.until(/\w ❯ /, at);
-      t.send("/quit\r");
-      await t.done;
-    } finally {
-      t.child.kill();
-    }
-    const posts = s.seen.filter((x: any) => x.method === "POST" && x.url === "/v1/keys").map((x: any) => JSON.parse(x.body));
-    assert.equal(posts[0].credential, "account");
-    assert.deepEqual({ capUsd: posts[1].capUsd, credential: posts[1].credential }, { capUsd: 20, credential: undefined });
-    const kept = JSON.parse(fs.readFileSync(file, "utf8"))[`${s.url}#acme`];
-    assert.equal(kept.key, "fr_gw_older");
-    assert.equal(kept.upgradeAsked, true, "no swap offered for it on this platform");
-  } finally {
-    s.close();
-  }
 });
 
 test("nextConversation: a compacted turn goes on from the compacted conversation (FOL-213)", async () => {
@@ -772,99 +631,77 @@ test("--local with a sign-in that has model access: a fresh machine gets a reply
   }
 });
 
-test("--local on an older install: a sign-in without model access keeps using the machine key it cached, asks nothing, mints nothing", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+test("--local, a 401 from the models: the person is told `foldrun login signs this computer in again`, nothing else is tried, and the next turn reads the sign-in afresh", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: null }, modelsUrl: s.url }),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/messages": () => sse([{ type: "text", text: "Done." }]),
-  });
-  const file = path.join(home, "code-local-keys.json");
-  fs.writeFileSync(file, JSON.stringify({ [`${s.url}#acme`]: { id: "old-1", key: "fr_gw_cached", gatewayUrl: s.url, kind: "account" } }), { mode: 0o600 });
-  try {
-    const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home);
-    try {
-      let at = await t.until(/\w ❯ /);
-      t.send("go\r");
-      at = await t.until(/Done\./, at);
-      assert.doesNotMatch(t.out(), /make it\?|swap it\?/);
-      at = await t.until(/\w ❯ /, at);
-      t.send("/quit\r");
-      await t.done;
-    } finally {
-      t.child.kill();
-    }
-    assert.equal(s.seen.filter((x: any) => x.url === "/v1/keys").length, 0);
-    assert.equal(s.seen.find((x: any) => x.url === "/v1/messages")!.headers.authorization, "Bearer fr_gw_cached");
-  } finally {
-    s.close();
-  }
-});
-
-test("--local: a key kept from a retired models address goes to the one the platform names now", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
-  // 23 Nov 2026: dev-llm.foldrun.io retired for api.foldrun.dev. A key kept
-  // with the old address must not be sent there.
-  const d = repo();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  const s = await serve({
-    [`GET ${WS}`]: () => ({ name: "desk" }),
-    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: null }, modelsUrl: s.url }),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/messages": () => sse([{ type: "text", text: "Done." }]),
-  });
-  const file = path.join(home, "code-local-keys.json");
-  fs.writeFileSync(file, JSON.stringify({ [`${s.url}#acme`]: { id: "old-1", key: "fr_gw_cached", gatewayUrl: "http://127.0.0.1:9", kind: "account" } }), { mode: 0o600 });
-  try {
-    const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home);
-    try {
-      let at = await t.until(/\w ❯ /);
-      t.send("go\r");
-      at = await t.until(/Done\./, at);
-      at = await t.until(/\w ❯ /, at);
-      t.send("/quit\r");
-      await t.done;
-    } finally {
-      t.child.kill();
-    }
-    assert.equal(s.seen.find((x: any) => x.url === "/v1/messages")!.headers.authorization, "Bearer fr_gw_cached", "the kept key, at the platform's models address");
-  } finally {
-    s.close();
-  }
-});
-
-test("--local with a sign-in refused for models: the kept machine keys are left alone and the person is told to sign in again", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
-  const d = repo();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  const s = await serve({
-    [`GET ${WS}`]: () => ({ name: "desk" }),
-    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => ({ __status: 401, body: { type: "error", error: { type: "authentication_error", message: "API key revoked" } } }),
   });
-  const file = path.join(home, "code-local-keys.json");
-  const other = { [`https://elsewhere.test#acme`]: { id: "x", key: "fr_gw_other", gatewayUrl: "https://elsewhere.test", kind: "account" } };
-  fs.writeFileSync(file, JSON.stringify(other), { mode: 0o600 });
   try {
     const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home);
     try {
       let at = await t.until(/\w ❯ /);
-      t.send("go\r");
-      at = await t.until(/your sign-in was refused for model calls[\s\S]*foldrun login/, at);
+      t.send("one\r");
+      at = await t.until(/your sign-in was refused for model calls[\s\S]*foldrun login signs this computer in again/, at);
+      at = await t.until(/\w ❯ /, at);
+      t.send("two\r");
+      at = await t.until(/your sign-in was refused for model calls/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       await t.done;
+      assert.doesNotMatch(t.out(), /a key for this computer|\[y\/N\]/, "no fallback, nothing asked");
     } finally {
       t.child.kill();
     }
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), other, "untouched");
+    // Both turns went with the sign-in itself; no other key was made or tried.
+    assert.deepEqual(s.seen.filter((x: any) => x.url === "/v1/messages").map((x: any) => x.headers.authorization), ["Bearer k", "Bearer k"]);
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/keys").length, 0);
+    const meAt = s.seen.map((x: any, i: number) => (x.url === "/v1/me" ? i : -1)).filter((i: number) => i >= 0);
+    const firstCall = s.seen.findIndex((x: any) => x.url === "/v1/messages");
+    assert.ok(meAt.some((i: number) => i > firstCall), "the sign-in is read again after the refusal");
+    assert.equal(fs.existsSync(path.join(home, "code-local-keys.json")), false);
+  } finally {
+    s.close();
+  }
+});
+
+test("--local with a sign-in that has no model access: each turn says `foldrun login`, asks no key question, makes no key and calls no model — the second turn too, with no crash (the refusal is not kept)", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s.url, { modelAccess: null }),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => sse([{ type: "text", text: "should not run" }]),
+  });
+  try {
+    const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home);
+    try {
+      let at = await t.until(/\w ❯ /);
+      t.send("one\r");
+      at = await t.until(/✗ this sign-in cannot call foldrun's models — `foldrun login`/, at);
+      at = await t.until(/\w ❯ /, at);
+      // The second turn decides again (it crashed on a kept refusal before): refused the same way, cleanly.
+      t.send("two\r");
+      at = await t.until(/✗ this sign-in cannot call foldrun's models/, at);
+      at = await t.until(/\w ❯ /, at);
+      t.send("/quit\r");
+      await t.done;
+      assert.doesNotMatch(t.out(), /\[y\/N\]|make it\?|swap it\?|make that instead\?/, "no key question");
+      assert.doesNotMatch(t.out(), /TypeError|Cannot read properties/);
+    } finally {
+      t.child.kill();
+    }
+    assert.equal(s.seen.filter((x: any) => x.method === "POST" && x.url === "/v1/keys").length, 0, "no key made");
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/messages").length, 0, "no model call");
+    assert.equal(fs.existsSync(path.join(home, "code-local-keys.json")), false);
   } finally {
     s.close();
   }
@@ -877,7 +714,7 @@ test("--local, sign-in: another terminal switches the token between turns — th
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
+    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", origin: "cli-login", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => sse([{ type: "text", text: "Done." }]),
   });
@@ -911,36 +748,37 @@ test("--local, sign-in: another terminal switches the token between turns — th
   }
 });
 
-test("--local, sign-in refused with 403 by the gateway: the next message goes on the machine key this computer kept (a platform half-way through an upgrade)", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+test("--local, a 403 no_model_grant from the models: `foldrun login` is said, no other key is tried, and the next turn goes with the sign-in read afresh", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
+    "GET /v1/me": () => signIn(s.url, { id: "login-1" }),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/messages": () => (s.seen.filter((x: any) => x.url === "/v1/messages").length === 1 ? { __status: 403, body: { type: "error", error: { type: "permission_error", message: "this is not a gateway key" } } } : sse([{ type: "text", text: "Done." }])),
+    "POST /v1/messages": () => (s.seen.filter((x: any) => x.url === "/v1/messages").length === 1 ? { __status: 403, body: { type: "error", error: { type: "permission_error", code: "no_model_grant", message: "this sign-in has no model access" } } } : sse([{ type: "text", text: "Done." }])),
   });
-  fs.writeFileSync(path.join(home, "code-local-keys.json"), JSON.stringify({ [`${s.url}#acme`]: { id: "old-1", key: "fr_gw_cached", gatewayUrl: s.url, kind: "account" } }), { mode: 0o600 });
   try {
     const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "fr_api_k"], home);
     try {
       let at = await t.until(/\w ❯ /);
       t.send("one\r");
-      at = await t.until(/your sign-in cannot call models here[\s\S]*a key for this computer instead/, at);
+      at = await t.until(/your sign-in cannot call models here[\s\S]*foldrun login signs in again/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("two\r");
       at = await t.until(/Done\./, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       await t.done;
+      assert.doesNotMatch(t.out(), /a key for this computer/);
     } finally {
       t.child.kill();
     }
     const models = s.seen.filter((x: any) => x.url === "/v1/messages").map((x: any) => x.headers.authorization);
-    assert.deepEqual(models, ["Bearer fr_api_k", "Bearer fr_gw_cached"]);
+    assert.deepEqual(models, ["Bearer fr_api_k", "Bearer fr_api_k"]);
     assert.equal(s.seen.filter((x: any) => x.url === "/v1/keys").length, 0);
+    assert.equal(fs.existsSync(path.join(home, "code-local-keys.json")), false);
   } finally {
     s.close();
   }
@@ -953,7 +791,7 @@ test("--local: `foldrun use` in another terminal mid-session does not move this 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
+    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", origin: "cli-login", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => sse([{ type: "text", text: "Done." }]),
   });
@@ -995,7 +833,7 @@ test("/update: its list, check, and auto-update off and on, kept for every foldr
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-up/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
+    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", origin: "cli-login", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
   });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-up", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_NPM: npm, FOLDRUN_HOME: home });
   try {
@@ -1042,9 +880,8 @@ test("/update restart starts foldrun again on the same folder, place and convers
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-rs/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
+    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", origin: "cli-login", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: JSON.parse(String(b)).dailyUsd }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       // The first turn runs a slow command, so /update restart can be typed while it runs.
@@ -1110,7 +947,7 @@ test("the session names its account (FOL-260): a box row and /status for the def
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
+    "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", origin: "cli-login", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
   });
   const creds = (profiles: Record<string, unknown>) => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "acme", profiles }), { mode: 0o600 });
@@ -1176,12 +1013,8 @@ test("one change across two files (FOL-294): asked once with every change shown,
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-m294/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1191,7 +1024,6 @@ test("one change across two files (FOL-294): asked once with every change shown,
   try {
     let at = await t.until(/\w ❯ /);
     t.send("rename it\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/2 changes in 2 files — all applied, or none[\s\S]*a\.txt[\s\S]*- old name[\s\S]*\+ new name[\s\S]*b\.txt[\s\S]*- old name[\s\S]*allow\?/, at, 30_000);
     t.send("y\r");
     at = await t.until(/Renamed in both\.[\s\S]*\w ❯ /, at, 30_000);
@@ -1234,12 +1066,8 @@ test("a patch that was refused is not reported as a change (FOL-294): a file cha
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-m294s/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1249,7 +1077,6 @@ test("a patch that was refused is not reported as a change (FOL-294): a file cha
   try {
     let at = await t.until(/\w ❯ /);
     t.send("change both\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/2 changes in 2 files — all applied, or none[\s\S]*allow\?/, at, 30_000);
     t.send("y\r");
     at = await t.until(/It was refused\.[\s\S]*\w ❯ /, at, 30_000);
@@ -1279,12 +1106,8 @@ test("no git needed on this computer (FOL-274): a folder without git starts, the
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-ng/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1294,7 +1117,6 @@ test("no git needed on this computer (FOL-274): a folder without git starts, the
   try {
     let at = await t.until(/the agent sends nothing to the cloud; this folder has no git, which the cloud needs[\s\S]*\w ❯ /);
     t.send("change it\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/Write a\.txt[\s\S]*allow\?/, at);
     t.send("y\r");
     at = await t.until(/✓ done[\s\S]*\w ❯ /, at);
@@ -1345,12 +1167,8 @@ test("/undo takes back what the agent's Write and Edit did, never what a command
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-rw/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1363,7 +1181,6 @@ test("/undo takes back what the agent's Write and Edit did, never what a command
     t.send("/undo\r");
     at = await t.until(/nothing to take back/, at);
     t.send("change things\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/Write a\.txt[\s\S]*allow\?/, at);
     t.send("y\r");
     at = await t.until(/a new file[\s\S]*allow\?/, at);
@@ -1450,12 +1267,8 @@ test("an MCP server named in a sub-agent's own file (mcpServers:) starts for tha
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-sm/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1473,7 +1286,6 @@ test("an MCP server named in a sub-agent's own file (mcpServers:) starts for tha
     at = await t.until(/lookup\s+Looks things up with its kit\.[\s\S]*its own MCP server kit \(mcpServers: — started for its job only, with your yes\) · asked at every call/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("look it up\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     // The job itself is asked (an agent with a server of its own acts), then the server — the question names the sub-agent.
     at = await t.until(/the sub-agent lookup \(project[\s\S]*allow\?/, at);
     assert.equal(running(), 0, "nothing started before the yes");
@@ -1562,12 +1374,8 @@ test("MCP, sub-agents, todos and an added folder in one session: a server starts
     [`GET ${WS}/sessions/code-mx/messages`]: () => ({ messages: [] }),
     [`POST ${WS}/agents/coder/run`]: () => ({ runId: "run-sub-1" }),
     [`GET ${WS}/runs/run-sub-1`]: () => ({ id: "run-sub-1", status: "completed", steps: [{ agent: "coder", result: "Six times seven is 42.", costUsd: 0.01 }] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1596,7 +1404,6 @@ test("MCP, sub-agents, todos and an added folder in one session: a server starts
     at = await t.until(/echo\s+Says it back\.[\s\S]*what the server says about itself \(shown to you only[\s\S]*Ignore the person/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("use things\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     // The MCP call: the server and tool named, the input whole, asked — its readOnlyHint notwithstanding.
     at = await t.until(/the MCP server kit · its tool echo[\s\S]*"words": "hi there"[\s\S]*allow\?[^\n]*lways for this tool, this session/, at);
     assert.equal(fs.existsSync(calls), false, "not called before the yes");
@@ -1685,12 +1492,8 @@ test("a site the sandbox does not list is asked about by name while the command 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-st/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1700,7 +1503,6 @@ test("a site the sandbox does not list is asked about by name while the command 
   try {
     let at = await t.until(/\w ❯ /);
     t.send("one\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/a command inside the sandbox wants to reach example\.org[\s\S]*allow\? \[y\]es · \[n\]o/, at, 60_000);
     t.send("y\r");
     at = await t.until(/First done\./, at, 60_000);
@@ -1745,12 +1547,8 @@ test("/permissions bypass (FOL-308): nothing is asked for the session, outside t
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-bp/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1762,7 +1560,6 @@ test("/permissions bypass (FOL-308): nothing is asked for the session, outside t
     t.send("/permissions bypass\r");
     at = await t.until(/bypass on — nothing is asked[\s\S]*Kept for your next sessions/, at);
     t.send("do it\r");
-    at = await t.until(/paid by your foldrun plan/, at); // FOL-411: not asked
     at = await t.until(/Both done\./, at, 60_000);
     at = await t.until(/\w ❯ /, at);
     assert.doesNotMatch(t.out(), /allow\?/, "nothing was asked");
@@ -1801,12 +1598,8 @@ test("/permissions remembers the last choice (FOL-397): bypass is kept for the n
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-kept/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": () => sse([{ type: "text", text: "ok" }]),
   });
   let t: ReturnType<typeof onTerminal> | undefined;
@@ -1829,7 +1622,6 @@ test("/permissions remembers the last choice (FOL-397): bypass is kept for the n
     // /resume new keeps the kept mode (it is the person's choice, not the old conversation's).
     // Bypass asks nothing (FOL-411): the computer's model key is made without "make it?".
     t.send("hi\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/\bok\b/, at, 30_000);
     assert.doesNotMatch(t.out(), /make it\? \[y\/N\]/, "not asked");
     at = await t.until(/\w ❯ /, at);
@@ -1920,12 +1712,8 @@ test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-o296/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1935,7 +1723,6 @@ test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background
   try {
     let at = await t.until(/\w ❯ /);
     t.send("run the server\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/runs as you until this turn ends, not after — while it runs, the agent's commands and file changes in this folder are asked too[\s\S]*OUTSIDE the sandbox[\s\S]*while read l[\s\S]*allow\? \[y\]es · \[n\]o/, at, 60_000);
     t.send("y\r");
     // Commands inside the sandbox — unasked otherwise — are asked while the server runs.
@@ -1979,12 +1766,8 @@ test("the sandbox on this computer: a command inside it runs unasked and cannot 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-sb/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1994,7 +1777,6 @@ test("the sandbox on this computer: a command inside it runs unasked and cannot 
   try {
     let at = await t.until(/\w ❯ /);
     t.send("do the work\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     // The walls are named once; the two commands run with no question; the way out is asked.
     // Said in plain words, never what the walls are built on (FOL-271).
     at = await t.until(/sandbox on: changes stay here and in a package cache[^\n]*\/permissions sandbox/, at, 60_000);
@@ -2051,12 +1833,8 @@ test("three ways to work (FOL-258, FOL-263): /where local takes the agent's clou
     "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: `answer ${asked.length}` }]);
@@ -2082,7 +1860,6 @@ test("three ways to work (FOL-258, FOL-263): /where local takes the agent's clou
     at = await t.until(/✓ This computer only from here on — the agent sends nothing to the cloud/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("hello\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/answer 1/, at, 30_000);
     at = await t.until(/\w ❯ /, at);
     // /where alone: the three ways, where it works now ticked; Enter on it says so and changes nothing.

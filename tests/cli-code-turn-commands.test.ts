@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { serve, raw } from "./fake-platform.ts";
+import { serve, raw, signIn } from "./fake-platform.ts";
 
 const WS = "/v1/workspaces/desk";
 const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
@@ -105,12 +105,8 @@ test("a /command typed with Enter during a turn is never sent to the agent: /sta
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-tc/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -126,7 +122,6 @@ test("a /command typed with Enter during a turn is never sent to the agent: /sta
   try {
     let at = await t.until(/\w ❯ /);
     t.send("one\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/sleep 5; echo slept[\s\S]*\[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/Enter: tell the agent now/, at, 5_000);
@@ -200,12 +195,8 @@ test("typing / during a turn opens the prompt's / list under the input line: /pe
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-tl/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -223,7 +214,6 @@ test("typing / during a turn opens the prompt's / list under the input line: /pe
   try {
     let at = await t.until(/\w ❯ /);
     t.send("one\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/sleep 12; echo slept[\s\S]*\[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/Enter: tell the agent now/, at, 5_000);
@@ -323,12 +313,8 @@ test("two tool calls at once, one asked (bash_outside) and one not (Bash in the 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-pa/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -338,7 +324,6 @@ test("two tool calls at once, one asked (bash_outside) and one not (Bash in the 
   try {
     let at = await t.until(/\w ❯ /);
     t.send("one\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/allow\? \[y\]es · \[n\]o/, at, 60_000);
     const asking = at;
     await new Promise((r) => setTimeout(r, 2_500));
@@ -379,12 +364,8 @@ test("a question over the input line (FOL-434): it waits for a pause in the typi
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-qv/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -395,7 +376,6 @@ test("a question over the input line (FOL-434): it waits for a pause in the typi
   try {
     let at = await t.until(/\w ❯ /);
     t.send("one\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/Enter: tell the agent now/, at, 10_000);
     // Typing, a key every 250 ms for about 3 s: the question that comes meanwhile waits for a pause.
     const typing = "keep this text";

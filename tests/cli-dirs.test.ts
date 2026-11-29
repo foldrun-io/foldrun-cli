@@ -37,7 +37,7 @@ test("which folders: FOLDRUN_HOME first, an existing ~/.foldrun next, XDG when s
   // What goes where: what the person writes, what can be fetched again, and the rest — keys included — is state.
   assert.deepEqual(["mcp.json", "agents", "code-prefs.json"].map(kindOf), ["config", "config", "config"]);
   assert.deepEqual(["gallery", "version-check.json", "updates"].map(kindOf), ["cache", "cache", "cache"]);
-  assert.deepEqual(["credentials.json", "code-local-keys.json", "code-sessions.json", "code-history", "code-engine", "code-checkpoints", "code-mcp-approved.json", "code-permissions.json", "browser", "anything-new"].map(kindOf), Array(10).fill("state"));
+  assert.deepEqual(["credentials.json", "code-sessions.json", "code-history", "code-engine", "code-checkpoints", "code-mcp-approved.json", "code-permissions.json", "browser", "anything-new"].map(kindOf), Array(9).fill("state"));
 });
 
 test("a fresh machine with XDG set writes nothing to ~/.foldrun: the sign-in goes to the state folder, mode 0600 in a 0700 folder", () => {
@@ -69,7 +69,7 @@ test("an existing ~/.foldrun is used as it is with XDG set, and moved only on re
   fs.mkdirSync(path.join(classic, "code-engine"), { mode: 0o700 });
   fs.mkdirSync(path.join(classic, "gallery", "host"), { recursive: true });
   fs.chmodSync(classic, 0o700);
-  const files: Record<string, number> = { "credentials.json": 0o600, "code-local-keys.json": 0o600, "mcp.json": 0o600, "agents/mine.md": 0o644, "code-prefs.json": 0o600, "code-engine/abc.json": 0o600, "gallery/host/x.txt": 0o644, "version-check.json": 0o644, "code-history": 0o600 };
+  const files: Record<string, number> = { "credentials.json": 0o600, "mcp.json": 0o600, "agents/mine.md": 0o644, "code-prefs.json": 0o600, "code-engine/abc.json": 0o600, "gallery/host/x.txt": 0o644, "version-check.json": 0o644, "code-history": 0o600 };
   for (const [f, m] of Object.entries(files)) {
     fs.writeFileSync(path.join(classic, f), `${f}\n`);
     fs.chmodSync(path.join(classic, f), m);
@@ -123,10 +123,10 @@ test("an existing ~/.foldrun is used as it is with XDG set, and moved only on re
   // On a yes: each thing in its folder, modes as they were, ~/.foldrun gone, and the XDG folders in use.
   const moved = cli(home, xdg, ["home", "migrate", "--yes"]);
   assert.equal(moved.status, 0, moved.stderr);
-  assert.match(moved.stdout, /config\s+\S*cfg\/foldrun\s+agents, code-prefs\.json, mcp\.json[\s\S]*state\s+\S*st\/foldrun\s+code-engine, code-history, code-latest, code-local-keys\.json, credentials\.json[\s\S]*cache\s+\S*ca\/foldrun\s+gallery, version-check\.json[\s\S]*moved — XDG folders/);
+  assert.match(moved.stdout, /config\s+\S*cfg\/foldrun\s+agents, code-prefs\.json, mcp\.json[\s\S]*state\s+\S*st\/foldrun\s+code-engine, code-history, code-latest, credentials\.json[\s\S]*cache\s+\S*ca\/foldrun\s+gallery, version-check\.json[\s\S]*moved — XDG folders/);
   assert.equal(fs.existsSync(classic), false);
   assert.deepEqual(under(path.join(xdg.XDG_CONFIG_HOME, "foldrun")), ["agents/mine.md", "code-prefs.json", "mcp.json"]);
-  assert.deepEqual(under(path.join(xdg.XDG_STATE_HOME, "foldrun")), ["code-engine/abc.json", "code-engine/latest", "code-history", "code-latest", "code-local-keys.json", "credentials.json"]);
+  assert.deepEqual(under(path.join(xdg.XDG_STATE_HOME, "foldrun")), ["code-engine/abc.json", "code-engine/latest", "code-history", "code-latest", "credentials.json"]);
   assert.equal(fs.readFileSync(path.join(xdg.XDG_STATE_HOME, "foldrun", "code-latest"), "utf8"), "code-engine/abc.json\n", "the link still reaches its file");
   assert.equal(fs.readlinkSync(path.join(xdg.XDG_STATE_HOME, "foldrun", "code-engine", "latest")), "abc.json");
   assert.deepEqual(fs.readdirSync(home).filter((n) => n.startsWith(".foldrun")), [], "nothing of the old folder is left, set aside or not");

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { serve, raw, failing } from "./fake-platform.ts";
+import { serve, raw, failing, signIn } from "./fake-platform.ts";
 
 const WS = "/v1/workspaces/desk";
 const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
@@ -107,13 +107,9 @@ async function session(agentMd: string, models: (n: number) => unknown, files: {
     },
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: agentMd, sha256: `sha-${saved.length}` } : q.get("path") === "AGENTS.md" ? { content: files.project ?? "" } : { content: "" }),
     "GET /v1/account/agents-md": () => ({ content: files.account ?? "" }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "GET /v1/models": () => models(++modelsCalls),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: `Answer ${asked.length}.` }]);
@@ -123,9 +119,6 @@ async function session(agentMd: string, models: (n: number) => unknown, files: {
   const types = (n: number) => (asked[n].tools ?? []).filter((x: any) => x.type).map((x: any) => x.name);
   const send = async (msg: string, n: number, at: number) => {
     t.send(`${msg}\r`);
-    if (n === 1) {
-      at = await t.until(/paid by your foldrun plan/, at);
-    }
     at = await t.until(new RegExp(`Answer ${n}\\.`), at, 30_000);
     return t.until(/\w ❯ /, at, 30_000);
   };

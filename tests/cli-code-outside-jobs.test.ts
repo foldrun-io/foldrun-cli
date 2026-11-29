@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { serve, raw } from "./fake-platform.ts";
+import { serve, raw, signIn } from "./fake-platform.ts";
 
 const WS = "/v1/workspaces/desk";
 const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
@@ -111,12 +111,8 @@ test("a server started outside the sandbox says it lasts the turn, is gone when 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-o331/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -126,7 +122,6 @@ test("a server started outside the sandbox says it lasts the turn, is gone when 
   try {
     let at = await t.until(/\w ❯ /);
     t.send("start the server\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/runs as you until this turn ends, not after[\s\S]*OUTSIDE the sandbox[\s\S]*allow\? \[y\]es · \[n\]o/, at, 60_000);
     assert.doesNotMatch(t.out(), /left running as you/, "it does not promise what the loop's clean-up does not keep");
     t.send("y\r");

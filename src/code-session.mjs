@@ -1254,36 +1254,6 @@ export function projectNameFor(/** @type {string} */ dir) {
   return /^[a-z]/.test(base) ? base : `code-${base || "project"}`;
 }
 
-/** The gateway key this computer's foldrun-engine turns use on a platform, if one was made. */
-export function readLocalKey(/** @type {string} */ file, /** @type {string} */ url) {
-  try {
-    const all = JSON.parse(fs.readFileSync(file, "utf8"));
-    const k = all?.[url];
-    // `kind`: "account" for a key the plan pays first (FOL-208, CLI 27.3);
-    // a key kept before then has none. `upgradeAsked`: the person was asked
-    // once to swap an older one and said no.
-    return k && typeof k.key === "string" && typeof k.gatewayUrl === "string"
-      ? { id: String(k.id ?? ""), key: k.key, gatewayUrl: k.gatewayUrl, ...(k.kind === "account" ? { kind: "account" } : {}), ...(k.upgradeAsked === true ? { upgradeAsked: true } : {}) }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Keep (or, with null, forget) this computer's key for a platform; only its owner reads the file. */
-export function saveLocalKey(/** @type {string} */ file, /** @type {string} */ url, /** @type {{ id: string, key: string, gatewayUrl: string, kind?: string, upgradeAsked?: boolean } | null} */ entry) {
-  let all = {};
-  try {
-    all = JSON.parse(fs.readFileSync(file, "utf8")) ?? {};
-  } catch {
-    /* none yet */
-  }
-  if (entry) all[url] = entry;
-  else delete all[url];
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  writePrivate(file, JSON.stringify(all, null, 2));
-}
-
 /**
  * Whether a conversation can be sent as it is: turns alternate from the
  * person's, none is empty, and every tool call the model made is answered

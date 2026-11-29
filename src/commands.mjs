@@ -25,7 +25,7 @@ import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, readLocalKey, saveLocalKey, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -18874,24 +18874,16 @@ function localEnv() {
 
 /** The foldrun engine's tools on this computer. */
 const ENGINE_TOOLS_LOCAL = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"];
-/** A key made for one computer (FOL-208: an account key): its daily limit
- *  on every call, and what bought credits may pay in all — the plan pays
- *  first. `foldrun keys set <id> --wallet <usd>` changes the second. */
-/** What makeLocalKey answers when the platform cannot make an account key. */
-const OLDER_PLATFORM = Symbol("older platform");
-/** The older kind's limit, on a platform from before plan-first keys. */
-const LOCAL_OLDER_KEY_CAP_USD = 20;
-
 /**
- * The gateway key the foldrun engine's model calls use on this computer:
- * kept in the CLI's own folder (only its owner reads it), made once after
- * a yes. Null when there is none.
- * @returns {Promise<{ id: string, key: string, gatewayUrl: string, kind?: string } | null>}
+ * The key the foldrun engine's model calls use on this computer: the
+ * person's own sign-in, and nothing else. koder is locked to the foldrun
+ * platform (owner, 29 Nov 2026: "it only should work with login and the pay
+ * as you go model"): the plan pays, then the wallet; no key is made for the
+ * computer, asked for, or brought. Null, with what to do said, when this
+ * sign-in may not call foldrun's models.
+ * @returns {Promise<{ id: string, key: string, gatewayUrl: string, kind: "sign-in" } | null>}
  */
 async function localKeyFor(s, cancel) {
-  const file = path.join(credentialsDir(), "code-local-keys.json");
-  // One key per account on a platform: a second account signed in on the
-  // same platform never spends the first one's (Codex).
   // The token this machine would send now. Another terminal may switch
   // profiles (`foldrun use`) or the CLI may renew its sign-in: what was read
   // about the sign-in holds only for the exact token it was read with, so a
@@ -18901,349 +18893,43 @@ async function localKeyFor(s, cancel) {
   try {
     held = tokenFor(s.url, { ...s.flags, quiet: true });
   } catch {
-    /* none: remoteCall below says so */
+    /* none: meOf below says so */
   }
-  if (s.slotToken !== undefined && s.slotToken !== held) {
-    // Another token than the one this slot was read with (renewed, or signed
-    // in again): asked about afresh — its account, its model access — and
-    // what the last one was refused no longer holds.
-    s.signInModels = undefined;
-    s.keySlot = undefined;
-    s.signInRefused = false;
-  }
-  if (!s.keySlot || s.signInModels === undefined) {
+  if (s.slotToken !== undefined && s.slotToken !== held) s.signInModels = undefined;
+  // A refusal is not kept: the next turn asks /v1/me again (a `foldrun login`
+  // in another terminal may have given this machine a sign-in with models).
+  if (!s.signInModels) {
     const me = await meOf(s);
+    if (cancel?.asked) return null;
     if (typeof me?.account !== "string" || !me.account) throw new Error("could not tell which account this is — foldrun whoami");
-    s.keySlot = `${s.url}#${me.account}`;
-    // One key (22 Nov 2026): a sign-in that may call foldrun's models is the
-    // model key too — no second key is asked for or made. Null: the sign-in
-    // opens the platform alone (an older login, a non-admin's, a CI key
-    // without it), and the kept machine key below is used as before.
-    // A sign-in the gateway already refused this session stays off: the
-    // kept machine key goes on (a platform half-way through an upgrade).
     s.slotToken = held;
-    // Where this platform answers models NOW (23 Nov 2026: dev-llm retired
-    // for api.foldrun.dev). A key kept on this computer goes there too, not
-    // to the address it was made at — the same /v1/me the sign-in's models
-    // URL is read from, over this profile's own address.
+    // The platform and the account: what names this conversation's file.
+    s.keySlot = `${s.url}#${me.account}`;
+    // Where this platform answers models now, from the same /v1/me.
     s.modelsUrl = typeof me.modelsUrl === "string" && me.modelsUrl ? me.modelsUrl.replace(/\/+$/, "") : null;
-    s.signInModels = !s.signInRefused && me?.actor?.modelAccess && typeof me.modelsUrl === "string" && me.modelsUrl && held ? { id: String(me.actor.id ?? ""), url: me.modelsUrl.replace(/\/+$/, ""), token: held } : null;
-  }
-  if (s.signInModels) {
-    // Read fresh every turn: the CLI renews its own sign-in (FOL-71), and the
-    // key it holds now is the one to send. It never leaves this process: the
-    // agent's commands get localEnv(), which has no FOLDRUN_* in it.
-    return { id: s.signInModels.id, key: s.signInModels.token, gatewayUrl: s.signInModels.url, kind: "sign-in" };
-  }
-  if (s.rejectedKeyPending) {
-    const gone = await withLocalKeyLock(file, cancel, async () => {
-      const kept = readLocalKey(file, s.keySlot);
-      if (kept && (s.rejectedKey === null || kept.key === s.rejectedKey)) saveLocalKey(file, s.keySlot, null);
-      return true;
-    });
-    if (!gone) return null;
-    s.rejectedKeyPending = false;
-  }
-  const kept = readLocalKey(file, s.keySlot);
-  const have = kept && s.modelsUrl ? { ...kept, gatewayUrl: s.modelsUrl } : kept;
-  if (have?.kind === "account" || have?.upgradeAsked) return have;
-  // A script's turn (-p, FOL-223) has no one to answer a question: an older
-  // key is used as it is, and a missing one is said, never asked for — a
-  // prompt would read the script's next stdin line as the answer.
-  if (s.headless) {
-    if (have) return have;
-    console.log(`  ${c.red("✗")} no model key on this computer yet — run \`foldrun code --local\` once at a terminal to make one, or \`foldrun login\` with model access ticked`);
-    return null;
-  }
-  if (have) {
-    // A key kept before CLI 27.3: $20 in all, its wallet budget not settable.
-    // It keeps working; the person is asked once whether to swap it (Codex).
-    console.log(`  ${c.violet("◆")} ${c.bold("This computer's model key is the older kind: $20 in all, whoever pays")}`);
-    console.log(`    ${c.grey(`a new one is paid by your foldrun plan, on your account's own terms; the old one is revoked`)}`);
-    const swap = bypassYes(s, "swap it?") ? "y" : ((await cancellablePrompt(`    swap it? [y/N] `, cancel)) ?? "").trim().toLowerCase();
-    if (cancel.asked) return null;
-    const yes = swap === "y" || swap === "yes";
-    // Every check-then-write of the kept keys under one lock, and only of
-    // the key still kept: another session may have swapped it while this
-    // one asked, and two yeses make one new key, not two (Codex).
-    return withLocalKeyLock(file, cancel, async () => {
-      const now = readLocalKey(file, s.keySlot);
-      if (now?.key !== have.key) return now;
-      if (!yes) {
-        saveLocalKey(file, s.keySlot, { ...have, upgradeAsked: true });
-        console.log(`  ${c.dim("kept — not asked again; foldrun keys rm <id> and the next session offers the new kind")}\n`);
-        return have;
-      }
-      const made = await makeLocalKey(s, file);
-      // The platform cannot make the new kind: keep the key there is, and do
-      // not ask again — the turn goes on with it (Codex).
-      if (made === OLDER_PLATFORM) {
-        saveLocalKey(file, s.keySlot, { ...have, upgradeAsked: true });
-        console.log(`  ${c.dim("this platform does not make plan-first keys yet — your key is kept as it is, and not asked about again")}\n`);
-        return have;
-      }
-      // Ctrl-C while the new key was being made: it is kept, and the old one
-      // is left for the person to remove (Codex).
-      if (made && have.id && cancel.asked) {
-        console.log(`  ${c.dim(`the old key was not revoked — foldrun keys rm ${have.id}`)}`);
-        return made;
-      }
-      if (made && have.id) await remoteCall(s.url, s.flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: have.id }) }).catch(() => console.log(`  ${c.dim(`the old key was not revoked — foldrun keys rm ${have.id}`)}`));
-      return made;
-    });
-  }
-  // Made from the subscription, without asking (owner, 28 Nov 2026: "no account management on coding and
-  // cli side, all should be on platform side"): the key carries no amounts; the platform's billing decides
-  // what pays — the plan, then the next plan or the wallet, as the account's own terms say.
-  console.log(`  ${c.violet("◆")} ${c.dim("model calls here are paid by your foldrun plan")}`);
-  // Another session may have made one while this one asked.
-  const made = await withLocalKeyLock(file, cancel, async () => readLocalKey(file, s.keySlot) ?? makeLocalKey(s, file));
-  if (made !== OLDER_PLATFORM) return made;
-  // A platform from before plan-first keys: the older kind is asked about
-  // on its own terms, outside the lock (an unanswered question never holds
-  // other sessions up), then made under it if the slot is still empty (Codex).
-  if (!(await askOlderKind(cancel, s))) return null;
-  return withLocalKeyLock(file, cancel, async () => readLocalKey(file, s.keySlot) ?? mintOlderLocalKey(s, file));
-}
-
-/** The lock beside the kept keys: a directory (made or not, at once) with
- *  its owner inside. The owner renews it every 10 s while it holds it, so
- *  only a lock left by a session that died (not renewed for a minute, or
- *  its process gone) is taken over; a holder releases only its own (Codex). */
-function tryLocalKeyLock(file) {
-  const dir = `${file}.lock`;
-  // A lock goes away in one step — renamed aside, then deleted — so a
-  // session killed while deleting never leaves a lock without its owner
-  // that nothing can clear (Codex).
-  const drop = () => {
-    const gone = `${dir}.gone-${crypto.randomUUID()}`;
-    try {
-      fs.renameSync(dir, gone);
-    } catch {
-      return false;
-    }
-    fs.rmSync(gone, { recursive: true, force: true });
-    return true;
-  };
-  const me = `${process.pid}:${crypto.randomUUID()}`;
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  // The lock appears with its owner already in it — a rename of a ready
-  // directory, which fails when one is there — so no session ever sees
-  // a lock without an owner (Codex).
-  const publish = () => {
-    const tmp = fs.mkdtempSync(`${dir}.new-`);
-    fs.writeFileSync(path.join(tmp, "owner"), me, { mode: 0o600 });
-    try {
-      fs.renameSync(tmp, dir);
-      return true;
-    } catch (err) {
-      fs.rmSync(tmp, { recursive: true, force: true });
-      if (["EEXIST", "ENOTEMPTY", "EPERM", "EISDIR"].includes(err?.code)) return false;
-      throw err;
-    }
-  };
-  if (!publish()) {
-    let dead = false;
-    /** @type {string | null} */
-    let seenOwner = null;
-    try {
-      const owner = fs.readFileSync(path.join(dir, "owner"), "utf8");
-      seenOwner = owner;
-      const pid = Number(owner.split(":")[0]);
-      let alive = true;
-      try {
-        process.kill(pid, 0);
-      } catch (e) {
-        alive = e?.code === "EPERM";
-      }
-      // A holder whose process lives is never taken over, however long it
-      // has held the lock (a suspended session resumes and commits) (Codex).
-      dead = !alive;
-    } catch {
-      // No owner to read: the lock went away (try again), or it was left by
-      // a build that could leave one ownerless — taken over only once it is
-      // a minute old, and only if it is still ownerless then (Codex).
-      try {
-        if (Date.now() - fs.statSync(dir).mtimeMs <= 60_000) return null;
-      } catch {
-        return null;
-      }
-      dead = true;
-    }
-    if (!dead) return null;
-    // A takeover is itself exclusive: one session at a time, and only of
-    // the very lock it judged dead — another may have taken it over and
-    // made a live one in the meantime (Codex). A guard left by a crash in
-    // these few lines is cleared after 10 s.
-    // The guard has an owner too, published with it, and is reclaimed only
-    // when that owner's process is gone — never by age (Codex).
-    const guard = `${dir}.takeover`;
-    const gtmp = fs.mkdtempSync(`${guard}.new-`);
-    fs.writeFileSync(path.join(gtmp, "owner"), me, { mode: 0o600 });
-    try {
-      fs.renameSync(gtmp, guard);
-    } catch {
-      fs.rmSync(gtmp, { recursive: true, force: true });
-      try {
-        const gowner = fs.readFileSync(path.join(guard, "owner"), "utf8");
-        const gpid = Number(gowner.split(":")[0]);
-        let alive = true;
-        try {
-          process.kill(gpid, 0);
-        } catch (e) {
-          alive = e?.code === "EPERM";
-        }
-        if (!alive) {
-          // Moved aside, then checked: if what was moved is not the dead
-          // guard judged above (a session replaced it meanwhile), it is put
-          // back, never deleted (Codex).
-          const gone = `${guard}.gone-${crypto.randomUUID()}`;
-          fs.renameSync(guard, gone);
-          /** @type {string | null} */
-          let moved = null;
-          try {
-            moved = fs.readFileSync(path.join(gone, "owner"), "utf8");
-          } catch {
-            /* none */
-          }
-          if (moved === gowner) fs.rmSync(gone, { recursive: true, force: true });
-          else {
-            try {
-              fs.renameSync(gone, guard);
-            } catch {
-              fs.rmSync(gone, { recursive: true, force: true });
-            }
-          }
-        }
-      } catch {
-        /* gone, or not ours to judge yet */
-      }
+    // The login only (owner, 29 Nov 2026): a sign-in `foldrun login` made, with model access. A key made
+    // by hand (`keys create --model-access`) opens the API for apps, not koder (Codex review).
+    const signIn = me?.actor?.kind === "key" && me.actor.origin === "cli-login";
+    s.signInModels = signIn && me.actor.modelAccess && s.modelsUrl && held ? { id: String(me.actor.id ?? ""), url: s.modelsUrl, token: held } : undefined;
+    if (!s.signInModels) {
+      // Why, in the words of what to do: an older sign-in (before 22 Nov 2026) was made without model
+      // access, and signing in again gives it; a person who may not spend the account's balance is told who can.
+      const why = !s.modelsUrl
+        ? `${s.url} has no models for koder`
+        : !signIn
+          ? `this ${me?.actor?.kind === "key" ? "key" : "credential"} is not a \`foldrun login\` sign-in, so koder cannot call models with it — \`foldrun login\` signs this computer in${env("FOLDRUN_TOKEN") ? " (and unset FOLDRUN_TOKEN, which is used before it)" : ""}`
+          : "this sign-in cannot call foldrun's models — `foldrun login` signs in again with your plan (only an admin of every project can let a sign-in spend the account's balance)";
+      console.log(`  ${c.red("✗")} ${why}`);
+      // Asked of the platform again next turn, not of the answer kept for this token: a `foldrun login`
+      // in another terminal, or an admin widening this person's access, may have changed it.
+      s.meRead = null;
       return null;
     }
-    try {
-      /** @type {string | null} */
-      let still = null;
-      try {
-        still = fs.readFileSync(path.join(dir, "owner"), "utf8");
-      } catch {
-        /* no owner, or no lock */
-      }
-      if (still !== seenOwner || (still === null && !fs.existsSync(dir))) return null;
-      if (!drop()) return null;
-      if (!publish()) return null;
-    } catch {
-      return null;
-    } finally {
-      try {
-        if (fs.readFileSync(path.join(guard, "owner"), "utf8") === me) {
-          const gone = `${guard}.gone-${crypto.randomUUID()}`;
-          fs.renameSync(guard, gone);
-          fs.rmSync(gone, { recursive: true, force: true });
-        }
-      } catch {
-        /* gone */
-      }
-    }
   }
-  const beat = setInterval(() => {
-    try {
-      const t = new Date();
-      fs.utimesSync(dir, t, t);
-    } catch {
-      /* gone */
-    }
-  }, 10_000);
-  beat.unref?.();
-  return () => {
-    clearInterval(beat);
-    try {
-      if (fs.readFileSync(path.join(dir, "owner"), "utf8") === me) drop();
-    } catch {
-      /* not ours, or gone */
-    }
-  };
-}
-
-/** Run `fn` holding the lock; the wait stops on Ctrl-C, and nothing is
- *  minted or revoked once it was pressed (Codex). Null when cancelled. */
-async function withLocalKeyLock(file, cancel, fn) {
-  /** @type {(() => void) | null} */
-  let release = null;
-  for (let i = 0; !(release = tryLocalKeyLock(file)); i++) {
-    if (cancel?.asked) return null;
-    if (i > 600) throw new Error(`another foldrun session is changing this computer's model key — try again; if none is running, remove ${file}.lock`);
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  try {
-    if (cancel?.asked) return null;
-    return await fn();
-  } finally {
-    release();
-  }
-}
-
-/** The key a platform from before plan-first keys makes: $20 in all, from
- *  bought credits. Kept as asked about, so no swap is offered for it. */
-async function askOlderKind(cancel, /** @type {any} */ s = null) {
-  console.log(`  ${c.violet("◆")} ${c.bold("This platform makes only the older kind of key")}`);
-  console.log(`    ${c.grey(`its calls are paid from your bought credits (the plan does not pay them), at most $${LOCAL_OLDER_KEY_CAP_USD} in all`)}`);
-  const yes = bypassYes(s, "make that instead?") ? "y" : ((await cancellablePrompt(`    make that instead? [y/N] `, cancel)) ?? "").trim().toLowerCase();
-  if (cancel?.asked) return false;
-  if (yes !== "y" && yes !== "yes") {
-    console.log(`  ${c.dim("nothing made — foldrun code --cloud works without one")}\n`);
-    return false;
-  }
-  return true;
-}
-
-/** Mint the older kind ($20 in all) and keep it, under the lock. */
-async function mintOlderLocalKey(s, file) {
-  const label = localKeyLabel();
-  const made = await remoteCall(s.url, s.flags, "/v1/keys", { method: "POST", body: JSON.stringify({ label, purpose: "gateway", capUsd: LOCAL_OLDER_KEY_CAP_USD, expires: "365d" }) });
-  if (typeof made?.key !== "string" || typeof made?.gatewayUrl !== "string") await refuseUnusable(s.url, s.flags, made);
-  if (made.capUsd !== LOCAL_OLDER_KEY_CAP_USD) {
-    await remoteCall(s.url, s.flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: String(made.id ?? "") }) }).catch(() => {
-      throw new Error(`the key came back without its $${LOCAL_OLDER_KEY_CAP_USD} limit and revoking it failed — remove it yourself: foldrun keys rm ${made.id}`);
-    });
-    throw new Error(`the key came back without its $${LOCAL_OLDER_KEY_CAP_USD} limit — it was revoked, nothing else changed`);
-  }
-  return keepNewKey(s, file, made, { id: String(made.id ?? ""), key: made.key, gatewayUrl: made.gatewayUrl, upgradeAsked: true }, label);
-}
-
-/** Keep a key just made; if it cannot be kept (a full disk), it is revoked —
- *  a key nobody holds the secret of is never left live (Codex). */
-async function keepNewKey(s, file, made, entry, label) {
-  try {
-    saveLocalKey(file, s.keySlot, entry);
-  } catch (err) {
-    const why = err instanceof Error ? err.message : String(err);
-    try {
-      await remoteCall(s.url, s.flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: String(made.id ?? "") }) });
-    } catch {
-      throw new Error(`the key was made but could not be kept here (${why}), and revoking it failed — remove it yourself: foldrun keys rm ${made.id}`);
-    }
-    throw new Error(`the key was made but could not be kept here (${why}) — it was revoked`);
-  }
-  console.log(`  ${c.green("✓")} ${c.grey(`made — ${label}`)}\n`);
-  return entry;
-}
-
-function localKeyLabel() {
-  return `foldrun code · ${os.hostname().replace(/[^\w.-]+/g, "-")}`.slice(0, 60);
-}
-
-/** A key made but not usable here (no secret, or no gateway URL): revoked
- *  when it has an id, so a retry does not leave live keys behind (Codex). */
-async function refuseUnusable(url, flags, made) {
-  const id = made?.id ? String(made.id) : "";
-  if (id) {
-    try {
-      await remoteCall(url, flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id }) });
-    } catch {
-      throw new Error(`the platform made a key it gave no usable secret or gateway for, and revoking it failed — remove it yourself: foldrun keys rm ${id}`);
-    }
-  }
-  throw new Error("the platform made no usable key (no gateway on it?) — foldrun code --cloud works without one");
+  // Read fresh every turn: the CLI renews its own sign-in (FOL-71), and the
+  // key it holds now is the one to send. It never leaves this process: the
+  // agent's commands get localEnv(), which has no FOLDRUN_* in it.
+  return { id: s.signInModels.id, key: s.signInModels.token, gatewayUrl: s.signInModels.url, kind: "sign-in" };
 }
 
 /** A key made as an account key must come back as one, with the wallet
@@ -19264,31 +18950,6 @@ async function checkAccountKey(url, flags, made) {
   return "revoked";
 }
 const OTHER_KIND = "this platform does not make plan-first keys at those limits — the key it made instead was revoked, nothing else changed";
-
-/** Mint this computer's account key and keep it. */
-async function makeLocalKey(s, file) {
-  const label = localKeyLabel();
-  let made;
-  try {
-    made = await remoteCall(s.url, s.flags, "/v1/keys", { method: "POST", body: JSON.stringify({ label, purpose: "gateway", credential: "account", expires: "365d" }) });
-  } catch (err) {
-    if (err instanceof HttpError && err.status === 403) throw new Error("only an admin of every project may make a model key — ask one, or use foldrun code --cloud");
-    // A platform from before plan-first keys refuses the kind: the older one
-    // is offered on its own terms, asked separately, never made silently (Codex).
-    if (err instanceof HttpError && err.status === 400 && /credential/.test(String(err.message))) {
-      return OLDER_PLATFORM;
-    }
-    throw err;
-  }
-  if (typeof made?.key !== "string" || typeof made?.gatewayUrl !== "string") await refuseUnusable(s.url, s.flags, made);
-  // Only the key that was agreed to: the plan first and at most the credits promised.
-  if ((await checkAccountKey(s.url, s.flags, made)) === "revoked") {
-    // A platform that ignores the kind is one from before it: the older
-    // key is offered the same way as when it refuses the kind (Codex).
-    return OLDER_PLATFORM;
-  }
-  return keepNewKey(s, file, made, { id: String(made.id ?? ""), key: made.key, gatewayUrl: made.gatewayUrl, kind: "account" }, label);
-}
 
 /**
  * What the gateway said, to the person — its own words, not a guess from a
@@ -19351,39 +19012,14 @@ function engineModelError(/** @type {unknown} */ err, s) {
     if (code === "allowance_used") s.allowanceStop = { sent: true };
   }
   if (status === 402) return `the gateway would not pay for this: ${said} — your credits: ${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing · this key's limit: foldrun keys ls`;
-  if (s.engineKeyKind === "sign-in" && (status === 401 || status === 403)) {
-    // The sign-in itself: nothing kept here is dropped. Asked again next
-    // turn — its model access may have been taken away, or the key renewed.
+  if (status === 401 || (status === 403 && (code === "no_model_grant" || /has no model access/.test(said)))) {
+    // The sign-in itself: asked about again next turn — its model access may
+    // have been taken away, or the key renewed (from the platform, not from
+    // the answer kept for this token: Codex).
     s.signInModels = undefined;
-    // …from the platform, not from the answer kept for this token (Codex).
     s.meRead = null;
-    if (status === 401) return `your sign-in was refused for model calls (${said}) — foldrun login signs this machine in again`;
-    // Refused for models though the platform said it may: for the rest of
-    // this session the machine key path is used instead (Codex review).
-    s.signInRefused = true;
-    return `your sign-in cannot call models here (${said}) — the next message uses a key for this computer instead`;
-  }
-  // By its code (FOL-402: the message now leads with what to do), or by the words for a gateway of before.
-  if (status === 401 && (["key_unknown", "key_revoked", "key_expired"].includes(code) || /(^|: )(invalid API key|API key revoked|API key expired)/.test(said)) && s.keySlot) {
-    // Forgotten only if the kept key is still the one refused: another
-    // session may have swapped it in the meantime (Codex).
-    // Under the kept keys' lock; when another session holds it, it is
-    // changing the key already, and nothing is forgotten here.
-    const keysFile = path.join(credentialsDir(), "code-local-keys.json");
-    const release = tryLocalKeyLock(keysFile);
-    if (release) {
-      try {
-        if (!s.engineKeyInUse || readLocalKey(keysFile, s.keySlot)?.key === s.engineKeyInUse) saveLocalKey(keysFile, s.keySlot, null);
-      } finally {
-        release();
-      }
-    } else {
-      // Busy (another session, perhaps another account's key): done under
-      // the lock before the next turn reads the key (Codex).
-      s.rejectedKey = s.engineKeyInUse ?? null;
-      s.rejectedKeyPending = true;
-    }
-    return `this computer's model key was refused (${said}) — it is forgotten; your next message offers a new one`;
+    if (status === 401) return `your sign-in was refused for model calls (${said}) — foldrun login signs this computer in again`;
+    return `your sign-in cannot call models here (${said}) — foldrun login signs in again with your plan`;
   }
   return `the model endpoint answered ${status}: ${said}`;
 }
@@ -20898,7 +20534,6 @@ async function codeLocalTurn(s, text) {
     if (!engineKey || cancel.asked) return;
     s.engineKeyInUse = engineKey.key;
     s.engineKeyKind = engineKey.kind;
-    s.engineKeyMade = true;
     // FOL-402: on an API with fronts this CLI approves, the address that works
     // now, and the relay that sees a stalled call (model-relay.mjs).
     const engineAt = await engineRoute(s, engineKey);
@@ -26186,8 +25821,7 @@ async function undoLastPatch(s) {
  * row says, not one of the two.
  */
 const localPayer = (/** @type {any} */ s) =>
-  // The older kind of key (a platform from before plan-first keys) is paid from bought credits alone, whatever plan the account has.
-  s.engineKeyMade === true && s.engineKeyKind === undefined ? "bought credits (this key is the older kind: the plan does not pay its calls)" : (s.onPlan && s.planLabel ? `${plainText(String(s.planLabel))}'s allowance where it covers the model and has room, else credits` : "the account's credits");
+  s.onPlan && s.planLabel ? `${plainText(String(s.planLabel))}'s allowance where it covers the model and has room, else your wallet` : "your wallet (pay as you go)";
 
 /**
  * GET /v1/me for the sign-in this session sends now, read once and shared: the key lookup and the account

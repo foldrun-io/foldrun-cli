@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import { serve, raw } from "./fake-platform.ts";
+import { serve, raw, signIn } from "./fake-platform.ts";
 
 const WS = "/v1/workspaces/desk";
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
@@ -80,15 +80,12 @@ async function localPlatform(model: (n: number) => ReturnType<typeof raw>) {
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-lt/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => model(++calls),
   });
   return s;
 }
-
-const seedKey = (home: string, url: string) =>
-  fs.writeFileSync(path.join(home, "code-local-keys.json"), JSON.stringify({ [`${url}#acme`]: { id: "key-1", key: "fr_gw_test", gatewayUrl: url, kind: "account" } }), { mode: 0o600 });
 
 type Weight = { modules: number; builtin: number; rssMb: number; heapMb: number; urls: string[] };
 const weigh = (f: string): Weight => JSON.parse(fs.readFileSync(f, "utf8"));
@@ -109,7 +106,6 @@ test("an idle session and one after a turn on this computer stay under their cei
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await localPlatform(() => sse([{ type: "text", text: "Done." }]));
-  seedKey(home, s.url);
   const idleOut = path.join(home, "idle.json");
   const turnOut = path.join(home, "turn.json");
   try {
@@ -147,7 +143,6 @@ test("nothing a turn started is left running: a command that leaves a job in the
   const job = `node -e "setTimeout(() => {}, 3e6)" ${tag}`;
   const running = () => spawnSync("pgrep", ["-f", tag], { encoding: "utf8" }).stdout.trim();
   const s = await localPlatform((n) => (n === 1 ? sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: `${job} & echo started` } }]) : sse([{ type: "text", text: "Started it." }])));
-  seedKey(home, s.url);
   let t: ReturnType<typeof onTerminal> | undefined;
   try {
     t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-lt", "--url", s.url, "--token", "k"], home, path.join(home, "w.json"));

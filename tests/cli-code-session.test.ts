@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
-import {serve, raw} from "./fake-platform.ts";
+import {serve, raw, signIn} from "./fake-platform.ts";
 import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, readHistory, appendHistory, lastSession, rememberSession, friendlyTool, friendlyError, folderRelative, formatSecs, formatBytes, formatCost, shortModel, homeTilde} from "../src/code-session.mjs";
 import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder} from "../src/code-session.mjs";
 
@@ -755,13 +755,9 @@ test("token hints (FOL-262): a new model, a break past the cache's life — each
       return { ok: true };
     },
     [`GET ${WS}/sessions/code-tk/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "GET /v1/account/usage/rates": () => ({ catalogue: { models: { prices: [{ model: "claude-sonnet-test", inputPerMTok: 3, outputPerMTok: 15 }] } } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": () => sse([{ type: "text", text: "Done." }], undefined, big),
   });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tk", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "250", FOLDRUN_CODE_CACHE_TTL_MS: "2500" });
@@ -769,7 +765,6 @@ test("token hints (FOL-262): a new model, a break past the cache's life — each
   try {
     let at = await t.until(/\w ❯ /);
     t.send("one\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/Done\./, at, 30_000);
     at = await t.until(/\w ❯ /, at);
     // Warm: the next message says nothing.
@@ -827,12 +822,8 @@ test("/model effort on this computer (FOL-256): the next turn's model call carri
       return { ok: true };
     },
     [`GET ${WS}/sessions/code-el/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1552,15 +1543,11 @@ test("/status explain ranks what used the model, its figures add up, and foldrun
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-cx/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     // Priced by the model that served the call (the answer's own), not the one asked for.
     // It is listed at $10 in, $100 out per million: 100 in + 5 out a call is $0.0015.
     "GET /v1/account/usage/rates": () => ({ catalogue: { models: { margin: 1, prices: [{ provider: "x", model: "claude-sonnet-test", inputPerMTok: 10, outputPerMTok: 100 }] } } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       void b;
       calls++;
@@ -1574,7 +1561,6 @@ test("/status explain ranks what used the model, its figures add up, and foldrun
     t.send("/status explain\r");
     at = await t.until(/nothing has used the model yet/, at);
     t.send("one\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/answer 1/, at, 30_000);
     at = await t.until(/\w ❯ /, at);
     t.send("two\r");
@@ -1618,8 +1604,8 @@ test("/status explain ranks what used the model, its figures add up, and foldrun
     assert.deepEqual(j.rows.map((r: any) => r.turn).sort(), [1, 2, 3]);
     assert.deepEqual([j.totals.calls, j.totals.read, j.totals.output, j.totals.billedUsd, j.pricesRead, j.workspace], [3, 300, 15, 0, true, "desk"]);
     assert.equal(Number(j.totals.estimatedUsd.toFixed(6)), 0.0045);
-    // The plan here does not pay for tokens: the payer is not called the plan.
-    assert.equal(j.rows[0].paidBy, "the account's credits");
+    // The plan here does not pay for tokens: the payer is not called the plan, but the wallet.
+    assert.equal(j.rows[0].paidBy, "your wallet (pay as you go)");
     assert.match((await run(["usage", "--session"])).out, /code-cx/);
     assert.match((await run(["usage", "--session", "code-cx", "--url", s.url, "--token", "k"])).out, /code-cx\s+desk · [\s\S]*where it went[\s\S]*in all: 3 model calls/);
     const none = await run(["usage", "--session", "nope"]);
@@ -1646,12 +1632,8 @@ test("a background job (FOL-293): started as a command is, its input asked every
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-bg293/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1661,7 +1643,6 @@ test("a background job (FOL-293): started as a command is, its input asked every
   try {
     let at = await t.until(/\w ❯ /);
     t.send("start the reader\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/allow\? \[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/typed into the background job b1[\s\S]*> hi[\s\S]*allow\? \[y\]es · \[n\]o/, at, 30_000);
@@ -1693,12 +1674,8 @@ test("/resume find finds a conversation by a line only a tool printed and goes b
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-se/messages`]: () => ({ messages: [] }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      const body = JSON.parse(String(b));
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1710,7 +1687,6 @@ test("/resume find finds a conversation by a line only a tool printed and goes b
     t.send("/resume find\r");
     at = await t.until(/\/resume find <words> — every word on one line/, at);
     t.send("run it\r");
-    at = await t.until(/paid by your foldrun plan/, at);
     at = await t.until(/allow\? \[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/it printed a code/, at, 30_000);
@@ -1898,7 +1874,7 @@ test("a folder that works on this computer is never sent to the cloud by a scrip
   }
 });
 
-test("--local: foldrun's own agent; a key for this computer after a yes; reads run, changes and commands are asked; a command hiding a line never runs; the key never reaches a command; the turn line names the foldrun plan; --continue carries the conversation", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+test("--local: foldrun's own agent; the sign-in is the model key, nothing made or kept; reads run, changes and commands are asked; a command hiding a line never runs; the key never reaches a command; the turn line names the foldrun plan; --continue carries the conversation", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
@@ -1910,24 +1886,12 @@ test("--local: foldrun's own agent; a key for this computer after a yes; reads r
     () => sse([{ type: "text", text: "Yes, b.txt." }]),
     () => sse([{ type: "text", text: "Still here." }]),
   ];
-  let keysMade = 0;
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "POST /v1/keys": (b) => {
-      keysMade++;
-      const body = JSON.parse(String(b));
-      assert.equal(body.purpose, "gateway");
-      // An account key, plan first, with no amounts of its own (28 Nov 2026): the platform's billing decides.
-      assert.equal(body.credential, "account");
-      assert.equal(body.dailyUsd, undefined, "no daily amount from the CLI");
-      assert.equal(body.walletUsd, undefined, "no wallet amount from the CLI");
-      assert.equal(body.capUsd, undefined);
-      return { id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: body.dailyUsd, walletUsd: body.walletUsd };
-    },
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return turns[asked.length - 1]!();
@@ -1946,7 +1910,6 @@ test("--local: foldrun's own agent; a key for this computer after a yes; reads r
       // Answered the moment each question shows: the prompt listens before
       // it prints, so an instant reply is the question's.
       const answer = async (k: string) => t.send(k);
-      at = await t.until(/paid by your foldrun plan/, at);
       at = await t.until(/Read a\.txt/, at);
       at = await t.until(/Write b\.txt[\s\S]*a new file · 1 line[\s\S]*allow\?/, at);
       assert.doesNotMatch(t.out().slice(0, at), /Read a\.txt[\s\S]*allow\?[\s\S]*Write/, "a read in the folder is not asked");
@@ -1970,16 +1933,16 @@ test("--local: foldrun's own agent; a key for this computer after a yes; reads r
     } finally {
       t.child.kill();
     }
-    assert.equal(keysMade, 1);
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/keys").length, 0, "no key made for the computer");
     assert.match(String(asked[0].model), /haiku/);
     const seen = s.seen.filter((x: any) => x.url === "/v1/messages");
-    assert.equal(seen[0]!.headers.authorization, "Bearer fr_gw_test", "the computer's key, not the person's token");
+    assert.equal(seen[0]!.headers.authorization, "Bearer k", "the sign-in itself (owner, 29 Nov 2026)");
     assert.match(JSON.stringify(asked[4].messages), /add b[\s\S]*bee[\s\S]*did you\?/, "the next turn carries the first");
-    assert.equal(fs.statSync(path.join(home, "code-local-keys.json")).mode & 0o777, 0o600);
+    assert.equal(fs.existsSync(path.join(home, "code-local-keys.json")), false, "no per-computer key file");
     const kept = fs.readdirSync(path.join(home, "code-engine"));
     assert.equal(kept.length, 1);
     assert.equal(fs.statSync(path.join(home, "code-engine", kept[0]!)).mode & 0o777, 0o600);
-    assert.doesNotMatch(fs.readFileSync(path.join(home, "code-sessions.json"), "utf8"), /fr_gw_test/);
+    assert.doesNotMatch(fs.readFileSync(path.join(home, "code-sessions.json"), "utf8"), /"k"/, "the sign-in is not written beside the session");
 
     // The next day: no questions, the same engine, the conversation goes on.
     const again = onTerminal(["code", d, "--to", "desk", "--continue", "--url", s.url, "--token", "k"], home);
@@ -2018,8 +1981,7 @@ test("--local, cloud_jobs with /permissions cloud ask: starting is asked (no sen
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
-    "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
+    "GET /v1/me": () => signIn(s.url),
     [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
     [`POST ${WS}/agents/coder/run`]: () => ({ ok: true, runId: RUN, snapshot: ID }),
     [`GET ${WS}/runs/${RUN}`]: () => ({
@@ -2037,7 +1999,6 @@ test("--local, cloud_jobs with /permissions cloud ask: starting is asked (no sen
     try {
       let at = await t.until(/\w ❯ /);
       t.send("use the cloud\r");
-      at = await t.until(/paid by your foldrun plan/, at);
       at = await t.until(/1 cloud job: sends a copy of this folder to desk[^\n]*no cloud job has finished[\s\S]*1\. add b[\s\S]*\/permissions cloud ask is on[\s\S]*\[a\]lways for cloud jobs this session[\s\S]*allow\?|allow\?[\s\S]*cloud jobs this session/, at);
       t.send("n\r");
       at = await t.until(/Fine, not then\./, at);
@@ -2107,8 +2068,7 @@ test("--local, cloud_jobs in a folder of repositories (FOL-351): no path is refu
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
-    "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
+    "GET /v1/me": () => signIn(s.url),
     [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
     [`POST ${WS}/agents/coder/run`]: () => ({ ok: true, runId: RUN, snapshot: ID }),
     [`GET ${WS}/runs/${RUN}`]: () => ({
@@ -2127,7 +2087,6 @@ test("--local, cloud_jobs in a folder of repositories (FOL-351): no path is refu
     try {
       let at = await t.until(/\w ❯ /);
       t.send("use the cloud on repo-b\r");
-      at = await t.until(/paid by your foldrun plan/, at);
       at = await t.until(/send it\? \[y\]es/, at);
       t.send("d\r"); // every path that goes: repo-b's, and nothing of repo-a
       at = await t.until(/send it\? \[y\]es/, at);
@@ -2188,8 +2147,7 @@ test("--local: a reply cut off at the output limit says so, is shown, and the ne
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
-    "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
+    "GET /v1/me": () => signIn(s.url),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return turns[asked.length - 1]!();
@@ -2200,7 +2158,6 @@ test("--local: a reply cut off at the output limit says so, is shown, and the ne
     try {
       let at = await t.until(/\w ❯ /);
       t.send("plan it\r");
-      at = await t.until(/paid by your foldrun plan/, at);
       at = await t.until(/cut off at the output limit[\s\S]*Here is the first half of the pla[\s\S]*✗ not finished/, at);
       assert.doesNotMatch(t.out().slice(0, at), /✓ done/, "a cut-off reply is not a finished one");
       at = await t.until(/\w ❯ /, at);
@@ -2231,8 +2188,7 @@ test("--local, cloud_jobs: Ctrl-C while they work stops every run on the platfor
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
-    "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
+    "GET /v1/me": () => signIn(s.url),
     [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
     [`POST ${WS}/agents/coder/run`]: () => ({ ok: true, runId: `run-c-${++n}`, snapshot: ID }),
     [`GET ${WS}/runs/run-c-1`]: () => ({ timedOut: true }),
@@ -2247,7 +2203,6 @@ test("--local, cloud_jobs: Ctrl-C while they work stops every run on the platfor
     try {
       let at = await t.until(/\w ❯ /);
       t.send("go\r");
-      at = await t.until(/paid by your foldrun plan/, at);
       // Not asked by default (FOL-382): only what leaves is shown, once.
       at = await t.until(/send it\? \[y\]es/, at);
       t.send("y\r"); // the upload preview (FOL-212): nothing leaves before this yes
@@ -2300,8 +2255,7 @@ test("--local, cloud_jobs (FOL-382): one call starts many jobs without the folde
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }, { name: "researcher" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
-    "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
+    "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage/compute": () => ({ compute: { vcpu: 16, stepVcpu: 2 }, inUse: { vcpu: 4, memGiB: 8, diskGiB: 0, steps: 2 }, waiting: [], runsWaiting: { waiting: 0, limit: 50 } }),
     [`POST ${WS}/agents/researcher/run`]: () => ({ ok: true, runId: `run-p-${++started}` }),
     ...runRoutes,
@@ -2315,7 +2269,6 @@ test("--local, cloud_jobs (FOL-382): one call starts many jobs without the folde
     try {
       let at = await t.until(/\w ❯ /);
       t.send("launch as many agents as you can in the cloud\r");
-      at = await t.until(/paid by your foldrun plan/, at);
       // Unasked, still shown before anything goes: how many, where, each task whole.
       at = await t.until(/5 cloud jobs, side by side in desk on [^\n]* as its agent researcher[\s\S]*1\. one[\s\S]*5\. five[\s\S]*started without a question — \/permissions cloud ask asks first/, at);
       at = await t.until(/cloud job #5 · run-p-5/, at);
@@ -2382,10 +2335,9 @@ test("--local on a foldrun Pro plan with room: no bought credit needed, and the 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: FAST\n---\nYou code.\n", sha256: "x" }),
-    "GET /v1/me": () => ({ account: "acme" }),
+    "GET /v1/me": () => signIn(s.url),
     // The wallet cannot be read: the plan is asked all the same (Codex review).
     "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro", periodEnd: "2026-12-20T00:00:00Z", extraUsage: false }, allowance: { windows: [], extraUsage: false, room: true, freeAt: null } }),
-    "POST /v1/keys": () => ({ id: "key-1", key: "fr_gw_test", gatewayUrl: s.url, credential: "account", dailyUsd: 100, walletUsd: 20 }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: "Hello." }]);
@@ -2396,7 +2348,6 @@ test("--local on a foldrun Pro plan with room: no bought credit needed, and the 
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/paid by your foldrun plan/, at);
       at = await t.until(/Hello\.[\s\S]*on foldrun Pro plan/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
