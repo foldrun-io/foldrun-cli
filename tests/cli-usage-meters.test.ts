@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at, failing } from "./fake-platform.ts";
 
-const PLAN = { id: "starter", name: "Starter", feeUsd: 29, creditsPerMonth: 3000, rollover: true, rolloverCapCredits: 6000, storageGb: 10, computeAtOnce: { vcpu: 4, memGiB: 8 }, lane: "normal", paysForTokens: false };
+const PLAN = { id: "pro", name: "Pro", feeUsd: 25, creditsPerMonth: 0, rollover: false, rolloverCapCredits: 0, storageGb: 10, computeAtOnce: { vcpu: 4, memGiB: 8 }, lane: "normal", paysForTokens: false };
 const USAGE = {
   tenant: "acme",
   period: { from: "2026-11-01", to: "2026-11-07", basis: "consumption" },
@@ -102,22 +102,26 @@ test("usage meters with no model calls says so", async () => {
 const RATES = { creditUsd: 0.01, vcpuUsdPerHour: 0.06, ramUsdPerGibHour: 0.02, diskUsdPerGibMonth: 0.16, storageUsdPerGbMonth: 0.1, networkUsdPerGb: 0.2, margin: 1.2 };
 const CATALOGUE = {
   version: 3, creditUsd: 0.01,
-  plans: [{ ...PLAN, id: "free", name: "Free", feeUsd: 0, creditsPerMonth: 300, rollover: false, rolloverCapCredits: 0, storageGb: 2, computeAtOnce: { vcpu: 2, memGiB: 4 } }, PLAN],
+  subscriptions: [
+    { id: "starter", name: "Starter", priceUsd: 10, periodDays: 30, model: { weekUsd: 40, monthUsd: 170 }, storageGb: 2, fable: false, upgradeTo: "pro" },
+    { id: "pro", name: "Pro", priceUsd: 25, periodDays: 30, model: { weekUsd: 100, monthUsd: 425 }, storageGb: 5, fable: false, upgradeTo: "max" },
+  ],
   contact: { label: "Contact us" }, meters: [],
   example: { name: "default step", vcpu: 2, memGiB: 2, creditsPerHour: 16 },
   models: { margin: 1.2, providers: ["anthropic"], soon: ["zai"], prices: [{ provider: "anthropic", model: "claude-sonnet-5-5", inputPerMTok: 3.6, outputPerMTok: 18, cacheReadPerMTok: 0.36, cacheWritePerMTok: 4.5 }] },
 };
 
-test("usage rates: each meter in dollars and credits, the plan, the plans, the example and the model prices", async () => {
+test("usage rates: each meter in dollars and credits, the plan, the subscription's sizes, the example and the model prices", async () => {
   const s = await serve({ "/v1/account/usage/rates": () => ({ rates: RATES, plan: { ...PLAN, status: "active", resetsAt: null }, catalogue: CATALOGUE }) });
   const r = await at(s.url, "usage", "rates");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /vCPU +\$0\.06 per vCPU-hour +6 credits/);
   assert.match(r.out, /network +\$0\.2 per GB, in and out +20 credits/);
-  assert.match(r.out, /your plan +Starter \(active\) · 3,000 credits a month · 10 GB stored · 4 vCPU · 8 GiB at once · unused credits roll over up to 6,000/);
-  assert.match(r.out, /● Starter +\$29\/mo +3,000 credits/);
-  assert.match(r.out, /○ Free +free +300 credits/);
+  assert.match(r.out, /your plan +Pro \(active\) · 10 GB stored · 4 vCPU · 8 GiB at once/);
+  assert.doesNotMatch(r.out, /credits a month|roll over/);
+  assert.match(r.out, /● Pro +\$25\/mo +5 GB/);
+  assert.match(r.out, /○ Starter +\$10\/mo +2 GB/);
   assert.doesNotMatch(r.out, /runs at once/);
   assert.match(r.out, /a default step \(2 vCPU, 2 GiB\) costs about 16 credits an hour/);
   assert.match(r.out, /claude-sonnet-5-5 +in \$3\.6 +out \$18 +cache read \$0\.36/);

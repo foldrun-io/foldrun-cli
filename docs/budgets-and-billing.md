@@ -140,7 +140,7 @@ at an approval gate or waiting for an event does not count, nor does a run
 that is running.
 
 - **The limit.** On the hosted platform each plan sets its own number:
-  **Free 10, Starter 100, Pro 400, Scale 1,000**. Without a plan figure it is 20 for each run
+  **10 with no subscription or on Starter, 100 on Pro, 400 on Max** ([sizes](#credits-and-the-limits-of-each-size)). Without a plan figure it is 20 for each run
   the account may drive at once (its own `concurrency:`, or the install's),
   and never fewer than 50. The refusal below names the number and where it
   comes from. An install sets one number for every account with
@@ -201,8 +201,7 @@ does not make anyone else's wait (FOL-123). Four things hold it, in order:
 That is all the platform does on its own: it queues, it holds a step back,
 it refuses a new run with a reason. It never suspends an account for its
 load — that is a person's decision (the operator's), and the account sees
-why. An unpaid invoice past its grace is the one automatic pause
-([dunning](#the-billing-section)).
+why.
 
 The operator watches it on the metrics scrape:
 `foldrun_queue_account_pending`, `foldrun_queue_account_claimed` and
@@ -230,9 +229,8 @@ subscription, new work is refused before anything is held or charged —
 unless the account pays as it goes from its wallet
 ([below](#pay-as-you-go-with-no-plan)); the balance, the billing pages,
 buying a plan and the history keep working. The
-old platform plans (Free, Starter $29, Pro $99, Scale $499) are no longer
-sold; an account that has paid for one is honoured until its paid-through
-date.
+old platform plans (Free, Starter $29, Pro $99, Scale $499) were retired on
+29 Nov 2026; nothing of them remains.
 The platform's own accounts, accounts the operator fully waives and
 self-hosted installs are not charged.
 
@@ -332,86 +330,62 @@ When work is refused, the answer carries a code:
 A scheduled run whose plan ended before it was dispatched is marked failed
 (`not started: …`), its hold released and nothing charged.
 
-## Plans and credits
+## Credits and the limits of each size
 
-Usage is sold in **credits: one credit is one cent** of what a step consumes
-at the platform's rates. The ledger stays in dollars underneath — every
-statement, budget and refund reconciles to one column — and a credit is how
-the money is shown and bought. Credits bought on top — on any plan, or on
-none — are **1¢ each**; the falling figure below is what a plan's bundle
-works out to, and it is the reason to pick a bigger plan rather than buy
-more credits.
+The balance is kept in dollars and shown in dollars. Underneath, the ledger
+still counts **credits: one credit is one cent**, so every statement, budget
+and refund reconciles to one column.
 
-| plan | a month | credits a month | storage included | compute at once | one step, at most | projects | queue lane |
-|---|---|---|---|---|---|---|---|
-| **Free** | $0 | 0 | 2 GB | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | normal |
-| **Starter** | $29 | 3,000 | 10 GB | 4 vCPU · 8 GiB · 40 GiB disk | 4 vCPU · 8 GiB · 20 GiB disk | 5 | normal |
-| **Pro** | $99 | 11,000 | 100 GB | 16 vCPU · 32 GiB · 160 GiB disk | 8 vCPU · 16 GiB · 40 GiB disk | unlimited | fast |
-| **Scale** | $499 | 60,000 | 1 TB | 64 vCPU · 128 GiB · 640 GiB disk | 8 vCPU · 16 GiB · 40 GiB disk | unlimited | fast |
+Each subscription size also sets how much an account may run at once. An
+account with no subscription has Starter's limits:
 
-Bigger than Scale: contact us for a custom plan.
+| size | compute at once | one step, at most | projects | runs waiting | queue lane |
+|---|---|---|---|---|---|
+| **none / Starter** | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | 10 | normal |
+| **Pro** | 4 vCPU · 8 GiB · 40 GiB disk | 4 vCPU · 8 GiB · 20 GiB disk | 5 | 100 | normal |
+| **Max** | 16 vCPU · 32 GiB · 160 GiB disk | 8 vCPU · 16 GiB · 40 GiB disk | unlimited | 400 | fast |
 
-Plans are sold on **compute at once**, not on runs at once: a run is one
-flow execution, compute is paid by the second, and a step that does not fit
-waits its turn. Free is a plan like the others, granted to every verified
-account rather than bought.
+The platform's operator can raise any of these for one account.
 
 **Compute at once** is what all of an account's running steps may hold
 together, counted by the cores, memory and disk each step's sandbox is
 capped at (disk is what a step may write: its `size:` class's — 2, 8 or 20
 GiB — or its own `resources: { disk }`). **One step, at most** is the largest
-single step the plan runs: `heavy` (4 vCPU · 8 GiB · 20 GiB disk) on Starter,
-and up to 8 vCPU · 16 GiB · 40 GiB disk with `resources:` on Pro and Scale.
-A step asking for more than its plan's figure fails at once, before it
+single step the size runs. A step asking for more fails at once, before it
 starts.
 
-**Free's limits hold on every account with no paid plan.** Its steps may
-hold 2 vCPU · 4 GiB · 10 GiB disk each and 2 vCPU · 4 GiB between them. A
-step at the default size on foldrun.io (3 vCPU · 6 GiB) is bigger than
-that, so on Free give each agent `size: small` (or `resources:` within the
-figures); a paid plan runs the default size.
+A step at the default size on foldrun.io (3 vCPU · 6 GiB) is bigger than
+Starter's step, so with no subscription or on Starter give each agent
+`size: small` (or `resources:` within the figures); Pro and Max run the
+default size.
 
 **One wallet** (27 Nov 2026, switched on by the operator with
 `billing.one_wallet`). One balance pays for everything: tokens on
 foldrun's models, compute, storage and network.
 
-- **Plan credits** are the plan's monthly grant, and are spent **first**,
-  on anything.
+- **Granted credits** (a goodwill credit from the operator, or what an
+  older grant left) are spent **first**, on anything.
 - **Bought credits** (a top-up by card, or in Toman on foldrun.ir) pay for
   the rest. A coding subscription's own fee is paid from bought credits
   only, so a plan's grant never pays for the next plan.
 
 The Usage page and `GET /v1/account/usage` still show the two parts
-separately: what is left of the plan's grant, and what you bought.
+separately: what is left of a grant, and what you bought.
 
 **No free credits.** A new account is given no credits on confirming, and
 there is no free monthly grant: a plan pays for runs.
 Free credits granted before 27 Nov 2026 still run to the end of their month,
 then what is unused expires and nothing new lands.
 
-**How long a credit lasts.** On a paid plan, credits land when the invoice is
-paid, and what is unused **rolls over** into the next cycle up to **twice** the
-plan's monthly quota — so a balance of plan credits reaches at most three
-times it: this cycle's, plus at most two carried. Anything above the cap
-expires, and the statement line says how much rolled and how much did not.
-The carry is lost on a **cancellation** or a **downgrade**, because the
-rollover is a courtesy of the subscription continuing at its level; moving
-up keeps it. Credits **bought** on top (Balance → Add credit) are separate:
-rollover does not touch them and they last **twelve months** from the day
-they were bought (`FOLDRUN_CREDIT_TTL_MONTHS`; `0` turns expiry off).
-Whoever changes that number should know that prepaid credit sold to
-Australian consumers can attract gift-card rules, which are three years.
+**How long a credit lasts.** Credit **bought** (Balance → Add credit) lasts
+**twelve months** from the day it was bought (`FOLDRUN_CREDIT_TTL_MONTHS`;
+`0` turns expiry off). Whoever changes that number should know that prepaid
+credit sold to Australian consumers can attract gift-card rules, which are
+three years.
 
-Which credit a run spends is the order that favours the customer: the
-plan's granted credits first, then bought credit oldest-first — so the
-credit closest to expiring is always the credit being used. An account
-without a paid plan is on Free: no card asked, credit bought on top costs
-1¢ each. A paid plan is cheaper from the first month you would have spent
-its fee anyway. Changing plan is charged at once, prorated by Stripe; the new plan
-and its bundle land when that invoice is paid — a change whose payment
-fails leaves you on the plan you had, with Stripe's page to pay it; paid
-within 23 hours it goes through, otherwise Stripe drops it and voids the
-invoice. Ending one ends it with the cycle.
+Which credit a run spends is the order that favours the customer: granted
+credit first, then bought credit oldest-first — so the credit closest to
+expiring is always the credit being used.
 
 **Seats are unlimited** on every plan: agents work, people supervise, and a
 per-seat fee would tax the approver the safety story depends on.
@@ -614,10 +588,10 @@ avatar, with eight tabs:
 | tab | what it is |
 |---|---|
 | **Balance** | the number, large, with how long it lasts in words, thirty days of spend as a sparkline, what is held against runs in flight, and Add credit with the amount that covers a month already chosen |
-| **Plan** | the plan you are on, this cycle's credits and when they reset, and the plans you could move to |
+| **Plan** | the subscription you are on, how much of its allowance is used and when it resets, and the sizes you could move to |
 | **Usage** | what was consumed, from the run records, and what each flow and agent cost by week from the ledger |
 | **Statement** | the ledger as a statement: grouped by day, human labels, month-to-date, filters, and a CSV for the month |
-| **Invoices** | a tax invoice for every card payment — the plan's fee and each top-up — hosted by Stripe, and a statement for every month; `foldrun billing invoices` lists the invoices and receipts in a terminal |
+| **Invoices** | a tax invoice for every card payment — each top-up, and the old platform plans' fees — hosted by Stripe, and a statement for every month; `foldrun billing invoices` lists the invoices and receipts in a terminal |
 | **Payment** | the saved card and the auto top-up rule, with defaults derived from the burn |
 | **Details** | who the invoices are made out to: legal name, ABN, address and the invoice email |
 | **Spend limits** | the account's cap and each project's — over a day, a week or a month — as bars with the warning marks drawn where they fire, editable in place; `foldrun usage budget` shows the same standing in a terminal |
@@ -636,36 +610,18 @@ customer, made on the first payment and carrying what Details holds — the
 legal name, the invoice email, the address, and the ABN as the customer's
 tax id (checked against the ABN rule before it is kept). A top-up's
 checkout asks Stripe for a numbered invoice, not just a receipt, so a
-business can claim the GST on credits as well as on the plan. With
+business can claim the GST on credits. With
 `STRIPE_TAX=1` (Stripe Tax enabled on the Stripe account), checkout works
 the tax out from the address, collects the address and a tax id if they
 are missing, and writes them back to the customer. Saving Details updates
 the customer at Stripe at once; without Stripe, or when Stripe refuses,
 they are kept and sent with the next save or payment.
 
-**Manage in Stripe.** The Payment, Plan, Invoices and Details tabs carry a
-button into Stripe's Billing Portal — the card, every invoice as a PDF, the
-plan — for the owner. Its look and what it allows (cancelling, switching
-plan) are set once in Stripe's own Dashboard, under Settings → Billing → Customer portal.
-
-**When a plan payment fails.** Stripe retries the card on its own
-schedule. On the first failure of an invoice the owner is emailed once —
-the amount, Stripe's page to pay that invoice, and the way to update the
-card — and a grace period starts (`FOLDRUN_DUNNING_GRACE_DAYS`, default 7).
-Runs go on meanwhile, and an amber banner across the dashboard says until
-when. If the invoice is still unpaid when the grace ends, the hourly sweep
-suspends the account for new runs with the reason **payment overdue**, and
-one more email says so; the banner turns red. Runs in flight finish, people
-can still sign in, nothing is deleted. The moment `invoice.paid` arrives
-for it — or `invoice.voided` or `invoice.marked_uncollectible`, which is
-how a debt is written off — the suspension is lifted, and a payment gets a
-thank-you email. The subscription ending does not settle it: the plan
-ends, but an invoice it left unpaid is still owed and still payable, and
-the account stays paused until it is paid or written off. Every step is once per invoice, however often
-Stripe retries or redelivers; a second invoice failing during the grace
-does not restart it. Dunning lifts only a suspension it placed: an account
-the platform's operator suspended for another reason stays suspended. The
-operator sees where it stands on the customer's overview.
+**Manage in Stripe.** The Payment, Invoices and Details tabs carry a
+button into Stripe's Billing Portal — the card and every invoice as a PDF —
+for the owner. Its look is set once in Stripe's own Dashboard, under
+Settings → Billing → Customer portal. The subscription itself is paid from
+the balance, not billed by Stripe.
 
 **Your data, and leaving.** Settings → Your data gives the owner one JSON
 file with the account's projects, members, an index of every run and the
@@ -736,22 +692,6 @@ routes are in [api.md](api#billing).
 The bookkeeping rules behind the numbers, for whoever has to answer "why is
 my balance this".
 
-**One grant per plan cycle.** A cycle is the subscription, the plan and the
-end of the period it pays for, and that is the grant's key. A grant needs
-the money: a paid checkout (or one with nothing to pay), the checkout
-returning paid, or `invoice.paid` — whichever arrives first grants and the
-rest find it done. `customer.subscription.updated` moves the plan's
-status, never its credits: Stripe applies a price change even when its
-invoice then fails. Each invoice grants the plan **it** paid for, read off
-its own lines, not whatever the subscription has moved to since; and a
-paid invoice for a period older than the one already granted grants
-nothing. A plan change inside a period is a new cycle on the new plan; a
-renewal is a new period. A change inside a period grants the new plan's bundle **pro-rated
-by the share of the period left**, the way Stripe prorates the charge; a
-renewal grants it whole. Going back to a plan already granted this period
-switches the plan and its gates back but grants nothing again. Downgrades
-still lose the carry.
-
 **The low-balance guard runs every hour**, and right after a run whose
 charge takes the balance across the warning line. Per crossing of the line
 it makes at most **one** auto top-up attempt and sends at most **one**
@@ -765,16 +705,15 @@ An auto top-up is a bare charge with no Stripe Tax and no tax invoice.
 **Refunds.** A refunded top-up takes off the credits it added — the charge's
 own amount caps it, scaled to the pre-tax share when the charge carried tax — and the balance is **not** floored at zero: credit
 refunded after it was spent leaves the account in the red, and admission
-refuses the next run until it is topped up. A refunded plan fee does not
-touch the wallet: the credits it bought were a grant, and they end with the
-cycle.
+refuses the next run until it is topped up. A refund of any other charge
+(an old platform plan's fee) does not touch the wallet.
 
 **Chargebacks.** The disputed amount comes off when the dispute opens (the
 card network already has the money). The account is found through the
 disputed charge — its metadata, its payment's, then the saved customer. Won
 (or an inquiry closed without a chargeback): the same amount goes back on,
-once. Lost: it stays off. As with refunds, a dispute on a plan fee does not
-touch the wallet; it is logged and left to the platform's operator.
+once. Lost: it stays off. As with refunds, a dispute on any other charge
+does not touch the wallet; it is logged and left to the platform's operator.
 
 **Every line says why it exists.** Each ledger line carries a reason —
 usage, pod, fee, checkout, auto-topup, manual, operator, refund, dispute,
@@ -783,13 +722,6 @@ before the field have theirs derived from their key and note. Statements
 label lines by it. **Burn**, the 30-day spend and month-to-date count usage
 and the daily fees only — not expiries, refunds, chargebacks or an
 operator's debit.
-
-**Hand-placed plans renew.** A plan the platform's operator grants runs a month and
-is renewed by the hourly sweep at its period's end, with the same grant and
-rollover rules. Granting a plan to an account Stripe is billing is refused
-(end it first, or change it at Stripe); ending a Stripe-billed plan cancels
-the subscription at Stripe first, at once, and changes nothing if Stripe
-refuses.
 
 **Stripe.** Every call pins its API version (`2025-03-31.basil`;
 `STRIPE_API_VERSION` overrides) — create the webhook endpoint on the same
@@ -800,13 +732,7 @@ is `<public url>/v1/billing/stripe`, sending exactly:
 
 | event | what it does |
 |---|---|
-| `checkout.session.completed` | a top-up credited, or a plan's first cycle granted |
-| `invoice.paid` | a plan cycle granted: signup, renewal, or a change; an overdue invoice settled |
-| `invoice.payment_failed` | the plan goes past due; dunning starts |
-| `invoice.voided` | an overdue invoice cancelled; dunning ends |
-| `invoice.marked_uncollectible` | an overdue invoice written off; dunning ends |
-| `customer.subscription.updated` | a plan swap, or a status change |
-| `customer.subscription.deleted` | the plan it paid for ends; what it left unpaid stays owed (dunning and its pause stay) |
+| `checkout.session.completed` | a top-up credited, or a card saved |
 | `payment_intent.succeeded` | an auto top-up credited |
 | `payment_intent.payment_failed` | an auto top-up refused; the warning goes |
 | `charge.refunded` | a refunded top-up's credits come off |
@@ -826,7 +752,7 @@ that was handled changes nothing.
 
 ## Plan gates
 
-Two more limits come with the plan rather than the wallet: how many
+Two more limits come with the subscription size rather than the wallet: how many
 projects an account may create (beyond it, creation refuses with `402`),
 and how many runs may execute in parallel (beyond it, runs **wait** — they
 are never refused, because a queued run is work that will happen and a

@@ -9484,8 +9484,6 @@ async function billingCmd(flags) {
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent` : "";
       console.log(`    extra usage ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a period` : " · no cap beyond the balance"}${spent}` : c.dim("off — past the allowance new work waits for the reset")}`);
-    } else if (e?.kind === "active" && e.source === "legacy") {
-      console.log(`  ${c.dim("●")} ${e.plan} platform plan ${c.dim(`— honoured to ${String(e.paidThrough ?? "").slice(0, 10) || "its paid-through date"}, no longer sold`)}`);
     } else if (e?.kind === "active" && e.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): pay as you go for everything.
       const x = sub.extraUsage;
@@ -19869,8 +19867,8 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
   const found = await codingPlanOf(s);
   // No subscription at all (23 Nov 2026): every model call is refused with
   // subscription_required, so it is said before the turn, not after it.
-  // Only on the platform's explicit word ("none"); a legacy plan, an exempt
-  // account or an unanswered read goes on as before.
+  // Only on the platform's explicit word ("none"); an exempt account or an
+  // unanswered read goes on as before.
   if (found === null && s.entitlement?.kind === "none") {
     console.log(`  ${c.red("✗")} ${c.white("this account has no active foldrun subscription — start one with")} ${c.cyan("foldrun billing plan pro")} ${c.white("(or Billing → Plans), then try again")}\n`);
     return false;
@@ -27623,8 +27621,8 @@ async function usageMetersCmd(flags) {
 
 /**
  * `foldrun usage rates` — what each meter costs this account, its plan and
- * the plans on offer, and the price list for foldrun's models (the Usage
- * page's Rates tab; GET /v1/account/usage/rates).
+ * the subscription's sizes, and the price list for foldrun's models (the
+ * Usage page's Rates tab; GET /v1/account/usage/rates).
  */
 async function usageRatesCmd(flags) {
   const url = platformFor(flags, "usage rates");
@@ -27649,11 +27647,14 @@ async function usageRatesCmd(flags) {
     // One wallet (FOL-384): the account's terms say whether plan credit pays tokens too.
     console.log(`  ${c.dim(`tokens on foldrun's models: the provider's price × ${r.margin}, ${d.plan?.paysForTokens ? "from the wallet, plan credits first" : "from bought credits only"}`)}`);
   }
-  if (d.plan) console.log(`\n  ${c.bold("your plan")}  ${d.plan.name}${d.plan.status ? c.dim(` (${d.plan.status})`) : ""} · ${creditsText(d.plan.creditsPerMonth)} credits a month · ${d.plan.storageGb} GB stored · ${d.plan.computeAtOnce.vcpu} vCPU · ${d.plan.computeAtOnce.memGiB} GiB at once${d.plan.rollover ? ` · unused credits roll over up to ${creditsText(d.plan.rolloverCapCredits)}` : " · unused credits are lost at month end"}`);
+  if (d.plan) console.log(`\n  ${c.bold("your plan")}  ${d.plan.name}${d.plan.status ? c.dim(` (${d.plan.status})`) : ""} · ${d.plan.storageGb} GB stored · ${d.plan.computeAtOnce.vcpu} vCPU · ${d.plan.computeAtOnce.memGiB} GiB at once`);
   if (cat) {
-    console.log(`\n  ${c.bold("plans")}`);
-    for (const p of cat.plans ?? []) {
-      console.log(`  ${d.plan?.id === p.id ? c.green("●") : c.dim("○")} ${pad(p.name, 8)} ${pad(p.feeUsd ? `$${p.feeUsd}/mo` : "free", 9)} ${pad(`${creditsText(p.creditsPerMonth)} credits`, 16)} ${pad(`${p.storageGb} GB`, 8)} ${pad(`${p.computeAtOnce.vcpu} vCPU · ${p.computeAtOnce.memGiB} GiB`, 16)} ${p.lane === "fast" ? "fast lane" : ""}`);
+    // The one subscription's sizes (27 Nov 2026); the old platform plans
+    // this listed are gone (FOL-396).
+    const subs = cat.subscriptions ?? [];
+    if (subs.length) console.log(`\n  ${c.bold("plans")}  ${c.dim("`foldrun billing plans` for your allowance")}`);
+    for (const p of subs) {
+      console.log(`  ${d.plan?.id === p.id ? c.green("●") : c.dim("○")} ${pad(p.name, 8)} ${pad(`$${p.priceUsd}/mo`, 9)} ${typeof p.storageGb === "number" ? pad(`${p.storageGb} GB`, 8) : ""}`);
     }
     if (cat.example) console.log(`\n  ${c.dim(`a default step (${cat.example.vcpu} vCPU, ${cat.example.memGiB} GiB) costs about ${creditsText(cat.example.creditsPerHour)} credits an hour`)}`);
     const prices = cat.models?.prices ?? [];
@@ -27777,7 +27778,6 @@ async function billingVerbCmd(positional, flags) {
       if (w.email) console.log(`  receipts     ${w.email}`);
       // foldrun.ir (3 Nov 2026): paying with an Iranian card, in Toman.
       if (w.tomanTopUp?.url) console.log(`  in Toman     ${w.tomanTopUp.url}`);
-      if (w.dunning && w.dunning.state && w.dunning.state !== "ok") console.log(`  ${c.red("✗")} plan invoice unpaid — ${w.dunning.state}`);
       console.log(`\n  ${c.dim("foldrun billing wallet set auto-top-up --threshold 10 --amount 50 · set auto-top-up off · set renew-from-card on|off")}\n`);
       return 0;
     }
@@ -29575,8 +29575,6 @@ async function billingPlansCmd(verb, arg, flags) {
   // The foldrun subscription (owner, 23 Nov 2026; sizes 27 Nov): Starter,
   // Pro or Max, one for every hosted account, paid from the wallet — the
   // Billing page's card. Prices are the console's, read from the platform.
-  // A platform plan bought before (Starter / Pro / Scale at Stripe) is
-  // honoured to its paid-through date and no longer sold.
   const SIZES = ["starter", "pro", "max"];
   const name = (/** @type {unknown} */ x) => (x === "max" ? "Max" : x === "starter" ? "Starter" : "Pro");
   const rank = (/** @type {unknown} */ x) => SIZES.indexOf(String(x));
@@ -29621,8 +29619,6 @@ async function billingPlansCmd(verb, arg, flags) {
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held`)}` : "";
       const limit = x?.capUsd != null ? ` · up to ${usd(x.capUsd)} a period` : " · no limit beyond the balance";
       console.log(`  ${pad("pay as you go", 14)} ${x?.on ? `on${limit}${sums}` : c.dim(`off — past the allowance new work waits for the reset${x?.capUsd != null ? ` (limit ${usd(x.capUsd)} kept)` : ""}`)}`);
-    } else if (sub.entitlement?.kind === "active" && sub.entitlement.source === "legacy") {
-      console.log(`\n  ${c.dim(`on the ${sub.entitlement.plan} platform plan, honoured to ${String(sub.entitlement.paidThrough ?? "").slice(0, 10) || "its paid-through date"}; it is no longer sold`)}`);
     } else if (sub.entitlement?.kind === "active" && sub.entitlement.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): it pays as it goes.
       const x = sub.extraUsage;
@@ -29653,17 +29649,6 @@ async function billingPlansCmd(verb, arg, flags) {
     const mine = sub.plan && sub.plan.status === "active" ? sub.plan : null;
     if (arg === "cancel") {
       if (!mine) {
-        // A platform plan bought at Stripe before 23 Nov 2026: still
-        // cancelled where it was bought.
-        if (sub.entitlement?.kind === "active" && sub.entitlement.source === "legacy") {
-          if (!(await confirmed(flags, "billing plan cancel", `Cancel the ${sub.entitlement.plan} platform plan at the end of this cycle? [y/N] `))) {
-            console.log(`\n  ${c.dim("nothing changed")}\n`);
-            return 0;
-          }
-          const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/subscribe", { method: "DELETE" }), "cancelling the plan");
-          console.log(`\n  ${c.green("✓")} the platform plan stops ${r.endsAt ? `on ${String(r.endsAt).slice(0, 10)}` : "at the end of this cycle"}\n`);
-          return 0;
-        }
         // Past its end and waiting to renew (FOL-452): stopping the renewal
         // ends it, and the card is not tried again.
         const g = sub.renewal;

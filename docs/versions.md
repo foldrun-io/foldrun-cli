@@ -119,7 +119,7 @@ whatever `FOLDRUN_VERSION` it was started with.
 ## The API version
 
 `api` in `/v1/version`, and the `X-Foldrun-Api` header, is a date —
-`2026-11-22` now, after `2026-10-26` and `2026-10-01` — that changes only when a route changes
+`2026-11-30` now, after `2026-11-22`, `2026-10-26` and `2026-10-01` — that changes only when a route changes
 in a way an existing caller would break on ([the list](api-usage#versions)). A new route or a new field in an answer does not move
 it. Breaking changes are announced in the release notes of the version that
 makes them.
@@ -179,12 +179,8 @@ A CLI installed with `npm i -g foldrun` updates itself:
 - A failed install is announced at most once, and you keep the version you
   had.
 - The version before the current one stays on disk. Any other replaced
-  version stays while a foldrun started from it still runs, and is deleted
-  in the background after a later start or update once nothing runs on it
-  and it was replaced over an hour ago. Older releases do not
-  record what runs on them, so they stay the full week. After a week any
-  replaced version is deleted anyway, so a session left open on it longer
-  than that may fail.
+  version may be deleted by a later update once it has been replaced for a
+  week, so a session left open on it longer than that may fail.
 - `FOLDRUN_NO_AUTO_UPDATE=1` stops the background look and runs the copy
   npm installed. That is the way back if a release misbehaves.
 - The background look never runs in CI (`CI` set to anything but empty,

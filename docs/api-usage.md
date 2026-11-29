@@ -50,6 +50,7 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
+| `2026-11-30` | The old platform plans are gone: `GET /v1/pricing` and `GET /v1/account/usage/rates` (its `catalogue`) no longer carry `plans`, and `GET /v1/billing/wallet` no longer carries `dunning`. A caller pinned earlier gets `plans: []` and `dunning: { "status": "none" }`. The routes `/v1/billing/plans` and `/v1/billing/subscribe` are removed. |
 | `2026-11-22` | One API, as Anthropic's: every refusal is Anthropic's error body, `{ "type": "error", "error": { "type", "message" } }`, with a `code` and figures inside `error` — the body `/v1` answers with. The key may be sent as `x-api-key` as well as `Authorization: Bearer` (that part breaks nothing). A caller pinned earlier, and a browser, keep `{ "error": "..." }`. |
 | `2026-10-26` | `GET /v1/account/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
 | `2026-10-01` | The first dated version. Every CLI released so far sends it. |
@@ -99,12 +100,11 @@ per one-minute window. Health, status and version reads
 (`/v1/healthz`, `/v1/status`, `/v1/version`), signing out and ending a
 support view are never counted or refused; neither is the public `GET /v1/pricing`:
 
-| Plan | Reads / key | Writes / key | Reads / account | Writes / account |
+| Subscription | Reads / key | Writes / key | Reads / account | Writes / account |
 |---|---|---|---|---|
-| Free, none (self-hosted) | 300 | 60 | 900 | 180 |
-| Starter | 600 | 120 | 1,800 | 360 |
-| Pro | 3,000 | 600 | 9,000 | 1,800 |
-| Scale | 6,000 | 1,200 | 18,000 | 3,600 |
+| none (and self-hosted), Starter | 300 | 60 | 900 | 180 |
+| Pro | 600 | 120 | 1,800 | 360 |
+| Max | 3,000 | 600 | 9,000 | 1,800 |
 
 Every response carries the bucket closest to its limit:
 

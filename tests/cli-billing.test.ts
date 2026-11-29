@@ -105,13 +105,6 @@ test("billing names the subscription the account works under (23 Nov 2026): the 
   assert.match(a.out, /this month 12% of the allowance used/);
   assert.match(a.out, /this week 40% of the allowance used/);
   assert.match(a.out, /extra usage on/);
-  const legacy = await serve({
-    "/v1/billing": () => ({ enabled: true, balanceUsd: 10, entries: [] }),
-    "/v1/billing/coding-plan": () => sub({ plan: null, allowance: null, extraUsage: null, entitlement: { kind: "active", source: "legacy", plan: "scale", paidThrough: "2026-12-01T00:00:00Z" } }),
-  });
-  const b = await at(legacy.url, "billing");
-  legacy.close();
-  assert.match(b.out, /scale platform plan — honoured to 2026-12-01, no longer sold/);
   const none = await serve({
     "/v1/billing": () => ({ enabled: true, balanceUsd: 50, entries: [] }),
     "/v1/billing/coding-plan": () => sub({ plan: null, allowance: null, extraUsage: null, entitlement: { kind: "none" } }),
