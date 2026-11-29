@@ -1751,6 +1751,41 @@ test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background
   }
 });
 
+test("with the sandbox off, a sub-agent in a sandbox of its own is still shown in the sandbox, a plain one outside it, a wait for cloud jobs outside it (FOL-583, Codex)", async () => {
+  const d = repo();
+  const agents = path.join(d, ".claude", "agents");
+  fs.mkdirSync(agents, { recursive: true });
+  fs.writeFileSync(path.join(agents, "fixer.md"), "---\nname: fixer\ndescription: fixes\ntools: Read\nsandbox: own\n---\n\nFix it.\n");
+  fs.writeFileSync(path.join(agents, "looker.md"), "---\nname: looker\ndescription: looks\ntools: Read\n---\n\nLook.\n");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let n = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-pl/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => {
+      n++;
+      if (n === 1) return sse([{ type: "tool_use", id: "a1", name: "agent", input: { agent: "fixer", description: "fix it", prompt: "fix" } }, { type: "tool_use", id: "a2", name: "agent", input: { agent: "looker", description: "look", prompt: "look" } }, { type: "tool_use", id: "w1", name: "cloud_jobs", input: { wait: true } }, { type: "tool_use", id: "a3", name: "agent", input: { where: "cloud", cloud_agent: "nobody-here", description: "far", prompt: "x" } }]);
+      return sse([{ type: "text", text: "All shown." }]);
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-pl", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_SANDBOX: "off" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("go\r");
+    at = await t.until(/● Sub-agent fixer · fix it · sandbox\r?\n/, at, 60_000);
+    at = await t.until(/● Sub-agent looker · look · outside sandbox\r?\n/, at, 30_000);
+    at = await t.until(/● Cloud jobs waiting for the ones running · outside sandbox\r?\n/, at, 30_000);
+    // A cloud agent the project does not have is refused: it runs nowhere, so no place (Codex round 2).
+    at = await t.until(/● Sub-agent nobody-here · far\r?\n/, at, 30_000);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
 test("the sandbox on this computer: a command inside it runs unasked and cannot write outside the folder; bash_outside is asked every time; /permissions sandbox off goes back to asking each command", { skip: canSandbox ? false : "no local sandbox on this machine", timeout: 120_000 }, async () => {
   const d = repo();
   const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-outside-")));
@@ -1784,6 +1819,9 @@ test("the sandbox on this computer: a command inside it runs unasked and cannot 
     // Said in plain words, never what the walls are built on (FOL-271).
     at = await t.until(/sandbox on: changes stay here and in a package cache[^\n]*\/permissions sandbox/, at, 60_000);
     assert.doesNotMatch(t.out().slice(0, at), /seatbelt|bubblewrap|seccomp|sandbox-runtime/i, "no backend named");
+    // Each line says where its call runs (owner 30 Nov, FOL-583): the two commands in the sandbox, the way out outside it.
+    at = await t.until(/● Run echo made-inside > inside\.txt[^\n]* · sandbox\r?\n/, at, 60_000);
+    at = await t.until(/● Run outside the sandbox echo by-hand[^\n]* · outside sandbox\r?\n/, at, 60_000);
     at = await t.until(/OUTSIDE the sandbox — it runs as you[\s\S]*the agent's reason: the file belongs outside this folder[\s\S]*asked\.txt[\s\S]*allow\? \[y\]es · \[n\]o/, at, 60_000);
     assert.doesNotMatch(t.out().slice(0, at), /allow\?[\s\S]*allow\?/, "nothing before the way out was asked");
     assert.equal(fs.readFileSync(path.join(d, "inside.txt"), "utf8"), "made-inside\n");
@@ -1808,7 +1846,7 @@ test("the sandbox on this computer: a command inside it runs unasked and cannot 
     at = await t.until(/off for this session — a command is asked before it runs/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("one more\r");
-    at = await t.until(/echo no-walls > later\.txt[\s\S]*allow\? \[y\]es/, at, 30_000);
+    at = await t.until(/● Run echo no-walls > later\.txt · outside sandbox\r?\n[\s\S]*allow\? \[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/Wrote later\.txt\./, at, 30_000);
     at = await t.until(/\w ❯ /, at);

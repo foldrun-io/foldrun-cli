@@ -25,7 +25,7 @@ import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -3861,14 +3861,33 @@ function codeToolLine(start, done, agent) {
   const secs = Number(done?.ms) / 1000;
   const name = friendlyTool(start?.text ?? done?.text);
   const mark = done?.err ? c.red("●") : toolHue(name)("●");
+  // A cloud turn's every call runs in foldrun's cloud (FOL-583); other run views name no place.
+  const plainWhere = codeView ? "foldrun cloud" : "";
+  const where = placeTag(plainWhere);
   const base = `  ${mark} ${who}${c.bold(c.white(clipLine(name)))}${what ? ` ${c.grey(clipLine(what))}` : ""}`;
-  const line = `${base}${secs >= 1 ? `  ${c.grey(formatSecs(secs))}` : ""}`;
+  // The place last on the line, after the time (Codex).
+  const line = `${base}${secs >= 1 ? `  ${c.grey(formatSecs(secs))}` : ""}${where}`;
   // Nothing to tell this call from the one before (no file or command
   // shown): a row of them prints as one line with a count (19 Nov 2026,
   // five "● Run" lines in a row).
-  if (codeView && !what && !done?.err) BARE.set(line, { key: `${who}${name}`, base, label: `${who ? `[${agent}] ` : ""}${name}` });
+  if (codeView && !what && !done?.err) BARE.set(line, { key: `${who}${name}`, base, where, plainWhere, label: `${who ? `[${agent}] ` : ""}${name}` });
   return line;
 }
+
+/** Where a call ran, at the end of its line (FOL-583): " · sandbox" green, " · outside sandbox" amber, " · foldrun cloud" cyan; the words alone without colour. */
+function placeTag(/** @type {string} */ place) {
+  if (!place) return "";
+  const hue = place === "sandbox" ? c.green : place === "outside sandbox" ? c.amber : c.cyan;
+  return ` ${c.grey("·")} ${hue(place)}`;
+}
+
+/** Where a local turn's calls run now (FOL-583): the sandbox unless the person turned it off, the web where /where web puts it. */
+const localWhere = (/** @type {any} */ s, /** @type {any[]} */ more = []) => ({
+  sandboxed: s.sandboxOff !== true,
+  web: webPlace(s),
+  // An MCP tool: where its server was started (a sub-agent's own servers first).
+  mcp: (/** @type {string} */ tool) => String([...more, ...(s.mcp?.tools?.() ?? [])].find((t) => t?.name === tool)?.place ?? ""),
+});
 
 /** A tool's colour by what it does: reading blue, changing amber, running violet, the web pink. */
 function toolHue(/** @type {string} */ name) {
@@ -3904,7 +3923,7 @@ function codeHeader(/** @type {Array<[string, string, string]>} */ rows) {
 
 /** Live lines that are a bare tool call, by their text: what liveLog folds. */
 const BARE = new Map();
-/** @type {{ key: string, base: string, label: string, line: string, n: number } | null} */
+/** @type {{ key: string, base: string, where?: string, plainWhere?: string, label: string, line: string, n: number } | null} */
 let bareRow = null;
 
 /** Print a live line; in the code view a row of the same bare call is one line, with ×n. */
@@ -3924,12 +3943,17 @@ function liveLog(/** @type {string | null} */ line) {
   console.log(line);
 }
 
+/** What the working line says of the row of bare calls being counted: its name, its count, where it runs (Codex, FOL-583). */
+export function tickerDoing(/** @type {{ label: string, n: number, plainWhere?: string } | null} */ row) {
+  return row ? ` · ${row.label}${row.n > 1 ? ` ×${row.n}` : ""}${row.plainWhere ? ` · ${row.plainWhere}` : ""}` : "";
+}
+
 /** The row of bare calls being counted is printed: something else comes next. */
 function flushBare() {
   if (!bareRow) return;
-  const { line, base, n } = bareRow;
+  const { line, base, n, where } = bareRow;
   bareRow = null;
-  console.log(n > 1 ? `${base} ${c.dim(`×${n}`)}` : line);
+  console.log(n > 1 ? `${base} ${c.dim(`×${n}`)}${where ?? ""}` : line);
 }
 
 function eventLine(e, rawAgent, open) {
@@ -18794,7 +18818,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // Everything on one row, measured (Codex): spinner, word, time first;
     // then the rail, what it is doing, and the next message, as room allows.
     let left = cols - displayWidth(`  ⠋ working ${secs}`);
-    const doingFull = bareRow ? ` · ${bareRow.label}${bareRow.n > 1 ? ` ×${bareRow.n}` : ""}` : "";
+    const doingFull = tickerDoing(bareRow);
     const doing = doingFull && left > 12 ? clipCells(doingFull, Math.min(displayWidth(doingFull), left - 12)) : "";
     left -= displayWidth(doing);
     const frame = advance ? i++ : Math.max(0, i - 1);
@@ -22726,7 +22750,7 @@ async function codeLocalTurn(s, text) {
                   if (b.type !== "tool_use") continue;
                   const label = friendlyTool(String(b.name));
                   const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), /** @type {string} */ (copy));
-                  said(() => console.log(`    ${c.grey("↳")} ${toolHue(label)(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}`));
+                  said(() => console.log(`    ${c.grey("↳")} ${toolHue(label)(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}${placeTag(toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), { sandboxed: true, web: webPlace(s), mcp: () => "sandbox" }))}`));
                 }
               }
               if (m.type === "result") res = m;
@@ -23006,7 +23030,7 @@ async function codeLocalTurn(s, text) {
               if (b.type !== "tool_use") continue;
               const label = friendlyTool(String(b.name));
               const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir);
-              said(() => console.log(`    ${c.grey("↳")} ${toolHue(label)(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}`));
+              said(() => console.log(`    ${c.grey("↳")} ${toolHue(label)(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}${placeTag(toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), localWhere(s, ownTools)))}`));
             }
           }
           if (m.type === "result") res = m;
@@ -23263,7 +23287,7 @@ async function codeLocalTurn(s, text) {
           stopTicker();
           const name = /** @type {any} */ (b).name;
           const what = serverToolSubject(name, /** @type {any} */ (b).input);
-          console.log(`  ${c.cyan("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name)))))}${what ? ` ${c.grey(clipLine(plainText(what)))}` : ""} ${c.dim("· on foldrun's servers")}`);
+          console.log(`  ${c.cyan("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name)))))}${what ? ` ${c.grey(clipLine(plainText(what)))}` : ""}${placeTag(toolPlace(String(name), {}, { server: true }))}`);
           if (!questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         }
         if (showThinking) {
@@ -23286,7 +23310,14 @@ async function codeLocalTurn(s, text) {
           for (const b of calls) {
             const label = friendlyTool(String(b.name));
             const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir);
-            console.log(`  ${toolHue(label)("●")} ${c.bold(c.white(clipLine(label)))}${what ? ` ${c.grey(clipLine(what))}` : ""}`);
+            const where = placeTag(toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), {
+              ...localWhere(s),
+              agent: (input) => {
+                const j = /** @type {any} */ (agentJob(input, turnAgents, turnCloud));
+                return j && !("problem" in j) ? { where: j.where === "cloud" ? "cloud" : "here", own: j.where === "here" && j.def?.own === true } : null;
+              },
+            }));
+            console.log(`  ${toolHue(label)("●")} ${c.bold(c.white(clipLine(label)))}${what ? ` ${c.grey(clipLine(what))}` : ""}${where}`);
           }
           if (!questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         } else if (words) reply = words;

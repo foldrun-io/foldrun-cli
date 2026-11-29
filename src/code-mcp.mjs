@@ -393,7 +393,9 @@ export async function connectServer(o, name, resolved, signal, taken) {
     }
     const description = String(t.description ?? "").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ");
     if (description.length > MCP_DESCRIPTION_MAX) cut.push(`${t.name}: its description was cut at ${MCP_DESCRIPTION_MAX} characters`);
-    tools.push({ ...t, description: description.slice(0, MCP_DESCRIPTION_MAX), readOnly: false, server: name, short: t.name.slice(`mcp__${name}__`.length), key: sha(`${resolved.hash}\n${t.name}\n${schema}\n${description}`) });
+    // Where its calls run, for the tool line (FOL-583): a program started here, inside the walls or not; a server at a web address is its own place.
+    const place = resolved.spec.type === "stdio" ? (walls ? "sandbox" : "outside sandbox") : "";
+    tools.push({ ...t, description: description.slice(0, MCP_DESCRIPTION_MAX), readOnly: false, server: name, place, short: t.name.slice(`mcp__${name}__`.length), key: sha(`${resolved.hash}\n${t.name}\n${schema}\n${description}`) });
   }
   const said = (conn.instructions ?? []).map((/** @type {any} */ i) => String(i.text ?? "")).join("\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").slice(0, 4000);
   return { conn, tools, said, cut };

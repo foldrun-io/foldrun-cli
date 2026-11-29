@@ -817,6 +817,49 @@ export function friendlyTool(/** @type {unknown} */ name) {
 }
 
 /**
+ * Where one tool call runs, as its line says it (owner, 30 Nov 2026: "we should see if its running local sandbox, if
+ * its running outside local sandbox and if its running in foldrun cloud"; FOL-583). From where the call is actually
+ * sent, never from what the agent asked for:
+ * - "foldrun cloud": every call of a cloud turn, a server tool the gateway runs, the cloud browser, cloud jobs, a
+ *   cloud sub-agent, a message to a session;
+ * - "outside sandbox": bash_outside; a command or file call with the sandbox off (/permissions sandbox off); the web
+ *   from this computer (your connection, your Chrome window); what koder itself does in its own process (foldrun's
+ *   docs read from the files it carries, waiting on the cloud jobs it holds);
+ * - "sandbox": a command or file call inside this session's sandbox; a sub-agent in a sandbox of its own (it never
+ *   starts without one); an MCP server started inside the sandbox;
+ * - "": nothing runs anywhere (todos, a question to you), or an MCP server at a web address (the place is its own).
+ * `where.mcp` names the place of an MCP tool as its server was started; `where.agent` resolves a sub-agent job as
+ * its handler will (null: it is refused, nothing runs, no place).
+ * @param {string} name @param {Record<string, unknown>} input
+ * @param {{ cloud?: boolean, sandboxed?: boolean, web?: "cloud" | "here", server?: boolean, mcp?: (tool: string) => string, agent?: (input: Record<string, unknown>) => { where: string, own?: boolean } | null }} where
+ * @returns {"" | "sandbox" | "outside sandbox" | "foldrun cloud"}
+ */
+export function toolPlace(name, input, where) {
+  if (where.cloud === true || where.server === true) return "foldrun cloud";
+  const n = String(name ?? "");
+  if (n === "bash_outside") return "outside sandbox";
+  // Waiting reads what this koder holds of the jobs it started, and may answer without asking the cloud (Codex).
+  if (n === "cloud_jobs") return input?.wait === true ? "outside sandbox" : "foldrun cloud";
+  if (n === "session_send") return "foldrun cloud";
+  if (n === "foldrun_docs") return "outside sandbox";
+  if (/^mcp__/.test(n)) return /** @type {any} */ (where.mcp?.(n) ?? "");
+  if (n === "agent") {
+    // As the handler resolves it (Codex): refused, no place; a worker in a sandbox of its own runs in one or not at
+    // all, even with the session's sandbox off.
+    const job = where.agent ? where.agent(input) : { where: input?.where === "cloud" ? "cloud" : "here" };
+    if (!job) return "";
+    if (job.where === "cloud") return "foldrun cloud";
+    if (job.own === true) return "sandbox";
+    return where.sandboxed === false ? "outside sandbox" : "sandbox";
+  }
+  // The web tool browses where /where web puts it; search and fetch here exist only when the web is here.
+  if (n === "web") return where.web === "here" ? "outside sandbox" : "foldrun cloud";
+  if (n === "web_search" || n === "web_fetch" || n === "WebSearch" || n === "WebFetch") return "outside sandbox";
+  if (["Bash", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "LS", "Symbols", "install"].includes(n)) return where.sandboxed === false ? "outside sandbox" : "sandbox";
+  return "";
+}
+
+/**
  * A server tool the gateway ran itself (FOL-304, FOL-519), as a label a person reads: web_search → Search,
  * web_fetch → Fetch, web_browse → Browse, foldrun_<name> → its name capitalised, underscores as spaces
  * (foldrun_extract → Extract). Any other name the same way; none at all → Search, as before.
@@ -1537,7 +1580,7 @@ export function localCallSummary(/** @type {string} */ name, /** @type {Record<s
   if (name === "web") return `${String(input.action ?? "")}${input.url ? ` ${String(input.url)}` : input.live === "end" ? " · close the window" : " · the page as it stands"}${Array.isArray(input.actions) ? ` · ${input.actions.length} step${input.actions.length === 1 ? "" : "s"}` : ""}`;
   if (name === "WebSearch") return String(input.query ?? "");
   if (name === "Task" || name === "Agent") return String(input.description ?? "");
-  if (name === "agent") return `${input.where === "cloud" ? `cloud · ${String(input.cloud_agent ?? "")}` : String(input.agent ?? "explore")} · ${String(input.description ?? "")}`.replace(/ ·  · /, " · ");
+  if (name === "agent") return `${input.where === "cloud" ? String(input.cloud_agent ?? "") : String(input.agent ?? "explore")} · ${String(input.description ?? "")}`.replace(/^ · /, "").replace(/ ·  · /, " · ");
   if (name === "todo_write" || name === "todo_read") return "";
   if (name === "NotebookEdit") return rel(input.notebook_path);
   if (name === "foldrun_docs") return `${String(input.page ?? "the list of pages")}${input.find ? ` · ${String(input.find)}` : ""}`;
@@ -1546,8 +1589,9 @@ export function localCallSummary(/** @type {string} */ name, /** @type {Record<s
     if (input.wait === true) return "waiting for the ones running";
     const n = Array.isArray(input.tasks) ? input.tasks.length : 0;
     const jobs = `${n} job${n === 1 ? "" : "s"}`;
-    if (input.folder === false) return `${jobs} · cloud · ${String(input.agent ?? "")} · ${String(input.description ?? "")}`.replace(/ ·  · /g, " · ").replace(/ · $/, "");
-    return `${jobs} in the cloud${input.description ? ` · ${String(input.description)}` : ""}`;
+    // Where they run is the line's place tag (FOL-583), not said again here.
+    if (input.folder === false) return `${jobs} · ${String(input.agent ?? "")} · ${String(input.description ?? "")}`.replace(/ ·  · /g, " · ").replace(/ · $/, "");
+    return `${jobs}${input.description ? ` · ${String(input.description)}` : ""}`;
   }
   return "";
 }
