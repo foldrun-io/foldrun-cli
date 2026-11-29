@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.0.4] — 2026-11-29
+
+- fix(code): what is typed during a turn wraps and is kept; /resume finds; one ticker (FOL-494, FOL-499) ([fd6ec54](https://github.com/foldrun-io/foldrun-cli/commit/fd6ec54))
+
 ## [39.0.3] — 2026-11-29
 
 ### docs
