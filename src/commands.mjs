@@ -36,7 +36,7 @@ import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE } from "./code-sandbox.mjs";
 import { mcpManager, connectServer, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
-import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText } from "./code-cloud-jobs.mjs";
+import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
@@ -3003,7 +3003,7 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   updateNotice(res);
   const refused = await versionRefusal(res, target);
   // The platform answered and did nothing: a final refusal, never a lost answer (FOL-482).
-  if (refused) throw Object.assign(new Error(refused), { definite: true });
+  if (refused) throw Object.assign(new Error(refused), { definite: true, status: 400 });
   return res;
 }
 
@@ -17341,22 +17341,8 @@ export async function runCloudSub(s, job, signal, h) {
     liveCloudRuns.set(id, { label: `cloud sub-agent ${job.agent}: ${job.description}`, startedAt: Date.now() });
     h.say(`  ${c.violet("☁")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${id} ·`)} ${c.grey(clipLine(plainText(job.description)))}`);
     const t0 = Date.now();
-    let faults = 0;
-    while (!signal.aborted) {
-      try {
-        const body = await remoteCall(url, flags, `${base}/runs/${enc(id)}?wait=true&timeout=25`);
-        if (body?.timedOut === true) continue;
-      } catch (err) {
-        if (!(/** @type {any} */ (err)?.body?.runId)) {
-          if (++faults > 5) throw err;
-          await new Promise((res) => setTimeout(res, 2000 * faults));
-          continue;
-        }
-      }
-      break;
-    }
-    if (signal.aborted) return { text: `Stopped by the person.${await stop()}`, isError: true };
-    const run = await remoteCall(url, flags, `${base}/runs/${enc(id)}`);
+    const run = await cloudRunSeer(url, flags, signal).finish(base, id);
+    if (signal.aborted || !run) return { text: `Stopped by the person.${await stop()}`, isError: true };
     const own = (run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
     const reply = plainText(String(own.at(-1)?.result ?? "")).trim();
     const cost = (run.steps ?? []).reduce((/** @type {number} */ sum, /** @type {any} */ x) => sum + (x.costUsd ?? 0), 0);
@@ -17371,8 +17357,8 @@ export async function runCloudSub(s, job, signal, h) {
     // A deleted run was started, whatever else is true (also after a stop): never "nothing was started".
     if (/** @type {any} */ (err)?.startedThenDeleted) return { text: `${signal.aborted ? "Stopped by the person. " : ""}The cloud sub-agent WAS started and its run has since been deleted (${plainText(explain(err))}). It is not running. Tell the person; do not start it again unless they ask.`, isError: true };
     if (signal.aborted) return { text: `Stopped by the person.${await stop()}`, isError: true };
-    // It was started and then lost sight of: stopped, so the job is not paid for twice.
-    if (id) return { text: `The cloud sub-agent's run ${id} was started, but its result could not be had (${plainText(explain(err))}).${await stop()} Tell the person; \`foldrun runs ${id} --to ${ws}\` shows what it did. Do not start it again unless they ask.`, isError: true };
+    // It was started and then lost sight of (FOL-564): that says nothing about the run, so it is NOT stopped; its result is unknown.
+    if (id) return { text: `The cloud sub-agent's run ${id} was started, but its result is UNKNOWN. ${cloudUnseenNote(id, String(ws), plainText(explain(err)))} Tell the person.`, isError: true };
     // Said plainly, and without "do the job here": a run that may exist must not be started a second time.
     if (err instanceof StartUnknownError) return { text: `Whether the cloud sub-agent started is UNKNOWN: ${plainText(explain(err))}. Tell the person; do not start it again unless they ask.`, isError: true };
     return { text: `The cloud sub-agent could not be run: ${plainText(explain(err))}.${unsure ? ` A run may have started without its id reaching here (foldrun runs --request ${request} --to ${ws}).` : ""} Do the job here, or say what you wanted it for.`, isError: true };
@@ -21075,6 +21061,105 @@ export async function startCloudJobs(s, job, signal, h) {
 }
 
 /**
+ * Reads of a cloud run that never end it by being unable to read it (FOL-564). Only the platform's own verdict
+ * about the run ends a job; a read that fails otherwise (no answer, 5xx, an HTML page, 408/429) is retried with
+ * backoff, all of it — sleeps and requests alike — inside CLOUD_SIGHT_BUDGET_MS since the last good read, and
+ * all of it cut short by `signal`. What is left at the end is an error with `unseen: true`: the run is unknown.
+ * @param {string} url @param {any} flags @param {AbortSignal} signal
+ */
+function cloudRunSeer(url, flags, signal) {
+  let lastGood = Date.now();
+  // Settable so a test need not sleep; 0 (or anything not a positive number) would poll without pause: the default.
+  const pace = Number(env("FOLDRUN_CLOUD_READ_BACKOFF_MS"));
+  const backoff = Number.isFinite(pace) && pace > 0 ? pace : 2000;
+  /** A sleep the stop ends at once. @param {number} ms */
+  const nap = (ms) =>
+    new Promise((res) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        res(undefined);
+      };
+      const timer = setTimeout(done, ms);
+      signal.addEventListener("abort", done, { once: true });
+    });
+  /** @param {string} id */
+  const isRecordOf = (id) => (/** @type {any} */ b) => isCloudRunRecord(b, id);
+  /**
+   * @param {string} apiPath
+   * @param {number} seconds the longest one request waits (less when the budget is nearly spent)
+   * @param {(err: any) => any} ended the platform's own answer that the run ended, when this error is one (else undefined)
+   * @param {(body: any) => boolean} valid whether an answer is the platform's answer about the run (an HTML page is not)
+   */
+  const see = async (apiPath, seconds, ended, valid) => {
+    /** @type {any} */
+    let last = null;
+    for (let n = 1; !signal.aborted; n++) {
+      const left = CLOUD_SIGHT_BUDGET_MS - (Date.now() - lastGood);
+      if (left <= 0) break;
+      try {
+        const got = await remoteCall(url, flags, apiPath, { signal }, { seconds: Math.min(seconds, left / 1000), retry: false });
+        if (valid(got)) {
+          lastGood = Date.now();
+          return got;
+        }
+        last = new Error(`${apiPath} answered, but not with the run — not the platform's answer`);
+      } catch (err) {
+        if (signal.aborted) return undefined;
+        const known = ended(err);
+        if (known !== undefined) {
+          lastGood = Date.now();
+          return known;
+        }
+        const d = cloudReadDecision(err);
+        if (!d.retry) throw Object.assign(new Error(plainText(explain(err))), { unseen: true });
+        last = err;
+      }
+      const wait = Math.min(cloudReadDelayMs(n, backoff), CLOUD_SIGHT_BUDGET_MS - (Date.now() - lastGood));
+      if (wait > 0) await nap(wait);
+    }
+    if (signal.aborted) return undefined;
+    throw Object.assign(new Error(`the run was not seen for ${Math.round((Date.now() - lastGood) / 60_000)} minutes${last ? ` (${plainText(explain(last))})` : ""}`), { unseen: true });
+  };
+  return {
+    see,
+    /**
+     * Waits for the run's end and returns its record; undefined when stopped. Throws `unseen` when it could not
+     * be seen. A terminal verdict the platform gave once (the failed run's 500 on older platforms) is kept: a
+     * detail read that then fails does not turn it into "unknown".
+     * @param {string} base @param {string} id
+     */
+    async finish(base, id) {
+      /** @type {any} */
+      let verdict = null;
+      for (;;) {
+        // The server holds 25 s; the client waits longer, or a normal "still running" through a slow front arrives too late.
+        // A run that failed answers 500 with its record on older platforms: it ended.
+        const body = await see(`${base}/runs/${enc(id)}?wait=true&timeout=25`, 25 + 20, (err) => (isCloudRunRecord(err?.body, id) ? err.body : undefined), (b) => isCloudRunRecord(b, id) && (b.timedOut === true || isRecordOf(id)(b)));
+        if (signal.aborted || body === undefined) return undefined;
+        if (body.timedOut === true) continue;
+        if (isCloudRunRecord(body, id) && !isLive(body)) verdict = body;
+        /** @type {any} */
+        let run;
+        try {
+          run = await see(`${base}/runs/${enc(id)}`, timeoutSeconds(flags), (err) => (isCloudRunRecord(err?.body, id) ? err.body : undefined), isRecordOf(id));
+        } catch (err) {
+          if (!verdict) throw err;
+          run = cloudSummaryRun(verdict, id);
+        }
+        if (signal.aborted || run === undefined) return undefined;
+        if (isLive(run)) {
+          if (verdict) return cloudSummaryRun(verdict, id);
+          await nap(backoff);
+          continue;
+        }
+        return run;
+      }
+    },
+  };
+}
+
+/**
  * Watch one job to its end: the result goes into the pool (and wakes a
  * wait); a folder job's patch is asked about first. Never throws.
  * @param {any} s @param {CloudJob} r @param {AbortSignal} signal @param {Parameters<typeof startCloudJobs>[3]} h
@@ -21096,25 +21181,12 @@ async function watchCloudJob(s, r, signal, h) {
     for (const f of [...pool.wake]) f();
   };
   const { pool } = h;
+  // FOL-564: losing sight of a run says nothing about the run (see cloudRunSeer).
+  const seer = cloudRunSeer(url, flags, signal);
   try {
-    let faults = 0;
-    while (!signal.aborted) {
-      try {
-        const body = await remoteCall(url, flags, `${base}/runs/${enc(r.id)}?wait=true&timeout=25`);
-        if (body?.timedOut === true) continue;
-      } catch (err) {
-        // A run that failed answers 500 with its record on older platforms: it ended.
-        if (!(/** @type {any} */ (err)?.body?.runId)) {
-          if (++faults > 5) throw err;
-          await new Promise((res) => setTimeout(res, 2000 * faults));
-          continue;
-        }
-      }
-      break;
-    }
-    if (signal.aborted) return;
-    r.run = await remoteCall(url, flags, `${base}/runs/${enc(r.id)}`);
-    if (signal.aborted) return;
+    const run = await seer.finish(base, r.id);
+    if (signal.aborted || !run) return;
+    r.run = run;
     r.done = true;
     liveCloudRuns.delete(r.id);
     countCloudJob(s, r, h.at);
@@ -21130,23 +21202,20 @@ async function watchCloudJob(s, r, signal, h) {
     if (signal.aborted) return;
     r.done = true;
     liveCloudRuns.delete(r.id);
-    // Lost sight of: stopped, so the job is not paid for twice.
-    let stopped = "";
-    try {
-      await remoteCall(url, flags, `${base}/runs/${enc(r.id)}/stop`, { method: "POST", body: "{}" });
-      stopped = " It was told to stop.";
-    } catch {
-      stopped = ` The platform did not confirm its stop (foldrun stop ${r.id} --to ${ws}).`;
-    }
+    // Lost sight of for good: delivered as "unknown" and never stopped (FOL-564); the person's own stop is stopCloudPool's.
     // What it used is still counted, against the turn that started it, when its record can be read now (Codex).
     try {
-      r.run = await remoteCall(url, flags, `${base}/runs/${enc(r.id)}`, {}, { seconds: 8 });
-      countCloudJob(s, r, h.at);
+      const rec = await remoteCall(url, flags, `${base}/runs/${enc(r.id)}`, {}, { seconds: 8, retry: false });
+      if (isCloudRunRecord(rec, r.id)) {
+        r.run = rec;
+        countCloudJob(s, r, h.at);
+      }
     } catch {
       /* foldrun usage has it from the platform's side */
     }
-    h.say(() => console.log(`  ${c.red("✗")} ${c.white(`cloud job #${r.n}`)} ${c.grey(`· its result could not be had: ${clipLine(plainText(explain(err)))}`)}`));
-    deliver({ n: r.n, id: r.id, task: r.task, status: "lost", cost: r.counted ? runCost(r.run) : NaN, reply: "", note: `Its result could not be had (${plainText(explain(err))}).${stopped} \`foldrun runs ${r.id} --to ${ws}\` shows what it did. Do not start it again unless the person asks.` });
+    const why = plainText(explain(err));
+    h.say(() => console.log(`  ${c.amber("?")} ${c.white(`cloud job #${r.n}`)} ${c.grey(`· lost sight of; it may still be running, and was not stopped: ${clipLine(why)}`)}`));
+    deliver({ n: r.n, id: r.id, task: r.task, status: "unknown", cost: r.counted ? runCost(r.run) : NaN, reply: "", note: cloudUnseenNote(r.id, String(ws), why) });
   } finally {
     r.settled = true;
     liveCloudRuns.delete(r.id);
@@ -21165,6 +21234,8 @@ async function cloudJobChanges(s, r, signal, h) {
   // the files it names are said from the folder, so the agent and the person read them where they are.
   const dir = r.dir ?? s.dir;
   const fromFolder = (/** @type {string} */ f) => (r.at ? `${r.at}/${f}` : f);
+  // The wait summary said the run ended but its details could not be read: what the folder job changed is not known.
+  if (r.run?.detailUnavailable) return { outcome: "changes could not be fetched now", changes: `Its changes could not be fetched now (the run's details could not be read) — this does not mean it changed nothing. Get them later with \`foldrun report ${r.id} patch --to ${ws} --apply\` (or \`foldrun runs ${r.id} --to ${ws}\` to look at the run).` };
   /** @type {any} */
   let p;
   try {
@@ -22199,7 +22270,7 @@ async function codeLocalTurn(s, text) {
       const running = cloudRunning(cloudJobs);
       if (news) cloudHanded.push(news);
       if (news) return { text: news };
-      return { text: running ? `[cloud jobs: ${running} still running; nothing new has finished in the last ${Math.round(CLOUD_WAIT_MS / 60_000)} minutes. Call cloud_jobs with wait: true again to go on waiting.]` : "[cloud jobs: none running, and every result was already given to you.]" };
+      return { text: running ? `[cloud jobs: still watching ${running}; no result in the last ${Math.round(CLOUD_WAIT_MS / 60_000)} minutes (a job may be running, or out of sight). Call cloud_jobs with wait: true again to go on waiting.]` : "[cloud jobs: none being watched, and every result was already given to you.]" };
     };
     const history = (s.localHistory ??= readEngineConversation(s));
     /** @type {Array<{ role: string, content: Array<Record<string, unknown>> }>} */

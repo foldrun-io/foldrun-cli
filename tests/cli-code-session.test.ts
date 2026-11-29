@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
-import {serve, raw, signIn} from "./fake-platform.ts";
+import {serve, raw, signIn, failing} from "./fake-platform.ts";
 import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, readHistory, appendHistory, lastSession, rememberSession, friendlyTool, friendlyError, folderRelative, formatSecs, formatBytes, formatCost, shortModel, homeTilde} from "../src/code-session.mjs";
 import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder} from "../src/code-session.mjs";
 
@@ -2078,7 +2078,7 @@ test("--local, cloud_jobs with /permissions cloud ask: starting is asked (no sen
     assert.match(JSON.stringify(asked[1].messages), /person said no/);
     assert.match(JSON.stringify(asked[3].messages.at(-1)), /Started 1 cloud job on a copy of this folder[\s\S]*#1 run run-sess-1/, "the call answers once the job has started");
     const result = JSON.stringify(asked[4].messages.at(-1));
-    assert.match(result, /\[cloud jobs: 1 finished, none still running\][\s\S]*#1 run run-sess-1: completed/);
+    assert.match(result, /\[cloud jobs: 1 results available, none still being watched\][\s\S]*#1 run run-sess-1: completed/);
     assert.match(result, /Added b; tests pass\./);
     assert.match(result, /Put into the folder/);
     const runs = s.seen.filter((x: any) => x.method === "POST" && x.url === `${WS}/agents/coder/run`);
@@ -2087,6 +2087,113 @@ test("--local, cloud_jobs with /permissions cloud ask: starting is asked (no sen
     assert.equal(sent.snapshot, ID);
     assert.equal(sent.task, "add b to a.txt\nthen run the tests");
     assert.equal(sent.context, undefined, "its own conversation, not this one");
+  } finally {
+    s.close();
+  }
+});
+
+test("--local, cloud_jobs (FOL-564): reads of the run that fail (500 without a run) are retried, never end the job; the run is never stopped; its patch is offered once it is seen completed", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "c1", name: "cloud_jobs", input: { tasks: ["add b to a.txt"] } }]),
+    () => sse([{ type: "tool_use", id: "c2", name: "cloud_jobs", input: { wait: true } }]),
+    () => sse([{ type: "text", text: "The cloud agent added b." }]),
+  ];
+  let reads = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\nYou code.\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s.url),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: () => ({ ok: true, runId: RUN, snapshot: ID }),
+    // The wait and the plain read alike: the first reads fail (the API could not get a DB connection), then the run answers.
+    [`GET ${WS}/runs/${RUN}`]: () => {
+      reads++;
+      if (reads <= 8) return failing(500, { type: "error", error: { message: "Connection terminated due to connection timeout" } });
+      return {
+        id: RUN, flow: "adhoc:coder", status: "completed", snapshot: { id: ID },
+        steps: [{ agent: "coder", group: 1, status: "completed", attempts: 1, costUsd: 0.07, result: "Added b; tests pass." }],
+      };
+    },
+    [`POST ${WS}/runs/${RUN}/stop`]: () => ({ ok: true }),
+    [`GET ${WS}/runs/${RUN}/archive`]: (_b, q) => (q.get("path") === "snapshot.json" ? raw(JSON.stringify({ status: "changed", modified: ["a.txt"] }), "application/json") : raw(PATCH, "text/x-diff")),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return turns[asked.length - 1]!();
+    },
+  });
+  try {
+    const t = onTerminal(["code", d, "--local", "--engine", "foldrun", "--to", "desk", "--url", s.url, "--token", "k"], home, { FOLDRUN_CLOUD_READ_BACKOFF_MS: "5" });
+    try {
+      let at = await t.until(/\w ❯ /);
+      t.send("use the cloud\r");
+      at = await t.until(/send it\? \[y\]es/, at, 30_000);
+      t.send("y\r");
+      at = await t.until(/✓ cloud job #1 · completed[\s\S]*cloud job #1's changes, into this folder:[\s\S]*a\.txt \|\s+1 \+[\s\S]*allow\?/, at, 60_000);
+      t.send("y\r");
+      at = await t.until(/The cloud agent added b\.[\s\S]*✓ done/, at);
+      at = await t.until(/\w ❯ /, at);
+      t.send("/quit\r");
+      assert.equal(await t.done, 0);
+    } finally {
+      t.child.kill();
+    }
+    assert.equal(fs.readFileSync(path.join(d, "a.txt"), "utf8"), "a\nb\n", "the patch was offered and put in");
+    assert.ok(reads > 8, "the failed reads were tried again");
+    assert.equal(s.seen.filter((x: any) => x.method === "POST" && x.url === `${WS}/runs/${RUN}/stop`).length, 0, "the run was never stopped");
+    const result = JSON.stringify(asked[2].messages.at(-1));
+    assert.match(result, /#1 run run-sess-1: completed/);
+    assert.doesNotMatch(result, /unknown|lost/i);
+  } finally {
+    s.close();
+  }
+});
+
+test("--local, cloud_jobs (FOL-564): a 403 on the run's reads reaches the model as unknown with how to look and how to stop; no /stop is ever sent", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "c1", name: "cloud_jobs", input: { tasks: ["add b to a.txt"] } }]),
+    () => sse([{ type: "tool_use", id: "c2", name: "cloud_jobs", input: { wait: true } }]),
+    () => sse([{ type: "text", text: "The cloud job is unknown." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\nYou code.\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s.url),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: () => ({ ok: true, runId: RUN, snapshot: ID }),
+    [`GET ${WS}/runs/${RUN}`]: () => failing(403, { type: "error", error: { message: "forbidden" } }),
+    [`POST ${WS}/runs/${RUN}/stop`]: () => ({ ok: true }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return turns[asked.length - 1]!();
+    },
+  });
+  try {
+    const t = onTerminal(["code", d, "--local", "--engine", "foldrun", "--to", "desk", "--url", s.url, "--token", "k"], home, { FOLDRUN_CLOUD_READ_BACKOFF_MS: "5" });
+    try {
+      let at = await t.until(/\w ❯ /);
+      t.send("use the cloud\r");
+      at = await t.until(/send it\? \[y\]es/, at, 30_000);
+      t.send("y\r");
+      at = await t.until(/The cloud job is unknown\./, at, 40_000);
+      at = await t.until(/\w ❯ /, at);
+      t.send("/quit\r");
+      assert.equal(await t.done, 0);
+    } finally {
+      t.child.kill();
+    }
+    assert.equal(s.seen.filter((x: any) => x.method === "POST" && x.url === `${WS}/runs/${RUN}/stop`).length, 0, "the run was never stopped");
+    const result = JSON.stringify(asked[2].messages.at(-1));
+    assert.match(result, /\[cloud jobs: 1 results available, none still being watched\]/);
+    assert.match(result, /#1 run run-sess-1: unknown/);
+    assert.match(result, /NOT stopped[\s\S]*foldrun runs run-sess-1 --to desk[\s\S]*foldrun stop run-sess-1 --to desk/);
   } finally {
     s.close();
   }
@@ -2344,7 +2451,7 @@ test("--local, cloud_jobs (FOL-382): one call starts many jobs without the folde
     // As each finished: to the wait, or between calls after it — every one reaches the agent, none twice.
     const back = JSON.stringify(asked.slice(1).map((x) => x.messages.at(-1)));
     for (const n of [1, 2, 3, 4, 5]) assert.equal(back.split(`--- #${n} (run run-p-${n})`).length, 2, `#${n} once`);
-    assert.match(back, /\[cloud jobs: \d finished/);
+    assert.match(back, /\[cloud jobs: \d results available/);
     for (const n of [1, 2, 3, 4, 5]) assert.match(back, new RegExp(`#${n} run run-p-${n}: completed, \\$0\\.02[\\s\\S]*report of run-p-${n}`));
   } finally {
     s.close();

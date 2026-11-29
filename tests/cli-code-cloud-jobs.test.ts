@@ -12,6 +12,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   CLOUD_JOBS_CEILING, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudNewsText, cloudStillRunningText,
+  cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, CLOUD_SIGHT_BUDGET_MS, isCloudRunRecord, cloudSummaryRun,
 } from "../src/code-cloud-jobs.mjs";
 
 const cloud = { agents: ["coder", "researcher"], own: "coder" };
@@ -93,20 +94,21 @@ test("cloud results: sixteen long reports come in bounded blocks, summary first;
   assert.equal(first.used, 10);
   assert.ok(first.text.length <= 18_000, `under the engine's 20,000 cut: ${first.text.length}`);
   const lines = first.text.split("\n");
-  assert.equal(lines[0], "[cloud jobs: 10 finished (6 more finished, in the next message), 4 still running]");
+  assert.equal(lines[0], "[cloud jobs: 10 results available (6 more with results, in the next message), 4 still watching]");
   for (let i = 1; i <= 10; i++) assert.equal(lines[i], `#${i} run run-${i}: completed, $0.05 — ${i % 2 ? "not put in: the person said no" : "put into the folder"}`);
   for (let i = 1; i <= 10; i++) assert.match(first.text, new RegExp(`decision ${i}\\.`), `#${i}'s decision is whole`);
   assert.match(first.text, /\[report cut — foldrun report run-1 --to desk has all of it\]/);
   const rest = cloudNewsBlock(done.slice(first.used), { running: 4, ws: "desk" });
   assert.equal(rest.used, 6);
-  assert.match(rest.text, /^\[cloud jobs: 6 finished, 4 still running\]/);
+  assert.match(rest.text, /^\[cloud jobs: 6 results available, 4 still watching\]/);
   const all = cloudNewsText(done, { running: 0, ws: "desk" });
   for (let i = 1; i <= 16; i++) assert.equal(all.split(`--- #${i} (run run-${i})`).length, 2, `#${i} once`);
   assert.deepEqual(cloudNewsBlock([], { running: 0, ws: "desk" }), { text: "", used: 0 });
   // A long file list is cut in its middle; the decision and the kept patch's path stay.
   const long = cloudNewsBlock([{ n: 1, id: "run-1", task: "t", status: "completed", cost: 0.01, reply: "r", outcome: "partly put into the folder (1 of 300 files)", changes: `It changed ${Array.from({ length: 300 }, (_, i) => `f${i}.ts`).join(", ")}. Put in: f0.ts. Refused: the rest. The whole patch is kept at /tmp/p-run-1.patch.` }], { running: 0, ws: "desk" });
   assert.match(long.text, /It changed f0\.ts, [^\n]* … [^\n]*The whole patch is kept at \/tmp\/p-run-1\.patch\./);
-  assert.match(cloudStillRunningText(3), /3 still running[\s\S]*wait: true/);
+  assert.match(cloudStillRunningText(3), /still watching 3[\s\S]*wait: true/);
+  assert.match(cloudNewsBlock([{ n: 1, id: "run-1", task: "t", status: "unknown", cost: NaN, reply: "" }], { running: 0, ws: "desk" }).text, /^\[cloud jobs: 1 results available, none still being watched\]/);
 });
 
 test("the choice to be asked first is kept with the person's code prefs, and nothing else is changed", async () => {
@@ -229,4 +231,49 @@ test("the tool the model is offered names path for a folder of repositories", as
   assert.equal(props.path.type, "string");
   assert.match(props.path.description, /git repository inside this folder, relative to it[\s\S]*never \.\., an absolute path, or a link out/);
   assert.match(tool.description, /not itself a git repository but holds some[\s\S]*pass path/);
+});
+
+test("cloudReadDecision (FOL-564): only the platform's own refusal gives up; a slow or failed read is tried again", () => {
+  for (const status of [401, 403, 404, 400, 409]) assert.equal(cloudReadDecision({ status }).retry, false, String(status));
+  for (const status of [500, 502, 503, 504, 429, 408]) assert.equal(cloudReadDecision({ status }).retry, true, String(status));
+  assert.equal(cloudReadDecision(new Error("fetch failed")).retry, true, "a network error");
+  assert.equal(cloudReadDecision(Object.assign(new Error("timed out"), { name: "TimeoutError" })).retry, true, "a timeout");
+  assert.equal(cloudReadDecision(undefined).retry, true);
+  // An API-version refusal is the platform's verdict, final even with no status on it (and with the 400 it carries).
+  assert.equal(cloudReadDecision(Object.assign(new Error("refused"), { definite: true })).retry, false, "definite, no status");
+  assert.equal(cloudReadDecision(Object.assign(new Error("refused"), { definite: true, status: 400 })).retry, false, "definite, 400");
+});
+
+test("cloudReadDelayMs: 2 s growing to 30 s; the budget is 30 minutes", () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 20].map((n) => cloudReadDelayMs(n)), [2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+  assert.equal(cloudReadDelayMs(3, 5), 20);
+  assert.equal(CLOUD_SIGHT_BUDGET_MS, 30 * 60_000);
+});
+
+test("cloudUnseenNote: the run may still be running and was not stopped; how to look, how to stop, not to start it again", () => {
+  const n = cloudUnseenNote("run-1", "desk", "the run is gone");
+  assert.match(n, /may still be running/);
+  assert.match(n, /NOT stopped/);
+  assert.match(n, /foldrun runs run-1 --to desk/);
+  assert.match(n, /foldrun stop run-1 --to desk/);
+  assert.match(n, /Do not start it again unless the person asks\./);
+});
+
+test("isCloudRunRecord (FOL-564): only one of the five statuses, for the requested run, is a verdict", () => {
+  for (const status of ["queued", "running", "awaiting-approval", "completed", "failed"]) assert.equal(isCloudRunRecord({ status, runId: "r1" }, "r1"), true, status);
+  assert.equal(isCloudRunRecord({ status: "completed", id: "r1" }, "r1"), true);
+  for (const bad of [{ status: "unavailable" }, { status: "unavailable", runId: "r1" }, { status: "completed" }, { status: "completed", runId: "r2" }, { status: "", runId: "r1" }, null, "completed"]) {
+    assert.equal(isCloudRunRecord(bad, "r1"), false, JSON.stringify(bad));
+  }
+});
+
+test("cloudSummaryRun (FOL-564): a wait summary keeps its result and cost, and marks the details as unread", () => {
+  const run = cloudSummaryRun({ runId: "r1", status: "completed", result: "All done.", costUsd: 0.42, steps: [{ agent: "coder" }] }, "r1");
+  assert.equal(run.status, "completed");
+  assert.equal(run.detailUnavailable, true);
+  assert.equal(run.steps.at(-1).result, "All done.");
+  assert.equal(run.steps.reduce((n: number, s: any) => n + (s.costUsd ?? 0), 0), 0.42);
+  assert.equal(run.snapshot, undefined, "no folder claim either way");
+  const full = { id: "r1", status: "completed", steps: [{ agent: "coder", result: "x", costUsd: 1 }] };
+  assert.equal(cloudSummaryRun(full, "r1"), full, "a full record is left as it is");
 });

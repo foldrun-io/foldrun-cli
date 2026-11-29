@@ -20,6 +20,73 @@ export const CLOUD_WAIT_MS = 5 * 60_000;
 /** What one delivery of results may hold: the engine keeps 20,000 characters of a block, so this stays under it. */
 const NEWS_CHARS = 18_000;
 
+/** How long a job may stay unseen (no good read of its run) before it is delivered as "unknown": 30 minutes. */
+export const CLOUD_SIGHT_BUDGET_MS = 30 * 60_000;
+
+/** The platform's five run statuses; any other string is not a verdict about the run. */
+export const CLOUD_RUN_STATUSES = ["queued", "running", "awaiting-approval", "completed", "failed"];
+
+/**
+ * Whether `body` is the platform's record (or wait summary) of run `id`: an object with one of the five statuses
+ * and an `id` or `runId` that is the requested run (FOL-564). `{"status":"unavailable"}` or another run's record is not.
+ * @param {any} body @param {string} id
+ */
+export function isCloudRunRecord(body, id) {
+  if (!body || typeof body !== "object" || !CLOUD_RUN_STATUSES.includes(body.status)) return false;
+  const named = [body.id, body.runId].filter((x) => x !== undefined && x !== null);
+  return named.length > 0 && named.every((x) => String(x) === String(id));
+}
+
+/**
+ * A run record made from the wait response alone, for when the detail read failed after the platform said the run
+ * ended. `result` and `costUsd` sit at the top of the wait response, not in steps, so they are carried as one
+ * step; `detailUnavailable` tells the patch step that nothing is known about the folder's changes.
+ * @param {any} summary @param {string} id
+ */
+export function cloudSummaryRun(summary, id) {
+  const steps = Array.isArray(summary.steps) ? summary.steps : [];
+  // A full record (steps that carry their own result or cost) is left as it is.
+  if (steps.some((/** @type {any} */ x) => x && (x.result !== undefined || x.costUsd !== undefined))) return summary;
+  const cost = Number(summary.costUsd);
+  return {
+    ...summary,
+    id,
+    steps: [...steps, { agent: null, result: typeof summary.result === "string" ? summary.result : "", costUsd: Number.isFinite(cost) ? cost : 0 }],
+    detailUnavailable: true,
+  };
+}
+
+/**
+ * Whether a failed read of a run is worth trying again (FOL-564). Only the platform's own verdict about the run
+ * ends a job; losing sight of it says nothing about the run. A sign-in refusal (401/403), a 404 (the run is gone)
+ * or any other 4xx the platform means is final; a network error, a timeout (no status), 408, 429 and every 5xx retry.
+ * @param {any} err
+ * @returns {{ retry: boolean, why: string }}
+ */
+export function cloudReadDecision(err) {
+  // The platform answered and did nothing (an API-version refusal): final, whatever its status says.
+  if (err?.definite === true) return { retry: false, why: "the platform refused the request" };
+  const status = Number(err?.status);
+  if (!Number.isFinite(status) || status <= 0) return { retry: true, why: "no answer" };
+  if (status === 401 || status === 403) return { retry: false, why: "sign-in refused" };
+  if (status === 404) return { retry: false, why: "the run is gone" };
+  if (status === 408 || status === 429 || status >= 500) return { retry: true, why: `HTTP ${status}` };
+  return { retry: false, why: `HTTP ${status}` };
+}
+
+/** The wait before the n-th retry (1-based): 2 s growing to 30 s; `base` is settable so tests need not sleep. */
+export function cloudReadDelayMs(/** @type {number} */ n, base = 2000) {
+  return Math.min(30_000, base * 2 ** Math.max(0, n - 1));
+}
+
+/**
+ * The note of a job whose run could not be seen any more. The run is NOT stopped.
+ * @param {string} id @param {string} ws @param {string} why
+ */
+export function cloudUnseenNote(id, ws, why) {
+  return `Lost sight of this run (${why}). That says nothing about the run: it may still be running, and it was NOT stopped. \`foldrun runs ${id} --to ${ws}\` shows what it is doing; \`foldrun stop ${id} --to ${ws}\` stops it if the person wants that. Do not start it again unless the person asks.`;
+}
+
 /** The tasks a cloud_jobs call names, or why they cannot be run. */
 export function cloudTasks(/** @type {unknown} */ input) {
   const raw = /** @type {{ tasks?: unknown }} */ (input ?? {}).tasks;
@@ -181,7 +248,7 @@ export function cloudNewsBlock(done, o) {
   for (let k = Math.min(done.length, NEWS_JOBS); k >= 1; k--) {
     const some = done.slice(0, k);
     const later = done.length - k;
-    const head = [`[cloud jobs: ${k} finished${later ? ` (${later} more finished, in the next message)` : ""}${o.running ? `, ${o.running} still running` : ", none still running"}]`];
+    const head = [`[cloud jobs: ${k} results available${later ? ` (${later} more with results, in the next message)` : ""}${o.running ? `, ${o.running} still watching` : ", none still being watched"}]`];
     for (const r of some) head.push(`#${r.n} run ${r.id}: ${r.status}, ${usd(r.cost)}${r.outcome ? ` — ${r.outcome}` : ""}`);
     const summary = head.join("\n");
     const fixed = some.map((r) => {
@@ -219,5 +286,5 @@ export function cloudNewsText(/** @type {CloudResult[]} */ done, /** @type {{ ru
 
 /** The nudge given once when the agent ends its reply with jobs still running. */
 export function cloudStillRunningText(/** @type {number} */ running) {
-  return `[cloud jobs: ${running} still running. Their results have not reached you. Call cloud_jobs with wait: true to collect them before you finish, unless the person asked you not to wait; if you end the reply now, they are waited for and their results go with the person's next message.]`;
+  return `[cloud jobs: still watching ${running}. Their results have not reached you. Call cloud_jobs with wait: true to collect them before you finish, unless the person asked you not to wait; if you end the reply now, they are waited for and their results go with the person's next message.]`;
 }
