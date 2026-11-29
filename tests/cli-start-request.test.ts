@@ -579,7 +579,7 @@ test("R3-2. a deleted run is 'started, since deleted' on every path, also when t
   const stop2 = new AbortController();
   const c2 = await platform(() => { stop2.abort(); return gone; });
   const s: any = { url: c2.url, flags, ws: "desk", dir: folder(), agent: "coder", context: "c", here: {} };
-  const [res] = await noisy(() => runCloudSub(s, { agent: "coder", prompt: "x", description: "d" }, stop2.signal, { pause: () => {}, resume: () => {} }));
+  const [res] = await noisy(() => runCloudSub(s, { agent: "coder", prompt: "x", description: "d" }, stop2.signal, { say: () => {} }));
   c2.close();
   assert.doesNotMatch(res!.text, /Nothing was started/);
   assert.match(res!.text, /WAS started and its run has since been deleted/);
