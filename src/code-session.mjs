@@ -238,7 +238,7 @@ export function commandMenu(name, st) {
         choices: [
           ...whereChoices(st.repo !== false).map((x) => ({ v: `/where ${WHERE_WORD[x.v]}`, name: x.name, note: x.note })),
           st.web === "here"
-            ? { v: "/where web cloud", name: "The web in the cloud", note: "search and fetch on foldrun's servers, browse in a fresh cloud browser (the default)" }
+            ? { v: "/where web cloud", name: "The web in the cloud", note: "search, fetch and extract on foldrun's servers, browse in a fresh cloud browser (the default)" }
             : { v: "/where web here", name: "The web on this computer", note: "search and fetch from your connection, browse in your Chrome window (now: in the cloud)" },
           { v: "/where send ", name: "Send one task to the cloud…", note: st.repo !== false ? "it runs on a copy there; you stay where you are" : "needs git — offered when you pick it", ask: "the task" },
         ],
@@ -268,7 +268,7 @@ export function commandMenu(name, st) {
           // Web calls (FOL-383; owner, 26 Nov 2026): unasked by default, asked on request.
           st.webAsk === true
             ? { v: "/permissions web bypass", name: "Web calls without asking", note: "search, fetch and cloud browse run unasked (the default)" }
-            : { v: "/permissions web ask", name: "Ask before web calls", note: st.web === "here" ? "each search, fetch and browse is asked first" : "a cloud browse is asked first; search and fetch in the cloud cannot be (/where web here)" },
+            : { v: "/permissions web ask", name: "Ask before web calls", note: st.web === "here" ? "each search, fetch and browse is asked first" : "a cloud browse is asked first; search, fetch and extract in the cloud cannot be (/where web here)" },
           // Starting cloud jobs (FOL-382; owner, 26 Nov 2026): unasked by default, asked on request. Last, so the rows before keep their numbers.
           st.cloudAsk === true
             ? { v: "/permissions cloud bypass", name: "Cloud jobs without asking", note: "they start unasked (the default); a job's changes are still asked" }
@@ -761,6 +761,29 @@ export function friendlyTool(/** @type {unknown} */ name) {
   if (!mcp) return n;
   const words = mcp[1].replace(/_/g, " ");
   return `${words[0].toUpperCase()}${words.slice(1)}`;
+}
+
+/**
+ * A server tool the gateway ran itself (FOL-304, FOL-519), as a label a person reads: web_search → Search,
+ * web_fetch → Fetch, web_browse → Browse, foldrun_<name> → its name capitalised, underscores as spaces
+ * (foldrun_extract → Extract). Any other name the same way; none at all → Search, as before.
+ */
+export function serverToolLabel(/** @type {unknown} */ name) {
+  const n = String(name ?? "").trim();
+  const known = /** @type {Record<string, string>} */ ({ web_search: "Search", web_fetch: "Fetch", web_browse: "Browse" })[n];
+  if (known) return known;
+  const words = n.replace(/^foldrun_/, "").replace(/_/g, " ").trim();
+  return words ? `${words[0].toUpperCase()}${words.slice(1)}` : "Search";
+}
+
+/** What is shown after that label: the query of a search, the url of a fetch, browse or extract; else either. */
+export function serverToolSubject(/** @type {unknown} */ name, /** @type {any} */ input) {
+  const q = input && typeof input === "object" ? input : {};
+  const n = String(name ?? "").trim();
+  const str = (/** @type {unknown} */ v) => (typeof v === "string" ? v : "");
+  if (n === "web_search") return str(q.query);
+  if (n === "web_fetch" || n === "web_browse" || n === "foldrun_extract") return str(q.url);
+  return str(q.query) || str(q.url);
 }
 
 /**

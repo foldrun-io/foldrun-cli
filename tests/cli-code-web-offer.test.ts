@@ -166,6 +166,29 @@ test("the project's or account's AGENTS.md narrows the web for every agent: disa
   }
 });
 
+test("foldrun_extract (FOL-519, Codex): offered where fetch may go; web.actions without fetch, or disallowedTools in any form, takes it away", { skip, timeout: 240_000 }, async () => {
+  const withExtract = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129` });
+  const plain = "---\nname: coder\n---\nYou code.\n";
+  const cases: [string, { project?: string; account?: string }, string[]][] = [
+    ["nothing narrows it", {}, ["web_search", "web_fetch", "foldrun_extract"]],
+    ["web.actions: [search] — no fetch, so no extract", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search"]],
+    ["web.actions: [search, fetch]", { project: "---\nweb:\n  actions: [search, fetch]\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"]],
+    ["disallowedTools as one name", { project: "---\ndisallowedTools: foldrun_extract\n---\n" }, ["web_search", "web_fetch"]],
+    ["disallowedTools as a comma string", { account: "---\ndisallowedTools: \"web_search, extract\"\n---\n" }, ["web_fetch"]],
+  ];
+  for (const [why, files, want] of cases) {
+    const x = await session(plain, withExtract, files);
+    try {
+      let at = await x.t.until(/\w ❯ /);
+      at = await x.send("hello", 1, at);
+      assert.deepEqual(x.types(0), want, why);
+      await x.close();
+    } finally {
+      x.stop();
+    }
+  }
+});
+
 test("/where web names why search and fetch were not offered: the platform's copy of the agent turns the web off (FOL-332, FOL-412)", { skip, timeout: 120_000 }, async () => {
   const x = await session("---\nname: coder\ntools: [write, code]\ndisallowedTools: [web]\n---\nYou code.\n", announces);
   try {
@@ -173,7 +196,7 @@ test("/where web names why search and fetch were not offered: the platform's cop
     at = await x.send("hello", 1, at);
     assert.deepEqual(x.types(0), []);
     x.t.send("/where web\r");
-    await x.t.until(/last turn offered no search or fetch — agents\/coder\/agent\.md in the project desk on the platform[^\n]*turns the web off: disallowedTools: \[web\]/, at);
+    await x.t.until(/last turn offered no search, fetch or extract — agents\/coder\/agent\.md in the project desk on the platform[^\n]*turns the web off: disallowedTools: \[web\]/, at);
     await x.close();
   } finally {
     x.stop();
@@ -187,7 +210,7 @@ test("a gateway ask that failed is made again at the next message, and /where we
     at = await x.send("hello", 1, at);
     assert.deepEqual(x.types(0), [], "the first ask failed: nothing offered");
     x.t.send("/where web\r");
-    at = await x.t.until(/last turn offered no search or fetch — the gateway answered GET \/v1\/models with 503[^\n]*asked again at the next message/, at);
+    at = await x.t.until(/last turn offered no search, fetch or extract — the gateway answered GET \/v1\/models with 503[^\n]*asked again at the next message/, at);
     at = await x.send("again", 2, at);
     assert.deepEqual(x.types(1), ["web_search", "web_fetch"], "asked again, and offered");
     x.t.send("/where web\r");

@@ -79,7 +79,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
   return { send: (t: string) => child.stdin.write(t), until, done, ended, out: () => out, child };
 }
 
-function sse(content: Array<{ type: "text"; text: string } | { type: "thinking"; thinking: string } | { type: "tool_use"; id: string; name: string; input: unknown }>, stop?: string, usage: Record<string, number> = {}) {
+function sse(content: Array<{ type: "text"; text: string } | { type: "thinking"; thinking: string } | { type: "tool_use" | "server_tool_use"; id: string; name: string; input: unknown }>, stop?: string, usage: Record<string, number> = {}) {
   const ev = (e: Record<string, unknown>) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
   let out = ev({ type: "message_start", message: { id: "m", model: "claude-sonnet-test", usage: { input_tokens: 100, output_tokens: 1, ...usage } } });
   content.forEach((b, index) => {
@@ -91,7 +91,7 @@ function sse(content: Array<{ type: "text"; text: string } | { type: "thinking";
       if (b.thinking) out += ev({ type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: b.thinking } });
       out += ev({ type: "content_block_delta", index, delta: { type: "signature_delta", signature: "sig" } });
     } else {
-      out += ev({ type: "content_block_start", index, content_block: { type: "tool_use", id: b.id, name: b.name, input: {} } });
+      out += ev({ type: "content_block_start", index, content_block: { type: b.type, id: b.id, name: b.name, input: {} } });
       out += ev({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(b.input) } });
     }
     out += ev({ type: "content_block_stop", index });
@@ -1870,7 +1870,14 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
   const turns = [
-    () => sse([{ type: "text", text: "First answer." }]),
+    // What the gateway ran itself (FOL-519): each shown by its own name, with its query or url.
+    () => sse([
+      { type: "server_tool_use", id: "srv1", name: "web_search", input: { query: "node release dates" } },
+      { type: "server_tool_use", id: "srv2", name: "web_fetch", input: { url: "https://example.com/page" } },
+      { type: "server_tool_use", id: "srv3", name: "foldrun_extract", input: { url: "https://example.com/scan.pdf", ocr: true } },
+      { type: "server_tool_use", id: "srv4", name: "foldrun_docs_lookup", input: { query: "flows" } },
+      { type: "text", text: "First answer." },
+    ], "end_turn"),
     () => sse([{ type: "text", text: "Second answer." }]),
   ];
   const s = await serve({
@@ -1885,19 +1892,25 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
     },
-  }, { headers: { "foldrun-server-tools": "web_search_20250305,web_fetch_20250910,foldrun_web_browse_20251125" } });
+  }, { headers: { "foldrun-server-tools": "web_search_20250305,web_fetch_20250910,foldrun_web_browse_20251125,foldrun_extract_20261129" } });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-s304", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
   try {
     let at = await t.until(/\w ❯ /);
     t.send("hello\r");
+    const sent = at;
     at = await t.until(/First answer\./, at, 30_000);
+    await t.until(/● Search node release dates · on foldrun's servers/, sent, 1_000);
+    await t.until(/● Fetch https:\/\/example\.com\/page · on foldrun's servers/, sent, 1_000);
+    await t.until(/● Extract https:\/\/example\.com\/scan\.pdf · on foldrun's servers/, sent, 1_000);
+    await t.until(/● Docs lookup flows · on foldrun's servers/, sent, 1_000);
     at = await t.until(/\w ❯ /, at, 30_000);
     t.send("again\r");
     await t.until(/Second answer\./, at, 30_000);
     const types = (n: number) => (asked[n].tools ?? []).filter((x: any) => x.type).map((x: any) => `${x.type}:${x.name}`);
     // The gateway was asked once before the first turn (its models answer carries the header).
     assert.ok((s as any).seen.some((x: any) => x.url === "/v1/models" && x.headers.authorization === "Bearer k"), "asked with the session's key (the sign-in), as the engine sends it");
-    assert.deepEqual(types(0), ["web_search_20250305:web_search"], "search only: the agent's web.actions do not hold fetch");
+    // Extract (FOL-519) downloads a URL, so it goes where fetch may: not here; browse is not either (the session's web tool browses).
+    assert.deepEqual(types(0), ["web_search_20250305:web_search"], "search only of the web actions: the agent's web.actions do not hold fetch, so neither fetch nor extract");
     assert.deepEqual(types(1), ["web_search_20250305:web_search"]);
     t.send("/where local\r");
     at = await t.until(/This computer only/, 0, 15_000);

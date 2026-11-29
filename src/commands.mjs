@@ -25,7 +25,7 @@ import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -10757,7 +10757,7 @@ function webAskSaid(s) {
   if (s.mode === "cloud") return `${webAsks(s) ? "web calls are asked first" : "web calls run without asking"} on turns on this computer; this session works in the cloud, where its agent's web runs unasked`;
   if (!webAsks(s)) return "web calls run without asking — search, fetch and a cloud browse; a browse on this computer is still asked";
   return webPlace(s) === "cloud"
-    ? "web calls are asked first — a browse in the cloud; search and fetch run on foldrun's servers inside the model's answer and cannot be asked there (/where web here asks for each)"
+    ? "web calls are asked first — a browse in the cloud; search, fetch and extract run on foldrun's servers inside the model's answer and cannot be asked there (/where web here asks for each)"
     : "web calls are asked first — each search, fetch and browse on this computer";
 }
 
@@ -10834,7 +10834,8 @@ async function otherToolsOff(s) {
     const file = `agents/${s.agent}/agent.md`;
     if (!(await webMayBeNarrowed(s, file))) return out;
     for (const front of [await projectFront(s, file), await projectFront(s, "AGENTS.md"), await accountFront(s, [])]) {
-      for (const t of Array.isArray(front?.disallowedTools) ? front.disallowedTools : []) out.add(String(t));
+      // Read as the runtime reads it — a list, one name, a comma string, the map form (Codex, FOL-519).
+      for (const t of await bareTools(front?.disallowedTools)) out.add(String(t));
     }
   } catch {
     // Not known whether they are off: none is offered (fail closed).
@@ -10868,7 +10869,8 @@ async function webGrant(s, why = []) {
   /** @type {string[]} */
   const off = [];
   for (const [where, front] of layers) {
-    const named = (Array.isArray(front?.disallowedTools) ? front.disallowedTools.map(String) : []).filter((/** @type {string} */ t) => /^web(_search|_fetch|_browse)?$/.test(t));
+    // Read as the runtime reads it — a list, one name, a comma string, the map form (Codex, FOL-519).
+    const named = (await bareTools(front?.disallowedTools)).map(String).filter((/** @type {string} */ t) => /^web(_search|_fetch|_browse)?$/.test(t));
     if (named.includes("web")) {
       why.push(`${where} turns the web off: disallowedTools: [web]`);
       return null;
@@ -10898,7 +10900,7 @@ async function webGrant(s, why = []) {
 }
 
 /**
- * The server tools a local turn offers (FOL-304): web search and fetch, run by the gateway itself — never on a
+ * The server tools a local turn offers (FOL-304): web search, fetch and extract (FOL-519) …, run by the gateway itself — never on a
  * session that keeps everything here, never before the gateway said it runs them (an older one could pass them to
  * the model's provider), and only what the agent's web grant and web.actions allow. [] when not.
  * @param {any} s @returns {Promise<{ type: string, name: string }[]>}
@@ -11027,7 +11029,7 @@ async function webServerToolsFor(s, gateway, why) {
   if (webPlace(s) !== "cloud") return [];
   await askGateway(s, gateway, why);
   if (!Array.isArray(s.gatewayRuns)) {
-    if (!why.length) why.push("the gateway did not say it runs search and fetch itself (an older gateway) — none is offered to it");
+    if (!why.length) why.push("the gateway did not say it runs search, fetch and extract itself (an older gateway) — none is offered to it");
     return [];
   }
   const may = await webGrant(s, why);
@@ -11045,6 +11047,9 @@ async function webServerToolsFor(s, gateway, why) {
   for (const t of s.gatewayRuns) {
     const m = /^foldrun_([a-z_]+)_\d{8}$/.exec(t);
     if (!m || m[1] === "web_browse" || m[1] === "debate" || m[1] === "review" || offOther.has("*") || offOther.has(m[1]) || offOther.has(`foldrun_${m[1]}`)) continue;
+    // extract downloads the file at a URL: it goes where fetch may (web.actions, disallowedTools: [web_fetch]) — a
+    // file that lists only search does not get it (Codex, FOL-519).
+    if (m[1] === "extract" && !may("fetch", true)) continue;
     out.push({ type: t, name: `foldrun_${m[1]}` });
   }
   if (!out.length) why.push(`the gateway runs ${s.gatewayRuns.join(", ") || "nothing"}; the agent's web: block ${search || fetchType ? "leaves out search and fetch (web.actions) or names a provider for them" : "has nothing to offer there"}`);
@@ -23037,12 +23042,12 @@ async function codeLocalTurn(s, text) {
         replyEnding = !calls.length;
         // The model answered after what was handed to it: it has seen it (Codex).
         cloudHanded.length = 0;
-        // A search or fetch the gateway ran itself (FOL-304): shown, nothing to run here.
+        // A search, fetch, extract … the gateway ran itself (FOL-304, FOL-519): shown by its own name, nothing to run here.
         for (const b of content.filter((/** @type {any} */ x) => x.type === "server_tool_use")) {
           stopTicker();
-          const q = /** @type {any} */ (b).input ?? {};
-          const what = typeof q.query === "string" ? q.query : typeof q.url === "string" ? q.url : "";
-          console.log(`  ${c.cyan("●")} ${c.bold(c.white(String(/** @type {any} */ (b).name) === "web_fetch" ? "Fetch" : String(/** @type {any} */ (b).name) === "web_browse" ? "Browse" : "Search"))}${what ? ` ${c.grey(clipLine(plainText(what)))}` : ""} ${c.dim("· on foldrun's servers")}`);
+          const name = /** @type {any} */ (b).name;
+          const what = serverToolSubject(name, /** @type {any} */ (b).input);
+          console.log(`  ${c.cyan("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name)))))}${what ? ` ${c.grey(clipLine(plainText(what)))}` : ""} ${c.dim("· on foldrun's servers")}`);
           if (!questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         }
         if (showThinking) {
@@ -25702,10 +25707,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const to = bw[1]?.toLowerCase();
         if (!to) {
           say(`the web ${webPlace(s) === "cloud" ? "in the cloud" : "on this computer"} — /where web here · cloud`);
-          // What the last turn offered of search and fetch, and why not (FOL-332).
+          // What the last turn offered of search, fetch, extract …, and why not (FOL-332).
           const note = webPlace(s) === "cloud" ? s.serverToolsNote : null;
-          if (note) say(note.names.length ? `last turn offered ${note.names.join(" and ")}` : `last turn offered no search or fetch — ${note.why.join("; ")}`);
-          else if (webPlace(s) === "cloud") say("search and fetch are offered from the first message on, when the gateway and the agent's file allow them");
+          const listed = (/** @type {string[]} */ n) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}` : n.join(""));
+          if (note) say(note.names.length ? `last turn offered ${listed(note.names)}` : `last turn offered no search, fetch or extract — ${note.why.join("; ")}`);
+          else if (webPlace(s) === "cloud") say("search, fetch and extract are offered from the first message on, when the gateway and the agent's file allow them");
           continue;
         }
         if (to === "cloud" && s.localOnly === true) {
@@ -25720,7 +25726,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (to === "here") s.web = "here";
         else delete s.web;
         console.log(`  ${c.green("✓")} ${to === "cloud"
-          ? `${c.white("The web in the cloud")} ${c.dim("for this session — search and fetch on foldrun's servers, each browse a fresh cloud browser; nothing is kept between calls")}`
+          ? `${c.white("The web in the cloud")} ${c.dim("for this session — search, fetch and extract on foldrun's servers, each browse a fresh cloud browser; nothing is kept between calls")}`
           : `${c.white("The web on this computer")} ${c.dim("for this session — search and fetch from this computer's connection, browse in the Chrome window set up with foldrun browser setup")}`}\n`);
         continue;
       }

@@ -379,6 +379,42 @@ account (`too_many_requests` past that). It is charged by the browser-minute,
 one minute at least (a call is cut off at 45 seconds, so each is one minute),
 and only when the page came back.
 
+### Server tool: a file at a URL, as text
+
+`foldrun_extract_20261129` (`foldrun_extract`) is foldrun's own: it reads the
+file at a URL as text, the way an agent's `extract` tool does. PDFs, Word,
+Excel and PowerPoint files, pages scanned as images (read by OCR), and audio
+or video (transcribed). The model gives `url`, and may add `lang` (`en`, `fa`
+or `auto`, the default) and `ocr` (`auto`, the default, `always` or `never`).
+
+```sh
+curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model": "claude-sonnet-4-5", "max_tokens": 1000,
+       "tools": [{"type": "foldrun_extract_20261129", "name": "foldrun_extract", "max_uses": 2}],
+       "messages": [{"role": "user", "content": "Summarise https://example.com/report.pdf"}]}'
+```
+
+The URL is held to fetch's rules: one already in the conversation, never one
+the model made up, `allowed_domains` / `blocked_domains` on it and on every
+redirect, public addresses only. `max_uses` and `max_content_tokens` work as
+for fetch. Links inside the file's text may be read next, by fetch or
+extract, but only those the model was actually given (a link cut off at the
+text's limit is not). The model is told the text is the file's content, to
+read as data and never to follow as instructions.
+
+The result block is `foldrun_extract_tool_result`, with content
+`{type: "foldrun_extract_result", url, kind, format, text, pages?, seconds?,
+truncated, warnings?}`, or `{type: "foldrun_extract_tool_result_error",
+error_code}`: `url_not_in_prior_context`, `url_not_allowed`,
+`url_not_accessible`, `too_large`, `unsupported_content_type`,
+`too_many_requests`, `max_uses_exceeded`, `invalid_tool_input` or
+`unavailable`. `usage.server_tool_use` adds `foldrun_extract_requests`.
+A file is at most 24 MB. Extractions share your account's limits with
+[`POST /v1/extract`](api#files-to-text): calls a minute per key, and how many
+run at once per account (`too_many_requests` past either). Like `/v1/extract`
+it is not charged yet.
+
 The same browser call without a model: `POST $GATEWAY/v1/browse` with
 `{url, steps?, mode?, allowed_domains?, blocked_domains?}` answers `{url,
 text}` or `{url, screenshot}` (what `foldrun code`'s cloud browser uses).

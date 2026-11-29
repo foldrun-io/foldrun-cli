@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {serve, raw, signIn, failing} from "./fake-platform.ts";
-import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, readHistory, appendHistory, lastSession, rememberSession, friendlyTool, friendlyError, folderRelative, formatSecs, formatBytes, formatCost, shortModel, homeTilde} from "../src/code-session.mjs";
+import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, readHistory, appendHistory, lastSession, rememberSession, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, formatSecs, formatBytes, formatCost, shortModel, homeTilde} from "../src/code-session.mjs";
 import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder} from "../src/code-session.mjs";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
@@ -433,6 +433,24 @@ test("sessions: the last conversation of a folder, only for the same project", (
   assert.equal(lastSession(f, "/x/y", "desk")?.context, "code-1");
   assert.equal(lastSession(f, "/x/y", "other"), null);
   assert.equal(lastSession(f, "/x/z", "desk"), null);
+});
+
+test("a server tool the gateway ran is labelled by its name, and shows its query or url (FOL-519)", () => {
+  assert.equal(serverToolLabel("web_search"), "Search");
+  assert.equal(serverToolLabel("web_fetch"), "Fetch");
+  assert.equal(serverToolLabel("web_browse"), "Browse");
+  assert.equal(serverToolLabel("foldrun_extract"), "Extract");
+  assert.equal(serverToolLabel("foldrun_docs_lookup"), "Docs lookup", "any other foldrun_<name>: capitalised, underscores as spaces");
+  assert.equal(serverToolLabel("foldrun_review"), "Review");
+  assert.equal(serverToolLabel("code_execution"), "Code execution", "not every other name is a search");
+  assert.equal(serverToolLabel(undefined), "Search", "no name at all: as before");
+  assert.equal(serverToolSubject("web_search", { query: "node 22 release", url: "https://x" }), "node 22 release");
+  assert.equal(serverToolSubject("web_fetch", { url: "https://example.com/a", query: "q" }), "https://example.com/a");
+  assert.equal(serverToolSubject("web_browse", { url: "https://example.com/b" }), "https://example.com/b");
+  assert.equal(serverToolSubject("foldrun_extract", { url: "https://example.com/scan.pdf", lang: "de", ocr: true }), "https://example.com/scan.pdf");
+  assert.equal(serverToolSubject("web_search", { url: "https://x" }), "", "a search shows its query, nothing else");
+  assert.equal(serverToolSubject("foldrun_other", { url: "https://y" }), "https://y");
+  assert.equal(serverToolSubject("web_fetch", null), "");
 });
 
 test("appearance: verbs, folder paths, times, sizes, money, models", () => {
