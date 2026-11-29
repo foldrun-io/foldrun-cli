@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.5.0] — 2026-11-29
+
+- feat(cli): foldrun usage --calls, how your model calls through foldrun went (FOL-581) ([8e9aba9](https://github.com/foldrun-io/foldrun-cli/commit/8e9aba9))
+
 ## [39.4.3] — 2026-11-29
 
 - fix(code): the Starter plan is named "Starter", not "starter" (FOL-584) ([db6b8a1](https://github.com/foldrun-io/foldrun-cli/commit/db6b8a1))
