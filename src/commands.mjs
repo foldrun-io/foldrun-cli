@@ -2950,9 +2950,12 @@ function retryAfterMs(res, seconds) {
  * @param {string} url @param {string} apiPath @param {RequestInit} [init]
  * `retry: false` turns the one internal retry off: a caller that must see every send itself (startRun, FOL-482: a
  * 429 hidden by a retry, then a Ctrl-C before the second send, would read as "nothing was sent") owns the backoff.
- * @param {{ token?: string, seconds?: number, route?: boolean, retry?: boolean }} [opts]
+ * `deadline` (epoch ms, FOL-563): the request is ended there whatever `seconds` says, and once the time left is used
+ * up no route probing (switchAfterStall's /v1/version asks) runs after a stall — the next request still switches when
+ * the API's fronts are already known.
+ * @param {{ token?: string, seconds?: number, route?: boolean, retry?: boolean, deadline?: number }} [opts]
  */
-async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, route = true, retry = true } = {}) {
+async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, route = true, retry = true, deadline } = {}) {
   const routes = route && groupOf(url) ? credentialsDir() : null;
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   const method = (init.method ?? "GET").toUpperCase();
@@ -2975,19 +2978,25 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
    *  have been done (it is not sent again). */
   const rerouted = async (/** @type {unknown} */ err) => {
     if (!routes || !roadFailure(err)) return "";
-    const next = await switchAfterStall(routes, url, target.origin).catch(() => null);
+    const next = await switchAfterStall(routes, url, target.origin, deadline !== undefined ? { deadline } : {}).catch(() => null);
     const unknown = WRITE_METHODS.has(method) ? " — whether it was done is unknown; it was not sent again" : "";
     return `${unknown}${next ? `${unknown ? "; " : " — "}the next request goes through ${hostOf(next)}` : ""}`;
   };
+  // Whole milliseconds: AbortSignal.timeout refuses 1000.9999999999999 (1.001 s × 1000), before fetch runs (FOL-563).
+  const timeoutMs = () => Math.max(1, Math.floor(Math.min(seconds * 1000, deadline !== undefined ? deadline - Date.now() : Infinity)));
+  /** The clock as said in an error: what this request was actually given. */
+  let saidSeconds = seconds;
   const attempt = async () => {
     if (stop?.aborted || stopBefore?.aborted) throw Object.assign(new Error(`stopped before ${method} ${target.pathname} was sent`), { notSent: true });
     try {
-      return await fetch(target, { ...rest, headers, signal: stop ? AbortSignal.any([stop, AbortSignal.timeout(seconds * 1000)]) : AbortSignal.timeout(seconds * 1000) });
+      const ms = timeoutMs();
+      saidSeconds = ms === Math.floor(seconds * 1000) ? seconds : ms / 1000;
+      return await fetch(target, { ...rest, headers, signal: stop ? AbortSignal.any([stop, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms) });
     } catch (err) {
       const name = /** @type {any} */ (err)?.name;
       if (stop?.aborted) throw new Error(`stopped during ${method} ${target.pathname}`);
       if (name === "TimeoutError" || name === "AbortError") {
-        throw new Error(`${target.host} did not answer ${method} ${target.pathname} within ${seconds}s — FOLDRUN_TIMEOUT=<seconds> allows longer${await rerouted(Object.assign(new Error("stalled"), { name: "TimeoutError" }))}`);
+        throw new Error(`${target.host} did not answer ${method} ${target.pathname} within ${saidSeconds}s — FOLDRUN_TIMEOUT=<seconds> allows longer${await rerouted(Object.assign(new Error("stalled"), { name: "TimeoutError" }))}`);
       }
       throw new Error(`could not reach ${target.origin}${await rerouted(err)}`, { cause: err });
     }
@@ -3294,10 +3303,10 @@ async function renewedToken(url, flags) {
  * that is down — and used to be read as {} and reported as a bare "HTTP
  * 403". Now the status, the content-type and the first line say so.
  * @param {string} url @param {Record<string, any>} flags @param {string} apiPath @param {RequestInit} [init]
- * @param {{ seconds?: number, sent?: { token?: string }, retry?: boolean }} [opts] sent: filled with the token the call went as; retry: false — no internal retry (see remoteFetch)
+ * @param {{ seconds?: number, sent?: { token?: string }, retry?: boolean, deadline?: number }} [opts] sent: filled with the token the call went as; retry: false — no internal retry; deadline — see remoteFetch
  * @returns {Promise<any>}
  */
-async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry } = {}) {
+async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry, deadline } = {}) {
   const token = await renewedToken(url, flags);
   // Which sign-in the call went as, for a caller that keeps the answer for it (a renewal may change it).
   if (sent) sent.token = String(token ?? "");
@@ -3305,7 +3314,7 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry
     url,
     apiPath,
     { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } },
-    { token, seconds: seconds ?? timeoutSeconds(flags), ...(retry === false ? { retry: false } : {}) },
+    { token, seconds: seconds ?? timeoutSeconds(flags), ...(retry === false ? { retry: false } : {}), ...(deadline !== undefined ? { deadline } : {}) },
   );
   const text = await res.text();
   let body;
@@ -3401,11 +3410,31 @@ export function accountKey(_url, flags) {
   return "";
 }
 
-/** How long to wait between tries to learn what a lost start did; short, and settable so tests need not sleep. */
-const startBackoffMs = (/** @type {number} */ i) => {
+/** The first wait between tries to learn what a lost start did (it grows by cloudReadDelayMs); settable so tests need not sleep. */
+const startBackoffBase = () => {
   const set = Number(env("FOLDRUN_START_BACKOFF_MS"));
-  return Number.isFinite(set) && set >= 0 && env("FOLDRUN_START_BACKOFF_MS") !== undefined ? set : 500 * 2 ** i;
+  return Number.isFinite(set) && set >= 0 && env("FOLDRUN_START_BACKOFF_MS") !== undefined ? set : 500;
 };
+
+/** How long after its first send a start keeps trying through retryable failures (FOL-563): 2 minutes; settable for tests. */
+const START_BUDGET_MS = 2 * 60_000;
+const startBudgetMs = () => {
+  const set = Number(env("FOLDRUN_START_BUDGET_MS"));
+  return Number.isFinite(set) && set >= 0 && env("FOLDRUN_START_BUDGET_MS") !== undefined ? set : START_BUDGET_MS;
+};
+
+/** A wait that `signal` ends at once. @param {number} ms @param {AbortSignal} [signal] */
+const pause = (ms, signal) =>
+  new Promise((res) => {
+    if (signal?.aborted || ms <= 0) return void res(undefined);
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      res(undefined);
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
 
 /**
  * Where a start's id is kept until its run id is known, so a koder that is killed (or whose answer was lost) can
@@ -3522,10 +3551,14 @@ export async function runOfRequest(url, flags, ws, request) {
  * clears it only once the run id is validated or the start is known not to have happened.
  * @param {string} url @param {Record<string, any>} flags @param {string} ws @param {string} agent
  * @param {Record<string, any>} payload the body without `request`
- * @param {{ request: string, stopBefore?: AbortSignal, keep?: { dir: string, context?: string } }} o
+ * It keeps trying only while the first send is under START_BUDGET_MS old — checked right before every resend, the
+ * first START_TRIES included, and no wait is longer than what is left — and past START_TRIES sends only while the
+ * last failure is retryable (cloudReadDecision). While the resend guard is closed it keeps asking the read-only
+ * lookup, with backoff, inside the same budget. `onRetry` is told before each wait (by default a dim line on stderr).
+ * @param {{ request: string, stopBefore?: AbortSignal, keep?: { dir: string, context?: string }, onRetry?: (r: { attempt: number, why: string }) => void }} o
  * @returns {Promise<any>} the platform's answer, or { runId, request, recovered: true } for a run found by its id
  */
-export async function startRun(url, flags, ws, agent, payload, { request, stopBefore, keep }) {
+export async function startRun(url, flags, ws, agent, payload, { request, stopBefore, keep, onRetry }) {
   if (!REQUEST_ID_SHAPE.test(request)) throw new Error(`internal: ${JSON.stringify(request)} is not a request id the platform accepts`);
   const route = `/v1/workspaces/${enc(ws)}/agents/${enc(agent)}/run`;
   // The record only matters across a restart: within this process the same id on every send (body and
@@ -3559,29 +3592,71 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
   let firstSentAt = 0;
   /** Why a further send was not made: the id may no longer be honoured. @type {string} */
   let held = "";
-  for (let i = 0; i < START_TRIES; i++) {
-    if (i > 0 && !stopBefore?.aborted) await sleep(wait);
+  // How long it keeps trying (FOL-563): at least START_TRIES sends; past them, as long as the last failure is one
+  // cloudReadDecision retries and the first send is less than the budget old. The safety rules below are unchanged.
+  const budget = startBudgetMs();
+  const backoff = startBackoffBase();
+  /** Why the last try failed, and whether that failure is worth trying again. */
+  let lastWhy = "";
+  let lastRetry = true;
+  /** The time left of the budget, counted from the first send. */
+  const left = () => budget - (Date.now() - firstSentAt);
+  /** Retries told so far (sends and lookups alike). */
+  let told = 0;
+  const say = (/** @type {string} */ why) => {
+    const line = onRetry ?? (({ attempt: a, why: w }) => console.error(`  ${c.dim(`… ${w}; retrying (network) · attempt ${a}`)}`));
+    try {
+      line({ attempt: ++told, why });
+    } catch {
+      /* a line that cannot be shown changes nothing */
+    }
+  };
+  /** Ask before sending anything: the first send may have been taken. @returns {Promise<any>} */
+  const lookUp = async () => {
+    const found = await runOfRequest(url, flags, ws, request);
+    if (found) known();
+    return found;
+  };
+  out: for (let i = 0; ; i++) {
+    if (i >= START_TRIES && !lastRetry) break;
+    // FOL-563: no resend once the budget is spent — counted from the first send, the first START_TRIES included —
+    // and no wait longer than what is left of it. A spent budget still asks the lookup once (it starts nothing).
+    if (i > 0 && !stopBefore?.aborted && left() > 0) {
+      say(lastWhy);
+      await pause(Math.min(wait, left()), stopBefore);
+    }
     if (lost) {
-      // Ask before sending anything: the first send may have been taken.
-      const found = await runOfRequest(url, flags, ws, request);
-      if (found) {
-        known();
-        return found;
-      }
+      const found = await lookUp();
+      if (found) return found;
       if (stopBefore?.aborted) break; // stopped: no new send, and what the first did is unknown
     }
     // Never RESEND (same id) unless the id is surely honoured. A platform that has not shown it knows `request` keeps
     // only a header key, which can expire in 120 s when its worker died mid-request: no resend at all. One that knows
     // it is trusted for 20 hours from the first send (RESEND_LIMIT_MS), no longer.
-    if (firstSentAt && !knowsRequest.has(url)) {
-      held = "this platform has not shown it knows request ids, and an older one can forget the key within minutes — the same start is not sent again";
-      break;
+    // While that guard is closed the read-only lookup is still asked again, with backoff, inside the budget (FOL-563):
+    // one failed lookup on a fresh process is not the end of finding the run — and a lookup that lists rows carrying
+    // `request` opens the guard.
+    for (let n = 1; firstSentAt && !knowsRequest.has(url); n++) {
+      if (left() <= 0 || stopBefore?.aborted) {
+        held = "this platform has not shown it knows request ids, and an older one can forget the key within minutes — the same start is not sent again";
+        break out;
+      }
+      say("looking the start up by its id");
+      await pause(Math.min(cloudReadDelayMs(n, backoff), left()), stopBefore);
+      if (stopBefore?.aborted) continue;
+      const found = await lookUp();
+      if (found) return found;
     }
     if (firstSentAt && Date.now() - firstSentAt >= RESEND_LIMIT_MS) {
       held = "the first send is more than 20 hours old, past what the platform is sure to remember — the same start is not sent again";
       break;
     }
-    wait = startBackoffMs(i);
+    // Right before the resend: the backoff and the lookups may have used up the budget.
+    if (firstSentAt && left() <= 0) {
+      held = `the ${Math.round(budget / 1000)}s to keep trying ran out — the same start is not sent again`;
+      break;
+    }
+    wait = cloudReadDelayMs(i + 1, backoff);
     try {
       firstSentAt ||= Date.now();
       // retry: false — every send is seen here, so a 429 is never hidden by the transport's own retry (a Ctrl-C
@@ -3596,6 +3671,7 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
       // A 2xx that names no run (empty, not JSON, a proxy's page): the run may exist all the same.
       uncertain = true;
       lost = new Error(`the platform answered without naming a run (${plainText(JSON.stringify(got ?? null)).slice(0, 80)})`);
+      ({ retry: lastRetry, why: lastWhy } = cloudReadDecision(lost));
     } catch (err) {
       const e = /** @type {any} */ (err);
       if (e instanceof HttpError) {
@@ -3605,6 +3681,8 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
           wait = Math.min(e.retryAfterMs ?? 1000, 30_000);
           uncertain = true;
           lost ??= e;
+          lastRetry = true;
+          lastWhy = "the platform is still taking it";
           continue;
         }
         if (e.code === "request_reused") {
@@ -3631,6 +3709,7 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
       }
       uncertain = true;
       lost = e;
+      ({ retry: lastRetry, why: lastWhy } = cloudReadDecision(e));
     }
   }
   throw new StartUnknownError(request, ws, held ? `${held}; the last answer: ${plainText(explain(lost)).slice(0, 100)}` : plainText(explain(lost)).slice(0, 160), profileOfStart(flags), url);
@@ -4055,6 +4134,13 @@ class StreamIdle extends Error {
   }
 }
 
+/** The stream closed without `done` while the run was live: lost like a dropped connection (FOL-563). */
+class StreamEnded extends Error {
+  constructor() {
+    super("the run stream ended while the run is still live");
+  }
+}
+
 /**
  * An SSE frame's event name and data, read as the WHATWG spec says: every
  * `data:` line, joined with "\n", one leading space dropped from each. The
@@ -4083,18 +4169,27 @@ export function sseFields(frame) {
 /**
  * One connection to a run's stream, printed as frames land. Resolves with
  * the finished run on `done`, with the last run seen if the server ends it
- * first, and throws StreamIdle when nothing arrives for streamIdleSeconds.
+ * first and that run is finished, throws StreamEnded when it ends first with
+ * the run live (or no run seen), and StreamIdle when no valid run frame
+ * arrives for streamIdleSeconds — or, with `print.until`, by that time.
+ * Comments and heartbeats are not frames: a stream that sends only them
+ * hands control back like a quiet one (FOL-563).
  */
 async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print = {}) {
   const token = await renewedToken(url, flags);
   const idle = streamIdleSeconds();
   const target = new URL(`/v1/workspaces/${ws}/runs/${runId}/stream`, url);
   const ctrl = new AbortController();
+  /** The latest the stream is kept open without a valid run frame (followRemote's budget). @type {(() => number) | undefined} */
+  const until = /** @type {any} */ (print).until;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   const arm = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => ctrl.abort(new StreamIdle(idle)), idle * 1000);
+    const wait = Math.min(idle * 1000, until ? until() - Date.now() : Infinity);
+    // Cut by the budget, it says how long it actually waited.
+    const said = wait === idle * 1000 ? idle : Math.max(1, Math.round(wait / 1000));
+    timer = setTimeout(() => ctrl.abort(new StreamIdle(said)), Math.max(0, wait));
   };
   arm();
   try {
@@ -4109,6 +4204,9 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
       throw new Error(`could not reach ${target.origin}`, { cause: err });
     }
     if (!res.ok || !res.body) {
+      // The answer's body is never read: end it here, so a proxy that sends 503 headers and stalls the body does not
+      // keep a socket open per reconnect (FOL-563).
+      ctrl.abort();
       const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : "";
       throw new HttpError(`stream → HTTP ${res.status}${hint}`, res.status, {});
     }
@@ -4124,8 +4222,12 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
         if (ctrl.signal.aborted) throw ctrl.signal.reason;
         throw err;
       }
-      if (chunk.done) break;
-      arm();
+      if (chunk.done) {
+        // An orderly end with no `done` while the run is still live (or nothing came at all) is the connection
+        // going, not the run ending (FOL-563): the caller reads the run and reconnects.
+        if (!last || isLive(last)) throw new StreamEnded();
+        break;
+      }
       buffer += decoder.decode(chunk.value, { stream: true });
       let cut;
       while ((cut = buffer.indexOf("\n\n")) !== -1) {
@@ -4134,14 +4236,29 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
         const { event, data } = sseFields(frame);
         if (!event || !data) continue;
         if (event === "run") {
+          /** @type {any} */
+          let got;
           try {
-            last = JSON.parse(data);
+            got = JSON.parse(data);
+          } catch {
+            // a partial frame; the next one supersedes it
+            continue;
+          }
+          // Only a record of this run with one of the platform's statuses is a frame (FOL-563): anything else
+          // ({status:"unavailable"}, another run's record) is ignored — not stored, not shown, not contact, and
+          // never the run a clean end of the stream returns as finished.
+          if (!isCloudRunRecord(got, runId)) continue;
+          last = got;
+          try {
             printNew(last, seen, open, print);
+            // Contact: it restarts the clocks.
+            /** @type {any} */ (print).onContact?.();
             // The run as it now stands, to whoever follows it for more than its lines (a question it asks, FOL-298).
             /** @type {any} */ (print).onRun?.(last);
           } catch {
-            // a partial frame; the next one supersedes it
+            // as before: a frame that cannot be printed does not end the watch
           }
+          arm();
         } else if (event === "done") {
           try {
             await reader.cancel();
@@ -4162,16 +4279,59 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
  * Follow a run on a platform: the same server-sent events the dashboard's
  * run page reads, printed as they land. Resolves with the finished run.
  *
- * A stream that goes quiet is reconnected, up to three times, as long as
- * the run is still live — every `run` frame carries the whole run, so a
+ * A stream that goes quiet or drops is reconnected as long as the run is
+ * still live and was last seen (a frame, or a run read) within
+ * CLOUD_SIGHT_BUDGET_MS (FOL-563) — every `run` frame carries the whole run, so a
  * fresh connection IS the resume; `seen` keeps the lines already printed
  * from printing twice. It used to block `invoke --watch` and `logs
  * --follow` for as long as a stalled tunnel cared to keep the socket.
+ * Exported for tests.
  */
-async function followRemote(url, flags, ws, runId, seen = new Map(), open = new Map(), { holdOpen = false, skipResult = false, quiet = false, onRun = /** @type {((run: any) => void) | undefined} */ (undefined) } = {}) {
-  for (let attempt = 1; ; attempt++) {
+export async function followRemote(url, flags, ws, runId, seen = new Map(), open = new Map(), { holdOpen = false, skipResult = false, quiet = false, onRun = /** @type {((run: any) => void) | undefined} */ (undefined) } = {}) {
+  // FOL-563: resumed for as long as the run is live and the last good contact (a frame, or a run read that
+  // answered) is within the budget. The run is never stopped from here.
+  const budgetSet = Number(env("FOLDRUN_FOLLOW_BUDGET_MS"));
+  const budget = Number.isFinite(budgetSet) && budgetSet >= 0 && env("FOLDRUN_FOLLOW_BUDGET_MS") !== undefined ? budgetSet : CLOUD_SIGHT_BUDGET_MS;
+  const paceSet = Number(env("FOLDRUN_FOLLOW_BACKOFF_MS"));
+  const backoff = Number.isFinite(paceSet) && paceSet >= 0 && env("FOLDRUN_FOLLOW_BACKOFF_MS") !== undefined ? paceSet : 2000;
+  let lastGood = Date.now();
+  let attempt = 0;
+  /** A wait was cut to what was left of the budget: it ended at the deadline (no clock rounding can reopen it). */
+  let spent = false;
+  const lostFor = () => spent || Date.now() - lastGood >= budget;
+  /**
+   * One dim line, then the wait — never longer than what is left of the budget. `atLeast`: the server's
+   * Retry-After, in ms, when it sent one (FOL-563).
+   * @param {string} why @param {number} [atLeast]
+   */
+  const retrying = async (why, network = true, atLeast = 0) => {
+    attempt++;
+    // A stream that only went quiet while the run is live (a long step prints nothing) is not a network fault.
+    console.error(`  ${c.dim(`… ${plainText(why).slice(0, 160)}; ${network ? "retrying (network)" : "reconnecting"} · attempt ${attempt}`)}`);
+    const delay = Math.max(cloudReadDelayMs(attempt, backoff), Number.isFinite(atLeast) && atLeast > 0 ? atLeast : 0);
+    const left = budget - (Date.now() - lastGood);
+    if (delay >= left) spent = true;
+    await sleep(Math.max(0, Math.min(delay, left)));
+  };
+  /** @param {string} why @param {string} [status] */
+  const giveUp = (why, status) =>
+    new Error(
+      `${why} — lost sight of ${runId} for ${Math.round((Date.now() - lastGood) / 1000)}s while it is ${status ? `still ${status}` : "perhaps still running"} (it was NOT stopped) — \`foldrun logs ${runId} --to ${ws} --follow\` picks it up again, or ${appFor(url)}/dashboard/${ws}/runs/${runId}`,
+    );
+  const contact = () => {
+    lastGood = Date.now();
+    spent = false;
+    attempt = 0;
+  };
+  /** Why the last try failed, and the run's status then: past the deadline, the watch ends with them. */
+  let lastWhy = "";
+  /** @type {string | undefined} */
+  let lastStatus;
+  for (;;) {
+    // After any wait, never reopen the stream past the deadline: its first frame would reset the clock (FOL-563).
+    if (lastWhy && lostFor()) throw giveUp(lastWhy, lastStatus);
     try {
-      const run = await streamOnce(url, flags, ws, runId, seen, open, { skipResult, quiet, onRun });
+      const run = await streamOnce(url, flags, ws, runId, seen, open, { skipResult, quiet, onRun, onContact: contact, until: () => lastGood + budget });
       // holdOpen: the caller reads the run once more when the stream ended
       // with it still live, and flushes after — a start flushed here would
       // print a second time when that read brings its completion (Codex).
@@ -4181,30 +4341,53 @@ async function followRemote(url, flags, ws, runId, seen = new Map(), open = new 
       // A dropped connection (a laptop's network blinking: "terminated:
       // read ETIMEDOUT", 19 Nov 2026) is not the run ending: read the run
       // and follow it again, as when the stream goes quiet.
-      if (!(err instanceof StreamIdle) && !droppedConnection(err)) throw err;
-      // The read has its own three tries, apart from the stream's (Codex).
+      // So is a stream that ended without `done` while the run is live, and a retryable answer (408/429/5xx) when
+      // the stream is reopened (FOL-563).
+      const retryableAnswer = err instanceof HttpError && cloudReadDecision(err).retry;
+      if (!(err instanceof StreamIdle) && !(err instanceof StreamEnded) && !retryableAnswer && !droppedConnection(err)) throw err;
+      // Read the run: a network failure or a retryable answer is tried again inside the budget (Codex: the read
+      // has its own tries, apart from the stream's).
       let run;
-      for (let read = 1; ; read++) {
+      for (;;) {
+        // No read once the budget is spent: it would resume the watch past the deadline.
+        if (lostFor()) throw giveUp(String(err.message), lastStatus);
         try {
-          run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`);
+          // One GET, ended at the deadline: no transport retry (a 429/503 with Retry-After) that would send a
+          // second one after it, and no timeout longer than the time left (FOL-563).
+          // `deadline`: the read is ended there in whole milliseconds, and no route probing after a stall runs past it.
+          const deadline = lastGood + budget;
+          const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`, {}, { seconds: timeoutSeconds(flags), retry: false, deadline });
+          // Only a record of this run with one of the platform's statuses counts: a 200 with a proxy's page parses
+          // to {}, and {status:"unavailable"} is no verdict — neither is contact nor a finished run.
+          if (!isCloudRunRecord(got, runId)) throw Object.assign(new Error(`the platform's answer was not run ${runId}`), { notARun: true });
+          run = got;
+          // A read that came back after the deadline does not buy more time.
+          if (!lostFor()) lastGood = Date.now();
           break;
         } catch (readErr) {
-          if (!droppedConnection(readErr) || read >= 3) throw readErr;
-          console.error(`  ${c.dim(`… ${plainText(String(readErr?.message ?? readErr))}; reading the run again (${read}/3)`)}`);
-          await new Promise((r) => setTimeout(r, 1000 * read));
+          if (!(/** @type {any} */ (readErr)?.notARun) && !droppedConnection(readErr) && !cloudReadDecision(readErr).retry) throw readErr;
+          const why = String(/** @type {any} */ (readErr)?.message ?? readErr);
+          if (lostFor()) throw giveUp(`${err.message}; then ${why}`, lastStatus);
+          // A 429/503 that says when to come back is not read again before then (capped at the budget, in retrying).
+          await retrying(why, true, Number(/** @type {any} */ (readErr)?.retryAfterMs ?? 0));
         }
       }
-      printNew(run, seen, open, { skipResult, quiet });
+      // As a stream frame is: its new lines printed, and the run handed to whoever follows it for more (a question
+      // it asks, FOL-298) — a stream that keeps failing must not hide a question the read shows (FOL-563).
+      try {
+        printNew(run, seen, open, { skipResult, quiet });
+        onRun?.(run);
+      } catch {
+        // as on the stream: a record that cannot be printed does not end the watch
+      }
       if (!isLive(run)) {
         flushCalls(open);
         return run;
       }
-      if (attempt >= 3) {
-        throw new Error(
-          `${err.message} three times while ${runId} is still ${run.status} — \`foldrun logs ${runId} --to ${ws} --follow\` picks it up again, or ${appFor(url)}/dashboard/${ws}/runs/${runId}`,
-        );
-      }
-      console.error(`  ${c.dim(`… ${err.message}; reconnecting (${attempt}/3)`)}`);
+      lastWhy = String(err.message);
+      lastStatus = String(run.status);
+      if (lostFor()) throw giveUp(lastWhy, lastStatus);
+      await retrying(lastWhy, !(err instanceof StreamIdle));
     }
   }
 }
@@ -21028,7 +21211,7 @@ export async function startCloudJobs(s, job, signal, h) {
       const request = crypto.randomUUID();
       try {
         // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
-        const got = await startRun(url, flags, ws, agent, { task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context } });
+        const got = await startRun(url, flags, ws, agent, { task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud job #${n} · retrying (network) · attempt ${attempt}`)}`)) });
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
@@ -21084,8 +21267,9 @@ export async function startCloudJobs(s, job, signal, h) {
  * backoff, all of it — sleeps and requests alike — inside CLOUD_SIGHT_BUDGET_MS since the last good read, and
  * all of it cut short by `signal`. What is left at the end is an error with `unseen: true`: the run is unknown.
  * @param {string} url @param {any} flags @param {AbortSignal} signal
+ * @param {(r: { attempt: number, why: string }) => void} [onRetry] told before each wait for a retry (FOL-563)
  */
-function cloudRunSeer(url, flags, signal) {
+function cloudRunSeer(url, flags, signal, onRetry) {
   let lastGood = Date.now();
   // Settable so a test need not sleep; 0 (or anything not a positive number) would poll without pause: the default.
   const pace = Number(env("FOLDRUN_CLOUD_READ_BACKOFF_MS"));
@@ -21134,7 +21318,14 @@ function cloudRunSeer(url, flags, signal) {
         last = err;
       }
       const wait = Math.min(cloudReadDelayMs(n, backoff), CLOUD_SIGHT_BUDGET_MS - (Date.now() - lastGood));
-      if (wait > 0) await nap(wait);
+      if (wait > 0) {
+        try {
+          onRetry?.({ attempt: n, why: last ? cloudReadDecision(last).why : "no answer" });
+        } catch {
+          /* a line that cannot be shown changes nothing */
+        }
+        await nap(wait);
+      }
     }
     if (signal.aborted) return undefined;
     throw Object.assign(new Error(`the run was not seen for ${Math.round((Date.now() - lastGood) / 60_000)} minutes${last ? ` (${plainText(explain(last))})` : ""}`), { unseen: true });
@@ -21200,7 +21391,7 @@ async function watchCloudJob(s, r, signal, h) {
   };
   const { pool } = h;
   // FOL-564: losing sight of a run says nothing about the run (see cloudRunSeer).
-  const seer = cloudRunSeer(url, flags, signal);
+  const seer = cloudRunSeer(url, flags, signal, ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud job #${r.n} · retrying (network) · attempt ${attempt}`)}`)));
   try {
     const run = await seer.finish(base, r.id);
     if (signal.aborted || !run) return;

@@ -14,6 +14,8 @@ import { at, serve, failing, raw } from "./fake-platform.ts";
 
 process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-start-"));
 process.env.FOLDRUN_START_BACKOFF_MS = "0";
+// A short budget unless a test asks for another (FOL-563): every resend and every lookup retry is inside it.
+process.env.FOLDRUN_START_BUDGET_MS = "300";
 const { startRun, StartUnknownError, runOfRequest, REQUEST_ID_SHAPE, HttpError, startCloudJobs, resolvePending, pendingStarts: rawStarts, pendingAdd: rawAdd, pendingDrop: rawDrop, lookupRequest, runCloudSub, accountKey } = await import("../src/commands.mjs");
 const { credentialsDir } = await import("../src/credentials.mjs");
 const { cloudStartedText } = await import("../src/code-cloud-jobs.mjs");
@@ -27,7 +29,7 @@ const pendingStarts = (dir: string, url: string, ws: string) => rawStarts(dir, u
 const pendingAdd = (dir: string, rec: any) => rawAdd(dir, { account: mine, ...rec });
 const pendingDrop = (dir: string, id: string) => rawDrop(dir, id, mine);
 
-type Act = "cut" | { status: number; body: unknown; headers?: Record<string, string> };
+type Act = "cut" | { status: number; body: unknown; headers?: Record<string, string>; delay?: number };
 /** A platform that can cut a connection without answering: what a laptop going to sleep does to a start. */
 async function platform(post: (n: number, body: any) => Act, list: (q: URLSearchParams) => Act = () => ({ status: 200, body: { runs: [{ id: "run-seen", request: "someone-elses-1" }] } })) {
   const posts: any[] = [];
@@ -49,8 +51,14 @@ async function platform(post: (n: number, body: any) => Act, list: (q: URLSearch
         act = list(new URLSearchParams(search ?? ""));
       } else act = { status: 404, body: { error: "not found" } };
       if (act === "cut") return void req.socket.destroy();
-      res.writeHead(act.status, { "content-type": "application/json", ...(act.headers ?? {}) });
-      res.end(JSON.stringify(act.body));
+      const answer = act;
+      const send = () => {
+        res.writeHead(answer.status, { "content-type": "application/json", ...(answer.headers ?? {}) });
+        res.end(JSON.stringify(answer.body));
+      };
+      // `delay`: an answer that is slow to come (a lookup that uses up the budget, FOL-563).
+      if (answer.delay) setTimeout(send, answer.delay);
+      else send();
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -495,10 +503,10 @@ test("R4-2. proof of support is not proof of retention: a request-aware platform
     p.close();
   }
   assert.equal(p.posts.length, 1, "no POST after 20 hours: a one-day retention may have pruned the record");
-  // Within the 20 hours it is resent.
+  // Within the 20 hours it is resent (with a budget that has not run out either — FOL-563).
   const q = await platform((n) => { if (n === 1) skip(19 * 3_600_000); return n === 1 ? "cut" : ok("run-2"); });
   try {
-    assert.equal((await startRun(q.url, flags, "desk", "coder", { task: "x" }, { request: request() })).runId, "run-2");
+    assert.equal((await withEnv({ FOLDRUN_START_BUDGET_MS: String(21 * 3_600_000) }, () => startRun(q.url, flags, "desk", "coder", { task: "x" }, { request: request() }))).runId, "run-2");
   } finally {
     Date.now = realNow;
     q.close();
@@ -610,27 +618,35 @@ test("R3-3. a list of untagged rows (a platform that ignores ?request=) is 'unkn
   assert.equal(pendingStarts(dir2, modern.url, "desk").length, 0);
 });
 
-test("R3-3b. --continue -p follow: a stream that ends clean with the run still live does not say the run ended", async () => {
+test("R3-3b. --continue -p follow: a stream that ends clean with the run still live does not say the run ended — it is followed again (FOL-563)", async () => {
   const id = request();
   const dir = folder();
   const live = { id: "run-live", status: "running", steps: [], request: id };
+  const done = { ...live, status: "completed" };
+  let streams = 0;
   const server = http.createServer((req, res) => {
     const u = (req.url ?? "").split("?")[0];
     if (u === LIST) { res.writeHead(200, { "content-type": "application/json" }); return void res.end(JSON.stringify({ runs: [live] })); }
-    if (u === "/v1/workspaces/desk/runs/run-live/stream") { res.writeHead(200, { "content-type": "text/event-stream" }); res.write(`event: run\ndata: ${JSON.stringify(live)}\n\n`); return void res.end(); }
+    if (u === "/v1/workspaces/desk/runs/run-live/stream") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      // The first connection ends in good order with the run live and no `done`; the second sees it finish.
+      if (++streams === 1) { res.write(`event: run\ndata: ${JSON.stringify(live)}\n\n`); return void res.end(); }
+      res.write(`event: run\ndata: ${JSON.stringify(done)}\n\n`);
+      return void res.end("event: done\ndata: {}\n\n");
+    }
     if (u === "/v1/workspaces/desk/runs/run-live") { res.writeHead(200, { "content-type": "application/json" }); return void res.end(JSON.stringify(live)); }
     res.writeHead(404); res.end("{}");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const url = `http://127.0.0.1:${(server.address() as any).port}`;
   pendingAdd(dir, { request: id, ws: "desk", url, agent: "coder", at: new Date().toISOString() });
-  const [, said] = await noisy(() => resolvePending({ url, flags, ws: "desk", dir, agent: "coder" }, "follow"));
+  const [, said] = await withEnv({ FOLDRUN_FOLLOW_BACKOFF_MS: "0" }, () => noisy(() => resolvePending({ url, flags, ws: "desk", dir, agent: "coder" }, "follow")));
   server.closeAllConnections();
   server.close();
   const text = said.join("\n");
   assert.doesNotMatch(text, /ended running/, text);
-  assert.match(text, /still running/, text);
-  assert.ok(text.includes("foldrun report run-live --to desk"), text);
+  assert.equal(streams, 2, "the early end was reconnected");
+  assert.match(text, /run run-live ended completed/, text);
 });
 
 test("R3-4. one file per pending start: no shared read-modify-write, no eviction of unresolved ids", async () => {
@@ -698,4 +714,136 @@ test("R5-3. a start made with its own key (--token) names no saved profile in th
     return true;
   });
   p.close();
+});
+
+// ---------------------------------------------------------------- FOL-563: riding out a network blip
+
+/** Runs `f` with these env values set, and puts the old ones back. */
+async function withEnv<T>(set: Record<string, string>, f: () => Promise<T>): Promise<T> {
+  const old = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, set);
+  try {
+    return await f();
+  } finally {
+    for (const [k, v] of Object.entries(old)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+  }
+}
+
+test("FOL-563. a start keeps trying through six 503s inside its budget: one run, one key, a lookup before every resend", async () => {
+  const order: string[] = [];
+  const p = await platform(
+    (n) => { order.push("POST"); return n <= 6 ? { status: 503, body: { error: "unavailable" } } : ok("run-blip"); },
+    () => { order.push("LOOKUP"); return { status: 200, body: { runs: [{ id: "run-seen", request: "someone-elses-1" }] } }; },
+  );
+  const id = request();
+  const retries: { attempt: number; why: string }[] = [];
+  const got = await withEnv({ FOLDRUN_START_BUDGET_MS: "60000" }, () => startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: id, onRetry: (r: any) => void retries.push(r) }));
+  p.close();
+  assert.equal(got.runId, "run-blip");
+  assert.equal(p.posts.length, 7, "six failed sends, then the one that answered");
+  assert.ok(p.posts.every((b) => b.request === id));
+  assert.ok(p.heads.every((h) => h["idempotency-key"] === id), "the same Idempotency-Key on every send");
+  assert.deepEqual(order, ["POST", ...Array.from({ length: 6 }, () => ["LOOKUP", "POST"]).flat()], "a lookup by request before each resend");
+  assert.deepEqual(retries.map((r) => r.attempt), [1, 2, 3, 4, 5, 6]);
+  assert.ok(retries.every((r) => r.why === "HTTP 503"), JSON.stringify(retries));
+});
+
+test("FOL-563. past a small budget a start that never answers ends UNKNOWN — after more than the four old tries, never 'not started'", async () => {
+  const p = await platform(() => ({ status: 503, body: { error: "unavailable" } }));
+  const id = request();
+  const t0 = Date.now();
+  await withEnv({ FOLDRUN_START_BUDGET_MS: "300", FOLDRUN_START_BACKOFF_MS: "5" }, () =>
+    assert.rejects(startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: id, onRetry: () => {} }), (err: any) => {
+      assert.ok(err instanceof StartUnknownError, String(err));
+      assert.doesNotMatch(err.message, /not started/i);
+      return true;
+    }),
+  );
+  p.close();
+  assert.ok(p.posts.length > 4, `kept trying inside the budget: ${p.posts.length} sends`);
+  assert.ok(p.heads.every((h) => h["idempotency-key"] === id));
+  assert.ok(Date.now() - t0 < 10_000, "the budget ended it");
+});
+
+test("FOL-563. the batch path shows each start retry as one short line for its job", async () => {
+  const p = await platform((n) => (n <= 2 ? { status: 503, body: { error: "unavailable" } } : ok("run-b1")));
+  const pool: any = { jobs: [], results: [], next: 1, nudged: false, wake: new Set(), stopped: new Set(), unsure: false, unsureSaid: false };
+  const h: any = { pool, asked: false, at: { turn: 1, tid: null, context: "c" }, say: (f: () => void) => f(), approveApply: async () => false, changed: () => {}, approveUpload: async () => false };
+  const stop = new AbortController();
+  const [answer, said] = await noisy(() => startCloudJobs({ url: p.url, flags, ws: "desk", dir: folder(), agent: "coder" }, { folder: false, tasks: ["t"], agent: "coder", description: "" }, stop.signal, h));
+  stop.abort();
+  p.close();
+  assert.match(answer!.text, /run-b1/);
+  assert.ok(said.some((l) => /↻ cloud job #1 · retrying \(network\) · attempt 1/.test(l)), said.join("\n"));
+  assert.ok(said.some((l) => /↻ cloud job #1 · retrying \(network\) · attempt 2/.test(l)), said.join("\n"));
+});
+
+// ---------------------------------------------------------------- FOL-563 second pass (Codex review)
+
+test("R6-1. no resend once the budget is spent, inside the first four tries too: the wait is cut to what is left, then UNKNOWN", async () => {
+  const p = await platform(() => ({ status: 503, body: { error: "unavailable" } }));
+  const id = request();
+  const t0 = Date.now();
+  await withEnv({ FOLDRUN_START_BUDGET_MS: "200", FOLDRUN_START_BACKOFF_MS: "5000" }, () =>
+    assert.rejects(startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: id, onRetry: () => {} }), (err: any) => {
+      assert.ok(err instanceof StartUnknownError, String(err));
+      assert.doesNotMatch(err.message, /not started/i);
+      return true;
+    }),
+  );
+  p.close();
+  assert.ok(Date.now() - t0 < 2_000, `never waited past the budget: ${Date.now() - t0}ms`);
+  assert.equal(p.posts.length, 1, "the 5 s backoff would have ended past the 200 ms budget: no resend");
+  assert.ok(p.lists.length >= 1, "it still looked the start up");
+});
+
+test("R6-1. a lookup that ends past the budget is not followed by a resend", async () => {
+  const p = await platform(
+    (n) => (n === 1 ? { status: 503, body: { error: "unavailable" } } : ok("run-late")),
+    () => ({ status: 200, body: { runs: [{ id: "run-seen", request: "someone-elses-1" }] }, delay: 400 }),
+  );
+  const id = request();
+  await withEnv({ FOLDRUN_START_BUDGET_MS: "200" }, () =>
+    assert.rejects(startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: id, onRetry: () => {} }), (err: any) => {
+      assert.ok(err instanceof StartUnknownError, String(err));
+      assert.match(err.message, /ran out/);
+      return true;
+    }),
+  );
+  p.close();
+  assert.equal(p.posts.length, 1, "the lookup used up the budget: the same start is not sent again");
+  assert.equal(p.lists.length, 1);
+});
+
+test("R6-2. a fresh process whose first answer was lost keeps asking the lookup inside the budget, and finds the run — no resend", async () => {
+  const id = request();
+  let asked = 0;
+  const p = await platform(
+    () => "cut",
+    (q) => (++asked <= 2 ? { status: 500, body: { error: "down" } } : { status: 200, body: { runs: [{ id: "run-later", request: q.get("request"), status: "running" }] } }),
+  );
+  const got = await withEnv({ FOLDRUN_START_BUDGET_MS: "5000" }, () => startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: id, onRetry: () => {} }));
+  p.close();
+  assert.equal(got.runId, "run-later");
+  assert.equal(got.recovered, true);
+  assert.equal(p.posts.length, 1, "the resend guard stayed closed: never sent again");
+  assert.equal(p.lists.length, 3, "two failed lookups, then the one that found it");
+  assert.ok(p.lists.every((s) => new URLSearchParams(s).get("request") === id));
+});
+
+test("R6-2. a lookup that never answers is asked again with backoff until the budget is spent, then UNKNOWN", async () => {
+  const p = await platform(() => "cut", () => ({ status: 500, body: { error: "down" } }));
+  const id = request();
+  const t0 = Date.now();
+  await withEnv({ FOLDRUN_START_BUDGET_MS: "300", FOLDRUN_START_BACKOFF_MS: "10" }, () =>
+    assert.rejects(startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: id, onRetry: () => {} }), (err: any) => {
+      assert.ok(err instanceof StartUnknownError, String(err));
+      assert.match(err.message, /has not shown it knows request ids/);
+      return true;
+    }),
+  );
+  p.close();
+  assert.equal(p.posts.length, 1);
+  assert.ok(p.lists.length > 1, `looked up more than once: ${p.lists.length}`);
+  assert.ok(Date.now() - t0 < 5_000);
 });

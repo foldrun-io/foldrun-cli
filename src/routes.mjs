@@ -227,7 +227,8 @@ export function noteWorked(dir, origin, route, now = Date.now(), list = frontLis
  * and keep the next approved, named address for the next request. Returns
  * it, or null when there is none.
  * @param {string} dir @param {string} origin @param {string} stalled
- * @param {{ fetchImpl?: typeof fetch, now?: number, list?: Record<string, readonly string[]>, seconds?: number }} [o]
+ * `deadline` (epoch ms): no ask starts once it has passed, and each is cut to the time left (FOL-563).
+ * @param {{ fetchImpl?: typeof fetch, now?: number, list?: Record<string, readonly string[]>, seconds?: number, deadline?: number }} [o]
  */
 export async function switchAfterStall(dir, origin, stalled, o = {}) {
   const list = o.list ?? frontList();
@@ -238,7 +239,9 @@ export async function switchAfterStall(dir, origin, stalled, o = {}) {
   let named = namedFronts(dir, g.main, now, list);
   if (!named.length) {
     for (const at of g.members) {
-      const answer = await askVersion(doFetch, at, o.seconds ?? 6);
+      const left = o.deadline === undefined ? Infinity : o.deadline - Date.now();
+      if (left <= 0) break;
+      const answer = await askVersion(doFetch, at, Math.min(o.seconds ?? 6, left / 1000));
       if (!answer) continue;
       named = noteNamed(dir, g.main, answer, now, list);
       if (named.length) break;

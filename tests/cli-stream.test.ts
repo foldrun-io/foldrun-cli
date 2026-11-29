@@ -50,13 +50,39 @@ const toolRecord = () => ({
  * sends a frame and `done`. The run itself is live until `liveFor`
  * polls have been answered.
  */
-function fakePlatform(streams: ("stall" | "finish" | "tools" | "pretty")[], { liveFor = Infinity, refuse = false } = {}) {
+function fakePlatform(
+  streams: ("stall" | "finish" | "tools" | "pretty" | "drop" | "eof" | "503" | "429" | "503-stall" | "heartbeat" | "unknown-eof")[],
+  { liveFor = Infinity, refuse = false, readsFail = false, reads: readModes = [] as ("ok" | "html" | "500" | "slow" | "503-after" | "429-after-60" | "unknown")[], slowMs = 200, versionHangs = false } = {},
+) {
   let connections = 0;
+  /** When each run read arrived (ms). */
+  const readTimes: number[] = [];
+  /** "503-stall" answers whose socket the client has closed; and how many had been closed when each stream connection came. */
+  let stalledClosed = 0;
+  const stalledClosedAtConnect: number[] = [];
   let polls = 0;
+  let reads = 0;
+  let hungUp = 0;
+  let versionAsks = 0;
   const sockets = new Set<import("node:stream").Duplex>();
-  return new Promise<{ url: string; connections: () => number; close: () => void }>((resolve) => {
+  const timers = new Set<ReturnType<typeof setInterval>>();
+  return new Promise<{
+    url: string;
+    connections: () => number;
+    reads: () => number;
+    readTimes: () => number[];
+    stalledClosedAtConnect: () => number[];
+    hungUp: () => number;
+    versionAsks: () => number;
+    close: () => void;
+  }>((resolve) => {
     const server = http.createServer((req, res) => {
       const url = req.url ?? "";
+      // versionHangs: /v1/version (route probing after a stall, FOL-402) is taken and never answered.
+      if (url === "/v1/version" && versionHangs) {
+        versionAsks++;
+        return;
+      }
       if (refuse) {
         res.setHeader("content-type", "application/json");
         res.writeHead(403);
@@ -69,8 +95,27 @@ function fakePlatform(streams: ("stall" | "finish" | "tools" | "pretty")[], { li
         return;
       }
       if (url === "/v1/workspaces/ws/runs/r1/stream") {
+        stalledClosedAtConnect.push(stalledClosed);
         const mode = streams[connections++] ?? "stall";
+        // "503-stall": a proxy's 503 headers, part of a body, and then nothing — the socket stays open until the client ends it.
+        if (mode === "503-stall") {
+          res.writeHead(503, { "content-type": "application/json" });
+          res.write('{"error":');
+          res.on("close", () => stalledClosed++);
+          return;
+        }
+        // "503" / "429": the stream cannot be reopened just now — a retryable answer (FOL-563).
+        if (mode === "503" || mode === "429") {
+          res.writeHead(Number(mode), { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "busy" }));
+          return;
+        }
         res.writeHead(200, { "content-type": "text/event-stream" });
+        // "unknown-eof": one frame of this run with a status the platform never sends, then a clean end (FOL-563).
+        if (mode === "unknown-eof") {
+          res.end(`event: run\ndata: ${JSON.stringify({ id: "r1", status: "unavailable" })}\n\n`);
+          return;
+        }
         const record = mode === "tools" || mode === "pretty" ? toolRecord() : runRecord(mode === "finish" ? "completed" : "running", connections);
         // "pretty": as the platform sends it — the stored record is indented
         // JSON, and an SSE frame carries each of its lines as its own
@@ -78,9 +123,70 @@ function fakePlatform(streams: ("stall" | "finish" | "tools" | "pretty")[], { li
         const data = mode === "pretty" ? JSON.stringify(record, null, 2).split("\n").map((l) => `data: ${l}`).join("\n") : `data: ${JSON.stringify(record)}`;
         res.write(`id: v1.3\nevent: run\n${data}\n\n`);
         if (mode === "finish" || mode === "tools" || mode === "pretty") res.end("event: done\ndata: {}\n\n");
+        // "drop": the connection is cut under the stream, as a network blip does (FOL-563).
+        if (mode === "drop") setTimeout(() => req.socket.destroy(), 50);
+        // "eof": the server closes the stream in good order, without `done`, while the run is live (FOL-563).
+        if (mode === "eof") res.end();
+        // "heartbeat": after the one frame, only SSE comments, every 100 ms, for as long as the socket lives (FOL-563).
+        if (mode === "heartbeat") {
+          const beat = setInterval(() => res.write(": keep-alive\n\n"), 100);
+          timers.add(beat);
+          res.on("close", () => clearInterval(beat));
+        }
         return;
       }
       if (url === "/v1/workspaces/ws/runs/r1") {
+        // `reads`, one entry per read: "html" a proxy's 200 page, "500" a retryable failure, "slow" the record after
+        // `slowMs`; then the record.
+        readTimes.push(Date.now());
+        const readMode = readModes[reads++] ?? "ok";
+        // "429-after-60": too many requests, come back in a minute.
+        if (readMode === "429-after-60") {
+          res.writeHead(429, { "content-type": "application/json", "retry-after": "60" });
+          res.end(JSON.stringify({ error: "slow down" }));
+          return;
+        }
+        if (readMode === "html") {
+          res.writeHead(200, { "content-type": "text/html" });
+          res.end("<html><body>proxy says hi</body></html>");
+          return;
+        }
+        if (readMode === "500") {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "broken" }));
+          return;
+        }
+        // "503-after": busy, come back in a second — the transport would send a second GET after it.
+        if (readMode === "503-after") {
+          res.writeHead(503, { "content-type": "application/json", "retry-after": "1" });
+          res.end(JSON.stringify({ error: "busy" }));
+          return;
+        }
+        // "unknown": this run, with a status the platform never sends — no verdict.
+        if (readMode === "unknown") {
+          res.setHeader("content-type", "application/json");
+          res.end(JSON.stringify({ id: "r1", status: "unavailable" }));
+          return;
+        }
+        if (readMode === "slow") {
+          polls++;
+          const record = runRecord(polls > liveFor ? "completed" : "running", connections);
+          // The client gave up on the read before its answer.
+          res.on("close", () => {
+            if (!res.writableEnded) hungUp++;
+          });
+          setTimeout(() => {
+            if (res.destroyed) return;
+            res.setHeader("content-type", "application/json");
+            res.end(JSON.stringify(record));
+          }, slowMs);
+          return;
+        }
+        if (readsFail) {
+          res.writeHead(503, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "unavailable" }));
+          return;
+        }
         polls++;
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify(runRecord(polls > liveFor ? "completed" : "running", connections)));
@@ -98,7 +204,13 @@ function fakePlatform(streams: ("stall" | "finish" | "tools" | "pretty")[], { li
       resolve({
         url: `http://127.0.0.1:${port}`,
         connections: () => connections,
+        reads: () => reads,
+        readTimes: () => readTimes,
+        stalledClosedAtConnect: () => stalledClosedAtConnect,
+        hungUp: () => hungUp,
+        versionAsks: () => versionAsks,
         close: () => {
+          for (const t of timers) clearInterval(t);
           for (const s of sockets) s.destroy();
           server.close();
         },
@@ -121,14 +233,15 @@ function run(args: string[], extraEnv: Record<string, string> = {}): Promise<{ o
 }
 
 // FOLDRUN_TIMEOUT=0.25 makes the stream's idle clock one second.
-const QUICK = { FOLDRUN_TIMEOUT: "0.25" };
+// FOLDRUN_FOLLOW_BACKOFF_MS=0: a reconnect does not wait (FOL-563).
+const QUICK = { FOLDRUN_TIMEOUT: "0.25", FOLDRUN_FOLLOW_BACKOFF_MS: "0" };
 
 test("a stream that goes quiet is reconnected, and the lines already printed are not printed again", async () => {
   const p = await fakePlatform(["stall", "finish"]);
   try {
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /went quiet for 1s; reconnecting \(1\/3\)/);
+    assert.match(r.out, /went quiet for 1s; reconnecting · attempt 1/);
     assert.equal(p.connections(), 2);
     assert.equal((r.out.match(/line 1$/gm) ?? []).length, 1, "the first line is printed once across both connections");
     assert.match(r.out, /✓.*completed/);
@@ -137,16 +250,339 @@ test("a stream that goes quiet is reconnected, and the lines already printed are
   }
 });
 
-test("a stream that keeps going quiet while the run is live is given up on, with where to look", async () => {
-  const p = await fakePlatform(["stall", "stall", "stall"]);
+test("a run that cannot be seen past the budget is given up on, with where to look, and is not stopped (FOL-563)", async () => {
+  const p = await fakePlatform(["stall"], { readsFail: true });
   try {
     const started = Date.now();
-    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BACKOFF_MS: "100", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
     assert.notEqual(r.code, 0);
-    assert.match(r.out, /went quiet for 1s three times while r1 is still running/);
+    assert.match(r.out, /retrying \(network\) · attempt 1/);
+    assert.match(r.out, /lost sight of r1 for \d+s/);
+    assert.match(r.out, /NOT stopped/);
     assert.match(r.out, /foldrun logs r1 --to ws --follow/);
-    assert.equal(p.connections(), 3);
+    assert.match(r.out, /\/dashboard\/ws\/runs\/r1/);
     assert.ok(Date.now() - started < 15_000, "it did not wait on the socket");
+  } finally {
+    p.close();
+  }
+});
+
+test("a stream that drops five times while the run is live is resumed each time and ends with the finished run (FOL-563)", async () => {
+  const p = await fakePlatform(["drop", "drop", "drop", "drop", "drop", "finish"]);
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(p.connections(), 6, r.out);
+    assert.match(r.out, /retrying \(network\) · attempt 1/);
+    assert.equal((r.out.match(/retrying \(network\)/g) ?? []).length, 5, r.out);
+    assert.doesNotMatch(r.out, /reconnecting \(/);
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R6-3. a stream that ends in good order without `done` while the run is live is reconnected, not taken as the end", async () => {
+  const p = await fakePlatform(["eof", "eof", "finish"]);
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(p.connections(), 3, r.out);
+    assert.ok(p.reads() >= 2, "the run was read after each early end");
+    assert.match(r.out, /stream ended while the run is still live; retrying \(network\) · attempt 1/);
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R6-4. a 503 or 429 when the stream is reopened is retried inside the budget, not the end of the watch", async () => {
+  const p = await fakePlatform(["503", "429", "finish"]);
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(p.connections(), 3, r.out);
+    assert.match(r.out, /HTTP 503; retrying \(network\)/);
+    assert.match(r.out, /HTTP 429; retrying \(network\)/);
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R6-5. a backoff that uses up the budget ends the watch: no status read after the deadline", async () => {
+  const p = await fakePlatform(["stall", "finish"], { reads: ["500"] });
+  try {
+    const started = Date.now();
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BACKOFF_MS: "5000", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /lost sight of r1/);
+    assert.match(r.out, /NOT stopped/);
+    assert.equal(p.reads(), 1, "the wait was cut to the deadline and nothing was read after it");
+    assert.equal(p.connections(), 1, "the watch was not resumed");
+    assert.ok(Date.now() - started < 5_000, "never waited longer than the time left");
+  } finally {
+    p.close();
+  }
+});
+
+test("R6-5. a run read that comes back after the deadline does not resume the watch", async () => {
+  const p = await fakePlatform(["stall", "finish"], { reads: ["slow"], slowMs: 200 });
+  try {
+    // The stream goes quiet at 1 s, the read starts then and answers at about 1.2 s: past the 1.1 s budget.
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BUDGET_MS: "1100" });
+    assert.notEqual(r.code, 0, r.out);
+    // The read is ended at the deadline (R7-2), so its late answer is never seen.
+    assert.match(r.out, /lost sight of r1 for \d+s while it is perhaps still running/);
+    assert.equal(p.reads(), 1);
+    assert.equal(p.hungUp(), 1);
+    assert.equal(p.connections(), 1, "a late read did not buy a reconnect");
+  } finally {
+    p.close();
+  }
+});
+
+test("R6-6. a 200 that is not the run (a proxy's HTML page) is neither contact nor a finished run: it is read again", async () => {
+  const p = await fakePlatform(["stall", "finish"], { reads: ["html", "html"] });
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /answer was not run r1; retrying \(network\)/);
+    assert.equal(p.reads(), 3, "two pages, then the record");
+    assert.equal(p.connections(), 2, "the live run was followed again");
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R7-1. a wait after a live run read that uses up the budget ends the watch: the stream is not reopened past the deadline", async () => {
+  const p = await fakePlatform(["stall", "finish"]);
+  try {
+    const started = Date.now();
+    // Quiet at 1 s; the read says running (contact); the 5 s backoff is cut to the 1.5 s left, and then the deadline.
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BACKOFF_MS: "5000", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /lost sight of r1 for \d+s while it is still running/);
+    assert.match(r.out, /NOT stopped/);
+    assert.equal(p.reads(), 1, r.out);
+    assert.equal(p.connections(), 1, "no reconnect after the deadline: its first frame would have reset the clock");
+    assert.doesNotMatch(r.out, /✓.*completed/);
+    assert.ok(Date.now() - started < 5_000);
+  } finally {
+    p.close();
+  }
+});
+
+test("R7-2. a status read is one GET: a 503 with Retry-After is not retried by the transport past the deadline", async () => {
+  const p = await fakePlatform(["stall", "finish"], { reads: ["503-after"] });
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BACKOFF_MS: "5000", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /lost sight of r1/);
+    assert.equal(p.reads(), 1, "no second GET from the transport's own retry");
+    assert.equal(p.connections(), 1);
+  } finally {
+    p.close();
+  }
+});
+
+test("R7-2. a status read's timeout is cut to the time left in the budget", async () => {
+  // FOLDRUN_TIMEOUT=0.5: a read may take 0.5 s and the stream goes quiet at 2 s. With a 2.3 s budget about 0.3 s
+  // is left when the read starts; it answers at 0.45 s, so the read is given up on at the deadline, not waited on.
+  const p = await fakePlatform(["stall", "finish"], { reads: ["slow"], slowMs: 450 });
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { FOLDRUN_TIMEOUT: "0.5", FOLDRUN_FOLLOW_BACKOFF_MS: "0", FOLDRUN_FOLLOW_BUDGET_MS: "2300" });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /lost sight of r1/);
+    assert.match(r.out, /did not answer GET .* within 0\.\d+s/);
+    assert.equal(p.reads(), 1);
+    assert.equal(p.hungUp(), 1, "the read was ended at the deadline");
+    assert.equal(p.connections(), 1);
+  } finally {
+    p.close();
+  }
+});
+
+test("R9-1. a run read while the stream keeps failing is handed to onRun, as a stream frame is (a question it shows opens)", async () => {
+  const p = await fakePlatform(["503", "finish"]);
+  const set = { FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-")), FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...QUICK };
+  const keep = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, set);
+  try {
+    const { followRemote } = await import("../src/commands.mjs");
+    const got: { status: string; connections: number }[] = [];
+    const end = await followRemote(p.url, { token: "k" }, "ws", "r1", new Map(), new Map(), {
+      quiet: true,
+      onRun: (r: any) => got.push({ status: r.status, connections: p.connections() }),
+    });
+    assert.equal(end?.status, "completed");
+    assert.equal(p.reads(), 1, "the run was read once, after the 503");
+    assert.deepEqual(got[0], { status: "running", connections: 1 }, "the read's record reached onRun before the stream was reopened");
+    assert.equal(got.at(-1)?.status, "completed", "and the stream's frames after it");
+  } finally {
+    for (const [k, v] of Object.entries(keep)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    p.close();
+  }
+});
+
+test("R9-2. a status read answered 503 with Retry-After is not read again before then", async () => {
+  const p = await fakePlatform(["503", "finish"], { reads: ["503-after"] });
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BUDGET_MS: "10000" });
+    assert.equal(r.code, 0, r.out);
+    const [first, second] = p.readTimes();
+    assert.ok(second - first >= 900, `the second read waited for Retry-After: 1 (it came after ${second - first} ms)`);
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R9-2. a Retry-After longer than the budget is waited only to the deadline, then the watch ends", async () => {
+  const p = await fakePlatform(["503", "finish"], { reads: ["429-after-60"] });
+  try {
+    const started = Date.now();
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /lost sight of r1/);
+    assert.equal(p.reads(), 1, "not read again before Retry-After, nor after the deadline");
+    assert.equal(p.connections(), 1);
+    assert.ok(Date.now() - started < 6_000, "the 60 s Retry-After was cut to the time left");
+  } finally {
+    p.close();
+  }
+});
+
+test("R9-3. a stream answered 503 whose body stalls is closed before the reconnect: no socket left per try", async () => {
+  const p = await fakePlatform(["503-stall", "503-stall", "finish"]);
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(p.connections(), 3, r.out);
+    assert.match(r.out, /HTTP 503; retrying \(network\)/);
+    // Each stalled answer was ended by the client before it opened the next stream.
+    assert.deepEqual(p.stalledClosedAtConnect(), [0, 1, 2]);
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R7-3. a stream that sends only heartbeats goes quiet: comments are not run frames", async () => {
+  const p = await fakePlatform(["heartbeat", "finish"]);
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /went quiet for 1s; reconnecting · attempt 1/);
+    assert.equal(p.reads(), 1, "the run was read");
+    assert.equal(p.connections(), 2);
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R7-3. an open stream is ended at the budget's deadline, counted from the last run frame, whatever its idle clock", async () => {
+  const p = await fakePlatform(["heartbeat", "finish"]);
+  try {
+    const started = Date.now();
+    // FOLDRUN_TIMEOUT=5: the idle clock alone would be 20 s; the 1.5 s budget ends the stream first.
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { FOLDRUN_TIMEOUT: "5", FOLDRUN_FOLLOW_BACKOFF_MS: "0", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /went quiet for 2s — lost sight of r1/);
+    assert.match(r.out, /NOT stopped/);
+    assert.equal(p.reads(), 0, "no read past the deadline");
+    assert.equal(p.connections(), 1);
+    assert.ok(Date.now() - started < 8_000, "the heartbeats did not hold it open");
+  } finally {
+    p.close();
+  }
+});
+
+test("R7-4. a run read with a status the platform never sends is a bad read, retried, not the end of the watch", async () => {
+  const p = await fakePlatform(["stall", "finish"], { reads: ["unknown"] });
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /✗ unavailable/);
+    assert.match(r.out, /answer was not run r1; retrying \(network\)/);
+    assert.equal(p.reads(), 2, "the unknown status, then the record");
+    assert.equal(p.connections(), 2);
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R8-1. a stream frame with a status the platform never sends is ignored: a clean end after it is not the run ending", async () => {
+  const p = await fakePlatform(["unknown-eof", "finish"]);
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /unavailable/, "the invalid frame was neither shown nor returned");
+    assert.match(r.out, /stream ended while the run is still live/);
+    assert.equal(p.reads(), 1, "the run was read after the early end");
+    assert.equal(p.connections(), 2, "the live run was followed again");
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
+test("R8-2. a status read that times out at the deadline does not then probe routes past it", async () => {
+  // The API has an approved front (loopback, test-only): a stalled read would ask /v1/version of the main name and
+  // then of the front, up to 6 s each. Both take the ask and never answer.
+  const front = http.createServer(() => {});
+  const frontSockets = new Set<import("node:stream").Duplex>();
+  front.on("connection", (s) => {
+    frontSockets.add(s);
+    s.on("close", () => frontSockets.delete(s));
+  });
+  let frontAsks = 0;
+  front.on("request", () => frontAsks++);
+  await new Promise<void>((ok) => front.listen(0, "127.0.0.1", () => ok()));
+  const frontUrl = `http://127.0.0.1:${(front.address() as { port: number }).port}`;
+  const p = await fakePlatform(["stall", "finish"], { reads: ["slow"], slowMs: 450, versionHangs: true });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-r8-2-"));
+  try {
+    const started = Date.now();
+    // As R7-2: the read starts with about 0.3 s left and is ended at the deadline.
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], {
+      FOLDRUN_HOME: home,
+      FOLDRUN_TEST_FRONTS: JSON.stringify({ [p.url]: [frontUrl] }),
+      FOLDRUN_TIMEOUT: "0.5",
+      FOLDRUN_FOLLOW_BACKOFF_MS: "0",
+      FOLDRUN_FOLLOW_BUDGET_MS: "2300",
+    });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /lost sight of r1/);
+    assert.equal(p.hungUp(), 1, "the read was ended at the deadline");
+    assert.equal(p.versionAsks(), 0, "no route probing at the main name after the deadline");
+    assert.equal(frontAsks, 0, "nor at the front");
+    assert.ok(Date.now() - started < 6_000, `the watch ended at the deadline, not after route probing (${Date.now() - started} ms)`);
+  } finally {
+    p.close();
+    for (const s of frontSockets) s.destroy();
+    front.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("R8-3. a request clock that is not whole milliseconds (1.001 s) is sent, not refused by AbortSignal.timeout", async () => {
+  // 1.001 × 1000 is 1000.9999999999999, which AbortSignal.timeout refuses before fetch runs: the start and every status
+  // read failed as "could not reach" and the watch was retried until its budget.
+  const p = await fakePlatform(["eof", "finish"]);
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { FOLDRUN_TIMEOUT: "1.001", FOLDRUN_FOLLOW_BACKOFF_MS: "0", FOLDRUN_FOLLOW_BUDGET_MS: "3000" });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /could not reach|out of range/);
+    assert.equal(p.reads(), 1, "the status read went out");
+    assert.equal(p.connections(), 2);
+    assert.match(r.out, /✓.*completed/);
   } finally {
     p.close();
   }
