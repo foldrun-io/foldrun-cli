@@ -2503,7 +2503,8 @@ test("--local with no bought credits: says so in one line before any key is made
   }
 });
 
-test("--local on a foldrun Pro plan with room: no bought credit needed, and the agent asks for foldrun's tier, not a Claude model", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+// Starter too: its turn line once read "foldrun starter plan", lower case (FOL-584).
+for (const [code, title] of [["pro", "Pro"], ["starter", "Starter"]]) test(`--local on a foldrun ${title} plan with room: no bought credit needed, and the agent asks for foldrun's tier, not a Claude model`, { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
@@ -2513,7 +2514,7 @@ test("--local on a foldrun Pro plan with room: no bought credit needed, and the 
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: FAST\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
     // The wallet cannot be read: the plan is asked all the same (Codex review).
-    "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro", periodEnd: "2026-12-20T00:00:00Z", extraUsage: false }, allowance: { windows: [], extraUsage: false, room: true, freeAt: null } }),
+    "GET /v1/billing/coding-plan": () => ({ plan: { plan: code, periodEnd: "2026-12-20T00:00:00Z", extraUsage: false }, allowance: { windows: [], extraUsage: false, room: true, freeAt: null } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: "Hello." }]);
@@ -2524,7 +2525,7 @@ test("--local on a foldrun Pro plan with room: no bought credit needed, and the 
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/Hello\.[\s\S]*on foldrun Pro plan/, at);
+      at = await t.until(new RegExp(`Hello\\.[\\s\\S]*on foldrun ${title} plan`), at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       assert.equal(await t.done, 0);

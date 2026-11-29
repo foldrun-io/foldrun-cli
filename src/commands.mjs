@@ -9671,7 +9671,7 @@ async function billingCmd(flags) {
     const p = sub?.plan && sub.plan.status === "active" ? sub.plan : null;
     const e = sub?.entitlement;
     if (p) {
-      console.log(`  ${c.green("●")} foldrun ${p.plan === "max" ? "Max" : p.plan === "starter" ? "Starter" : "Pro"}  ${c.dim(`${p.renew ? "renews" : "ends"} ${String(p.periodEnd).slice(0, 10)}`)}`);
+      console.log(`  ${c.green("●")} foldrun ${planTitle(p.plan)}  ${c.dim(`${p.renew ? "renews" : "ends"} ${String(p.periodEnd).slice(0, 10)}`)}`);
       for (const w of (sub.allowance?.windows ?? []).filter((/** @type {any} */ w) => w.usedPct != null)) {
         console.log(`    ${w.name === "month" ? "this month" : "this week"} ${w.usedPct}% of the allowance used ${c.dim(`· resets ${String(w.resetsAt).slice(0, 10)}`)}`);
       }
@@ -20034,7 +20034,7 @@ async function codingPlanRead(/** @type {any} */ s, fresh = false) {
     s.onPlan = false;
     return null;
   }
-  const name = { pro: "Pro", max: "Max" }[String(plan.plan)] ?? oneLine(String(plan.plan ?? "")).slice(0, 20);
+  const name = planTitle(plan.plan).slice(0, 20);
   // Which of foldrun code's tiers the plan pays for, as the gateway decides
   // it (models.code.tiers → a provider the plan covers). Unsaid: all three.
   const tiers = got?.codeTiers && typeof got.codeTiers === "object" ? got.codeTiers : null;
@@ -20152,6 +20152,18 @@ async function walletReady(/** @type {any} */ s, /** @type {string | null} */ ti
   if (now && now.room && (!tier || now.covers[tier])) return true;
   console.log(`  ${c.red("✗")} ${c.white("the agent's model calls need bought credits — this account has none:")} ${billing}\n`);
   return false;
+}
+
+/**
+ * A plan's code as people read it: starter → Starter, pro → Pro, max → Max;
+ * a code this CLI does not know yet keeps its word with a capital first
+ * letter, never another plan's name. One table for every line that names a
+ * plan (FOL-584: the turn line said "foldrun starter plan").
+ */
+const PLAN_TITLES = new Map([["starter", "Starter"], ["pro", "Pro"], ["max", "Max"]]);
+export function planTitle(/** @type {unknown} */ code) {
+  const word = oneLine(String(code ?? "")).trim();
+  return PLAN_TITLES.get(word.toLowerCase()) ?? (word ? word[0].toUpperCase() + word.slice(1) : "");
 }
 
 /**
@@ -29797,7 +29809,7 @@ async function billingPlansCmd(verb, arg, flags) {
   // Pro or Max, one for every hosted account, paid from the wallet — the
   // Billing page's card. Prices are the console's, read from the platform.
   const SIZES = ["starter", "pro", "max"];
-  const name = (/** @type {unknown} */ x) => (x === "max" ? "Max" : x === "starter" ? "Starter" : "Pro");
+  const name = planTitle;
   const rank = (/** @type {unknown} */ x) => SIZES.indexOf(String(x));
   const readSub = () =>
     remoteCall(url, flags, "/v1/billing/coding-plan").catch((err) => {
