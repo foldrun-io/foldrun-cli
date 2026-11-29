@@ -12,6 +12,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.3.0] — 2026-11-29
+
+- feat(code): koder offers foldrun_extract and shows it as Extract; disallowedTools read in every form (FOL-519) ([58c83f9](https://github.com/foldrun-io/foldrun-cli/commit/58c83f9))
+- fix(code): a cloud job koder loses sight of is never marked lost or stopped (FOL-564) ([36a7d26](https://github.com/foldrun-io/foldrun-cli/commit/36a7d26))
+
 ## [39.2.2] — 2026-11-29
 
 - fix(code): a replaced version is kept only while something runs on it — koder's own-folder index finishes again (FOL-542) ([ccd02e0](https://github.com/foldrun-io/foldrun-cli/commit/ccd02e0))
