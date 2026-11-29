@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.0.1] — 2026-11-29
+
+- fix(code): a script's turn on this computer reads waiting messages with --include-messages (FOL-495) ([f97cd47](https://github.com/foldrun-io/foldrun-cli/commit/f97cd47))
+
 ## [39.0.0] — 2026-11-29
 
 ### Breaking changes
