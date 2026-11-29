@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.4.3] — 2026-11-29
+
+- fix(code): the Starter plan is named "Starter", not "starter" (FOL-584) ([db6b8a1](https://github.com/foldrun-io/foldrun-cli/commit/db6b8a1))
+
 ## [39.4.2] — 2026-11-29
 
 ### deps
