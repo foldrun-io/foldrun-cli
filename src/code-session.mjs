@@ -877,23 +877,25 @@ export function toolPlace(name, input, where) {
 
 /**
  * A server tool the gateway ran itself (FOL-304, FOL-519), as a label a person reads: web_search → Search,
- * web_fetch → Fetch, web_browse → Browse, foldrun_<name> → its name capitalised, underscores as spaces
- * (foldrun_extract → Extract). Any other name the same way; none at all → Search, as before.
+ * web_fetch → Fetch, web_browse → Browse, docs_read → Read docs (FOL-303), foldrun_<name> → its name capitalised,
+ * underscores as spaces (foldrun_extract → Extract). Any other name the same way; none at all → Search, as before.
  */
 export function serverToolLabel(/** @type {unknown} */ name) {
   const n = String(name ?? "").trim();
-  const known = /** @type {Record<string, string>} */ ({ web_search: "Search", web_fetch: "Fetch", web_browse: "Browse" })[n];
+  const known = /** @type {Record<string, string>} */ ({ web_search: "Search", web_fetch: "Fetch", web_browse: "Browse", docs_read: "Read docs" })[n];
   if (known) return known;
   const words = n.replace(/^foldrun_/, "").replace(/_/g, " ").trim();
   return words ? `${words[0].toUpperCase()}${words.slice(1)}` : "Search";
 }
 
-/** What is shown after that label: the query of a search, the url of a fetch, browse or extract; else either. */
+/** What is shown after that label: the query of a search, the url of a fetch, browse or extract, the library (and
+ *  topic) of a docs read; else either. */
 export function serverToolSubject(/** @type {unknown} */ name, /** @type {any} */ input) {
   const q = input && typeof input === "object" ? input : {};
   const n = String(name ?? "").trim();
   const str = (/** @type {unknown} */ v) => (typeof v === "string" ? v : "");
   if (n === "web_search") return str(q.query);
+  if (n === "docs_read") return [str(q.library), str(q.topic)].filter(Boolean).join(" · ");
   if (n === "web_fetch" || n === "web_browse" || n === "foldrun_extract") return str(q.url);
   return str(q.query) || str(q.url);
 }

@@ -440,6 +440,8 @@ test("a server tool the gateway ran is labelled by its name, and shows its query
   assert.equal(serverToolLabel("web_fetch"), "Fetch");
   assert.equal(serverToolLabel("web_browse"), "Browse");
   assert.equal(serverToolLabel("foldrun_extract"), "Extract");
+  assert.equal(serverToolLabel("docs_read"), "Read docs", "FOL-303: the gateway's library docs");
+  assert.equal(serverToolLabel("foldrun_docs"), "Docs", "koder's own foldrun docs tool is not a server tool");
   assert.equal(serverToolLabel("foldrun_docs_lookup"), "Docs lookup", "any other foldrun_<name>: capitalised, underscores as spaces");
   assert.equal(serverToolLabel("foldrun_review"), "Review");
   assert.equal(serverToolLabel("code_execution"), "Code execution", "not every other name is a search");
@@ -451,6 +453,8 @@ test("a server tool the gateway ran is labelled by its name, and shows its query
   assert.equal(serverToolSubject("web_search", { url: "https://x" }), "", "a search shows its query, nothing else");
   assert.equal(serverToolSubject("foldrun_other", { url: "https://y" }), "https://y");
   assert.equal(serverToolSubject("web_fetch", null), "");
+  assert.equal(serverToolSubject("docs_read", { library: "next.js", topic: "metadata" }), "next.js · metadata");
+  assert.equal(serverToolSubject("docs_read", { library: "/vercel/next.js" }), "/vercel/next.js");
 });
 
 test("appearance: verbs, folder paths, times, sizes, money, models", () => {

@@ -189,6 +189,28 @@ test("foldrun_extract (FOL-519, Codex): offered where fetch may go; web.actions 
   }
 });
 
+test("docs_read (FOL-303): the gateway's <area>_<verb> tool is offered by its own name; disallowedTools naming it or its area takes it away; foldrun_extract still works", { skip, timeout: 240_000 }, async () => {
+  const withDocs = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129,docs_read_20261130` });
+  const plain = "---\nname: coder\n---\nYou code.\n";
+  const cases: [string, { project?: string; account?: string }, string[]][] = [
+    ["nothing narrows it", {}, ["web_search", "web_fetch", "foldrun_extract", "docs_read"]],
+    ["disallowedTools: [docs_read]", { project: "---\ndisallowedTools: [docs_read]\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"]],
+    ["disallowedTools: docs (its area, as the grant is written)", { account: "---\ndisallowedTools: docs\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"]],
+    ["web.actions: [search] — docs is not a fetch, so it stays", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search", "docs_read"]],
+  ];
+  for (const [why, files, want] of cases) {
+    const x = await session(plain, withDocs, files);
+    try {
+      let at = await x.t.until(/\w ❯ /);
+      at = await x.send("hello", 1, at);
+      assert.deepEqual(x.types(0), want, why);
+      await x.close();
+    } finally {
+      x.stop();
+    }
+  }
+});
+
 test("/where web names why search and fetch were not offered: the platform's copy of the agent turns the web off (FOL-332, FOL-412)", { skip, timeout: 120_000 }, async () => {
   const x = await session("---\nname: coder\ntools: [write, code]\ndisallowedTools: [web]\n---\nYou code.\n", announces);
   try {

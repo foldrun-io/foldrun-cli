@@ -11285,6 +11285,14 @@ async function webServerToolsFor(s, gateway, why) {
   const offOther = await otherToolsOff(s);
   for (const t of s.gatewayRuns) {
     const m = /^foldrun_([a-z_]+)_\d{8}$/.exec(t);
+    // A newer platform tool is named <area>_<verb> with no product name (owner, 30 Nov 2026; FOL-303: docs_read).
+    // disallowedTools: names it whole or by its area (`docs`, as the agent grant is written).
+    const av = m ? null : /^(([a-z]{2,20})_[a-z]{2,20})_\d{8}$/.exec(t);
+    if (av) {
+      if (/^web_/.test(av[1]) || offOther.has("*") || offOther.has(av[1]) || offOther.has(av[2])) continue;
+      out.push({ type: t, name: av[1] });
+      continue;
+    }
     if (!m || m[1] === "web_browse" || m[1] === "debate" || m[1] === "review" || offOther.has("*") || offOther.has(m[1]) || offOther.has(`foldrun_${m[1]}`)) continue;
     // extract downloads the file at a URL: it goes where fetch may (web.actions, disallowedTools: [web_fetch]) — a
     // file that lists only search does not get it (Codex, FOL-519).
