@@ -315,7 +315,7 @@ else it is refused like any other work. A call that fails costs nothing.
 | web fetch | free (the page's tokens are what it costs) |
 | web browse | $0.002 a browser-minute, one minute at least |
 | extract | $0.001 a page, $0.003 a scanned page, $0.006 a minute of audio or video — listed, not charged yet |
-| docs | $0.002 a look-up that answered (`docs_read` on `/v1/messages`, `/v1/docs`) |
+| docs | $0.002 a look-up that answered (`docs_read` on `/v1/messages`, `/v1/docs`); foldrun's own docs (`library: "foldrun"`) free |
 
 When work is refused, the answer carries a code:
 
