@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [40.0.1] — 2026-11-30
+
+### deps
+
+- @foldrun/core 34.0.1 ([8cab474](https://github.com/foldrun-io/foldrun-cli/commit/8cab474))
+
+### docs
+
+- sync the bundled docs (api.md from foldrun-docs 65c5a07, FOL-603) ([bf521f7](https://github.com/foldrun-io/foldrun-cli/commit/bf521f7))
+
 ## [40.0.0] — 2026-11-30
 
 ### Breaking changes
