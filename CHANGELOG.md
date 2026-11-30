@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.2.3] — 2026-11-30
+
+### deps
+
+- @foldrun/core 35.4.0 ([add4a5b](https://github.com/foldrun-io/foldrun-cli/commit/add4a5b))
+
 ## [41.2.2] — 2026-11-30
 
 - fix(money): one dollar format, $1,234.56 and −$1.20, in every command and in koder ([6210129](https://github.com/foldrun-io/foldrun-cli/commit/6210129))
