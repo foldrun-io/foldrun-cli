@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.1.1] — 2026-11-30
+
+### deps
+
+- @foldrun/core 35.2.0 — a command the sandbox refused says so (FOL-620) (#420) ([3bab68d](https://github.com/foldrun-io/foldrun-cli/commit/3bab68d))
+- @foldrun/core 35.2.0 ([9212cf6](https://github.com/foldrun-io/foldrun-cli/commit/9212cf6))
+- @foldrun/core 35.1.1 ([9b574b5](https://github.com/foldrun-io/foldrun-cli/commit/9b574b5))
+
 ## [41.1.0] — 2026-11-30
 
 - feat(gallery): check knows the eight new gallery skills; help, guide and bundled docs list them (FOL-621) ([763f27c](https://github.com/foldrun-io/foldrun-cli/commit/763f27c))
