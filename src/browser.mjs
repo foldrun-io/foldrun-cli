@@ -671,9 +671,10 @@ export function localBrowserReady(deps, flags) {
  * The MCP server: one JSON-RPC message per line on stdin, one answer per line
  * on stdout. Calls run one at a time — there is one window.
  * @param {() => Promise<{ browse: string, paths: ReturnType<typeof browserPaths> } | { error: string }>} context
- * @param {{ version?: string, work?: string, input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream, webTool?: () => Promise<ReturnType<typeof localWebDefinition>> }} [opts]
+ * @param {{ version?: string, work?: string, input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream, webTool?: () => Promise<ReturnType<typeof localWebDefinition>>, here?: () => Promise<any> }} [opts]
+ * `here` loads src/web-here.mjs: web_search and web_fetch from this computer's own connection, under the cloud's names and shapes.
  */
-export function serveMcp(context, { version, work = browserPaths(() => path.join(os.homedir(), ".foldrun")).work, input = process.stdin, output = process.stdout, webTool } = {}) {
+export function serveMcp(context, { version, work = browserPaths(() => path.join(os.homedir(), ".foldrun")).work, input = process.stdin, output = process.stdout, webTool, here } = {}) {
   /** @param {unknown} msg */
   const send = (msg) => { output.write(`${JSON.stringify(msg)}\n`); };
   let chain = Promise.resolve();
@@ -710,9 +711,25 @@ export function serveMcp(context, { version, work = browserPaths(() => path.join
           await context().catch(() => null);
           web = await webTool().catch(() => null);
         }
-        return answer({ tools: web ? [...TOOLS, { name: "web", description: web.description, inputSchema: web.input_schema }] : TOOLS });
+        const mod = here ? await here().catch(() => null) : null;
+        const hereTools = mod ? [{ name: mod.SEARCH_HERE, description: mod.SEARCH_HERE_DEFINITION.description, inputSchema: mod.SEARCH_HERE_DEFINITION.input_schema }, { name: mod.FETCH_HERE, description: mod.FETCH_HERE_DEFINITION.description, inputSchema: mod.FETCH_HERE_DEFINITION.input_schema }] : [];
+        return answer({ tools: [...TOOLS, ...hereTools, ...(web ? [{ name: "web", description: web.description, inputSchema: web.input_schema }] : [])] });
       }
       case "tools/call": {
+        // Search and fetch from this computer (same names and shapes as in the cloud): no browser needed.
+        if (here && (params?.name === "web_search" || params?.name === "web_fetch")) {
+          const mod = await here().catch(() => null);
+          if (!mod) return answer(textResult("web search and fetch are not available on this computer", true));
+          const stop = new AbortController();
+          cancels.set(id, stop);
+          try {
+            const r = await (params.name === "web_search" ? mod.searchHere : mod.fetchHere)(params?.arguments ?? {}, { signal: stop.signal, userAgent: "foldrun-browser-mcp" });
+            if (stop.signal.aborted) return;
+            return answer(textResult(r.text, r.isError));
+          } finally {
+            cancels.delete(id);
+          }
+        }
         const got = await context();
         if ("error" in got) return answer(textResult(got.error, true));
         const ctx = { ...got, label: client || clientBadge("") };
@@ -822,7 +839,7 @@ export async function browserCmd(positional, flags, deps) {
         const p = await program({ refresh: false });
         return p.browse && deps.readFrontmatter ? localWebDefinition(p.browse, await deps.readFrontmatter()) : null;
       };
-      return serveMcp(context, { version: deps.version, work: paths.work, webTool });
+      return serveMcp(context, { version: deps.version, work: paths.work, webTool, here: () => import("./web-here.mjs") });
     }
 
     case "setup": {

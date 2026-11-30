@@ -100,7 +100,8 @@ test("browser mcp: initialize, list, and each tool call is one browse.mjs call w
   assert.equal(answers.get(1).result.serverInfo.name, "foldrun-browser", r.out);
   assert.equal(answers.get(1).result.protocolVersion, "2025-06-18");
   assert.match(answers.get(1).result.instructions, /browser_wait_for_person/);
-  assert.equal(answers.get(2).result.tools.length, 6);
+  assert.equal(answers.get(2).result.tools.length, 8, "the six, and web_search and web_fetch from this computer");
+  assert.deepEqual(answers.get(2).result.tools.slice(6).map((x: any) => x.name), ["web_search", "web_fetch"]);
 
   const said = (id: number) => JSON.parse(answers.get(id).result.content[0].text.split("\n").find((l: string) => l.startsWith("{")));
   const open = said(3);
@@ -334,7 +335,7 @@ test("FOL-267: browser mcp also serves the cloud's full web tool, refused option
   s.close();
   const answers = new Map(r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).map((m: any) => [m.id, m]));
   const tools = answers.get(3).result.tools;
-  assert.equal(tools.length, 7, r.out);
+  assert.equal(tools.length, 9, r.out);
   const web = tools.find((t: any) => t.name === "web");
   assert.deepEqual(Object.keys(web.inputSchema.properties).sort(), ["action", "mode", "url"]);
   assert.match(answers.get(4).result.content[0].text, /PAGE --action browse --url https:\/\/example\.com --mode text --browser chrome --live true/);
@@ -377,4 +378,26 @@ test("FOL-267: the agent's web.browse block on this computer — kept, refused b
   assert.match(no({ settings: { init: ["x.js"] } }), /init is scripts from a cloud workspace/);
   assert.match(String(notHere("allowed_domains", "Domains")), /cannot keep/);
   assert.match(no({ settings: { allowed_domains: ["example.com"] } }), /allowed_domains is a hold to some sites, which the window kept open on this computer cannot keep/);
+});
+
+test("browser mcp: web_search and web_fetch run from this computer under the cloud's names, and refuse its own network", async () => {
+  const dir = home();
+  const s = await serve({ "/v1/library/gallery": () => gallery });
+  const msgs = [
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } },
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "web_fetch", arguments: { url: "http://127.0.0.1:1/" } } },
+    { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "web_fetch", arguments: {} } },
+    { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "web_search", arguments: {} } },
+  ];
+  const r = await cli(["browser", "mcp", "--url", s.url, "--token", "k"], { env: { FOLDRUN_HOME: dir }, input: msgs.map((m) => JSON.stringify(m)).join("\n") + "\n" });
+  s.close();
+  const answers = new Map(r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).map((m: any) => [m.id, m]));
+  const names = answers.get(2).result.tools.map((t: any) => t.name);
+  assert.ok(names.includes("web_search") && names.includes("web_fetch"), r.out);
+  assert.deepEqual(answers.get(2).result.tools.find((t: any) => t.name === "web_fetch").inputSchema.required, ["url"]);
+  assert.equal(answers.get(3).result.isError, true);
+  assert.match(answers.get(3).result.content[0].text, /local network — refused/);
+  assert.match(answers.get(4).result.content[0].text, /needs url/);
+  assert.match(answers.get(5).result.content[0].text, /needs query/);
 });
