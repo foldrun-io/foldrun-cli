@@ -333,9 +333,11 @@ A scheduled run whose plan ended before it was dispatched is marked failed
 
 ## Credits and the limits of each size
 
-The balance is kept in dollars and shown in dollars. Underneath, the ledger
-still counts **credits: one credit is one cent**, so every statement, budget
-and refund reconciles to one column.
+The balance is kept in dollars. The dashboard shows it in credits with the
+dollars beside it (`12,340 credits ($123.40)`); the command line shows
+dollars (`$123.40`). The ledger counts **credits: one credit is one cent**, so
+every statement, budget and refund reconciles to one column. Dollar amounts
+are written the same way everywhere: `$1,234.56`, and `−$1.20` below zero.
 
 Each subscription size also sets how much an account may run at once. An
 account with no subscription has Starter's limits:
