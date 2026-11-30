@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [40.0.0] — 2026-11-30
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 34.0.0, a new major. (7c27cf0)
+
+### deps
+
+- @foldrun/core 34.0.0 ([7c27cf0](https://github.com/foldrun-io/foldrun-cli/commit/7c27cf0))
+
 ## [39.9.0] — 2026-11-30
 
 - feat(code): the working row counts model steps; a long turn ends with its steps, time and the model's stop reason (FOL-600) ([f72160c](https://github.com/foldrun-io/foldrun-cli/commit/f72160c))
