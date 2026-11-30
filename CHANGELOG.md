@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.9.0] — 2026-11-30
+
+- feat(code): the working row counts model steps; a long turn ends with its steps, time and the model's stop reason (FOL-600) ([f72160c](https://github.com/foldrun-io/foldrun-cli/commit/f72160c))
+
 ## [39.8.0] — 2026-11-30
 
 - fix(cli): --trace takes its word without being a boolean flag; sync bundled docs (FOL-581) ([6449572](https://github.com/foldrun-io/foldrun-cli/commit/6449572))
