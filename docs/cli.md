@@ -1169,6 +1169,33 @@ thinking (`/model thinking on`), each tool line, a message from another
 session, the reply and the done line. Text that wraps stays under its
 block's margin, and a message keeps its own line breaks and is shown whole.
 
+Each tool line ends with where its call runs, and so does the working
+line while a row of calls is counted:
+
+- `sandbox`: a command or file call inside this session's sandbox, a
+  sub-agent with `sandbox: own` (it runs in one or not at all, even after
+  `/permissions sandbox off`), and the tools of an MCP server started inside
+  the sandbox;
+- `outside sandbox`: `bash_outside`; any command or file call after
+  `/permissions sandbox off`, and the tools of a local (stdio) MCP server
+  started while it is off; the web from this computer
+  (`/where web here`); and what koder does in its own process: reading the
+  foldrun docs it carries, waiting for its cloud jobs;
+- `foldrun cloud`: search, fetch, extract and docs lookups the gateway runs,
+  the cloud browser, starting cloud jobs, a cloud sub-agent, a message to
+  another session, and every call of a `/where cloud` turn.
+
+It is where the call is to run, as koder resolves it, not where the agent
+asked it to go. A call koder handles on this computer is printed before
+koder asks you or checks it (a gateway search, fetch, extract or docs lookup
+is printed after the gateway ran it): a `bash_outside` you then refuse, or a
+`sandbox: own` worker that cannot start because the sandbox is off, still
+names the place it was for. The words are there without colour too.
+
+On this computer's turns no place is named for a todo, a question to you, the tools of an MCP server
+at a web address (it runs on its own host), or a sub-agent request koder
+cannot resolve (a cloud sub-agent the project does not have).
+
 #### Edits that would not parse
 
 The agent's `Edit` and `Write` parse what a change would leave before they

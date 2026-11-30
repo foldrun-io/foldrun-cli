@@ -488,3 +488,16 @@ test("the session's site list (Codex round 9): off, nothing is checked (localhos
   assert.deepEqual(on.sandboxSites, ["known.example.com", "new.example.com"]);
   assert.match(allowSiteFor(on)("localhost")!, /must name one site/, "inside the walls a bare name is not added");
 });
+
+test("an MCP server's tools carry where their calls run, as it was started: inside the walls, outside them, or its own place at a web address (FOL-583, Codex)", async () => {
+  const tool = (n: string) => ({ name: `mcp__x__${n}`, description: "d", input_schema: { type: "object" } });
+  const walls = { launch: async () => ({ line: "x", env: {} }), fetch: (async () => new Response("")) as typeof fetch };
+  const o = (sandbox: () => Promise<any>) => ({ dir: os.tmpdir(), env: () => ({}), sandbox, allowSite: () => null, connect: async () => ({ tools: [tool("t")], close: async () => {} }) });
+  const stdio = { spec: { type: "stdio", command: "node", args: [] }, hash: "h" };
+  const inside: any = await connectServer(o(async () => walls), "x", stdio, new AbortController().signal);
+  assert.equal(inside.tools[0].place, "sandbox");
+  const outside: any = await connectServer(o(async () => null), "x", stdio, new AbortController().signal);
+  assert.equal(outside.tools[0].place, "outside sandbox", "the sandbox off: started as the person");
+  const far: any = await connectServer(o(async () => walls), "x", { spec: { type: "http", url: "https://mcp.example.com/mcp" }, hash: "h" }, new AbortController().signal);
+  assert.equal(far.tools[0].place, "", "a server at a web address runs in its own place");
+});

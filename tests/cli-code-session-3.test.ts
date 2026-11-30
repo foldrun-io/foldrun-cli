@@ -1899,10 +1899,10 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
     t.send("hello\r");
     const sent = at;
     at = await t.until(/First answer\./, at, 30_000);
-    await t.until(/● Search node release dates · on foldrun's servers/, sent, 1_000);
-    await t.until(/● Fetch https:\/\/example\.com\/page · on foldrun's servers/, sent, 1_000);
-    await t.until(/● Extract https:\/\/example\.com\/scan\.pdf · on foldrun's servers/, sent, 1_000);
-    await t.until(/● Docs lookup flows · on foldrun's servers/, sent, 1_000);
+    await t.until(/● Search node release dates · foldrun cloud/, sent, 1_000);
+    await t.until(/● Fetch https:\/\/example\.com\/page · foldrun cloud/, sent, 1_000);
+    await t.until(/● Extract https:\/\/example\.com\/scan\.pdf · foldrun cloud/, sent, 1_000);
+    await t.until(/● Docs lookup flows · foldrun cloud/, sent, 1_000);
     at = await t.until(/\w ❯ /, at, 30_000);
     t.send("again\r");
     await t.until(/Second answer\./, at, 30_000);

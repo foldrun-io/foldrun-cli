@@ -11,7 +11,7 @@ import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {serve, raw, signIn, failing} from "./fake-platform.ts";
 import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, readHistory, appendHistory, lastSession, rememberSession, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, formatSecs, formatBytes, formatCost, shortModel, homeTilde} from "../src/code-session.mjs";
-import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder} from "../src/code-session.mjs";
+import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder, toolPlace} from "../src/code-session.mjs";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
 const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S]*?reaches it\.\n\n/, "");
@@ -2536,4 +2536,49 @@ for (const [code, title] of [["pro", "Pro"], ["starter", "Starter"]]) test(`--lo
   } finally {
     s.close();
   }
+});
+
+test("every tool line says where its call runs: the sandbox, outside it, or foldrun's cloud (owner 30 Nov, FOL-583)", async () => {
+  const on = { sandboxed: true, web: "cloud" as const };
+  const off = { sandboxed: false, web: "cloud" as const };
+  const webHere = { sandboxed: true, web: "here" as const };
+  for (const n of ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Symbols"]) {
+    assert.equal(toolPlace(n, {}, on), "sandbox", `${n} inside the walls`);
+    assert.equal(toolPlace(n, {}, off), "outside sandbox", `${n} with /permissions sandbox off`);
+    assert.equal(toolPlace(n, {}, { ...on, cloud: true }), "foldrun cloud", `${n} in a cloud turn`);
+  }
+  assert.equal(toolPlace("Bash", { job: "j1", wait: 1000 }, on), "sandbox", "a background job's read: where the job runs");
+  assert.equal(toolPlace("bash_outside", {}, on), "outside sandbox");
+  assert.equal(toolPlace("bash_outside", { job: "o1", stop: true }, on), "outside sandbox");
+  assert.equal(toolPlace("web", { action: "browse" }, on), "foldrun cloud", "the cloud browser by default");
+  assert.equal(toolPlace("web", { action: "browse" }, webHere), "outside sandbox", "your Chrome window with /where web here");
+  assert.equal(toolPlace("web_search", {}, webHere), "outside sandbox", "search from your connection");
+  assert.equal(toolPlace("web_fetch", {}, webHere), "outside sandbox");
+  assert.equal(toolPlace("web_search", {}, { ...on, server: true }), "foldrun cloud", "a server tool the gateway runs");
+  assert.equal(toolPlace("cloud_jobs", { tasks: ["x"] }, off), "foldrun cloud");
+  assert.equal(toolPlace("session_send", {}, on), "foldrun cloud");
+  assert.equal(toolPlace("agent", { where: "cloud" }, on), "foldrun cloud");
+  assert.equal(toolPlace("agent", { agent: "explore" }, on), "sandbox");
+  assert.equal(toolPlace("agent", { agent: "explore" }, off), "outside sandbox");
+  for (const n of ["todo_write", "todo_read", "ask_person", "mcp__x__y"]) assert.equal(toolPlace(n, {}, on), "", `${n}: nothing to place`);
+  // Codex round 1: what koder does itself, an MCP server as started, a worker in a sandbox of its own.
+  assert.equal(toolPlace("foldrun_docs", { page: "flows" }, on), "outside sandbox", "read from the files koder carries");
+  assert.equal(toolPlace("cloud_jobs", { wait: true }, on), "outside sandbox", "a wait reads what this koder holds");
+  assert.equal(toolPlace("mcp__x__y", {}, { ...on, mcp: (t) => (t === "mcp__x__y" ? "outside sandbox" : "") }), "outside sandbox");
+  assert.equal(toolPlace("mcp__x__y", {}, { ...on, mcp: () => "sandbox", cloud: true }), "foldrun cloud", "a cloud turn's MCP call is in the cloud");
+  assert.equal(toolPlace("agent", { agent: "boxed" }, { ...off, agent: () => ({ where: "here", own: true }) }), "sandbox", "a worker of its own sandbox, the session's off");
+  assert.equal(toolPlace("agent", { agent: "plain" }, { ...off, agent: () => ({ where: "here" }) }), "outside sandbox");
+  // Codex round 2: as the handler resolves it — a cloud agent it refuses (no cloud this session) runs nowhere.
+  assert.equal(toolPlace("agent", { where: "cloud", cloud_agent: "coder" }, { ...on, agent: () => null }), "", "refused: no place");
+  assert.equal(toolPlace("agent", { where: "cloud", cloud_agent: "coder" }, { ...on, agent: () => ({ where: "cloud" }) }), "foldrun cloud");
+  const { tickerDoing } = await import("../src/commands.mjs");
+  assert.equal(tickerDoing({ label: "Read", n: 3, plainWhere: "foldrun cloud" }), " · Read ×3 · foldrun cloud", "the working line says where too");
+  assert.equal(tickerDoing({ label: "Read", n: 1 }), " · Read");
+  assert.equal(tickerDoing(null), "");
+  // What the line said already is not said twice.
+  const d = os.tmpdir();
+  assert.equal(localCallSummary("cloud_jobs", { tasks: ["a", "b"], description: "fix tests" }, d), "2 jobs · fix tests");
+  assert.equal(localCallSummary("cloud_jobs", { tasks: ["a"], folder: false, agent: "coder", description: "look" }, d), "1 job · coder · look");
+  assert.equal(localCallSummary("agent", { where: "cloud", cloud_agent: "coder", description: "dig" }, d), "coder · dig");
+  assert.equal(localCallSummary("agent", { agent: "explore", description: "dig" }, d), "explore · dig");
 });
