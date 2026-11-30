@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.2.2] — 2026-11-30
+
+- fix(money): one dollar format, $1,234.56 and −$1.20, in every command and in koder ([6210129](https://github.com/foldrun-io/foldrun-cli/commit/6210129))
+
+### docs
+
+- sync budgets-and-billing (how the balance is shown, one dollar format) ([6fa3cbe](https://github.com/foldrun-io/foldrun-cli/commit/6fa3cbe))
+
 ## [41.2.1] — 2026-11-30
 
 - test(pty): one helper decides whether a terminal is here; every pty test and a guard use it ([f7eb406](https://github.com/foldrun-io/foldrun-cli/commit/f7eb406))
