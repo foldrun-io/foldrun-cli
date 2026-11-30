@@ -20,6 +20,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { hostOf, noteWorked, switchAfterStall } from "./routes.mjs";
+import { modelInBody, RELAY_IDLE_STOP, RELAY_LOCAL, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 
 const MODEL_ROUTES = new Set(["POST /v1/messages", "POST /v1/messages/count_tokens", "GET /v1/models"]);
 const HOP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "content-length", "authorization", "x-api-key", "proxy-authorization", "upgrade", "te", "trailer"]);
@@ -36,17 +37,22 @@ export function startRelay(o) {
   let target = null;
   /** @type {{ from: string, to: string | null, phase: "waiting" | "reply" } | null} */
   let stall = null;
+  /**
+   * An idle summary in flight (code-idle-compact.mjs): the same checks as guardedFetch, made here at the upstream fetch.
+   * @type {{ late?: () => boolean, model?: string, stop: (reason: "late" | "gateway" | "model") => void } | null}
+   */
+  let idleGuard = null;
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch(() => {
-      if (!res.headersSent) res.writeHead(502, { "content-type": "application/json", "x-should-retry": "false" }).end('{"type":"error","error":{"type":"api_error","message":"koder\'s model relay failed","code":"relay_failed"}}');
+      if (!res.headersSent) res.writeHead(502, { "content-type": "application/json", "x-should-retry": "false", [RELAY_LOCAL]: "1" }).end('{"type":"error","error":{"type":"api_error","message":"koder\'s model relay failed","code":"relay_failed"}}');
       else res.destroy();
     });
   });
   const handle = async (/** @type {http.IncomingMessage} */ req, /** @type {http.ServerResponse} */ res) => {
-    const refuse = (/** @type {number} */ status, /** @type {string} */ message, /** @type {string} */ code) => {
+    const refuse = (/** @type {number} */ status, /** @type {string} */ message, /** @type {string} */ code, /** @type {Record<string, string>} */ more = {}) => {
       if (res.headersSent) return void res.destroy();
-      res.writeHead(status, { "content-type": "application/json", "x-should-retry": "false" });
+      res.writeHead(status, { "content-type": "application/json", "x-should-retry": "false", [RELAY_LOCAL]: "1", ...more });
       res.end(JSON.stringify({ type: "error", error: { type: "api_error", message, code } }));
     };
     const presented = Buffer.from(String(req.headers["x-api-key"] ?? String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "")));
@@ -66,6 +72,17 @@ export function startRelay(o) {
     const headers = {};
     for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k) && typeof v === "string") headers[k] = v;
     headers.authorization = `Bearer ${t.key}`;
+    // An idle summary: the deadline, the model and the no-server-tools header are settled here, before anything goes upstream.
+    const idle = idleGuard && req.method === "POST" && url.pathname === "/v1/messages" ? idleGuard : null;
+    if (idle) {
+      const stopIdle = (/** @type {"late" | "gateway" | "model"} */ reason, /** @type {string} */ message) => {
+        idle.stop(reason);
+        return refuse(502, message, "idle_stopped", { [RELAY_IDLE_STOP]: reason });
+      };
+      if (idle.late?.()) return stopIdle("late", "idle compaction: too late to send");
+      if (idle.model === undefined || modelInBody(Buffer.concat(chunks)) !== idle.model) return stopIdle("model", "idle compaction: the request names another model than the cache was made with");
+      headers[SERVER_TOOLS_NONE] = "none";
+    }
     const ctl = new AbortController();
     // The engine gave up (Ctrl-C, its own timeout): so does the call.
     res.on("close", () => {
@@ -97,6 +114,17 @@ export function startRelay(o) {
         redirect: "error",
         signal: ctl.signal,
       });
+      // The gateway must say it ran no server tool: decided from these headers, before any of the body is read.
+      if (idle && String(up.headers.get(SERVER_TOOLS_NONE) ?? "").trim().toLowerCase() !== "none") {
+        clearTimeout(timer);
+        try {
+          await up.body?.cancel();
+        } catch {
+          /* closing */
+        }
+        idle.stop("gateway");
+        return void refuse(502, "idle compaction: the gateway does not honour foldrun-server-tools: none", "idle_stopped", { [RELAY_IDLE_STOP]: "gateway" });
+      }
       phase = "reply";
       fed();
       /** @type {Record<string, string>} */
@@ -152,6 +180,10 @@ export function startRelay(o) {
         /** The address and key for the next calls. */
         set(/** @type {{ main: string, origin: string, key: string }} */ next) {
           target = next;
+        },
+        /** The idle summary now running, or null: its checks are made at the upstream fetch too. */
+        setIdle(/** @type {typeof idleGuard} */ g) {
+          idleGuard = g;
         },
         /** The last stall since it was read, once. */
         takeStall() {

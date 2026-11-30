@@ -16,6 +16,9 @@ import { usd as fmtUsd } from "./money.mjs";
 /** foldrun's gateway keeps every cache mark for an hour (foldrun-platform src/gateway-door.ts). */
 export const CACHE_TTL_MS = 60 * 60 * 1000;
 
+/** A kept local conversation this long is summarised while the person is away, before its cache expires (code-idle-compact.mjs). */
+export const IDLE_COMPACT_TOKENS = 20_000;
+
 /** A conversation this long is said once: every call reads it all (no percentage — windows differ by model, Codex). */
 export const BIG_TOKENS = 120_000;
 
@@ -44,18 +47,20 @@ const usd = (/** @type {number} */ tokens, /** @type {{ inputPerMTok: number, ov
 /**
  * The line for one kind, or null when there is nothing worth saying.
  * @param {typeof HINT_KINDS[number]} kind
- * @param {{ tokens?: number, price?: { inputPerMTok: number } | null, minutes?: number, what?: string, side?: "local" | "cloud" }} o
+ * @param {{ tokens?: number, price?: { inputPerMTok: number } | null, minutes?: number, what?: string, side?: "local" | "cloud", away?: boolean }} o
  */
 export function hintLine(kind, o = {}) {
   const tokens = Math.max(0, Math.round(Number(o.tokens) || 0));
   const cost = usd(tokens, o.price);
   const size = `about ${k(tokens)} tokens${cost ? ` (~${cost})` : ""}`;
-  // /compact shortens only a conversation kept on this computer; in the cloud the way is a new one (Codex).
-  const shorter = o.side === "cloud" ? "/resume new starts a new conversation" : "/compact shortens it";
+  // /compact summarises the conversation on either side: a summary on this computer, a summary run in the cloud.
+  // A cloud conversation seen from the local side (local+cloud): /compact there is the local one, so say how to reach it.
+  const away = o.side === "cloud" && o.away === true;
+  const shorter = away ? "/where cloud, then /compact summarises it" : "/compact summarises it";
   switch (kind) {
     case "break":
       if (tokens < HINT_MIN_TOKENS) return null;
-      return `back after ${Math.round(o.minutes ?? 0)} min: the cache has expired, so this message reads the conversation again at full price — ${size}. ${o.side === "cloud" ? "/resume new starts fresh" : "/compact makes later turns read a summary instead; /resume new starts fresh"}`;
+      return `back after ${Math.round(o.minutes ?? 0)} min: the cache has expired, so this message reads the conversation again at full price — ${size}. ${away ? "/where cloud, then /compact summarises it; /resume new starts fresh" : o.side === "cloud" ? "/resume new starts fresh" : "/compact makes later turns read a summary instead; /resume new starts fresh"}`;
     case "model":
       if (tokens < HINT_MIN_TOKENS) return null;
       return `another model has no cache of this conversation: your next message reads it all at full price — ${size}. ${o.side === "cloud" ? "/resume new makes that nothing" : "/compact first, or /resume new, makes that smaller"}`;

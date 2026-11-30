@@ -11,7 +11,8 @@ test("hintLine: each kind names the size and its cost at the listed price, and t
   assert.match(hintLine("tools", { tokens: 40_000, price, what: "/model thinking on" })!, /^\/model thinking on changes what the model is sent/);
   assert.match(hintLine("model", { tokens: 40_000 })!, /about 40\.0k tokens\. /, "no price, no cost");
   assert.match(hintLine("place", {})!, /keeps its own conversation/);
-  assert.match(hintLine("big", { tokens: 150_000, side: "cloud" })!, /\/resume new starts a new conversation$/, "no /compact in the cloud");
+  assert.match(hintLine("big", { tokens: 150_000, side: "cloud" })!, /\/compact summarises it$/, "the cloud summarises too");
+  assert.match(hintLine("big", { tokens: 150_000, side: "local" })!, /\/compact summarises it$/);
   assert.doesNotMatch(hintLine("break", { tokens: 40_000, side: "cloud", minutes: 70 })!, /\/compact/);
   assert.match(hintLine("big", { tokens: 150_000, price })!, /^the conversation is about 150\.0k tokens \(~\$0\.45\)[\s\S]*\/compact/);
   assert.match(hintLine("paste", { tokens: 30_000, price })!, /this message is about 30\.0k tokens \(~\$0\.09\) by itself/);

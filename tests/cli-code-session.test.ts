@@ -1736,7 +1736,7 @@ test("/resume find finds a conversation by a line only a tool printed and goes b
     t.send("/resume\r");
     const opening = at;
     at = await t.until(/type to search the conversations[\s\S]*type to search · ↑↓ to move/, at);
-    const chosenAtOpen = /❯ (\d+\. [^\n]{0,30})/.exec(t.out().slice(opening, at))?.[1];
+    const chosenAtOpen = /❯ ([^\s][^\n]{0,30})/.exec(t.out().slice(opening, at))?.[1];
     assert.ok(chosenAtOpen, "a row is chosen when the list opens");
     await new Promise((r) => setTimeout(r, 100));
     // A search cleared with Esc is the list as it opened: the same row chosen, so Enter does what it did (Codex).
@@ -1747,7 +1747,7 @@ test("/resume find finds a conversation by a line only a tool printed and goes b
     const cleared = at;
     at = await t.until(/type to search · ↑↓ to move · Enter to choose · Esc to cancel/, at);
     const rowsNow = t.out().slice(cleared, at);
-    assert.equal(/❯ (\d+\. [^\n]{0,30})/.exec(rowsNow.slice(rowsNow.lastIndexOf("⌕")))?.[1], chosenAtOpen, "the row chosen at the start again");
+    assert.equal(/❯ ([^\s][^\n]{0,30})/.exec(rowsNow.slice(rowsNow.lastIndexOf("⌕")))?.[1], chosenAtOpen, "the row chosen at the start again");
     // A paste is words in the search line, never keys: its Ctrl-C does not close the list, its Ctrl-U clears
     // nothing, and a long one stays on one row, as wide as the screen at most (Codex).
     await new Promise((r) => setTimeout(r, 100));

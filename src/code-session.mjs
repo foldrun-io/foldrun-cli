@@ -42,7 +42,7 @@ export const CODE_GROUPS = [
     ["/queue [rm <n>|clear]", "messages waiting for the turn to end — while a turn runs, type one and press Tab; they are sent in order, each after the turn before it finished"],
   ] },
   { group: "Status", commands: [
-    ["/status [cost|explain|usage|context|tips on|off|line on|off|jobs on|off|attribution on|off]", "this session: turns, model, where it works, the account — cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; line on|off: the status line under the prompt; jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
+    ["/status [cost|explain|usage|context|tips on|off|compact on|off|line on|off|jobs on|off|attribution on|off]", "this session: turns, model, where it works, the account — cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
     ["/sessions [send <id> <text>|read|trust <id>|untrust <id>]", "this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
@@ -140,10 +140,10 @@ export const CODE_TIPS = [
  * `st` is what the session has now; a list it needs and lacks is empty.
  * @param {string} name
  * @param {{ thinking?: boolean, localOnly?: boolean, mode?: string, sandboxOff?: boolean, strict?: boolean,
- *   past?: Array<{ said: string, at?: string }>, turns?: Array<{ turn: number, label: string }>,
+ *   past?: Array<{ said: string, at?: string, onlyThere?: boolean, lastStatus?: string }>, turns?: Array<{ turn: number, label: string }>,
  *   todos?: Array<{ content: string, status?: string }>, queue?: string[], mcp?: Array<{ name: string, state: string, source?: string }>,
- *   explained?: boolean, tips?: boolean, repo?: boolean, line?: boolean, patch?: string, effort?: string, auto?: boolean, update?: string }} st
- * @returns {{ title: string, subtitle: string, choices: Array<{ v: string, name: string, note: string, ask?: string, optional?: boolean, path?: boolean }>, tick: string | null, start: string, search?: { prefix: string, name: string, note: string, hint: string } } | null}
+ *   explained?: boolean, tips?: boolean, compact?: boolean, repo?: boolean, line?: boolean, patch?: string, effort?: string, auto?: boolean, update?: string }} st
+ * @returns {{ title: string, subtitle: string, choices: Array<{ v: string, name: string, note: string, ask?: string, optional?: boolean, path?: boolean }>, tick: string | null, start: string, numbered?: boolean, search?: { prefix: string, name: string, note: string, hint: string } } | null}
  */
 
 /** @typedef {"local-only" | "local" | "cloud"} WhereChoice */
@@ -284,7 +284,7 @@ export function commandMenu(name, st) {
       // One command for what the session is, has spent and holds (FOL-263: /cost, /usage, /context went in).
       return {
         title: "This session",
-        subtitle: "/status cost · explain · usage · context · tips on|off · line on|off · jobs on|off · attribution on|off types it straight away",
+        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off types it straight away",
         choices: [
           { v: "/status", name: "The session", note: "turns, model, where it works, the account" },
           { v: "/status cost", name: "What it spent", note: "turns here and in the cloud" },
@@ -292,6 +292,7 @@ export function commandMenu(name, st) {
           { v: "/status usage", name: "Plan and credit", note: "your foldrun plan and what is left" },
           { v: "/status context", name: "What fills the context", note: "instructions, skills, the conversation" },
           { v: st.tips === false ? "/status tips on" : "/status tips off", name: st.tips === false ? "Token hints on" : "Token hints off", note: "a line before a turn that re-reads the conversation" },
+          { v: st.compact === false ? "/status compact on" : "/status compact off", name: st.compact === false ? "Idle compact on" : "Idle compact off", note: "summarise a long conversation before its cache expires, while you are away" },
           { v: st.line === false ? "/status line on" : "/status line off", name: st.line === false ? "Status line on" : "Status line off", note: "the line under the prompt" },
           { v: st.jobs === false ? "/status jobs on" : "/status jobs off", name: st.jobs === false ? "Background jobs on" : "Background jobs off", note: "a row each, with a spinner, under the working line" },
           { v: st.attribution === false ? "/status attribution on" : "/status attribution off", name: st.attribution === false ? "koder's mark on" : "koder's mark off", note: "Co-Authored-By: koder on commits, a koder line on pull requests and issues" },
@@ -371,11 +372,13 @@ export function commandMenu(name, st) {
           { v: "/resume new", name: "New conversation", note: "the agent forgets the earlier turns" },
           { v: "/resume find ", name: "Find one…", note: "by what was said in it", ask: "the words" },
           { v: "/resume ", name: "List them", note: "the twenty newest, numbered" },
-          ...past.map((e, i) => ({ v: `/resume ${i + 1}`, name: `${i + 1}. ${clip(e.said)}`, note: `${String(e.at ?? "").slice(0, 16).replace("T", " ")}${e.onlyThere ? " · in the cloud" : ""}` })),
+          ...past.map((e, i) => ({ v: `/resume ${i + 1}`, name: `${i + 1}. ${clip(e.said)}`, note: `${String(e.at ?? "").slice(0, 16).replace("T", " ")}${e.onlyThere ? " · in the cloud" : ""}${e.lastStatus ? ` · last turn ${e.lastStatus}` : ""}` })),
         ],
         tick: null,
         start: "/resume ",
         search,
+        // The rows carry the conversation's own number (what /resume <n> takes): no position number in front of it.
+        numbered: false,
       };
     }
     case "/undo": {
@@ -1739,7 +1742,7 @@ export const sameName = (/** @type {string} */ a, /** @type {string} */ b) =>
 
 const prefsFile = () => path.join(configDir(), "code-prefs.json");
 
-/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", tips?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
+/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", tips?: boolean, idleCompact?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
 
 /** Only the kinds and choices foldrun knows, from a file a person may have edited. @param {unknown} v */
 function filesPref(v) {
@@ -1760,7 +1763,7 @@ function filesPref(v) {
 export function readCodePrefs() {
   try {
     const doc = JSON.parse(fs.readFileSync(prefsFile(), "utf8"));
-    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && doc.turnSteps >= 5 && doc.turnSteps <= 99999 ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.idleCompact === false ? { idleCompact: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && doc.turnSteps >= 5 && doc.turnSteps <= 99999 ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
   } catch {
     return {};
   }
@@ -1770,7 +1773,7 @@ export function readCodePrefs() {
 export function writeCodePrefs(prefs) {
   try {
     fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && prefs.turnSteps >= 5 && prefs.turnSteps <= 99999 ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.idleCompact === false ? { idleCompact: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && prefs.turnSteps >= 5 && prefs.turnSteps <= 99999 ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
     return true;
   } catch {
     return false;

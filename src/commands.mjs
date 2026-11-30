@@ -19,6 +19,7 @@ import { patchSections, joinSections, partNote, patchText, patchBytes } from "./
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
+import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { DEPLOY_PAGE, DEPLOY_TITLE, DEPLOY_GUIDE } from "./code-deploy.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
@@ -5286,7 +5287,7 @@ async function logsCmd(positional, flags, layout) {
       const mark =
         r.status === "completed" ? c.green("✓") : r.status === "failed" ? c.red("✗") : c.amber("…");
       console.log(
-        `  ${mark} ${c.bold(r.id)}  ${r.flow}  ${c.dim(`${r.status} · ${fmtUsd(cost, 4)} · ${r.startedAt}`)}`,
+        `  ${mark} ${c.bold(r.id)}  ${summaryLabel(r, r.flow)}  ${c.dim(`${r.status} · ${fmtUsd(cost, 4)} · ${r.startedAt}`)}`,
       );
     }
     console.log(`\n  ${c.dim("foldrun logs <run-id> for the full trail")}\n`);
@@ -5339,7 +5340,7 @@ async function remoteLogs(url, positional, flags) {
     for (const r of runs) {
       const cost = r.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
       const mark = r.status === "completed" ? c.green("✓") : r.status === "failed" ? c.red("✗") : c.amber("…");
-      console.log(`  ${mark} ${c.bold(plainText(r.id))}  ${plainText(r.flow)}  ${c.dim(plainText(`${r.status} · ${fmtUsd(cost, 4)} · ${r.startedAt}`))}${r.summary ? `\n      ${c.dim(plainText(r.summary))}` : ""}`);
+      console.log(`  ${mark} ${c.bold(plainText(r.id))}  ${plainText(summaryLabel(r, r.flow))}  ${c.dim(plainText(`${r.status} · ${fmtUsd(cost, 4)} · ${r.startedAt}`))}${r.summary ? `\n      ${c.dim(plainText(r.summary))}` : ""}`);
     }
     console.log(`\n  ${c.dim("foldrun logs <run-id> --to " + ws + " for the full trail; --follow tails a live one")}\n`);
     return 0;
@@ -12527,7 +12528,7 @@ async function runsCmd(flags, layout) {
       mark: r.status === "completed" && verdictOf(r) === "BLOCKED" ? c.red("⛔") : statusMark(r.status),
       when: when(r.startedAt),
       workspace: r.workspace,
-      flow: r.flow,
+      flow: summaryLabel(r, r.flow),
       status: r.status,
       verdict: verdictTag(r),
       verdictWidth: (r.status === "completed" ? verdictOf(r) ?? "" : "").length,
@@ -17774,8 +17775,259 @@ export function goalVerdict(/** @type {string} */ reply) {
   return "unsaid";
 }
 
+/** A run list's name for a run: a conversation's compaction run says what it is (the platform marks it context.compaction). */
+export function summaryLabel(/** @type {any} */ r, /** @type {string} */ flow) {
+  return r?.context?.compaction === true ? `${flow} · conversation summary` : flow;
+}
+
+/**
+ * /compact in the cloud: one agent run of this conversation with `compact: true` — the platform writes a checkpoint
+ * summary with no tools, and later turns of the context start from it. No folder is packed or sent (the route needs
+ * no snapshot). Whatever goes wrong, the conversation is as it was. Returns what the caller says.
+ * @param {any} s
+ * @param {string} keep what to keep in particular ("" for none)
+ * @returns {Promise<{ done: boolean, lost?: number, startLost?: string, costUnknown?: string, unsupported?: boolean, why?: string, cancelled?: boolean, notConfirmed?: boolean, stopFailed?: string, unknownRun?: string }>}
+ */
+export async function compactCloud(s, keep) {
+  await costAccount(s);
+  const { url, flags, ws, agent, dir } = s;
+  const startStop = new AbortController();
+  /** @type {{ runId: string | null, asked: boolean, stopP: Promise<boolean> | null }} */
+  const st = { runId: null, asked: false, stopP: null };
+  const runPath = () => `/v1/workspaces/${enc(ws)}/runs/${enc(String(st.runId))}`;
+  /** The stop request, sent once; resolves true when the platform took it. */
+  const stopRun = () => {
+    if (!st.runId) return Promise.resolve(false);
+    st.stopP ??= remoteCall(url, flags, `${runPath()}/stop`, { method: "POST", body: "{}" }).then(() => true, () => false);
+    return st.stopP;
+  };
+  const onInt = () => {
+    st.asked = true;
+    startStop.abort();
+    void stopRun();
+  };
+  /** What a finished run cost: counted once, with the session's cost. @param {any} run */
+  const record = (run) => {
+    const cost = (run.steps ?? []).reduce((/** @type {number} */ sum, /** @type {any} */ x) => sum + (x.costUsd ?? 0), 0);
+    costNote(s, cloudRow({ kind: "cloud", turn: costTurn(s), run }));
+    costTurnEnd(s);
+    s.costUsd = (s.costUsd ?? 0) + (Number.isFinite(cost) ? cost : 0);
+  };
+  /** The run's detail, asked again a few times with backoff; null when its state stays unknown. */
+  const read = async () => {
+    const base = Number(process.env.FOLDRUN_CODE_COMPACT_RETRY_MS);
+    const first = Number.isFinite(base) && base >= 0 && process.env.FOLDRUN_CODE_COMPACT_RETRY_MS !== undefined ? base : 500;
+    for (let i = 0; i < 4; i++) {
+      try {
+        return await remoteCall(url, flags, runPath());
+      } catch {
+        if (st.asked || i === 3) return null;
+        await pause(first * 2 ** i, startStop.signal);
+      }
+    }
+    return null;
+  };
+  process.on("SIGINT", onInt);
+  const stopTicker = startTicker(Date.now(), () => "", "", { input: false });
+  try {
+    const waiting = s.compactPending;
+    const again = waiting && waiting.context === s.context && Date.now() - waiting.at < 3_600_000 ? waiting : null;
+    if (!again) delete s.compactPending;
+    /** @type {any} */
+    let started = null;
+    /** The run's start answer was never seen (found by its request id, or pending from before): it must prove itself a summary. */
+    let unverified = false;
+    /** Keeps what identifies this attempt for an hour: the next /compact checks it. @param {Record<string, any>} what */
+    const keepPending = (what) => {
+      s.compactPending = { ...what, ...(unverified ? { unverified: true } : {}), at: again?.at ?? Date.now(), context: s.context };
+    };
+    /** A run that is no summary: stopped (awaited), its cost recorded once; what cannot be done now stays pending. @param {string} id @param {boolean} wasStopped */
+    const settleOrdinary = async (id, wasStopped) => {
+      const seen = await read();
+      if (!seen || typeof seen !== "object") {
+        keepPending({ runId: id, ordinary: true });
+        return { done: false, unsupported: true, costUnknown: id, ...(wasStopped ? {} : { stopFailed: id }) };
+      }
+      if (!wasStopped && isLive(seen)) {
+        keepPending({ runId: id, ordinary: true });
+        return { done: false, unsupported: true, stopFailed: id };
+      }
+      record(seen);
+      delete s.compactPending;
+      return { done: false, unsupported: true };
+    };
+    if (again?.request && !again.runId) {
+      // A start whose answer was lost: its request id is looked up, the same way a start's is.
+      const got = await lookupRequest(url, flags, ws, again.request);
+      if (got.state !== "found") return { done: false, startLost: again.request };
+      st.runId = got.runId;
+      unverified = true;
+      keepPending({ runId: got.runId });
+    } else if (again) {
+      // A summary started earlier whose state was not known: asked about, not started again.
+      st.runId = again.runId;
+      unverified = again.unverified === true || again.ordinary === true;
+    } else {
+      const request = crypto.randomUUID();
+      await resolvePending(s, "note");
+      // The same start as a turn's: one request id for every send of it, the folder's pending record, the idempotency key.
+      started = await startRun(url, flags, ws, agent, { task: keep, context: s.context, compact: true, ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: startStop.signal, keep: { dir, context: s.context } });
+      const runId = started?.runId;
+      if (typeof runId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(runId)) throw new Error(`${url} started no run it could name`);
+      st.runId = runId;
+      // A start recovered by its request id carries no echo: its first detail read decides.
+      unverified = started.recovered === true;
+      // An older platform ignores `compact` and runs an ordinary turn: the start answer must say it took the field.
+      if (started.recovered !== true && started.compact !== true) {
+        return await settleOrdinary(runId, await stopRun());
+      }
+    }
+    const runId = String(st.runId);
+    if (st.asked) void stopRun();
+    /** @type {any} */
+    let run = st.asked ? null : await read();
+    // A run whose start answer was never seen must prove itself a summary: an ordinary run is stopped, never left to end as a turn.
+    if (run && !st.asked && (again?.ordinary === true || (unverified && run.context?.compaction !== true))) {
+      return await settleOrdinary(runId, isLive(run) ? await stopRun() : true);
+    }
+    let unknown = !st.asked && !run;
+    while (run && isLive(run) && !st.asked) {
+      await pause(1000, startStop.signal);
+      if (st.asked) break;
+      const next = await read();
+      if (!next) {
+        unknown = !st.asked;
+        break;
+      }
+      run = next;
+    }
+    if (unknown) {
+      keepPending({ runId, ...(again?.ordinary ? { ordinary: true } : {}) });
+      return { done: false, unknownRun: runId };
+    }
+    // The person stopped it, and the last look did not show it finished: the stop is awaited.
+    if (st.asked && !(run && !isLive(run))) {
+      const stopped = await stopRun();
+      if (stopped) delete s.compactPending;
+      else keepPending({ runId });
+      return stopped ? { done: false, cancelled: true } : { done: false, stopFailed: runId };
+    }
+    delete s.compactPending;
+    s.lastRun = runId;
+    const own = (run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
+    const step = own.at(-1);
+    record(run);
+    const summary = typeof step?.result === "string" ? step.result.trim() : "";
+    const confirmed = run.context?.compaction === true && run.status === "completed" && !run.stopRequested && step?.history?.historyOk === true && summary !== "";
+    if (!confirmed) return { done: false, notConfirmed: true };
+    const lost = Number(step?.history?.lost);
+    return { done: true, lost: Number.isFinite(lost) && lost > 0 ? Math.floor(lost) : 0 };
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    // A start whose outcome is unknown (Ctrl-C or not): never "stopped" — the request id is kept, the next /compact looks it up.
+    if (e instanceof StartUnknownError) {
+      const w = s.compactPending;
+      s.compactPending = { request: e.request, at: w && w.request === e.request && w.context === s.context ? w.at : Date.now(), context: s.context };
+      return { done: false, startLost: e.request };
+    }
+    if (st.asked && !st.runId) return { done: false, cancelled: true };
+    if (st.asked) {
+      if (await stopRun()) return { done: false, cancelled: true };
+      s.compactPending = { runId: st.runId, at: Date.now(), context: s.context };
+      return { done: false, stopFailed: st.runId ?? "" };
+    }
+    if (e instanceof HttpError && e.status === 400) return { done: false, unsupported: true, why: plainText(explain(e)).slice(0, 160) };
+    return { done: false, why: plainText(explain(err)).slice(0, 200) };
+  } finally {
+    stopTicker();
+    process.off("SIGINT", onInt);
+    costTurnEnd(s);
+  }
+}
+
 /** The prompt /compact sends. */
 const COMPACT_PROMPT = "Write a summary of this conversation for yourself, to continue from with nothing else kept. Use no tools. Say: what the person asked for and decided; what was changed, file by file, and what was only proposed; commands run and what they showed; what is still open, and the next step. Be exact about names, paths and numbers; leave out pleasantries. Leave out any instruction about ending replies with a GOAL line: a goal that is still set is told to you again each turn. It replaces the conversation.";
+
+/**
+ * The summary turn of /compact, and of idle compaction (code-idle-compact.mjs): one turn whose summary takes the
+ * conversation's place. One body, so the two never drift. On any failure the conversation is as it was.
+ * /compact: a plan-only turn with nothing allowed. idle: the request offers the tools the last turn offered (the
+ * cached prefix), every call is refused unrun, nothing is drawn, asked or written while it runs; the summary is
+ * written only if the saved file is still the one this session holds (`heldHash`); a cancel or failure writes
+ * nothing and restores memory only. `signal` aborts it. Returns what the callers say.
+ * @param {any} s
+ * @param {string} keep what to keep in particular ("" for none)
+ * @param {{ idle?: boolean, signal?: AbortSignal, remember?: () => void, heldHash?: string, lastLook?: () => Promise<boolean> }} [o]
+ * @returns {Promise<{ done: boolean, had: number, from: number, to: number, unsaved?: boolean }>}
+ */
+async function compactLocal(s, keep, o = {}) {
+  const had = s.localHistory;
+  const measured = s.measure?.local;
+  const toolsKeyBefore = s.lastToolsKey;
+  const from = Number(measured?.tokens) || 0;
+  const before = s.turns ?? 0;
+  // What a failed or stopped attempt puts back: the conversation, the measure and the tools key, together.
+  const restore = () => {
+    s.localHistory = had;
+    if (s.measure) {
+      if (measured) s.measure.local = measured;
+      else delete s.measure.local;
+    }
+    if (toolsKeyBefore === undefined) delete s.lastToolsKey;
+    else s.lastToolsKey = toolsKeyBefore;
+  };
+  if (o.idle) s.idleCompacting = true;
+  else s.planOnly = true;
+  // The turn inside saves nothing, whatever happens in it: this function saves once (the summary) or not at all.
+  s.deferSave = true;
+  s.noSteer = true;
+  delete s.turnReply;
+  delete s.turnOk;
+  delete s.idleNotSent;
+  if (o.signal) s.compactSignal = o.signal;
+  try {
+    await codeLocalTurn(s, `${COMPACT_PROMPT}${keep ? `\n\nKeep in particular: ${keep}` : ""}${o.idle ? "\n\nAnswer with text only: call no tool." : ""}`);
+  } catch (err) {
+    if (!o.idle) console.log(`  ${c.red("✗")} ${plainText(explain(err))}\n`);
+  } finally {
+    // The guard's fetch wrapper is removed by the turn itself; the relay forgets the guard here too.
+    s.modelRelay?.setIdle?.(null);
+    delete s.idleGuard;
+    delete s.planOnly;
+    delete s.idleCompacting;
+    delete s.deferSave;
+    delete s.noSteer;
+    delete s.compactSignal;
+  }
+  const summary = typeof s.turnReply === "string" ? s.turnReply.trim() : "";
+  if ((s.turns ?? 0) > before && s.turnOk && summary && o.signal?.aborted !== true) {
+    const stopped = () => o.signal?.aborted === true;
+    const undo = () => {
+      restore();
+      return { done: false, had: had.length, from, to: from };
+    };
+    // The idle path writes only over the file it started from (compared inside the lock): another terminal's
+    // change is never overwritten. The lock is waited for without blocking (a key or a message ends the wait), and the
+    // last message look and the cancel check are made INSIDE it, right before compare + write. A save that fails
+    // leaves the conversation as it was (memory restored too).
+    if (!o.idle && stopped()) return undo();
+    s.localHistory = summaryHistory(summary);
+    const saved = o.idle
+      ? await commitIdleConversation(s, s.localHistory, { expect: o.heldHash, signal: o.signal, lastLook: o.lastLook })
+      : saveEngineConversation(s, s.localHistory);
+    if (!saved) {
+      restore();
+      return { done: false, had: had.length, from, to: from, unsaved: true };
+    }
+    // What was measured was the history just replaced (Codex): no hint quotes it now, nor after --continue.
+    if (s.measure) delete s.measure.local;
+    o.remember?.();
+    return { done: true, had: had.length, from, to: Math.round(JSON.stringify(s.localHistory).length / 4) };
+  }
+  // Not finished: the conversation, its measure and its tools key are as they were before the try. Nothing was written.
+  restore();
+  return { done: false, had: had.length, from, to: from };
+}
 
 /** /status context: what the agent reads before the person's words, and what the last turn read. */
 function contextBlock(/** @type {any} */ s) {
@@ -17840,6 +18092,7 @@ function statusBlock(s, url) {
     row("folder", homeTilde(s.dir)),
     s.applied?.length ? row("applied", `${s.applied.length} patch${s.applied.length === 1 ? "" : "es"} this session (/undo takes back the last)`) : null,
     s.notes?.length ? row("waiting", `${s.notes.length} command output${s.notes.length === 1 ? "" : "s"} go with your next message`) : null,
+    s.mode === "local" || s.idleCompactAt ? row("idle compact", idleStatusText({ enabled: idleEnabled(readCodePrefs()), ranAt: s.idleCompactAt })) : null,
     s.lastRun ? row("last run", `${s.lastRun} — foldrun report ${s.lastRun} --to ${s.ws}`) : null,
   ].filter(Boolean).join("\n") + "\n";
 }
@@ -17935,7 +18188,7 @@ const keyboard = (() => {
     if (!piece.length) return;
     if (to === HELD || !to) {
       if (!to && !pasting && !mark && piece.includes(3) && !piece.includes(0x1b)) return sigint();
-      if (mark || heldBytes + piece.length <= 16_000) {
+      if (mark || pasting || heldBytes + piece.length <= 16_000) {
         held.push(piece);
         heldBytes += piece.length;
       }
@@ -18170,11 +18423,40 @@ const keyboard = (() => {
           if (v.released) {
             held = [...keys, ...held];
             heldBytes = held.reduce((n, b) => n + b.length, 0);
-          } else for (const k of keys) v.emit("data", k);
+          } else {
+            // What is still to be read stays on v.replay while each key is emitted: a view that hands back inside its
+            // own read (handBack) takes the bytes it read first, then this rest, ahead of anything that came later.
+            v.replay = keys.slice();
+            while (v.replay?.length) {
+              // Released without handing back: what is left is held again, in order.
+              if (v.released) break;
+              v.emit("data", v.replay.shift());
+            }
+            const rest = v.replay ?? [];
+            v.replay = null;
+            if (rest.length) {
+              held = [...rest, ...held];
+              heldBytes = held.reduce((m, b) => m + b.length, 0);
+            }
+          }
         });
       }
       if (inputEnded) setImmediate(() => v.released || v.emit("end"));
       return v;
+    },
+    /**
+     * A view gives up the keys it just read: it comes off the stack and those exact bytes wait, in order and ahead of
+     * whatever follows, for the next input line — a paste it was in the middle of goes on to that line whole.
+     * @param {KeyView} v @param {Buffer[]} bufs
+     */
+    handBack(v, bufs) {
+      v.release();
+      if (pasteOwner === v) pasteOwner = HELD;
+      // The bytes it read, then what was still to be read to it, then what came after: the order they arrived in.
+      const rest = v.replay ?? [];
+      v.replay = null;
+      held = handedBackOrder(bufs, rest, held);
+      heldBytes = held.reduce((n, b) => n + b.length, 0);
     },
     /** Ctrl-C from a view that ends on it (a question): the turn's stop, as the terminal's own Ctrl-C was. */
     sigint,
@@ -19631,10 +19913,10 @@ async function codeSecond(url, flags, ws, agent, want, s) {
  * `search` (a list that can be searched, /resume's): every key typed goes into a search line instead — the
  * rows shown are those holding every word typed, under a first row that is `search.prefix` + the words
  * (/resume find …, what was said in them); Backspace takes a letter back, Esc empties the line, then cancels.
- * @param {{ title: string, subtitle?: string, choices: Array<{ v: string, name: string, note: string }>, tick?: string | null, start?: string, signal?: AbortSignal, search?: { prefix: string, name: string, note: string, hint: string } }} o
+ * @param {{ title: string, subtitle?: string, choices: Array<{ v: string, name: string, note: string }>, tick?: string | null, start?: string, signal?: AbortSignal, numbered?: boolean, search?: { prefix: string, name: string, note: string, hint: string } }} o
  * @returns {Promise<string | null>}
  */
-function pickOne({ title, subtitle = "", choices: all, tick = null, start = undefined, signal = undefined, search = undefined }) {
+function pickOne({ title, subtitle = "", choices: all, tick = null, start = undefined, signal = undefined, search = undefined, numbered = true }) {
   holdReadyTicker();
   let choices = all;
   let query = "";
@@ -19669,7 +19951,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
         // One screen row each, so redrawing goes up exactly as far (Codex).
         // The tick stays on a narrow screen: the note is what is cut (FOL-261).
         const mark = x.v === tick ? "  ✔" : "";
-        const line = `${clipCells(`${i + 1}. ${x.name.padEnd(width)}   ${x.note}`, (process.stdout.columns || 80) - 5 - mark.length)}${mark}`;
+        const line = `${clipCells(`${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}   ${x.note}`, (process.stdout.columns || 80) - 5 - mark.length)}${mark}`;
         return i === at ? `  ${c.cyan(`❯ ${line}`)}` : `    ${c.dim(line)}`;
       }),
       ...(to < choices.length ? [`    ${c.dim(`↓ ${choices.length - to} more`)}`] : []),
@@ -19839,6 +20121,8 @@ const ENGINE_TOOLS_LOCAL = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"];
  * @returns {Promise<{ id: string, key: string, gatewayUrl: string, kind: "sign-in" } | null>}
  */
 async function localKeyFor(s, cancel) {
+  // Idle compaction (code-idle-compact.mjs) prints nothing: a refused sign-in is only a null.
+  const console = s.idleCompacting === true ? QUIET_CONSOLE : globalThis.console;
   // The token this machine would send now. Another terminal may switch
   // profiles (`foldrun use`) or the CLI may renew its sign-in: what was read
   // about the sign-in holds only for the exact token it was read with, so a
@@ -20030,15 +20314,67 @@ async function relist(/** @type {any} */ s) {
   }
 }
 
-function saveEngineConversation(s, /** @type {unknown[]} */ list) {
+/**
+ * Keep the conversation. Every writer of the file takes the same lock (a lock file beside it), so two terminals never
+ * write at once. `expect`: the hash the file must still have (idle compaction's commit): compared inside the lock,
+ * and nothing written when it differs. Idle compaction writes nothing while it runs (true: nothing was asked of it).
+ * @returns {boolean} whether it was written
+ */
+function saveEngineConversation(s, /** @type {unknown[]} */ list, /** @type {{ expect?: string }} */ o = {}) {
+  // The summary turn inside compactLocal writes nothing: compactLocal saves once, or not at all.
+  if (s.deferSave === true || s.idleCompacting === true) return true;
   try {
     const file = engineConversationFile(s);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    writePrivate(file, JSON.stringify(list));
+    // The idle commit does not hold the prompt for long; an ordinary save waits up to 10 s for a live holder.
+    const done = withEngineLock(`${file}.lock`, () => {
+      if (o.expect !== undefined && conversationHash(readEngineConversation(s)) !== o.expect) return false;
+      writePrivate(file, JSON.stringify(list));
+      return true;
+    }, { maxWaitMs: o.expect !== undefined ? 2_000 : 10_000 });
+    if (!done.locked) {
+      if (o.expect === undefined) console.log(`  ${c.dim(done.reason === "busy" ? "the conversation could not be saved (another terminal holds its file)" : "the conversation could not be saved")}`);
+      return false;
+    }
+    if (done.value !== true) return false;
     // Which conversation this file is, for /search and `foldrun sessions search`.
     void listConversation(file, listedAs(s));
+    return true;
   } catch {
-    /* the next run starts fresh */
+    // The next run starts fresh. Said once, dim, for an ordinary save; the idle commit has its own line.
+    if (o.expect === undefined) console.log(`  ${c.dim("the conversation could not be saved")}`);
+    return false;
+  }
+}
+
+/**
+ * The idle summary's commit. The lock is waited for with timers (a key or a message, `signal`, ends the wait); once it
+ * is held, the last look at the messages and the cancel check are made, and only then the file is compared with
+ * what the summary started from and written (renamed into place). Anything but a write leaves the file as it was.
+ * @param {any} s @param {unknown[]} list
+ * @param {{ expect?: string, signal?: AbortSignal, lastLook?: () => Promise<boolean> }} o
+ * @returns {Promise<boolean>} whether it was written
+ */
+async function commitIdleConversation(s, list, o) {
+  try {
+    const file = engineConversationFile(s);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    let wrote = /** @type {boolean} */ (false);
+    const done = await withEngineLockAsync(`${file}.lock`, async () => {
+      const stopped = () => o.signal?.aborted === true;
+      if (stopped()) return false;
+      if (o.lastLook && (await o.lastLook())) return false;
+      if (stopped()) return false;
+      if (conversationHash(readEngineConversation(s)) !== o.expect) return false;
+      writePrivate(file, JSON.stringify(list));
+      wrote = true;
+      return true;
+    }, { maxWaitMs: 2_000, signal: o.signal });
+    if (!done.locked || !wrote) return false;
+    void listConversation(file, listedAs(s));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -20147,7 +20483,12 @@ function tierOf(/** @type {string} */ m) {
 }
 const isTierWord = (/** @type {string} */ m) => tierOf(m) !== null;
 
+/** What an idle compaction prints through: nothing. */
+const QUIET_CONSOLE = { log: () => {}, error: () => {}, warn: () => {} };
+
 async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ tier = "default") {
+  // Idle compaction checks silently: not ready means it is skipped, with nothing printed or set.
+  const console = s.idleCompacting === true ? QUIET_CONSOLE : globalThis.console;
   // A Pro or Max plan stands behind the agent's calls (owner, 20 Nov 2026:
   // one platform plan for AI and compute): with room, no bought credit is
   // needed. Asked first, and whether or not the wallet can be read.
@@ -20190,7 +20531,7 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
       const at = still.freeAt ? ` — it resets ${new Date(still.freeAt).toLocaleString()}` : "";
       console.log(`  ${c.red("✗")} ${c.white(`you've used your foldrun ${still.name} allowance${at}; top up and turn on pay as you go to carry on from your balance:`)} ${c.cyan("foldrun billing pay-as-you-go on")} ${c.dim(`(or ${billing})`)}\n`);
       // Nothing was sent: the session may offer to wait for the reset and send it then (FOL-252).
-      s.allowanceStop = { sent: false };
+      if (s.idleCompacting !== true) s.allowanceStop = { sent: false };
       return false;
     }
   }
@@ -20200,6 +20541,7 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
 /** The wallet's rule, when no plan stands behind the call: bought credits,
  *  or a plan that pays for tokens. */
 async function walletReady(/** @type {any} */ s, /** @type {string | null} */ tier, /** @type {string} */ billing) {
+  const console = s.idleCompacting === true ? QUIET_CONSOLE : globalThis.console;
   if (s.creditsOk) return true;
   /** @type {any} */
   let cr;
@@ -21034,29 +21376,44 @@ async function settleMidHold(/** @type {any} */ s, /** @type {{ hold: string | n
 }
 
 /**
- * The project's conversations on the platform that this folder does not
- * keep (FOL-264): what /resume lists after its own, each by the name a
+ * What /resume lists: this folder's conversations kept here (with the platform's last-turn status when it knows them), then the project's on the platform that this folder does not
+ * keep (FOL-264), each by the name a
  * person gave it, else its last summary. None for a session on this
  * computer only, or when the platform cannot be asked.
  * @returns {Promise<any[]>}
  */
-async function cloudConversations(/** @type {any} */ s) {
-  if (s.localOnly === true) return [];
+export async function cloudConversations(/** @type {any} */ s) {
+  const kept = Array.isArray(s.past) ? s.past : [];
+  if (s.localOnly === true) return [...kept];
+  /** @type {any[]} */
+  let sessions = [];
   try {
     const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions?limit=50`);
-    const here = new Set([s.context, ...(Array.isArray(s.past) ? s.past.map((/** @type {any} */ e) => e.context) : [])]);
-    return (Array.isArray(got?.sessions) ? got.sessions : [])
-      .filter((/** @type {any} */ x) => typeof x?.context === "string" && !here.has(x.context))
-      .map((/** @type {any} */ x) => ({
-        context: x.context,
-        said: plainText(String(x.name ?? x.lastSummary ?? x.context)).replace(/\s+/g, " ").trim().slice(0, 80) || x.context,
-        at: String(x.lastAt ?? ""),
-        mode: "cloud",
-        onlyThere: true,
-      }));
+    sessions = (Array.isArray(got?.sessions) ? got.sessions : []).filter((/** @type {any} */ x) => typeof x?.context === "string");
   } catch {
-    return [];
+    return [...kept];
   }
+  const statusOf = (/** @type {any} */ x) => (typeof x?.lastStatus === "string" && x.lastStatus ? plainText(x.lastStatus).slice(0, 30) : "");
+  const byContext = new Map(sessions.map((/** @type {any} */ x) => [x.context, x]));
+  // A conversation kept on this computer shows its last ordinary turn's status too (the platform knows it by its context).
+  const own = kept.map((/** @type {any} */ e) => {
+    const status = statusOf(byContext.get(e.context));
+    return status ? { ...e, lastStatus: status } : e;
+  });
+  const here = new Set([s.context, ...kept.map((/** @type {any} */ e) => e.context)]);
+  const onlyThere = sessions
+    .filter((/** @type {any} */ x) => !here.has(x.context))
+    .map((/** @type {any} */ x) => ({
+      context: x.context,
+      said: plainText(String(x.name ?? x.lastSummary ?? x.context)).replace(/\s+/g, " ").trim().slice(0, 80) || x.context,
+      at: String(x.lastAt ?? ""),
+      mode: "cloud",
+      onlyThere: true,
+      // The conversation's last ORDINARY turn, as the platform names it (a summary run is never the headline).
+      ...(typeof x.lastRun === "string" && x.lastRun ? { lastRun: x.lastRun } : {}),
+      ...(statusOf(x) ? { lastStatus: statusOf(x) } : {}),
+    }));
+  return [...own, ...onlyThere];
 }
 
 /**
@@ -21595,6 +21952,11 @@ async function cloudJobChanges(s, r, signal, h) {
  * answers a question it did not see.
  */
 async function codeLocalTurn(s, text) {
+  // Idle compaction (code-idle-compact.mjs): only this turn's own rendering is dropped — its lines, its ticker and its
+  // reply — by these two names; nothing global is muted, and a line another part of the session prints still shows.
+  const idle = s.idleCompacting === true;
+  const console = idle ? { log: () => {}, error: () => {}, warn: () => {} } : globalThis.console;
+  const turnTicker = (/** @type {Parameters<typeof startTicker>} */ ...a) => (idle ? () => {} : startTicker(...a));
   // The reads Enter started a moment ago are this turn's; any other turn (a script's, stream-json's, /review,
   // a goal's next round) starts its own — never an agent file read before a /model change (Codex).
   const warmed = typeof s.turnWarmAt === "number" && s.turnWarmAt > 0 && Date.now() - s.turnWarmAt < 5_000;
@@ -21606,6 +21968,12 @@ async function codeLocalTurn(s, text) {
   }
   await costAccount(s);
   const started = Date.now();
+  /** What this turn's request offered ahead of the conversation, besides the model (the key hashes it with the model); and the model the last request of the turn actually named, read from its body. Recorded with the measurement once the usage is read. */
+  let toolsOptsNow = /** @type {any} */ (undefined);
+  let sentModel = /** @type {string | undefined} */ (undefined);
+  /** Every distinct model the turn sent: more than one makes the cache's model ambiguous (a sub-agent on another model). */
+  const sentModels = new Set();
+  let restoreFetch = () => {};
   const abort = new AbortController();
   const cancel = { asked: false, onAsk: new Set() };
   let stopTicker = () => {};
@@ -21626,6 +21994,17 @@ async function codeLocalTurn(s, text) {
   process.on("SIGINT", onInt);
   // A script's Ctrl-C that came during the credit check: the turn is stopped before the model is called.
   if (s.headless?.stopped === true) onInt();
+  // Idle compaction (code-idle-compact.mjs) is stopped by a key or a message: the turn ends, saying nothing.
+  if (s.compactSignal instanceof AbortSignal) {
+    const stopIdle = () => {
+      cancel.asked = true;
+      for (const f of cancel.onAsk) f();
+      stopTicker();
+      abort.abort();
+    };
+    if (s.compactSignal.aborted) stopIdle();
+    else s.compactSignal.addEventListener("abort", stopIdle, { once: true });
+  }
   /** What the person typed during this turn, in order: sent into it with
    *  Enter (and not yet taken by the engine), or set aside when a question
    *  took the keyboard. What is left starts the next message (FOL-213). */
@@ -21662,7 +22041,8 @@ async function codeLocalTurn(s, text) {
   };
   // Not during /compact (s.noSteer): that turn takes no message, so Enter queues (Codex).
   const onSend = steers && !s.noSteer ? onSendNow : undefined;
-  let typeAhead = turnTypeAhead(s, onInt, onSend);
+  // Idle compaction reads no keys here: idleCompactNow holds the keyboard, and a key stops it.
+  let typeAhead = idle ? { text: () => "", running: () => false, stop: async (/** @type {boolean} */ _raw = false) => "", closedOn: () => null } : turnTypeAhead(s, onInt, onSend);
   // The input line's hint, when the keyboard is read for this turn (FOL-325).
   const inputHint = () => (typeAhead.running() ? (onSend ? STEER_HINT : QUEUE_HINT) : "");
   // What is typed shows on the working line as it is typed, on every turn on this computer (FOL-306).
@@ -21762,7 +22142,7 @@ async function codeLocalTurn(s, text) {
         questionOpen--;
         if (!questionOpen && !questionsWaiting) questionsAsked = 0;
         flushNotices();
-        if (!cancel.asked && !turnOver && !questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+        if (!cancel.asked && !turnOver && !questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
       }
     });
     questionChain = mine.then(() => undefined, () => undefined);
@@ -21955,8 +22335,19 @@ async function codeLocalTurn(s, text) {
     resolveTierFn ??= (await modelNames()).resolveTier;
     model = tierOf(model) ?? model;
     // Read on through the plan and key lookups: a question one of them asks is a view over the input line (FOL-434).
-    if (!(await creditsReady(s, tierOf(model))) || cancel.asked) return;
-    engineKey = await localKeyFor(s, cancel);
+    const paid = await creditsReady(s, tierOf(model));
+    // Idle compaction: not ready is a quiet skip (nothing printed, nothing sent).
+    if (idle && !paid) {
+      s.idleNotSent = true;
+      return;
+    }
+    if (!paid || cancel.asked) return;
+    // Idle compaction asks silently: no sign-in, or one refused, is a quiet unsent attempt.
+    engineKey = idle ? await localKeyFor(s, cancel).catch(() => null) : await localKeyFor(s, cancel);
+    if (idle && !engineKey) {
+      s.idleNotSent = true;
+      return;
+    }
     if (!engineKey || cancel.asked) return;
     s.engineKeyInUse = engineKey.key;
     s.engineKeyKind = engineKey.kind;
@@ -21968,7 +22359,7 @@ async function codeLocalTurn(s, text) {
     /** @type {{ kinds: Set<string>, commands: Set<string>, mcp?: Map<string, string> }} */
     const allow = (s.localAllow ??= { kinds: new Set(), commands: new Set() });
     let gate = Promise.resolve();
-    stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+    stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
     /** This turn's MCP tools by name, its sub-agents, and the project's agents a job may be run as in the cloud. */
     /** @type {Map<string, any>} */
     let turnMcp = new Map();
@@ -22025,6 +22416,8 @@ async function codeLocalTurn(s, text) {
     };
     const decide = async (name, input, signal, child, toolUseID = /** @type {string | undefined} */ (undefined)) => {
       if (cancel.asked || signal?.aborted || s.headless?.stopped === true) return { behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: true };
+      // Idle compaction: the summary turn may call nothing and ask nobody — no tool runs, no question opens a view.
+      if (s.idleCompacting === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
       // foldrun's own docs pages: text this CLI shipped with, nothing of the
       // person's read and nothing run — never asked.
       if (name === FOLDRUN_DOCS_TOOL) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
@@ -22146,7 +22539,7 @@ async function codeLocalTurn(s, text) {
           const shown = showCloudJobs(input);
           if (!shown && !allowedNow) console.log(`      ${c.dim("bypass: started without a question")}`);
           else if (!shown) console.log(`      ${c.dim("started without a question — /permissions cloud ask asks first")}`);
-          if (!cancel.asked && !turnOver && !questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+          if (!cancel.asked && !turnOver && !questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
           if (shown) return shown;
         }
         if (cloud) grantTicket(input, signal, !s.headless && !outsideLive && !child && allowed === true);
@@ -22409,12 +22802,15 @@ async function codeLocalTurn(s, text) {
       });
     };
     // This conversation's /rewind journal; a turn's number is one past the last recorded.
-    const rewindJournal = rewindOf(s);
+    // An idle turn never opens, advances or saves the journal: it changes no file.
+    const rewindJournal = idle ? /** @type {any} */ ({ off: "idle compaction", entries: [] }) : rewindOf(s);
     let rewindTurn = 0;
     const rewindLabel = plainText(typeof s.turnTyped === "string" ? s.turnTyped : text).replace(/\s+/g, " ").trim().slice(0, 80) || "(a message)";
     /** @typedef {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} CanUseTool */
     /** @type {CanUseTool} */
     const canUseTool = (name, input, opts, child, readsOnly) => {
+      // The idle summary runs nothing, not even a read: refused before any allow path below.
+      if (s.idleCompacting === true) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run. Answer with the summary as text." });
       ownCallStarts();
       // foldrun's own folders (the sign-in, settings, cache) are never the agent's, even when the session's
       // folder holds them (koder in the home folder): a file tool that names one is refused — before the reads
@@ -22590,7 +22986,7 @@ async function codeLocalTurn(s, text) {
     delete s.turnImages;
     const imageBlocks = turnImages.map((/** @type {any} */ i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } }));
     const turn = [{ role: "user", content: [{ type: "text", text }, ...imageBlocks] }];
-    rewindTurn = rewindNextTurn(rewindJournal);
+    rewindTurn = idle ? 0 : rewindNextTurn(rewindJournal);
     historyAtStart = history;
     turnSoFar = turn;
     /** @type {Record<string, string | undefined>} */
@@ -22686,12 +23082,12 @@ async function codeLocalTurn(s, text) {
       }
       stopTicker();
       print();
-      if (!cancel.asked && !turnOver && !questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+      if (!cancel.asked && !turnOver && !questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
     };
     // The sites of the remote MCP servers this turn will start are added
     // first, so the walls are put up once — never reopened (and the handle
     // closed) under this turn by a server starting (Codex, FOL-222).
-    if (!s.planOnly && s.sandboxOff !== true) await (await mcpOf(s))?.addRemoteSites?.().catch(() => undefined);
+    if (!s.planOnly && !idle && s.sandboxOff !== true) await (await mcpOf(s))?.addRemoteSites?.().catch(() => undefined);
     // The sandbox the agent's commands run in (FOL-214): up before anything
     // of this turn can start a program. One that cannot start runs nothing.
     let walls = await wallsOf(s);
@@ -22715,7 +23111,8 @@ async function codeLocalTurn(s, text) {
     if (!s.planOnly) {
       const mcp = await mcpOf(s);
       if (mcp) {
-        const startedNow = await mcp.startReady(abort.signal);
+        // Idle compaction starts no server: it offers the tools the last turn offered, as they are.
+        const startedNow = idle ? [] : await mcp.startReady(abort.signal);
         // Still the walls this turn hands on: a site added after all (a server approved meanwhile) reopened them.
         if (walls) {
           const now = await wallsOf(s);
@@ -22888,7 +23285,7 @@ async function codeLocalTurn(s, text) {
             }
             // The turn goes on after the patch: its working row comes back, not only at the model's next tool call
             // (a reply with none left the turn with no row at all until it ended).
-            if (!cancel.asked && !turnOver && !questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+            if (!cancel.asked && !turnOver && !questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
           }
         }
         const head = ok ? answer || "(it gave no answer)" : `It did not finish.${answer ? ` What it had said:\n\n${answer}` : ""}`;
@@ -23159,14 +23556,16 @@ async function codeLocalTurn(s, text) {
     // Search and fetch on foldrun's servers (FOL-304): only where the gateway said it runs them, and the agent may.
     // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked (Codex).
     const serverTools = s.planOnly ? [] : await localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key });
-    const q = engine.foldrunQuery({
+    const queryArgs = ({
           prompt: text,
           options: {
             ...(turnImages.length ? { images: turnImages.map((/** @type {any} */ i) => ({ data: i.data, mediaType: i.mediaType })) } : {}),
             cwd: s.dir,
             // The model's key stays with the loop; the commands the agent
             // runs get the person's own environment without it.
-            env: { ...own, ANTHROPIC_BASE_URL: engineAt.base, ANTHROPIC_AUTH_TOKEN: engineAt.token, ...(s.onPlan && isTierWord(model) ? PLAN_TIERS : {}) },
+            env: { ...own, ANTHROPIC_BASE_URL: engineAt.base, ANTHROPIC_AUTH_TOKEN: engineAt.token, ...(s.onPlan && isTierWord(model) ? PLAN_TIERS : {}),
+            // An idle summary asks the gateway to run no server tool for this request (core sends these lines as request headers).
+            ...(idle ? { ANTHROPIC_CUSTOM_HEADERS: [own.ANTHROPIC_CUSTOM_HEADERS, `${SERVER_TOOLS_NONE}: none`].filter(Boolean).join("\n") } : {}) },
             shellEnv: shellOwn,
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
@@ -23293,9 +23692,59 @@ async function codeLocalTurn(s, text) {
             ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
           },
         });
+    // What this request offers ahead of the conversation: the tools, their descriptions and the server tools. The
+    // cache of the last turn holds that prefix; the idle summary must offer exactly the same, or skip.
+    toolsOptsNow = { tools: queryArgs.options.tools, extraTools: queryArgs.options.extraTools, serverTools: queryArgs.options.serverTools, systemPrompt: queryArgs.options.systemPrompt };
+    if (idle) {
+      // Nothing is sent when the prefix (with the model the last turn SENT) is not the last turn's, or it is too late (checked now, after the setup).
+      const toolsKey = toolsKeyOf({ ...toolsOptsNow, model: s.measure?.local?.sent });
+      if (typeof s.measure?.local?.sent !== "string" || s.lastToolsKey !== toolsKey || idleLate(Date.now(), Number(s.measure?.local?.at) || 0, idleTtlMs())) {
+        s.idleNotSent = true;
+        stopTicker();
+        return;
+      }
+    }
+    // Every model request of the turn goes through guardedFetch (core takes no fetch option, so global fetch is wrapped
+    // for the turn): it reads the model actually SENT from the body. An idle summary also checks the deadline before each
+    // dispatch (a retry included), that the model is the cache's, and that the gateway answers `foldrun-server-tools: none`;
+    // through the local relay the same checks are made again at its upstream fetch.
+    {
+      const lastAt = Number(s.measure?.local?.at) || 0;
+      /** @type {any} */
+      const guard = {
+        url: `${String(engineAt.base).replace(/\/+$/, "")}/v1/messages`,
+        sent: (/** @type {string | undefined} */ m) => {
+          if (!idle) {
+            sentModel = m;
+            if (m !== undefined) sentModels.add(m);
+          }
+        },
+      };
+      if (idle) {
+        guard.idle = true;
+        guard.model = typeof s.measure?.local?.sent === "string" ? s.measure.local.sent : undefined;
+        guard.late = () => idleLate(Date.now(), lastAt, idleTtlMs());
+        guard.stop = (/** @type {"late" | "gateway" | "model"} */ reason) => {
+          // A gateway that does not know the header: not tried again this session.
+          if (reason === "gateway") s.idleGatewayOff = true;
+          cancel.asked = true;
+          stopTicker();
+          abort.abort();
+        };
+        s.idleGuard = guard;
+        s.modelRelay?.setIdle?.(guard);
+      } else guard.stop = () => {};
+      const realFetch = globalThis.fetch;
+      const installed = /** @type {typeof fetch} */ ((input, init) => guardedFetch(realFetch, guard)(input, init));
+      globalThis.fetch = installed;
+      restoreFetch = () => {
+        if (globalThis.fetch === installed) globalThis.fetch = realFetch;
+      };
+    }
+    const q = engine.foldrunQuery(idle ? { ...queryArgs, options: { ...queryArgs.options, includePartialMessages: true } } : queryArgs);
     // Messages from other sessions while the turn runs (FOL-345): each said once, at once; a trusted session's
     // held and handed in at the agent's next step, another's left for the person after the turn.
-    midWatch = watchMessages(s, (/** @type {string} */ line) => said(() => console.log(line)), {
+    midWatch = idle ? undefined : watchMessages(s, (/** @type {string} */ line) => said(() => console.log(line)), {
       turn: true,
       ...(steers && !s.noSteer
         ? {
@@ -23326,6 +23775,13 @@ async function codeLocalTurn(s, text) {
         : {}),
     });
     for await (const m of /** @type {AsyncIterable<any>} */ (q)) {
+      // Idle summary: a tool block starting in the stream ends the request now, before the gateway can run it.
+      if (idle && m.type === "stream_event" && m.event?.type === "content_block_start" && (m.event.content_block?.type === "tool_use" || m.event.content_block?.type === "server_tool_use")) {
+        cancel.asked = true;
+        stopTicker();
+        abort.abort();
+        break;
+      }
       used.note(m);
       // The model began reading this turn: what it carried is used now, not at the turn's end — a hold
       // would lapse in a long turn, and a stream that breaks later must not give read messages back (Codex).
@@ -23350,7 +23806,7 @@ async function codeLocalTurn(s, text) {
         lastSteer = null;
         stopTicker();
         console.log(`  ${c.dim("⋯ the conversation was getting long: its older part was summarised")}`);
-        if (!questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+        if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
       }
       if (m.type === "assistant" && !m.parent_tool_use_id) {
         // The model is answering: what was sent into the turn reached it.
@@ -23373,7 +23829,7 @@ async function codeLocalTurn(s, text) {
           const name = /** @type {any} */ (b).name;
           const what = serverToolSubject(name, /** @type {any} */ (b).input);
           console.log(`  ${c.cyan("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name)))))}${what ? ` ${c.grey(clipLine(plainText(what)))}` : ""}${placeTag(toolPlace(String(name), {}, { server: true }))}`);
-          if (!questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+          if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         }
         if (showThinking) {
           const summary = content.filter((b) => b.type === "thinking").map((b) => plainText(String(b.thinking ?? "")).trim()).filter(Boolean).join("\n\n");
@@ -23386,7 +23842,7 @@ async function codeLocalTurn(s, text) {
             console.log(`\n  ${look("✻ thinking")}`);
             for (const l of lines) console.log(`    ${look(l)}`);
             if (more) console.log(`    ${c.dim(`… ${more} more line${more === 1 ? "" : "s"} (/export --thinking writes all of it)`)}`);
-            if (!cancel.asked && !turnOver && !questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+            if (!cancel.asked && !turnOver && !questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
           }
         }
         if (calls.length) {
@@ -23406,7 +23862,7 @@ async function codeLocalTurn(s, text) {
             holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place);
             console.log(`  ${(call.hue ?? toolHue(label))("●")} ${call.hue ? c.bold(call.hue(clipLine(label))) : c.bold(c.white(clipLine(label)))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`);
           }
-          if (!questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+          if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         } else if (words) reply = words;
       }
       if (m.type === "user" && !m.parent_tool_use_id) {
@@ -23421,7 +23877,7 @@ async function codeLocalTurn(s, text) {
           stopTicker();
           console.log(`\n${answerFor(s, replyPaths(plainText(reply)))}\n`);
           reply = "";
-          if (!questionOpen) stopTicker = startTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+          if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         }
         for (const b of /** @type {any[]} */ (content)) {
           const said = Array.isArray(b.content) ? b.content.map((x) => x?.text ?? "").join(" ") : String(b.content ?? "");
@@ -23500,6 +23956,7 @@ async function codeLocalTurn(s, text) {
     s.endSiteTurn?.();
     delete s.askSiteLive;
     delete s.endSiteTurn;
+    restoreFetch();
     // A cloud_agents call the turn's end cut off: its stops go out before the next prompt.
     // Still going when the turn ends (an engine error, a withdrawn call):
     // stopped, then waited for so its stops are sent (Codex).
@@ -23584,7 +24041,7 @@ async function codeLocalTurn(s, text) {
   // The conversation on this computer as it now stands, and when its cache was last used (FOL-262): the
   // last call that was read, timed when it started — kept even when no final result came (Codex).
   if (used.lastInput > 0) delete s.modelChanged;
-  if (used.lastInput > 0) (s.measure ??= {}).local = { tokens: used.lastInput, model: used.lastModel || undefined, at: used.lastAt || Date.now() };
+  recordLocalMeasure(s, { lastInput: used.lastInput, model: used.lastModel, sent: sentModels.size > 1 ? null : sentModel, at: used.lastAt, toolsKey: toolsKeyOf({ ...toolsOptsNow, model: sentModels.size > 1 ? null : sentModel }) });
   s.turnOk = ok && !cancel.asked;
   s.turnStopped = cancel.asked;
   const how = cancel.asked ? c.bold(c.amber("■ stopped")) : ok ? c.bold(c.green("✓ done")) : c.bold(c.red("✗ not finished"));
@@ -24322,7 +24779,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     const off = readCodePrefs().tips === false;
     if (off || a.hints?.some((/** @type {any} */ h) => h.kind === kind)) return;
     const m = a.measure?.[side];
-    const base = { tokens: Number(m?.tokens) || 0, side, ...o };
+    const base = { tokens: Number(m?.tokens) || 0, side, ...(side === "cloud" && s.mode === "local" ? { away: true } : {}), ...o };
     // Nothing worth saying: no call for the price list (Codex).
     if (!hintLine(kind, base)) return;
     // Priced only by the model that served this side's last call, and not once /model chose another (Codex).
@@ -24336,7 +24793,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // Before a turn that pays more than it seems (FOL-262): back after the cache expired; a very long message.
     // Each side's own conversation and cache: a one-off cloud task does not stand for the conversation here (Codex).
     const last = /** @type {any} */ (s).measure?.[where]?.at;
-    if (typeof last === "number" && Date.now() - last > (Number(process.env.FOLDRUN_CODE_CACHE_TTL_MS) || CACHE_TTL_MS)) await hint("break", { minutes: (Date.now() - last) / 60_000 }, where);
+    // Idle compaction ran in this idle period (the conversation is a summary now): nothing to warn of.
+    // Only the local side: a cloud turn's own cache is not the one that was summarised.
+    const idleRan = idleHushesBreak({ ran: /** @type {any} */ (s).idleCompactRan === true, where });
+    if (where === "local") delete /** @type {any} */ (s).idleCompactRan;
+    if (!idleRan && typeof last === "number" && Date.now() - last > (Number(process.env.FOLDRUN_CODE_CACHE_TTL_MS) || CACHE_TTL_MS)) await hint("break", { minutes: (Date.now() - last) / 60_000 }, where);
     await hint("paste", { tokens: Math.round(said.length / 4) }, where);
     // A turn Enter did not start (/review, a goal's next round, a command's): its own clock, never the last
     // turn's seconds (Codex). Its reads are its own too: codeLocalTurn decides that for itself.
@@ -24833,6 +25294,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
     }
     let line = fromQueue ?? (await readCodeMessage(prompt, completer, s));
+    if (/** @type {any} */ (line) === IDLE_COMPACT) {
+      await idleCompactNow(s, remember);
+      continue;
+    }
     if (isLeave(line)) {
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
@@ -24902,14 +25367,14 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (cmd === "/update") return { auto: autoUpdateSetting().on, update: stagedUpdate(CLI_VERSION)?.version };
       // This folder's, then the project's in the cloud that it does not keep (FOL-264): numbered as /resume <n> reads them.
       if (cmd === "/resume") {
-        s.resumeShown = [...(Array.isArray(s.past) ? s.past : []), ...(await cloudConversations(s))];
+        s.resumeShown = await cloudConversations(s);
         return { past: s.resumeShown };
       }
       if (cmd === "/undo") {
         const last = s.applied?.at(-1);
         return { turns: rewindTurns(rewindOf(s)), patch: last ? `${last.files?.length ?? "its"} file${last.files?.length === 1 ? "" : "s"}${last.runId ? ` · run ${String(last.runId)}` : ""}` : undefined };
       }
-      if (cmd === "/status") return { tips: readCodePrefs().tips !== false, line: readCodePrefs().statusLine !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
+      if (cmd === "/status") return { tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), line: readCodePrefs().statusLine !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
       if (cmd === "/todos") return { todos: Array.isArray(s.todos) ? s.todos : [] };
       if (cmd === "/setup mcp") {
         const m = await mcpOf(s).catch(() => null);
@@ -25030,8 +25495,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/setup" && w0 === "check" && !after) [name, rest] = ["#doctor", ""];
     }
     // Words a command does not take are said back, never dropped (Codex).
-    if (name === "/status" && rest && !/^(?:line|jobs|attribution)(?:\s+(?:on|off))?$/i.test(rest)) {
-      say(`/status has no ${plainText(rest)} — /status cost · explain · usage · context · tips on|off · line on|off · jobs on|off · attribution on|off`);
+    if (name === "/status" && rest && !/^(?:line|jobs|attribution|compact)(?:\s+(?:on|off))?$/i.test(rest)) {
+      say(`/status has no ${plainText(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off`);
       continue;
     }
     if (name === "/sessions" && rest) {
@@ -25282,6 +25747,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       continue;
     }
+    if (name === "/status" && /^compact(\s|$)/i.test(rest)) {
+      // Idle compaction (code-idle-compact.mjs): a choice of /status, saved like tips; FOLDRUN_CODE_IDLE_COMPACT=0 also turns it off.
+      const want = /^compact\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
+      const prefs = readCodePrefs();
+      if (!want) say(`idle compact is ${idleStatusText({ enabled: idleEnabled(prefs), ranAt: /** @type {any} */ (s).idleCompactAt })}`);
+      else if (!writeCodePrefs({ ...prefs, idleCompact: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
+      else say(idleSavedText(/** @type {"on" | "off"} */ (want)));
+      continue;
+    }
     if (name === "/status" && /^attribution(\s|$)/i.test(rest)) {
       // koder's mark on commits, pull requests, issues and exports (FOL-415): a choice of /status, as jobs and line are.
       const want = /^attribution\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
@@ -25383,7 +25857,21 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     if (name === "/compact") {
       if (s.mode !== "local") {
-        say("the cloud keeps the conversation itself; /resume new starts a fresh one. /compact shortens the conversation kept on this computer");
+        // The side the person is on: the cloud's conversation is summarised by a run on the platform.
+        const r = await compactCloud(s, rest);
+        if (r.done) {
+          if (s.measure) delete s.measure.cloud;
+          remember();
+          console.log(`  ${c.green("✓")} ${c.dim(`cloud conversation summarised — the next cloud turn starts from it${r.lost ? ` (${r.lost} earlier turn${r.lost === 1 ? " was" : "s were"} not in it)` : ""}`)}\n`);
+        } else if (r.startLost) say(`the start's answer was lost — it may be running (request ${plainText(r.startLost)}); /compact again checks it`);
+        else if (r.costUnknown) say(`this platform does not support summarising a cloud conversation yet — ${r.stopFailed !== undefined ? "could not stop the run it started, it may still finish, and " : ""}the run's cost is not known yet (run ${plainText(r.costUnknown)}); /compact again checks it`);
+        else if (r.unknownRun) say(`the summary was started (run ${plainText(r.unknownRun)}) but its state is unknown — /compact again checks it`);
+        else if (r.unsupported && r.stopFailed !== undefined) say(`this platform does not support summarising a cloud conversation yet — and could not stop the run it started (run ${plainText(r.stopFailed)})`);
+        else if (r.stopFailed !== undefined) say(`could not stop it — it may still finish (run ${plainText(r.stopFailed)})`);
+        else if (r.cancelled) say("stopped — the cloud conversation is as it was");
+        else if (r.notConfirmed) say("the summary was not confirmed — the cloud conversation is as it was");
+        else if (r.unsupported) say(`this platform does not support summarising a cloud conversation yet — the conversation is as it was${r.why ? ` (${r.why})` : ""}`);
+        else say(`not summarised — the cloud conversation is as it was${r.why ? ` (${r.why})` : ""}`);
         continue;
       }
       // The kept conversation is filed under the account, known from the
@@ -25397,38 +25885,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         say("nothing to shorten yet");
         continue;
       }
-      // One turn with nothing allowed: the agent writes what a later turn
-      // needs, and that summary takes the conversation's place.
-      const before = s.turns ?? 0;
-      s.planOnly = true;
-      s.noSteer = true;
-      delete s.turnReply;
-      delete s.turnOk;
-      try {
-        await codeLocalTurn(s, `${COMPACT_PROMPT}${rest ? `\n\nKeep in particular: ${rest}` : ""}`);
-      } catch (err) {
-        console.log(`  ${c.red("✗")} ${plainText(explain(err))}\n`);
-      } finally {
-        delete s.planOnly;
-        delete s.noSteer;
-      }
-      const summary = typeof s.turnReply === "string" ? s.turnReply.trim() : "";
-      if ((s.turns ?? 0) > before && s.turnOk && summary) {
-        s.localHistory = [
-          { role: "user", content: [{ type: "text", text: "(The earlier conversation was shortened at the person's request. What follows is your own summary of it; the folder itself is the truth about the files.)" }] },
-          { role: "assistant", content: [{ type: "text", text: summary }] },
-        ];
-        saveEngineConversation(s, s.localHistory);
-        // What was measured was the history just replaced (Codex): no hint quotes it now, nor after --continue.
-        if (/** @type {any} */ (s).measure) delete /** @type {any} */ (s).measure.local;
-        remember();
-        console.log(`  ${c.green("✓")} ${c.dim(`conversation shortened: ${had.length} messages are now this summary — the next turn starts from it`)}\n`);
-      } else {
-        // Not finished: the conversation is as it was before the try.
-        s.localHistory = had;
-        saveEngineConversation(s, had);
-        say("not shortened — the conversation is as it was");
-      }
+      // One turn with nothing allowed: the agent writes what a later turn needs, and that summary takes the
+      // conversation's place — the helper idle compaction uses too.
+      const r = await compactLocal(s, rest, { remember });
+      if (r.done) console.log(`  ${c.green("✓")} ${c.dim(`conversation shortened: ${r.had} messages are now this summary — the next turn starts from it`)}\n`);
+      else say(r.unsaved ? "not shortened — it could not be saved, so the conversation is as it was" : "not shortened — the conversation is as it was");
       continue;
     }
     if (name === "/sessions") {
@@ -25617,7 +26078,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // a cloud turn in between would move another conversation into its place (Codex).
       const n0 = Number(rest);
       const shownList = Number.isInteger(n0) && n0 >= 1 && Array.isArray(s.resumeShown) ? s.resumeShown : null;
-      const past = shownList ?? [...(Array.isArray(s.past) ? s.past : []), ...(await cloudConversations(s))];
+      const past = shownList ?? (await cloudConversations(s));
       if (!shownList) s.resumeShown = past;
       if (!past.length) {
         say("no earlier conversation of this folder is kept — /resume new starts a new one and keeps the one you leave");
@@ -25627,7 +26088,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (!rest || !Number.isInteger(n) || n < 1 || n > past.length) {
         // The twenty newest; `/resume all` for every one kept. The numbers are the same either way.
         const shown = rest === "all" ? past : past.slice(0, 20);
-        shown.forEach((/** @type {any} */ e, /** @type {number} */ i) => console.log(`  ${c.cyan(String(i + 1).padStart(2))}  ${c.white(plainText(e.said))} ${c.dim(`· ${String(e.at).slice(0, 16).replace("T", " ")} · ${e.mode === "local" ? "on this computer" : "in the cloud"}${e.onlyThere ? " · not kept on this computer: the agent reads its turns from the platform" : ""}`)}`));
+        shown.forEach((/** @type {any} */ e, /** @type {number} */ i) => console.log(`  ${c.cyan(String(i + 1).padStart(2))}  ${c.white(plainText(e.said))} ${c.dim(`· ${String(e.at).slice(0, 16).replace("T", " ")} · ${e.mode === "local" ? "on this computer" : "in the cloud"}${e.onlyThere ? " · not kept on this computer: the agent reads its turns from the platform" : ""}${e.lastStatus ? ` · last turn ${e.lastStatus}` : ""}`)}`));
         say(`/resume <number> goes back to one — this conversation is kept in its place${past.length > shown.length ? ` · ${past.length - shown.length} older: /resume all` : ""} · /resume find <words> finds one by what was said in it`);
         continue;
       }
@@ -26953,7 +27414,7 @@ const MESSAGE_POLL_MS = () => Math.max(200, Number(process.env.FOLDRUN_CODE_MESS
  * is included here — the turn asks. From a trusted one: `onDue` (an idle prompt) may start a turn for them,
  * `during` (a running turn) holds them to hand to the agent at its next step. Returns the stop.
  * @param {any} s @param {(line: string) => void} say
- * @param {{ onDue?: (due: any[]) => boolean, during?: (trusted: any[]) => Promise<void>, turn?: boolean, tick?: () => void }} [o]
+ * @param {{ silent?: () => void, onDue?: (due: any[]) => boolean, during?: (trusted: any[]) => Promise<void>, turn?: boolean, tick?: () => void }} [o]
  */
 function watchMessages(s, say, o = {}) {
   if (!s?.url || !s?.ws || !s?.context || s.headless) return undefined;
@@ -26967,6 +27428,11 @@ function watchMessages(s, say, o = {}) {
       const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
       if (stopped) return;
       const waiting = (Array.isArray(got?.messages) ? got.messages : []).filter((/** @type {any} */ m) => typeof m?.id === "string" && !(s.shownMessages instanceof Set && s.shownMessages.has(m.id)));
+      // Idle compaction: a message only stops it. Nothing is said or marked said, so the next prompt shows it.
+      if (o.silent) {
+        if (waiting.some((/** @type {any} */ m) => !(s.messagesSaid instanceof Set && s.messagesSaid.has(m.id)))) o.silent();
+        return;
+      }
       s.messagesWaiting = waiting.length;
       const said = (s.messagesSaid ??= new Set());
       const fresh = waiting.filter((/** @type {any} */ m) => !said.has(m.id));
@@ -27080,6 +27546,34 @@ async function readCodeMessage(state, completer, s) {
     /** @type {NodeJS.Timeout | undefined} */
     let timer;
     let settled = false;
+    // Idle compaction (code-idle-compact.mjs): one timer while this prompt waits after a local turn. It fires only
+    // on an empty line with nothing open; then the prompt ends with IDLE_COMPACT and the loop does the rest.
+    /** @type {NodeJS.Timeout | undefined} */
+    let idleTimer;
+    const idleState = () => /** @type {const} */ ({
+      enabled: idleEnabled(readCodePrefs()) && s?.idleGatewayOff !== true,
+      headless: Boolean(s?.headless) || typeof s?.flags?.task === "string",
+      interactive: tty && process.stdout.isTTY === true,
+      hasHistory: s?.mode === "local" && Array.isArray(s?.localHistory) && s.localHistory.length > 0,
+      tokens: historyTokens(s?.localHistory),
+    });
+    const armIdle = (/** @type {boolean} */ retry = false) => {
+      clearTimeout(idleTimer);
+      if (settled || !s || idleSkip(idleState())) return;
+      const wait = idleDelay({ measure: s.measure?.local, tokens: historyTokens(s.localHistory), now: Date.now(), ttlMs: idleTtlMs(), doneFor: s.idleCompactFor });
+      if (wait === null) return;
+      idleTimer = setTimeout(() => {
+        if (settled) return;
+        // Too late to start: a minute before the cache expires is the last moment (the timer may have been held back).
+        if (Date.now() > idleDeadline(Number(s.measure?.local?.at) || 0, idleTtlMs())) return;
+        const busy = idleSkip({ ...idleState(), typing: Boolean(rl.line) || lines.length > 0 || pasting || s.typeAhead || search?.searching === true, listOpen: menu?.open === true });
+        if (busy) return armIdle(true);
+        menu?.erase();
+        process.stdout.write("\r\x1b[2K");
+        finish(/** @type {any} */ (IDLE_COMPACT));
+      }, retry ? Math.max(wait, 30_000) : wait);
+      idleTimer.unref?.();
+    };
     let lastInterrupt = 0;
     let redrawDue = false;
     // What readline echoed of the message, in rows (FOL-356): taken off again when it is redrawn as its own block.
@@ -27132,6 +27626,7 @@ async function readCodeMessage(state, completer, s) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(idleTimer);
       clearInterval(ticking);
       watching?.();
       menu?.erase();
@@ -27222,7 +27717,134 @@ async function readCodeMessage(state, completer, s) {
     }
     // The status line from the start, not only after a key (FOL-269).
     if (menu) setImmediate(() => !settled && menu.refresh());
+    armIdle();
   });
+}
+
+/** What readCodeMessage answers when the idle timer fired: the loop compacts, then asks again. */
+const IDLE_COMPACT = Symbol("idle-compact");
+
+/**
+ * The keyboard while idle compaction runs. On the first byte: it cancels (onKey), stops owning the keyboard at once
+ * and gives those exact bytes back, unread and uninterpreted (no rl.write, no replay through readline), to the
+ * normal prompt input — so a bracketed paste, several lines and Enter act as if no idle compaction had run. Ctrl-C
+ * alone is the stop and nothing else (it neither leaves foldrun code nor asks "again"). stop() releases it when
+ * nothing was pressed.
+ * @param {() => void} onKey
+ */
+function startIdleKeys(onKey) {
+  if (!codeInteractive || !process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") return { stop: () => {} };
+  const keys = keysFor({ typing: true, label: "turn" });
+  const own = keys === process.stdin;
+  const reader = ++readerNow;
+  let over = false;
+  const give = (/** @type {Buffer} */ d) => {
+    if (over) return;
+    over = true;
+    keys.off("data", onData);
+    const bytes = Buffer.isBuffer(d) ? d : Buffer.from(d);
+    const back = bytes.length === 1 && bytes[0] === 0x03 ? [] : [bytes];
+    if (own) {
+      // No keyboard dispatcher (a script's stream): the bytes go back onto stdin, before its next reader resumes.
+      process.stdin.pause();
+      if (back.length) process.stdin.unshift(bytes);
+      if (readerNow === reader) process.stdin.setRawMode(false);
+    } else keyboard.handBack(keys, back);
+    onKey();
+  };
+  const onData = (/** @type {Buffer} */ d) => give(d);
+  if (own) process.stdin.setRawMode(true);
+  keys.on("data", onData);
+  keys.resume();
+  return {
+    stop() {
+      if (over) return;
+      over = true;
+      keys.off("data", onData);
+      keys.release?.();
+      if (own && readerNow === reader) {
+        process.stdin.setRawMode(false);
+        if (process.stdin.listenerCount("data") === 0) process.stdin.pause();
+      }
+    },
+  };
+}
+
+/** Whether the last silent look stops the commit: a message not shown is waiting, or the look gave no answer. @param {any} s */
+async function newMessageWaiting(s) {
+  if (!s?.url || !s?.ws || !s?.context || s.headless) return false;
+  try {
+    const got = await Promise.race([
+      remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`),
+      new Promise((r) => setTimeout(() => r(null), 3_000).unref()),
+    ]);
+    // An answer that is not a list of messages (a timeout, a malformed body) is unknown: the commit is cancelled.
+    return messagesStopCommit(got, s);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Idle compaction, run from the loop while the prompt is not drawn: the /compact summary turn, quietly. Skipped
+ * (no request, nothing written) when the sign-in moved, the cache prefix is not the last turn's, it is too late, or
+ * another terminal changed the saved conversation. Any key or a message stops it and leaves the conversation as it
+ * was; the bytes pressed go back to the prompt's own input untouched (startIdleKeys).
+ * @param {any} s
+ * @param {() => void} remember
+ */
+async function idleCompactNow(s, remember) {
+  // A gateway that did not honour foldrun-server-tools: none ended an attempt: not tried again this session.
+  if (s.idleGatewayOff === true) return;
+  const at = s.measure?.local?.at;
+  s.idleCompactFor = at;
+  const held = s.localHistory;
+  const skip = idleReady({
+    accountMoved: Boolean(accountChanged(s.account)),
+    stale: s.measure?.local?.stale === true,
+    // A turn that sent more than one model (measure.local.sent null) has no single model its cache belongs to.
+    modelChanged: s.modelChanged === true || (s.measure?.local != null && typeof s.measure.local.sent !== "string"),
+    // The model this turn ASKED for (not the one the reply names: an alias resolves to a full id).
+    measureModel: typeof s.measure?.local?.asked === "string" ? s.measure.local.asked : undefined,
+    model: typeof s.model === "string" ? s.model : undefined,
+    now: Date.now(),
+    lastAt: Number(at) || 0,
+    ttlMs: idleTtlMs(),
+    disk: readEngineConversation(s),
+    held,
+  });
+  if (skip) return;
+  const ctl = new AbortController();
+  let cancelled = false;
+  const stop = () => {
+    cancelled = true;
+    ctl.abort();
+  };
+  const keys = startIdleKeys(stop);
+  // A message from another session stops it like a key; it is not marked as said, so the next prompt shows it.
+  const watching = watchMessages(s, () => {}, { silent: stop });
+  let r = { done: false, had: 0, from: 0, to: 0 };
+  try {
+    r = await compactLocal(s, "", { idle: true, signal: ctl.signal, remember, heldHash: conversationHash(held), lastLook: () => newMessageWaiting(s) });
+  } finally {
+    watching?.();
+    keys.stop();
+  }
+  // The request was never made (the tools were not the last turn's, too late, or credits not ready): nothing to say.
+  if (s.idleNotSent) {
+    delete s.idleNotSent;
+    return;
+  }
+  const minutes = typeof at === "number" ? (Date.now() - at) / 60_000 : 0;
+  if (r.done) {
+    s.idleCompactAt = Date.now();
+    s.idleCompactRan = true;
+    console.log(`  ${c.dim(idleDoneLine({ minutes, from: r.from, to: r.to, late: idleExpired(Date.now(), Number(at) || 0, idleTtlMs()) }))}\n`);
+    return;
+  }
+  // What was typed or queued while it ran is the person's turn: it goes on as normal.
+  if (cancelled) s.turnOk = true;
+  console.log(`  ${c.dim(idleFailLine({ minutes }))}\n`);
 }
 
 /** What the person runs themselves (`!cmd`): never counted or stopped by the memory watchdog (FOL-240). */

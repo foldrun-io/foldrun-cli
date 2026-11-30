@@ -568,7 +568,8 @@ in the conversation, and the first step it runs reads it.
 
 **How much:** the newest turns first, up to 20 runs and 32,000 characters in
 all; a question is cut at 2,000 characters and an answer at 6,000. Older turns
-that do not fit are left out. The step's trail says what it was given:
+that do not fit are left out, unless the conversation is
+[compacted](#compaction). The step's trail says what it was given:
 `conversation order-42: given 3 earlier runs (4,210 characters)`.
 
 **Who shares a context:** runs started through the API, the dashboard, the
@@ -581,6 +582,42 @@ caller's history holds only what that caller was answered.
 The run page shows a run's **Conversation**, linked to the runs list filtered
 to it; `foldrun runs --context order-42` and `GET …/runs?context=order-42`
 list them.
+
+### Compaction
+
+Compaction keeps what no longer fits as a summary, instead of letting the
+oldest turns fall away. It needs the platform's database: an install without
+one keeps the turns as above, and `compact` is refused.
+
+**On request.** Start an agent run with the conversation's `context` and
+`compact: true`; the `task` says what to keep in particular. It is an ordinary
+run — the agent's own model, metered, budgeted and billed like any other —
+with one step that is given **no tools, hooks, skills or secrets**, only the
+conversation. It answers with a summary (goal, constraints, progress,
+decisions, next steps) of at most about 8,000 characters. That answer is the
+conversation's checkpoint. `foldrun code` sends one with `/compact` in the
+cloud.
+
+**What later turns read.** The newest checkpoint first, headed *summary of
+the conversation before this point*, then every turn it does not cover,
+newest first within the usual limits. A checkpoint covers the turns its own
+step was given, and every turn that finished at least 15 minutes before it
+started. A compaction that failed, was stopped, or could not read the
+conversation never becomes a checkpoint.
+
+**Automatically.** When an agent run's turns no longer fit, foldrun queues
+one compaction run for that conversation, for the same agent and billed to the
+same payer as the run that left turns out. One at a time per conversation;
+never for a test run, a compaction run or an outside (A2A) caller's
+conversation. Flow runs are not compacted: `compact` is for agent runs.
+
+**What can still be lost.** A compaction reads at most 100 turns and 120,000
+characters. Anything beyond that, or a checkpoint cut at 12,000 characters, is
+named on every later turn: "N earlier turns are not in the summary" or "The
+earlier summary was cut".
+
+In the runs table a compaction run is tagged **Conversation summary**; a
+list of conversations is headed by its last ordinary turn.
 
 
 ### Session messages
