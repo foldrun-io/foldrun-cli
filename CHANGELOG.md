@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.2.0] — 2026-11-30
+
+- feat(code): koder offers docs_read, the gateway's library docs (FOL-303) ([76eb372](https://github.com/foldrun-io/foldrun-cli/commit/76eb372))
+
+### deps
+
+- @foldrun/core 35.3.0 ([f1004a7](https://github.com/foldrun-io/foldrun-cli/commit/f1004a7))
+
+### docs
+
+- sync docs_read and POST /v1/docs (FOL-303) ([d9b2b15](https://github.com/foldrun-io/foldrun-cli/commit/d9b2b15))
+
 ## [41.1.1] — 2026-11-30
 
 ### deps
