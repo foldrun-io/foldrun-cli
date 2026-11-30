@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.3.0] — 2026-11-30
+
+- feat(code): compaction everywhere — idle compaction and /compact in the cloud (#429) ([19ff7d4](https://github.com/foldrun-io/foldrun-cli/commit/19ff7d4))
+
+### deps
+
+- @foldrun/core 35.5.0 ([116f3d4](https://github.com/foldrun-io/foldrun-cli/commit/116f3d4))
+
+### docs
+
+- sync foldrun-docs — docs_read reads foldrun's own docs, free (FOL-628) ([281d373](https://github.com/foldrun-io/foldrun-cli/commit/281d373))
+
 ## [41.2.3] — 2026-11-30
 
 ### deps
