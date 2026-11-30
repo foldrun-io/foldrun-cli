@@ -1656,7 +1656,10 @@ const FETCH_HERE = "web_fetch";
  *  `tools:`, skills with `skills:`. Listed here so `check` on a laptop that
  *  is signed out does not call them missing. */
 const GALLERY_TOOLS = new Set([WEB_TOOL, "docs", "video"]);
-const GALLERY_SKILLS = new Set(["modern-website", "motion-video", "cloudhost-deploy"]);
+const GALLERY_SKILLS = new Set([
+  "modern-website", "motion-video", "cloudhost-deploy",
+  "xlsx", "docx", "pptx", "pdf", "data-analysis", "skill-creator", "mcp-builder", "webapp-testing",
+]);
 
 /** Transports a pre-v0.1 tool could put in `type:`. */
 const TRANSPORTS = new Set(["http", "script", "mcp"]);

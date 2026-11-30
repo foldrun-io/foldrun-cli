@@ -218,6 +218,21 @@ in the project, and says how to install it when it is missing.
 |---|---|
 | `modern-website` | building a modern, high-end website or app: Astro for content sites and Next.js for apps when nothing is named, the current stack, design, bundled assets, the launch checks |
 | `motion-video` | motion graphics and short videos with the `video` tool: scenes, easing, stills before renders, video on a website |
+| `xlsx` | Excel spreadsheets with openpyxl and pandas: live formulas, inputs in one place, number formats, tables, a recalculation check with LibreOffice when it is installed |
+| `docx` | Word documents with python-docx: styles, lists, tables, images, page setup, and edits to someone's file that keep its formatting |
+| `pptx` | slide decks with python-pptx or PptxGenJS: 16:9, text that fits, native charts, speaker notes, every slide looked at before it ships |
+| `pdf` | PDFs from HTML (Chromium) or ReportLab; merge, split, rotate and fill forms with pypdf; text and tables out with pdfplumber |
+| `data-analysis` | CSV and Excel analysis with pandas and matplotlib: typed loading, cleaning that counts what it changed, summaries, charts, result files |
+| `skill-creator` | writing a foldrun skill: folder shape, frontmatter, a description that gets picked, proving it with an eval |
+| `mcp-builder` | an MCP server with the official TypeScript or Python SDK: tool design, a stdio test, adding it to an agent at a pinned version |
+| `webapp-testing` | testing a web app with Playwright: start the dev server, wait for it, act by role, screenshot, fail on console errors |
+
+The skills carry code an agent copies; the packages they use are named in
+each one, pinned, for the agent's `runtime:` (or the `install` tool), and all
+of them are open source (MIT, BSD, Apache-2.0 and the like). The document
+skills (`xlsx`, `docx`, `pptx`, `pdf`) are the way to make those files
+today; when the planned `generate` tool ships it becomes the default for a
+standard file, and the skill stays for what a template cannot express.
 
 The gallery is deliberately small: capabilities that are hard to build from
 a plain HTTP call and that agents building things keep reaching for.
@@ -1934,9 +1949,10 @@ Skills are discovered in the agent's own `skills/`, the project's, the
 account library, and the cross-client `.agents/skills/` convention that other
 tools read and write. A skill written here drops into them, and one they
 install is visible here. The platform's [gallery](#the-gallery--platform-maintained-tools-and-skills)
-adds a few more — `modern-website` and `motion-video` —
-that load only for an agent whose `skills:` names them; your own skill of
-the same name wins.
+adds more — `modern-website`, `motion-video`, `xlsx`, `docx`, `pptx`, `pdf`,
+`data-analysis`, `skill-creator`, `mcp-builder`, `webapp-testing` ([the
+list](#the-gallery--platform-maintained-tools-and-skills)) — that load only
+for an agent whose `skills:` names them; your own skill of the same name wins.
 
 **A tool is what an agent may call; a skill is how to do something well.** The
 test for moving text out of an agent body: is it procedure (not role), does it
