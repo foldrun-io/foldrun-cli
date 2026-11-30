@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.6.0] — 2026-11-30
+
+- feat(browser): foldrun browser mcp also serves web_search and web_fetch from this computer, under the cloud's names ([7ec8159](https://github.com/foldrun-io/foldrun-cli/commit/7ec8159))
+
 ## [39.5.1] — 2026-11-29
 
 - test(code): the pty tests skip with no controlling terminal, run in CI, and kill a stuck session after 85 s ([ef2c2c1](https://github.com/foldrun-io/foldrun-cli/commit/ef2c2c1))
