@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.6.1] — 2026-11-30
+
+### docs
+
+- sync budgets-and-billing from foldrun-docs (FOL-588, FOL-589) ([34696bc](https://github.com/foldrun-io/foldrun-cli/commit/34696bc))
+
 ## [39.6.0] — 2026-11-30
 
 - feat(browser): foldrun browser mcp also serves web_search and web_fetch from this computer, under the cloud's names ([7ec8159](https://github.com/foldrun-io/foldrun-cli/commit/7ec8159))
