@@ -18,19 +18,9 @@ import { serve, raw, signIn } from "./fake-platform.ts";
 const WS = "/v1/workspaces/desk";
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 const PROBE = path.join(import.meta.dirname, "fixtures", "weight-probe.mjs");
-const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
+import { hasPty, ptySkipReason } from "./pty-support.ts";
 const hasHooks = typeof (module as unknown as { registerHooks?: unknown }).registerHooks === "function";
-/** A controlling terminal: /dev/tty opens. Git hooks and agent shells have none, and the pty tests there have hung; CI has none either, but runs them. */
-function hasTerminal(): boolean {
-  if (process.env.CI) return true;
-  try {
-    fs.closeSync(fs.openSync("/dev/tty", "r"));
-    return true;
-  } catch {
-    return false;
-  }
-}
-const skip = !hasPty ? "needs python3's pty" : !hasHooks ? "needs module.registerHooks (Node 22.15+)" : !hasTerminal() ? "needs a terminal (none here; CI runs it)" : false;
+const skip = !hasPty ? ptySkipReason : !hasHooks ? "needs module.registerHooks (Node 22.15+)" : false;
 
 function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-light-"));

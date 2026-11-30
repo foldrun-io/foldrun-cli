@@ -9,6 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at } from "./fake-platform.ts";
+import { hasPty, ptySkipReason } from "./pty-support.ts";
 
 const REPLY = {
   ok: true,
@@ -165,12 +166,10 @@ test("--conversation carries a kept one on: its messages go back, its id rides a
 });
 
 test("on a terminal: Ctrl-D at a later prompt leaves with 0 (Node 26 leaves question() unsettled when the input closes)", { timeout: 20_000 }, async (t) => {
-  const { spawn, execFileSync } = await import("node:child_process");
+  const { spawn } = await import("node:child_process");
   const path = await import("node:path");
-  try {
-    execFileSync("python3", ["-c", "import pty"], { stdio: "ignore" });
-  } catch {
-    t.skip("no python3 to give the CLI a terminal");
+  if (!hasPty) {
+    t.skip(ptySkipReason || "needs a terminal");
     return;
   }
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");

@@ -6,13 +6,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { serve, raw } from "./fake-platform.ts";
 const WS = "/v1/workspaces/desk";
 const ID = "c".repeat(64);
 const RUN = "run-sess-1";
 const PATCH = "diff --git a/a.txt b/a.txt\nindex 7898192..422c2b7 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n";
-const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
+import { hasPty } from "./pty-support.ts";
 
 function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-sess-"));

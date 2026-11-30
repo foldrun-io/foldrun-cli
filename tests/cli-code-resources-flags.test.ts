@@ -11,7 +11,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { serve } from "./fake-platform.ts";
 
 const WS = "/v1/workspaces/desk";
-const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
+import { hasPty } from "./pty-support.ts";
 
 function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-sess-"));

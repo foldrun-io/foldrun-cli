@@ -12,6 +12,7 @@ import path from "node:path";
 import http from "node:http";
 import { execFileSync, spawn } from "node:child_process";
 import { serve, at, raw, failing } from "./fake-platform.ts";
+import { hasPty } from "./pty-support.ts";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
 const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S]*?reaches it\.\n\n/, "");
@@ -678,11 +679,7 @@ test("--help runs nothing", async () => {
  *  Null where there is no python3. */
 function onTerminal(args: string[]) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  try {
-    execFileSync("python3", ["-c", "import pty"], { stdio: "ignore" });
-  } catch {
-    return null;
-  }
+  if (!hasPty) return null;
   const child = spawn("python3", ["-c", "import pty, sys; pty.spawn(sys.argv[1:])", process.execPath, cli, ...args], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", TERM: "dumb" } });
   let out = "";
   child.stdout.on("data", (x) => (out += x));
@@ -701,7 +698,7 @@ test("on a terminal: Ctrl-C at the apply prompt applies nothing and the session 
   const term = onTerminal(["code", d, "--cloud", "--to", "desk", "--url", s.url, "--token", "k"]);
   if (!term) {
     s.close();
-    t.skip("no python3 to give the CLI a terminal");
+    t.skip("needs a terminal (none here; CI runs it)");
     return;
   }
   t.after(() => { term.child.kill("SIGKILL"); s.close(); });
@@ -726,7 +723,7 @@ test("on a terminal: y at the apply prompt applies it, and /quit leaves", LIVE, 
   const term = onTerminal(["code", d, "--cloud", "--to", "desk", "--url", s.url, "--token", "k"]);
   if (!term) {
     s.close();
-    t.skip("no python3 to give the CLI a terminal");
+    t.skip("needs a terminal (none here; CI runs it)");
     return;
   }
   t.after(() => { term.child.kill("SIGKILL"); s.close(); });

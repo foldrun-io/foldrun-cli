@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { bandRows, writeBand, terminalSafe, guardStream, isLightTerminal, HUE, rgbSgr } from "../src/terminal.mjs";
 import { displayWidth, sentRows, sentBlock, BAND_MIN_COLUMNS } from "../src/code-session.mjs";
 import { serve, raw, signIn } from "./fake-platform.ts";
@@ -17,7 +17,7 @@ import { serve, raw, signIn } from "./fake-platform.ts";
 const ESC = "\u001b";
 const strip = (s: string) => s.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
 const WS = "/v1/workspaces/desk";
-const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
+import { hasPty } from "./pty-support.ts";
 
 // ---------------------------------------------------------------- the band function
 
