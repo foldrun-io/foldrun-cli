@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [40.1.0] — 2026-11-30
+
+- feat(code): Sandbox run, Unsandboxed run, Cloud run, each with a row that moves while it runs (FOL-606) ([0d787c2](https://github.com/foldrun-io/foldrun-cli/commit/0d787c2))
+
 ## [40.0.1] — 2026-11-30
 
 ### deps
