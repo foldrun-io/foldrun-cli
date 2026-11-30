@@ -27678,11 +27678,41 @@ async function usageSessionCmd(flags) {
   return 0;
 }
 
+/** `foldrun usage --calls --trace [on|off|forget]`: the opt-in trace (FOL-581,
+ *  GET|POST|DELETE /v1/account/diagnostics/trace). On keeps, for --minutes
+ *  (default 30, at most 120), what the model asked this account's tools to
+ *  do: the tool and its input, secrets masked. Never a prompt or a reply. */
+async function usageTraceCmd(url, flags) {
+  const route = "/v1/account/diagnostics/trace";
+  const what = flags.trace === true ? "show" : String(flags.trace);
+  if (!["show", "on", "off", "forget"].includes(what)) throw new Error("--trace takes on, off or forget; alone it shows what the trace kept");
+  if (what === "on") {
+    const minutes = flags.minutes === undefined ? 30 : Number(flags.minutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) throw new Error("--minutes is a whole number from 1 to 120");
+    const r = await remoteCall(url, flags, route, { method: "POST", body: JSON.stringify({ minutes }) });
+    if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return 0; }
+    console.log(`\n  trace on until ${r.until}  ${c.dim("keeps each tool call's name and input, secrets masked; never prompts, replies or results. Read it with: foldrun usage --calls --trace")}\n`);
+    return 0;
+  }
+  if (what === "off" || what === "forget") {
+    await remoteCall(url, flags, what === "forget" ? `${route}?forget=1` : route, { method: "DELETE" });
+    console.log(`\n  trace off${what === "forget" ? "; what it kept is deleted" : ""}\n`);
+    return 0;
+  }
+  const r = await remoteCall(url, flags, `${route}?limit=${flags.limit === undefined ? 200 : Number(flags.limit)}`);
+  if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return 0; }
+  console.log(`\n  trace ${r.on ? `on until ${r.until}` : "off"}  ${c.dim(`${r.steps.length} tool call${r.steps.length === 1 ? "" : "s"} kept`)}`);
+  for (const x of [...r.steps].reverse()) console.log(`  ${new Date(x.at).toISOString().slice(11, 19)}  ${x.client}  ${x.tool}  ${x.input}`);
+  console.log();
+  return 0;
+}
+
 /** `foldrun usage --calls`: how this account's model calls through the gateway
  *  went (GET /v1/account/diagnostics[/calls]): totals by client and model, or
  *  with --list the newest calls one by one. Counts only. */
 async function usageCallsCmd(flags) {
   const url = platformFor(flags, "usage");
+  if (flags.trace !== undefined) return usageTraceCmd(url, flags);
   const days = flags.days === undefined ? 7 : Number(flags.days);
   if (!Number.isInteger(days) || days < 1 || days > 14) throw new Error("--days is a whole number of days, 1 to 14, with --calls");
   const q = new URLSearchParams({ days: String(days) });

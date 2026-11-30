@@ -38,3 +38,19 @@ test("usage --calls refuses a window over 14 days", async () => {
   assert.notEqual(r.code, 0);
   assert.match(r.out, /1 to 14/);
 });
+
+test("usage --calls --trace: on, show, forget", async () => {
+  const s = await serve({ "/v1/account/diagnostics/trace": () => ({ ok: true, on: true, until: "2026-11-30T12:00:00.000Z", steps: [{ id: "1", at: "2026-11-30T11:30:05.000Z", callId: "c", client: "Claude", tool: "tabs_context_mcp", input: "{\"createIfEmpty\":true}" }] }) });
+  let r = await at(s.url, "usage", "--calls", "--trace", "on", "--minutes", "10");
+  assert.equal(r.code, 0, r.out);
+  assert.equal(s.seen[0].method, "POST");
+  assert.match(r.out, /trace on until 2026-11-30T12:00/);
+  r = await at(s.url, "usage", "--calls", "--trace");
+  assert.match(r.out, /11:30:05 +Claude +tabs_context_mcp +\{"createIfEmpty":true\}/);
+  r = await at(s.url, "usage", "--calls", "--trace", "forget");
+  s.close();
+  assert.equal(s.seen[2].method, "DELETE");
+  assert.equal(s.seen[2].query.get("forget"), "1");
+  r = await at("http://127.0.0.1:1", "usage", "--calls", "--trace", "sideways");
+  assert.match(r.out, /--trace takes on, off or forget/);
+});
