@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { configDir } from "./credentials.mjs";
+import { usd as fmtUsd } from "./money.mjs";
 
 /** Every slash command, with what it does — /help prints this list. */
 /** The commands, in the groups /help shows (FOL-263; owner, 24 Nov 2026: "i think we need to orgnize them"). */
@@ -948,7 +949,7 @@ export function formatBytes(/** @type {number} */ n) {
 export function formatCost(/** @type {number} */ usd) {
   const n = Number.isFinite(usd) ? usd : 0;
   if (n > 0 && n < 0.001) return "<$0.001";
-  return n < 1 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`;
+  return fmtUsd(n, n < 1 ? 3 : 2);
 }
 
 /** "claude-sonnet-5-5" → "Sonnet 5.5"; another model as it is named. */

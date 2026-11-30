@@ -1,3 +1,4 @@
+import { usd as fmtUsd } from "./money.mjs";
 // Token hints in a foldrun code session (FOL-262). The owner, 24 Nov 2026:
 // "suggestion for saving tokens ... specially when switching ... or when
 // coming back after 1 hour and things that makes them burn more token".
@@ -37,7 +38,7 @@ const usd = (/** @type {number} */ tokens, /** @type {{ inputPerMTok: number, ov
   const o = price.over;
   const perM = o && Number.isFinite(o.inputPerMTok) && tokens > o.overPromptTokens ? o.inputPerMTok : price.inputPerMTok;
   const v = (tokens * perM) / 1_000_000;
-  return v < 0.01 ? "under $0.01" : `$${v.toFixed(2)}`;
+  return v < 0.01 ? "under $0.01" : fmtUsd(v, 2);
 };
 
 /**
