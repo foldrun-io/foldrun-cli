@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.2.1] — 2026-11-30
+
+- test(pty): one helper decides whether a terminal is here; every pty test and a guard use it ([f7eb406](https://github.com/foldrun-io/foldrun-cli/commit/f7eb406))
+
 ## [41.2.0] — 2026-11-30
 
 - feat(code): koder offers docs_read, the gateway's library docs (FOL-303) ([76eb372](https://github.com/foldrun-io/foldrun-cli/commit/76eb372))
