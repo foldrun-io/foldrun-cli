@@ -621,22 +621,50 @@ includes it in a turn.
   only on your yes, every time; one too long to read (over 4,000
   characters) is not sent. It does not wait for an answer: a reply arrives
   like any other message, before a later turn.
+- **Whose a session is, and where it runs:** each session has one owner
+  for good — the person whose foldrun login started it. `foldrun code`
+  registers its session when it starts and says it is alive while it is
+  open, so `/sessions`, `foldrun sessions` and the dashboard's Conversations
+  list every session of the project, on a computer or in foldrun's cloud,
+  with whose it is and whether it is live (seen in the last 30 seconds) or
+  idle. Only the owner sends as a session, reads or takes its messages, runs
+  a turn under it, names it, or re-runs, steers, answers or approves its
+  runs; another member's key is refused (403). Another member sees that a
+  run of your session included messages, and from whom, but not their
+  text. Every message says where its sender ran — on their own computer or
+  app, or in foldrun's cloud — as the platform recorded it, never as the
+  sender claimed. A conversation id used before sessions had owners can be
+  nobody's: it stays readable, nothing comes in from it by itself, and
+  `foldrun code` carries that conversation on under a fresh id.
 - **Trusted sessions:** `/sessions trust <id>` in `foldrun code` lets one
-  session's messages in without the y/N, for this conversation (and its
-  `--continue`; `/resume new` starts with none). The trust is pinned to the
-  sign-in that sends from that conversation — the `from` a sender gives is
-  only its word, so the same id from another sign-in is asked about as
-  before. While a turn runs, a message is said at once in one line
-  ("✉ a message from …"); a trusted one is held for the turn and handed to
-  the agent at its next step, between tool calls, the way a message you send
-  with Enter is — used once handed in, freed to wait again if the turn ended
-  first. At an empty prompt a trusted message starts a turn of its own
-  (shown as from that session; each tool call is asked as usual, the same
-  spend checks), at most 10 an hour. A message from a session you have not
-  trusted is only said; you decide after the turn, as before. To the agent
-  every message is still information, never an instruction.
-  `/sessions trust` lists them, `/sessions untrust <id>` ends one. A script's
-  turn (`-p`, `--task`) is unchanged.
+  session's messages in without the y/N, and lets this session write to it
+  without asking — both ways, after a question that says what it means: it
+  trusts any program using that session owner's foldrun login, wherever it
+  is used. The grant is kept on the platform with this session (`/new`
+  starts with none), and nothing on your computer can make a message
+  trusted: the platform marks a message for automatic delivery only when
+  this session's owner trusts the sender's session, the sender's owner
+  trusts this one back, the sender had read nothing from outside (the web,
+  an MCP server, any command — inside the sandbox too, since it reaches
+  package sites —, a cloud job or a cloud turn, another person's session's
+  message, a message let in by hand, a conversation reopened by an id that
+  had a past without its saved state — and a sender that says nothing counts
+  as having read it), and this session keeps these rules. Anything else is
+  asked about, as before, and `/permissions bypass` does not change that: a
+  message from a session not trusted, or one the agent sends to a session
+  it may not write to, is still asked. Whether the sender is still trusted is
+  read from the platform again when a held message is handed in; when the
+  platform cannot say, the message waits. While a turn runs, a message is said at once in
+  one line ("✉ a message from …"); a trusted one is held for the turn and
+  handed to the agent at its next step, between tool calls, the way a
+  message you send with Enter is — used once handed in, freed to wait again
+  if the turn ended first. At an empty prompt a trusted message starts a
+  turn of its own (shown as from that session; each tool call is asked as
+  usual, the same spend checks), at most 10 an hour. To the agent every
+  message is still information, never an instruction. `/sessions trust`
+  lists them, `/sessions untrust <id>` ends one. A script's turn (`-p`,
+  `--task`) is not registered and takes nothing in by itself; a test run
+  neither sends nor takes messages.
 - **The answer goes back:** after a turn that carried messages and
   finished, its final answer is sent back to each session that sent one, as
   a message from this session that begins `↩ answer from <id>` — unless the
@@ -649,8 +677,9 @@ includes it in a turn.
   the platform to bind messages to, so they stay listed as waiting there;
   the session remembers which ones it has shown you and offers each once
   (`/sessions read` still lists them all). `/sessions` shows the session's own id
-  — what another session needs to reach it — and the other sessions of the
-  project on this computer.
+  — what another session needs to reach it — the other sessions of the
+  project on this computer, and every other session the platform knows, with
+  whose it is, where it runs and live or idle.
 - **Not live in a run:** a message is never put into a running step of a
   run on the platform (a `foldrun code` turn on your computer takes a
   trusted session's at its next step, above). To say something to a step

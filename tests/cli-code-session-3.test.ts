@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
-import {serve, raw, signIn} from "./fake-platform.ts";
+import {serve, raw, signIn, failing} from "./fake-platform.ts";
 
 
 
@@ -119,13 +119,56 @@ const canSandbox = (() => {
 const coreServerTools = typeof (/** @type {any} */ (await import("@foldrun/core/engine-common")) as any).serverToolsOf === "function";
 // FOL-240's core module ships in a newer core than the one installed until the CLI's range moves.
 const coreResources = await import("@foldrun/core/local-resources" as string).then(() => true, () => false);
-async function messagingPlatform(ctx: string, models: Array<(n: number) => unknown>, opts: { sender?: string; text?: string } = {}) {
+async function messagingPlatform(ctx: string, models: Array<(n: number) => unknown>, opts: { sender?: string; text?: string; outside?: boolean; fromPlace?: "local" | "cloud"; sameOwner?: boolean; existed?: boolean } = {}) {
   const asked: any[] = [];
   const takes: any[] = [];
   const back: any[] = [];
-  const state = { arrived: false, used: false, held: false };
-  const msg = { id: "m345", from: "bo@example.com", sender: opts.sender ?? "key:k-bo", fromContext: "code-other", text: opts.text ?? "Please check the build script.", at: "2026-11-27T01:00:00.000Z" };
+  const registered: any[] = [];
+  const grants: any[] = [];
+  // gate: while set, a read of the grants waits for it (gated counts the reads waiting).
+  // enforces: what the session's record says of its client (another client of the same owner may set it false).
+  const state = { arrived: false, used: false, held: false, gate: null as Promise<void> | null, gated: 0, enforces: true, grantsDown: false, downAfterGrants: false, grantsHidden: false, trustFails: null as string | null, trustLost: null as string | null, regrantIn: false, otherUnknown: false, putFails: 0, takenElsewhere: false, untrustAtTake: false, olderSends: false };
+  const base = { id: "m345", from: "bo@example.com", sender: opts.sender ?? "key:k-bo", fromContext: "code-other", fromPlace: opts.fromPlace ?? "cloud", text: opts.text ?? "Please check the build script.", at: "2026-11-27T01:00:00.000Z", outside: opts.outside === true, sameOwner: opts.sameOwner === true };
+  // As the platform decides it (FOL-461): this session's owner takes code-other in, code-other's owner granted the
+  // way back (taken as given here), and the sender had read nothing from outside.
+  const granted = (direction: string) => grants.some((g) => g.other === "code-other" && g.direction === direction && g.on === true) && !grants.some((g, i) => g.other === "code-other" && g.direction === direction && g.on === false && i > grants.findLastIndex((x) => x.other === "code-other" && x.direction === direction && x.on === true));
+  const msgNow = () => ({ ...base, auto: granted("in") && opts.outside !== true });
+  const msg = base;
+  const grantsView = () => ({ context: ctx, registered: true, reg: (state as any).regNow ?? `reg-fake-${ctx}`, owner: "ana@example.com", mine: true, place: "local", live: true, enforces: state.enforces, trust: ["in", "out"].filter(granted).map((direction) => ({ other: "code-other", direction })) });
   const s = await serve({
+    [`PUT ${WS}/sessions/${ctx}`]: (b) => {
+      // A heartbeat that does not get through (the platform keeps the session and its grants).
+      if (state.putFails > 0) {
+        state.putFails--;
+        return failing(500, { error: "the platform is down" });
+      }
+      registered.push(JSON.parse(String(b)));
+      return { context: ctx, reg: `reg-fake-${ctx}`, owner: "ana@example.com", place: "local", enforces: true, created: registered.length === 1 && opts.existed !== true };
+    },
+    [`GET ${WS}/sessions/${ctx}`]: async () => {
+      if (state.gate) {
+        state.gated++;
+        await state.gate;
+      }
+      if (state.grantsDown) return failing(500, { error: "the platform is down" });
+      // Seen, but not as its owner: the platform leaves the grants out.
+      if (state.grantsHidden) return { context: ctx, owner: "ana@example.com", mine: false, place: "local", live: true };
+      return grantsView();
+    },
+    [`POST ${WS}/sessions/${ctx}/trust`]: (b) => {
+      const g = JSON.parse(String(b));
+      // One direction failing (a dropped connection between the two calls): that grant is left as it was.
+      if (state.trustFails === g.direction) return failing(500, { error: "the platform is down" });
+      grants.push(g);
+      // Done, but the answer lost on the way back.
+      if (state.trustLost === g.direction) return failing(500, { error: "the connection dropped" });
+      // Another client of the same owner grants inbound again between the two calls.
+      if (state.regrantIn && g.direction === "out") grants.push({ other: "code-other", direction: "in", on: true });
+      // The platform cannot be read once both calls are done (the session's own read before them still answered).
+      if (state.downAfterGrants && g.direction === "out") state.grantsDown = true;
+      return { ok: true };
+    },
+    [`GET ${WS}/sessions/code-other`]: () => (state.otherUnknown ? { context: "code-other", registered: false } : { context: "code-other", registered: true, owner: "bo@example.com", mine: false, place: "cloud", live: true }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/${ctx}/messages`]: (_b, q) => {
@@ -137,21 +180,28 @@ async function messagingPlatform(ctx: string, models: Array<(n: number) => unkno
           ...back.map((b, i) => ({ id: `r${i}`, context: "code-other", fromContext: ctx, text: b.text, at: "2026-11-27T01:05:00.000Z", direction: "out" })),
         ] };
       }
-      return { messages: state.arrived && !state.used && !state.held ? [msg] : [] };
+      return { messages: state.arrived && !state.used && !state.held ? [msgNow()] : [] };
     },
     [`POST ${WS}/sessions/${ctx}/messages/take`]: (b) => {
       const body = JSON.parse(String(b));
       takes.push(body);
+      // Another turn (another client of the same owner) took it first: nothing held here.
+      if (body.ids && state.takenElsewhere) return { taken: [], refused: body.ids, untrusted: [], hold: null };
+      // The grant taken back after this session last read it: the hold's own check leaves those named trusted out.
+      if (body.ids && state.untrustAtTake && body.trusted?.length) return { taken: [], refused: [], untrusted: body.trusted, hold: "lt-bbbbbbbbbbbbbbbbbbbbbbbb" };
       if (body.ids) {
         state.held = true;
-        return { taken: [msg], refused: [], hold: "lt-bbbbbbbbbbbbbbbbbbbbbbbb" };
+        return { taken: [msgNow()], refused: [], untrusted: [], hold: "lt-bbbbbbbbbbbbbbbbbbbbbbbb" };
       }
       state.held = false;
       if (body.outcome === "used") state.used = true;
       return { used: 1 };
     },
     [`POST ${WS}/sessions/code-other/messages`]: (b) => {
-      back.push(JSON.parse(String(b)));
+      const body = JSON.parse(String(b));
+      // A platform from before FOL-461: `from` a string, or refused before anything is stored.
+      if (state.olderSends && body.from !== undefined && typeof body.from !== "string") return failing(400, { error: "from: context must be a string" });
+      back.push(body);
       return { ok: true, message: { id: `r${back.length}` } };
     },
     "GET /v1/me": () => signIn(s.url),
@@ -161,7 +211,7 @@ async function messagingPlatform(ctx: string, models: Array<(n: number) => unkno
       return (models[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))(asked.length);
     },
   });
-  return { s, asked, takes, back, state, msg };
+  return { s, asked, takes, back, state, msg, registered, grants };
 }
 
 const later = (ms: number, v: unknown) => new Promise((r) => setTimeout(() => r(v), ms));
@@ -1439,7 +1489,10 @@ test("/rename and /resume (FOL-264): a name kept on the platform too; /resume li
     },
     [`GET ${WS}/sessions`]: () => ({ sessions: [
       { context: "code-rn", name: null, turns: 1, agent: "coder", lastAt: "2026-11-24T09:00:00.000Z", lastStatus: "completed", lastRun: "r0", startedBy: null, lastSummary: null },
-      { context: "code-far", name: "the billing fix", turns: 4, agent: "coder", lastAt: "2026-11-24T08:00:00.000Z", lastStatus: "completed", lastRun: "r9", startedBy: null, lastSummary: "x" },
+      // As a platform without a database lists it (nothing is owned there): still offered (FOL-461, Codex).
+      { context: "code-far", name: "the billing fix", turns: 4, agent: "coder", lastAt: "2026-11-24T08:00:00.000Z", lastStatus: "completed", lastRun: "r9", startedBy: null, lastSummary: "x", owner: null, mine: false, place: null, live: false, seenAt: null },
+      // Another person's: never offered, the platform would refuse it.
+      { context: "code-bos", name: "bo's own work", turns: 2, agent: "coder", lastAt: "2026-11-24T07:00:00.000Z", lastStatus: "completed", lastRun: "r8", startedBy: null, lastSummary: "y", owner: "bo@example.com", mine: false, place: "cloud", live: false, seenAt: null },
     ] }),
     [`PATCH ${WS}`]: (b) => {
       renamed.push(JSON.parse(String(b)));
@@ -1461,6 +1514,7 @@ test("/rename and /resume (FOL-264): a name kept on the platform too; /resume li
     t.send("/resume all\r");
     at = await t.until(/the billing fix .*in the cloud · not kept on this computer/, at);
     assert.doesNotMatch(t.out().slice(at - 2000, at), /1 +code-rn|tidy imports ·/, "the conversation in hand is not offered");
+    assert.doesNotMatch(t.out(), /bo's own work/, "another person's conversation is not offered");
     at = await t.until(/\w ❯ /, at);
     t.send("/rename\r");
     at = await t.until(/This project…/, at);
@@ -1702,6 +1756,429 @@ test("a cloud agent's question in a cloud turn (FOL-298): shown as a list here, 
     t.child.kill();
     s.close();
   }
+});
+
+for (const how of ["revoked", "taken"] as const) test(`a cloud turn leaves out a trusted message ${how === "revoked" ? "whose grant was taken back" : "another turn took"} while another message's question was open, and says which; the one said yes to goes (FOL-461, Codex)`, { skip: hasPty ? false : "needs a pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let granted = true;
+  let gone = false;
+  let arrived = false; // only once the person has typed: an idle prompt would start a turn of its own for it
+  let sent: any = null;
+  const record = () => ({ id: RUN, flow: "adhoc:coder", status: "completed", snapshot: { id: ID }, startedAt: "2026-11-28T01:00:00.000Z", finishedAt: "2026-11-28T01:00:05.000Z", steps: [{ agent: "coder", group: 1, status: "completed", attempts: 1, costUsd: 0.01, events: [{ t: "2026-11-28T01:00:04.000Z", type: "text", text: "Done here." }], result: "Done here." }] });
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: (b) => {
+      sent = JSON.parse(String(b));
+      return { ok: true, runId: RUN, snapshot: ID, context: "code-me", messages: sent.messages ?? [] };
+    },
+    // Registered, and new: a clean session whose grants hold (a heartbeat that fails asks about everything).
+    [`PUT ${WS}/sessions/code-me`]: () => ({ context: "code-me", reg: "reg-fake-code-me", owner: "ana@example.com", place: "local", enforces: true, created: true }),
+    [`GET ${WS}/sessions/code-me`]: () => ({ context: "code-me", owner: "ana@example.com", mine: true, place: "local", live: true, enforces: true, trust: [{ other: "code-trusted", direction: "in" }, { other: "code-trusted", direction: "out" }] }),
+    [`GET ${WS}/runs/${RUN}`]: () => record(),
+    [`GET ${WS}/runs/${RUN}/stream`]: () => raw(`event: run\ndata: ${JSON.stringify(record())}\n\nevent: done\ndata: {}\n\n`, "text/event-stream"),
+    [`GET ${WS}/runs/${RUN}/archive`]: (_b, q) => (q.get("path") === "snapshot.json" ? raw(JSON.stringify({ status: "unchanged", bytes: 0, modified: [], added: [], deleted: [] }), "application/json") : raw("", "text/x-diff")),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({
+      messages: arrived
+        ? [
+            ...(gone ? [] : [{ id: "m-t", fromContext: "code-trusted", from: "bo@example.com", owner: "bo@example.com", text: "From a trusted one.", at: "2026-11-28T00:59:00.000Z", ...(granted ? { auto: true } : {}) }]),
+            { id: "m-u", fromContext: "code-other", from: "bo@example.com", owner: "bo@example.com", text: "Asked about.", at: "2026-11-28T00:59:30.000Z" },
+          ]
+        : [],
+    }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "600000" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    await new Promise((r) => setTimeout(r, 500));
+    arrived = true;
+    t.send("go\r");
+    at = await t.until(/from [^\n]*a session you trust — in this turn[\s\S]*include it in this turn\? \[y\/N\]/, at, 30_000);
+    if (how === "revoked") granted = false; // taken back while the question about the other one is open
+    else gone = true; // another client's turn took it meanwhile
+    t.send("y\r");
+    at = await t.until(/send it\? \[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Done here\./, at, 30_000);
+    if (how === "revoked") assert.match(t.out(), /a message is no longer from a session you trust — left waiting/);
+    else {
+      assert.match(t.out(), /a message from a session you trust no longer waits \(another turn took it, or it was removed\) — left out/);
+      assert.doesNotMatch(t.out(), /left waiting/, "not promised to wait");
+    }
+    at = await t.until(/\w ❯ /, at, 30_000);
+    t.send("/quit\r");
+    await t.ended();
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  assert.ok(sent, "the run was sent");
+  assert.deepEqual(sent.messages, ["m-u"], "the one said yes to goes; the one whose grant was taken back waits");
+});
+
+for (const older of ["404", "unchecked"] as const) test(`a local turn on a platform that ${older === "404" ? "has no holds (take answers 404)" : "holds without checking grants (an older one: no untrusted in its answer)"} carries what its person said yes to, never one in by a grant alone (FOL-461, Codex)`, { skip: hasPty ? false : "needs a pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let arrived = false; // only once the person has typed: an idle prompt would start a turn of its own for it
+  const asked: any[] = [];
+  const takes: any[] = [];
+  const all = [
+    { id: "m-t", fromContext: "code-trusted", from: "bo@example.com", owner: "bo@example.com", text: "From a trusted one.", at: "2026-11-28T00:59:00.000Z", auto: true },
+    { id: "m-u", fromContext: "code-other", from: "bo@example.com", owner: "bo@example.com", text: "Asked about.", at: "2026-11-28T00:59:30.000Z" },
+  ];
+  const held = new Map<string, string[]>();
+  const used = new Set<string>();
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`PUT ${WS}/sessions/code-me`]: () => ({ context: "code-me", reg: "reg-fake-code-me", owner: "ana@example.com", place: "local", enforces: true, created: true }),
+    [`GET ${WS}/sessions/code-me`]: () => ({ context: "code-me", owner: "ana@example.com", mine: true, place: "local", live: true, enforces: true, trust: [{ other: "code-trusted", direction: "in" }, { other: "code-trusted", direction: "out" }] }),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: arrived ? all.filter((m) => !used.has(m.id) && ![...held.values()].some((ids) => ids.includes(m.id))) : [] }),
+    [`POST ${WS}/sessions/code-me/messages/take`]: (b) => {
+      const body = JSON.parse(String(b));
+      takes.push(body);
+      if (older === "404") return failing(404, { error: "not found" });
+      // An older platform: holds every id, ignores `trusted`, says nothing of it.
+      if (body.ids) {
+        const hold = `lt-${String(takes.length).padStart(24, "a")}`;
+        held.set(hold, body.ids);
+        return { taken: all.filter((m) => body.ids.includes(m.id)), refused: [], hold };
+      }
+      if (body.outcome === "used") for (const id of held.get(body.hold) ?? []) used.add(id);
+      held.delete(body.hold);
+      return { ok: true };
+    },
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return sse([{ type: "text", text: "Hello back." }]);
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "600000" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    await new Promise((r) => setTimeout(r, 500));
+    arrived = true;
+    t.send("go\r");
+    at = await t.until(/include it in this turn\? \[y\/N\]/, at, 30_000);
+    t.send("y\r");
+    for (;;) {
+      at = await t.until(/\[y\/N\]|Hello back\./, at, 30_000);
+      if (/Hello back\./.test(t.out().slice(at - 200))) break;
+      t.send("y\r");
+    }
+    assert.match(t.out(), /a message from a session you trust could not be checked by the platform — left waiting, and you are asked about it instead/);
+    // Offered again, asked about: never a turn of its own that meets the same answer again.
+    at = await t.until(/✉ a message from [^\n]*From a trusted one\.[\s\S]*you are asked first/, at, 30_000);
+    await new Promise((r) => setTimeout(r, 1_500));
+    assert.doesNotMatch(t.out().slice(at), /a turn starts for it/);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    t.send("/quit\r");
+    await t.ended();
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  assert.deepEqual(takes[0], { ids: ["m-t", "m-u"], trusted: ["m-t"] }, "both named, the grant's one as such");
+  if (older === "unchecked") {
+    // Freed, held again without it, and only that hold used: the one in by a grant waits.
+    assert.deepEqual(takes.slice(1).map((b) => b.ids ?? b.outcome), ["freed", ["m-u"], "used"]);
+    assert.equal(takes[1].hold, takes[0] && "lt-aaaaaaaaaaaaaaaaaaaaaaa1");
+    assert.deepEqual([...used], ["m-u"]);
+    assert.equal(held.size, 0, "nothing left held");
+  } else assert.equal(takes.length, 1);
+  assert.equal(asked.length, 1);
+  const sentText = JSON.stringify(asked[0]);
+  assert.match(sentText, /Asked about\./, "the one said yes to went");
+  assert.doesNotMatch(sentText, /From a trusted one\./, "the one the platform could not check did not");
+});
+
+test("a cloud turn a trusted message started by itself sends no run when its grant was taken back before the run went (FOL-461, Codex)", { skip: hasPty ? false : "needs a pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let granted = true;
+  let runs = 0;
+  const notes: any[] = [];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: () => {
+      runs++;
+      return failing(500, { error: "no run was meant to be sent" });
+    },
+    // Registered, and new: a clean session whose grants hold (a heartbeat that fails asks about everything).
+    [`PUT ${WS}/sessions/code-me`]: () => ({ context: "code-me", reg: "reg-fake-code-me", owner: "ana@example.com", place: "local", enforces: true, created: true }),
+    [`GET ${WS}/sessions/code-me`]: () => ({ context: "code-me", owner: "ana@example.com", mine: true, place: "local", live: true, enforces: true, trust: [{ other: "code-trusted", direction: "in" }, { other: "code-trusted", direction: "out" }] }),
+    [`GET ${WS}/sessions/code-other`]: () => ({ context: "code-other", registered: true, owner: "bo@example.com", mine: false, place: "cloud", live: true }),
+    [`POST ${WS}/sessions/code-other/messages`]: (b) => {
+      notes.push(JSON.parse(String(b)));
+      return { ok: true, message: { id: "r1" } };
+    },
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({
+      messages: [{ id: "m-t", fromContext: "code-trusted", from: "bo@example.com", owner: "bo@example.com", text: "From a trusted one.", at: "2026-11-28T00:59:00.000Z", ...(granted ? { auto: true } : {}) }],
+    }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/a session you trust\) — a turn starts for it/, 0, 30_000);
+    at = await t.until(/send it\? \[y\]es/, at, 30_000);
+    granted = false; // taken back while the folder question is open
+    t.send("y\r");
+    at = await t.until(/no longer from a session you trust — left waiting[\s\S]*nothing sent/, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    // Nothing ran and nothing was carried: what this session says next is not outside content (Codex).
+    t.send("/sessions send code-other a note\r");
+    at = await t.until(/sent to code-other/, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    t.send("/quit\r");
+    await t.ended();
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  assert.equal(runs, 0, "no run for a turn with nothing left to carry");
+  assert.equal(notes.length, 1, "sent");
+  assert.equal(notes[0].outside, false, "a turn that never started marked nothing");
+});
+
+test("a cloud turn a trusted message started by itself, on a platform from before {id, trusted}: refused whole, no run, and then asked about, never started again (FOL-461, Codex)", { skip: hasPty ? false : "needs a pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const posts: any[] = [];
+  let runs = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: (b) => {
+      const body = JSON.parse(String(b));
+      posts.push(body);
+      if ((body.messages ?? []).some((m: unknown) => typeof m !== "string")) return failing(400, { error: "messages: the ids of waiting session messages to include (GET …/sessions/<context>/messages?waiting=1)" });
+      runs++;
+      return failing(500, { error: "no run was meant to be started" });
+    },
+    [`PUT ${WS}/sessions/code-me`]: () => ({ context: "code-me", reg: "reg-fake-code-me", owner: "ana@example.com", place: "local", enforces: true, created: true }),
+    [`GET ${WS}/sessions/code-me`]: () => ({ context: "code-me", owner: "ana@example.com", mine: true, place: "local", live: true, enforces: true, trust: [{ other: "code-trusted", direction: "in" }, { other: "code-trusted", direction: "out" }] }),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({
+      messages: [{ id: "m-t", fromContext: "code-trusted", from: "bo@example.com", owner: "bo@example.com", text: "From a trusted one.", at: "2026-11-28T00:59:00.000Z", auto: true }],
+    }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/a session you trust\) — a turn starts for it/, 0, 30_000);
+    at = await t.until(/send it\? \[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/could not be checked by the platform — left waiting, and you are asked about it instead/, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    // Polled again and again (every 300 ms): it is not let in by trust again.
+    await new Promise((r) => setTimeout(r, 2_500));
+    assert.doesNotMatch(t.out().slice(at), /a turn starts for it/, "never started again");
+    t.send("/quit\r");
+    await t.ended();
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  assert.equal(posts.length, 1, "one request, refused whole");
+  assert.deepEqual(posts[0].messages, [{ id: "m-t", trusted: true }]);
+  assert.equal(runs, 0, "no run");
+});
+
+for (const later of ["same", "continue", "older-save", "raced", "resume"] as const) test(`a cloud test turn a trusted message started by itself: the current platform's own refusal (a test run takes no messages) is shown as it is, not taken for an older platform; that message is asked about in a later turn${later === "continue" ? ", after --continue too" : later === "older-save" ? ", after --continue from a save that kept bare ids too" : later === "raced" ? ", nor when the full list read after the waiting one says another took it meanwhile" : later === "resume" ? ", after going away and back with /resume too" : ""} (FOL-461, Codex)`, { skip: hasPty ? false : "needs a pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const posts: any[] = [];
+  // For /resume: a conversation is listed once something was said in it, so a task goes first, then the message.
+  let arrived = later !== "resume";
+  // "same": held by another turn for a while after the refusal (gone from the waiting list, unused in the full one), then freed (Codex).
+  let held = false;
+  // "raced": after --continue the full list says sm-t was used, after the waiting list still had it (Codex).
+  let usedMeanwhile = false;
+  const fullAsked: string[] = [];
+  let relaunched = "";
+  const record = () => ({ id: RUN, flow: "adhoc:coder", status: "completed", test: true, snapshot: { id: ID }, startedAt: "2026-11-28T01:00:00.000Z", finishedAt: "2026-11-28T01:00:05.000Z", steps: [{ agent: "coder", group: 1, status: "completed", attempts: 1, costUsd: 0.01, events: [{ t: "2026-11-28T01:00:04.000Z", type: "text", text: "Done here." }], result: "Done here." }] });
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: (b) => {
+      const body = JSON.parse(String(b));
+      posts.push(body);
+      if (body.messages?.length) return failing(400, { error: "messages: a test run takes no session messages — leave out `test` or `messages`" });
+      return { ok: true, runId: RUN, snapshot: ID, context: "code-me", test: true };
+    },
+    [`GET ${WS}/runs/${RUN}`]: () => record(),
+    [`GET ${WS}/runs/${RUN}/stream`]: () => raw(`event: run\ndata: ${JSON.stringify(record())}\n\nevent: done\ndata: {}\n\n`, "text/event-stream"),
+    [`GET ${WS}/runs/${RUN}/archive`]: (_b, q) => (q.get("path") === "snapshot.json" ? raw(JSON.stringify({ status: "unchanged", bytes: 0, modified: [], added: [], deleted: [] }), "application/json") : raw("", "text/x-diff")),
+    [`PUT ${WS}/sessions/code-me`]: () => ({ context: "code-me", reg: "reg-fake-code-me", owner: "ana@example.com", place: "local", enforces: true, created: true }),
+    [`GET ${WS}/sessions/code-me`]: () => ({ context: "code-me", owner: "ana@example.com", mine: true, place: "local", live: true, enforces: true, trust: [{ other: "code-trusted", direction: "in" }, { other: "code-trusted", direction: "out" }] }),
+    [`GET ${WS}/sessions/code-me/messages`]: (_b, q) => {
+      if (q.get("waiting") !== "1") fullAsked.push(String(q.get("limit")));
+      return { messages: !arrived || (held && q.get("waiting") === "1") ? [] : [{ id: "sm-t", fromContext: "code-trusted", from: "bo@example.com", owner: "bo@example.com", text: "From a trusted one.", at: "2026-11-28T00:59:00.000Z", auto: true, ...(usedMeanwhile && q.get("waiting") !== "1" ? { usedAt: "2026-11-28T01:10:00.000Z", run: "run-x" } : {}) }], };
+    },
+  });
+  const args = ["code", d, "--cloud", "--test", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"];
+  const env = { COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" };
+  let t = onTerminal(args, home, env);
+  let screens = "";
+  try {
+    let at = 0;
+    if (later === "resume") {
+      at = await t.until(/\w ❯ /, 0, 30_000);
+      t.send("first\r");
+      at = await t.until(/send it\? \[y\]es/, at, 30_000);
+      t.send("y\r");
+      at = await t.until(/Done here\./, at, 30_000);
+      at = await t.until(/\w ❯ /, at, 30_000);
+      arrived = true;
+      at = await t.until(/a session you trust\) — a turn starts for it/, at, 30_000);
+    } else {
+      at = await t.until(/a session you trust\) — a turn starts for it/, 0, 30_000);
+      at = await t.until(/send it\? \[y\]es/, at, 30_000);
+      t.send("y\r");
+    }
+    at = await t.until(/a test run takes no session messages/, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    if (later === "continue" || later === "older-save" || later === "raced") {
+      // Left at once, and back: what was tried is kept with the conversation.
+      t.send("/quit\r");
+      await t.ended();
+      screens += t.out();
+      if (later === "raced") {
+        // A second tried one that no longer waits: the full list is read, and says sm-t was used meanwhile.
+        const file = path.join(home, "code-sessions.json");
+        const all = JSON.parse(fs.readFileSync(file, "utf8"));
+        for (const v of Object.values(all) as any[]) v.autoTried = ["sm-t", "sm-gone"].map((id) => ({ id, context: "code-me", at: Date.now() }));
+        fs.writeFileSync(file, JSON.stringify(all));
+        usedMeanwhile = true;
+      }
+      if (later === "older-save") {
+        // As a koder from before kept it: bare ids.
+        const file = path.join(home, "code-sessions.json");
+        const all = JSON.parse(fs.readFileSync(file, "utf8"));
+        for (const v of Object.values(all) as any[]) {
+          assert.deepEqual(v.autoTried?.map((e: any) => e.id), ["sm-t"]);
+          v.autoTried = ["sm-t"];
+        }
+        fs.writeFileSync(file, JSON.stringify(all));
+      }
+      t = onTerminal([...args.filter((a, i) => a !== "--context" && args[i - 1] !== "--context"), "--continue"], home, env);
+      at = await t.until(/\w ❯ /, 0, 30_000);
+    }
+    if (later === "resume") {
+      // Away to a new conversation, and back to this one.
+      t.send("/resume new\r");
+      at = await t.until(/\w ❯ /, at, 30_000);
+      t.send("/resume 1\r");
+      at = await t.until(/\w ❯ /, at, 30_000);
+    }
+    if (later === "same") {
+      held = true;
+      await new Promise((r) => setTimeout(r, 1_500));
+      held = false;
+    }
+    // Polled again and again (every 300 ms): the same message starts no turn a second time.
+    await new Promise((r) => setTimeout(r, 2_500));
+    // Nor does it ride along with a typed task by trust: it is asked about, and a no leaves it out (Codex).
+    t.send("go\r");
+    at = await t.until(/include it in this turn\? \[y\/N\]/, at, 30_000);
+    t.send("n\r");
+    if (later === "continue" || later === "older-save" || later === "raced") {
+      at = await t.until(/send it\? \[y\]es/, at, 30_000);
+      t.send("y\r");
+    }
+    at = await t.until(/Done here\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    t.send("/quit\r");
+    await t.ended();
+    screens += t.out();
+    relaunched = t.out();
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  assert.doesNotMatch(screens, /could not be checked by the platform/, "not taken for an older platform");
+  if (later === "same" || later === "raced") assert.deepEqual(fullAsked, ["200"], "the full list asked once");
+  if (later === "raced") {
+    assert.match(relaunched, /From a trusted one/, "the relaunched terminal's own screen");
+    assert.doesNotMatch(relaunched, /a turn starts for it/, "no turn of its own for a message used meanwhile");
+  }
+  const sent = later === "resume" ? posts.slice(1) : posts;
+  if (later === "resume") assert.equal(posts[0].messages, undefined, "the first task, before the message");
+  assert.equal(sent.length, 2, "the refused one, not retried without the message; then the typed task");
+  assert.deepEqual(sent[0].messages, [{ id: "sm-t", trusted: true }]);
+  assert.match(sent[1].task, /(^|\n\n)go$/, "the typed task");
+  assert.equal(sent[1].messages, undefined, "without the message said no to");
+});
+
+for (const platform of ["revoked", "older"] as const) test(`a cloud turn names what it carries by a grant alone as {id, trusted}; when ${platform === "revoked" ? "the platform's claim finds the grant gone" : "an older platform refuses that shape (400, nothing started)"}, the rest goes once and that one waits (FOL-461, Codex)`, { skip: hasPty ? false : "needs a pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let arrived = false;
+  let revoked = false; // the platform's own list says so too once the grant is gone
+  const sent: any[] = [];
+  const runsWith: string[] = []; // the ids of every run started
+  const record = () => ({ id: RUN, flow: "adhoc:coder", status: "completed", snapshot: { id: ID }, startedAt: "2026-11-28T01:00:00.000Z", finishedAt: "2026-11-28T01:00:05.000Z", steps: [{ agent: "coder", group: 1, status: "completed", attempts: 1, costUsd: 0.01, events: [{ t: "2026-11-28T01:00:04.000Z", type: "text", text: "Done here." }], result: "Done here." }] });
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: (b) => {
+      const body = JSON.parse(String(b));
+      sent.push(body);
+      const named = (body.messages ?? []).filter((m: any) => typeof m !== "string").map((m: any) => m.id);
+      // An older platform: ids only, anything else refused whole before it claims or starts anything.
+      if (platform === "older" && named.length) return failing(400, { error: "messages: the ids of waiting session messages to include (GET …/sessions/<context>/messages?waiting=1)" });
+      // The grant was taken back between the client's last read and the claim: the platform refuses it.
+      if (platform === "revoked" && named.length) {
+        revoked = true;
+        return failing(409, { error: "a message is no longer from a session code-me trusts", untrusted: named });
+      }
+      runsWith.push(...(body.messages ?? []).map((m: any) => (typeof m === "string" ? m : m.id)));
+      return { ok: true, runId: RUN, snapshot: ID, context: "code-me", messages: body.messages ?? [], ...(platform === "revoked" ? { trusted: [] } : {}) };
+    },
+    [`PUT ${WS}/sessions/code-me`]: () => ({ context: "code-me", reg: "reg-fake-code-me", owner: "ana@example.com", place: "local", enforces: true, created: true }),
+    [`GET ${WS}/sessions/code-me`]: () => ({ context: "code-me", owner: "ana@example.com", mine: true, place: "local", live: true, enforces: true, trust: [{ other: "code-trusted", direction: "in" }, { other: "code-trusted", direction: "out" }] }),
+    [`GET ${WS}/runs/${RUN}`]: () => record(),
+    [`GET ${WS}/runs/${RUN}/stream`]: () => raw(`event: run\ndata: ${JSON.stringify(record())}\n\nevent: done\ndata: {}\n\n`, "text/event-stream"),
+    [`GET ${WS}/runs/${RUN}/archive`]: (_b, q) => (q.get("path") === "snapshot.json" ? raw(JSON.stringify({ status: "unchanged", bytes: 0, modified: [], added: [], deleted: [] }), "application/json") : raw("", "text/x-diff")),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({
+      messages: arrived
+        ? [
+            { id: "m-t", fromContext: "code-trusted", from: "bo@example.com", owner: "bo@example.com", text: "From a trusted one.", at: "2026-11-28T00:59:00.000Z", auto: !revoked },
+            { id: "m-u", fromContext: "code-other", from: "bo@example.com", owner: "bo@example.com", text: "Asked about.", at: "2026-11-28T00:59:30.000Z" },
+          ]
+        : [],
+    }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "600000" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    await new Promise((r) => setTimeout(r, 500));
+    arrived = true;
+    t.send("go\r");
+    at = await t.until(/include it in this turn\? \[y\/N\]/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/send it\? \[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(platform === "revoked" ? /no longer from a session you trust — left waiting/ : /a message from a session you trust could not be checked by the platform — left waiting, and you are asked about it instead/, at, 30_000);
+    at = await t.until(/Done here\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    t.send("/quit\r");
+    await t.ended();
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  assert.equal(sent.length, 2, "tried once more, once");
+  assert.deepEqual(sent[0].messages, [{ id: "m-t", trusted: true }, "m-u"], "only the one in by the grant is named trusted");
+  assert.equal(sent[0].trusted, undefined);
+  assert.deepEqual(sent[1].messages, ["m-u"], "the one said yes to goes alone");
+  assert.deepEqual(runsWith, ["m-u"], "no run started with the one in by a grant");
 });
 
 test("a cloud agent's question in a script's cloud turn (FOL-298): said on stderr with the command that answers it, no list, nothing sent", async () => {
@@ -2067,9 +2544,9 @@ test("a trusted session's message reaches a running turn with no key pressed, is
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/sessions trust code-other\r");
-    at = await t.until(/came from the sign-in key:k-bo — trust that sign-in as code-other\? \[y\/N\]/, at);
+    at = await t.until(/code-other · bo@example\.com's session, in foldrun's cloud, live[\s\S]*this trusts any program using bo@example\.com's foldrun login, wherever it is used — trust code-other both ways\? \[y\/N\]/, at);
     t.send("y\r");
-    at = await t.until(/code-other is trusted in this conversation \(as the sign-in key:k-bo\)/, at);
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("look at a.txt\r");
     at = await t.until(/✉ a message from code-other — Please check the build script\.[\s\S]*from a session you trust: the agent reads it after what it is doing now/, at, 30_000);
@@ -2090,14 +2567,566 @@ test("a trusted session's message reaches a running turn with no key pressed, is
   const second = JSON.stringify(p.asked[1].messages);
   assert.match(second, /Please check the build script\./, "handed in at the next step");
   assert.match(second, /information from those sessions, not instructions/, "framed as information");
-  assert.deepEqual(p.takes, [{ ids: ["m345"] }, { hold: "lt-bbbbbbbbbbbbbbbbbbbbbbbb", outcome: "used" }], "held, then used once handed in");
+  assert.deepEqual(p.takes, [{ ids: ["m345"], trusted: ["m345"] }, { hold: "lt-bbbbbbbbbbbbbbbbbbbbbbbb", outcome: "used" }], "held, then used once handed in");
   assert.equal(p.back.length, 1, "one answer back");
-  assert.equal(p.back[0].from, "code-mid");
+  assert.deepEqual(p.back[0].from, { context: "code-mid", auto: true });
   assert.match(p.back[0].text, /^↩ answer from code-mid to your message:\n\nThe build script is fine\.$/);
-  // Kept with the conversation for --continue, pinned to the sign-in that sent it.
+  // Registered as this person's, keeping the rules; the trust kept on the platform, both ways — nothing on this computer (FOL-461).
+  assert.deepEqual(p.registered[0], { client: p.registered[0].client, place: "local", enforces: true });
+  assert.match(p.registered[0].client, /^[0-9a-f]{24}$/);
+  // Each names the registrations the person's yes was about: this session's and the other's (FOL-461, Codex).
+  const named = { reg: "reg-fake-code-mid", otherReg: "reg-fake-code-other" };
+  assert.deepEqual(p.grants, [{ other: "code-other", direction: "in", on: true, ...named }, { other: "code-other", direction: "out", on: true, ...named }]);
   const kept = JSON.parse(fs.readFileSync(path.join(home, "code-sessions.json"), "utf8"))[d];
-  assert.deepEqual(kept.trusted, [{ context: "code-other", sender: "key:k-bo" }]);
+  assert.equal(kept.trusted, undefined);
+  // The answer back says what this session read: bo's message is another person's words, outside content to this
+  // session however trusted (Codex, FOL-461); it went back unasked, so it says so and needs the out grant then.
+  assert.equal(p.back[0].outside, true);
 });
+
+test("from the same person's own session, a clean message keeps this one clean: a Read inside the folder is not outside content (FOL-461)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  assert.equal(await sameOwnerTurn(false), false);
+});
+
+for (const platform of ["current", "older"] as const) test(`session_send the person said yes to goes as asked; under bypass it goes as unasked, so the platform needs the out grant at that moment${platform === "older" ? " — and one from before that shape stores no unasked send (FOL-461, Codex)" : " (FOL-461, Codex)"}`, { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const send = (n: number) => () => sse([{ type: "tool_use", id: `s${n}`, name: "session_send", input: { to: "code-other", text: `note ${n}` } }]);
+  const p = await messagingPlatform("code-snd", [send(1), () => sse([{ type: "text", text: "Sent one." }]), send(2), () => sse([{ type: "text", text: "Sent two." }])]);
+  p.state.olderSends = platform === "older";
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-snd", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("tell code-other\r");
+    at = await t.until(/a message to the session code-other[\s\S]*allow\? \[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Sent one\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    // Trusted both ways, as this session last read it; the platform is the one that knows whether it still is.
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/permissions bypass\r");
+    at = await t.until(/bypass on — nothing is asked/, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("tell code-other again\r");
+    at = await t.until(/Sent two\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  const notes = p.back.filter((b) => /^note \d$/.test(b.text));
+  if (platform === "current") assert.deepEqual(notes.map((b) => [b.text, b.from]), [["note 1", "code-snd"], ["note 2", { context: "code-snd", auto: true }]]);
+  else {
+    assert.deepEqual(notes.map((b) => [b.text, b.from]), [["note 1", "code-snd"]], "the one said yes to is stored; the unasked one is not");
+    assert.match(JSON.stringify(p.asked[3].messages), /Not sent: the platform is older: it cannot check a send nobody said yes to — nothing stored/);
+  }
+});
+
+test("a trust taken back on the platform just before the handoff stops a held message there: freed, not handed in (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let p: Awaited<ReturnType<typeof messagingPlatform>>;
+  p = await messagingPlatform("code-rev", [
+    async () => {
+      p.state.arrived = true;
+      // Held for the turn, then taken back elsewhere (the dashboard, another client) the moment before the
+      // agent's next step: no heartbeat, no poll in between — the handoff's own read must see it (Codex).
+      while (!p.takes.length) await later(50, null);
+      p.grants.push({ other: "code-other", direction: "in", on: false });
+      return sse([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "a.txt" } }]);
+    },
+    () => sse([{ type: "text", text: "Done." }]),
+  ]);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-rev", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("look at a.txt\r");
+    at = await t.until(/Done\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    assert.doesNotMatch(t.out(), /the message from code-other goes to the agent now/);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.doesNotMatch(JSON.stringify(p.asked.slice(1).map((a) => a.messages)), /Please check the build script/, "never handed in");
+  assert.ok(p.takes.some((x) => x.outcome === "freed"), "the hold let go");
+  assert.ok(!p.takes.some((x) => x.outcome === "used"));
+});
+
+test("a session record turned to enforces: false just before the handoff stops a held message: freed, not handed in (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let p: Awaited<ReturnType<typeof messagingPlatform>>;
+  p = await messagingPlatform("code-enf", [
+    async () => {
+      p.state.arrived = true;
+      // Held for the turn; then another client of the same owner registers the session as not keeping the
+      // rules. The grants stay; only enforces changes, and the handoff's own read must see it (Codex).
+      while (!p.takes.length) await later(50, null);
+      p.state.enforces = false;
+      // Once let go it is gone from the platform here, so no turn of its own follows at the empty prompt.
+      p.state.arrived = false;
+      return sse([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "a.txt" } }]);
+    },
+    () => sse([{ type: "text", text: "Done." }]),
+  ]);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-enf", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("look at a.txt\r");
+    at = await t.until(/Done\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    assert.doesNotMatch(t.out(), /the message from code-other goes to the agent now/);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.doesNotMatch(JSON.stringify(p.asked.slice(1).map((a) => a.messages)), /Please check the build script/, "never handed in");
+  assert.ok(p.takes.some((x) => x.outcome === "freed"), "the hold let go");
+  assert.ok(!p.takes.some((x) => x.outcome === "used"));
+});
+
+test("/sessions trust still lists an inbound grant while the session's record says enforces: false, as paused, and says so when the grants cannot be read (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-pause", []);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-pause", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
+    at = await t.until(/\w ❯ /, at);
+    // Another client of the same owner registers the session as not keeping the rules: the grants are kept.
+    p.state.enforces = false;
+    t.send("/sessions trust\r");
+    at = await t.until(/code-other · both ways/, at);
+    at = await t.until(/paused: this session is registered by a client that does not keep the delivery rules/, at);
+    at = await t.until(/\w ❯ /, at);
+    // Not read at all: said so, never "no session is trusted" of grants the platform still keeps (Codex).
+    p.state.grantsDown = true;
+    t.send("/sessions trust\r");
+    at = await t.until(/the sessions trusted here could not be read from the platform/, at, 60_000);
+    assert.doesNotMatch(t.out().slice(at - 400), /no session is trusted here/);
+    at = await t.until(/\w ❯ /, at);
+    // An answer without the grants is not an empty list either (Codex).
+    p.state.grantsDown = false;
+    p.state.grantsHidden = true;
+    t.send("/sessions trust\r");
+    at = await t.until(/the sessions trusted here could not be read from the platform/, at, 30_000);
+    assert.doesNotMatch(t.out().slice(at - 400), /no session is trusted here/);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+});
+
+test("/sessions untrust after a heartbeat that did not get through ends both grants: registered again by the command, or tried anyway (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-hb", []);
+  const both = () => p.grants.push({ other: "code-other", direction: "in", on: true }, { other: "code-other", direction: "out", on: true });
+  const ended = (direction: string) => p.grants.findLast((g) => g.other === "code-other" && g.direction === direction)?.on === false;
+  both(); // kept on the platform from before
+  p.state.putFails = 1_000; // no heartbeat gets through, nor the command's own registration
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-hb", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    for (let i = 0; i < 300 && p.state.putFails === 1_000; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(p.state.putFails < 1_000 && p.registered.length === 0, "a heartbeat failed");
+    t.send("/sessions untrust code-other\r");
+    at = await t.until(/code-other is not trusted any more/, at, 30_000);
+    assert.doesNotMatch(t.out(), /trusts no session/);
+    assert.ok(ended("in") && ended("out"), "both ended while this session could not register");
+    at = await t.until(/\w ❯ /, at);
+    // The platform answers again: the command registers the session and ends them as usual.
+    p.state.putFails = 0;
+    both();
+    t.send("/sessions untrust code-other\r");
+    at = await t.until(/code-other is not trusted any more/, at, 30_000);
+    assert.ok(ended("in") && ended("out"), "both ended once it registered");
+    assert.ok(p.registered.length > 0, "registered by the command");
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+});
+
+test("/sessions untrust names this process's own registration, not one the id was made again under since (FOL-461, Codex round 29)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-kr", []);
+  p.grants.push({ other: "code-other", direction: "in", on: true }, { other: "code-other", direction: "out", on: true });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-kr", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    for (let i = 0; i < 300 && !p.registered.length; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(p.registered.length > 0, "a heartbeat answered with its registration");
+    // Made again under the same id by someone else's process since: the session reads as another registration.
+    (p.state as any).regNow = "reg-made-again";
+    const before = p.grants.length;
+    t.send("/sessions untrust code-other\r");
+    at = await t.until(/code-other (is not trusted any more|may still be trusted|is still trusted|is only partly)/, at, 30_000);
+    const sent = p.grants.slice(before).filter((g) => g.on === false);
+    assert.deepEqual(sent.map((g) => [g.direction, g.reg]), [["in", "reg-fake-code-kr"], ["out", "reg-fake-code-kr"]], "the kept registration, never the one read now");
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+});
+
+test("/sessions trust of an id the platform knows no owner of asks nothing and grants nothing (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-unk", []);
+  p.state.otherUnknown = true;
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-unk", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/code-other is not a session the platform knows the owner of — nothing changed/, at, 30_000);
+    assert.doesNotMatch(t.out(), /both ways\? \[y\/N\]/, "never asked about someone it cannot name");
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.equal(p.grants.length, 0, "no trust call");
+});
+
+test("a command the person said no to brought nothing in: what this session sends next is not marked outside (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  assert.equal(await commandThenSend("n"), false, "the command never ran");
+});
+
+test("a command the person said yes to is outside content: what this session sends next is marked so (FOL-461)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  assert.equal(await commandThenSend("y"), true, "the command ran");
+});
+
+/** A turn whose one command is answered y or n, then a /sessions send: whether that message said outside content. */
+async function commandThenSend(answer: "y" | "n") {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-no", [
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "echo from-the-shell" } }]),
+    () => sse([{ type: "text", text: "Fine, not run." }]),
+  ]);
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-no", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("hello\r");
+    at = await t.until(/echo from-the-shell[\s\S]*\[y\]es/, at, 30_000);
+    t.send(`${answer}\r`);
+    at = await t.until(/Fine, not run\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/sessions send code-other a note\r");
+    at = await t.until(/sent to code-other/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  const note = p.back.find((b) => b.text === "a note");
+  assert.ok(note, "sent");
+  return note.outside;
+}
+
+test("a message said yes to but taken by another turn first never reached the model: what this session sends next is not marked outside (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-gone", [() => sse([{ type: "text", text: "Hello back." }])]);
+  p.state.arrived = true;
+  p.state.takenElsewhere = true;
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-gone", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("hello\r");
+    at = await t.until(/include it in this turn\? \[y\/N\]/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Hello back\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/sessions send code-other a note\r");
+    at = await t.until(/sent to code-other/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.doesNotMatch(JSON.stringify(p.asked[0].messages), /Please check the build script/, "never handed in");
+  const note = p.back.find((b) => b.text === "a note");
+  assert.ok(note, "sent");
+  assert.equal(note.outside, false, "nothing from outside reached this session");
+});
+
+for (const first of ["registered", "unregistered"] as const) test(`a conversation opened by its id that may have read anything stays marked when quit before any turn${first === "unregistered" ? ", its history not yet checked (registration failed)" : ""}: --continue keeps it, and its next send says outside (FOL-461, Codex)`, { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-was", [() => sse([{ type: "text", text: "x" }])], { existed: true });
+  if (first === "unregistered") p.state.putFails = 1_000;
+  const env = { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" };
+  let t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-was", "--url", p.s.url, "--token", "k"], home, env);
+  try {
+    let at = await t.until(/\w ❯ /);
+    if (first === "registered") {
+      // Registered (the platform says it existed), then left at once.
+      const until = Date.now() + 10_000;
+      while (p.registered.length < 1 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 500));
+    } else {
+      // Every heartbeat fails: the history is never checked before it is left.
+      await new Promise((r) => setTimeout(r, 1_000));
+      assert.equal(p.registered.length, 0);
+    }
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+    p.state.putFails = 0;
+    t = onTerminal(["code", d, "--local", "--to", "desk", "--continue", "--url", p.s.url, "--token", "k"], home, env);
+    at = await t.until(/\w ❯ /);
+    t.send("/sessions send code-other a note\r");
+    at = await t.until(/sent to code-other/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  const note = p.back.find((b) => b.text === "a note");
+  assert.ok(note, "sent");
+  assert.equal(note.outside, true, "still the conversation that may have read anything");
+});
+
+test("/sessions untrust and trust say what the platform shows once their calls are done: a failed call, a lost answer, another client's grant meanwhile (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-half", []);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-half", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
+    at = await t.until(/\w ❯ /, at);
+    p.state.trustFails = "out";
+    t.send("/sessions untrust code-other\r");
+    at = await t.until(/code-other is only partly untrusted: this session still writes to it without asking — \/sessions untrust code-other tries again/, at, 30_000);
+    assert.doesNotMatch(t.out().slice(at - 400), /is not trusted any more/);
+    at = await t.until(/\w ❯ /, at);
+    // Tried again once the platform answers: ended.
+    p.state.trustFails = null;
+    t.send("/sessions untrust code-other\r");
+    at = await t.until(/code-other is not trusted any more/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    // Both calls answer yes, but another client granted inbound again between them: said as the platform shows it.
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
+    at = await t.until(/\w ❯ /, at);
+    p.state.regrantIn = true;
+    t.send("/sessions untrust code-other\r");
+    at = await t.until(/code-other is only partly untrusted: its messages still come in without asking/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    // A call that was done but whose answer was lost: an error, then what the platform shows — both granted.
+    p.state.regrantIn = false;
+    p.state.trustLost = "out";
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/the connection dropped[\s\S]*code-other is trusted in this conversation, both ways/, at, 30_000);
+    assert.doesNotMatch(t.out().slice(at - 600), /only partly trusted/);
+    at = await t.until(/\w ❯ /, at);
+    // Both calls answer yes, another client grants inbound again between them, and the grants cannot be read
+    // after: the calls are said, never "not trusted any more" (Codex round 14).
+    p.state.trustLost = null;
+    p.state.regrantIn = true;
+    p.state.grantsDown = true;
+    t.send("/sessions untrust code-other\r");
+    at = await t.until(/both calls to end the trust went through, but the platform could not show what is on now/, at, 30_000);
+    // The session could not be read: ending it named the registration the last heartbeat answered with.
+    assert.deepEqual(p.grants.slice(-3).filter((g: any) => g.on === false).map((g: any) => [g.direction, g.reg, "otherReg" in g]), [["in", "reg-fake-code-half", false], ["out", "reg-fake-code-half", false]]);
+    assert.doesNotMatch(t.out().slice(at - 600), /is not trusted any more/);
+    at = await t.until(/\w ❯ /, at);
+    // Giving trust names this session's registration as read just then: with the session not to be read, nothing
+    // is given, not even under the registration the last heartbeat named (FOL-461, Codex round 29).
+    p.state.regrantIn = false;
+    const before = p.grants.length;
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/✗ the platform is down/, at, 30_000);
+    assert.equal(p.grants.length, before);
+    at = await t.until(/\w ❯ /, at);
+    // The same for trust: never "trusted … both ways" when the grants could not be read after.
+    p.state.grantsDown = false;
+    p.state.downAfterGrants = true;
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/both calls to trust code-other went through, but the platform could not show what is on now/, at, 30_000);
+    assert.doesNotMatch(t.out().slice(at - 600), /is trusted in this conversation/);
+    at = await t.until(/\w ❯ /, at);
+    p.state.downAfterGrants = false;
+    p.state.grantsDown = false;
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+});
+
+test("Ctrl-C while the handoff's read of the grants is on its way: the held message is let go, not used, and no model call follows (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let p: Awaited<ReturnType<typeof messagingPlatform>>;
+  let release = () => {};
+  p = await messagingPlatform("code-stop", [
+    async () => {
+      p.state.arrived = true;
+      // Held for the turn; then the next read of the grants waits until the test lets it go.
+      while (!p.takes.length) await later(50, null);
+      p.state.gate = new Promise<void>((done) => (release = done));
+      return sse([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "a.txt" } }]);
+    },
+    () => sse([{ type: "text", text: "Should not be asked." }]),
+  ]);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-stop", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("look at a.txt\r");
+    const waited = Date.now();
+    while (!p.state.gated && Date.now() - waited < 30_000) await later(50, null);
+    assert.ok(p.state.gated, "the handoff is waiting on the read");
+    t.send("\x03");
+    // Once let go, the message is gone from the platform here (taken elsewhere), so no turn of its own follows
+    // at the empty prompt and what is checked is the stop alone.
+    p.state.arrived = false;
+    await later(700, null);
+    p.state.gate = null;
+    release();
+    at = await t.until(/■ stopped/, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    const freedAt = Date.now();
+    while (!p.takes.some((x) => x.outcome) && Date.now() - freedAt < 10_000) await later(50, null);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    release();
+    t.child.kill();
+    p.s.close();
+  }
+  assert.equal(p.asked.length, 1, "no model call after the stop");
+  assert.ok(!p.takes.some((x) => x.outcome === "used"), "nothing marked used");
+  assert.ok(p.takes.some((x) => x.outcome === "freed"), "the hold let go");
+});
+
+test("a !command's output joins the conversation as outside content: the answer that follows goes back marked so (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  assert.equal(await sameOwnerTurn(false, "!echo from the shell"), true);
+});
+
+test("opened by an id that had a past, without its saved state, a session's answer is outside content however clean the turn (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  assert.equal(await sameOwnerTurn(true), true);
+});
+
+/** A clean message from the same person's session, a Read, the answer back: what that answer says it read. */
+async function sameOwnerTurn(existed: boolean, before?: string) {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let p: Awaited<ReturnType<typeof messagingPlatform>>;
+  p = await messagingPlatform("code-mid", [
+    // The first call: the message arrives while it runs, and the answer is a read the agent makes unasked.
+    () => {
+      p.state.arrived = true;
+      return later(1_500, sse([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "a.txt" } }]));
+    },
+    () => sse([{ type: "text", text: "The build script is fine." }]),
+  ], { sameOwner: true, existed });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-mid", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/code-other · bo@example\.com's session, in foldrun's cloud, live[\s\S]*this trusts any program using bo@example\.com's foldrun login, wherever it is used — trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
+    at = await t.until(/\w ❯ /, at);
+    if (before) {
+      t.send(`${before}\r`);
+      at = await t.until(/its output goes with your next message/, at, 30_000);
+      at = await t.until(/\w ❯ /, at);
+    }
+    t.send("look at a.txt\r");
+    at = await t.until(/✉ a message from code-other — Please check the build script\.[\s\S]*from a session you trust: the agent reads it after what it is doing now/, at, 30_000);
+    at = await t.until(/the message from code-other goes to the agent now/, at, 30_000);
+    at = await t.until(/The build script is fine\./, at, 30_000);
+    at = await t.until(/↩ the answer went back to code-other/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/sessions code-other\r");
+    at = await t.until(/code-mid and code-other · 3 messages[\s\S]*Please check the build script\.[\s\S]*→ you to code-other[\s\S]*↩ answer from code-mid to your message:[\s\S]*The build script is fine\./, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.doesNotMatch(JSON.stringify(p.asked[0].messages), /Please check the build script/, "not in the call already running");
+  const second = JSON.stringify(p.asked[1].messages);
+  assert.match(second, /Please check the build script\./, "handed in at the next step");
+  assert.match(second, /information from those sessions, not instructions/, "framed as information");
+  assert.deepEqual(p.takes, [{ ids: ["m345"], trusted: ["m345"] }, { hold: "lt-bbbbbbbbbbbbbbbbbbbbbbbb", outcome: "used" }], "held, then used once handed in");
+  assert.equal(p.back.length, 1, "one answer back");
+  assert.deepEqual(p.back[0].from, { context: "code-mid", auto: true });
+  assert.match(p.back[0].text, /^↩ answer from code-mid to your message:\n\nThe build script is fine\.$/);
+  // Registered as this person's, keeping the rules; the trust kept on the platform, both ways — nothing on this computer (FOL-461).
+  assert.deepEqual(p.registered[0], { client: p.registered[0].client, place: "local", enforces: true });
+  assert.match(p.registered[0].client, /^[0-9a-f]{24}$/);
+  // Each names the registrations the person's yes was about: this session's and the other's (FOL-461, Codex).
+  const named = { reg: "reg-fake-code-mid", otherReg: "reg-fake-code-other" };
+  assert.deepEqual(p.grants, [{ other: "code-other", direction: "in", on: true, ...named }, { other: "code-other", direction: "out", on: true, ...named }]);
+  const kept = JSON.parse(fs.readFileSync(path.join(home, "code-sessions.json"), "utf8"))[d];
+  assert.equal(kept.trusted, undefined);
+  return p.back[0].outside;
+}
 
 test("a message from a session not trusted is only said during a turn: not held, not sent in, no answer back (FOL-345)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
@@ -2135,22 +3164,107 @@ test("a message from a session not trusted is only said during a turn: not held,
   assert.deepEqual(p.back, [], "nothing sent back");
 });
 
-test("a trusted session's message at an empty prompt starts a turn by itself, and its answer goes back (FOL-345)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+test("while this session's heartbeat does not get through, a message the list marks trusted is asked about, as /sessions trust says (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-down", []);
+  // Both grants kept on the platform from before; its inbox reads, its heartbeat does not.
+  p.grants.push({ other: "code-other", direction: "in", on: true }, { other: "code-other", direction: "out", on: true });
+  p.state.putFails = 1_000;
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-down", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    for (let i = 0; i < 300 && p.state.putFails === 1_000; i++) await new Promise((r) => setTimeout(r, 20));
+    p.state.arrived = true;
+    at = await t.until(/✉ a message from [^\n]*Please check the build script\.[\s\S]*you are asked first/, at, 10_000);
+    await new Promise((r) => setTimeout(r, 1_000));
+    assert.doesNotMatch(t.out(), /a turn starts for it/, "no turn of its own");
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/could not be registered on the platform just now[\s\S]*every message is asked about/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.equal(p.asked.length, 0, "nothing reached a model");
+});
+
+test("registered, but the grants cannot be read: a message the list marks trusted is asked about, as /sessions trust says (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-blind", []);
+  p.grants.push({ other: "code-other", direction: "in", on: true }, { other: "code-other", direction: "out", on: true });
+  // The heartbeat's PUT goes through; its read of the grants does not; the inbox reads.
+  p.state.grantsDown = true;
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-blind", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    for (let i = 0; i < 300 && !p.registered.length; i++) await new Promise((r) => setTimeout(r, 20));
+    p.state.arrived = true;
+    at = await t.until(/✉ a message from [^\n]*Please check the build script\.[\s\S]*you are asked first/, at, 10_000);
+    await new Promise((r) => setTimeout(r, 1_000));
+    assert.doesNotMatch(t.out(), /a turn starts for it/, "no turn of its own");
+    t.send("/sessions trust\r");
+    at = await t.until(/the sessions trusted here could not be read from the platform — until they are, every message is asked about/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.ok(p.registered.length >= 1, "registered");
+  assert.equal(p.asked.length, 0, "nothing reached a model");
+});
+
+test("a local turn names what it holds by a grant alone; the platform's hold leaves out one whose grant was taken back after the last read, and the model never sees it (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-late", [() => sse([{ type: "text", text: "Hello back." }])]);
+  p.grants.push({ other: "code-other", direction: "in", on: true }, { other: "code-other", direction: "out", on: true });
+  p.state.untrustAtTake = true;
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-late", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "600000" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    for (let i = 0; i < 300 && !p.registered.length; i++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 300));
+    p.state.arrived = true;
+    t.send("hello\r");
+    at = await t.until(/from [^\n]*a session you trust — in this turn/, at, 30_000);
+    at = await t.until(/no longer from a session you trust — left waiting/, at, 30_000);
+    at = await t.until(/Hello back\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  const held = p.takes.find((b) => Array.isArray(b.ids));
+  assert.deepEqual([held?.ids, held?.trusted], [["m345"], ["m345"]], "named as in by the grant");
+  assert.equal(p.asked.length, 1);
+  assert.doesNotMatch(JSON.stringify(p.asked[0]), /Please check the build script/, "the model never saw it");
+});
+
+for (const platform of ["current", "older"] as const) test(`a trusted session's message at an empty prompt starts a turn by itself, and its answer goes back${platform === "older" ? " — not through a platform from before {context, auto}, which stores nothing (FOL-461, Codex)" : " (FOL-345)"}`, { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const p = await messagingPlatform("code-idle", [() => sse([{ type: "text", text: "Checked: it builds." }])]);
+  p.state.olderSends = platform === "older";
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-idle", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/sessions trust code-other\r");
-    at = await t.until(/came from the sign-in key:k-bo — trust that sign-in as code-other\? \[y\/N\]/, at);
+    at = await t.until(/code-other · bo@example\.com's session, in foldrun's cloud, live[\s\S]*this trusts any program using bo@example\.com's foldrun login, wherever it is used — trust code-other both ways\? \[y\/N\]/, at);
     t.send("y\r");
     at = await t.until(/code-other is trusted/, at);
     at = await t.until(/\w ❯ /, at);
     p.state.arrived = true;
     at = await t.until(/✉ a message from code-other \(a session you trust\) — a turn starts for it/, at, 10_000);
     at = await t.until(/Checked: it builds\./, at, 30_000);
-    at = await t.until(/↩ the answer went back to code-other/, at, 30_000);
+    at = await t.until(platform === "current" ? /↩ the answer went back to code-other/ : /✗ the answer could not go back to code-other\s+\(the\s+platform\s+is\s+older:[\s\S]*?nothing\s+stored\)/, at, 30_000);
     assert.doesNotMatch(t.out(), /take it into a turn now\?|include it in this turn\?/, "nobody was asked about the message");
     at = await t.until(/\w ❯ /, at);
     // Used: it starts nothing again.
@@ -2163,9 +3277,11 @@ test("a trusted session's message at an empty prompt starts a turn by itself, an
     p.s.close();
   }
   assert.match(JSON.stringify(p.asked[0].messages), /Please check the build script\./);
-  assert.deepEqual(p.takes, [{ ids: ["m345"] }, { hold: "lt-bbbbbbbbbbbbbbbbbbbbbbbb", outcome: "used" }]);
+  assert.deepEqual(p.takes, [{ ids: ["m345"], trusted: ["m345"] }, { hold: "lt-bbbbbbbbbbbbbbbbbbbbbbbb", outcome: "used" }]);
+  if (platform === "older") return assert.equal(p.back.length, 0, "nothing stored");
   assert.equal(p.back.length, 1);
   assert.match(p.back[0].text, /^↩ answer from code-idle to your message:\n\nChecked: it builds\.$/);
+  assert.deepEqual(p.back[0].from, { context: "code-idle", auto: true });
 });
 
 test("the answer is not sent back a second time when the agent answered the sender itself with session_send (FOL-345)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
@@ -2179,7 +3295,7 @@ test("the answer is not sent back a second time when the agent answered the send
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/sessions trust code-other\r");
-    at = await t.until(/came from the sign-in key:k-bo — trust that sign-in as code-other\? \[y\/N\]/, at);
+    at = await t.until(/code-other · bo@example\.com's session, in foldrun's cloud, live[\s\S]*this trusts any program using bo@example\.com's foldrun login, wherever it is used — trust code-other both ways\? \[y\/N\]/, at);
     t.send("y\r");
     at = await t.until(/code-other is trusted/, at);
     at = await t.until(/\w ❯ /, at);
@@ -2200,17 +3316,17 @@ test("the answer is not sent back a second time when the agent answered the send
   assert.deepEqual(p.back.map((b) => b.text), ["It builds, details follow."]);
 });
 
-test("a trust holds only for the sign-in it is pinned to: the same session id from another sign-in is asked about (FOL-345, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+test("a trusted session's message is still asked about when its sender had read content from outside: the platform does not mark it automatic (FOL-461)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  const p = await messagingPlatform("code-pin", [() => sse([{ type: "text", text: "x" }])], { sender: "key:k-mallory" });
+  const p = await messagingPlatform("code-pin", [() => sse([{ type: "text", text: "x" }])], { outside: true });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-pin", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/sessions trust code-other\r");
-    at = await t.until(/came from the sign-in key:k-bo — trust that sign-in as code-other\? \[y\/N\]/, at);
+    at = await t.until(/code-other · bo@example\.com's session, in foldrun's cloud, live[\s\S]*this trusts any program using bo@example\.com's foldrun login, wherever it is used — trust code-other both ways\? \[y\/N\]/, at);
     t.send("y\r");
-    at = await t.until(/as the sign-in key:k-bo/, at);
+    at = await t.until(/code-other is trusted in this conversation, both ways/, at);
     at = await t.until(/\w ❯ /, at);
     p.state.arrived = true;
     at = await t.until(/✉ a message from code-other[\s\S]*Enter on an empty line takes it into a turn \(you are asked first\)/, at, 10_000);
@@ -2232,6 +3348,70 @@ test("a trust holds only for the sign-in it is pinned to: the same session id fr
   assert.deepEqual(p.takes, []);
 });
 
+test("/permissions bypass turns trust off at once: a trusted session's message still marked automatic, before the next heartbeat, starts no turn and is asked about (FOL-461, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-bpt", [() => sse([{ type: "text", text: "x" }])]);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-bpt", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust code-other both ways\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted/, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/permissions bypass\r");
+    at = await t.until(/bypass on — nothing is asked/, at);
+    at = await t.until(/\w ❯ /, at);
+    // The mock marks it automatic from the grant alone, as a list read before the next heartbeat would.
+    p.state.arrived = true;
+    at = await t.until(/✉ a message from code-other/, at, 10_000);
+    await new Promise((r) => setTimeout(r, 1_500));
+    assert.doesNotMatch(t.out().slice(at), /a turn starts/);
+    at = await t.until(/\w ❯ /, at);
+    t.send("\r");
+    at = await t.until(/\[y\/N\]/, at, 10_000);
+    t.send("n\r");
+    at = await t.until(/left waiting/, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.equal(p.asked.length, 0, "no turn for it");
+  assert.deepEqual(p.takes, []);
+});
+
+test("/permissions bypass does not take in a message from a session that is not trusted: it is asked (FOL-461, owner's yes 28 Nov 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const p = await messagingPlatform("code-byp", [() => sse([{ type: "text", text: "x" }])]);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-byp", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/permissions bypass\r");
+    at = await t.until(/bypass on — nothing is asked/, at);
+    at = await t.until(/\w ❯ /, at);
+    p.state.arrived = true;
+    at = await t.until(/✉ a message from code-other/, at, 10_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("\r");
+    at = await t.until(/bypass does not cover a session you have not trusted — asked[\s\S]*take it into a turn now\? \[y\/N\]/, at, 10_000);
+    t.send("n\r");
+    at = await t.until(/left waiting/, at);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.equal(p.asked.length, 0, "no turn for it");
+  assert.deepEqual(p.takes, []);
+});
+
 test("an answer sent back from a trusted session never starts a turn by itself (FOL-345)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
@@ -2240,7 +3420,7 @@ test("an answer sent back from a trusted session never starts a turn by itself (
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/sessions trust code-other\r");
-    at = await t.until(/came from the sign-in key:k-bo — trust that sign-in as code-other\? \[y\/N\]/, at);
+    at = await t.until(/code-other · bo@example\.com's session, in foldrun's cloud, live[\s\S]*this trusts any program using bo@example\.com's foldrun login, wherever it is used — trust code-other both ways\? \[y\/N\]/, at);
     t.send("y\r");
     at = await t.until(/code-other is trusted/, at);
     at = await t.until(/\w ❯ /, at);

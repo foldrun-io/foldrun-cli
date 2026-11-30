@@ -32,9 +32,11 @@ export interface Fake {
  * Routes are keyed by path, or by `"<METHOD> <path>"` when one path answers
  * two verbs. Anything unrouted is a 404 with the platform's own wording, so
  * a command that probes for a run gets the answer it would really get.
+ * `"<METHOD> *"` answers that verb on any path no other route takes (an id
+ * made at random by the command); it is given the path.
  */
 export function serve(
-  routes: Record<string, (body: string, query: URLSearchParams) => unknown>,
+  routes: Record<string, (body: string, query: URLSearchParams, url: string) => unknown>,
   opts: { headers?: Record<string, string> } = {},
 ): Promise<Fake> {
   const seen: Seen[] = [];
@@ -48,14 +50,27 @@ export function serve(
         seen.push({ method: req.method ?? "", url, query, body, headers: req.headers });
         // Headers every answer carries — the platform's X-Foldrun-Version, say.
         for (const [k, v] of Object.entries(opts.headers ?? {})) res.setHeader(k, v);
-        const route = routes[`${req.method} ${url}`] ?? routes[url];
+        const route = routes[`${req.method} ${url}`] ?? routes[url] ?? routes[`${req.method} *`];
         if (!route) {
           res.writeHead(404, { "content-type": "application/json" });
           res.end(JSON.stringify({ error: "run not found" }));
           return;
         }
         // A route may answer later (a promise): a slow platform, for tests of what happens meanwhile.
-        void Promise.resolve(route(body, query)).then((answer: any) => {
+        void Promise.resolve(route(body, query, url)).then((answer: any) => {
+        // A registered session's lookup (one with an owner) says so and names its registration, as the platform's always
+        // does (FOL-461): one made from its id when the test gave none, so tests that do not care need not say it.
+        const sessionAt = /^\/v1\/workspaces\/[^/]+\/sessions\/([^/]+)$/.exec(url);
+        // The platform's PUT answers flat, {context, reg, owner, place, enforces, created} (FOL-461): a fixture in the
+        // older nested shape gave the client no registration, and tests passed on what production never sends (Codex).
+        if (sessionAt && req.method === "PUT" && answer && typeof answer === "object" && !("__raw" in answer) && !("__status" in answer) && "session" in answer) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "fake platform: a session PUT answers flat {context, reg, owner, …}, not {session: …}" }));
+          throw new Error(`fake platform: PUT ${url} answered the old {session: …} shape — answer {context, reg, owner, place, enforces, created}`);
+        }
+        if (sessionAt && (req.method === "GET" || req.method === "PUT") && answer && typeof answer === "object" && !Array.isArray(answer) && !("__raw" in answer) && !("__status" in answer) && answer.registered !== false && typeof answer.owner === "string" && !("reg" in answer)) {
+          answer = { ...answer, registered: true, reg: `reg-fake-${decodeURIComponent(sessionAt[1]!).replace(/[^A-Za-z0-9_-]/g, "_")}` };
+        }
         if (answer && typeof answer === "object" && "__raw" in answer) {
           res.writeHead(answer.status ?? 200, { "content-type": answer.type, ...(answer.headers ?? {}) });
           res.end(answer.__raw);

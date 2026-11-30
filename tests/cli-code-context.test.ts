@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { serve, raw } from "./fake-platform.ts";
+import { serve, raw, failing } from "./fake-platform.ts";
 import {
   folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
@@ -995,24 +995,177 @@ test("a turn that did not finish always says why (FOL-426): the engine's own err
   assert.match(turnEndReason(undefined), /no result/);
 });
 
-test("a trust names a conversation and holds only for the sign-in it is pinned to; never in a script's turn (FOL-345)", async () => {
-  const { trustedOf, pinTrust, isReplyMessage, replyText, REPLY_LEAD } = await import("../src/commands.mjs");
-  const s: any = { context: "code-me", trusted: [{ context: "code-a" }] };
-  const m = (sender: string, fromContext = "code-a") => ({ id: "x", fromContext, sender, text: "hi" });
-  assert.equal(trustedOf(s, m("key:1")), false, "not in force before a sign-in is pinned: whoever says first is not trusted (Codex)");
-  pinTrust(s, [m("key:1")]);
-  assert.equal(s.trusted[0].sender, "key:1", "the person's yes to one of its messages pins its sign-in");
-  pinTrust(s, [m("key:2")]);
-  assert.equal(s.trusted[0].sender, "key:1", "pinned once");
-  const two: any = { context: "code-me", trusted: [{ context: "code-a" }] };
-  pinTrust(two, [m("key:1"), m("key:2")]);
-  assert.equal(two.trusted[0].sender, undefined, "two sign-ins sending as one session pin neither (Codex)");
-  assert.equal(trustedOf(s, m("key:1")), true);
-  assert.equal(trustedOf(s, m("key:2")), false, "the same conversation id from another sign-in is not trusted");
-  assert.equal(trustedOf(s, m("key:1", "code-b")), false, "another conversation is not trusted");
-  assert.equal(trustedOf(s, { id: "y", fromContext: "code-a", text: "no sender" }), false);
-  assert.equal(trustedOf({ ...s, headless: true }, m("key:1")), false, "a script's turn is as it was");
-  assert.equal(trustedOf({ context: "code-me" }, m("key:1")), false);
+test("what turns of their own tried is kept until the platform says each was used, with no count cut: one refused and still waiting outlives 200 used after it, a hold, a gap and a save (FOL-461, Codex)", async () => {
+  const { autoTriedFrom, pruneAutoTried, sessionCarry } = await import("../src/commands.mjs");
+  const T0 = Date.now() - 3_600_000;
+  const s: any = { context: "code-me", transcript: [] };
+  autoTriedFrom(s, [{ id: "sm-old", context: "code-me", at: T0 }]);
+  autoTriedFrom(s, Array.from({ length: 200 }, (_, i) => ({ id: `sm-${i}`, context: "code-me", at: T0 + i + 1 })));
+  autoTriedFrom(s, [{ id: "sm-b", context: "code-b", at: T0 }]);
+  autoTriedFrom(s, [{ id: 7, context: "code-me" }, { id: "sm-x" }, null, "sm-bare"]);
+  assert.equal(s.autoTried.size, 202, "only well-formed entries; a bare id only with the saved conversation");
+  // A save from before (bare ids) is the saved conversation's.
+  const older: any = { context: "code-me" };
+  autoTriedFrom(older, ["sm-t", "", 5], "code-me");
+  assert.deepEqual([...older.autoTried].map(([id, e]: any) => [id, e.context]), [["sm-t", "code-me"]]);
+  // Saved before any is pruned: all of them, the oldest too (no count cut).
+  const early: any = { context: "code-me" };
+  autoTriedFrom(early, JSON.parse(JSON.stringify(sessionCarry(s))).autoTried);
+  assert.equal(early.autoTried.size, 202);
+  assert.ok(early.autoTried.has("sm-old"));
+  // Held by another turn (no usedAt), however long after: kept. Used ones go, another conversation's stay.
+  const rows = [{ id: "sm-old", at: "x" }, ...Array.from({ length: 200 }, (_, i) => ({ id: `sm-${i}`, usedAt: "2026-11-28T01:00:00.000Z" })), { id: "sm-b", usedAt: "2026-11-28T01:00:00.000Z" }];
+  pruneAutoTried(s, rows, T0 + 86_400_000);
+  assert.deepEqual([...s.autoTried.keys()].sort(), ["sm-b", "sm-old"]);
+  // Missing from the list altogether proves nothing either.
+  pruneAutoTried(s, [], T0 + 2 * 86_400_000);
+  assert.deepEqual([...s.autoTried.keys()].sort(), ["sm-b", "sm-old"]);
+  // Saved and read back whole.
+  const back: any = { context: "code-me" };
+  autoTriedFrom(back, JSON.parse(JSON.stringify(sessionCarry(s))).autoTried);
+  assert.deepEqual([...back.autoTried.keys()].sort(), ["sm-b", "sm-old"]);
+  // Used by the full list, yet still in the waiting list read with it: kept until the two agree.
+  pruneAutoTried(back, [{ id: "sm-old", usedAt: "2026-11-28T01:00:00.000Z" }], Date.now(), new Set(["sm-old"]));
+  assert.ok(back.autoTried.has("sm-old"));
+  // A turn of its own that has one right now keeps it, used or not.
+  back.autoTrying = new Set(["sm-old"]);
+  pruneAutoTried(back, [{ id: "sm-old", usedAt: "2026-11-28T01:00:00.000Z" }]);
+  assert.ok(back.autoTried.has("sm-old"));
+  // Nor written past 30 days, with no prune before the save (Codex): another conversation's that nothing polls.
+  const stale: any = { context: "code-b", transcript: [] };
+  autoTriedFrom(stale, [{ id: "sm-a", context: "code-a", at: Date.now() - 32 * 86_400_000 }, { id: "sm-n", context: "code-a", at: Date.now() - 1_000 }]);
+  assert.deepEqual(sessionCarry(stale).autoTried.map((e: any) => e.id), ["sm-n"]);
+  // Nothing said yet, but marked: kept with its owner (Codex).
+  assert.deepEqual(sessionCarry({ context: "code-x", owner: "o1", transcript: [], privateSeen: true }).privateSeen, true);
+  assert.equal(sessionCarry({ context: "code-x", owner: "o1", transcript: [], outsideSeen: true }).owner, "o1");
+  assert.deepEqual(sessionCarry({ context: "code-x", owner: "o1", transcript: [] }), {});
+  // Nothing is kept past 30 days: then every entry goes, any conversation's.
+  pruneAutoTried(back, [], T0 + 32 * 86_400_000);
+  assert.equal(back.autoTried.size, 0);
+});
+
+test("a hold whose answer says untrusted confirms the platform checks grants again; one that does not is freed and held again without them (FOL-461, Codex)", async () => {
+  const { holdLocalMessages } = await import("../src/commands.mjs");
+  const WS = "/v1/workspaces/desk/sessions/code-me/messages/take";
+  const takes: any[] = [];
+  let checks = true;
+  // What later takes meet: "same" as the first, "current" (a newer instance), "gone" (404); and ids another turn has.
+  let then: "same" | "current" | "gone" = "same";
+  let elsewhere: string[] = [];
+  const p = await serve({
+    [`POST ${WS}`]: (b) => {
+      const body = JSON.parse(String(b));
+      takes.push(body);
+      if (!body.ids) return { ok: true };
+      const later = takes.filter((x) => x.ids).length > 1;
+      if (later && then === "gone") return failing(404, { error: "not found" });
+      if (later && then === "current") return { taken: body.ids.map((id: string) => ({ id })), refused: [], untrusted: [], hold: "lt-eeeeeeeeeeeeeeeeeeeeeeee" };
+      if (elsewhere.length) return { taken: body.ids.filter((id: string) => !elsewhere.includes(id)).map((id: string) => ({ id })), refused: elsewhere, hold: "lt-dddddddddddddddddddddddd" };
+      return checks ? { taken: body.ids.map((id: string) => ({ id })), refused: [], untrusted: [], hold: "lt-cccccccccccccccccccccccc" } : { taken: body.ids.map((id: string) => ({ id })), refused: [], hold: "lt-dddddddddddddddddddddddd" };
+    },
+  });
+  try {
+    const s: any = { url: p.url, flags: { token: "k" }, ws: "desk", context: "code-me", holdsMissing: true };
+    const say = () => {};
+    const fresh = [{ id: "m-t" }, { id: "m-u" }];
+    // Checked: the flag goes.
+    const ok = await holdLocalMessages(s, fresh, say, new Set(["m-t"]));
+    assert.deepEqual([ok.taken.map((m: any) => m.id), ok.hold, s.holdsMissing], [["m-t", "m-u"], "lt-cccccccccccccccccccccccc", undefined]);
+    // Not checked: freed, held again without the grant's one, flag set.
+    checks = false;
+    takes.length = 0;
+    const old = await holdLocalMessages(s, fresh, say, new Set(["m-t"]));
+    assert.deepEqual([old.taken.map((m: any) => m.id), old.hold, s.holdsMissing], [["m-u"], "lt-dddddddddddddddddddddddd", true]);
+    assert.deepEqual(takes, [{ ids: ["m-t", "m-u"], trusted: ["m-t"] }, { hold: "lt-dddddddddddddddddddddddd", outcome: "freed" }, { ids: ["m-u"] }]);
+    // The second take answered by a current instance: checked after all, the flag goes (Codex round 18).
+    then = "current";
+    takes.length = 0;
+    const mixed = await holdLocalMessages(s, fresh, say, new Set(["m-t"]));
+    assert.deepEqual([mixed.taken.map((m: any) => m.id), mixed.hold, s.holdsMissing], [["m-u"], "lt-eeeeeeeeeeeeeeeeeeeeeeee", undefined]);
+    // One the first answer refused is not held again; a 404 on the second take delivers nothing (Codex round 18).
+    then = "gone";
+    elsewhere = ["m-v"];
+    takes.length = 0;
+    const lost = await holdLocalMessages(s, [...fresh, { id: "m-v" }], say, new Set(["m-t"]));
+    assert.deepEqual([lost.taken, lost.hold], [[], null], "nothing without a hold");
+    assert.deepEqual(takes.filter((x) => x.ids).map((x) => x.ids), [["m-t", "m-u", "m-v"], ["m-u"]], "m-v, refused first, is not asked for again");
+    then = "same";
+    elsewhere = [];
+    // None named trusted: an older answer is enough, as before.
+    takes.length = 0;
+    const plain = await holdLocalMessages(s, [{ id: "m-u" }], say, new Set());
+    assert.deepEqual([plain.taken.map((m: any) => m.id), takes.length], [["m-u"], 1]);
+  } finally {
+    p.close();
+  }
+});
+
+test("a message comes in unasked only when the platform says so; what a session read decides what its messages say (FOL-345, FOL-461)", async () => {
+  const { trustedOf, sentOutside, readsOutside, senderPlaceOf, sessionWhere, isReplyMessage, replyText, REPLY_LEAD, noteCarried } = await import("../src/commands.mjs");
+  const s: any = { context: "code-me", registered: true, registeredAs: "code-me", grantsIn: new Set(["code-a", "code-me"]) };
+  const m = (auto: unknown, fromContext = "code-a") => ({ id: "x", fromContext, sender: "key:1", text: "hi", auto });
+  assert.equal(trustedOf(s, m(true)), true, "the platform's grant, both ways, nothing read from outside");
+  // The grants unread (a heartbeat whose read of them failed), or this sender not in them: asked (Codex round 15).
+  assert.equal(trustedOf({ ...s, grantsIn: undefined }, m(true)), false, "grants not read");
+  assert.equal(trustedOf({ ...s, grantsIn: new Set(["code-b"]) }, m(true)), false, "not among the grants read");
+  // A platform found without checked holds: asked on this computer; a cloud turn's claim checks it itself (Codex round 17).
+  assert.equal(trustedOf({ ...s, holdsMissing: true }, m(true)), false, "local, holds unchecked");
+  assert.equal(trustedOf({ ...s, holdsMissing: true, mode: "cloud" }, m(true)), true, "cloud: the claim checks it");
+  // A heartbeat that did not get through, or one for an id the session has left: asked, as /sessions trust says (Codex).
+  assert.equal(trustedOf({ ...s, registered: false }, m(true)), false, "not registered just now");
+  assert.equal(trustedOf({ ...s, registeredAs: "code-before" }, m(true)), false, "registered under another id");
+  assert.equal(trustedOf(s, m(false)), false);
+  assert.equal(trustedOf(s, m(undefined)), false, "an older platform says nothing: asked, as before");
+  assert.equal(trustedOf(s, m("true")), false, "only a boolean");
+  assert.equal(trustedOf(s, m(true, "code-me")), false, "never its own");
+  assert.equal(trustedOf(s, { id: "y", text: "no session", auto: true }), false);
+  assert.equal(trustedOf({ ...s, headless: true }, m(true)), false, "a script's turn is as it was");
+  assert.equal(trustedOf({ ...s, trusted: [{ context: "code-a", sender: "key:1" }] }, m(undefined)), false, "nothing kept on this computer makes one trusted");
+  // Unknown is outside: only a registered session that read nothing from outside says false.
+  assert.equal(sentOutside(s), false);
+  assert.equal(sentOutside({ ...s, registered: false }), true);
+  assert.equal(sentOutside({ ...s, outsideSeen: true }), true);
+  assert.equal(sentOutside({ ...s, privateSeen: true }), true);
+  assert.equal(sentOutside(undefined), true);
+  // Under /permissions bypass messages come in unasked: what it says is not vouched for (Codex).
+  assert.equal(sentOutside({ ...s, bypass: true }), true);
+  // A message carried into a turn: only a clean one from the same person's own session keeps the session clean (Codex).
+  const clean = { registered: true } as any;
+  noteCarried(clean, [{ sameOwner: true, outside: false }]);
+  assert.equal(clean.outsideSeen, undefined);
+  for (const m of [{ sameOwner: false, outside: false }, { sameOwner: true, outside: true }, { outside: false }]) {
+    const t = { registered: true } as any;
+    noteCarried(t, [m]);
+    assert.equal(t.outsideSeen, true, JSON.stringify(m));
+  }
+  for (const t of ["web", "web_search", "web_fetch", "web_browse", "bash_outside", "cloud_jobs", "mcp__github__get_issue", "Bash"]) assert.equal(readsOutside(t), true, t);
+  for (const t of ["Read", "Grep", "Edit", "session_send"]) assert.equal(readsOutside(t), false, t);
+  // Round 2 (Codex): the grants decide only while they are fresh; bypass never covers an untrusted session;
+  // only the refusal that says "another-owner" moves a conversation off its id.
+  const { stillGrantedIn, grantedOut, untrustedUnderBypass, registrationRefused, refusalReason } = await import("../src/commands.mjs");
+  const g: any = { grantsIn: new Set(["code-a"]), grantsAt: 1_000_000 };
+  assert.equal(stillGrantedIn(g, m(true), 1_000_000 + 1_000), true);
+  assert.equal(stillGrantedIn(g, m(true, "code-b"), 1_000_000 + 1_000), false, "not granted");
+  assert.equal(stillGrantedIn(g, m(true), 1_000_000 + 60_000), false, "grants not read lately: left waiting");
+  assert.equal(stillGrantedIn({}, m(true)), false, "grants never read: left waiting");
+  assert.equal(grantedOut({ grantsOut: new Set(["code-a"]) }, "code-a"), true);
+  assert.equal(grantedOut({ grantsOut: new Set(["code-a"]) }, "code-b"), false);
+  assert.equal(grantedOut({}, "code-a"), false);
+  assert.equal(untrustedUnderBypass({ bypass: true }), false, "bypass does not say yes for it");
+  assert.equal(registrationRefused(403, { error: "x", reason: "another-owner" }), "foreign");
+  assert.equal(registrationRefused(403, { error: { message: "x", reason: "another-owner" } }), "foreign", "Anthropic's error shape");
+  assert.equal(registrationRefused(403, { error: "you have no access to this project" }), "unsupported", "a lost project keeps its id");
+  assert.equal(registrationRefused(409, { error: "x", reason: "legacy" }), "legacy");
+  assert.equal(registrationRefused(409, { error: "x" }), "legacy", "an older platform says no reason");
+  assert.equal(registrationRefused(409, { error: "x", reason: "other" }), "unsupported");
+  assert.equal(registrationRefused(500, {}), "unsupported");
+  assert.equal(refusalReason(null), null);
+  assert.equal(senderPlaceOf({ fromPlace: "cloud" }), "in foldrun's cloud");
+  assert.equal(senderPlaceOf({ fromPlace: "local" }), "on their own computer or app");
+  assert.equal(senderPlaceOf({ fromPlace: "mars" }), "");
+  assert.equal(sessionWhere({ mine: true, place: "local", live: true }), "yours · on a computer · live");
+  assert.equal(sessionWhere({ owner: "bo@example.com", mine: false, place: "cloud", live: false }), "bo@example.com's · in foldrun's cloud · idle");
+  assert.equal(sessionWhere({ legacy: true, owner: null, place: null }), "from before sessions had owners");
   // An answer sent back is marked, never a turn's start; it fits one message.
   const r = replyText("code-me", "done");
   assert.equal(r, `${REPLY_LEAD}code-me to your message:\n\ndone`);
@@ -1021,6 +1174,159 @@ test("a trust names a conversation and holds only for the sign-in it is pinned t
   const long = replyText("code-me", "y".repeat(10_000));
   assert.ok(long.length <= 4_000);
   assert.match(long, /\[cut: the answer was longer\]$/);
+});
+
+test("a registration answered after the session changed ids (/resume, /new) touches only the id it was for: no move, no grants (FOL-461, Codex)", async () => {
+  const { keepRegistered, registerSession } = await import("../src/commands.mjs");
+  const home = process.env.FOLDRUN_HOME;
+  process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let answerPut = () => {};
+  let answerGet = () => {};
+  const p = await serve({
+    // Refused late, as an id from before owners.
+    "PUT /v1/workspaces/desk/sessions/code-old": () => new Promise((done) => (answerPut = () => done(failing(409, { error: "used before owners", reason: "legacy" })))),
+    "PUT /v1/workspaces/desk/sessions/code-old2": () => ({ context: "code-old2", reg: "reg-fake-code-old2", owner: "ana@example.com", place: "local", enforces: true, created: false }),
+    // Its grants, read late.
+    "GET /v1/workspaces/desk/sessions/code-old2": () => new Promise((done) => (answerGet = () => done({ context: "code-old2", owner: "ana@example.com", mine: true, enforces: true, trust: [{ other: "code-x", direction: "in" }, { other: "code-x", direction: "out" }] }))),
+  });
+  const log = console.log;
+  console.log = () => {};
+  const until = async (f: () => boolean) => {
+    for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  try {
+    const s: any = { url: p.url, flags: { token: "k" }, ws: "desk", context: "code-old" };
+    const beat = keepRegistered(s);
+    await until(() => p.seen.some((x) => x.url.endsWith("/code-old")));
+    s.context = "code-picked"; // the person picked another conversation meanwhile
+    answerPut();
+    await beat;
+    assert.equal(s.context, "code-picked", "the conversation picked is kept");
+    assert.notEqual(s.unregisterable, "code-picked");
+    // The same for the grants: read for the old id, they are never this one's.
+    s.context = "code-old2";
+    const reg = registerSession(s);
+    await until(() => p.seen.some((x) => x.method === "GET" && x.url.endsWith("/code-old2")));
+    s.context = "code-picked";
+    answerGet();
+    assert.equal(await reg, "unsupported");
+    assert.equal(s.grantsIn, undefined, "no grants of the old id");
+    assert.equal(s.grantsOut, undefined);
+    assert.notEqual(s.registered, true);
+  } finally {
+    console.log = log;
+    if (home === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = home;
+    p.close();
+  }
+});
+
+test("a registration whose history lookup a /new or /resume overtakes marks nothing on the new conversation: not outside, no grants read for it (FOL-461, Codex)", async () => {
+  const { registerSession } = await import("../src/commands.mjs");
+  const home = process.env.FOLDRUN_HOME;
+  process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let answerMe = () => {};
+  const p = await serve({
+    "PUT /v1/workspaces/desk/sessions/code-old": () => ({ context: "code-old", reg: "reg-fake-code-old", owner: "ana@example.com", place: "local", enforces: true, created: true }),
+    "GET /v1/me": () => new Promise((done) => (answerMe = () => done({ account: "acme" }))),
+    "GET *": () => ({ context: "x", enforces: true, trust: [] }),
+  });
+  // The conversation /new… or /resume moves to has a history here: the lookup, finished after the move, finds it.
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-dir-")));
+  const kept = path.join(String(process.env.FOLDRUN_HOME), "code-engine", `${crypto.createHash("sha256").update(JSON.stringify([`${p.url}#acme`, "desk", "coder", dir, "code-new"])).digest("hex")}.json`);
+  fs.mkdirSync(path.dirname(kept), { recursive: true });
+  fs.writeFileSync(kept, JSON.stringify({ messages: [] }));
+  try {
+    const s: any = { url: p.url, flags: { token: "k" }, ws: "desk", agent: "coder", dir, context: "code-old", pastUnknown: true };
+    const got = registerSession(s);
+    for (let i = 0; i < 200 && !p.seen.some((x) => x.url === "/v1/me"); i++) await new Promise((r) => setTimeout(r, 10));
+    // /resume: another conversation, clean.
+    s.context = "code-new";
+    s.outsideSeen = false;
+    answerMe();
+    assert.equal(await got, "unsupported");
+    assert.equal(s.outsideSeen, false, "the new conversation is not marked by the old one's registration");
+    assert.notEqual(s.registeredAs, "code-old");
+    assert.equal(p.seen.filter((x) => x.method === "GET" && x.url.startsWith("/v1/workspaces/")).length, 0, "no grant read started for either");
+  } finally {
+    if (home === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = home;
+    p.close();
+  }
+});
+
+test("a move off an id from before owners that a /resume overtakes writes nothing to the conversation picked: no history copied in, no retry stamp (FOL-461, Codex)", async () => {
+  const { keepRegistered } = await import("../src/commands.mjs");
+  const home = process.env.FOLDRUN_HOME;
+  const fhome = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  process.env.FOLDRUN_HOME = fhome;
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-dir-")));
+  let answerMe = () => {};
+  const p = await serve({
+    "PUT /v1/workspaces/desk/sessions/code-old": () => failing(409, { error: "used before owners", reason: "legacy" }),
+    "GET /v1/me": () => new Promise((done) => (answerMe = () => done({ account: "acme" }))),
+    "PUT *": () => failing(500, { error: "down" }),
+  });
+  // The history kept on this computer for the old id, named as koder names it.
+  const file = (context: string) => path.join(fhome, "code-engine", `${crypto.createHash("sha256").update(JSON.stringify([`${p.url}#acme`, "desk", "coder", dir, context])).digest("hex")}.json`);
+  fs.mkdirSync(path.join(fhome, "code-engine"), { recursive: true });
+  fs.writeFileSync(file("code-old"), JSON.stringify({ messages: [] }));
+  const log = console.log;
+  console.log = () => {};
+  try {
+    const s: any = { url: p.url, flags: { token: "k" }, ws: "desk", agent: "coder", dir, context: "code-old" };
+    const beat = keepRegistered(s);
+    for (let i = 0; i < 200 && !p.seen.some((x) => x.url === "/v1/me"); i++) await new Promise((r) => setTimeout(r, 10));
+    s.context = "code-picked"; // /resume picked another conversation while the move waited
+    answerMe();
+    await beat;
+    assert.equal(s.context, "code-picked");
+    assert.equal(fs.existsSync(file("code-picked")), false, "the old history is not copied into the conversation picked");
+    assert.notEqual(s.registerTried?.context, "code-picked", "its registration is not put off");
+    assert.notEqual(s.unregisterable, "code-picked");
+  } finally {
+    console.log = log;
+    if (home === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = home;
+    p.close();
+  }
+});
+
+test("moved off an id from before owners, a fresh id whose registration did not answer is registered later, never given up (FOL-461, Codex)", async () => {
+  const { keepRegistered } = await import("../src/commands.mjs");
+  const home = process.env.FOLDRUN_HOME;
+  process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let down = true;
+  const puts: string[] = [];
+  const p = await serve({
+    "PUT /v1/workspaces/desk/sessions/code-old": () => failing(409, { error: "this id was used before sessions had owners", reason: "legacy" }),
+    "PUT *": (_b, _q, url) => {
+      puts.push(url);
+      return down ? failing(500, { error: "the platform is down" }) : { context: url.split("/").pop(), reg: `reg-fake-${url.split("/").pop()}`, owner: "ana@example.com", place: "local", enforces: true, created: true };
+    },
+    "GET *": (_b, _q, url) => (url.startsWith("/v1/workspaces/desk/sessions/") ? { context: url.split("/").pop(), owner: "ana@example.com", mine: true, enforces: true, trust: [] } : failing(404, { error: "not found" })),
+  });
+  const log = console.log;
+  console.log = () => {};
+  try {
+    const s: any = { url: p.url, flags: { token: "k" }, ws: "desk", context: "code-old" };
+    await keepRegistered(s);
+    assert.notEqual(s.context, "code-old", "moved to a fresh id");
+    assert.ok(puts.includes(`/v1/workspaces/desk/sessions/${s.context}`), "its registration was tried");
+    assert.notEqual(s.registered, true);
+    assert.notEqual(s.unregisterable, s.context, "a 500 does not give the fresh id up");
+    // The platform is back, and the heartbeat's own wait is over.
+    down = false;
+    s.registerTried.at = 0;
+    await keepRegistered(s);
+    assert.equal(s.registered, true, "registered on the next try");
+    assert.equal(s.registeredAs, s.context);
+  } finally {
+    console.log = log;
+    if (home === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = home;
+    p.close();
+  }
 });
 
 test("a cloud turn is told where its copy came from, and that the rest of the computer is out of reach", () => {

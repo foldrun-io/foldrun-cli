@@ -326,6 +326,24 @@ test("3. a pending id survives a lookup that cannot be answered, and is cleared 
   assert.equal(pendingStarts(dir, hit.url, "desk").length, 0);
 });
 
+test("3. a recovered start of this conversation marks it as having read outside content, found or not (FOL-461)", async () => {
+  const dir = folder();
+  const down = await platform(() => "cut", () => ({ status: 500, body: { error: "down" } }));
+  try {
+    pendingAdd(dir, { request: request(), ws: "desk", url: down.url, agent: "coder", at: new Date().toISOString(), context: "code-other" });
+    const other: any = { url: down.url, flags, ws: "desk", dir, agent: "coder", context: "code-this" };
+    await noisy(() => resolvePending(other, "note"));
+    assert.notEqual(other.outsideSeen, true, "another conversation's start says nothing of this one");
+    pendingAdd(dir, { request: request(), ws: "desk", url: down.url, agent: "coder", at: new Date().toISOString(), context: "code-this" });
+    const mine: any = { ...other, outsideSeen: undefined };
+    const [r] = await noisy(() => resolvePending(mine, "note"));
+    assert.equal(r!.unresolved.length, 2, "neither could be looked up");
+    assert.equal(mine.outsideSeen, true, "its own may have run: marked");
+  } finally {
+    down.close();
+  }
+});
+
 test("3. several pending starts are kept side by side; a second start never overwrites the first", async () => {
   const dir = folder();
   const p = await platform(() => "cut", () => ({ status: 500, body: { error: "down" } }));
