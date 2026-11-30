@@ -913,7 +913,7 @@ account is signed in on this computer, the prompt leads with the profile
 sign-in to another account under the same profile name in another terminal
 stops the session rather than let it go on as that account);
 each turn shows what the agent is doing as it does it (`● Edit src/a.ts`,
-`● Run npm test  2.4s`, paths as your folder knows them) under a line that
+`● Cloud run npm test  2.4s`, paths as your folder knows them) under a line that
 says it is still working, and ends with how long it took, what it cost, what
 the session has cost so far, the model and how much it read. `/status` has
 the rest, the last run's id included.
@@ -921,7 +921,7 @@ the rest, the last run's id included.
 File names and commands on those lines come from the tool calls' inputs,
 which a project records only with `capture: full` in its AGENTS.md (runs
 then keep each call's input and output, secrets masked). The default,
-`metadata`, keeps the name, size and time, so the lines say `● Run` and
+`metadata`, keeps the name, size and time, so the lines say `● Cloud run` and
 `● Edit`; foldrun code says so once a session and never turns it on itself
 — as tracing tools treat tool arguments, keeping them is the project's
 choice.
@@ -1171,7 +1171,15 @@ thinking (`/model thinking on`), each tool line, a message from another
 session, the reply and the done line. Text that wraps stays under its
 block's margin, and a message keeps its own line breaks and is shown whole.
 
-Each tool line ends with where its call runs, and so does the working
+A command call is named by where it runs: `● Sandbox run` (green),
+`● Unsandboxed run` (amber, `bash_outside` or any command after
+`/permissions sandbox off`) and `● Cloud run` (cyan, a cloud job or a
+command of a `/where cloud` turn); it has no tag at the end. While it runs,
+the rows under the working line show it the same way (`sandbox run`,
+`unsandboxed run`, `cloud run`; `/status jobs off` hides them). Waiting for
+cloud jobs reads `● Cloud run waiting for 2 running`.
+
+Every other tool line ends with where its call runs, and so does the working
 line while a row of calls is counted:
 
 - `sandbox`: a command or file call inside this session's sandbox, a

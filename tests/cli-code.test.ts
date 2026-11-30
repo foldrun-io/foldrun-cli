@@ -100,7 +100,7 @@ test("code --task: the folder goes as a snapshot, the agent runs on it in a conv
   assert.ok(s.seen.some((x) => x.method === "POST" && x.url === `${WS}/snapshots`), "the folder was sent");
   assert.match(r.out, /Added a greeting\./, "the agent's reply is shown");
   assert.equal((r.out.match(/Added a greeting\./g) ?? []).length, 1, "the reply is shown once, not also as a live line");
-  assert.match(r.out, /● Run · foldrun cloud\n/, "the agent's steps are shown as they happen, as a verb (a call under a second has no time), and where they ran (FOL-583)");
+  assert.match(r.out, /● Cloud run\n/, "the agent's steps are shown as they happen, as a verb (a call under a second has no time), and where they ran (FOL-583)");
   assert.match(r.out, /● Read ×3 · foldrun cloud\n/, "the same bare call in a row is one line with a count");
   assert.match(r.out, /● Write {2}\S+ · foldrun cloud\n/, "a call of a second or more: its time, then where it ran, last (Codex)");
   assert.equal((r.out.match(/● Read/g) ?? []).length, 1);

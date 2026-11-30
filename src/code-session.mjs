@@ -801,9 +801,25 @@ export function rememberSession(file, dir, entry) {
 const VERBS = /** @type {Record<string, string>} */ ({
   Bash: "Run", bash: "Run", Read: "Read", Edit: "Edit", MultiEdit: "Edit", Write: "Write", NotebookEdit: "Edit",
   Grep: "Search", Glob: "Find", LS: "List", WebFetch: "Fetch", WebSearch: "Search the web", web: "Web",
-  Task: "Delegate", Agent: "Delegate", TodoWrite: "Plan", install: "Install", ask: "Ask you", cloud_jobs: "Cloud jobs", foldrun_docs: "Read foldrun docs", session_send: "Message a session",
-  agent: "Sub-agent", todo_write: "Todos", todo_read: "Todos", bash_outside: "Run outside the sandbox",
+  Task: "Delegate", Agent: "Delegate", TodoWrite: "Plan", install: "Install", ask: "Ask you", cloud_jobs: "Cloud run", foldrun_docs: "Read foldrun docs", session_send: "Message a session",
+  agent: "Sub-agent", todo_write: "Todos", todo_read: "Todos", bash_outside: "Unsandboxed run",
 });
+
+/**
+ * A command call's name by where it runs (FOL-606): "Sandbox run", "Unsandboxed run", "Cloud run"; null for any
+ * other tool (it keeps its own name and its place tag). cloud_jobs is always a cloud run, whatever its place.
+ * @param {unknown} name @param {unknown} place
+ * @returns {"Sandbox run" | "Unsandboxed run" | "Cloud run" | null}
+ */
+export function runLabel(name, place) {
+  const n = String(name ?? "");
+  if (n === "cloud_jobs") return "Cloud run";
+  if (n !== "Bash" && n !== "bash" && n !== "bash_outside") return null;
+  if (place === "sandbox") return "Sandbox run";
+  if (place === "outside sandbox") return "Unsandboxed run";
+  if (place === "foldrun cloud") return "Cloud run";
+  return null;
+}
 
 /** A tool's name as a verb a person reads; unknown ones as they are. */
 export function friendlyTool(/** @type {unknown} */ name) {
@@ -1557,7 +1573,7 @@ export function localPrompt(/** @type {string} */ dir, /** @type {string} */ abo
 }
 
 /** One local tool call, in a few words: the file inside the folder, the pattern, the command. */
-export function localCallSummary(/** @type {string} */ name, /** @type {Record<string, unknown>} */ input, /** @type {string} */ dir) {
+export function localCallSummary(/** @type {string} */ name, /** @type {Record<string, unknown>} */ input, /** @type {string} */ dir, /** @type {number} */ running = -1) {
   const rel = (/** @type {unknown} */ p) => {
     const abs = path.resolve(dir, String(p ?? ""));
     const r = path.relative(dir, abs);
@@ -1586,7 +1602,7 @@ export function localCallSummary(/** @type {string} */ name, /** @type {Record<s
   if (name === "foldrun_docs") return `${String(input.page ?? "the list of pages")}${input.find ? ` · ${String(input.find)}` : ""}`;
   if (name === "session_send") return String(input.to ?? "");
   if (name === "cloud_jobs") {
-    if (input.wait === true) return "waiting for the ones running";
+    if (input.wait === true) return running > 0 ? `waiting for ${running} running` : "waiting for the ones running";
     const n = Array.isArray(input.tasks) ? input.tasks.length : 0;
     const jobs = `${n} job${n === 1 ? "" : "s"}`;
     // Where they run is the line's place tag (FOL-583), not said again here.

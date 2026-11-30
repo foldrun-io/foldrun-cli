@@ -183,8 +183,8 @@ test("the batch path: a start that cannot be known says UNKNOWN, never 'Not star
   assert.match(answer.text, /Whether these started is UNKNOWN \(1\)[\s\S]*#1 — lost one: whether the run started is UNKNOWN[\s\S]*foldrun runs --request /);
   assert.match(answer.text, /Not started \(1\):\n#2 — refused: no credit/);
   assert.doesNotMatch(answer.text, /Not started[^\n]*\n#1 /, "the lost one is not listed as not started");
-  assert.ok(said.some((l) => /cloud job #1/.test(l) && /start UNKNOWN/.test(l)), said.join("\n"));
-  assert.ok(said.some((l) => /cloud job #2/.test(l) && /not started: no credit/.test(l)));
+  assert.ok(said.some((l) => /cloud run #1/.test(l) && /start UNKNOWN/.test(l)), said.join("\n"));
+  assert.ok(said.some((l) => /cloud run #2/.test(l) && /not started: no credit/.test(l)));
   assert.equal(pool.unsure, true);
   // One id per job, the same on every send of it.
   const ids = new Map<string, Set<string>>();
@@ -572,7 +572,7 @@ test("R3-2. a deleted run is 'started, since deleted' on every path, also when t
   const h: any = { pool, asked: false, at: { turn: 1, tid: null, context: "c" }, say: (f: () => void) => f(), approveApply: async () => false, changed: () => {}, approveUpload: async () => false };
   const [, said] = await noisy(() => startCloudJobs({ url: a.url, flags, ws: "desk", dir: folder(), agent: "coder" }, { folder: false, tasks: ["t"], agent: "coder", description: "" }, new AbortController().signal, h));
   a.close();
-  assert.ok(said.some((l) => /cloud job #1/.test(l) && /started, since deleted/.test(l)), said.join("\n"));
+  assert.ok(said.some((l) => /cloud run #1/.test(l) && /started, since deleted/.test(l)), said.join("\n"));
   assert.ok(!said.some((l) => /not started/.test(l)), said.join("\n"));
   // a cancelled batch whose only result was the 410
   const stop = new AbortController();
@@ -774,8 +774,8 @@ test("FOL-563. the batch path shows each start retry as one short line for its j
   stop.abort();
   p.close();
   assert.match(answer!.text, /run-b1/);
-  assert.ok(said.some((l) => /↻ cloud job #1 · retrying \(network\) · attempt 1/.test(l)), said.join("\n"));
-  assert.ok(said.some((l) => /↻ cloud job #1 · retrying \(network\) · attempt 2/.test(l)), said.join("\n"));
+  assert.ok(said.some((l) => /↻ cloud run #1 · retrying \(network\) · attempt 1/.test(l)), said.join("\n"));
+  assert.ok(said.some((l) => /↻ cloud run #1 · retrying \(network\) · attempt 2/.test(l)), said.join("\n"));
 });
 
 // ---------------------------------------------------------------- FOL-563 second pass (Codex review)
