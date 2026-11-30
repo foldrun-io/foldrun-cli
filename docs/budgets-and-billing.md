@@ -462,7 +462,10 @@ An account on [foldrun's models](providers.md#foldruns-models) pays for each
 model call at **foldrun's price list** — per million input, output,
 cache-read and cache-write tokens, per model — times the margin in force.
 Settings → Models shows the list as you pay it, and so does
-`foldrun account model prices`. A model not on it is refused.
+`foldrun account model prices`. A model not on it is refused. Every Claude
+model Anthropic serves to all customers is on it, older versions included
+(Fable, Opus, Sonnet and Haiku), at Anthropic's list prices; a dated
+snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
 
 - **Metered per call**, by the platform's model gateway, from the usage the
   provider reports — not from what a step says it spent. A call the
