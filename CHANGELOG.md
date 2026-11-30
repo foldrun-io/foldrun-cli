@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.8.0] — 2026-11-30
+
+- fix(cli): --trace takes its word without being a boolean flag; sync bundled docs (FOL-581) ([6449572](https://github.com/foldrun-io/foldrun-cli/commit/6449572))
+- feat(cli): usage --calls --trace on|off|forget, the opt-in tool-call trace (FOL-581) ([8fca1aa](https://github.com/foldrun-io/foldrun-cli/commit/8fca1aa))
+
+### docs
+
+- sync the trace docs (FOL-581) ([83aec31](https://github.com/foldrun-io/foldrun-cli/commit/83aec31))
+
 ## [39.7.0] — 2026-11-30
 
 - feat(code): every tool line says where its call runs — sandbox, outside sandbox, foldrun cloud (FOL-583) (#405) ([f49c007](https://github.com/foldrun-io/foldrun-cli/commit/f49c007))
