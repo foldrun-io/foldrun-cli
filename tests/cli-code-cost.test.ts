@@ -178,3 +178,20 @@ test("a second opinion's result counted as its block arrives: a stream cut befor
   whole.note({ type: "assistant", message: { model: "claude-x", usage: { input_tokens: 100, output_tokens: 5 }, content: [block] } });
   assert.deepEqual(meteredRows(whole, { kind: "local", turn: 1, paidBy: "p" }).map((r) => [r.model, r.calls]), [["openai/gpt-x", 1], ["claude-x", 1]]);
 });
+
+test("the meter keeps the last stop reason and counts the call in flight as a step (FOL-600)", () => {
+  const m = meter();
+  assert.equal(m.steps(), 0);
+  assert.equal(m.lastStop, null);
+  m.note({ type: "stream_event", event: { type: "message_start", message: { model: "m-1", usage: { input_tokens: 10 } } } });
+  assert.equal(m.steps(), 1, "in flight counts");
+  m.note({ type: "stream_event", event: { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 4 } } });
+  assert.equal(m.lastStop, "tool_use");
+  m.note({ type: "assistant", message: { model: "m-1", stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 4 }, content: [] } });
+  assert.equal(m.steps(), 1);
+  m.note({ type: "stream_event", parent_tool_use_id: "sub", event: { type: "message_delta", delta: { stop_reason: "end_turn" } } });
+  assert.equal(m.lastStop, "tool_use", "a sub-agent's call is not this turn's");
+  m.note({ type: "assistant", message: { model: "m-1", stop_reason: "end_turn", usage: { input_tokens: 12, output_tokens: 9 }, content: [] } });
+  assert.equal(m.lastStop, "end_turn");
+  assert.equal(m.calls, 2);
+});

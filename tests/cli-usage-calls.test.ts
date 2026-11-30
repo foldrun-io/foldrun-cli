@@ -54,3 +54,13 @@ test("usage --calls --trace: on, show, forget", async () => {
   r = await at("http://127.0.0.1:1", "usage", "--calls", "--trace", "sideways");
   assert.match(r.out, /--trace takes on, off or forget/);
 });
+
+test("turnSummaryLine: silent for a short turn, plain for a long one, a hint only when no limit is set (FOL-600)", async () => {
+  const { turnSummaryLine } = await import("../src/commands.mjs");
+  const plain = (/** @type {string | null} */ x) => (x ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim();
+  assert.equal(turnSummaryLine(2, 20_000, "end_turn", null), null);
+  assert.equal(plain(turnSummaryLine(12, 250_000, "end_turn", null)), "12 model steps · 4m10s · last call ended: end_turn");
+  assert.match(plain(turnSummaryLine(30, 90_000, "tool_use", null)), /\/permissions steps 25 makes a turn stop and ask/);
+  assert.doesNotMatch(plain(turnSummaryLine(30, 90_000, "tool_use", 25)), /permissions steps/);
+  assert.match(plain(turnSummaryLine(8, 70_000, "tool_use", null, true)), /stopped by you/);
+});

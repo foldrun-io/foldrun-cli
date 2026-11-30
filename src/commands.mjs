@@ -18745,6 +18745,8 @@ export function inputRows(t, at, room, max) {
  * @param {{ input?: boolean }} [opts] input: the input line drawn even with no hint (the getting-ready rows,
  *   a turn that reads the keyboard), so the rows never jump from three to one.
  */
+/** What the working row counts as the turn's model steps so far (FOL-600): set while a turn on this computer runs, else null. @type {(() => number) | null} */
+let workingSteps = null;
 export function startTicker(since, typed = () => "", hint = /** @type {string | (() => string)} */ (""), { input = false } = {}) {
   // One clock from Enter: the turn's ticker, and one started again after a question, count from when the
   // message was sent, never from later (the clock was seen going back, 2.7s → 1.9s, 26 Nov 2026).
@@ -18814,7 +18816,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
   };
   const draw = (advance = true) => {
     const cols = (process.stdout.columns || 80) - 1;
-    const secs = tickerSecs((Date.now() - since) / 1000);
+    const steps = workingSteps?.() ?? 0;
+    const secs = `${tickerSecs((Date.now() - since) / 1000)}${steps > 1 ? ` · ${steps} model steps` : ""}`;
     // Everything on one row, measured (Codex): spinner, word, time first;
     // then the rail, what it is doing, and the next message, as room allows.
     let left = cols - displayWidth(`  ⠋ working ${secs}`);
@@ -21613,6 +21616,7 @@ async function codeLocalTurn(s, text) {
   let result = null;
   // What the turn's model calls used, counted as they are answered (/cost explain).
   const used = meter();
+  workingSteps = () => used.steps();
   /** Every meter of this turn: its own calls, and each sub-agent's. */
   const turnMeters = [used];
   /**
@@ -23505,8 +23509,28 @@ async function codeLocalTurn(s, text) {
   const why = s.turnWhy;
   delete s.turnWhy;
   if (!ok && !cancel.asked && why) console.log(`  ${c.red("why:")} ${plainText(why)} ${c.grey("— type \"go on\" to carry on from here")}`);
+  // How long the turn ran and why its last call stopped (FOL-600): said when it was long enough to wonder about.
+  workingSteps = null;
+  const summary = turnSummaryLine(used.calls, Date.now() - started, used.lastStop, turnSteps(s), cancel.asked);
+  if (summary) console.log(summary);
   if (changed.size) console.log(`  ${c.grey(`changed ${[...changed].slice(0, 6).map((f) => plainText(f)).join(", ")}${changed.size > 6 ? ` and ${changed.size - 6} more` : ""} — /diff shows it`)}`);
   console.log();
+}
+
+/**
+ * The line under a long turn (FOL-600): its model steps, how long it ran and why the last call stopped, in the
+ * model API's own word. Nothing for a short turn. A long one with no step limit says how to set one: the
+ * limit stays off by default (owner, 27 Nov 2026), so this only tells.
+ * @param {number} calls @param {number} ms @param {string | null} stop @param {number | null} limit @param {boolean} cancelled
+ * @returns {string | null}
+ */
+export function turnSummaryLine(calls, ms, stop, limit, cancelled = false) {
+  if (calls < 5 && ms < 60_000) return null;
+  const secs = Math.round(ms / 1000);
+  const took = secs >= 60 ? `${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, "0")}s` : `${secs}s`;
+  const why = cancelled ? "stopped by you" : stop ? `last call ended: ${stop}` : "";
+  const hint = !limit && calls >= 25 ? " · /permissions steps 25 makes a turn stop and ask" : "";
+  return `  ${c.grey(`${calls} model step${calls === 1 ? "" : "s"} · ${took}${why ? ` · ${why}` : ""}${hint}`)}`;
 }
 
 /**

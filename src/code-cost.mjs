@@ -86,6 +86,10 @@ export function meter() {
     lastAt: 0,
     /** A model call of the turn began (its start, or a whole answer, arrived): the model read what was sent. Some translators report no input count at the start, so this does not wait on one (Codex). */
     started: false,
+    /** Why the last answered call stopped, as the model's API said it (end_turn, tool_use, max_tokens …); null until one has (FOL-600). */
+    lastStop: /** @type {string | null} */ (null),
+    /** The model calls of this turn so far, the one in flight included: what the working row counts (FOL-600). */
+    steps: () => m.calls + (open ? 1 : 0),
     note,
   };
   /** Second-model results already counted as their block arrived (FOL-418), by tool_use_id: not counted again with the whole answer. */
@@ -109,6 +113,10 @@ export function meter() {
     open = null;
   };
   function note(/** @type {any} */ e) {
+    if (!e?.parent_tool_use_id) {
+      const why = e?.type === "stream_event" && e.event?.type === "message_delta" ? e.event.delta?.stop_reason : e?.type === "assistant" ? e.message?.stop_reason : null;
+      if (typeof why === "string" && why) m.lastStop = why;
+    }
     if (!e?.parent_tool_use_id && ((e?.type === "stream_event" && e.event?.type === "message_start") || e?.type === "assistant")) m.started = true;
     if (e?.type === "stream_event" && !e.parent_tool_use_id && e.event?.type === "message_start" && e.event.message?.usage && typeof e.event.message.usage === "object") {
       open = { model: typeof e.event.message.model === "string" ? e.event.message.model : "", usage: { ...e.event.message.usage } };
