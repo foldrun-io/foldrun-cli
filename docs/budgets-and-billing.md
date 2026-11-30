@@ -465,9 +465,21 @@ Settings → Models shows the list as you pay it, and so does
 `foldrun account model prices`. A model not on it is refused.
 
 - **Metered per call**, by the platform's model gateway, from the usage the
-  provider reports — not from what a step says it spent. A stream cut off
-  before the provider reported usage is charged at the call's estimate.
-  A call the provider refused costs nothing.
+  provider reports — not from what a step says it spent. A call the
+  provider refused, or that got no reply at all (the caller left while it
+  waited, the connection failed), costs nothing. An Anthropic-format
+  stream cut off before its last word on usage is charged what it used so
+  far: the input and cache the provider reported at the start, and the
+  output — the provider's own count if it sent one, else what was streamed
+  at three bytes a token, that guess never past the call's output limit. A
+  stream cut before it started costs nothing; one whose start reported no
+  input, or a reply in another format cut off before its usage, is charged
+  at the call's estimate.
+- **What a key shows as spent** (the status line, `GET /v1/usage`,
+  Settings → API keys, `foldrun keys ls`) counts calls that have ended. A
+  call still running holds an amount against the key's limits; it appears
+  in spend once its charge is final, so a call ending never makes the
+  number fall.
 - **Charged within minutes**, as its own line on the statement — "foldrun's
   models: N calls (provider model, …)" — one per run, or per eval grade,
   draft or assistant conversation. The run's own charge (sandbox time,
