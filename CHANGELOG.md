@@ -12,6 +12,17 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.0.0] — 2026-11-30
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 35.0.0, a new major. (3aa55d5)
+
+### deps
+
+- @foldrun/core 35.1.0 — a folder of many repos no longer breaks the macOS sandbox (FOL-498) ([8118409](https://github.com/foldrun-io/foldrun-cli/commit/8118409))
+- @foldrun/core 35.0.0 ([3aa55d5](https://github.com/foldrun-io/foldrun-cli/commit/3aa55d5))
+
 ## [40.2.0] — 2026-11-30
 
 - feat(code): a model's longer prompt card in prices, estimates and the turn ceiling (FOL-604) ([4ac1691](https://github.com/foldrun-io/foldrun-cli/commit/4ac1691))
