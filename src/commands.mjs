@@ -27684,7 +27684,7 @@ async function usageSessionCmd(flags) {
  *  do: the tool and its input, secrets masked. Never a prompt or a reply. */
 async function usageTraceCmd(url, flags) {
   const route = "/v1/account/diagnostics/trace";
-  const what = flags.trace === true ? "show" : String(flags.trace);
+  const what = typeof flags.trace === "string" ? flags.trace : "show";
   if (!["show", "on", "off", "forget"].includes(what)) throw new Error("--trace takes on, off or forget; alone it shows what the trace kept");
   if (what === "on") {
     const minutes = flags.minutes === undefined ? 30 : Number(flags.minutes);
