@@ -31,6 +31,7 @@ import { credentialsDir } from "./credentials.mjs";
  *   firstRead?: number,
  *   run?: string,
  *   tid?: string,
+ *   perCall?: { read: number, cacheRead: number, cacheWrite: number, output: number }[],
  * }} CostRow
  * `read` is every input token; `cacheRead` and `cacheWrite` are parts of it.
  * `costUsd` only where the platform said it (a cloud run): the run's cost
@@ -39,12 +40,14 @@ import { credentialsDir } from "./credentials.mjs";
  * `before`: how much the last call of the turn before left in the cache;
  * `firstRead`: how much of it this turn's first call read back.
  * `tid`: the parent turn the row belongs to, where two terminals' turns got the same number.
+ * `perCall`: each answered call's own tokens, in memory only (a metered turn, not a row read back):
+ * a model with a longer prompt's card is priced per call on it (FOL-604).
  */
 
 const num = (/** @type {unknown} */ v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
 /** A row from what foldrun's engine reports for a turn on this computer (Anthropic's counts: input excludes the cache). */
-export function localRow(/** @type {{ kind: "local" | "sub-agent", turn: number, label?: string, model?: string, calls: number, usage: any, paidBy: string, gapMs?: number, before?: number, firstRead?: number }} */ o) {
+export function localRow(/** @type {{ kind: "local" | "sub-agent", turn: number, label?: string, model?: string, calls: number, usage: any, paidBy: string, gapMs?: number, before?: number, firstRead?: number, perCall?: any[] }} */ o) {
   const u = o.usage ?? {};
   const cacheRead = num(u.cache_read_input_tokens);
   const cacheWrite = num(u.cache_creation_input_tokens);
@@ -55,6 +58,12 @@ export function localRow(/** @type {{ kind: "local" | "sub-agent", turn: number,
   if (typeof o.gapMs === "number" && o.gapMs >= 0) row.gapMs = Math.round(o.gapMs);
   if (typeof o.before === "number" && o.before > 0) row.before = Math.round(o.before);
   if (typeof o.firstRead === "number" && o.firstRead >= 0) row.firstRead = Math.round(o.firstRead);
+  if (Array.isArray(o.perCall) && o.perCall.length) {
+    row.perCall = o.perCall.map((/** @type {any} */ u) => {
+      const cr = num(u.cache_read_input_tokens), cw = num(u.cache_creation_input_tokens);
+      return { read: num(u.input_tokens) + cr + cw, cacheRead: cr, cacheWrite: cw, output: num(u.output_tokens) };
+    });
+  }
   return row;
 }
 
@@ -68,7 +77,7 @@ export function localRow(/** @type {{ kind: "local" | "sub-agent", turn: number,
  */
 export function meter() {
   const zero = () => ({ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
-  /** @type {Map<string, { calls: number, usage: ReturnType<typeof zero> }>} */
+  /** @type {Map<string, { calls: number, usage: ReturnType<typeof zero>, perCall: ReturnType<typeof zero>[] }>} */
   const byModel = new Map();
   const m = {
     calls: 0,
@@ -90,6 +99,24 @@ export function meter() {
     lastStop: /** @type {string | null} */ (null),
     /** The model calls of this turn so far, the one in flight included: what the working row counts (FOL-600). */
     steps: () => m.calls + (open ? 1 : 0),
+    /** The calls so far with the one in flight counted as its start said, without closing it: for a check
+     *  while other calls still stream (a ceiling read when a sibling answers, Codex FOL-604). */
+    peek: () => {
+      /** @type {typeof byModel} */
+      const copy = new Map([...byModel].map(([k, v]) => [k, { calls: v.calls, usage: { ...v.usage }, perCall: [...v.perCall] }]));
+      if (open) {
+        const at = copy.get(open.model) ?? { calls: 0, usage: zero(), perCall: [] };
+        const one = zero();
+        for (const k of /** @type {(keyof ReturnType<typeof zero>)[]} */ (Object.keys(at.usage))) {
+          at.usage[k] += num(open.usage[k]);
+          one[k] = num(open.usage[k]);
+        }
+        at.perCall.push(one);
+        at.calls++;
+        copy.set(open.model, at);
+      }
+      return copy;
+    },
     note,
   };
   /** Second-model results already counted as their block arrived (FOL-418), by tool_use_id: not counted again with the whole answer. */
@@ -98,8 +125,14 @@ export function meter() {
   /** @type {{ model: string, usage: any } | null} */
   let open = null;
   const add = (/** @type {string} */ model, /** @type {any} */ u) => {
-    const at = byModel.get(model) ?? { calls: 0, usage: zero() };
-    for (const k of /** @type {(keyof ReturnType<typeof zero>)[]} */ (Object.keys(at.usage))) at.usage[k] += num(u[k]);
+    const at = byModel.get(model) ?? { calls: 0, usage: zero(), perCall: [] };
+    const one = zero();
+    for (const k of /** @type {(keyof ReturnType<typeof zero>)[]} */ (Object.keys(at.usage))) {
+      at.usage[k] += num(u[k]);
+      one[k] = num(u[k]);
+    }
+    // Each call's own tokens too, for a model priced per call on its prompt (FOL-604); a turn's calls are few.
+    if (at.perCall.length < 5000) at.perCall.push(one);
     at.calls++;
     byModel.set(model, at);
     m.calls++;
@@ -173,10 +206,11 @@ export function meter() {
  * it found) is on the first.
  * @param {ReturnType<typeof meter>} used
  * @param {{ kind: "local" | "sub-agent", turn: number, label?: string, paidBy: string, gapMs?: number, before?: number }} o
+ * @param {{ peek?: boolean }} [how] `peek`: read without closing a call still in flight (a check mid-turn)
  */
-export function meteredRows(used, o) {
-  used.close();
-  return [...used.byModel].map(([model, x], i) => localRow({ kind: o.kind, turn: o.turn, label: o.label, model: model || undefined, calls: x.calls, usage: x.usage, paidBy: o.paidBy, ...(i === 0 ? { gapMs: o.gapMs, before: o.before, firstRead: o.kind === "local" ? used.firstRead : undefined } : {}) }));
+export function meteredRows(used, o, how = {}) {
+  const byModel = how.peek ? used.peek() : (used.close(), used.byModel);
+  return [...byModel].map(([model, x], i) => localRow({ kind: o.kind, turn: o.turn, label: o.label, model: model || undefined, calls: x.calls, usage: x.usage, perCall: x.perCall.length === x.calls ? x.perCall : undefined, paidBy: o.paidBy, ...(i === 0 ? { gapMs: o.gapMs, before: o.before, firstRead: o.kind === "local" ? used.firstRead : undefined } : {}) }));
 }
 
 /**
@@ -282,7 +316,8 @@ export function keepRow(/** @type {Scope} */ scope, /** @type {CostRow} */ row) 
       prune();
       fs.appendFileSync(file, `${JSON.stringify({ head: true, session: String(scope.context).slice(0, 200), ws: String(scope.ws).slice(0, 200), dir: path.resolve(scope.dir), url: String(scope.url).slice(0, 300) })}\n`, { mode: 0o600 });
     }
-    fs.appendFileSync(file, `${JSON.stringify(row)}\n`, { mode: 0o600 });
+    const { perCall: _calls, ...kept } = row; // each call's tokens stay in memory
+    fs.appendFileSync(file, `${JSON.stringify(kept)}\n`, { mode: 0o600 });
   } catch {
     /* the session's own list still has it */
   }
@@ -370,23 +405,44 @@ export const rowsOf = (/** @type {string} */ key) => (KEY.test(key) ? readLedger
 
 // ---------------------------------------------------------------- explained
 
-/** @typedef {{ model: string, inputPerMTok: number, outputPerMTok: number, cacheReadPerMTok?: number | null, cacheWritePerMTok?: number | null }} Price */
+/** @typedef {{ overPromptTokens: number, inputPerMTok: number, outputPerMTok: number, cacheReadPerMTok?: number | null, cacheWritePerMTok?: number | null }} PromptCard */
+/** @typedef {{ model: string, inputPerMTok: number, outputPerMTok: number, cacheReadPerMTok?: number | null, cacheWritePerMTok?: number | null, over?: PromptCard }} Price */
+
+/** A longer prompt's prices in a few words, for a list: "over 100k prompt tokens $0.50/$2.50" (FOL-604). */
+export function overNote(/** @type {PromptCard | undefined} */ over, /** @type {(n: number) => string} */ money) {
+  if (!over || typeof over.overPromptTokens !== "number") return "";
+  const k = over.overPromptTokens >= 1000 ? `${Math.round(over.overPromptTokens / 1000)}k` : String(over.overPromptTokens);
+  return `over ${k} prompt tokens ${money(over.inputPerMTok)}/${money(over.outputPerMTok)}`;
+}
 
 /** The listed price of a model, from GET /v1/account/usage/rates (`catalogue.models.prices`). @returns {Price | null} */
 export function priceOf(/** @type {any} */ rates, /** @type {string | undefined} */ model) {
   const list = rates?.catalogue?.models?.prices;
   if (!Array.isArray(list) || !model) return null;
   // A second model's result names it `provider/model` (FOL-418); the list keeps the provider beside the model.
-  const m = list.find((/** @type {any} */ p) => p && (p.model === model || (typeof p.provider === "string" && `${p.provider}/${p.model}` === model)) && typeof p.inputPerMTok === "number" && typeof p.outputPerMTok === "number");
+  const find = (/** @type {string} */ id) => list.find((/** @type {any} */ p) => p && (p.model === id || (typeof p.provider === "string" && `${p.provider}/${p.model}` === id)) && typeof p.inputPerMTok === "number" && typeof p.outputPerMTok === "number");
+  // An Anthropic snapshot id (claude-haiku-5-5-20261101) at its alias's row, as the platform prices it (FOL-594, Codex FOL-604).
+  const base = model.replace(/[-@]20\d{6}$/, "");
+  const m = find(model) ?? (base !== model && /(^|\/)claude-/.test(model) ? list.find((/** @type {any} */ p) => p && (p.provider === "anthropic" || p.provider === undefined) && (p.model === base.replace(/^anthropic\//, "")) && typeof p.inputPerMTok === "number" && typeof p.outputPerMTok === "number") : undefined);
   return m ?? null;
 }
 
 /**
  * What a row's tokens come to at a listed price: fresh input, cache writes
  * (a quarter more than input, where no price is listed), cache reads (a
- * tenth of it, where none is listed) and output.
+ * tenth of it, where none is listed) and output. A model with a longer
+ * prompt's card (Claude Haiku 5.5 over 100,000 tokens, FOL-604) is priced
+ * per call on the card its prompt falls on; a row adds a turn's calls
+ * together, so when its prompts come to more than the line one of them may
+ * have been over it, and the row is read on the longer card: never less
+ * than the platform can charge.
  */
-export function estimateUsd(/** @type {CostRow} */ row, /** @type {Price} */ p) {
+export function estimateUsd(/** @type {CostRow} */ row, /** @type {Price} */ card) {
+  // A metered turn knows each call: each is priced on its own prompt's card (Codex, FOL-604).
+  if (card.over && Array.isArray(row.perCall) && row.perCall.length) {
+    return row.perCall.reduce((n, c) => n + estimateUsd(/** @type {CostRow} */ ({ ...c, kind: row.kind, turn: row.turn, calls: 1, paidBy: "", at: "" }), card), 0);
+  }
+  const p = card.over && typeof card.over.overPromptTokens === "number" && row.read > card.over.overPromptTokens ? card.over : card;
   const fresh = Math.max(0, row.read - row.cacheRead - row.cacheWrite);
   const per = 1 / 1_000_000;
   return (fresh * p.inputPerMTok + row.cacheWrite * (p.cacheWritePerMTok ?? p.inputPerMTok * 1.25) + row.cacheRead * (p.cacheReadPerMTok ?? p.inputPerMTok * 0.1) + row.output * p.outputPerMTok) * per;

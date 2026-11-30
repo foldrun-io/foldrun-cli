@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { localRow, cloudRow, meter, meteredRows, keepRow, keptRows, keptSessions, findSessions, rowsOf, ledgerKey, explainCost, explainLines, estimateUsd, cacheMiss, priceOf } from "../src/code-cost.mjs";
+import { localRow, cloudRow, meter, meteredRows, keepRow, keptRows, keptSessions, findSessions, rowsOf, ledgerKey, explainCost, explainLines, estimateUsd, cacheMiss, priceOf, overNote } from "../src/code-cost.mjs";
 
 const RATES = { catalogue: { models: { prices: [{ provider: "anthropic", model: "m-1", inputPerMTok: 3, outputPerMTok: 15, cacheReadPerMTok: 0.3 }] } } };
 
@@ -194,4 +194,56 @@ test("the meter keeps the last stop reason and counts the call in flight as a st
   m.note({ type: "assistant", message: { model: "m-1", stop_reason: "end_turn", usage: { input_tokens: 12, output_tokens: 9 }, content: [] } });
   assert.equal(m.lastStop, "end_turn");
   assert.equal(m.calls, 2);
+});
+
+test("a model with a longer prompt's card is read on it once a row's prompts pass the line; the list says the card in a few words (FOL-604)", () => {
+  const haiku = { model: "claude-haiku-5-5", inputPerMTok: 0.1, outputPerMTok: 0.5, cacheReadPerMTok: 0.01, cacheWritePerMTok: 0.125, over: { overPromptTokens: 100_000, inputPerMTok: 0.5, outputPerMTok: 2.5, cacheReadPerMTok: 0.05, cacheWritePerMTok: 0.625 } };
+  const row = (read: number) => ({ kind: "local", turn: 1, calls: 1, read, cacheRead: 0, cacheWrite: 0, output: 1000, paidBy: "plan", at: "" }) as never;
+  const near = (got: number, want: number) => assert.ok(Math.abs(got - want) < 1e-12, `${got} is not ${want}`);
+  near(estimateUsd(row(100_000), haiku), (100_000 * 0.1 + 1000 * 0.5) / 1e6);
+  near(estimateUsd(row(100_001), haiku), (100_001 * 0.5 + 1000 * 2.5) / 1e6);
+  const { over: _, ...flat } = haiku;
+  near(estimateUsd(row(500_000), flat), (500_000 * 0.1 + 1000 * 0.5) / 1e6);
+  assert.equal(overNote(haiku.over, (n) => `$${n.toFixed(2)}`), "over 100k prompt tokens $0.50/$2.50");
+  assert.equal(overNote(undefined, String), "");
+});
+
+test("FOL-604 (Codex): a metered turn prices each call on its own prompt's card; a ledger line keeps no per-call list", async () => {
+  const { meter, meteredRows, estimateUsd } = await import("../src/code-cost.mjs");
+  const card = { model: "claude-haiku-5-5", inputPerMTok: 0.1, outputPerMTok: 0.5, cacheReadPerMTok: 0.01, cacheWritePerMTok: 0.125, over: { overPromptTokens: 100_000, inputPerMTok: 0.5, outputPerMTok: 2.5, cacheReadPerMTok: 0.05, cacheWritePerMTok: 0.625 } };
+  const m = meter();
+  for (let i = 0; i < 2; i++) m.note({ type: "assistant", message: { model: "claude-haiku-5-5", usage: { input_tokens: 60_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } });
+  const [row] = meteredRows(m, { kind: "local", turn: 1, paidBy: "" });
+  assert.equal(row.perCall?.length, 2);
+  assert.ok(Math.abs(estimateUsd(row, card) - 0.012) < 1e-12, "two 60k calls: each on the first card");
+  const { perCall: _p, ...stored } = row;
+  assert.ok(Math.abs(estimateUsd(stored, card) - 0.06) < 1e-12, "a row read back, its calls unknown: the longer card");
+});
+
+test("FOL-604 (Codex): the cache hint reads a long prompt at its longer card's input price", async () => {
+  const { hintLine } = await import("../src/code-hints.mjs");
+  const price = { inputPerMTok: 0.1, over: { overPromptTokens: 100_000, inputPerMTok: 0.5 } };
+  assert.match(hintLine("break", { tokens: 120_000, price, minutes: 10 }) ?? "", /~\$0\.06/);
+  assert.match(hintLine("break", { tokens: 90_000, price, minutes: 10 }) ?? "", /~under \$0\.01|~\$0\.01/);
+});
+
+test("FOL-604 (Codex): a mid-turn read does not close a call still streaming, so its answer is counted once", async () => {
+  const { meter, meteredRows } = await import("../src/code-cost.mjs");
+  const m = meter();
+  m.note({ type: "stream_event", event: { type: "message_start", message: { model: "claude-haiku-5-5", usage: { input_tokens: 60_000, output_tokens: 0 } } } });
+  const [mid] = meteredRows(m, { kind: "local", turn: 1, paidBy: "" }, { peek: true });
+  assert.equal(mid.read, 60_000, "the call in flight is counted in the check");
+  m.note({ type: "assistant", message: { model: "claude-haiku-5-5", usage: { input_tokens: 60_000, output_tokens: 10 } } });
+  const [end] = meteredRows(m, { kind: "local", turn: 1, paidBy: "" });
+  assert.equal(end.read, 60_000);
+  assert.equal(end.calls, 1);
+});
+
+test("FOL-604 (Codex): a dated Anthropic id reads its alias's price, as the platform does", async () => {
+  const { priceOf } = await import("../src/code-cost.mjs");
+  const rates = { catalogue: { models: { prices: [{ provider: "anthropic", model: "claude-haiku-5-5", inputPerMTok: 0.1, outputPerMTok: 0.5 }, { provider: "openai", model: "gpt-6-luna", inputPerMTok: 0.1, outputPerMTok: 0.5 }] } } };
+  assert.equal(priceOf(rates, "claude-haiku-5-5-20261101")?.model, "claude-haiku-5-5");
+  assert.equal(priceOf(rates, "anthropic/claude-haiku-5-5@20261101")?.model, "claude-haiku-5-5");
+  assert.equal(priceOf(rates, "gpt-6-luna-20261101"), null, "another provider's dated id is its own");
+  assert.equal(priceOf(rates, "claude-haiku-5-5-fast"), null);
 });

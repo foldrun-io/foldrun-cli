@@ -31,9 +31,12 @@ export const HINT_KINDS = /** @type {const} */ (["break", "model", "tools", "pla
 const k = (/** @type {number} */ n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}k` : String(Math.round(n)));
 
 /** "$0.04", or "" when there is no price. */
-const usd = (/** @type {number} */ tokens, /** @type {{ inputPerMTok: number } | null | undefined} */ price) => {
+const usd = (/** @type {number} */ tokens, /** @type {{ inputPerMTok: number, over?: { overPromptTokens: number, inputPerMTok: number } } | null | undefined} */ price) => {
   if (!price || !Number.isFinite(price.inputPerMTok)) return "";
-  const v = (tokens * price.inputPerMTok) / 1_000_000;
+  // A prompt over a longer prompt's line is read at that card's price (FOL-604).
+  const o = price.over;
+  const perM = o && Number.isFinite(o.inputPerMTok) && tokens > o.overPromptTokens ? o.inputPerMTok : price.inputPerMTok;
+  const v = (tokens * perM) / 1_000_000;
   return v < 0.01 ? "under $0.01" : `$${v.toFixed(2)}`;
 };
 

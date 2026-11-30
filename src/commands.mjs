@@ -23,7 +23,7 @@ import { DEPLOY_PAGE, DEPLOY_TITLE, DEPLOY_GUIDE } from "./code-deploy.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
-import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
+import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, toolPlace, runLabel, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
@@ -9657,6 +9657,8 @@ async function accountModelCmd(url, positional, flags) {
       for (const x of rows) {
         const opt = (n) => (n == null ? "—" : money(n));
         console.log(`  ${x.model.padEnd(w)}  ${money(x.inputPerMTok).padStart(8)}  ${money(x.outputPerMTok).padStart(8)}  ${opt(x.cacheReadPerMTok).padStart(9)}  ${opt(x.cacheWritePerMTok).padStart(11)}${catalog.length ? `  ${plan(x)}` : ""}`);
+        // A longer prompt's card (FOL-604: Claude Haiku 5.5), on its own line under the model.
+        if (x.over) console.log(`  ${"".padEnd(w)}  ${money(x.over.inputPerMTok).padStart(8)}  ${money(x.over.outputPerMTok).padStart(8)}  ${opt(x.over.cacheReadPerMTok).padStart(9)}  ${opt(x.over.cacheWritePerMTok).padStart(11)}  ${c.dim(`a prompt over ${x.over.overPromptTokens.toLocaleString("en-US")} tokens`)}`);
       }
     }
     console.log(`\n  ${c.dim(`USD per million tokens. A model not listed is refused.${catalog.length ? " Run one with model: <provider>/<model> in an agent, or /model in foldrun code." : ""}`)}\n`);
@@ -19163,7 +19165,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
 }
 
 /**
- * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean } }} CatalogModel
+ * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean } }} CatalogModel
  * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined> }} ProxyCatalog
  */
 
@@ -19443,7 +19445,7 @@ function pickModel(/** @type {string} */ now, /** @type {ProxyCatalog | null} */
   const models = (cat?.catalog ?? []).filter((m) => m.available).map((m) => ({
     v: m.id,
     name: plainText(m.id),
-    note: `${plainText(m.providerTitle)} · ${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M · ${m.covered ? "in plan" : "pay as you go"}`,
+    note: `${plainText(m.providerTitle)} · ${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${m.over ? `, ${overNote(m.over, money)}` : ""} · ${m.covered ? "in plan" : "pay as you go"}`,
   }));
   const all = [...tiers, ...models];
   const choices = all.some((x) => x.v === now) ? all : [{ v: now, name: plainText(shortModel(now)), note: "this agent's own model" }, ...all];
@@ -19538,7 +19540,7 @@ async function codeSecond(url, flags, ws, agent, want, s) {
       title: "A second opinion",
       subtitle: "debates an idea or reviews the code when the agent asks; only what it sends goes to that provider; its tokens are billed as any model's",
       choices: [
-        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: `${plainText(m.providerTitle)} · ${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M · ${m.covered ? "in plan" : "pay as you go"}` })),
+        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: `${plainText(m.providerTitle)} · ${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${m.over ? `, ${overNote(m.over, money)}` : ""} · ${m.covered ? "in plan" : "pay as you go"}` })),
         { v: "-", name: "None", note: "no second opinion" },
       ],
       tick: nowModel ?? "-",
@@ -21678,7 +21680,7 @@ async function codeLocalTurn(s, text) {
     let sofar = 0;
     let unpriced = "";
     for (const one of turnMeters) {
-      for (const row of meteredRows(one, { kind: "local", turn: 0, paidBy: "" })) {
+      for (const row of meteredRows(one, { kind: "local", turn: 0, paidBy: "" }, { peek: true })) {
         const price = priceOf(s.rates, row.model);
         if (price) sofar += estimateUsd(row, price);
         else unpriced ||= String(row.model ?? "a model the platform did not name");
@@ -28082,7 +28084,7 @@ async function usageRatesCmd(flags) {
     const prices = cat.models?.prices ?? [];
     if (prices.length) {
       console.log(`\n  ${c.bold("foldrun's models")}  ${c.dim(`per million tokens, provider price × ${cat.models.margin}`)}`);
-      for (const m of prices) console.log(`  ${pad(m.provider, 11)} ${pad(m.model, 28)} in $${m.inputPerMTok}  out $${m.outputPerMTok}${m.cacheReadPerMTok == null ? "" : `  cache read $${m.cacheReadPerMTok}`}`);
+      for (const m of prices) console.log(`  ${pad(m.provider, 11)} ${pad(m.model, 28)} in $${m.inputPerMTok}  out $${m.outputPerMTok}${m.cacheReadPerMTok == null ? "" : `  cache read $${m.cacheReadPerMTok}`}${m.over ? c.dim(`  · ${overNote(m.over, (n) => `$${n}`)}`) : ""}`);
     }
     if (cat.models?.soon?.length) console.log(`  ${c.dim(`coming: ${cat.models.soon.join(", ")}`)}`);
   }
