@@ -791,6 +791,26 @@ export function rememberSession(file, dir, entry) {
   }
 }
 
+/** Mark every saved conversation `context` (in whichever folder) as having read outside content, before the one
+ *  record that says so goes (a start of it that ran, found after a restart: FOL-461, Codex round 30 #5). True when
+ *  the mark is on disk, or there was no saved entry to mark; false when it could not be written. */
+export function markSessionOutside(file, context) {
+  try {
+    const all = readSessions(file);
+    let changed = false;
+    for (const e of Object.values(all)) {
+      if (e && typeof e === "object" && e.context === context && e.outsideSeen !== true) {
+        e.outsideSeen = true;
+        changed = true;
+      }
+    }
+    if (changed) writePrivate(file, JSON.stringify(all, null, 2));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ------------------------------------------------------------- appearance
 // What a person sees of a turn (19 Nov 2026, owner: "so the user knows
 // what is going on, without leaking technical information"): plain verbs,

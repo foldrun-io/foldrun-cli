@@ -344,6 +344,45 @@ test("3. a recovered start of this conversation marks it as having read outside 
   }
 });
 
+test("3. a found start marks its own conversation's saved state before its record goes, whichever is open; a failed save keeps the record (FOL-461)", async () => {
+  const dir = folder();
+  const file = path.join(credentialsDir(), "code-sessions.json");
+  const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  const id = request();
+  const hit = await platform(() => "cut", () => ({ status: 200, body: { runs: [{ id: "run-x", request: id, status: "completed" }] } }));
+  try {
+    // The folder's saved conversation is code-saved, clean; another conversation is open now.
+    fs.mkdirSync(credentialsDir(), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ [path.resolve(dir)]: { context: "code-saved", ws: "desk", outsideSeen: false, at: new Date().toISOString() } }));
+    pendingAdd(dir, { request: id, ws: "desk", url: hit.url, agent: "coder", at: new Date().toISOString(), context: "code-saved" });
+    const open: any = { url: hit.url, flags, ws: "desk", dir, agent: "coder", context: "code-open" };
+    const [r] = await noisy(() => resolvePending(open, "note"));
+    assert.deepEqual(r!.found, ["run-x"]);
+    assert.notEqual(open.outsideSeen, true, "the open conversation is not the one that ran");
+    assert.equal(pendingStarts(dir, hit.url, "desk").length, 0, "found: the record goes");
+    // A second restart: the record is gone, the saved conversation still says it read outside content.
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8"))[path.resolve(dir)].outsideSeen, true);
+
+    // The mark cannot be written: the record stays, so the next start finds it again.
+    const id2 = request();
+    const hit2 = await platform(() => "cut", () => ({ status: 200, body: { runs: [{ id: "run-y", request: id2, status: "completed" }] } }));
+    fs.writeFileSync(file, JSON.stringify({ [path.resolve(dir)]: { context: "code-saved2", ws: "desk", outsideSeen: false, at: new Date().toISOString() } }));
+    pendingAdd(dir, { request: id2, ws: "desk", url: hit2.url, agent: "coder", at: new Date().toISOString(), context: "code-saved2" });
+    fs.chmodSync(credentialsDir(), 0o500);
+    try {
+      await noisy(() => resolvePending({ ...open, url: hit2.url }, "note"));
+    } finally {
+      fs.chmodSync(credentialsDir(), 0o700);
+      hit2.close();
+    }
+    assert.deepEqual(pendingStarts(dir, hit2.url, "desk").map((x) => x.request), [id2], "not marked: not dropped");
+  } finally {
+    hit.close();
+    if (before === null) fs.rmSync(file, { force: true });
+    else fs.writeFileSync(file, before);
+  }
+});
+
 test("3. several pending starts are kept side by side; a second start never overwrites the first", async () => {
   const dir = folder();
   const p = await platform(() => "cut", () => ({ status: 500, body: { error: "down" } }));
