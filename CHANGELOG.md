@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.7.0] — 2026-11-30
+
+- feat(code): every tool line says where its call runs — sandbox, outside sandbox, foldrun cloud (FOL-583) (#405) ([f49c007](https://github.com/foldrun-io/foldrun-cli/commit/f49c007))
+
 ## [39.6.1] — 2026-11-30
 
 ### docs
