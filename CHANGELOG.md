@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.1.0] — 2026-11-30
+
+- feat(gallery): check knows the eight new gallery skills; help, guide and bundled docs list them (FOL-621) ([763f27c](https://github.com/foldrun-io/foldrun-cli/commit/763f27c))
+
 ## [41.0.0] — 2026-11-30
 
 ### Breaking changes
