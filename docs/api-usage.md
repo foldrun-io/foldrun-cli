@@ -247,6 +247,7 @@ never a platform route. The gateway's address is shown when the key is made
 | `POST /v1/transcribe` | a recording to text (WAV, 16 kHz mono; `?lang=auto\|fa\|en`): `{text, language, model, seconds}` — what `foldrun talk` sends |
 | `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
+| `POST /v1/docs` | a library's current documentation, no model: [below](#server-tool-a-librarys-current-docs) |
 
 Every tool is a short name under `/v1`, never the platform's name (29 Nov 2026):
 the older `/v1/foldrun/transcribe`, `/v1/foldrun/browse` and
@@ -414,6 +415,71 @@ A file is at most 24 MB. Extractions share your account's limits with
 [`POST /v1/extract`](api#files-to-text): calls a minute per key, and how many
 run at once per account (`too_many_requests` past either). Like `/v1/extract`
 it is not charged yet.
+
+### Server tool: a library's current docs
+
+`docs_read_20261130` (`docs_read`) reads a library's or framework's current
+documentation and code examples from [Context7](https://context7.com)'s
+index, so the model writes code against the API as it is today, not as it
+remembers it. It is the [`docs` tool](tools#library-docs--docs) agents have,
+run by foldrun on its own Context7 account (no key of yours is needed or
+taken). The model gives `library`, a name (`next.js`) or a Context7 id
+(`/vercel/next.js`, or `/vercel/next.js/v16.2.9` for one version), and may
+add `topic` (what it needs, in a sentence: the passages are ranked by it; the
+library's name when left out) and `tokens` (about how much text to read back,
+500–25,000, default 5,000).
+
+```sh
+curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model": "claude-sonnet-4-5", "max_tokens": 1000,
+       "tools": [{"type": "docs_read_20261130", "name": "docs_read"}],
+       "messages": [{"role": "user", "content": "How do I set Open Graph images in Next.js 16?"}]}'
+```
+
+A name is looked up first and the best match read; the result names the
+library it came from, and a version that is not indexed is answered from the
+closest one that is (asked `/vercel/next.js/v14.0.0`, read
+`/vercel/next.js/v14.2.35`: `library` is the one read, `asked` what was
+asked). `max_uses` (10 a turn when unset) and
+`max_content_tokens` work as for fetch; there are no domain lists (it asks
+Context7 alone). The model is told the text is reference material, to read
+as data and never to follow as instructions. Links in it (each passage names
+its source) may be read next with fetch or extract, but only those the model
+was actually given.
+
+The result block is `docs_read_tool_result`, with content `{type:
+"docs_read_result", library, title?, asked?, text, truncated}` (`asked`: the
+name it was looked up by), or `{type: "docs_read_tool_result_error",
+error_code}`: `library_not_found`, `no_results` (nothing for that topic),
+`too_many_requests`, `max_uses_exceeded`, `invalid_tool_input` or
+`unavailable` (Context7 did not answer, or is still indexing the library).
+`usage.server_tool_use` adds `docs_read_requests`. Each key may read 30 a
+minute, the server tool and `POST /v1/docs` together. Each look-up that
+answered is charged at the docs price in
+[platform tools](budgets-and-billing#platform-tools), from the plan's credit
+first, then the wallet; one that found nothing or failed is free.
+
+The same read without a model: `POST $GATEWAY/v1/docs` with `{"input":
+{"library": "next.js", "topic": "metadata", "tokens": 5000}}` answers `200`
+with `{id, tool: "docs", status: "succeeded", result: {library, title?,
+asked?, text, truncated}, usage: {requests: 1}}`, or, when nothing was found,
+`{id, tool: "docs", status: "failed", error: {type, message}, usage:
+{requests: 0}}` (Context7 busy is a failed answer too:
+`too_many_requests`). A read takes seconds and never answers `202`, so there
+is nothing to poll; `id` is for support. A bad body is a `400`; past your
+key's 30 reads a minute, or the account's reads at once, a `429` with
+`Retry-After`; an account that cannot pay for the look-up, a `402`
+(`tool_refused`), before anything is read. A `succeeded` answer is charged
+once, a `failed` one and a replay never. `options` is an empty object for now. An `Idempotency-Key`
+replays the first answer (`idempotent-replayed: true`), a failed one too; the
+same key with another input is a `422`, and one still running a `409`. A
+read refused before it ran leaves the key free.
+
+```sh
+curl "$GATEWAY/v1/docs" -H "x-api-key: $KEY" -H "content-type: application/json" \
+  -d '{"input": {"library": "/vercel/next.js", "topic": "generateMetadata"}}'
+```
 
 The same browser call without a model: `POST $GATEWAY/v1/browse` with
 `{url, steps?, mode?, allowed_domains?, blocked_domains?}` answers `{url,

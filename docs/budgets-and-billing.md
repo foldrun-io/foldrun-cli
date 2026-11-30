@@ -302,9 +302,10 @@ month's limit is reached).
 
 foldrun's own tools are priced per use, set by the operator and listed at
 `/v1/pricing` (`tools`). The prices below are charged per call on the API's
-server tools (`web_search`, `web_fetch`, `web_browse` on `/v1/messages`) and
-the cloud browser for a laptop (`/v1/browse`); a step's own web tool
-in a run is paid as the run's compute instead. Each call is paid from the
+server tools (`web_search`, `web_fetch`, `web_browse`, `docs_read` on
+`/v1/messages`), the cloud browser for a laptop (`/v1/browse`) and a
+library's docs (`/v1/docs`); a step's own web or docs tool in a run is paid
+as the run's compute instead. Each call is paid from the
 plan's allowance first; past it, from the balance only with extra usage on,
 else it is refused like any other work. A call that fails costs nothing.
 
@@ -314,7 +315,7 @@ else it is refused like any other work. A call that fails costs nothing.
 | web fetch | free (the page's tokens are what it costs) |
 | web browse | $0.002 a browser-minute, one minute at least |
 | extract | $0.001 a page, $0.003 a scanned page, $0.006 a minute of audio or video — listed, not charged yet |
-| docs | $0.002 a look-up — listed, not charged yet |
+| docs | $0.002 a look-up that answered (`docs_read` on `/v1/messages`, `/v1/docs`) |
 
 When work is refused, the answer carries a code:
 

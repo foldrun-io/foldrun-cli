@@ -269,6 +269,11 @@ For your own limit: `foldrun secrets set CONTEXT7_API_KEY`, then
 enters a sandbox), and `secrets: [CONTEXT7_API_KEY]` on the agent. The tool
 reaches `context7.com` only (`network: [context7.com]` in its definition).
 
+Outside a run, the same look-up is the `docs_read` server tool on
+`/v1/messages` and `POST /v1/docs`, run by foldrun on its own Context7
+account ([Using the API](api-usage#server-tool-a-librarys-current-docs));
+`foldrun code` offers it to the model on turns on this computer.
+
 ### Video — `video`
 
 ```yaml
