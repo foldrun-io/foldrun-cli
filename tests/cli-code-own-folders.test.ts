@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import net from "node:net";
 import { cli, serve } from "./fake-platform.ts";
 
@@ -534,7 +534,7 @@ test("round 3 P1 index: nothing is taken on time — a file made in foldrun's fo
 });
 
 // --continue through the real start: a terminal (a pty) and a platform on this computer.
-const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
+import { hasPty } from "./pty-support.ts";
 const canListen = await new Promise<boolean>((resolve) => {
   const srv = net.createServer();
   srv.once("error", () => resolve(false));

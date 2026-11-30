@@ -17,7 +17,7 @@ const WS = "/v1/workspaces/desk";
 const ID = "c".repeat(64);
 const RUN = "run-sess-1";
 const PATCH = "diff --git a/a.txt b/a.txt\nindex 7898192..422c2b7 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n";
-const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
+import { hasPty, ptySkipReason } from "./pty-support.ts";
 
 function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-sess-"));
@@ -1751,7 +1751,7 @@ test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background
   }
 });
 
-test("with the sandbox off, a sub-agent in a sandbox of its own is still shown in the sandbox, a plain one outside it, a wait for cloud jobs outside it (FOL-583, Codex)", async () => {
+test("with the sandbox off, a sub-agent in a sandbox of its own is still shown in the sandbox, a plain one outside it, a wait for cloud jobs outside it (FOL-583, Codex)", { skip: hasPty ? false : ptySkipReason }, async () => {
   const d = repo();
   const agents = path.join(d, ".claude", "agents");
   fs.mkdirSync(agents, { recursive: true });

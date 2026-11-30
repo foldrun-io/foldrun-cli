@@ -16,7 +16,7 @@ import {
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
 import { foldrunDocsCall, sessionMessageOf, goalVerdict, usageBlock, startTicker } from "../src/commands.mjs";
 
-const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
+import { hasPty } from "./pty-support.ts";
 
 function repo(files: Record<string, string>): string {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-ctx-")));

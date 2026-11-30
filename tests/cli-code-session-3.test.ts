@@ -16,7 +16,7 @@ import {serve, raw, signIn} from "./fake-platform.ts";
 const WS = "/v1/workspaces/desk";
 const ID = "c".repeat(64);
 const RUN = "run-sess-1";
-const hasPty = spawnSync("python3", ["-c", "import pty"]).status === 0 && process.platform !== "win32";
+import { hasPty, ptySkipReason } from "./pty-support.ts";
 
 function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-sess-"));
@@ -1541,7 +1541,7 @@ test("a folder of repositories is told three levels down, hidden folders and bar
   }
 });
 
-test("ask_person in a local turn (FOL-314): a list of choices, an answer of one's own, a question with no choices; refused with nobody to ask", async () => {
+test("ask_person in a local turn (FOL-314): a list of choices, an answer of one's own, a question with no choices; refused with nobody to ask", { skip: hasPty ? false : ptySkipReason }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
@@ -1704,7 +1704,7 @@ test("a cloud agent's question in a cloud turn (FOL-298): shown as a list here, 
   }
 });
 
-test("a cloud agent's question in a script's cloud turn (FOL-298): said on stderr with the command that answers it, no list, nothing sent", async () => {
+test("a cloud agent's question in a script's cloud turn (FOL-298): said on stderr with the command that answers it, no list, nothing sent", { skip: hasPty ? false : ptySkipReason }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   let streamed = false;
@@ -1816,7 +1816,7 @@ test("a cloud agent's question answered elsewhere (FOL-298): the one on the scre
   }
 });
 
-test("the web in the cloud by default (FOL-383, FOL-267): the web tool browses through the gateway's door with the session's key, unasked; the agent's locks go with it", async () => {
+test("the web in the cloud by default (FOL-383, FOL-267): the web tool browses through the gateway's door with the session's key, unasked; the agent's locks go with it", { skip: hasPty ? false : ptySkipReason }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
@@ -1922,7 +1922,7 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
   }
 });
 
-test("/where web here (FOL-383): search and fetch run from this computer under the same names, unasked; no server tools go to the gateway; /permissions web ask asks", async () => {
+test("/where web here (FOL-383): search and fetch run from this computer under the same names, unasked; no server tools go to the gateway; /permissions web ask asks", { skip: hasPty ? false : ptySkipReason }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
@@ -1974,7 +1974,7 @@ test("/where web here (FOL-383): search and fetch run from this computer under t
   }
 });
 
-test("the web for an agent whose file names no tools: [web] (FOL-383, FOL-412): on by default, in the cloud or here", async () => {
+test("the web for an agent whose file names no tools: [web] (FOL-383, FOL-412): on by default, in the cloud or here", { skip: hasPty ? false : ptySkipReason }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
