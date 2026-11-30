@@ -418,22 +418,34 @@ it is not charged yet.
 
 ### Server tool: a library's current docs
 
-`docs_read_20261130` (`docs_read`) reads a library's or framework's current
+`docs_read_20261201` (`docs_read`) reads a library's or framework's current
 documentation and code examples from [Context7](https://context7.com)'s
 index, so the model writes code against the API as it is today, not as it
-remembers it. It is the [`docs` tool](tools#library-docs--docs) agents have,
-run by foldrun on its own Context7 account (no key of yours is needed or
-taken). The model gives `library`, a name (`next.js`) or a Context7 id
-(`/vercel/next.js`, or `/vercel/next.js/v16.2.9` for one version), and may
-add `topic` (what it needs, in a sentence: the passages are ranked by it; the
-library's name when left out) and `tokens` (about how much text to read back,
-500–25,000, default 5,000).
+remembers it — and foldrun's own docs, these pages. It is the
+[`docs` tool](tools#library-docs--docs) agents have, run by foldrun on its
+own Context7 account (no key of yours is needed or taken). The model gives
+`library`, a name (`next.js`) or a Context7 id (`/vercel/next.js`, or
+`/vercel/next.js/v16.2.9` for one version), and may add `topic` (what it
+needs, in a sentence: the passages are ranked by it; the library's name when
+left out) and `tokens` (about how much text to read back, 500–25,000,
+default 5,000). The older type, `docs_read_20261130`, still runs and reads
+the same way.
+
+`library: "foldrun"` (any case) is foldrun's own documentation, read by
+foldrun from the pages it carries and never asked of Context7, and it is
+free. The `topic` picks what comes back: none, the list of pages; a page's
+name (`flows`), that page (a long one: its headings and its opening); a page
+and a heading (`flows#triggers`), that part of it; anything else, the
+sections across every page that answer it best. Each names its page on
+docs.foldrun.io. `allowed_libraries: ["foldrun"]` on the tool holds every
+call to those libraries (a call for another is `invalid_tool_input`, and
+nothing runs): one to ten names or ids, refused when written any other way.
 
 ```sh
 curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
   -H "content-type: application/json" \
   -d '{"model": "claude-sonnet-4-5", "max_tokens": 1000,
-       "tools": [{"type": "docs_read_20261130", "name": "docs_read"}],
+       "tools": [{"type": "docs_read_20261201", "name": "docs_read"}],
        "messages": [{"role": "user", "content": "How do I set Open Graph images in Next.js 16?"}]}'
 ```
 
@@ -454,11 +466,13 @@ name it was looked up by), or `{type: "docs_read_tool_result_error",
 error_code}`: `library_not_found`, `no_results` (nothing for that topic),
 `too_many_requests`, `max_uses_exceeded`, `invalid_tool_input` or
 `unavailable` (Context7 did not answer, or is still indexing the library).
-`usage.server_tool_use` adds `docs_read_requests`. Each key may read 30 a
-minute, the server tool and `POST /v1/docs` together. Each look-up that
-answered is charged at the docs price in
-[platform tools](budgets-and-billing#platform-tools), from the plan's credit
-first, then the wallet; one that found nothing or failed is free.
+`usage.server_tool_use` adds `docs_read_requests` (foldrun's own docs
+count there too, and toward `max_uses`). Each key may read 30 a minute from
+Context7 and 120 a minute of foldrun's own docs, the server tool and
+`POST /v1/docs` together. Each Context7 look-up that answered is charged at
+the docs price in [platform tools](budgets-and-billing#platform-tools), from
+the plan's credit first, then the wallet; one that found nothing or failed
+is free, and foldrun's own docs always are.
 
 The same read without a model: `POST $GATEWAY/v1/docs` with `{"input":
 {"library": "next.js", "topic": "metadata", "tokens": 5000}}` answers `200`
@@ -468,10 +482,11 @@ asked?, text, truncated}, usage: {requests: 1}}`, or, when nothing was found,
 {requests: 0}}` (Context7 busy is a failed answer too:
 `too_many_requests`). A read takes seconds and never answers `202`, so there
 is nothing to poll; `id` is for support. A bad body is a `400`; past your
-key's 30 reads a minute, or the account's reads at once, a `429` with
+key's reads a minute, or the account's reads at once, a `429` with
 `Retry-After`; an account that cannot pay for the look-up, a `402`
-(`tool_refused`), before anything is read. A `succeeded` answer is charged
-once, a `failed` one and a replay never. `options` is an empty object for now. An `Idempotency-Key`
+(`tool_refused`), before anything is read. A `succeeded` Context7 answer is
+charged once, a `failed` one and a replay never; `"library": "foldrun"` is
+never charged. `options` is an empty object for now. An `Idempotency-Key`
 replays the first answer (`idempotent-replayed: true`), a failed one too; the
 same key with another input is a `422`, and one still running a `409`. A
 read refused before it ran leaves the key free.
