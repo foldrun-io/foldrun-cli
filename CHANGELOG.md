@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [39.5.1] — 2026-11-29
+
+- test(code): the pty tests skip with no controlling terminal, run in CI, and kill a stuck session after 85 s ([ef2c2c1](https://github.com/foldrun-io/foldrun-cli/commit/ef2c2c1))
+
 ## [39.5.0] — 2026-11-29
 
 - feat(cli): foldrun usage --calls, how your model calls through foldrun went (FOL-581) ([8e9aba9](https://github.com/foldrun-io/foldrun-cli/commit/8e9aba9))
