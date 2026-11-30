@@ -793,10 +793,20 @@ export function rememberSession(file, dir, entry) {
 
 /** Mark every saved conversation `context` (in whichever folder) as having read outside content, before the one
  *  record that says so goes (a start of it that ran, found after a restart: FOL-461, Codex round 30 #5). True when
- *  the mark is on disk, or there was no saved entry to mark; false when it could not be written. */
+ *  the mark is on disk, or there was no saved entry to mark (no file); false when it could not be written — or the
+ *  file could not be read or is not the object it should be, where readSessions' {} would have answered "nothing to
+ *  mark" and let the record go (Codex round 31 #5). */
 export function markSessionOutside(file, context) {
   try {
-    const all = readSessions(file);
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch (err) {
+      if (/** @type {any} */ (err)?.code === "ENOENT") return true;
+      return false;
+    }
+    const all = JSON.parse(text);
+    if (!all || typeof all !== "object" || Array.isArray(all)) return false;
     let changed = false;
     for (const e of Object.values(all)) {
       if (e && typeof e === "object" && e.context === context && e.outsideSeen !== true) {

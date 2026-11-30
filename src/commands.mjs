@@ -3586,7 +3586,14 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
       console.error(`  ${c.amber("!")} ${c.grey(`could not keep a record of this start (${plainText(explain(err)).slice(0, 120)}): if koder is stopped before the platform answers, \`foldrun runs --request ${request} --to ${plainText(ws)}\` finds it`)}`);
     }
   }
-  const known = () => { if (kept && keep) pendingDrop(keep.dir, request, account); };
+  // `ran`: the platform named a run for it. Its conversation read outside content (the run's agent read the web), and
+  // that is saved with the conversation before the one record that says so goes — kept when it cannot be, as
+  // resolvePending does (Codex round 31 #5). A refusal (nothing ran) just drops it.
+  const known = (ran = false) => {
+    if (!kept || !keep) return;
+    if (ran && keep.context && !markSessionOutside(path.join(credentialsDir(), "code-sessions.json"), keep.context)) return;
+    pendingDrop(keep.dir, request, account);
+  };
   /** Some send's answer was lost: the run may exist. */
   let uncertain = false;
   /** @type {any} */
@@ -3626,7 +3633,7 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
   /** Ask before sending anything: the first send may have been taken. @returns {Promise<any>} */
   const lookUp = async () => {
     const found = await runOfRequest(url, flags, ws, request);
-    if (found) known();
+    if (found) known(true);
     return found;
   };
   out: for (let i = 0; ; i++) {
@@ -3677,7 +3684,7 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
       if (typeof got?.request === "string") knowsRequest.add(url);
       const id = got?.runId;
       if (typeof id === "string" && RUN_ID_SHAPE.test(id)) {
-        known();
+        known(true);
         return got;
       }
       // A 2xx that names no run (empty, not JSON, a proxy's page): the run may exist all the same.
@@ -3702,7 +3709,7 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
         }
         if (e.code === "request_run_gone") {
           // A run existed for this id: it was started, whatever else is true now.
-          known();
+          known(true);
           throw Object.assign(new HttpError(`the run this request started${e.runId ? ` (${e.runId})` : ""} was started and has since been deleted — it is not running; a new request starts it again`, e.status, e.body), { startedThenDeleted: true });
         }
         // Refused outright: nothing started (a 5xx, 429 or 408 is different — the platform may have taken it).

@@ -383,6 +383,43 @@ test("3. a found start marks its own conversation's saved state before its recor
   }
 });
 
+test("3. a saved-conversations file that cannot be read is no answer: the record stays; the live start's own answer marks before it drops (FOL-461, Codex round 31 #5)", async () => {
+  const dir = folder();
+  const file = path.join(credentialsDir(), "code-sessions.json");
+  const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  fs.mkdirSync(credentialsDir(), { recursive: true });
+  try {
+    // Recovery, the file damaged: {} would have read as "nothing to mark".
+    const id = request();
+    const hit = await platform(() => "cut", () => ({ status: 200, body: { runs: [{ id: "run-z", request: id, status: "completed" }] } }));
+    fs.writeFileSync(file, "{ not json");
+    pendingAdd(dir, { request: id, ws: "desk", url: hit.url, agent: "coder", at: new Date().toISOString(), context: "code-dmg" });
+    try {
+      await noisy(() => resolvePending({ url: hit.url, flags, ws: "desk", dir, agent: "coder", context: "code-open" }, "note"));
+    } finally {
+      hit.close();
+    }
+    assert.deepEqual(pendingStarts(dir, hit.url, "desk").map((x) => x.request), [id], "unreadable: not dropped");
+    assert.equal(fs.readFileSync(file, "utf8"), "{ not json", "and not overwritten");
+    // The start itself: the platform names its run, so the conversation's saved state is marked before the record goes.
+    fs.writeFileSync(file, JSON.stringify({ [path.resolve(dir)]: { context: "code-live", ws: "desk", outsideSeen: false, at: new Date().toISOString() } }));
+    const p = await platform(() => ok("run-2"));
+    const id2 = request();
+    await startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: id2, keep: { dir, context: "code-live" } });
+    assert.deepEqual(pendingStarts(dir, p.url, "desk"), [], "answered: dropped");
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8"))[path.resolve(dir)].outsideSeen, true, "after it was marked");
+    // Answered, but the mark cannot be written: the record stays for the next start to find.
+    fs.writeFileSync(file, "[]");
+    const id3 = request();
+    await startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: id3, keep: { dir, context: "code-live" } });
+    p.close();
+    assert.deepEqual(pendingStarts(dir, p.url, "desk").map((x) => x.request), [id3], "not marked: kept");
+  } finally {
+    if (before === null) fs.rmSync(file, { force: true });
+    else fs.writeFileSync(file, before);
+  }
+});
+
 test("3. several pending starts are kept side by side; a second start never overwrites the first", async () => {
   const dir = folder();
   const p = await platform(() => "cut", () => ({ status: 500, body: { error: "down" } }));
