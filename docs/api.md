@@ -92,7 +92,14 @@ one, is a foldrun command that looks into it (`command_kind: "diagnose"`, such
 as `foldrun doctor` or `foldrun billing plans`) or puts it right (`"repair"`,
 such as `foldrun login`). A command is always one of the CLI's own, written
 by foldrun — never text taken from the request. `error.code` stays as it was
-for a program that already reads it. The Anthropic SDKs keep the whole body on
+for a program that already reads it. A body the platform's keys cannot
+price says which check refused it in `error.code`, with the message as before:
+`unpriced_field` (a request field billed or run outside tokens, such as auto
+mode's `safeguards`), `server_tool` (a provider-run tool foldrun does not run),
+`long_cache`, `unpriced_part`, `unpriced_media`. Parts of a beta the gateway
+leaves out that are optional go with it: Claude Code's advisor tool (unless a
+`tool_choice` forces it or the conversation used it) and fast mode's `speed`.
+The Anthropic SDKs keep the whole body on
 the exception they raise (`err.body` in TypeScript, `e.body` in Python), so
 `error.foldrun` is there to read.
 
