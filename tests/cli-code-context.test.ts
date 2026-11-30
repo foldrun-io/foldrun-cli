@@ -717,15 +717,26 @@ test("on a terminal: /goal keeps the agent going until it says the goal is met; 
   const d = repo({ "a.txt": "a\n" });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const tasks: string[] = [];
+  const bodies: any[] = [];
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
     [`POST ${WS}/agents/coder/run`]: (b: any) => {
+      bodies.push(typeof b === "string" ? JSON.parse(b) : b);
       tasks.push(String(b.task ?? b.input ?? JSON.stringify(b)));
-      return { ok: true, runId: RUN, snapshot: ID, context: "code-me" };
+      const asked = bodies.at(-1);
+      // The platform echoes `compact: true` when it took the field.
+      return { ok: true, runId: RUN, snapshot: ID, context: "code-me", ...(asked?.compact === true ? { compact: true } : {}) };
     },
     [`GET ${WS}/runs/${RUN}`]: () => {
+      // /compact's run: a proper compaction run, its summary written and the history confirmed.
+      if (bodies.at(-1)?.compact === true) {
+        return {
+          id: RUN, flow: "adhoc:coder", status: "completed", startedAt: "2026-11-24T01:00:00.000Z", finishedAt: "2026-11-24T01:00:05.000Z", context: { id: "code-me", compaction: true },
+          steps: [{ agent: "coder", group: 1, status: "completed", attempts: 1, costUsd: 0.01, events: [], result: "SUMMARY", history: { seen: ["r1"], lost: 0, cut: false, historyOk: true } }],
+        };
+      }
       const said = tasks.length < 3 ? `Step ${tasks.length}.\nGOAL NOT MET: more to do` : "All done and checked.\nGOAL MET";
       return {
         id: RUN, flow: "adhoc:coder", status: "completed", snapshot: { id: ID }, startedAt: "2026-11-24T01:00:00.000Z", finishedAt: "2026-11-24T01:00:05.000Z",
@@ -759,7 +770,8 @@ test("on a terminal: /goal keeps the agent going until it says the goal is met; 
     await t.type("/plan how would you add c\r");
     at = await t.until(/\/plan works on this computer/, at);
     await t.type("/compact\r");
-    at = await t.until(/the cloud keeps the conversation itself/, at);
+    // Cloud /compact is a compaction run of the conversation (cli-code-compact-cloud.test.ts has the other answers); this fake platform answers it with a completed run.
+    at = await t.until(/cloud conversation summarised — the next cloud turn starts from it/, at);
     await t.type("/where local+cloud\r");
     at = await t.until(/This computer, agents in the cloud from here on/, at);
     await t.type("/status context\r");
@@ -796,8 +808,12 @@ test("on a terminal: /goal keeps the agent going until it says the goal is met; 
     t.child.kill();
     s.close();
   }
-  assert.equal(tasks.length, 4, "four turns: the first, two the session sent by itself, and the check");
-  for (const task of tasks) assert.match(task, /The person set a goal for this session: the tests pass/);
+  assert.equal(tasks.length, 5, "four turns (the first, two the session sent by itself, and the check) and the compaction run of /compact");
+  // The fifth run is /compact's: a compaction run of this conversation, not an ordinary turn.
+  assert.equal(bodies[4].compact, true);
+  assert.equal(bodies[4].context, "code-me");
+  for (const b of bodies.slice(0, 4)) assert.notEqual(b.compact, true);
+  for (const task of tasks.slice(0, 4)) assert.match(task, /The person set a goal for this session: the tests pass/);
   assert.match(tasks[1]!, /Go on toward the goal\./);
   assert.match(tasks[3]!, /check it once more from the start/);
   // /resume new kept the conversation it left; --continue has it for /resume.

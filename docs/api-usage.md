@@ -342,6 +342,14 @@ seconds, then comes back as the tool's own `too_many_requests` error, as
 Anthropic's does, and the model can try again. It is a limit on load, not on
 spend.
 
+To be sure no server tool runs for one request, send the header
+`foldrun-server-tools: none`. The tools may still be listed (so the prompt
+cache is reused), but none runs: if the model calls one, the reply ends there
+with the call as a plain `tool_use` block, and no tool is charged. Every
+answer to such a request carries `foldrun-server-tools: none`, so a client can
+tell the gateway honoured it. `foldrun code` sends it when it summarises a
+conversation on its own.
+
 ### Server tool: a page in a cloud browser
 
 `foldrun_web_browse_20251125` (`web_browse`) is foldrun's own: it opens a page
