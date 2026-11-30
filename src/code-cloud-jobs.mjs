@@ -1,3 +1,4 @@
+import { usd as fmtUsd } from "./money.mjs";
 // Cloud jobs (FOL-382, owner 26 Nov 2026): the agent on this computer starts
 // work on the foldrun platform, each job in its own cloud sandbox, and goes on
 // working while they run — "it should be dynamic as cloud can handle multiple
@@ -168,7 +169,7 @@ export function cloudEstimate(costs, n) {
   const known = costs.filter((x) => Number.isFinite(x) && x >= 0);
   if (!known.length) return "costs foldrun credits — what each uses is known only as it runs (no cloud job has finished in this session to go by)";
   const avg = known.reduce((a, b) => a + b, 0) / known.length;
-  return `costs foldrun credits — about $${(avg * n).toFixed(2)} if they cost what this session's ${known.length} earlier cloud job${known.length === 1 ? "" : "s"} did on average ($${avg.toFixed(2)} each); a guess, not a quote`;
+  return `costs foldrun credits — about ${fmtUsd(avg * n, 2)} if they cost what this session's ${known.length} earlier cloud job${known.length === 1 ? "" : "s"} did on average ($${avg.toFixed(2)} each); a guess, not a quote`;
 }
 
 /**
@@ -225,7 +226,7 @@ export function cloudStartedText(o) {
  */
 
 /** @param {number} v */
-const usd = (v) => (Number.isFinite(v) ? `$${v.toFixed(v < 0.01 && v > 0 ? 4 : 2)}` : "cost not known");
+const usd = (v) => (Number.isFinite(v) ? fmtUsd(v, v < 0.01 && v > 0 ? 4 : 2) : "cost not known");
 
 /** At most this many results in one block; the rest wait for the next (none is dropped). */
 const NEWS_JOBS = 10;

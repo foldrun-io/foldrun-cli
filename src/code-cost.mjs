@@ -14,6 +14,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { credentialsDir } from "./credentials.mjs";
+import { usd as fmtUsd } from "./money.mjs";
 
 /**
  * @typedef {{
@@ -464,7 +465,7 @@ export function cacheMiss(/** @type {CostRow} */ r) {
 
 const count = (/** @type {number} */ n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${Math.round(n / 1_000)}k` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}k` : String(Math.round(n)));
 const share = (/** @type {number} */ part, /** @type {number} */ whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
-const money = (/** @type {number} */ n) => (n > 0 && n < 0.001 ? "<$0.001" : n < 1 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
+const money = (/** @type {number} */ n) => (n > 0 && n < 0.001 ? "<$0.001" : fmtUsd(n, n < 1 ? 3 : 2));
 const gap = (/** @type {number} */ ms) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} hours` : ms >= 60_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 1000)} seconds`);
 
 /** What a row is, in a few words. */

@@ -40,6 +40,7 @@ import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoo
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
+import { usd as fmtUsd } from "./money.mjs";
 
 // NO_COLOR (no-color.org) turns the escapes off — for a log file, a CI
 // job, or a test that wants to match what a person reads. The tests had
@@ -1925,7 +1926,7 @@ async function runTarget(target, flags) {
       const cost = current.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
       const ok = current.status === "completed";
       console.log(
-        `\n  ${ok ? c.green("✓") : c.red("✗")} ${current.status} · $${cost.toFixed(4)}\n`,
+        `\n  ${ok ? c.green("✓") : c.red("✗")} ${current.status} · ${fmtUsd(cost, 4)}\n`,
       );
       return ok ? 0 : 1;
     }
@@ -2132,7 +2133,7 @@ async function probeCmd(modelArg, flags = {}) {
     const word = report.stopReason === "end_turn" ? c.green(report.stopReason) : c.yellow(report.stopReason);
     console.log(`    stopped because     ${word}${why ? c.dim(` — ${why}`) : ""}`);
   }
-  console.log(`    ${c.dim(`${report.durationMs}ms${report.costUsd != null ? ` · $${report.costUsd.toFixed(4)}` : ""}`)}`);
+  console.log(`    ${c.dim(`${report.durationMs}ms${report.costUsd != null ? ` · ${fmtUsd(report.costUsd, 4)}` : ""}`)}`);
   if (!report.ok && report.reply) {
     console.log(`    ${c.dim("reply:")} ${report.reply.slice(0, 200)}`);
   }
@@ -4158,7 +4159,7 @@ function flushCalls(open) {
 function finishLine(run) {
   const cost = run.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
   const ok = run.status === "completed";
-  console.log(`\n  ${ok ? c.green("✓") : run.status === "awaiting-approval" ? c.amber("⏸") : c.red("✗")} ${run.status} · $${cost.toFixed(4)}\n`);
+  console.log(`\n  ${ok ? c.green("✓") : run.status === "awaiting-approval" ? c.amber("⏸") : c.red("✗")} ${run.status} · ${fmtUsd(cost, 4)}\n`);
   return ok ? 0 : run.status === "awaiting-approval" ? 2 : 1;
 }
 
@@ -5285,7 +5286,7 @@ async function logsCmd(positional, flags, layout) {
       const mark =
         r.status === "completed" ? c.green("✓") : r.status === "failed" ? c.red("✗") : c.amber("…");
       console.log(
-        `  ${mark} ${c.bold(r.id)}  ${r.flow}  ${c.dim(`${r.status} · $${cost.toFixed(4)} · ${r.startedAt}`)}`,
+        `  ${mark} ${c.bold(r.id)}  ${r.flow}  ${c.dim(`${r.status} · ${fmtUsd(cost, 4)} · ${r.startedAt}`)}`,
       );
     }
     console.log(`\n  ${c.dim("foldrun logs <run-id> for the full trail")}\n`);
@@ -5316,7 +5317,7 @@ async function logsCmd(positional, flags, layout) {
   }
   if (run?.finishedAt) {
     const cost = run.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
-    console.log(`\n  ${run.status === "completed" ? c.green("✓") : c.red("✗")} ${run.status} · $${cost.toFixed(4)}\n`);
+    console.log(`\n  ${run.status === "completed" ? c.green("✓") : c.red("✗")} ${run.status} · ${fmtUsd(cost, 4)}\n`);
   } else {
     console.log();
   }
@@ -5338,7 +5339,7 @@ async function remoteLogs(url, positional, flags) {
     for (const r of runs) {
       const cost = r.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
       const mark = r.status === "completed" ? c.green("✓") : r.status === "failed" ? c.red("✗") : c.amber("…");
-      console.log(`  ${mark} ${c.bold(plainText(r.id))}  ${plainText(r.flow)}  ${c.dim(plainText(`${r.status} · $${cost.toFixed(4)} · ${r.startedAt}`))}${r.summary ? `\n      ${c.dim(plainText(r.summary))}` : ""}`);
+      console.log(`  ${mark} ${c.bold(plainText(r.id))}  ${plainText(r.flow)}  ${c.dim(plainText(`${r.status} · ${fmtUsd(cost, 4)} · ${r.startedAt}`))}${r.summary ? `\n      ${c.dim(plainText(r.summary))}` : ""}`);
     }
     console.log(`\n  ${c.dim("foldrun logs <run-id> --to " + ws + " for the full trail; --follow tails a live one")}\n`);
     return 0;
@@ -5588,7 +5589,7 @@ async function invoke(target, flags, layout) {
       console.log(`  ${mark} ${c.dim(st.agent ?? "?")}  ${st.status}${st.skipReason ? c.dim(` (${st.skipReason})`) : ""}`);
     }
     console.log(
-      `\n  ${c.red("✗")} ${body?.status ?? "failed"}${body?.costUsd != null ? ` · $${Number(body.costUsd).toFixed(4)}` : ""}` +
+      `\n  ${c.red("✗")} ${body?.status ?? "failed"}${body?.costUsd != null ? ` · ${fmtUsd(Number(body.costUsd), 4)}` : ""}` +
         `${body?.runId ? c.dim(` — foldrun logs ${body.runId} --to ${ws}`) : ""}\n`,
     );
     return 1;
@@ -5670,7 +5671,7 @@ async function invoke(target, flags, layout) {
   if (!ok && status !== "awaiting-approval" && body.runId && body.status) return reportFailedRun(body, ws);
   if (body.result) console.log(`\n${body.result}\n`);
   const mark = ok ? c.green("✓") : status === "awaiting-approval" ? c.amber("⏸") : c.red("✗");
-  console.log(`  ${mark} ${status}${body.costUsd != null ? ` · $${Number(body.costUsd).toFixed(4)}` : ""}${status === "awaiting-approval" ? c.dim(` — ${appFor(url)}/dashboard/${ws}/runs/${body.runId}`) : ""}\n`);
+  console.log(`  ${mark} ${status}${body.costUsd != null ? ` · ${fmtUsd(Number(body.costUsd), 4)}` : ""}${status === "awaiting-approval" ? c.dim(` — ${appFor(url)}/dashboard/${ws}/runs/${body.runId}`) : ""}\n`);
   return ok ? 0 : status === "awaiting-approval" ? 2 : 1;
 }
 
@@ -6897,7 +6898,7 @@ async function keysCmd(positional, flags) {
     const r = await remoteCall(url, flags, `/v1/keys/${encodeURIComponent(arg)}`, { method: "PATCH", body: JSON.stringify({ walletUsd }) });
     // Success only when the platform says the budget is what was asked (Codex).
     if (r?.walletUsd !== walletUsd) throw new Error("the platform did not confirm the wallet budget — it may not offer it yet; foldrun keys ls shows what the key has");
-    console.log(`\n  ${c.green("✓")} ${arg}: ${r.walletUsd ? `bought credits may pay up to $${Number(r.walletUsd).toFixed(2)} of its calls` : "the plan alone pays for its calls"}\n`);
+    console.log(`\n  ${c.green("✓")} ${arg}: ${r.walletUsd ? `bought credits may pay up to ${fmtUsd(Number(r.walletUsd), 2)} of its calls` : "the plan alone pays for its calls"}\n`);
     return 0;
   }
   if (verb === "set") return keysSetModels(url, arg, flags);
@@ -6976,7 +6977,7 @@ function gatewayLine(g) {
   const map = modelsLine(g?.models);
   const tail = map ? ` · ${map}` : "";
   if (g?.credential === "login") return `gateway · Claude Code · ${g.plan === "max" ? "max" : "pro"} plan · not billed per call${tail}`;
-  const usd = (n) => `$${Number(n ?? 0).toFixed(2)}`;
+  const usd = (n) => fmtUsd(Number(n ?? 0), 2);
   const parts = ["gateway · Claude Code"];
   // An account key: the plan first, then bought credits up to its budget.
   if (g?.credential === "account") parts.push(g.walletUsd === null || g.walletUsd === undefined || g.walletUsd >= 100000 ? "your plan, then your account's terms" : g.walletUsd ? `plan first · credits ${usd(g.walletSpentUsd)} of ${usd(g.walletUsd)}` : "plan only");
@@ -6988,7 +6989,7 @@ function gatewayLine(g) {
 
 /** An API key's model access, in a few words: its limits, the plan first. */
 function modelAccessLine(m) {
-  const usd = (n) => `$${Number(n ?? 0).toFixed(2)}`;
+  const usd = (n) => fmtUsd(Number(n ?? 0), 2);
   const parts = [m.walletUsd === null || m.walletUsd === undefined || m.walletUsd >= 100000 ? "your plan, then your account's terms" : m.walletUsd ? `plan first, then up to ${usd(m.walletUsd)} of credits` : "plan only"];
   if (m.dailyUsd != null) parts.push(`${usd(m.dailyUsd)} a day`);
   if (m.capUsd != null) parts.push(`${usd(m.capUsd)} in all`);
@@ -9521,7 +9522,7 @@ async function providersCmd(url, flags) {
  */
 async function accountModelCmd(url, positional, flags) {
   const verb = positional[0];
-  const money = (n) => `$${n === 0 || n >= 0.01 ? n.toFixed(2) : n.toFixed(4)}`;
+  const money = (n) => fmtUsd(n, n === 0 || n >= 0.01 ? 2 : 4);
   const fm = (r) => r.foldrunModels ?? null;
   /** Whether the account's steps can run now, as the platform says. */
   const runnable = (r) => {
@@ -9705,9 +9706,9 @@ async function billingCmd(flags) {
   const body = await remoteCall(url, flags, "/v1/billing");
   const balance = Number(body.balanceUsd ?? 0);
   const entries = body.entries ?? [];
-  const usd = (/** @type {unknown} */ n) => `$${Number(n ?? 0).toFixed(2)}`;
+  const usd = (/** @type {unknown} */ n) => fmtUsd(Number(n ?? 0), 2);
 
-  console.log(`\n  ${balance > 0 ? c.green("✓") : c.red("✗")} balance ${c.bold(`$${balance.toFixed(2)}`)}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
+  console.log(`\n  ${balance > 0 ? c.green("✓") : c.red("✗")} balance ${c.bold(fmtUsd(balance, 2))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
   // The subscription the account works under (23 Nov 2026), where the
   // platform sells one; a platform without it says nothing here.
   if (body.enabled) {
@@ -9754,7 +9755,7 @@ async function billingCmd(flags) {
   const w = {
     when: Math.max(...recent.map((e) => when(e.t).length)),
     kind: Math.max(...recent.map((e) => String(e.kind).length)),
-    usd: Math.max(...recent.map((e) => `$${Number(e.usd ?? 0).toFixed(4)}`.length)),
+    usd: Math.max(...recent.map((e) => fmtUsd(Number(e.usd ?? 0), 4).length)),
   };
   for (const e of recent) {
     const usd = Number(e.usd ?? 0);
@@ -9763,7 +9764,7 @@ async function billingCmd(flags) {
     const about = e.flow ? `${e.workspace}/${e.flow}${e.runId ? c.dim(` ${e.runId}`) : ""}` : (e.note ?? "");
     console.log(
       `  ${usd < 0 ? c.red("−") : usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(pad(when(e.t), w.when))}  ${pad(e.kind ?? "", w.kind)}  ` +
-        `${pad(`$${Math.abs(usd).toFixed(4)}`, w.usd)}  ${firstLine(about, 70)}`,
+        `${pad(fmtUsd(Math.abs(usd), 4), w.usd)}  ${firstLine(about, 70)}`,
     );
   }
   console.log(`\n  ${c.dim(`${entries.length} entr${entries.length === 1 ? "y" : "ies"} on the ledger — --limit <n> shows more of them`)}\n`);
@@ -12240,7 +12241,7 @@ async function stopCmd(runId, flags, layout) {
 
   const live = (run.steps ?? []).map((s, i) => ({ step: s, index: i })).filter(({ step }) => step.status === "running");
   console.log(`\n  ${statusMark(run.status)} ${c.bold(run.flow)}  ${c.dim(`${ws} · ${runId}`)}`);
-  console.log(`  ${c.dim(`${run.status} · started ${ago(run.startedAt)} ago · $${runCost(run).toFixed(4)} spent`)}`);
+  console.log(`  ${c.dim(`${run.status} · started ${ago(run.startedAt)} ago · ${fmtUsd(runCost(run), 4)} spent`)}`);
   for (const { step, index } of live) {
     console.log(`  ${c.amber("…")} step ${index + 1} of ${(run.steps ?? []).length} · ${c.bold(step.agent)}  ${c.dim(firstLine(step.instruction, 70))}`);
   }
@@ -12534,7 +12535,7 @@ async function runsCmd(flags, layout) {
       took: runDuration(r),
       // FOL-54: credits charged, as the dashboard shows; a run not settled
       // yet (or a platform from before chargedUsd) shows its token cost, in dollars.
-      cost: typeof r.chargedUsd === "number" ? `${Math.round(r.chargedUsd * 100)} credits` : `$${runCost(r).toFixed(2)}`,
+      cost: typeof r.chargedUsd === "number" ? `${Math.round(r.chargedUsd * 100)} credits` : fmtUsd(runCost(r), 2),
       id: r.id,
       summary: firstLine(r.summary, 110),
       // Why it failed, as the dashboard's list says it (FOL-124); a
@@ -12673,7 +12674,7 @@ export function podTries(step) {
   if (!tries?.some((t) => t.status === "lost")) return null;
   const many = new Set(tries.map((t) => t.n)).size > 1;
   return tries
-    .map((t) => [`${many ? `#${t.n} ` : ""}${t.image ?? "?"}`, t.status, typeof t.costUsd === "number" ? `$${t.costUsd.toFixed(4)}` : null].filter(Boolean).join(" · "))
+    .map((t) => [`${many ? `#${t.n} ` : ""}${t.image ?? "?"}`, t.status, typeof t.costUsd === "number" ? fmtUsd(t.costUsd, 4) : null].filter(Boolean).join(" · "))
     .join(" → ");
 }
 
@@ -12847,13 +12848,13 @@ async function reportCmd(runId, flags, layout) {
   // The run's money as the platform answers it (FOL-157): what was charged
   // once it settles, the list-price estimate until then; a local run (or an
   // older platform) has neither, and shows the token cost as before.
-  const money = typeof run.chargedUsd === "number" ? `charged $${run.chargedUsd.toFixed(4)}` : typeof run.estimatedUsd === "number" ? `$${run.estimatedUsd.toFixed(4)} estimated, not settled yet` : `$${cost.toFixed(4)}`;
+  const money = typeof run.chargedUsd === "number" ? `charged ${fmtUsd(run.chargedUsd, 4)}` : typeof run.estimatedUsd === "number" ? `${fmtUsd(run.estimatedUsd, 4)} estimated, not settled yet` : fmtUsd(cost, 4);
   console.log(`  ${c.dim(`started ${when(run.startedAt)} (${ago(run.startedAt)} ago) · ${runDuration(run)} · ${money}`)}`);
   if (tokens.input || tokens.output) {
     const cached = cachedLabel(measuredShare((run.steps ?? []).map((s) => s.tokens)));
     console.log(`  ${c.dim(`${tokens.input.toLocaleString()} in / ${tokens.output.toLocaleString()} out tokens${cached ? ` · ${cached}` : ""}`)}`);
   }
-  if (run.budgetUsd) console.log(`  ${c.dim(`budget $${Number(run.budgetUsd).toFixed(2)}`)}`);
+  if (run.budgetUsd) console.log(`  ${c.dim(`budget ${fmtUsd(Number(run.budgetUsd), 2)}`)}`);
   // Which files it ran and how long it waited for a worker (FOL-54 step 4).
   const ranOn = [run.revision ? `ran on ${String(run.revision).slice(0, 7)}` : null, run.drivenAt ? `queued ${humanDuration(Math.max(0, Date.parse(run.drivenAt) - Date.parse(run.startedAt)))}` : null].filter(Boolean);
   if (ranOn.length) console.log(`  ${c.dim(ranOn.join(" · "))}`);
@@ -12877,7 +12878,7 @@ async function reportCmd(runId, flags, layout) {
       step.attempts > 1 ? `${step.attempts} attempts` : null,
       imageLabel(step),
       startupLabel(step),
-      step.costUsd ? `$${step.costUsd.toFixed(4)}` : null,
+      step.costUsd ? fmtUsd(step.costUsd, 4) : null,
       cachedLabel(cachedShare(step.tokens)),
       typeof step.turns === "number" ? `${step.turns} turn${step.turns === 1 ? "" : "s"}` : null,
       step.startedAt && step.finishedAt
@@ -14663,7 +14664,7 @@ function printEvalResult(result) {
     }
     if (testCase.error) console.log(`      ${c.red(testCase.error)}`);
   }
-  console.log(`  ${result.passed}/${result.passed + result.failed} passing · $${Number(result.costUsd ?? 0).toFixed(4)}`);
+  console.log(`  ${result.passed}/${result.passed + result.failed} passing · ${fmtUsd(Number(result.costUsd ?? 0), 4)}`);
 }
 
 /**
@@ -14854,7 +14855,7 @@ async function evalGradesCmd(name, flags, layout) {
   const s = r.summary ?? {};
   const rate = s.rate === null || s.rate === undefined ? "—" : `${Math.round(s.rate * 100)}%`;
   console.log(`\n  ${c.bold(r.eval)} ${c.dim(`grades ${r.sample}% of ${r.flow ? `flow ${r.flow}` : `agent ${r.agent}`} runs · ${ws}`)}`);
-  console.log(`  ${rate} passing over ${r.days} days — ${s.graded ?? 0} graded, ${s.passed ?? 0} passed, ${s.failed ?? 0} failed${s.errors ? `, ${s.errors} not decided` : ""} · judges $${Number(s.costUsd ?? 0).toFixed(4)}\n`);
+  console.log(`  ${rate} passing over ${r.days} days — ${s.graded ?? 0} graded, ${s.passed ?? 0} passed, ${s.failed ?? 0} failed${s.errors ? `, ${s.errors} not decided` : ""} · judges ${fmtUsd(Number(s.costUsd ?? 0), 4)}\n`);
   for (const g of r.grades ?? []) printGrade(g);
   if (!(r.grades ?? []).length) console.log(`  ${c.dim("no graded runs in the window")}`);
   console.log("");
@@ -14882,7 +14883,7 @@ async function evalGradeCmd(name, flags, layout) {
       console.log(`    ${ch.passed ? c.green("✓") : ch.error ? c.amber("?") : c.red("✗")} ${ch.name}${ch.error ? c.dim(` — ${ch.error}`) : ""}`);
       for (const a of ch.assertions ?? []) if (!a.passed) console.log(`        ${c.dim(`${a.type}: ${a.value}`)} — ${a.detail}`);
     }
-    console.log(`  ${c.dim(`judges $${Number(g.costUsd ?? 0).toFixed(4)}`)}\n`);
+    console.log(`  ${c.dim(`judges ${fmtUsd(Number(g.costUsd ?? 0), 4)}`)}\n`);
   }
   return g.status === "pass" ? 0 : 1;
 }
@@ -14891,12 +14892,12 @@ async function evalGradeCmd(name, flags, layout) {
 function printComparison(r) {
   const pct = (x) => (x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`);
   const w = Math.max(...(r.configs ?? []).map((x) => String(x.label).length), 7);
-  console.log(`\n  ${c.bold(r.eval)} ${c.dim(`judge ${r.judge?.model ?? "?"} · spent $${Number(r.spentUsd ?? 0).toFixed(2)} of $${Number(r.maxUsd ?? 0).toFixed(2)}${r.repeat > 1 ? ` · ${r.repeat}× each` : ""}`)}`);
+  console.log(`\n  ${c.bold(r.eval)} ${c.dim(`judge ${r.judge?.model ?? "?"} · spent ${fmtUsd(Number(r.spentUsd ?? 0), 2)} of ${fmtUsd(Number(r.maxUsd ?? 0), 2)}${r.repeat > 1 ? ` · ${r.repeat}× each` : ""}`)}`);
   if (r.stopped) console.log(`  ${c.amber(`stopped early: ${r.stopped}`)}`);
   console.log(`\n  ${c.dim(`${"setting".padEnd(w)}  passing      cost     per run  time`)}`);
   for (const x of r.configs ?? []) {
     const decided = x.trials - (x.notRun ?? 0);
-    console.log(`  ${String(x.label).padEnd(w)}  ${pct(x.rate).padStart(4)} ${`${x.passed}/${decided}`.padEnd(7)} ${`$${Number(x.costUsd).toFixed(4)}`.padStart(9)}  ${x.avgCostUsd === null ? "      —" : `$${Number(x.avgCostUsd).toFixed(4)}`.padStart(8)}  ${x.avgSecs === null ? "—" : `${x.avgSecs}s`}${x.notRun ? c.dim(` (${x.notRun} not run)`) : ""}`);
+    console.log(`  ${String(x.label).padEnd(w)}  ${pct(x.rate).padStart(4)} ${`${x.passed}/${decided}`.padEnd(7)} ${fmtUsd(Number(x.costUsd), 4).padStart(9)}  ${x.avgCostUsd === null ? "      —" : fmtUsd(Number(x.avgCostUsd), 4).padStart(8)}  ${x.avgSecs === null ? "—" : `${x.avgSecs}s`}${x.notRun ? c.dim(` (${x.notRun} not run)`) : ""}`);
   }
   const differ = (r.cases ?? []).filter((row) => new Set(row.passed.map((p, i) => p / (row.trials[i] || 1))).size > 1);
   if (differ.length) {
@@ -14985,7 +14986,7 @@ async function evalCompareCmd(name, flags, layout) {
   const started = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify(body) });
   // --json is one JSON document on stdout; what happens on the way goes to stderr.
   const say = flags.json ? (s) => console.error(s) : (s) => console.log(s);
-  say(`\n  ${c.dim(`comparison ${started.runId}: ${started.trials} test runs, at most $${Number(started.maxUsd).toFixed(2)}`)}`);
+  say(`\n  ${c.dim(`comparison ${started.runId}: ${started.trials} test runs, at most ${fmtUsd(Number(started.maxUsd), 2)}`)}`);
   const wait = explicitTimeout(flags) ?? 3600;
   const deadline = Date.now() + wait * 1000;
   let said = -1;
@@ -17353,7 +17354,7 @@ function folderChanged(/** @type {string} */ dir) {
  */
 export function usageBlock(/** @type {any} */ u) {
   const row = (/** @type {string} */ k, /** @type {string} */ v) => `  ${c.dim(k.padEnd(15))}${v}`;
-  const usd = (/** @type {unknown} */ n) => (typeof n === "number" && Number.isFinite(n) ? `$${n.toFixed(2)}` : null);
+  const usd = (/** @type {unknown} */ n) => (typeof n === "number" && Number.isFinite(n) ? fmtUsd(n, 2) : null);
   const cr = u?.credits && typeof u.credits === "object" ? u.credits : {};
   const lines = [];
   const plan = typeof cr.plan?.name === "string" && cr.plan.name.trim() ? plainText(oneLine(cr.plan.name).trim().slice(0, 60)) : null;
@@ -21701,7 +21702,7 @@ async function codeLocalTurn(s, text) {
     cancel.asked = true;
     for (const f of cancel.onAsk) f();
     stopTicker();
-    console.log(`\n  ${c.amber("■")} ${c.dim(unpriced ? `stopped: ${plainText(unpriced)} answered, and the platform lists no price for it, so the $${s.turnCeilingUsd.toFixed(2)} ceiling could not be kept` : `stopped at the ceiling: about $${sofar.toFixed(2)} of $${s.turnCeilingUsd.toFixed(2)} (an estimate at listed prices; the call that passed it is counted)`)}`);
+    console.log(`\n  ${c.amber("■")} ${c.dim(unpriced ? `stopped: ${plainText(unpriced)} answered, and the platform lists no price for it, so the ${fmtUsd(s.turnCeilingUsd, 2)} ceiling could not be kept` : `stopped at the ceiling: about ${fmtUsd(sofar, 2)} of ${fmtUsd(s.turnCeilingUsd, 2)} (an estimate at listed prices; the call that passed it is counted)`)}`);
     abort.abort();
   };
   let reply = "";
@@ -24415,7 +24416,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         return null;
       }
     }
-    console.log(`  ${c.dim(`waiting in this session — nothing is scheduled; closing the terminal ends it. Ctrl-C stops waiting.${go.ceilingUsd !== undefined ? ` The turn stops at about $${go.ceilingUsd.toFixed(2)}.` : ""}`)}`);
+    console.log(`  ${c.dim(`waiting in this session — nothing is scheduled; closing the terminal ends it. Ctrl-C stops waiting.${go.ceilingUsd !== undefined ? ` The turn stops at about ${fmtUsd(go.ceilingUsd, 2)}.` : ""}`)}`);
     // Ctrl-C, or a line typed, stops the wait — from here until the turn is handed back to be sent.
     let stopped = false;
     /** @type {{ stop: () => void } | null} */
@@ -27479,7 +27480,7 @@ export function sessionLine(s) {
   const k = (/** @type {number} */ n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
   return [
     `session: ${s.turns ?? 0} turn${s.turns === 1 ? "" : "s"}`,
-    `$${(s.costUsd ?? 0).toFixed(4)} in all`,
+    `${fmtUsd((s.costUsd ?? 0), 4)} in all`,
     s.model ? plainText(s.model) : null,
     s.contextTokens !== undefined ? `last turn read ${k(s.contextTokens)} tokens` : null,
     s.secs !== undefined ? `${s.secs.toFixed(1)}s` : null,
@@ -27585,7 +27586,7 @@ export function startupRows(startup) {
 /** One workspace's observability report, as the Observe page reads it. */
 function printObservation(o) {
   console.log(`\n  ${c.bold(o.workspace)}  ${c.dim(`last ${o.sinceDays} days`)}`);
-  console.log(`  ${o.runs} runs · ${o.failedRuns ? c.red(`${o.failedRuns} failed`) : "0 failed"} · ${o.steps} steps · $${Number(o.costUsd ?? 0).toFixed(2)}`);
+  console.log(`  ${o.runs} runs · ${o.failedRuns ? c.red(`${o.failedRuns} failed`) : "0 failed"} · ${o.steps} steps · ${fmtUsd(Number(o.costUsd ?? 0), 2)}`);
   // The first argument names the table for the reader of this code only.
   const table = (_title, head, rows) => {
     if (!rows.length) return;
@@ -27594,8 +27595,8 @@ function printObservation(o) {
     console.log(`\n  ${c.dim(all[0].map((x, i) => pad(x, w[i])).join("  "))}`);
     for (const r of rows) console.log(`  ${r.map((x, i) => (i === 0 ? c.bold(pad(x, w[i])) : pad(x, w[i]))).join("  ")}`);
   };
-  table("flows", ["flow", "runs", "failed", "p50", "p95", "cost"], (o.flows ?? []).map((f) => [f.flow, f.runs, f.failed, secs(f.seconds?.p50), secs(f.seconds?.p95), `$${f.costUsd.toFixed(2)}`]));
-  table("agents", ["agent", "steps", "failed", "retried", "skipped", "p95", "turns", "cached", "cost"], (o.agents ?? []).map((a) => [a.agent, a.steps, a.failed, a.retried, a.skipped, secs(a.seconds?.p95), spreadOf(a.turns, String), a.cacheHitRate == null ? "—" : `${Math.round(a.cacheHitRate * 100)}%`, `$${a.costUsd.toFixed(2)}`]));
+  table("flows", ["flow", "runs", "failed", "p50", "p95", "cost"], (o.flows ?? []).map((f) => [f.flow, f.runs, f.failed, secs(f.seconds?.p50), secs(f.seconds?.p95), fmtUsd(f.costUsd, 2)]));
+  table("agents", ["agent", "steps", "failed", "retried", "skipped", "p95", "turns", "cached", "cost"], (o.agents ?? []).map((a) => [a.agent, a.steps, a.failed, a.retried, a.skipped, secs(a.seconds?.p95), spreadOf(a.turns, String), a.cacheHitRate == null ? "—" : `${Math.round(a.cacheHitRate * 100)}%`, fmtUsd(a.costUsd, 2)]));
   table("tools", ["tool", "calls", "errors", "p95", "result size", "heavy", "used by"], (o.tools ?? []).map((t) => [t.name, t.calls, t.errors, t.ms?.p95 == null ? "—" : `${Math.round(t.ms.p95)}ms`, spreadOf(t.resultSize, kchars), t.heavyCalls || "—", (t.agents ?? []).join(", ")]));
   // Where a step's first seconds go, phase by phase — startupRows. The note
   // column only when a phase has one.
@@ -27627,11 +27628,11 @@ function printAccountAnalysis(a) {
     if (!a.previous?.runs) return "";
     const d = now - then;
     if (Math.abs(d) < 0.005) return c.dim(` (same as ${before})`);
-    return ` ${d > 0 ? c.red(`▲ $${d.toFixed(2)}`) : c.green(`▼ $${(-d).toFixed(2)}`)}`;
+    return ` ${d > 0 ? c.red(`▲ ${fmtUsd(d, 2)}`) : c.green(`▼ ${fmtUsd((-d), 2)}`)}`;
   };
   const wrong = (k.deskFailures ?? 0) + (k.platformFailures ?? 0);
   console.log(`\n  ${c.bold(k.rate == null ? "—" : `${Math.round(k.rate * 100)}%`)} completed  ${pts(k.rate, k.prevRate)}`);
-  console.log(`  ${k.runs ?? 0} runs (${a.previous?.runs ?? 0} ${before}) · ${wrong ? c.red(`${wrong} went wrong`) : "0 went wrong"} ${c.dim(`(${k.deskFailures ?? 0} desk · ${k.platformFailures ?? 0} platform)`)} · charged $${Number(k.spendUsd ?? 0).toFixed(2)}${spend(Number(k.spendUsd ?? 0), Number(k.prevSpendUsd ?? 0))} · median run ${secs(k.medianSecs)}`);
+  console.log(`  ${k.runs ?? 0} runs (${a.previous?.runs ?? 0} ${before}) · ${wrong ? c.red(`${wrong} went wrong`) : "0 went wrong"} ${c.dim(`(${k.deskFailures ?? 0} desk · ${k.platformFailures ?? 0} platform)`)} · charged ${fmtUsd(Number(k.spendUsd ?? 0), 2)}${spend(Number(k.spendUsd ?? 0), Number(k.prevSpendUsd ?? 0))} · median run ${secs(k.medianSecs)}`);
   const why = a.causes ?? [];
   if (why.length) {
     console.log(`\n  ${c.dim("why runs went wrong")}`);
@@ -27644,7 +27645,7 @@ function printAccountAnalysis(a) {
   }
   const agents = (a.agents ?? []).filter((x) => x.failed || x.retried);
   if (agents.length) {
-    const rows = agents.map((x) => [x.agent, x.workspace, `${x.failed}/${x.steps}`, x.retried, secs(x.seconds?.p50), `$${Number(x.chargedUsd ?? x.costUsd ?? 0).toFixed(2)}`]);
+    const rows = agents.map((x) => [x.agent, x.workspace, `${x.failed}/${x.steps}`, x.retried, secs(x.seconds?.p50), fmtUsd(Number(x.chargedUsd ?? x.costUsd ?? 0), 2)]);
     const head = ["agents to watch", "workspace", "failed", "retried", "p50", "charged"];
     const w = head.map((_, i) => Math.max(...[head, ...rows].map((r) => String(r[i]).length)));
     console.log(`\n  ${c.dim(head.map((x, i) => pad(x, w[i])).join("  "))}`);
@@ -27720,10 +27721,10 @@ async function observeCmd(flags) {
   console.log(`\n    ${c.dim(`${pad("workspace", w)}  ${pad("runs", 5)}  ${pad("failed", 9)}  ${pad("steps", 6)}  ${pad("cost", 6)}  ${account ? "vs before  " : ""}last ${since} days`)}`);
   for (const o of rows) {
     const failed = pad(`${o.failedRuns} ${pct(o.failedRuns, o.runs)}`, 9);
-    console.log(`  ${o.failedRuns ? c.red("✗") : c.green("✓")} ${c.bold(pad(o.workspace, w))}  ${pad(o.runs, 5)}  ${o.failedRuns ? c.red(failed) : failed}  ${pad(o.steps, 6)}  ${pad(`$${o.costUsd.toFixed(2)}`, 6)}${account ? `  ${trend(o.workspace)}` : ""}`);
+    console.log(`  ${o.failedRuns ? c.red("✗") : c.green("✓")} ${c.bold(pad(o.workspace, w))}  ${pad(o.runs, 5)}  ${o.failedRuns ? c.red(failed) : failed}  ${pad(o.steps, 6)}  ${pad(fmtUsd(o.costUsd, 2), 6)}${account ? `  ${trend(o.workspace)}` : ""}`);
   }
   const total = rows.reduce((t, o) => ({ runs: t.runs + o.runs, failed: t.failed + o.failedRuns, cost: t.cost + o.costUsd }), { runs: 0, failed: 0, cost: 0 });
-  console.log(`\n  ${c.dim(`${total.runs} runs · ${total.failed} failed · $${total.cost.toFixed(2)} across ${rows.length} project${rows.length === 1 ? "" : "s"}`)}`);
+  console.log(`\n  ${c.dim(`${total.runs} runs · ${total.failed} failed · ${fmtUsd(total.cost, 2)} across ${rows.length} project${rows.length === 1 ? "" : "s"}`)}`);
   if (account) printAccountAnalysis(account);
   const fails = rows.flatMap((o) => (o.failures ?? []).map((f) => ({ ...f, ws: o.workspace }))).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 8);
   if (fails.length) {
@@ -27863,7 +27864,7 @@ async function usageCmd(flags) {
     return 0;
   }
   const t = u.totals ?? {};
-  const usd = (n) => `$${Number(n ?? 0).toFixed(2)}`;
+  const usd = (n) => fmtUsd(Number(n ?? 0), 2);
   console.log(`\n  ${c.bold(u.tenant ?? "usage")}  ${c.dim("what the run records hold")}`);
   const hit = (b) => (b.cacheHitRate == null ? null : `${Math.round(b.cacheHitRate * 100)}% cached`);
   console.log(`  ${t.runs ?? 0} runs · ${t.steps ?? 0} steps · ${Number(t.inputTokens ?? 0).toLocaleString()} in / ${Number(t.outputTokens ?? 0).toLocaleString()} out tokens${hit(t) ? ` (${hit(t)})` : ""} · ${humanDuration((t.computeSecs ?? 0) * 1000)} compute · ${humanBytes(t.storageBytes ?? 0)} stored`);
@@ -28036,7 +28037,7 @@ async function usageMetersCmd(flags) {
     console.log(`  ${pad(names[m.meter] ?? m.meter, 26)} ${pad(q, 18)} ${pad(rate, 34)} ${c.bold(creditsText(m.credits))} credits${over}`);
   }
   const fee = u.compute?.planFee;
-  if (fee) console.log(`  ${pad("plan fee", 26)} ${c.dim(fee.label)}  $${Number(fee.usd).toFixed(2)} for ${creditsText(fee.includedCredits)} credits`);
+  if (fee) console.log(`  ${pad("plan fee", 26)} ${c.dim(fee.label)}  ${fmtUsd(Number(fee.usd), 2)} for ${creditsText(fee.includedCredits)} credits`);
   const sizes = u.compute?.bySize ?? [];
   if (sizes.length) {
     console.log(`\n  ${c.bold("by step size")}`);
@@ -28163,7 +28164,7 @@ async function usageComputeCmd(flags) {
 async function billingVerbCmd(positional, flags) {
   const url = platformFor(flags, "billing");
   const [verb, sub, ...rest] = positional;
-  const usd = (n) => `$${Number(n ?? 0).toFixed(2)}`;
+  const usd = (n) => fmtUsd(Number(n ?? 0), 2);
   const ownerOnly = async (fn, what) => {
     try {
       return await fn();
@@ -28193,7 +28194,7 @@ async function billingVerbCmd(positional, flags) {
     if (!rows.length) console.log(`  ${c.dim("no ledger lines this month")}`);
     for (const e of rows) {
       const about = e.flow ? `${e.workspace}/${e.flow}` : e.note ?? "";
-      console.log(`  ${e.usd < 0 ? c.red("−") : e.usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(when(e.t))}  ${pad(e.label ?? e.kind, 18)}  ${pad(`$${Math.abs(e.usd).toFixed(4)}`, 10)}  ${firstLine(about, 60)}`);
+      console.log(`  ${e.usd < 0 ? c.red("−") : e.usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(when(e.t))}  ${pad(e.label ?? e.kind, 18)}  ${pad(fmtUsd(Math.abs(e.usd), 4), 10)}  ${firstLine(about, 60)}`);
     }
     console.log(`\n  ${c.dim(`--csv for the file an accountant wants (--file <path> to save it)`)}\n`);
     return 0;
@@ -29432,7 +29433,7 @@ async function assistantCmd(positional, flags, layout) {
     if (conversation) console.log(`  ${c.dim(`kept as ${conversation} — carry on with --conversation ${conversation}`)}\n`);
     if (d.usage) {
       const k = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
-      const paid = d.supply === "provider" ? "on your own model key" : typeof d.chargedUsd === "number" ? `$${d.chargedUsd.toFixed(d.chargedUsd > 0 && d.chargedUsd < 0.01 ? 4 : 2)} charged` : "";
+      const paid = d.supply === "provider" ? "on your own model key" : typeof d.chargedUsd === "number" ? `${fmtUsd(d.chargedUsd, d.chargedUsd > 0 && d.chargedUsd < 0.01 ? 4 : 2)} charged` : "";
       const u = d.usage;
       const share = u.cacheReadTokens !== undefined && u.inputTokens > 0 ? ` (${Math.round((u.cacheReadTokens / u.inputTokens) * 100)}% cached)` : "";
       console.log(`  ${c.dim(`${k(u.inputTokens)} tokens in${share} · ${k(u.outputTokens)} out${paid ? ` · ${paid}` : ""}`)}\n`);
@@ -29984,7 +29985,7 @@ async function secretOfKind(kind, flags) {
  */
 async function billingPlansCmd(verb, arg, flags) {
   const url = platformFor(flags, `billing ${verb}`);
-  const usd = (n) => `$${Number(n ?? 0).toFixed(2)}`;
+  const usd = (n) => fmtUsd(Number(n ?? 0), 2);
   const billingOnly = async (fn, what) => {
     try {
       return await fn();
@@ -30357,7 +30358,7 @@ async function customersCmd(positional, flags) {
       console.log(`\n  ${c.dim(`no model calls named a customer in the last ${r.days} day${r.days === 1 ? "" : "s"}`)}\n`);
       return 0;
     }
-    const usd = (n) => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`;
+    const usd = (n) => fmtUsd(n, n < 1 ? 3 : 2);
     console.log(`\n  ${c.bold(`charged on foldrun's models · last ${r.days} day${r.days === 1 ? "" : "s"}`)}`);
     for (const x of r.customers.slice(0, Number(flags.limit) > 0 ? Number(flags.limit) : 20)) console.log(`  ${usd(x.chargedUsd).padStart(9)}  ${c.dim(`today ${usd(x.todayUsd)} · ${x.calls} calls`)}  ${x.customer}`);
     console.log();
@@ -31412,7 +31413,7 @@ async function usageBudgetCmd(flags) {
     console.log(JSON.stringify(ws ? { workspaces: rows } : d, null, 2));
     return 0;
   }
-  const money = (n) => `$${Number(n ?? 0).toFixed(2)}`;
+  const money = (n) => fmtUsd(Number(n ?? 0), 2);
   const line = (s) => {
     if (!s.budget) return `${money(s.spentUsd)} spent this month ${c.dim("· no cap")}`;
     // Decided on the money, shown as a rounded percent: $995 of $1,000 rounds
@@ -31496,7 +31497,7 @@ async function billingInvoicesCmd(flags) {
   console.log(`\n  ${c.bold("credit purchases")}`);
   if (!receipts.length) console.log(`  ${c.dim("no payments yet")}`);
   for (const r of receipts) {
-    console.log(`  ${day(r.t)}  ${pad(`+$${Number(r.usd ?? 0).toFixed(2)}`, 10)} ${r.label ?? ""}`);
+    console.log(`  ${day(r.t)}  ${pad(`+${fmtUsd(Number(r.usd ?? 0), 2)}`, 10)} ${r.label ?? ""}`);
     console.log(`              ${r.receiptUrl ? c.dim(r.receiptUrl) : c.dim("no receipt — not paid by card")}`);
   }
   console.log(`\n  ${c.dim("a month's statement: foldrun billing statement [YYYY-MM] (--csv)")}\n`);

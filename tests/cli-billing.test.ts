@@ -37,7 +37,7 @@ test("what the platform says the account should hear is printed, in its words", 
   const r = await at(s.url, "billing");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /balance \$-376\.89/);
+  assert.match(r.out, /balance −\$376\.89/);
   assert.match(r.out, /the wallet is empty — new runs are refused until it is topped up/);
   assert.match(r.out, /models, compute are waived for this account/);
 });
