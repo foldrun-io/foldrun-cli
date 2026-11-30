@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [40.2.0] — 2026-11-30
+
+- feat(code): a model's longer prompt card in prices, estimates and the turn ceiling (FOL-604) ([4ac1691](https://github.com/foldrun-io/foldrun-cli/commit/4ac1691))
+
+### deps
+
+- @foldrun/core 34.1.0 ([e9cf11a](https://github.com/foldrun-io/foldrun-cli/commit/e9cf11a))
+
 ## [40.1.0] — 2026-11-30
 
 - feat(code): Sandbox run, Unsandboxed run, Cloud run, each with a row that moves while it runs (FOL-606) ([0d787c2](https://github.com/foldrun-io/foldrun-cli/commit/0d787c2))
