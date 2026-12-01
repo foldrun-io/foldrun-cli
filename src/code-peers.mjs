@@ -6,6 +6,7 @@
 // foldrun model — through the person's sign-in, paid by the plan credit — answers the question from it. The open
 // session never sees the exchange and is never written to. The answer is "what the transcript shows", not the session.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -152,14 +153,21 @@ export function transcriptTail(file, kind, chars = TAIL_CHARS) {
       const st = fs.fstatSync(fd);
       // Read from the end in blocks until enough readable text is gathered (a tool result can be megabytes).
       let end = st.size;
-      let carry = "";
+      /** The cut-off start of the later block, kept as bytes: a character may be split across the two blocks. */
+      let carry = Buffer.alloc(0);
       while (end > 0 && size < chars && st.size - end < 64 * 1024 * 1024) {
         const start = Math.max(0, end - 1_048_576);
         const buf = Buffer.alloc(end - start);
-        fs.readSync(fd, buf, 0, buf.length, start);
+        const read = fs.readSync(fd, buf, 0, buf.length, start);
         end = start;
-        const lines = (buf.toString("utf8") + carry).split("\n");
-        carry = end > 0 ? /** @type {string} */ (lines.shift()) : "";
+        let data = Buffer.concat([buf.subarray(0, read), carry]);
+        carry = Buffer.alloc(0);
+        if (end > 0) {
+          const nl = data.indexOf(10);
+          carry = nl < 0 ? data : data.subarray(0, nl);
+          data = nl < 0 ? Buffer.alloc(0) : data.subarray(nl + 1);
+        }
+        const lines = data.toString("utf8").split("\n");
         for (let i = lines.length - 1; i >= 0 && size < chars; i--) {
           const t = lineText(lines[i], kind);
           if (!t) continue;
@@ -217,36 +225,62 @@ export function inboxRoot(dir) {
   return dir ?? process.env.FOLDRUN_PEER_INBOX ?? path.join(process.env.FOLDRUN_HOME || path.join(os.homedir(), ".foldrun"), "peer-inbox");
 }
 
+const KINDS = new Set(["claude", "codex"]);
+
+/** One message is one file, `<id>.<time>-<pid>-<random>.msg`: written whole under another name and renamed into place, so a
+ *  reader never sees half a message, and taken by renaming it, so two writers or two readers never share a file. */
+const MSG = /\.msg$/;
+
 /** Leave a message for a session. @param {Kind} kind @param {string} id @param {string} text @param {string} from @param {{ dir?: string }} [o] */
 export function deliverToPeer(kind, id, text, from, o = {}) {
+  if (!KINDS.has(kind)) throw new Error(`not a program with sessions: ${JSON.stringify(kind)}`);
+  if (!CLAUDE_SESSION_ID.test(id)) throw new Error(`not a session id: ${JSON.stringify(id)}`);
   const dir = path.join(inboxRoot(o.dir), kind);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = path.join(dir, `${id}.jsonl`);
-  fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), from, text }) + "\n", { mode: 0o600 });
+  const name = `${id.toLowerCase()}.${String(Date.now()).padStart(15, "0")}-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
+  const tmp = path.join(dir, `${name}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify({ at: new Date().toISOString(), from, text }) + "\n", { mode: 0o600 });
+  const file = path.join(dir, `${name}.msg`);
+  fs.renameSync(tmp, file);
   return file;
 }
 
-/** Take what waits for a session (the file is emptied by a rename, so a message is read once). @param {Kind} kind @param {string} id @param {{ dir?: string }} [o] @returns {Array<{ at: string, from: string, text: string }>} */
+/** Take what waits for a session (each message is claimed by a rename, so it is read once, by one reader). @param {Kind} kind @param {string} id @param {{ dir?: string }} [o] @returns {Array<{ at: string, from: string, text: string }>} */
 export function takeInbox(kind, id, o = {}) {
-  const file = path.join(inboxRoot(o.dir), kind, `${id}.jsonl`);
-  const taking = `${file}.${process.pid}.taking`;
+  if (!KINDS.has(kind) || !CLAUDE_SESSION_ID.test(id)) return [];
+  const dir = path.join(inboxRoot(o.dir), kind);
+  const lower = id.toLowerCase();
+  let names = [];
   try {
-    fs.renameSync(file, taking);
+    names = fs.readdirSync(dir).filter((n) => n.startsWith(`${lower}.`) && (MSG.test(n) || n === `${lower}.jsonl`)).sort();
   } catch {
     return [];
   }
-  try {
-    return fs.readFileSync(taking, "utf8").split("\n").flatMap((l) => {
-      try {
-        const m = JSON.parse(l);
-        return typeof m?.text === "string" ? [{ at: String(m.at ?? ""), from: String(m.from ?? "another session"), text: m.text }] : [];
-      } catch {
-        return [];
+  /** @type {Array<{ at: string, from: string, text: string }>} */
+  const out = [];
+  for (const n of names) {
+    const taking = path.join(dir, `${n}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.taking`);
+    try {
+      fs.renameSync(path.join(dir, n), taking);
+    } catch {
+      continue; // another reader got it
+    }
+    try {
+      for (const l of fs.readFileSync(taking, "utf8").split("\n")) {
+        try {
+          const m = JSON.parse(l);
+          if (typeof m?.text === "string") out.push({ at: String(m.at ?? ""), from: String(m.from ?? "another session"), text: m.text });
+        } catch {
+          /* not a message */
+        }
       }
-    });
-  } finally {
-    fs.rmSync(taking, { force: true });
+    } catch {
+      /* unreadable: left out */
+    } finally {
+      fs.rmSync(taking, { force: true });
+    }
   }
+  return out;
 }
 
 /** What the hook prints for Claude Code: the waiting messages as context for the prompt, framed as information. @param {Array<{ at: string, from: string, text: string }>} msgs */
@@ -269,6 +303,10 @@ export function installClaudeHook(file) {
   } catch (e) {
     if (/** @type {any} */ (e)?.code !== "ENOENT") throw new Error(`${file} is not readable JSON — left as it is`);
   }
+  const shape = () => new Error(`${file} has hooks that are not in the usual shape — left as it is`);
+  if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error(`${file} is not readable JSON — left as it is`);
+  if (s.hooks !== undefined && (!s.hooks || typeof s.hooks !== "object" || Array.isArray(s.hooks))) throw shape();
+  if (s.hooks?.UserPromptSubmit !== undefined && !Array.isArray(s.hooks.UserPromptSubmit)) throw shape();
   const list = ((s.hooks ??= {}).UserPromptSubmit ??= []);
   if (JSON.stringify(list).includes("foldrun sessions hook claude")) return "already";
   list.push({ hooks: [{ type: "command", command: HOOK_COMMAND }] });

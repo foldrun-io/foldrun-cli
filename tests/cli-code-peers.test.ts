@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { peerRef, claudeRef, peerSessions, findPeer, lineText, transcriptTail, peerRequest, answerText, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "../src/code-peers.mjs";
 
 const CID = "8de16a69-d270-453c-a0d0-7f1f93ae54b2";
@@ -113,4 +114,68 @@ test("the hook is added to Claude Code's settings once, and the rest of the file
   assert.equal(s.hooks.UserPromptSubmit.length, 1);
   fs.writeFileSync(f, "{ broken");
   assert.throws(() => installClaudeHook(f), /not readable JSON/);
+});
+
+test("an id that is not a session UUID never reaches a file name", () => {
+  const parent = tmp();
+  const dir = path.join(parent, "inbox");
+  fs.mkdirSync(path.join(dir, "claude"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "secret.jsonl"), j({ at: "", from: "x", text: "keep me" }) + "\n");
+  fs.writeFileSync(path.join(dir, "claude", ".jsonl"), j({ at: "", from: "x", text: "empty id" }) + "\n");
+  for (const bad of ["../../evil", "../secret", "a/b", "", "abc", `${CID}/../x`, `${CID}x`]) {
+    assert.throws(() => deliverToPeer("claude", bad, "hi", "koder", { dir }), /session id/, JSON.stringify(bad));
+    assert.deepEqual(takeInbox("claude", bad, { dir }), [], JSON.stringify(bad));
+  }
+  assert.throws(() => deliverToPeer("../x" as any, CID, "hi", "koder", { dir }), /program/);
+  assert.deepEqual(takeInbox("../x" as any, CID, { dir }), []);
+  assert.ok(fs.existsSync(path.join(dir, "secret.jsonl")), "a file outside the inbox was taken");
+  assert.ok(fs.existsSync(path.join(dir, "claude", ".jsonl")));
+  assert.deepEqual(fs.readdirSync(parent), ["inbox"], "a file was written outside the inbox");
+});
+
+test("messages from several writers at once are none lost while the hook takes them", async () => {
+  const dir = tmp();
+  const mod = new URL("../src/code-peers.mjs", import.meta.url).href;
+  const script = `import { deliverToPeer } from ${JSON.stringify(mod)}; for (let i = 0; i < 200; i++) deliverToPeer("claude", ${JSON.stringify(CID)}, "m" + process.pid + "-" + i + "-" + "z".repeat(200), "w", { dir: ${JSON.stringify(dir)} });`;
+  const kids = Array.from({ length: 6 }, () => new Promise<void>((res) => spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore" }).on("exit", () => res())));
+  let finished = false;
+  Promise.all(kids).then(() => (finished = true));
+  const seen = new Set<string>();
+  let n = 0;
+  while (!finished) {
+    for (const m of takeInbox("claude", CID, { dir })) (n++, seen.add(m.text));
+    await new Promise((r) => setImmediate(r));
+  }
+  for (const m of takeInbox("claude", CID, { dir })) (n++, seen.add(m.text));
+  assert.equal(seen.size, 1200, `lost ${1200 - seen.size}`);
+  assert.equal(n, 1200, "a message was handed over twice");
+});
+
+test("a multi-byte character cut by a read block does not corrupt the line", () => {
+  const home = tmp();
+  const f = path.join(home, `${CID}.jsonl`);
+  const a = j({ type: "user", message: { role: "user", content: "é".repeat(3000) } });
+  const prefix = a.indexOf("é");
+  // The noise line is sized so the last 1 MiB block starts in the middle of an "é" of the first line.
+  const noise = j({ type: "x", pad: "" });
+  const L = 1_048_576 + prefix + 1501 * 2 + 1 - Buffer.byteLength(a) - 2 - Buffer.byteLength(noise);
+  fs.writeFileSync(f, a + "\n" + noise.slice(0, -2) + "p".repeat(L) + '"}' + "\n");
+  const t = transcriptTail(f, "claude");
+  assert.ok(t.includes("é".repeat(3000)), "the line was mangled at the block edge");
+});
+
+test("a settings file whose hooks are not in the usual shape is refused, not half-written", () => {
+  for (const body of ["null", "[]", '{"hooks":[]}', '{"hooks":{"UserPromptSubmit":{}}}']) {
+    const f = path.join(tmp(), "settings.json");
+    fs.writeFileSync(f, body);
+    assert.throws(() => installClaudeHook(f), /not readable JSON|not in the usual shape/, body);
+    assert.equal(fs.readFileSync(f, "utf8"), body);
+  }
+});
+
+test("lines that are valid JSON but not a message are skipped", () => {
+  for (const l of ["null", "5", '"s"', "[]", j({ type: "user", message: null }), j({ type: "user", message: { role: "user", content: [null, 3, { text: 1 }] } }), j({ type: "response_item", payload: null })]) {
+    assert.equal(lineText(l, "claude"), null, l);
+    assert.equal(lineText(l, "codex"), null, l);
+  }
 });
