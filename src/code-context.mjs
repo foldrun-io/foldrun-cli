@@ -26,9 +26,38 @@ const MAX_COMMANDS = 60;
 const NAME = /^[a-z0-9][a-z0-9_:-]{0,63}$/;
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
 
-/** The folders from the repository's top down to `dir` (just `dir` outside git). */
+/** @type {Map<string, string[]>} */
+const downCache = new Map();
+/** The nearest `.git` above `here` (a folder, or the file a worktree has), "" when there is none: what decides where git's top is. */
+function nearestDotGit(/** @type {string} */ here) {
+  for (let d = here; ; d = path.dirname(d)) {
+    try {
+      fs.lstatSync(path.join(d, ".git"));
+      return d;
+    } catch {
+      /* none here */
+    }
+    if (path.dirname(d) === d) return "";
+  }
+}
+
+/**
+ * The folders from the repository's top down to `dir` (just `dir` outside git). Asking git costs a process each time (a
+ * turn asks 2 to 5 times for the same folder, 20 ms to 60 ms each, and waits for each), so the answer is kept for as long as
+ * the nearest `.git` above `dir` and git's environment are the same — an `git init` or a removed `.git` since is seen.
+ */
 export function foldersDown(/** @type {string} */ dir) {
   const here = path.resolve(dir);
+  const key = [here, nearestDotGit(here), process.env.GIT_DIR ?? "", process.env.GIT_WORK_TREE ?? "", process.env.GIT_CEILING_DIRECTORIES ?? ""].join("\0");
+  const kept = downCache.get(key);
+  if (kept) return [...kept];
+  const found = foldersDownFresh(here);
+  if (downCache.size > 50) downCache.clear();
+  downCache.set(key, found);
+  return [...found];
+}
+
+function foldersDownFresh(/** @type {string} */ here) {
   const r = spawnSync("git", ["-C", here, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
   let top = r.status === 0 ? String(r.stdout).trim() : "";
   try {
