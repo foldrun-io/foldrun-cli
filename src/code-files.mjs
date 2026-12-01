@@ -23,6 +23,87 @@ function fileIdentity(st) {
   return `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
 }
 
+// A file dropped on the terminal that macOS removes within seconds — the floating screenshot thumbnail lives in
+// /var/folders/…/TemporaryItems/NSIRD_screencaptureui_*/ and is gone before Enter (owner, 1 Dec 2026; FOL-500). The
+// moment its path reaches the line it is copied to koder's own folder, and the message is read from the copy.
+
+/** Where kept copies go, and how long they stay. */
+export function droppedDir(env = process.env, home = os.homedir()) {
+  const base = typeof env.XDG_STATE_HOME === "string" && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(home, ".local", "state");
+  return path.join(base, "foldrun", "dropped");
+}
+const DROP_KEEP_MS = 3 * 24 * 3600_000;
+const DROP_BYTES_MAX = 100 * 1024 * 1024;
+/** Paths inside a volatile temp folder, with "\ " or whole quotes for spaces. */
+const VOLATILE = /(?:'(\/[^'\n]*\/TemporaryItems\/[^'\n]+)'|"(\/[^"\n]*\/TemporaryItems\/[^"\n]+)"|(\/(?:\\ |[^\s'"\\])*\/TemporaryItems\/(?:\\ |[^\s'"\\])+))/g;
+/** @type {Map<string, string>} original path -> kept copy */
+const keptCopies = new Map();
+
+/** Copy what the text names in a volatile folder, now. Returns the copies made. @param {string} text */
+export function keepDropped(text, dir = droppedDir()) {
+  /** @type {string[]} */
+  const made = [];
+  if (!text.includes("/TemporaryItems/")) return made;
+  for (const m of text.matchAll(VOLATILE)) {
+    const orig = (m[1] ?? m[2] ?? (m[3] ?? "").replace(/\\ /g, " ")).trim();
+    if (!orig || keptCopies.has(orig) || !fileKindOf(orig)) continue;
+    try {
+      const st = fs.statSync(orig);
+      if (!st.isFile() || st.size > DROP_BYTES_MAX) continue;
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const to = path.join(dir, `${Date.now()}-${path.basename(orig).replace(/[^\w.\- ]/g, "_")}`);
+      fs.copyFileSync(orig, to);
+      keptCopies.set(orig, to);
+      made.push(to);
+    } catch {
+      /* already gone, or unreadable: the line is read as before */
+    }
+  }
+  return made;
+}
+
+/** The kept copy of a path that was dropped, when there is one. @param {string} file */
+export function keptCopyOf(file) {
+  const to = keptCopies.get(file);
+  return to && fs.existsSync(to) ? to : undefined;
+}
+
+/** Copies older than three days go, so the folder never grows. */
+export function pruneDropped(dir = droppedDir(), now = Date.now()) {
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      const full = path.join(dir, f);
+      try { if (now - fs.statSync(full).mtimeMs > DROP_KEEP_MS) fs.rmSync(full, { force: true }); } catch { /* next */ }
+    }
+  } catch { /* none yet */ }
+}
+
+let watching = false;
+/**
+ * Look at every chunk the terminal sends, before the line reads it, and keep what it drops at once. The chunk is only
+ * looked at — the stream is not paused, read or changed. A path cut across two chunks is joined from the last 1 KB.
+ * @param {NodeJS.ReadStream} stdin
+ */
+export function watchDrops(stdin = process.stdin) {
+  if (watching) return;
+  watching = true;
+  pruneDropped();
+  const emit = stdin.emit;
+  let tail = "";
+  stdin.emit = function (/** @type {any} */ ev, /** @type {any} */ ...a) {
+    if (ev === "data") {
+      try {
+        const text = typeof a[0] === "string" ? a[0] : Buffer.isBuffer(a[0]) ? a[0].toString("utf8") : "";
+        if (text) {
+          keepDropped(tail + text);
+          tail = (tail + text).slice(-1024);
+        }
+      } catch { /* never in the way of a key */ }
+    }
+    return emit.call(this, ev, ...a);
+  };
+}
+
 /** @typedef {{ raw: string, file: string, real: string, link: boolean, inside: boolean, id: string, kind: FileKind, bytes: number, typed: boolean }} FoundFile */
 
 /** At most this many files are taken from one message. */
@@ -63,7 +144,9 @@ export function filesIn(line, dir) {
     if (!at && !/^(\/|~\/|\.{1,2}\/)/.test(word)) continue;
     const kind = fileKindOf(word);
     if (!kind) continue;
-    const file = path.resolve(dir, word.startsWith("~/") ? path.join(os.homedir(), word.slice(2)) : word);
+    let file = path.resolve(dir, word.startsWith("~/") ? path.join(os.homedir(), word.slice(2)) : word);
+    // Dropped from a folder macOS empties at once: the copy made when it arrived.
+    file = keptCopyOf(file) ?? file;
     let st;
     let real;
     let link = false;

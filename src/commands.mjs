@@ -14,7 +14,7 @@ import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, do
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE } from "./code-session.mjs";
-import { filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
+import { watchDrops, filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
@@ -27799,6 +27799,8 @@ async function readCodeMessage(state, completer, s) {
     // ssh the 30 ms grouping alone can split it). On only while this prompt
     // waits — a !command or the next program never sees the marks.
     const bracketed = Boolean(process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== "dumb");
+    // A screenshot dropped from macOS's thumbnail is kept the moment its path arrives (FOL-500).
+    if (process.stdin.isTTY) watchDrops(process.stdin);
     let pasting = false;
     const onKey = (/** @type {unknown} */ _s, /** @type {{ name?: string } | undefined} */ key) => {
       // After readline has taken the key: the list follows what is on the line.
