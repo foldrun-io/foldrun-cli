@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.1.1] — 2026-12-01
+
+### ci
+
+- security gate header synced from foldrun-infra (no CircleCI mention) ([669f593](https://github.com/foldrun-io/foldrun-cli/commit/669f593))
+
 ## [44.1.0] — 2026-12-01
 
 ### feat
