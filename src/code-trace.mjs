@@ -148,6 +148,14 @@ export function turnTrace(/** @type {{ turn?: unknown, where?: string, model?: s
         },
       };
     },
+    /** Milliseconds since anything moved (a message, a response, a body chunk, a key). */
+    idleFor() {
+      return Date.now() - lastMove;
+    },
+    /** What is open now: tools running, model requests in flight. */
+    open() {
+      return { tools: tools.size, requests: requests.size };
+    },
     /** Something happened that is not a message (a key, an answer to a question). */
     move() {
       lastMove = Date.now();
