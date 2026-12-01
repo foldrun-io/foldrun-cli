@@ -227,9 +227,12 @@ export function inboxRoot(dir) {
 
 const KINDS = new Set(["claude", "codex"]);
 
-/** One message is one file, `<id>.<time>-<pid>-<random>.msg`: written whole under another name and renamed into place, so a
+/** One message is one file, `<id>.<time>-<count>-<pid>-<random>.msg`: written whole under another name and renamed into place, so a
  *  reader never sees half a message, and taken by renaming it, so two writers or two readers never share a file. */
 const MSG = /\.msg$/;
+
+/** How many messages this process has left: the order of two sent in the same millisecond. */
+let deliverSeq = 0;
 
 /** Leave a message for a session. @param {Kind} kind @param {string} id @param {string} text @param {string} from @param {{ dir?: string }} [o] */
 export function deliverToPeer(kind, id, text, from, o = {}) {
@@ -237,7 +240,8 @@ export function deliverToPeer(kind, id, text, from, o = {}) {
   if (!CLAUDE_SESSION_ID.test(id)) throw new Error(`not a session id: ${JSON.stringify(id)}`);
   const dir = path.join(inboxRoot(o.dir), kind);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const name = `${id.toLowerCase()}.${String(Date.now()).padStart(15, "0")}-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
+  // The time, then this process's own count: two messages sent in the same millisecond keep the order they were sent in.
+  const name = `${id.toLowerCase()}.${String(Date.now()).padStart(15, "0")}-${String(++deliverSeq).padStart(9, "0")}-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
   const tmp = path.join(dir, `${name}.tmp`);
   fs.writeFileSync(tmp, JSON.stringify({ at: new Date().toISOString(), from, text }) + "\n", { mode: 0o600 });
   const file = path.join(dir, `${name}.msg`);

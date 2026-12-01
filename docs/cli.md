@@ -1195,6 +1195,30 @@ Find, Search, List, Write, Edit, Find symbol) and tools that only talk to you
 (Ask you, Todos, Message a session, peers, history) carry no tag. A
 `/where cloud` turn says it is in the cloud once; its lines carry no tag.
 
+**The tags stand in one column.** In a terminal, every tag ends at the same
+place, one cell from the right edge, however long the line before it. A
+summary too long for the room before the tag goes on in the rows below,
+under its first word; words are never cut, nor is the tag pushed off the
+row (only a single word wider than a whole row, such as a long URL, is
+broken). A terminal too narrow for even a short summary beside the tag puts
+the tag on a row of its own, at the right. The working rows of running jobs
+put their tags in the same column. With no terminal (`-p`, output to a pipe
+or a file) a line stays plain text: `● Run npm test · sandbox`, the tag
+straight after the words.
+
+**Agents started and returned are said in words.** When the agent's reply
+hands work to sub-agents or cloud jobs, one line under its tool lines says how
+many and where, before each one's own row (its run id and what it was given):
+`◆ Started 2 agents here and 1 in the cloud`, `◆ Started 1 agent in the
+cloud`, `◆ Started 3 agents here`. Sub-agents on this computer run one after
+another, in the order asked; one that is refused or not started says so in
+its own row. When one ends, its line says what came of it first, then the
+details: `✓ The cloud agent coder returned · cloud run #1 · run-… · 4m 52s · $0.12`, `✓ The
+local agent reviewer returned · 12s · 3 model calls`, `✗ The cloud agent
+coder failed: <why> · run-… · 1m 3s · $0.02`. A `/where cloud` turn says the
+same of the agents its cloud agent hands work to (`◆ Started 2 agents in the
+cloud`, `✓ The cloud agent fixer returned · 12s`), before the call's own line.
+
 Every title is in [What each tool is called](tools#what-each-tool-is-called).
 
 - `sandbox`: a command inside this session's sandbox, a
