@@ -68,7 +68,7 @@ test("keys ls shows created, last used, expires and scope", async () => {
   const s = await serve({
     "/v1/keys": () => ({
       keys: [
-        { id: "k1", prefix: "fr_api_abcdef12", label: "ci", role: "editor", workspaces: ["leads"], createdAt: "2026-09-01T00:00:00Z", createdBy: "owner@acme.test", revokedAt: null, expiresAt: "2026-12-01T00:00:00Z", lastUsedAt: "2026-09-30T10:00:00Z", lastIp: "203.0.113.0/24" },
+        { id: "k1", prefix: "fr_api_abcdef12", label: "ci", role: "editor", workspaces: ["leads"], createdAt: "2026-09-01T00:00:00Z", createdBy: "owner@acme.test", revokedAt: null, expiresAt: "2099-12-01T00:00:00Z", lastUsedAt: "2026-09-30T10:00:00Z", lastIp: "203.0.113.0/24" },
         { id: "k2", prefix: "fr_api_00000000", label: "old", role: "admin", workspaces: null, createdAt: "2026-01-01T00:00:00Z", revokedAt: null, expiresAt: "2026-02-01T00:00:00Z", lastUsedAt: null },
       ],
     }),
@@ -77,7 +77,7 @@ test("keys ls shows created, last used, expires and scope", async () => {
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /live\s+k1\s+fr_api_abcdef12…\s+ci\s+editor · leads/);
-  assert.match(r.out, /created 2026-09-01 · last used 2026-09-30 from 203\.0\.113\.0\/24 · expires 2026-12-01/);
+  assert.match(r.out, /created 2026-09-01 · last used 2026-09-30 from 203\.0\.113\.0\/24 · expires 2099-12-01/);
   assert.match(r.out, /expired\s+k2[\s\S]*last used never · expires 2026-02-01/);
 });
 
