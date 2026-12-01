@@ -3810,7 +3810,7 @@ export function toolSummary(input) {
  * Set by foldrun code for the length of a turn: its live lines read as a
  * person would say them (● Run npm test  2.4s), with the sandbox's own
  * paths taken off and the main agent's name left out (19 Nov 2026).
- * @type {{ agent: string, bareTools?: boolean, said?: string[] } | null}
+ * @type {{ agent: string, bareTools?: boolean, said?: string[], starts?: number } | null}
  */
 let codeView = null;
 
@@ -3875,13 +3875,14 @@ function codeToolLine(start, done, agent) {
   const call = callName(start?.text ?? done?.text, input, { cloud: codeView != null }, start?.display ?? done?.display);
   const name = call.label;
   const mark = done?.err ? c.red("●") : call.hue("●");
-  const base = `  ${mark} ${who}${c.bold(c.white(clipLine(name)))}${what ? ` ${c.grey(clipLine(what))}` : ""}`;
-  // The place last on the line, after the time (Codex).
-  const line = `${base}${secs >= 1 ? `  ${c.grey(formatSecs(secs))}` : ""}${call.tag}`;
+  const head = `  ${mark} ${who}${c.bold(c.white(clipLine(name)))}`;
+  const base = `${head}${what ? ` ${c.grey(clipLine(what))}` : ""}`;
+  // The place last on the line, after the time (Codex), in the screen's tag column (FOL-636).
+  const line = taggedLine(head, what ? clipLine(what) : "", c.grey, secs >= 1 ? `  ${c.grey(formatSecs(secs))}` : "", call.place);
   // Nothing to tell this call from the one before (no file or command
   // shown): a row of them prints as one line with a count (19 Nov 2026,
   // five "● Run" lines in a row). Folded by the qualified wire name, agent, place and the call's resolved id, variant and params (the action is in the variant) — never by the title.
-  if (codeView && !what && !done?.err) BARE.set(line, { key: `${agent}\n${who}${call.wire}\n${call.place}\n${call.id}\n${call.variant}\n${JSON.stringify(call.params)}`, base, where: call.tag, plainWhere: call.place, label: `${who ? `[${agent}] ` : ""}${name}` });
+  if (codeView && !what && !done?.err) BARE.set(line, { key: `${agent}\n${who}${call.wire}\n${call.place}\n${call.id}\n${call.variant}\n${JSON.stringify(call.params)}`, base, fold: (/** @type {number} */ n) => taggedLine(head, "", c.grey, ` ${c.dim(`×${n}`)}`, call.place), plainWhere: call.place, label: `${who ? `[${agent}] ` : ""}${name}` });
   return line;
 }
 
@@ -3890,6 +3891,187 @@ function placeTag(/** @type {string} */ place) {
   if (!place) return "";
   const hue = place === "sandbox" ? c.green : place === "outside sandbox" ? c.amber : c.cyan;
   return ` ${c.grey("·")} ${hue(place)}`;
+}
+
+/** Set for a script's turn (-p, stream-json in): its lines stay plain text, with no padding, even at a terminal (FOL-636). */
+let scriptedScreen = false;
+
+/** Cells kept free right of the place tags: the tool lines' tags end where the working rows' do (FOL-636). */
+const TAG_MARGIN = 1;
+
+/**
+ * How wide the screen is for laying tool lines out (FOL-636): 0 when there is no terminal (a pipe, a log, a script's
+ * turn), so a line keeps its plain " · <place>" end. A pty that reports no size (0) falls back on COLUMNS, then 80.
+ */
+function tagColumns() {
+  if (scriptedScreen || !process.stdout.isTTY) return 0;
+  const env = Number(process.env.COLUMNS);
+  return process.stdout.columns || (Number.isFinite(env) && env > 0 ? Math.floor(env) : 80);
+}
+
+/**
+ * Plain words broken into rows (FOL-636): the first row `first` cells wide, the rest `rest` wide, at spaces only. A
+ * word is cut only when it is wider than a whole row by itself (a long URL), never to make it fit the row it is on.
+ * @param {string} words @param {number} first @param {number} rest @returns {string[]}
+ */
+export function wrapWords(words, first, rest) {
+  /** @type {string[]} */
+  const rows = [""];
+  let room = Math.max(1, first);
+  const full = Math.max(1, rest);
+  for (const word of words.split(" ").filter(Boolean)) {
+    const now = /** @type {string} */ (rows.at(-1));
+    const w = displayWidth(word);
+    if (displayWidth(now) + (now ? 1 : 0) + w <= room) {
+      rows[rows.length - 1] = now ? `${now} ${word}` : word;
+      continue;
+    }
+    // Not on this row: the next one, whole, when a whole row holds it (the first row may stay empty for it).
+    if (now || (w > room && w <= full)) {
+      rows.push("");
+      room = full;
+    }
+    if (w <= room) {
+      rows[rows.length - 1] = word;
+      continue;
+    }
+    // Wider than any row: cut, cell by cell, into rows of its own.
+    let piece = "";
+    for (const [ch] of cellsOf(word)) {
+      if (piece && displayWidth(piece + ch) > room) {
+        rows[rows.length - 1] = piece;
+        rows.push("");
+        room = full;
+        piece = "";
+      }
+      piece += ch;
+    }
+    rows[rows.length - 1] = piece;
+  }
+  return rows;
+}
+
+/**
+ * One tool line with its place tag in the screen's one tag column (FOL-636; owner, 1 Dec 2026: "these tags to be in one
+ * column so if the text is big to go the next step"). Every tag ends at the same column (the width less TAG_MARGIN);
+ * a summary too long for the room before it goes on in the rows below, under the summary's first word. A screen too
+ * narrow for even a short summary beside the tag puts the tag on a row of its own, right-aligned. With no terminal
+ * (`cols` 0) the line is as it always was: the tag straight after the words.
+ * @param {string} head the painted start (indent, mark, title)
+ * @param {string} words the summary in plain text, one line; "" for none
+ * @param {(x: string) => string} paint how the summary is coloured
+ * @param {string} tail painted, kept whole after the summary (its time); "" for none
+ * @param {string} place where it ran ("sandbox", "outside sandbox", "cloud"); "" for no tag
+ * @returns {string} one or more rows, joined by newlines
+ */
+export function taggedLine(head, words, paint, tail, place, cols = tagColumns()) {
+  const said = words ? ` ${paint(words)}` : "";
+  if (!place || !cols) return `${head}${said}${tail}${placeTag(place)}`;
+  const tag = placeTag(place);
+  const right = Math.max(1, cols - TAG_MARGIN);
+  const tagW = displayWidth(` · ${place}`);
+  const headW = displayWidth(plainText(head));
+  const tailW = displayWidth(plainText(tail));
+  const indent = " ".repeat(headW + 1);
+  const restRoom = right - headW - 1;
+  const firstRoom = right - tagW - headW - (words ? 1 : 0);
+  /** Rows of the summary (and its time) at the widths given; the time stays whole, on the last row or one of its own. */
+  const lay = (/** @type {number} */ first) => {
+    const rows = words ? wrapWords(words, first, restRoom).map((t) => ({ t, tail: "" })) : [{ t: "", tail: "" }];
+    if (tail) {
+      const last = /** @type {{ t: string, tail: string }} */ (rows.at(-1));
+      const room = rows.length === 1 ? first : restRoom;
+      if (displayWidth(last.t) + tailW <= room) last.tail = tail;
+      else rows.push({ t: "", tail: tail.replace(/^ +/, "") });
+    }
+    return rows;
+  };
+  const row = (/** @type {{ t: string, tail: string }} */ r, /** @type {boolean} */ lead) => `${lead ? head : indent}${r.t ? `${lead ? " " : ""}${paint(r.t)}` : ""}${r.tail}`;
+  const cells = (/** @type {{ t: string, tail: string }} */ r) => displayWidth(r.t) + (r.t ? 1 : 0) + displayWidth(plainText(r.tail));
+  // Too narrow for a short summary beside the tag (or a title too long for it): the tag on a row of its own.
+  if (firstRoom < (words || tail ? Math.min(12, displayWidth(words) + tailW) : 0) || headW + tagW > right) {
+    const rows = lay(Math.max(1, restRoom));
+    const out = rows.map((r, i) => row(r, i === 0));
+    return [...out, `${" ".repeat(Math.max(0, right - tagW))}${tag}`].join("\n");
+  }
+  const rows = lay(firstRoom);
+  const top = /** @type {{ t: string, tail: string }} */ (rows[0]);
+  const pad = " ".repeat(Math.max(0, right - tagW - headW - cells(top)));
+  return [`${row(top, true)}${pad}${tag}`, ...rows.slice(1).map((r) => row(r, false))].join("\n");
+}
+
+/**
+ * How many agents a turn started and where, in words (FOL-636; owner: "talk to people saying … i lodged x agent local
+ * and x in the cloud"): "Started 2 agents here and 1 in the cloud", "Started 1 agent in the cloud", "Started 3 agents here".
+ * @param {number} here @param {number} cloud @returns {string} "" when none
+ */
+export function startedSentence(here, cloud) {
+  const agents = (/** @type {number} */ n) => `${n} agent${n === 1 ? "" : "s"}`;
+  if (here > 0 && cloud > 0) return `Started ${agents(here)} here and ${cloud} in the cloud`;
+  if (here > 0) return `Started ${agents(here)} here`;
+  if (cloud > 0) return `Started ${agents(cloud)} in the cloud`;
+  return "";
+}
+
+/**
+ * How many agents one model reply starts, here and in the cloud (FOL-636): each `agent` call the turn can run (a
+ * cloud one only where the turn has no spend ceiling, none past the turn's limit of sub-agents), and each task of a
+ * `cloud_jobs` start (not a wait). @param {Array<{ name?: unknown, input?: unknown }>} calls
+ * @param {{ agent: (input: unknown) => any, cloud: (input: unknown) => any, left: number, capped: boolean }} how
+ * @returns {{ here: number, cloud: number }}
+ */
+export function agentStarts(calls, how) {
+  let here = 0;
+  let cloud = 0;
+  let left = how.left;
+  for (const b of calls) {
+    if (b.name === AGENT_TOOL) {
+      const job = how.agent(b.input ?? {});
+      if (!job || "problem" in job || left-- <= 0) continue;
+      if (job.where === "cloud") cloud += how.capped ? 0 : 1;
+      else here++;
+    } else if (b.name === CLOUD_AGENTS_TOOL && !how.capped) {
+      const job = how.cloud(b.input ?? {});
+      if (job && !("problem" in job) && !("wait" in job)) cloud += Array.isArray(job.tasks) ? job.tasks.length : 0;
+    }
+  }
+  return { here, cloud };
+}
+
+/**
+ * What came of one agent, in words, before its details (FOL-636): "The cloud agent coder returned", "The local agent
+ * reviewer failed: <why>". @param {{ where: "cloud" | "local", name: string, ok: boolean, why?: string }} a
+ */
+export function returnedSentence({ where, name, ok, why = "" }) {
+  const who = `The ${where} agent ${plainText(name).replace(/\s+/g, " ").trim() || "(unnamed)"}`;
+  return ok ? `${who} returned` : `${who} failed${why ? `: ${clipLine(why.replace(/\s+/g, " ").trim())}` : ""}`;
+}
+
+/** The sentence, then the details, on one row: ✓ or ✗, the sentence in white, the rest grey. @param {Parameters<typeof returnedSentence>[0]} a @param {string[]} details */
+function returnedRow(a, details) {
+  const more = details.filter(Boolean);
+  return `  ${a.ok ? c.green("✓") : c.red("✗")} ${c.white(returnedSentence(a))}${more.length ? c.grey(` · ${more.join(" · ")}`) : ""}`;
+}
+
+/** Why a cloud run did not finish, for the sentence: its own error when it has one, else how it ended. @param {any} run */
+function runWhy(run) {
+  const own = (run?.steps ?? []).map((/** @type {any} */ x) => (typeof x?.error === "string" ? x.error : "")).filter(Boolean);
+  const said = typeof run?.error === "string" && run.error ? run.error : own.at(-1);
+  return said ? String(said).split("\n")[0] ?? "" : `the run ended ${plainText(String(run?.status ?? "unknown"))}`;
+}
+
+/** Why a sub-agent on this computer did not finish: the engine's first error, else that it did not. @param {any} res */
+function subWhy(res) {
+  const first = Array.isArray(res?.errors) && res.errors[0] ? plainText(String(res.errors[0])) : "";
+  return first || "it did not finish";
+}
+
+/** The tag column for a row drawn in place (the working rows): padding before the tag, never a wrap. @param {string} line @param {string} place @param {number} cols */
+function padToTag(line, place, cols) {
+  if (!place) return line;
+  const used = displayWidth(plainText(line));
+  const tagW = displayWidth(` · ${place}`);
+  return `${line}${" ".repeat(Math.max(0, cols - used - tagW))}${placeTag(place)}`;
 }
 
 /**
@@ -3991,7 +4173,7 @@ function codeHeader(/** @type {Array<[string, string, string]>} */ rows) {
 
 /** Live lines that are a bare tool call, by their text: what liveLog folds. */
 const BARE = new Map();
-/** @type {{ key: string, base: string, where?: string, plainWhere?: string, label: string, line: string, n: number } | null} */
+/** @type {{ key: string, base: string, fold?: (n: number) => string, plainWhere?: string, label: string, line: string, n: number } | null} */
 let bareRow = null;
 
 /** Print a live line; in the code view a row of the same bare call is one line, with ×n. */
@@ -4019,9 +4201,31 @@ export function tickerDoing(/** @type {{ label: string, n: number, plainWhere?: 
 /** The row of bare calls being counted is printed: something else comes next. */
 function flushBare() {
   if (!bareRow) return;
-  const { line, base, n, where } = bareRow;
+  const { line, base, n, fold } = bareRow;
   bareRow = null;
-  console.log(n > 1 ? `${base} ${c.dim(`×${n}`)}${where ?? ""}` : line);
+  console.log(n > 1 ? (fold ? fold(n) : `${base} ${c.dim(`×${n}`)}`) : line);
+}
+
+/**
+ * The agent a recorded call hands work to (FOL-636): a delegate call's name (the recorded display's, or the one in the
+ * tool's name or input); null when the call is not a delegation. @param {any} e @returns {string | null}
+ */
+function delegatedTo(e) {
+  if (e?.type !== "tool") return null;
+  const input = toolInput(e.io?.input);
+  const t = titleOf(e.text, input, e.display);
+  if (t.id !== "delegate") return null;
+  const named = /** @type {any} */ (t.params)?.name;
+  const asked = [input.agent, input.subagent_type, input.name].find((x) => typeof x === "string" && x.trim());
+  return plainText(String(named || asked || "")).trim() || "(unnamed)";
+}
+
+/** The cloud view's agents started since it last said so, as one line (FOL-636); "" when none. */
+function cloudStartsLine() {
+  const n = codeView?.starts ?? 0;
+  if (!codeView || !n) return "";
+  codeView.starts = 0;
+  return `  ${c.violet("◆")} ${c.white(startedSentence(0, n))}`;
 }
 
 function eventLine(e, rawAgent, open) {
@@ -4030,12 +4234,21 @@ function eventLine(e, rawAgent, open) {
     if (e.type === "tool" && e.call != null) {
       if (e.ms == null) {
         open.set(e.call, { agent, e });
+        // An agent the cloud agent hands work to: counted, and said in one sentence at the frame's end (FOL-636).
+        if (delegatedTo(e) != null) codeView.starts = (codeView.starts ?? 0) + 1;
         return null;
       }
       const opened = open.get(e.call);
       const start = opened?.e;
       open.delete(e.call);
-      return codeToolLine(start ?? e, e, opened?.agent || agent);
+      const line = codeToolLine(start ?? e, e, opened?.agent || agent);
+      // What came of it in words, before the call's own line (FOL-636): everything in a cloud turn runs in the cloud.
+      const to = delegatedTo(start ?? e);
+      if (to == null) return line;
+      const head = cloudStartsLine();
+      const secs = Number(e.ms) / 1000;
+      const done = returnedRow({ where: "cloud", name: to, ok: !e.err, why: e.err && typeof e.io?.output === "string" ? plainText(e.io.output.split("\n")[0] ?? "") : "" }, [secs >= 1 ? formatSecs(secs) : ""]);
+      return [head, done, line].filter(Boolean).join("\n");
     }
     if (e.type === "tool") return codeToolLine(e, e, agent);
     if (e.type === "error") return `  ${c.red("✗")} ${clipLine(folderRelative(friendlyError(e.text)))}`;
@@ -4150,8 +4363,16 @@ export function printNew(run, seen, open = new Map(), { skipResult = false, quie
     // print the reply as a line, then again in full (seen 19 Nov 2026).
     if (!note && !(step === replying && e.type === "error")) release(e);
     const line = eventLine(e, step.agent, open);
+    // Agents started before this line are said before it (FOL-636).
+    if (line != null) {
+      const before = cloudStartsLine();
+      if (before) liveLog(before);
+    }
     liveLog(line);
   }
+  // The agents the cloud agent started in this frame, in one sentence (FOL-636).
+  const startedNow = cloudStartsLine();
+  if (startedNow) liveLog(startedNow);
 }
 
 /** An info note that something was refused or went wrong (a `limits:`
@@ -17118,7 +17339,7 @@ async function codeTurn(s, task, include = []) {
     cancel.runId = runId;
     if (cancel.asked) stop(); // pressed while the run was being started
     s.lastRun = runId;
-    console.log(`  ${c.violet("◆")} ${c.grey(`${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`)}${placeTag("cloud")}\n`);
+    console.log(`${taggedLine(`  ${c.violet("◆")}`, `${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`, c.grey, "", "cloud")}\n`);
     run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`);
     seen = new Map();
     open = new Map();
@@ -17818,7 +18039,8 @@ export async function runCloudSub(s, job, signal, h) {
     costNote(s, cloudRow({ kind: "cloud-agent", turn: costTurn(s), label: String(job.agent), run }));
     s.here.cloudAgents = (s.here.cloudAgents ?? 0) + 1;
     const ok = run.status === "completed";
-    h.say(`  ${ok ? c.green("✓") : c.red("✗")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${plainText(String(run.status))} · ${formatSecs((Date.now() - t0) / 1000)} · ${formatCost(cost)}`)}`);
+    // What came of it in words first, then its run, time and cost (FOL-636).
+    h.say(returnedRow({ where: "cloud", name: String(job.agent), ok, why: ok ? "" : runWhy(run) }, [String(id), formatSecs((Date.now() - t0) / 1000), formatCost(cost)]));
     if (!ok) return { text: `The cloud sub-agent did not finish (run ${id}: ${plainText(String(run.status))}).${reply ? ` What it said:\n\n${reply.slice(0, AGENT_ANSWER_MAX)}` : ""}`, isError: true };
     return { text: `${(reply || "(it gave no answer)").slice(0, AGENT_ANSWER_MAX)}${reply.length > AGENT_ANSWER_MAX ? "\n[cut: the answer was longer]" : ""}\n\n[cloud run ${id} · it ran in the project's sandbox and saw none of this folder; anything it made there stayed there]`, isError: false };
   } catch (err) {
@@ -19408,7 +19630,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       const tag = placeTag(jw.place);
       const room = cols - displayWidth(`    ⠋ ${jw.word}${jw.rest} · `) - displayWidth(tail) - displayWidth(plainText(tag));
       const label = room > 8 ? clipCells(oneLine(j.label), room) : "";
-      return `    ${spin} ${jw.hue(`${jw.word}${jw.rest}`)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}${tag}`;
+      // The tag in the tag column, as the tool lines have it (FOL-636): padded, never wrapped (a drawn row is one row).
+      return padToTag(`    ${spin} ${jw.hue(`${jw.word}${jw.rest}`)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}`, jw.place, cols);
     });
     if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides these`)}`);
     const jobTexts = jobLines.map((l) => plainText(l));
@@ -21929,10 +22152,11 @@ export async function startCloudJobs(s, job, signal, h) {
     const deleted = refused.filter((r) => r.gone);
     return { text: `Stopped by the person.${started.length ? ` The cloud runs were told to stop: ${started.map((r) => r.id).join(", ")}.` : unsureHere ? " A start whose answer did not come may have started a run: foldrun runs shows it." : deleted.length ? "" : " Nothing was started."}${deleted.map((r) => `\n#${r.n} WAS started and its run has since been deleted (${r.why}) — it is not running; do not start it again unless asked.`).join("")}${refused.filter((r) => r.unknown).map((r) => `\nWhether #${r.n} started is UNKNOWN — request ${r.request}: \`foldrun runs --request ${r.request} --to ${ws}\` shows its run, if any.`).join("")} Nothing was put into the folder.`, isError: true };
   }
-  h.say(() => {
+  const startRows = () => {
     for (const r of started) console.log(`  ${c.violet("☁")} ${c.white(`cloud run #${r.n}`)} ${c.grey(`· ${r.id} · ${r.context ?? ""} ·`)} ${c.grey(clipLine(plainText(r.task)))}`);
     for (const r of refused) console.log(`  ${c.red("✗")} ${c.white(`cloud run #${r.n}`)} ${c.grey(r.unknown ? `start UNKNOWN: ${clipLine(r.why)}` : r.gone ? `started, since deleted: ${clipLine(r.why)}` : `not started: ${clipLine(r.why)}`)}`);
-  });
+  };
+  h.say(startRows);
   const text = cloudStartedText({ started, refused, unsure: unsureHere, room, folder: job.folder, running: cloudRunning(pool), ws: String(ws) });
   return started.length ? { text } : { text, isError: true };
 }
@@ -22078,7 +22302,8 @@ async function watchCloudJob(s, r, signal, h) {
     const cost = runCost(r.run);
     const status = plainText(String(r.run.status));
     const ok = r.run.status === "completed";
-    h.say(() => console.log(`  ${ok ? c.green("✓") : c.red("✗")} ${c.white(`cloud run #${r.n}`)} ${c.grey(`· ${status} · ${formatSecs((Date.now() - t0) / 1000)} · ${formatCost(cost)}`)}`));
+    // What came of it in words first, then which run it was, its time and cost (FOL-636).
+    h.say(() => console.log(returnedRow({ where: "cloud", name: String(r.agent || s.agent || ""), ok, why: ok ? "" : runWhy(r.run) }, [`cloud run #${r.n}`, r.id, formatSecs((Date.now() - t0) / 1000), formatCost(cost)])));
     const own = (r.run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
     const reply = plainText(String(own.at(-1)?.result ?? "")).trim();
     if (r.folder) deliver({ n: r.n, id: r.id, task: r.task, status, cost, reply, ...(await cloudJobChanges(s, r, signal, h)) });
@@ -22810,7 +23035,7 @@ async function codeLocalTurn(s, text) {
           };
           const asked = callName(name, input, askedWhere);
           const exact = mcpTool ? `the MCP server ${plainText(mcpTool.server)} · its tool ${plainText(mcpTool.short)}` : `tool ${plainText(String(name))}`;
-          console.log(`    ${asked.hue("●")} ${c.bold(c.white(clipLine(asked.label)))} ${c.grey(`· ${exact}`)}${asked.tag}`);
+          console.log(taggedLine(`    ${asked.hue("●")} ${c.bold(c.white(clipLine(asked.label)))}`, `· ${exact}`, c.grey, "", asked.place));
         }
         if (file !== undefined && !inside) console.log(`    ${c.amber(`outside this folder: ${clipCells(plainText(String(file)), (process.stdout.columns || 80) - 26)}`)}`);
         if (outsideLive && !outside) console.log(`    ${c.amber("a server started outside the sandbox is running — it can run what changes here as you, so this is asked")}`);
@@ -23397,6 +23622,7 @@ async function codeLocalTurn(s, text) {
       if (!walls) return notStarted("it says sandbox: own, and the sandbox on this computer is off (/permissions sandbox) — it is never run without one.");
       if (def.mcp?.length) return notStarted("it says sandbox: own and names MCP servers of its own, which do not run in its sandbox yet.");
       const worker = await import("./code-worker.mjs");
+      const t0 = Date.now();
       said(() => console.log(`  ${c.violet("◆")} ${c.white(`sub-agent ${plainText(def.name)}`)} ${c.grey(`· own sandbox · ${clipLine(plainText(job.description))}`)}`));
       /** @type {Awaited<ReturnType<typeof worker.takeSlot>>} */
       let slot;
@@ -23469,7 +23695,7 @@ async function codeLocalTurn(s, text) {
                   holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place, childOwner);
                   if (typeof b.id === "string") childCalls.add(b.id);
                   const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), /** @type {string} */ (copy));
-                  said(() => console.log(`    ${c.grey("↳")} ${call.hue(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`));
+                  said(() => console.log(taggedLine(`    ${c.grey("↳")} ${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
                 }
               }
               if (m.type === "user") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") { releaseForeground(b.tool_use_id, childOwner); childCalls.delete(b.tool_use_id); }
@@ -23498,7 +23724,8 @@ async function codeLocalTurn(s, text) {
         if (ran.result.error) return { text: `The sub-agent did not run: ${plainText(String(ran.result.error))}`, isError: true };
         const ok = ran.result.ok === true;
         const answer = plainText(String(res?.result ?? "")).trim().slice(0, AGENT_ANSWER_MAX);
-        said(() => console.log(`  ${ok ? c.green("✓") : c.red("✗")} ${c.grey(`sub-agent ${plainText(def.name)} ${ok ? "answered" : "did not finish"} · ${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`)}`));
+        // What came of it in words first, then its sandbox, time and model calls (FOL-636).
+        said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, ["own sandbox", formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
         // What it changed, as one patch against its copy; asked about whether or not it finished.
         // Only now, with nothing of it left running: the copy no longer changes while it is read.
         const back = worker.workerPatch(/** @type {{ copy: string, base: string, source: string }} */ (made));
@@ -23691,6 +23918,7 @@ async function codeLocalTurn(s, text) {
         }
         return canUseTool(name, inp, opts, def.name, !acts);
       };
+      const t0 = Date.now();
       said(() => console.log(`  ${c.violet("◆")} ${c.white(`sub-agent ${plainText(def.name)}`)} ${c.grey(`· ${clipLine(plainText(job.description))}`)}`));
       /** @type {any} */
       let res = null;
@@ -23760,7 +23988,7 @@ async function codeLocalTurn(s, text) {
               holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place, childOwner);
               if (typeof b.id === "string") childCalls.add(b.id);
               const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir);
-              said(() => console.log(`    ${c.grey("↳")} ${call.hue(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`));
+              said(() => console.log(taggedLine(`    ${c.grey("↳")} ${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
             }
           }
           if (m.type === "user") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") { releaseForeground(b.tool_use_id, childOwner); childCalls.delete(b.tool_use_id); }
@@ -23781,7 +24009,8 @@ async function codeLocalTurn(s, text) {
       if (signal.aborted) return { text: "Stopped by the person.", isError: true };
       const ok = res?.subtype === "success" && !res?.is_error;
       const answer = plainText(String(res?.result ?? "")).trim();
-      said(() => console.log(`  ${ok ? c.green("✓") : c.red("✗")} ${c.grey(`sub-agent ${plainText(def.name)} ${ok ? "answered" : "did not finish"} · ${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`)}`));
+      // What came of it in words first, then its time and model calls (FOL-636).
+      said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, [formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
       if (!ok) return { text: `The sub-agent did not finish${Array.isArray(res?.errors) && res.errors[0] ? ` (${plainText(String(res.errors[0]))})` : ""}.${answer ? ` What it had said:\n\n${answer.slice(0, AGENT_ANSWER_MAX)}` : ""}`, isError: true };
       return { text: `${(answer || "(it gave no answer)").slice(0, AGENT_ANSWER_MAX)}${answer.length > AGENT_ANSWER_MAX ? "\n[cut: the answer was longer]" : ""}`, isError: false };
     };
@@ -24081,7 +24310,7 @@ async function codeLocalTurn(s, text) {
           const what = serverToolSubject(name, /** @type {any} */ (b).input);
           // The gateway ran it: in the cloud, which a local turn's line says; a cloud turn says it once.
           const shownCall = callName(String(name ?? ""), /** @type {any} */ (b).input ?? {}, { server: true });
-          console.log(`  ${shownCall.hue("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name, /** @type {any} */ (b).input)))))}${what ? ` ${c.grey(clipLine(plainText(what)))}` : ""}${shownCall.tag}`);
+          console.log(taggedLine(`  ${shownCall.hue("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name, /** @type {any} */ (b).input)))))}`, what ? clipLine(plainText(what)) : "", c.grey, "", shownCall.place));
           if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         }
         if (showThinking) {
@@ -24114,8 +24343,18 @@ async function codeLocalTurn(s, text) {
             const label = call.label;
             const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir, String(b.name) === "cloud_jobs" && !calls.some((x) => x !== b && x.name === "cloud_jobs" && x.input?.wait !== true) ? cloudRunning(cloudJobs) : -1);
             holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place);
-            console.log(`  ${call.hue("●")} ${c.bold(c.white(clipLine(label)))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`);
+            console.log(taggedLine(`  ${call.hue("●")} ${c.bold(c.white(clipLine(label)))}`, what ? clipLine(what) : "", c.grey, "", call.place));
           }
+          // The agents this reply hands work to, in words, before each one's own rows (FOL-636; owner: "i lodged x agent
+          // local and x in the cloud"). The engine starts them in the order asked; one refused later says so in its row.
+          const lodged = agentStarts(calls, {
+            agent: (input) => agentJob(input, turnAgents, turnCloud),
+            cloud: (input) => cloudJobsInput(input, turnCloud),
+            left: AGENT_CALLS_A_TURN - agentCalls,
+            capped: typeof s.turnCeilingUsd === "number",
+          });
+          const lodgedLine = startedSentence(lodged.here, lodged.cloud);
+          if (lodgedLine) console.log(`  ${c.violet("◆")} ${c.white(lodgedLine)}`);
           if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         } else if (words) reply = words;
       }
@@ -24494,6 +24733,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   if (!["text", "stream-json"].includes(inFormat)) throw new Error(`--input-format is text or stream-json, not ${JSON.stringify(flags["input-format"])}`);
   if (inFormat === "stream-json" && typeof flags.task === "string") throw new Error("--input-format stream-json reads the messages from stdin — leave out --task (-p)");
   if (inFormat === "stream-json" && process.stdin.isTTY) throw new Error("--input-format stream-json reads one JSON message per line from stdin — pipe them in");
+  // A script's turn: its tool lines stay plain, the tag straight after the words, even at a terminal (FOL-636).
+  scriptedScreen = typeof flags.task === "string" || inFormat === "stream-json";
   if (outFormat !== "text" && typeof flags.task !== "string" && inFormat !== "stream-json") throw new Error(`--output-format ${outFormat} is for a script's turn — give it with -p "…" (or --task), or messages on stdin with --input-format stream-json`);
   // Messages from stdin are turns of one session, as -p is one (FOL-223).
   if (inFormat === "stream-json") flags = { ...flags, task: "\u0000stdin" };

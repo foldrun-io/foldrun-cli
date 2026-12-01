@@ -1300,7 +1300,7 @@ test("an MCP server named in a sub-agent's own file (mcpServers:) starts for tha
     assert.equal(fs.existsSync(calls), false, "not called before the yes");
     assert.equal(running(), 1, "running while its job runs");
     t.send("y\r");
-    at = await t.until(/sub-agent lookup answered/, at);
+    at = await t.until(/✓ The local agent lookup returned · [^\n]*model call/, at);
     at = await t.until(/Looked up\./, at);
     at = await t.until(/\w ❯ /, at);
     assert.match(fs.readFileSync(calls, "utf8"), /"name":"echo"[\s\S]*from the sub-agent/);
@@ -1409,12 +1409,14 @@ test("MCP, sub-agents, todos and an added folder in one session: a server starts
     assert.equal(fs.existsSync(calls), false, "not called before the yes");
     t.send("y\r");
     // The todo list is shown, unasked; the reading sub-agent runs unasked, and its read outside the folder is refused, not asked.
+    // The reply's tool lines, then how many agents it started and where (FOL-636), then what the calls print.
+    at = await t.until(/● Delegate explore · read a\.txt +· outside sandbox\r?\n\s*◆ Started 1 agent here\r?\n/, at);
     at = await t.until(/▸ look at a\.txt[\s\S]*○ ask the cloud/, at);
-    at = await t.until(/sub-agent explore · read a\.txt/, at);
-    at = await t.until(/sub-agent explore answered/, at);
+    at = await t.until(/◆ sub-agent explore · read a\.txt/, at);
+    at = await t.until(/✓ The local agent explore returned · [^\n]*model call/, at);
     // The cloud job without the folder: started without a question (FOL-382), only the task sent.
-    at = await t.until(/cloud run #1 · run-sub-1 · code-[0-9a-z]+\.job1-[0-9a-f]+ · What is six times seven\?/, at);
-    at = await t.until(/✓ cloud run #1 · completed/, at);
+    at = await t.until(/◆ Started 1 agent in the cloud\r?\n[\s\S]*☁ cloud run #1 · run-sub-1 · code-[0-9a-z]+\.job1-[0-9a-f]+ · What is six times seven\?/, at);
+    at = await t.until(/✓ The cloud agent coder returned · cloud run #1 · run-sub-1 · /, at);
     at = await t.until(/All done: 42\./, at);
     at = await t.until(/\w ❯ /, at);
     at = await alone(t, "/todos", at);
@@ -1776,9 +1778,9 @@ test("with the sandbox off, a sub-agent in a sandbox of its own is still shown i
   try {
     let at = await t.until(/\w ❯ /);
     t.send("go\r");
-    at = await t.until(/● Delegate fixer · fix it · sandbox\r?\n/, at, 60_000);
-    at = await t.until(/● Delegate looker · look · outside sandbox\r?\n/, at, 30_000);
-    at = await t.until(/● Run waiting for the ones running · cloud\r?\n/, at, 30_000);
+    at = await t.until(/● Delegate fixer · fix it +· sandbox\r?\n/, at, 60_000);
+    at = await t.until(/● Delegate looker · look +· outside sandbox\r?\n/, at, 30_000);
+    at = await t.until(/● Run waiting for the ones running +· cloud\r?\n/, at, 30_000);
     // A cloud agent the project does not have is refused: it runs nowhere, so no place (Codex round 2).
     at = await t.until(/● Delegate nobody-here · far\r?\n/, at, 30_000);
   } finally {
@@ -1847,7 +1849,7 @@ test("the sandbox on this computer: a command inside it runs unasked and cannot 
     at = await t.until(/off for this session — a command is asked before it runs/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("one more\r");
-    at = await t.until(/● Run echo no-walls > later\.txt · outside sandbox\r?\n[\s\S]*allow\? \[y\]es/, at, 30_000);
+    at = await t.until(/● Run echo no-walls > later\.txt +· outside sandbox\r?\n[\s\S]*allow\? \[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/Wrote later\.txt\./, at, 30_000);
     at = await t.until(/\w ❯ /, at);

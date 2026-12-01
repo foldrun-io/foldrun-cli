@@ -2116,8 +2116,8 @@ test("--local, cloud_jobs with /permissions cloud ask: starting is asked (no sen
       t.send("y\r");
       at = await t.until(/send it\? \[y\]es/, at);
       t.send("y\r"); // the upload preview (FOL-212): nothing leaves before this yes
-      at = await t.until(/sent the folder to desk[\s\S]*cloud run #1 · run-sess-1/, at);
-      at = await t.until(/✓ cloud run #1 · completed[\s\S]*cloud run #1's changes, into this folder:[\s\S]*a\.txt \|\s+1 \+[\s\S]*\[a\]lways for cloud jobs' changes this session[\s\S]*\[d\]iff/, at);
+      at = await t.until(/sent the folder to desk[\s\S]*?☁ cloud run #1 · run-sess-1 · /, at);
+      at = await t.until(/✓ The cloud agent coder returned · cloud run #1 · run-sess-1 · [^\n]*[\s\S]*cloud run #1's changes, into this folder:[\s\S]*a\.txt \|\s+1 \+[\s\S]*\[a\]lways for cloud jobs' changes this session[\s\S]*\[d\]iff/, at);
       assert.equal(fs.readFileSync(path.join(d, "a.txt"), "utf8"), "a\n", "nothing applied before the yes");
       t.send("d\r");
       at = await t.until(/\+b[\s\S]*allow\?/, at);
@@ -2189,7 +2189,7 @@ test("--local, cloud_jobs (FOL-564): reads of the run that fail (500 without a r
       t.send("use the cloud\r");
       at = await t.until(/send it\? \[y\]es/, at, 30_000);
       t.send("y\r");
-      at = await t.until(/✓ cloud run #1 · completed[\s\S]*cloud run #1's changes, into this folder:[\s\S]*a\.txt \|\s+1 \+[\s\S]*allow\?/, at, 60_000);
+      at = await t.until(/✓ The cloud agent coder returned · cloud run #1 · run-sess-1 · [^\n]*[\s\S]*cloud run #1's changes, into this folder:[\s\S]*a\.txt \|\s+1 \+[\s\S]*allow\?/, at, 60_000);
       t.send("y\r");
       at = await t.until(/The cloud agent added b\.[\s\S]*✓ done/, at);
       at = await t.until(/\w ❯ /, at);
@@ -2311,8 +2311,8 @@ test("--local, cloud_jobs in a folder of repositories (FOL-351): no path is refu
       assert.match(shown, /a\.txt/);
       assert.doesNotMatch(shown, /only-a\.txt/, "nothing of repo-a goes");
       t.send("y\r");
-      at = await t.until(/sent the repository repo-b to desk[\s\S]*cloud run #1 · run-sess-1/, at);
-      at = await t.until(/✓ cloud run #1 · completed[\s\S]*changes, into the repository repo-b in this folder \(paths below are in it\):[\s\S]*a\.txt\s+\|\s+1 \+[\s\S]*allow\?/, at);
+      at = await t.until(/sent the repository repo-b to desk[\s\S]*?☁ cloud run #1 · run-sess-1 · /, at);
+      at = await t.until(/✓ The cloud agent coder returned · cloud run #1 · run-sess-1 · [^\n]*[\s\S]*changes, into the repository repo-b in this folder \(paths below are in it\):[\s\S]*a\.txt\s+\|\s+1 \+[\s\S]*allow\?/, at);
       assert.equal(fs.readFileSync(path.join(root, "repo-b", "a.txt"), "utf8"), "a\n", "nothing applied before the yes");
       t.send("f\r"); // file by file, read from repo-b
       at = await t.until(/1\/2 a\.txt\s+\|\s+1 \+[^\n]*take it\?/, at);
