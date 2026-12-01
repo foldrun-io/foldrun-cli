@@ -39,7 +39,7 @@ carries one, and a `/where cloud` turn says cloud once and tags nothing.
 | Find symbol | `Symbols`, `symbols`, `mcp__foldrun_symbols__symbols` | no tag |
 | Search the web (Fetch, Browse by its action; `web_search`, `web_fetch` and `web_browse` name it themselves; a bare `web` call is plain Web when neither the recorded display nor the input names the action) | `web`, `web_search`, `web_fetch`, `web_browse`, `WebSearch`, `WebFetch` | cloud; outside sandbox from this computer (`/where web here`) |
 | Extract (Transcribe for audio and video) | `extract_text`, `mcp__foldrun_text__extract_text`, `foldrun_extract` | cloud / outside sandbox |
-| Read docs | `docs`, `docs_read`, `foldrun_docs` | cloud; outside sandbox (the docs koder carries) |
+| Read docs | `docs`, `docs_read` (foldrun's own docs too, library `foldrun`) | cloud |
 | Generate | `video`, `generate`, `foldrun_generate` | cloud / outside sandbox |
 | Debate | `debate`, `foldrun_debate`, `mcp__foldrun_second__debate` | cloud / outside sandbox |
 | Review | `review`, `foldrun_review`, `mcp__foldrun_second__review` | cloud / outside sandbox |

@@ -1875,7 +1875,7 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
       { type: "server_tool_use", id: "srv1", name: "web_search", input: { query: "node release dates" } },
       { type: "server_tool_use", id: "srv2", name: "web_fetch", input: { url: "https://example.com/page" } },
       { type: "server_tool_use", id: "srv3", name: "foldrun_extract", input: { url: "https://example.com/scan.pdf", ocr: true } },
-      { type: "server_tool_use", id: "srv4", name: "foldrun_docs_lookup", input: { query: "flows" } },
+      { type: "server_tool_use", id: "srv4", name: "foldrun_notes_lookup", input: { query: "flows" } },
       { type: "text", text: "First answer." },
     ], "end_turn"),
     () => sse([{ type: "text", text: "Second answer." }]),
@@ -1902,7 +1902,7 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
     await t.until(/● Search the web node release dates · cloud/, sent, 1_000);
     await t.until(/● Fetch https:\/\/example\.com\/page · cloud/, sent, 1_000);
     await t.until(/● Extract https:\/\/example\.com\/scan\.pdf · cloud/, sent, 1_000);
-    await t.until(/● Docs lookup flows · cloud/, sent, 1_000);
+    await t.until(/● Notes lookup flows · cloud/, sent, 1_000);
     at = await t.until(/\w ❯ /, at, 30_000);
     t.send("again\r");
     await t.until(/Second answer\./, at, 30_000);

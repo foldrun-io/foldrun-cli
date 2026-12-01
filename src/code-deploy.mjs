@@ -4,15 +4,12 @@
 // agent still asks before it deploys anything, and production waits for the
 // person's word.
 //
-// A page of the foldrun_docs tool, built into the CLI: not on the public docs
-// site (owner, 13 Nov 2026: the docs never mention cloudhost). Adapted from
-// the platform's gallery skill `cloudhost-deploy` for a session on the
-// person's own computer, where cloudhost's hosted MCP server is the way in.
-
-/** The page's name in the foldrun_docs list. */
-export const DEPLOY_PAGE = "deploy";
-
-export const DEPLOY_TITLE = "Deploying a website, app or API (cloudhost.ir)";
+// Part of the local turn's prompt (FOL-628; it was a page of koder's old
+// local docs tool, gone): not on the public docs site (owner, 13 Nov 2026: the
+// docs never mention cloudhost), so docs_read, which reads those, cannot
+// serve it. Adapted from the platform's gallery skill `cloudhost-deploy` for
+// a session on the person's own computer, where cloudhost's hosted MCP
+// server is the way in.
 
 export const DEPLOY_GUIDE = `# Deploying a website, app or API
 
