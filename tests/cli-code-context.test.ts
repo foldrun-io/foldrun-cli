@@ -248,7 +248,7 @@ test("foldrun_docs: the list of pages, one page, a part of a page; a name that i
     assert.equal(r.isError, true);
     assert.match(r.text, /the pages are:/);
   }
-  assert.equal(friendlyTool("foldrun_docs"), "Read foldrun docs");
+  assert.equal(friendlyTool("foldrun_docs"), "Read docs");
   assert.equal(localCallSummary("foldrun_docs", { page: "flows", find: "trigger" }, "/x"), "flows · trigger");
   assert.equal(localCallSummary("session_send", { to: "code-1", text: "hi" }, "/x"), "code-1");
 });

@@ -20,7 +20,7 @@
 // stays exact) and still filtered when they land on a terminal. `--json` needs
 // no exception: JSON.stringify writes control characters as \u escapes.
 
-import { displayWidth, clipCells, bandLead } from "./code-session.mjs";
+import { displayWidth, clipCells, bandLead } from "./cells.mjs";
 
 /** The SGR parameters paint() in commands.mjs uses: reset, bold, dim,
  *  italic, underline and their ends, and TEXT colours — 16, 256 (38;5;n) or

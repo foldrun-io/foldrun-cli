@@ -607,12 +607,13 @@ test("a tool call — a start then a completion sharing its id — prints one li
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"]);
     assert.equal(r.code, 0, r.out);
     // The bug printed every call twice, once per event; now the paired
-    // events of `bash` collapse to a single line, and it carries the ms.
-    const bash = (r.out.match(/^.*\bbash\b.*$/gm) ?? []);
+    // events of `bash` collapse to a single line, and it carries the ms. It is titled Run (FOL-608).
+    const bash = (r.out.match(/^.*\bRun\b.*$/gm) ?? []);
     assert.equal(bash.length, 1, `bash printed once, not per event:\n${r.out}`);
     assert.match(bash[0], /1200ms/);
     // `grep` never completed; its start is flushed once, without a duration.
-    const grep = (r.out.match(/^.*\bgrep\b.*$/gm) ?? []);
+    // An unknown name shows as its name in words (FOL-608): grep → Grep.
+    const grep = (r.out.match(/^.*\bGrep\b.*$/gm) ?? []);
     assert.equal(grep.length, 1, `grep start printed once:\n${r.out}`);
     assert.doesNotMatch(grep[0], /ms/);
     assert.match(r.out, /✓.*completed/);
@@ -629,7 +630,7 @@ test("a frame whose JSON spans many data: lines — as the platform sends it —
     // No stall here, so no short clock: 0.25 s a request failed it on a busy machine.
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"]);
     assert.equal(r.code, 0, r.out);
-    assert.equal((r.out.match(/^.*\bbash\b.*1200ms.*$/gm) ?? []).length, 1, r.out);
+    assert.equal((r.out.match(/^.*\bRun\b.*1200ms.*$/gm) ?? []).length, 1, r.out);
     assert.match(r.out, /✓.*completed/);
   } finally {
     p.close();

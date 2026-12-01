@@ -26,7 +26,9 @@ import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, friendlyTool, toolPlace, runLabel, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
+import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
+import { toolTitle, toolTag } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -3776,17 +3778,20 @@ const clipLine = (text) => plainText(String(text).split("\n")[0]).slice(0, 140);
  * pattern — from its recorded input. Only a project with `capture: full`
  * records inputs (they can hold private data); otherwise there is none and
  * the line names the tool alone.
- * @param {unknown} input the call's input as the trail keeps it: JSON text
+ * @param {unknown} input the call's input as the trail keeps it (JSON text) or already decoded
  */
 export function toolSummary(input) {
-  if (typeof input !== "string" || !input) return "";
-  let o;
-  try {
-    o = JSON.parse(input);
-  } catch {
-    return "";
+  /** @type {any} */
+  let o = input;
+  if (typeof input === "string") {
+    if (!input) return "";
+    try {
+      o = JSON.parse(input);
+    } catch {
+      return "";
+    }
   }
-  if (!o || typeof o !== "object") return "";
+  if (!o || typeof o !== "object" || Array.isArray(o)) return "";
   const v = o.command ?? o.file_path ?? o.path ?? o.pattern ?? o.url ?? o.query;
   return typeof v === "string" ? plainText(v.replace(/\s+/g, " ")).trim().slice(0, 100) : "";
 }
@@ -3861,46 +3866,98 @@ const interactiveOut = (/** @type {any} */ s) => !(s?.headless || typeof s?.flag
 /** One tool call, the code view's way. */
 function codeToolLine(start, done, agent) {
   const who = agent && agent !== codeView?.agent ? `${c.dim(`[${agent}]`)} ` : "";
-  const what = folderRelative(toolSummary(start?.io?.input ?? done?.io?.input));
+  const input = toolInput(start?.io?.input ?? done?.io?.input);
+  const what = folderRelative(toolSummary(input));
   if (!what && codeView) codeView.bareTools = true;
   const secs = Number(done?.ms) / 1000;
-  // A cloud turn's every call runs in foldrun's cloud (FOL-583); other run views name no place.
-  // A command call's name says the place already (FOL-606): "Cloud run", and no tag.
-  const call = callName(start?.text ?? done?.text, codeView ? "foldrun cloud" : "");
+  // A cloud turn's every call runs in the cloud, which the turn says once: a line carries no tag (FOL-608).
+  // Its name is a code name (mcp__server__tool from the platform): the title is read from core's table.
+  const call = callName(start?.text ?? done?.text, input, { cloud: codeView != null }, start?.display ?? done?.display);
   const name = call.label;
-  const plainWhere = call.run ? "" : codeView ? "foldrun cloud" : "";
-  const where = call.tag;
-  const mark = done?.err ? c.red("●") : (call.hue ?? toolHue(name))("●");
-  const base = `  ${mark} ${who}${call.hue ? c.bold(call.hue(clipLine(name))) : c.bold(c.white(clipLine(name)))}${what ? ` ${c.grey(clipLine(what))}` : ""}`;
+  const mark = done?.err ? c.red("●") : call.hue("●");
+  const base = `  ${mark} ${who}${c.bold(c.white(clipLine(name)))}${what ? ` ${c.grey(clipLine(what))}` : ""}`;
   // The place last on the line, after the time (Codex).
-  const line = `${base}${secs >= 1 ? `  ${c.grey(formatSecs(secs))}` : ""}${where}`;
+  const line = `${base}${secs >= 1 ? `  ${c.grey(formatSecs(secs))}` : ""}${call.tag}`;
   // Nothing to tell this call from the one before (no file or command
   // shown): a row of them prints as one line with a count (19 Nov 2026,
-  // five "● Run" lines in a row).
-  if (codeView && !what && !done?.err) BARE.set(line, { key: `${who}${name}`, base, where, plainWhere, label: `${who ? `[${agent}] ` : ""}${name}` });
+  // five "● Run" lines in a row). Folded by the qualified wire name, agent, place and the call's resolved id, variant and params (the action is in the variant) — never by the title.
+  if (codeView && !what && !done?.err) BARE.set(line, { key: `${agent}\n${who}${call.wire}\n${call.place}\n${call.id}\n${call.variant}\n${JSON.stringify(call.params)}`, base, where: call.tag, plainWhere: call.place, label: `${who ? `[${agent}] ` : ""}${name}` });
   return line;
 }
 
-/** Where a call ran, at the end of its line (FOL-583): " · sandbox" green, " · outside sandbox" amber, " · foldrun cloud" cyan; the words alone without colour. */
+/** Where a call ran, at the end of its line: " · sandbox" green, " · outside sandbox" amber, " · cloud" cyan, the dot grey, normal weight; the words alone without colour. */
 function placeTag(/** @type {string} */ place) {
   if (!place) return "";
   const hue = place === "sandbox" ? c.green : place === "outside sandbox" ? c.amber : c.cyan;
   return ` ${c.grey("·")} ${hue(place)}`;
 }
 
-/** A command call's name colour by its place (FOL-606): sandbox green, unsandboxed amber, cloud cyan: the hues placeTag uses. */
-const runHue = (/** @type {string} */ run) => (run === "Sandbox run" ? c.green : run === "Unsandboxed run" ? c.amber : c.cyan);
+/**
+ * A call's title (FOL-608): from the event's recorded `display` when the trail has a valid one (the platform made it from
+ * what the step declared; a name in it is shown as recorded), else from core's table by the call's name and input.
+ * Never by comparing English. @param {unknown} name @param {unknown} input @param {unknown} [display]
+ * @returns {import("@foldrun/core/tool-titles").ResolvedTitle}
+ */
+export function titleOf(name, input, display = undefined) {
+  const q = toolInput(input);
+  const shown = display && typeof display === "object" ? /** @type {any} */ (display).params?.name : undefined;
+  const d = display === undefined || display === null ? null : validDisplay(display, { remotes: [shown], consults: [shown], delegates: [shown], owners: [shown] });
+  if (!d) return toolTitle(name, q);
+  const row = TOOL_TITLES.find((r) => r.id === d.id);
+  if (!row) return toolTitle(name, q);
+  const n = d.params.name;
+  const title = d.id === "web" ? ({ fetch: "Fetch", browse: "Browse", any: "Web" }[d.variant] ?? row.title)
+    : d.id === "extract" && d.variant === "transcribe" ? "Transcribe"
+    : d.id === "a2a_send" && n ? `Message ${n}`
+    : n ? `${row.title} ${n}` : row.title;
+  return { id: d.id, title, hue: row.hue, variant: d.variant, params: d.params };
+}
+
+/** A tool's colour by its group in core's table: reading blue, changing amber, running violet, the web pink, the rest cyan. */
+function hueOf(/** @type {string} */ group) {
+  return group === "read" ? c.blue : group === "change" ? c.amber : group === "run" ? c.violet : group === "web" ? c.pink : c.cyan;
+}
 
 /**
- * What a tool line prints for a call's name and place (FOL-606): a command call is "Sandbox run" / "Unsandboxed run" /
- * "Cloud run" in its place's colour with no place tag; every other tool keeps its name and its FOL-583 tag.
- * @returns {{ label: string, run: string | null, hue: ((x: string) => string) | null, tag: string }}
+ * What a tool line prints for a call (FOL-608): its title from core's table, its colour group, and one quiet place tag
+ * where the row carries one (none for file tools, none on a cloud turn). `id` and `place` are the call's identity and
+ * place — what folding and the running rows read, never the English title.
+ * @param {unknown} name @param {Record<string, unknown>} [input] @param {import("@foldrun/core/tool-titles").ToolWhere} [where] @param {unknown} [display] the recorded event's own display, when the trail has one
+ * @returns {{ id: string, label: string, hue: (x: string) => string, place: string, tag: string, wire: string, action: string, variant: string, params: unknown }}
  */
-export function callName(/** @type {unknown} */ name, /** @type {string} */ place) {
-  const run = runLabel(name, place);
-  if (!run) return { label: friendlyTool(name), run: null, hue: null, tag: placeTag(place) };
-  return { label: run, run, hue: runHue(run), tag: "" };
+export function callName(name, input = {}, where = {}, display = undefined) {
+  const q = toolInput(input);
+  const t = titleOf(name, q, display);
+  const tag = toolTag(name, q, where);
+  // The wire name (qualified, as recorded) and the call's own action tell two tools of one row apart (web_search / web_fetch).
+  const action = typeof q.action === "string" ? q.action : "";
+  return { id: t.id, label: t.title, hue: hueOf(t.hue), place: tag, tag: placeTag(tag), wire: String(name ?? ""), action, variant: String(t.variant ?? ""), params: t.params ?? {} };
 }
+
+/** A recorded call's input as an object: the trail keeps it as JSON text, which is decoded here; anything else is {}. @returns {Record<string, unknown>} */
+export function toolInput(/** @type {unknown} */ input) {
+  let v = input;
+  if (typeof v === "string") {
+    try { v = JSON.parse(v); } catch { return {}; }
+  }
+  return v && typeof v === "object" && !Array.isArray(v) ? /** @type {Record<string, unknown>} */ (v) : {};
+}
+
+/**
+ * The title of each tool event of a step: a call's completion takes its START event's display and input (core puts
+ * `display` on the start), never resolving alone. @param {any[]} events @returns {(e: any) => string}
+ */
+export function eventTitles(events) {
+  const starts = new Map();
+  for (const x of events ?? []) if (x?.type === "tool" && x.call != null && x.ms == null && !starts.has(x.call)) starts.set(x.call, x);
+  return (e) => {
+    const st = e.call != null ? starts.get(e.call) : undefined;
+    return eventTitle(e.text, st?.io?.input ?? e.io?.input, st?.display ?? e.display);
+  };
+}
+
+/** A tool event's title, read from core's table with its decoded input (every screen that names a recorded call). */
+const eventTitle = (/** @type {unknown} */ name, /** @type {unknown} */ input, /** @type {unknown} */ display = undefined) => titleOf(name, input, display).title;
 
 /** Where a local turn's calls run now (FOL-583): the sandbox unless the person turned it off, the web where /where web puts it. */
 const localWhere = (/** @type {any} */ s, /** @type {any[]} */ more = []) => ({
@@ -3909,16 +3966,6 @@ const localWhere = (/** @type {any} */ s, /** @type {any[]} */ more = []) => ({
   // An MCP tool: where its server was started (a sub-agent's own servers first).
   mcp: (/** @type {string} */ tool) => String([...more, ...(s.mcp?.tools?.() ?? [])].find((t) => t?.name === tool)?.place ?? ""),
 });
-
-/** A tool's colour by what it does: reading blue, changing amber, running violet, the web pink. */
-function toolHue(/** @type {string} */ name) {
-  const n = name.toLowerCase();
-  if (/read|search|glob|grep|list|find|view|ls/.test(n)) return c.blue;
-  if (/edit|write|patch|create|delete|move|update/.test(n)) return c.amber;
-  if (/run|bash|shell|exec|install|test/.test(n)) return c.violet;
-  if (/web|fetch|browse|http/.test(n)) return c.pink;
-  return c.cyan;
-}
 
 /** foldrun code's header: a framed panel, its title in the brand sweep. */
 function codeHeader(/** @type {Array<[string, string, string]>} */ rows) {
@@ -3978,16 +4025,17 @@ function flushBare() {
 }
 
 function eventLine(e, rawAgent, open) {
-  const agent = plainText(rawAgent ?? "");
+  const agent = plainText((typeof e?.subagent === "string" && e.subagent) || rawAgent || "");
   if (codeView) {
     if (e.type === "tool" && e.call != null) {
       if (e.ms == null) {
         open.set(e.call, { agent, e });
         return null;
       }
-      const start = open.get(e.call)?.e;
+      const opened = open.get(e.call);
+      const start = opened?.e;
       open.delete(e.call);
-      return codeToolLine(start ?? e, e, agent);
+      return codeToolLine(start ?? e, e, opened?.agent || agent);
     }
     if (e.type === "tool") return codeToolLine(e, e, agent);
     if (e.type === "error") return `  ${c.red("✗")} ${clipLine(folderRelative(friendlyError(e.text)))}`;
@@ -4006,10 +4054,10 @@ function eventLine(e, rawAgent, open) {
     }
     const start = open.get(e.call)?.e;
     open.delete(e.call);
-    const what = toolSummary(start?.io?.input ?? e.io?.input);
-    return `  ${EVENT_MARK(e)} ${c.dim(agent)}  ${clipLine(e.text)}${what ? ` ${c.dim(what)}` : ""}  ${c.dim(`${Number(e.ms) || 0}ms`)}`;
+    const what = toolSummary(toolInput(start?.io?.input ?? e.io?.input));
+    return `  ${EVENT_MARK(e)} ${c.dim(agent)}  ${clipLine(eventTitle(e.text, start?.io?.input ?? e.io?.input, start?.display ?? e.display))}${what ? ` ${c.dim(what)}` : ""}  ${c.dim(`${Number(e.ms) || 0}ms`)}`;
   }
-  return `  ${EVENT_MARK(e)} ${c.dim(agent)}  ${clipLine(e.text)}`;
+  return `  ${EVENT_MARK(e)} ${c.dim(agent)}  ${clipLine(e.type === "tool" ? eventTitle(e.text, e.io?.input, e.display) : e.text)}`;
 }
 
 /**
@@ -4151,7 +4199,7 @@ export function dropHeldReply(run, seen, open) {
 /** The stream is over: print a start line for each call that never completed. */
 function flushCalls(open) {
   for (const { agent, e } of open.values()) {
-    liveLog(codeView ? codeToolLine(e, null, agent) : `  ${EVENT_MARK(e)} ${c.dim(agent)}  ${clipLine(e.text)}`);
+    liveLog(codeView ? codeToolLine(e, null, agent) : `  ${EVENT_MARK(e)} ${c.dim(agent)}  ${clipLine(eventTitle(e.text, e.io?.input, e.display))}`);
   }
   open.clear();
   flushBare();
@@ -5297,8 +5345,9 @@ async function logsCmd(positional, flags, layout) {
   const print = (run, seen) => {
     run.steps.forEach((step, i) => {
       const from = seen.get(i) ?? 0;
+      const titleFor = eventTitles(step.events);
       for (const e of step.events.slice(from)) {
-        console.log(`  ${EVENT_MARK(e)} ${c.dim(e.t)} ${c.bold(step.agent)}  ${e.text}`);
+        console.log(`  ${EVENT_MARK(e)} ${c.dim(e.t)} ${c.bold(step.agent)}  ${e.type === "tool" ? titleFor(e) : e.text}`);
       }
       seen.set(i, step.events.length);
     });
@@ -12761,7 +12810,8 @@ async function reportCallCmd(runId, callId, flags, layout) {
   const ws = await workspaceOfRun(url, flags, layout, runId);
   const { call } = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/calls/${encodeURIComponent(callId)}`);
   if (flags.json === true) return console.log(JSON.stringify(call, null, 2)), 0;
-  console.log(`\n  ${c.bold(call.tool)}  ${c.dim(call.id)}`);
+  // The title, as every screen says it; the recorded name stays beside the id (it is what a hook or a search matches).
+  console.log(`\n  ${c.bold(eventTitle(call.tool, call.input, call.display))}  ${c.dim(`${call.id} · recorded as ${call.tool}`)}`);
   for (const [label, text, whole, wasCut] of [["input", call.input, call.inputChars, call.inputCut], ["output", call.output, call.outputChars, call.outputCut]]) {
     if (text === undefined) continue;
     const cut = wasCut === true && typeof whole === "number" && whole > text.length ? c.dim(` (the first ${text.length.toLocaleString()} of ${whole.toLocaleString()} characters)`) : "";
@@ -12790,7 +12840,7 @@ async function reportTreeCmd(url, flags, ws, runId) {
       s.subagent ? `↳ ${s.subagent}` : null,
       s.kind === "tool" && s.captured && s.call ? s.call : null,
     ].filter(Boolean);
-    const text = s.kind === "error" ? firstLine(s.text ?? "", 90) : s.label;
+    const text = s.kind === "error" ? firstLine(s.text ?? "", 90) : s.kind === "tool" ? eventTitle(s.label, s.input, s.display) : s.label;
     const head = `${root ? "" : `${prefix}${last ? "└ " : "├ "}`}${mark[s.kind] ?? "·"} ${s.status === "error" ? c.red(text) : s.kind === "step" || s.kind === "run" ? c.bold(text) : text}`;
     lines.push(`  ${head}${facts.length ? `  ${c.dim(facts.join(" · "))}` : ""}${dur && s.kind !== "error" ? `  ${c.dim(dur)}` : ""}${s.id === culprit ? `  ${c.red("← what went wrong")}` : ""}`);
     const kids = s.children ?? [];
@@ -12930,7 +12980,8 @@ async function reportCmd(runId, flags, layout) {
     if (flags.calls === true) {
       // Either half recorded counts, once per call.
       const recorded = [...new Map((step.events ?? []).filter((e) => e.type === "tool" && e.captured && e.call).map((e) => [e.call, e])).values()];
-      for (const e of recorded) console.log(`        ${c.dim(`→ ${e.text}  ${e.call}`)}`);
+      const titleFor = eventTitles(step.events);
+      for (const e of recorded) console.log(`        ${c.dim(`→ ${titleFor(e)}  ${e.call}`)}`);
       if (recorded.length) console.log(`        ${c.dim(`\`foldrun report ${run.id} call <id>\` shows one call's input and output`)}`);
     }
     const said = firstLine(step.conclusion ?? step.result, 96);
@@ -12938,9 +12989,10 @@ async function reportCmd(runId, flags, layout) {
     const err = stepError(step);
     if (err) {
       console.log(`      ${c.red(firstLine(err, 96))}`);
+      const titleFor = eventTitles(step.events);
       for (const e of (step.events ?? []).slice(-4)) {
         if (e.text === err) continue; // already the red line above
-        console.log(`      ${EVENT_MARK(e)} ${c.dim(firstLine(e.text, 92))}`);
+        console.log(`      ${EVENT_MARK(e)} ${c.dim(firstLine(e.type === "tool" ? titleFor(e) : e.text, 92))}`);
       }
     }
   });
@@ -16906,7 +16958,7 @@ async function codeTurn(s, task, include = []) {
     cancel.runId = runId;
     if (cancel.asked) stop(); // pressed while the run was being started
     s.lastRun = runId;
-    console.log(`  ${c.violet("◆")} ${c.grey(`${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`)}\n`);
+    console.log(`  ${c.violet("◆")} ${c.grey(`${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`)}${placeTag("cloud")}\n`);
     run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`);
     seen = new Map();
     open = new Map();
@@ -18946,7 +18998,7 @@ let tickerLead = "";
  * "show background agents local or in cloud … on by default … a command to turn it off" — /status jobs off).
  * The turn's Bash jobs lists (inside the sandbox, and bash_outside's), replaced by each turn on this computer,
  * and the cloud agents running now, by run id.
- * @type {Array<{ where: string, jobs: Map<string, any> }>}
+ * @type {Array<{ place: string, name?: string, jobs: Map<string, any> }>}
  */
 let jobSources = [];
 /** @type {Map<string, { label: string, startedAt: number }>} */
@@ -18954,41 +19006,43 @@ const liveCloudRuns = new Map();
 
 /**
  * Command calls running in the foreground now, by tool_use id (FOL-606): a row each while the call runs. Put in when the
- * turn prints the call's line, taken out when its tool_result arrives, cleared when the turn ends.
- * @type {Map<string, { label: string, startedAt: number, where: string }>}
+ * turn prints the call's line, taken out when its tool_result arrives, cleared when the turn ends. `place` is the call's
+ * own place ("sandbox" or "outside sandbox"), kept as data: the row's words come from the table when it is drawn.
+ * @type {Map<string, { label: string, startedAt: number, place: string }>}
  */
 export const liveForeground = new Map();
 let childOwnerSeq = 0;
 
-/** A Bash / bash / bash_outside call that runs now gets a row; its background job, or a call about one, has its own. */
+/** A command call that runs now gets a row; its background job, or a call about one, has its own. Read by identity and place, not by a title. */
 export function holdForeground(/** @type {unknown} */ id, /** @type {string} */ name, /** @type {Record<string, unknown>} */ input, /** @type {string} */ place, /** @type {string} */ owner = "main") {
   if (typeof id !== "string" || !id) return;
-  if (name !== "Bash" && name !== "bash" && name !== "bash_outside") return;
+  if (toolTitle(name).id !== "run") return;
   if (input?.run_in_background === true || input?.job !== undefined) return;
-  const run = runLabel(name, place);
-  if (run !== "Sandbox run" && run !== "Unsandboxed run") return;
-  liveForeground.set(`${owner}:${id}`, { label: String(input?.command ?? ""), startedAt: Date.now(), where: run === "Sandbox run" ? "sandbox run" : "unsandboxed run" });
+  if (place !== "sandbox" && place !== "outside sandbox") return;
+  liveForeground.set(`${owner}:${id}`, { label: String(input?.command ?? ""), startedAt: Date.now(), place });
 }
 
 export function releaseForeground(/** @type {unknown} */ id, /** @type {string} */ owner = "main") {
   if (typeof id === "string") liveForeground.delete(`${owner}:${id}`);
 }
 
-/** A job row's first word and its colour (FOL-606); a sub-agent's "here · name" is "sandbox run · name". */
-export function jobWord(/** @type {string} */ where) {
-  const rest = where.startsWith("here") ? where.slice(4) : where.startsWith("outside the sandbox") ? where.slice(19) : where.startsWith("cloud") ? where.slice(5) : where.replace(/^(sandbox|unsandboxed|cloud) run/, "");
-  const word = where.startsWith("here") || where.startsWith("sandbox run") ? "sandbox run" : where.startsWith("outside the sandbox") || where.startsWith("unsandboxed run") ? "unsandboxed run" : "cloud run";
-  return { word, rest, hue: word === "sandbox run" ? c.green : word === "unsandboxed run" ? c.amber : c.cyan };
+/**
+ * A job row's title, its place tag and the tag's colour (FOL-608): every job is "Run", its place a quiet tag. A job
+ * source is { place: "sandbox" | "outside sandbox" | "cloud", name?: a sub-agent's name }.
+ */
+export function jobWord(/** @type {{ place: string, name?: string }} */ src) {
+  const place = src.place === "outside sandbox" || src.place === "cloud" ? src.place : "sandbox";
+  return { word: toolTitle("Bash").title, rest: src.name ? ` · ${src.name}` : "", place, hue: c.violet };
 }
 
 /** The jobs to draw now: running ones only, oldest first. */
 export function liveJobs() {
-  /** @type {Array<{ where: string, id: string, label: string, startedAt: number, key?: string }>} */
+  /** @type {Array<{ place: string, name?: string, id: string, label: string, startedAt: number, key?: string }>} */
   const out = [];
-  for (const src of jobSources) for (const j of src.jobs.values()) if (j && !j.exit) out.push({ where: src.where, id: String(j.id ?? ""), label: String(j.command ?? ""), startedAt: Number(j.startedAt) || Date.now() });
-  for (const [id, r] of liveCloudRuns) out.push({ where: "cloud", id, label: r.label, startedAt: r.startedAt });
+  for (const src of jobSources) for (const j of src.jobs.values()) if (j && !j.exit) out.push({ place: src.place, name: src.name, id: String(j.id ?? ""), label: String(j.command ?? ""), startedAt: Number(j.startedAt) || Date.now() });
+  for (const [id, r] of liveCloudRuns) out.push({ place: "cloud", id, label: r.label, startedAt: r.startedAt });
   // Every foreground call has its own row, keyed by its id (the background start is never held, see holdForeground).
-  for (const [id, f] of liveForeground) out.push({ where: f.where, id: "", label: f.label, startedAt: f.startedAt, key: id });
+  for (const [id, f] of liveForeground) out.push({ place: f.place, id: "", label: f.label, startedAt: f.startedAt, key: id });
   return out.sort((a, b) => a.startedAt - b.startedAt);
 }
 
@@ -19190,10 +19244,11 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       const spin = c.sweep(frames[(frame + k * 3) % frames.length], HUE.violet, HUE.cyan, ((frame + k * 3) % 10) / 5);
       const when = tickerSecs((Date.now() - j.startedAt) / 1000);
       const tail = ` · ${when}${j.id ? ` · ${j.id}` : ""}`;
-      const jw = jobWord(j.where);
-      const room = cols - displayWidth(`    ⠋ ${jw.word}${jw.rest} · `) - displayWidth(tail);
+      const jw = jobWord(j);
+      const tag = placeTag(jw.place);
+      const room = cols - displayWidth(`    ⠋ ${jw.word}${jw.rest} · `) - displayWidth(tail) - displayWidth(plainText(tag));
       const label = room > 8 ? clipCells(oneLine(j.label), room) : "";
-      return `    ${spin} ${jw.hue(`${jw.word}${jw.rest}`)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}`;
+      return `    ${spin} ${jw.hue(`${jw.word}${jw.rest}`)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}${tag}`;
     });
     if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides these`)}`);
     const jobTexts = jobLines.map((l) => plainText(l));
@@ -19319,7 +19374,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
   const timer = setInterval(draw, 250);
   // A key typed shows within a few hundredths of a second, not on the next frame (owner, 26 Nov 2026).
   let lastJobs = "";
-  const jobsKey = () => (jobsOn ? liveJobs().map((j) => `${j.where}${j.id}${j.key ?? ""}`).join(",") : "");
+  const jobsKey = () => (jobsOn ? liveJobs().map((j) => `${j.place}${j.name ?? ""}${j.id}${j.key ?? ""}`).join(",") : "");
   const keys = setInterval(() => {
     const k = jobsKey();
     const t = typed();
@@ -22568,6 +22623,18 @@ async function codeLocalTurn(s, text) {
       }
       return withQuestion(async () => {
         if (child) console.log(`    ${c.grey(`the sub-agent ${plainText(child)} asks:`)}`);
+        // The title first, then the exact server and tool the approval is for (FOL-608): a title is for reading, the name is what is allowed.
+        {
+          // The place of what decide() resolved: this job for a sub-agent call, this MCP server (the child's own when a sub-agent asks) for its tool.
+          const askedWhere = {
+            ...localWhere(s),
+            agent: () => (job && !("problem" in job) ? { where: job.where === "cloud" ? "cloud" : "here", own: job.where === "here" && job.def?.own === true } : null),
+            mcp: () => String(mcpTool?.place ?? ""),
+          };
+          const asked = callName(name, input, askedWhere);
+          const exact = mcpTool ? `the MCP server ${plainText(mcpTool.server)} · its tool ${plainText(mcpTool.short)}` : `tool ${plainText(String(name))}`;
+          console.log(`    ${asked.hue("●")} ${c.bold(c.white(clipLine(asked.label)))} ${c.grey(`· ${exact}`)}${asked.tag}`);
+        }
         if (file !== undefined && !inside) console.log(`    ${c.amber(`outside this folder: ${clipCells(plainText(String(file)), (process.stdout.columns || 80) - 26)}`)}`);
         if (outsideLive && !outside) console.log(`    ${c.amber("a server started outside the sandbox is running — it can run what changes here as you, so this is asked")}`);
         if (outside && input.run_in_background === true) console.log(`    ${c.amber("runs as you until this turn ends, not after — while it runs, the agent's commands and file changes in this folder are asked too, since the server may run them outside the sandbox")}`);
@@ -23003,9 +23070,9 @@ async function codeLocalTurn(s, text) {
     // Bash's own background jobs, kept here so the working line can show them (FOL-343); an older core keeps its own.
     const sandboxJobs = new Map();
     jobSources = [
-      // Read when drawn: /permissions sandbox off turns "here" into "unsandboxed run" (the same place toolPlace names).
-      { get where() { return s.sandboxOff === true ? "unsandboxed run" : "here"; }, jobs: sandboxJobs },
-      { where: "outside the sandbox", jobs: outsideJobs },
+      // Read when drawn: /permissions sandbox off turns "sandbox" into "outside sandbox" (the same place toolPlace names).
+      { get place() { return s.sandboxOff === true ? "outside sandbox" : "sandbox"; }, jobs: sandboxJobs },
+      { place: "outside sandbox", jobs: outsideJobs },
     ];
     /** @type {Set<number>} */
     const outsidePgids = new Set();
@@ -23214,13 +23281,14 @@ async function codeLocalTurn(s, text) {
                 checkCeiling();
                 for (const b of Array.isArray(m.message?.content) ? m.message.content : []) {
                   if (b.type !== "tool_use") continue;
-                  const place = toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), { sandboxed: true, web: webPlace(s), mcp: () => "sandbox" });
-                  const call = callName(String(b.name), place);
+                  const where = { sandboxed: true, web: webPlace(s), mcp: () => "sandbox" };
+                  const place = toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), where);
+                  const call = callName(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), where);
                   const label = call.label;
                   holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place, childOwner);
                   if (typeof b.id === "string") childCalls.add(b.id);
                   const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), /** @type {string} */ (copy));
-                  said(() => console.log(`    ${c.grey("↳")} ${(call.hue ?? toolHue(label))(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`));
+                  said(() => console.log(`    ${c.grey("↳")} ${call.hue(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`));
                 }
               }
               if (m.type === "user") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") { releaseForeground(b.tool_use_id, childOwner); childCalls.delete(b.tool_use_id); }
@@ -23451,7 +23519,7 @@ async function codeLocalTurn(s, text) {
         // Its own Bash jobs, apart from the parent's: neither reads nor stops the other's by id, nor spends its
         // job limit; both are on the rows (Codex, FOL-343).
         const childJobs = new Map();
-        jobSources.push({ get where() { return `${s.sandboxOff === true ? "unsandboxed run" : "here"} · ${def.name}`; }, jobs: childJobs });
+        jobSources.push({ get place() { return s.sandboxOff === true ? "outside sandbox" : "sandbox"; }, name: String(def.name), jobs: childJobs });
         const child = engine.foldrunQuery({
           prompt: job.prompt,
           options: {
@@ -23503,13 +23571,14 @@ async function codeLocalTurn(s, text) {
           if (m.type === "assistant") {
             for (const b of Array.isArray(m.message?.content) ? m.message.content : []) {
               if (b.type !== "tool_use") continue;
-              const place = toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), localWhere(s, ownTools));
-              const call = callName(String(b.name), place);
+              const where = localWhere(s, ownTools);
+              const place = toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), where);
+              const call = callName(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), where);
               const label = call.label;
               holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place, childOwner);
               if (typeof b.id === "string") childCalls.add(b.id);
               const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir);
-              said(() => console.log(`    ${c.grey("↳")} ${(call.hue ?? toolHue(label))(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`));
+              said(() => console.log(`    ${c.grey("↳")} ${call.hue(clipLine(label))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`));
             }
           }
           if (m.type === "user") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") { releaseForeground(b.tool_use_id, childOwner); childCalls.delete(b.tool_use_id); }
@@ -23828,7 +23897,9 @@ async function codeLocalTurn(s, text) {
           stopTicker();
           const name = /** @type {any} */ (b).name;
           const what = serverToolSubject(name, /** @type {any} */ (b).input);
-          console.log(`  ${c.cyan("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name)))))}${what ? ` ${c.grey(clipLine(plainText(what)))}` : ""}${placeTag(toolPlace(String(name), {}, { server: true }))}`);
+          // The gateway ran it: in the cloud, which a local turn's line says; a cloud turn says it once.
+          const shownCall = callName(String(name ?? ""), /** @type {any} */ (b).input ?? {}, { server: true });
+          console.log(`  ${shownCall.hue("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name, /** @type {any} */ (b).input)))))}${what ? ` ${c.grey(clipLine(plainText(what)))}` : ""}${shownCall.tag}`);
           if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         }
         if (showThinking) {
@@ -23849,18 +23920,19 @@ async function codeLocalTurn(s, text) {
           stopTicker();
           if (words) console.log(`  ${c.violet("▸")} ${c.grey(clipLine(words))}`);
           for (const b of calls) {
-            const place = toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), {
+            const where = {
               ...localWhere(s),
-              agent: (input) => {
+              agent: (/** @type {Record<string, unknown>} */ input) => {
                 const j = /** @type {any} */ (agentJob(input, turnAgents, turnCloud));
                 return j && !("problem" in j) ? { where: j.where === "cloud" ? "cloud" : "here", own: j.where === "here" && j.def?.own === true } : null;
               },
-            });
-            const call = callName(String(b.name), place);
+            };
+            const place = toolPlace(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), where);
+            const call = callName(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), where);
             const label = call.label;
             const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir, String(b.name) === "cloud_jobs" && !calls.some((x) => x !== b && x.name === "cloud_jobs" && x.input?.wait !== true) ? cloudRunning(cloudJobs) : -1);
             holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place);
-            console.log(`  ${(call.hue ?? toolHue(label))("●")} ${call.hue ? c.bold(call.hue(clipLine(label))) : c.bold(c.white(clipLine(label)))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`);
+            console.log(`  ${call.hue("●")} ${c.bold(c.white(clipLine(label)))}${what ? ` ${c.grey(clipLine(what))}` : ""}${call.tag}`);
           }
           if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         } else if (words) reply = words;

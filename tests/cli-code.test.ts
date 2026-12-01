@@ -101,9 +101,9 @@ test("code --task: the folder goes as a snapshot, the agent runs on it in a conv
   assert.ok(s.seen.some((x) => x.method === "POST" && x.url === `${WS}/snapshots`), "the folder was sent");
   assert.match(r.out, /Added a greeting\./, "the agent's reply is shown");
   assert.equal((r.out.match(/Added a greeting\./g) ?? []).length, 1, "the reply is shown once, not also as a live line");
-  assert.match(r.out, /● Cloud run\n/, "the agent's steps are shown as they happen, as a verb (a call under a second has no time), and where they ran (FOL-583)");
-  assert.match(r.out, /● Read ×3 · foldrun cloud\n/, "the same bare call in a row is one line with a count");
-  assert.match(r.out, /● Write {2}\S+ · foldrun cloud\n/, "a call of a second or more: its time, then where it ran, last (Codex)");
+  assert.match(r.out, /● Run\n/, "the agent's steps are shown as they happen, as a title (a call under a second has no time); a cloud turn says cloud once, not on each line (FOL-608)");
+  assert.match(r.out, /● Read ×3\n/, "the same bare call in a row is one line with a count");
+  assert.match(r.out, /● Write {2}\S+\n/, "a call of a second or more: its time, and no place tag on a cloud turn or a file tool");
   assert.equal((r.out.match(/● Read/g) ?? []).length, 1);
   assert.equal(r.out.match(/add capture: full to desk's AGENTS\.md — runs then keep each tool's input and output too/g)?.length, 1, "with no inputs recorded, how to see them is said once, with what it stores");
   assert.doesNotMatch(r.out, /run-code-1/, "the run's id is not on the turn's lines — /status has it");
@@ -875,7 +875,7 @@ test("live view: a parent's remark shows before its sub-agent's output (Codex)",
     () => { parent.events.push({ type: "text", text: "All green." }); parent.result = "All green."; },
   ], { quiet: true });
   const remark = out.findIndex((l) => l.includes("hand the tests"));
-  const tool = out.findIndex((l) => l.includes("Bash"));
+  const tool = out.findIndex((l) => l.includes("Run"));
   assert.ok(remark >= 0 && tool > remark, out.join("\n"));
 });
 
@@ -925,7 +925,7 @@ test("live view: one frame's events from several steps print in the order they h
     () => { parent.events.push({ type: "text", text: "Done.", t: "2026-11-19T00:00:06Z" }); parent.result = "Done."; },
   ], { quiet: true });
   const at = (s: string) => out.findIndex((l) => l.includes(s));
-  assert.ok(at("R1") < at("Bash") && at("Bash") < at("R3") && at("R3") < at("R4"), out.join("\n"));
+  assert.ok(at("R1") < at("Run") && at("Run") < at("R3") && at("R3") < at("R4"), out.join("\n"));
   assert.equal(out.filter((l) => l.includes("Done.")).length, 0);
 });
 

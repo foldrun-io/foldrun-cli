@@ -6,41 +6,36 @@ import path from "node:path";
 import { runLabel, localCallSummary } from "../src/code-session.mjs";
 import { callName, liveJobs, holdForeground, releaseForeground, liveForeground, jobWord } from "../src/commands.mjs";
 
-test("runLabel names a command call by its place", () => {
-  for (const n of ["Bash", "bash", "bash_outside"]) {
-    assert.equal(runLabel(n, "sandbox"), "Sandbox run");
-    assert.equal(runLabel(n, "outside sandbox"), "Unsandboxed run");
-    assert.equal(runLabel(n, "foldrun cloud"), "Cloud run");
-  }
-  assert.equal(runLabel("cloud_jobs", "foldrun cloud"), "Cloud run");
-  assert.equal(runLabel("cloud_jobs", "outside sandbox"), "Cloud run");
-  assert.equal(runLabel("Read", "sandbox"), null);
-  assert.equal(runLabel("web", "foldrun cloud"), null);
+test("runLabel: a command call is Run, whatever its place", () => {
+  for (const n of ["Bash", "bash", "bash_outside", "cloud_jobs"]) assert.equal(runLabel(n), "Run");
+  assert.equal(runLabel("Read"), null);
+  assert.equal(runLabel("web"), null);
 });
 
-test("a run line has no place tag; any other tool keeps its tag", () => {
-  assert.equal(callName("Bash", "sandbox").tag, "");
-  assert.equal(callName("bash_outside", "outside sandbox").label, "Unsandboxed run");
-  assert.equal(callName("cloud_jobs", "foldrun cloud").tag, "");
-  assert.match(callName("Read", "sandbox").tag, /sandbox/);
-  assert.match(callName("web", "foldrun cloud").tag, /foldrun cloud/);
+test("a run line has one quiet place tag; file tools have none", () => {
+  assert.match(callName("Bash", {}, { sandboxed: true }).tag, /sandbox/);
+  assert.equal(callName("bash_outside", {}, { sandboxed: true }).label, "Run");
+  assert.match(callName("cloud_jobs", {}, { sandboxed: true }).tag, /cloud/);
+  assert.equal(callName("Read", {}, { sandboxed: true }).tag, "");
+  assert.match(callName("web", {}, { sandboxed: true, web: "cloud" }).tag, /cloud/);
 });
 
-test("the cloud wait line counts the running ones and names no sandbox", () => {
-  const name = callName("cloud_jobs", "outside sandbox");
+test("the cloud wait line counts the running ones and is Run · cloud", () => {
+  const name = callName("cloud_jobs", { wait: true }, { sandboxed: true });
   const what = localCallSummary("cloud_jobs", { wait: true }, "/tmp", 2);
-  assert.equal(name.label, "Cloud run");
+  assert.equal(name.label, "Run");
   assert.equal(what, "waiting for 2 running");
   assert.equal(localCallSummary("cloud_jobs", { wait: true }, "/tmp"), "waiting for the ones running");
+  assert.match(name.tag, /cloud/);
   assert.doesNotMatch(`${name.label} ${what}${name.tag}`, /outside sandbox/);
 });
 
-test("job rows start with sandbox run / unsandboxed run / cloud run", () => {
-  assert.equal(jobWord("here").word, "sandbox run");
-  assert.equal(jobWord("outside the sandbox").word, "unsandboxed run");
-  assert.equal(jobWord("cloud").word, "cloud run");
-  const sub = jobWord("here · looker");
-  assert.equal(`${sub.word}${sub.rest}`, "sandbox run · looker");
+test("job rows are Run with their place", () => {
+  assert.equal(jobWord({ place: "sandbox" }).word, "Run");
+  assert.equal(jobWord({ place: "outside sandbox" }).place, "outside sandbox");
+  assert.equal(jobWord({ place: "cloud" }).place, "cloud");
+  const sub = jobWord({ place: "sandbox", name: "looker" });
+  assert.equal(`${sub.word}${sub.rest}`, "Run · looker");
 });
 
 test("a foreground command call has a row until its result", () => {
@@ -50,7 +45,7 @@ test("a foreground command call has a row until its result", () => {
   holdForeground("t3", "Bash", { command: "server", run_in_background: true }, "sandbox");
   holdForeground("t4", "Read", { file_path: "a" }, "sandbox");
   const rows = liveJobs();
-  assert.deepEqual(rows.map((r) => [r.where, r.label]).sort(), [["sandbox run", "npm test"], ["unsandboxed run", "make"]]);
+  assert.deepEqual(rows.map((r) => [r.place, r.label]).sort(), [["outside sandbox", "make"], ["sandbox", "npm test"]]);
   releaseForeground("t1");
   assert.deepEqual(liveJobs().map((r) => r.label), ["make"]);
   liveForeground.clear();
@@ -72,12 +67,6 @@ test("two foreground calls with the same command have a row each", () => {
   releaseForeground("a1");
   assert.equal(liveJobs().length, 1);
   liveForeground.clear();
-});
-
-test("an unsandboxed source word reads as unsandboxed run, also for a sub-agent", () => {
-  assert.equal(jobWord("unsandboxed run").word, "unsandboxed run");
-  const sub = jobWord("unsandboxed run · looker");
-  assert.equal(`${sub.word}${sub.rest}`, "unsandboxed run · looker");
 });
 
 test("the same tool_use id in the parent and a child keeps the parent's row", () => {

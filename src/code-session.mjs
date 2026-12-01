@@ -11,6 +11,33 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { configDir } from "./credentials.mjs";
 import { usd as fmtUsd } from "./money.mjs";
+import { bandLead, clusters, graphemeCells, cellsOf, displayWidth, clipCells, clipCellsEnd } from "./cells.mjs";
+export { bandLead, cellsOf, displayWidth, clipCells, clipCellsEnd };
+import { toolTitle as coreTitle, toolPlace as coreToolPlace, toolTag as coreTag } from "@foldrun/core/tool-titles";
+
+/**
+ * koder's own in-process tools, by the core row they are titled as. foldrun_docs reads the docs koder carries:
+ * titled as core's docs row, and it runs in koder's own process, outside the sandbox (core left it out, FOL-628).
+ */
+const OWN_TOOLS = Object.assign(Object.create(null), { foldrun_docs: "docs" });
+const ownTool = (/** @type {unknown} */ n) => typeof n === "string" && n in OWN_TOOLS;
+
+/** core's toolTitle, with koder's own tools titled by their core row. */
+export function toolTitle(/** @type {unknown} */ name, /** @type {unknown} */ input = undefined) {
+  return coreTitle(ownTool(name) ? OWN_TOOLS[/** @type {string} */ (name)] : name, /** @type {any} */ (input));
+}
+
+/** @param {unknown} name @param {any} input @param {import("@foldrun/core/tool-titles").ToolWhere} [where] */
+function corePlace(name, input, where = {}) {
+  if (ownTool(name)) return where.cloud === true || where.server === true ? "cloud" : "outside sandbox";
+  return coreToolPlace(name, input, where);
+}
+
+/** core's toolTag, with koder's own tools placed where they run (no tag inside a cloud turn). @param {unknown} name @param {any} input @param {import("@foldrun/core/tool-titles").ToolWhere} [where] */
+export function toolTag(name, input, where = {}) {
+  if (ownTool(name)) return where.cloud === true ? "" : corePlace(name, input, where);
+  return coreTag(name, input, where);
+}
 
 /** Every slash command, with what it does — /help prints this list. */
 /** The commands, in the groups /help shows (FOL-263; owner, 24 Nov 2026: "i think we need to orgnize them"). */
@@ -668,17 +695,6 @@ export function sentBlock(text, columns, c) {
  *  or two columns no grapheme fits beside the kept-free last column). */
 export const BAND_MIN_COLUMNS = 16;
 
-/**
- * The cells the mark takes before a sent row, from the cells a row may use (one short of the width, so the last
- * column is never written): "  ❯ " is 4, a compact "❯ " is 2, and on a terminal too narrow for either, 0 — the
- * words alone. sentRows wraps and bandRows draws by this same budget, so no word is cut after being wrapped.
- * @param {number} columns
- * @returns {0 | 2 | 4}
- */
-export function bandLead(columns) {
-  const avail = Math.max(1, Math.floor(columns) || 80) - 1;
-  return avail >= 14 ? 4 : avail >= 6 ? 2 : 0;
-}
 
 /**
  * The rows of what the person sent, as plain parts: the mark and the row's text (FOL-568: the band draws them).
@@ -802,81 +818,29 @@ export function rememberSession(file, dir, entry) {
 // glance. The sandbox's own paths, pods and run ids stay on /status and
 // the run page.
 
-const VERBS = /** @type {Record<string, string>} */ ({
-  Bash: "Run", bash: "Run", Read: "Read", Edit: "Edit", MultiEdit: "Edit", Write: "Write", NotebookEdit: "Edit",
-  Grep: "Search", Glob: "Find", LS: "List", WebFetch: "Fetch", WebSearch: "Search the web", web: "Web",
-  Task: "Delegate", Agent: "Delegate", TodoWrite: "Plan", install: "Install", ask: "Ask you", cloud_jobs: "Cloud run", foldrun_docs: "Read foldrun docs", session_send: "Message a session",
-  agent: "Sub-agent", todo_write: "Todos", todo_read: "Todos", bash_outside: "Unsandboxed run",
-});
-
 /**
- * A command call's name by where it runs (FOL-606): "Sandbox run", "Unsandboxed run", "Cloud run"; null for any
- * other tool (it keeps its own name and its place tag). cloud_jobs is always a cloud run, whatever its place.
- * @param {unknown} name @param {unknown} place
- * @returns {"Sandbox run" | "Unsandboxed run" | "Cloud run" | null}
+ * A command call's title (FOL-608): "Run" for a command, whatever its place (the place is a tag, not a title) and for
+ * cloud_jobs; null for any other tool. Read from core's table by the call's identity, never by a word of English.
+ * @param {unknown} name
+ * @returns {string | null}
  */
-export function runLabel(name, place) {
-  const n = String(name ?? "");
-  if (n === "cloud_jobs") return "Cloud run";
-  if (n !== "Bash" && n !== "bash" && n !== "bash_outside") return null;
-  if (place === "sandbox") return "Sandbox run";
-  if (place === "outside sandbox") return "Unsandboxed run";
-  if (place === "foldrun cloud") return "Cloud run";
-  return null;
+export function runLabel(name) {
+  const t = toolTitle(name);
+  return t.id === "run" || t.id === "cloud_jobs" ? t.title : null;
 }
 
-/** A tool's name as a verb a person reads; unknown ones as they are. */
-export function friendlyTool(/** @type {unknown} */ name) {
-  const n = String(name ?? "").trim();
-  if (VERBS[n]) return VERBS[n];
-  // mcp__<server>__<tool>; a server's name may hold "_" (foldrun_install).
-  const mcp = /^mcp__.+?__(.+)$/.exec(n);
-  if (!mcp) return n;
-  const words = mcp[1].replace(/_/g, " ");
-  return `${words[0].toUpperCase()}${words.slice(1)}`;
+/** A tool's title, from core's table (FOL-608): the same on every screen. `input` refines web and extract. */
+export function friendlyTool(/** @type {unknown} */ name, /** @type {unknown} */ input = undefined) {
+  return toolTitle(name, input).title;
 }
 
 /**
- * Where one tool call runs, as its line says it (owner, 30 Nov 2026: "we should see if its running local sandbox, if
- * its running outside local sandbox and if its running in foldrun cloud"; FOL-583). From where the call is actually
- * sent, never from what the agent asked for:
- * - "foldrun cloud": every call of a cloud turn, a server tool the gateway runs, the cloud browser, cloud jobs, a
- *   cloud sub-agent, a message to a session;
- * - "outside sandbox": bash_outside; a command or file call with the sandbox off (/permissions sandbox off); the web
- *   from this computer (your connection, your Chrome window); what koder itself does in its own process (foldrun's
- *   docs read from the files it carries, waiting on the cloud jobs it holds);
- * - "sandbox": a command or file call inside this session's sandbox; a sub-agent in a sandbox of its own (it never
- *   starts without one); an MCP server started inside the sandbox;
- * - "": nothing runs anywhere (todos, a question to you), or an MCP server at a web address (the place is its own).
- * `where.mcp` names the place of an MCP tool as its server was started; `where.agent` resolves a sub-agent job as
- * its handler will (null: it is refused, nothing runs, no place).
+ * Where one tool call runs: core's toolPlace (FOL-608), the words "sandbox", "outside sandbox", "cloud".
  * @param {string} name @param {Record<string, unknown>} input
- * @param {{ cloud?: boolean, sandboxed?: boolean, web?: "cloud" | "here", server?: boolean, mcp?: (tool: string) => string, agent?: (input: Record<string, unknown>) => { where: string, own?: boolean } | null }} where
- * @returns {"" | "sandbox" | "outside sandbox" | "foldrun cloud"}
+ * @param {import("@foldrun/core/tool-titles").ToolWhere} where
  */
 export function toolPlace(name, input, where) {
-  if (where.cloud === true || where.server === true) return "foldrun cloud";
-  const n = String(name ?? "");
-  if (n === "bash_outside") return "outside sandbox";
-  // Waiting reads what this koder holds of the jobs it started, and may answer without asking the cloud (Codex).
-  if (n === "cloud_jobs") return input?.wait === true ? "outside sandbox" : "foldrun cloud";
-  if (n === "session_send") return "foldrun cloud";
-  if (n === "foldrun_docs") return "outside sandbox";
-  if (/^mcp__/.test(n)) return /** @type {any} */ (where.mcp?.(n) ?? "");
-  if (n === "agent") {
-    // As the handler resolves it (Codex): refused, no place; a worker in a sandbox of its own runs in one or not at
-    // all, even with the session's sandbox off.
-    const job = where.agent ? where.agent(input) : { where: input?.where === "cloud" ? "cloud" : "here" };
-    if (!job) return "";
-    if (job.where === "cloud") return "foldrun cloud";
-    if (job.own === true) return "sandbox";
-    return where.sandboxed === false ? "outside sandbox" : "sandbox";
-  }
-  // The web tool browses where /where web puts it; search and fetch here exist only when the web is here.
-  if (n === "web") return where.web === "here" ? "outside sandbox" : "foldrun cloud";
-  if (n === "web_search" || n === "web_fetch" || n === "WebSearch" || n === "WebFetch") return "outside sandbox";
-  if (["Bash", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "LS", "Symbols", "install"].includes(n)) return where.sandboxed === false ? "outside sandbox" : "sandbox";
-  return "";
+  return corePlace(name, input, where);
 }
 
 /**
@@ -884,12 +848,9 @@ export function toolPlace(name, input, where) {
  * web_fetch → Fetch, web_browse → Browse, docs_read → Read docs (FOL-303), foldrun_<name> → its name capitalised,
  * underscores as spaces (foldrun_extract → Extract). Any other name the same way; none at all → Search, as before.
  */
-export function serverToolLabel(/** @type {unknown} */ name) {
-  const n = String(name ?? "").trim();
-  const known = /** @type {Record<string, string>} */ ({ web_search: "Search", web_fetch: "Fetch", web_browse: "Browse", docs_read: "Read docs" })[n];
-  if (known) return known;
-  const words = n.replace(/^foldrun_/, "").replace(/_/g, " ").trim();
-  return words ? `${words[0].toUpperCase()}${words.slice(1)}` : "Search";
+export function serverToolLabel(/** @type {unknown} */ name, /** @type {unknown} */ input = undefined) {
+  if (!String(name ?? "").trim()) return "Search the web";
+  return toolTitle(name, input).title;
 }
 
 /** What is shown after that label: the query of a search, the url of a fetch, browse or extract, the library (and
@@ -974,7 +935,7 @@ export const formatTokens = (/** @type {number} */ n) => (n >= 1000 ? `${Math.ro
 export function friendlyError(/** @type {unknown} */ text) {
   const t = String(text ?? "").trim();
   const tool = /^([A-Za-z][\w]*):\s*([\s\S]*)$/.exec(t);
-  if (tool && (VERBS[tool[1]] || tool[1].startsWith("mcp__"))) {
+  if (tool && (toolTitle(tool[1]).id !== "other" || tool[1].startsWith("mcp__"))) {
     const code = /exit code (\d+)/i.exec(tool[2]);
     return `${friendlyTool(tool[1])} failed${code ? ` · exit ${code[1]}` : ""}`;
   }
@@ -988,50 +949,6 @@ export function homeTilde(/** @type {string} */ dir, home = process.env.HOME ?? 
 
 // ---------------------------------------------------------- screen width
 
-/** Every range Unicode marks East Asian Width W or F (Unicode 16.0.0), as start,end pairs: what terminals
- *  draw two cells wide. Generated from the Unicode database (FOL-568, Codex: a hand list missed ⌚ and ︙). */
-const WIDE = [0x1100,0x115f,0x231a,0x231b,0x2329,0x232a,0x23e9,0x23ec,0x23f0,0x23f0,0x23f3,0x23f3,0x25fd,0x25fe,0x2614,0x2615,0x2630,0x2637,0x2648,0x2653,0x267f,0x267f,0x268a,0x268f,0x2693,0x2693,0x26a1,0x26a1,0x26aa,0x26ab,0x26bd,0x26be,0x26c4,0x26c5,0x26ce,0x26ce,0x26d4,0x26d4,0x26ea,0x26ea,0x26f2,0x26f3,0x26f5,0x26f5,0x26fa,0x26fa,0x26fd,0x26fd,0x2705,0x2705,0x270a,0x270b,0x2728,0x2728,0x274c,0x274c,0x274e,0x274e,0x2753,0x2755,0x2757,0x2757,0x2795,0x2797,0x27b0,0x27b0,0x27bf,0x27bf,0x2b1b,0x2b1c,0x2b50,0x2b50,0x2b55,0x2b55,0x2e80,0x2e99,0x2e9b,0x2ef3,0x2f00,0x2fd5,0x2ff0,0x303e,0x3041,0x3096,0x3099,0x30ff,0x3105,0x312f,0x3131,0x318e,0x3190,0x31e5,0x31ef,0x321e,0x3220,0x3247,0x3250,0xa48c,0xa490,0xa4c6,0xa960,0xa97c,0xac00,0xd7a3,0xf900,0xfaff,0xfe10,0xfe19,0xfe30,0xfe52,0xfe54,0xfe66,0xfe68,0xfe6b,0xff01,0xff60,0xffe0,0xffe6,0x16fe0,0x16fe4,0x16ff0,0x16ff1,0x17000,0x187f7,0x18800,0x18cd5,0x18cff,0x18d08,0x1aff0,0x1aff3,0x1aff5,0x1affb,0x1affd,0x1affe,0x1b000,0x1b122,0x1b132,0x1b132,0x1b150,0x1b152,0x1b155,0x1b155,0x1b164,0x1b167,0x1b170,0x1b2fb,0x1d300,0x1d356,0x1d360,0x1d376,0x1f004,0x1f004,0x1f0cf,0x1f0cf,0x1f18e,0x1f18e,0x1f191,0x1f19a,0x1f200,0x1f202,0x1f210,0x1f23b,0x1f240,0x1f248,0x1f250,0x1f251,0x1f260,0x1f265,0x1f300,0x1f320,0x1f32d,0x1f335,0x1f337,0x1f37c,0x1f37e,0x1f393,0x1f3a0,0x1f3ca,0x1f3cf,0x1f3d3,0x1f3e0,0x1f3f0,0x1f3f4,0x1f3f4,0x1f3f8,0x1f43e,0x1f440,0x1f440,0x1f442,0x1f4fc,0x1f4ff,0x1f53d,0x1f54b,0x1f54e,0x1f550,0x1f567,0x1f57a,0x1f57a,0x1f595,0x1f596,0x1f5a4,0x1f5a4,0x1f5fb,0x1f64f,0x1f680,0x1f6c5,0x1f6cc,0x1f6cc,0x1f6d0,0x1f6d2,0x1f6d5,0x1f6d7,0x1f6dc,0x1f6df,0x1f6eb,0x1f6ec,0x1f6f4,0x1f6fc,0x1f7e0,0x1f7eb,0x1f7f0,0x1f7f0,0x1f90c,0x1f93a,0x1f93c,0x1f945,0x1f947,0x1f9ff,0x1fa70,0x1fa7c,0x1fa80,0x1fa89,0x1fa8f,0x1fac6,0x1face,0x1fadc,0x1fadf,0x1fae9,0x1faf0,0x1faf8,0x20000,0x2fffd,0x30000,0x3fffd];
-/** Whether a code point is in WIDE, by binary search over its pairs. */
-function wide(/** @type {number} */ cp) {
-  let lo = 0;
-  let hi = WIDE.length / 2 - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (cp < /** @type {number} */ (WIDE[2 * mid])) hi = mid - 1;
-    else if (cp > /** @type {number} */ (WIDE[2 * mid + 1])) lo = mid + 1;
-    else return true;
-  }
-  return false;
-}
-
-/** The cells a character takes on screen: wide (CJK, emoji) 2, combining marks 0. */
-function cells(/** @type {string} */ ch) {
-  const cp = /** @type {number} */ (ch.codePointAt(0));
-  if ((cp >= 0x300 && cp <= 0x36f) || (cp >= 0x200b && cp <= 0x200f) || (cp >= 0xfe00 && cp <= 0xfe0f)) return 0;
-  if (cp >= 0x1100 && wide(cp)) return 2;
-  return 1;
-}
-
-const clusters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-/** How many cells a text takes on screen: each grapheme as wide as its widest character, so 👍🏽 or 👩‍💻 is two, not four (FOL-348, Codex). */
-const graphemeCells = (/** @type {string} */ g) => {
-  let w = 0;
-  for (const ch of g) w = Math.max(w, cells(ch));
-  // A flag (two regional indicators) and an emoji asked for as one (VS16) are drawn two wide (Codex).
-  return w < 2 && (/\p{Regional_Indicator}{2}/u.test(g) || (g.includes("\ufe0f") && w > 0)) ? 2 : w;
-};
-/** Anything but printable ASCII may join the character before it (a ZWJ, a skin tone, a vowel sign, a combining
- *  mark): such text is cut by grapheme. Printable ASCII is counted by character, as fast as before (Codex). */
-const JOINS = /[^\x20-\x7e]/;
-/** The text's graphemes, each with its cells. */
-/** @type {(t: string) => Array<[string, number]>} */
-export const cellsOf = (t) => (JOINS.test(t) ? [...clusters.segment(t)].map(({ segment }) => [segment, graphemeCells(segment)]) : [...t].map((ch) => [ch, cells(ch)]));
-export const displayWidth = (/** @type {string} */ t) => {
-  if (!JOINS.test(t)) return [...t].reduce((n, ch) => n + cells(ch), 0);
-  let n = 0;
-  for (const { segment } of clusters.segment(t)) n += graphemeCells(segment);
-  return n;
-};
 
 /**
  * How a terminal `cols` wide lays one drawn row out after it was made narrower: the physical rows it takes, and
@@ -1062,36 +979,6 @@ export function wrappedRows(text, cols, caretCells = -1) {
   return { rows: row + 1, caretRow: Math.min(row, caretRow) };
 }
 
-/** At most n cells of a text, its start kept, … where cut. */
-export function clipCells(/** @type {string} */ t, /** @type {number} */ n) {
-  if (n <= 0) return "";
-  if (displayWidth(t) <= n) return t;
-  let out = "";
-  let used = 0;
-  // By grapheme, never inside one: 👍🏽 is kept or cut whole (Codex).
-  for (const [g, w] of cellsOf(t)) {
-    if (used + /** @type {number} */ (w) > n - 1) break;
-    out += g;
-    used += /** @type {number} */ (w);
-  }
-  return `${out}…`;
-}
-
-/** At most n cells of a text, its END kept (what is being typed), … where cut. */
-export function clipCellsEnd(/** @type {string} */ t, /** @type {number} */ n) {
-  if (n <= 0) return "";
-  if (displayWidth(t) <= n) return t;
-  const gs = cellsOf(t);
-  let out = "";
-  let used = 0;
-  for (let i = gs.length - 1; i >= 0; i--) {
-    const [g, w] = /** @type {[string, number]} */ (gs[i]);
-    if (used + w > n - 1) break;
-    out = g + out;
-    used += w;
-  }
-  return `…${out}`;
-}
 
 // ---------------------------------------------------------- the reply
 

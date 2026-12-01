@@ -829,7 +829,7 @@ test("the local agent browses on this computer with the cloud's web tool, asked 
     t.send("/where web here\r");
     at = await t.until(/The web on this computer/, at);
     t.send("read example.com\r");
-    at = await t.until(/Web[\s\S]*browse https:\/\/example\.com[\s\S]*outside the sandbox[\s\S]*"mode": "aria"[\s\S]*\[y\]es/, at, 30_000);
+    at = await t.until(/Browse[\s\S]*browse https:\/\/example\.com[\s\S]*outside (the )?sandbox[\s\S]*"mode": "aria"[\s\S]*\[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/"proxy": "MY_PROXY"[\s\S]*\[y\]es/, at, 30_000);
     t.send("y\r");
@@ -888,7 +888,7 @@ test("the agent's web.browse block holds on this computer as in the cloud: its d
     t.send("/where web here\r");
     at = await t.until(/The web on this computer/, at);
     t.send("browse\r");
-    at = await t.until(/Web[\s\S]*\[y\]es/, at, 30_000);
+    at = await t.until(/Browse[\s\S]*\[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/Done browsing\./, at, 30_000);
     const result = JSON.stringify((asked[1]?.messages ?? []).at(-1));
@@ -1899,10 +1899,10 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
     t.send("hello\r");
     const sent = at;
     at = await t.until(/First answer\./, at, 30_000);
-    await t.until(/● Search node release dates · foldrun cloud/, sent, 1_000);
-    await t.until(/● Fetch https:\/\/example\.com\/page · foldrun cloud/, sent, 1_000);
-    await t.until(/● Extract https:\/\/example\.com\/scan\.pdf · foldrun cloud/, sent, 1_000);
-    await t.until(/● Docs lookup flows · foldrun cloud/, sent, 1_000);
+    await t.until(/● Search the web node release dates · cloud/, sent, 1_000);
+    await t.until(/● Fetch https:\/\/example\.com\/page · cloud/, sent, 1_000);
+    await t.until(/● Extract https:\/\/example\.com\/scan\.pdf · cloud/, sent, 1_000);
+    await t.until(/● Docs lookup flows · cloud/, sent, 1_000);
     at = await t.until(/\w ❯ /, at, 30_000);
     t.send("again\r");
     await t.until(/Second answer\./, at, 30_000);
