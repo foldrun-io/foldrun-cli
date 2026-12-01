@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.3.1] — 2026-12-01
+
+- fix(code): koder's foldrun commands say the sandbox hid the sign-in, and run outside it (FOL-550) (#474) ([4a9c14a](https://github.com/foldrun-io/foldrun-cli/commit/4a9c14a))
+
 ## [44.3.0] — 2026-12-01
 
 - feat(code): cloud_jobs detach: a detached job outlives the turn, stops on Ctrl-C or /exit, its result reaches the next turn (FOL-648) (#470) ([045cf84](https://github.com/foldrun-io/foldrun-cli/commit/045cf84))
