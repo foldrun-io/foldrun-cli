@@ -23,7 +23,7 @@ import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
-import { peerRef, peerSessions, findPeer, askPeer } from "./code-peers.mjs";
+import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
@@ -10515,9 +10515,30 @@ async function sessionsSearchCmd(/** @type {string[]} */ typed, /** @type {any} 
   return 0;
 }
 
+/** All of stdin, as text (a hook is handed its event there). */
+async function readAllStdin() {
+  let t = "";
+  process.stdin.setEncoding("utf8");
+  for await (const part of process.stdin) t += part;
+  return t;
+}
+
 async function sessionsCmd(positional, flags, layout) {
   // `foldrun sessions search <words>` reads this computer alone: no platform, no project.
   if (positional[0] === "search") return sessionsSearchCmd(positional.slice(1), flags);
+  // `foldrun sessions hook claude` is what Claude Code runs before each prompt (UserPromptSubmit): it hands over the
+  // messages left for that session. `hook install` adds it to Claude Code's settings. Neither needs the platform.
+  if (positional[0] === "hook") {
+    if (positional[1] === "install") {
+      const file = typeof flags.settings === "string" ? flags.settings : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json");
+      const r = installClaudeHook(file);
+      console.log(`  ${c.green("✓")} ${r === "added" ? "Claude Code will hand a session its waiting messages with its next prompt" : "already installed"} ${c.dim(`(${file})`)}`);
+      return 0;
+    }
+    const out = hookOutput(takeInbox("claude", hookSessionId(await readAllStdin())));
+    if (out) process.stdout.write(out + "\n");
+    return 0;
+  }
   const url = platformFor(flags, "sessions");
   const verb = positional[0];
   const context = positional[1];
@@ -10549,6 +10570,14 @@ async function sessionsCmd(positional, flags, layout) {
     if (peer) {
       const found = findPeer(peer.kind, peer.ref);
       if ("error" in found) throw new Error(found.error);
+      // Default: leave the message for the live session (its hook hands it over at the next prompt). --ask: the plan's model
+      // answers from the end of its transcript instead.
+      if (flags.ask !== true) {
+        if (peer.kind !== "claude") throw new Error("Codex has no hook to hand it a message: use --ask to ask about it from its transcript");
+        deliverToPeer("claude", found.id, text, from ?? "koder");
+        console.log(`\n  ${c.green("✓")} ${c.white(`claude:${found.id.slice(0, 8)}`)} ${c.dim("— left for the session; it reads it with its next prompt (needs `foldrun sessions hook install` once). --ask answers from its transcript now")}\n`);
+        return 0;
+      }
       const me = await remoteCall(url, flags, "/v1/me");
       const token = tokenFor(url, { ...flags, quiet: true });
       if (typeof me?.modelsUrl !== "string" || !me.modelsUrl || !me?.actor?.modelAccess) throw new Error("this sign-in has no model access — run `foldrun login` with model access ticked");

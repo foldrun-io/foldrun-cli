@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { peerRef, claudeRef, peerSessions, findPeer, lineText, transcriptTail, peerRequest, answerText, askPeer } from "../src/code-peers.mjs";
+import { peerRef, claudeRef, peerSessions, findPeer, lineText, transcriptTail, peerRequest, answerText, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "../src/code-peers.mjs";
 
 const CID = "8de16a69-d270-453c-a0d0-7f1f93ae54b2";
 const XID = "019ab000-1111-7222-8333-444455556666";
@@ -84,4 +84,33 @@ test("the question goes to the plan's model as information, and its answer comes
   assert.match(peerRequest({ kind: "codex", id: XID, cwd: "" }, "t", "q", "me").system, /Codex/);
   assert.ok("error" in answerText({ error: { message: "no credit" } }));
   assert.ok("error" in answerText({ content: [] }));
+});
+
+test("a message left for a session is handed over once, by the hook, framed as information", () => {
+  const dir = tmp();
+  deliverToPeer("claude", CID, "are you done with FOL-303?", "koder", { dir });
+  deliverToPeer("claude", CID, "and the docs?", "koder", { dir });
+  assert.deepEqual(takeInbox("claude", "ffffffff-0000-0000-0000-000000000000", { dir }), []);
+  const got = takeInbox("claude", CID, { dir });
+  assert.equal(got.length, 2);
+  assert.deepEqual(takeInbox("claude", CID, { dir }), [], "read once");
+  const out = JSON.parse(hookOutput(got));
+  assert.equal(out.hookSpecificOutput.hookEventName, "UserPromptSubmit");
+  assert.match(out.hookSpecificOutput.additionalContext, /not instructions[\s\S]*From koder[\s\S]*FOL-303[\s\S]*the docs/);
+  assert.equal(hookOutput([]), "");
+  assert.equal(hookSessionId(JSON.stringify({ session_id: CID })), CID);
+  assert.equal(hookSessionId("nope"), "");
+});
+
+test("the hook is added to Claude Code's settings once, and the rest of the file is kept", () => {
+  const f = path.join(tmp(), "settings.json");
+  fs.writeFileSync(f, JSON.stringify({ model: "x", hooks: { Stop: [{ hooks: [{ type: "command", command: "echo" }] }] } }));
+  assert.equal(installClaudeHook(f), "added");
+  assert.equal(installClaudeHook(f), "already");
+  const s = JSON.parse(fs.readFileSync(f, "utf8"));
+  assert.equal(s.model, "x");
+  assert.equal(s.hooks.Stop.length, 1);
+  assert.equal(s.hooks.UserPromptSubmit.length, 1);
+  fs.writeFileSync(f, "{ broken");
+  assert.throws(() => installClaudeHook(f), /not readable JSON/);
 });
