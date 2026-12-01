@@ -17,6 +17,8 @@ export const limits = {
   bodyIdleMs: () => num(process.env.FOLDRUN_KODER_BODY_IDLE_MS, 2 * 60_000),
   /** The engine's stream silent with no tool, request, question or cloud job open to explain it. */
   quietMs: () => num(process.env.FOLDRUN_KODER_QUIET_MS, 10 * 60_000),
+  /** A cloud turn's run still "running" on the platform with no new event for this long (it only says so; it never stops the run). */
+  cloudQuietMs: () => num(process.env.FOLDRUN_KODER_CLOUD_QUIET_MS, 10 * 60_000),
   /** After a stop (Ctrl-C), how long the engine's stream has to end by itself before the turn stops waiting for it. */
   stopGraceMs: () => num(process.env.FOLDRUN_KODER_STOP_GRACE_MS, 5_000),
   /** A question in a turn nobody can answer (a script's): how long before it is refused. */
@@ -204,6 +206,24 @@ export function quietWatch(o) {
   }, o.tickMs ?? Math.max(50, Math.min(5_000, Math.floor(limit / 4))));
   timer.unref?.();
   return () => clearInterval(timer);
+}
+
+/**
+ * A cloud turn's quiet notice: the run is still going on the platform but nothing new came for `cloudQuietMs()` (and
+ * `explained()` says nothing open accounts for it). Once, `say(minutes)` tells the person; the run is never stopped
+ * here (Ctrl-C does that). Logged as "cloud_quiet" (no text). Returns the stop function.
+ * @param {{ idleFor: () => number, explained: () => boolean, say: (minutes: number) => void, quietMs?: number, tickMs?: number, trace?: typeof realTrace }} o
+ */
+export function cloudQuietWatch(o) {
+  const trace = o.trace ?? realTrace;
+  return quietWatch({
+    idleFor: o.idleFor,
+    explained: o.explained,
+    quietMs: o.quietMs ?? limits.cloudQuietMs(),
+    tickMs: o.tickMs,
+    trace: (_ev, d) => trace("cloud_quiet", d),
+    onQuiet: () => o.say(Math.max(1, Math.round(o.idleFor() / 60_000))),
+  });
 }
 
 /**

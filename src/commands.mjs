@@ -21,7 +21,7 @@ import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { trace, traceProcess, turnTrace, plainUrl } from "./code-trace.mjs";
-import { bounded, watchedFetch, endsOnAbort, quietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
+import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
@@ -17111,8 +17111,16 @@ async function codeTurn(s, task, include = []) {
     };
     /** Each step's events already logged: a frame (or a read) logs only the new ones, by type. @type {Map<number, number>} */
     const traced = new Map();
+    /** When the run last showed something new (an event, a status, a question): a frame that repeats itself is not news. */
+    let lastNews = Date.now();
+    let newsKey = "";
     const onRun = (/** @type {any} */ r) => {
       latest = r;
+      try {
+        const steps = Array.isArray(r?.steps) ? r.steps : [];
+        const key = `${r?.status}|${steps.map((/** @type {any} */ st) => `${st?.status}:${Array.isArray(st?.events) ? st.events.length : 0}:${Array.isArray(st?.questions) ? st.questions.length : 0}`).join(",")}`;
+        if (key !== newsKey) { newsKey = key; lastNews = Date.now(); }
+      } catch { /* a log must not change the turn */ }
       try {
         (Array.isArray(r?.steps) ? r.steps : []).forEach((/** @type {any} */ st, /** @type {number} */ i) => {
           const evs = Array.isArray(st?.events) ? st.events : [];
@@ -17136,12 +17144,21 @@ async function codeTurn(s, task, include = []) {
       }
     };
     onRun(run);
+    // A run the platform still calls running that shows nothing new for a long while: said once, with what Ctrl-C does.
+    // It stops nothing by itself (FOLDRUN_KODER_CLOUD_QUIET_MS moves the time).
+    const stopQuiet = cloudQuietWatch({
+      idleFor: () => Date.now() - lastNews,
+      explained: () => over || cancel.asked || cancel.phase !== "run" || live !== null,
+      trace: (ev, d) => tt.event(ev, d),
+      say: (mins) => console.log(`\n  ${c.amber("…")} ${c.dim(`the run has been quiet for ${mins} minute${mins === 1 ? "" : "s"} — Ctrl-C stops it, and what it changed so far is offered`)}`),
+    });
     try {
       if (isLive(run)) run = (await followRemote(url, flags, ws, runId, seen, open, { holdOpen: true, ...view, onRun, onTrace: (ev, d) => tt.event(ev, d) })) ?? run;
     } finally {
       // Over, or following it failed: a question on the screen is taken back, none waiting opens, and what was
       // being sent finishes first — the keyboard is the turn's again (Codex).
       over = true;
+      stopQuiet();
       /** @type {any} */ (live)?.close();
       await asking;
     }
