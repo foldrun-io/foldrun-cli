@@ -1899,10 +1899,10 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
     t.send("hello\r");
     const sent = at;
     at = await t.until(/First answer\./, at, 30_000);
-    await t.until(/● Search the web node release dates · cloud/, sent, 1_000);
-    await t.until(/● Fetch https:\/\/example\.com\/page · cloud/, sent, 1_000);
-    await t.until(/● Extract https:\/\/example\.com\/scan\.pdf · cloud/, sent, 1_000);
-    await t.until(/● Notes lookup flows · cloud/, sent, 1_000);
+    await t.until(/● Search the web node release dates +· cloud/, sent, 1_000);
+    await t.until(/● Fetch https:\/\/example\.com\/page +· cloud/, sent, 1_000);
+    await t.until(/● Extract https:\/\/example\.com\/scan\.pdf +· cloud/, sent, 1_000);
+    await t.until(/● Notes lookup flows +· cloud/, sent, 1_000);
     at = await t.until(/\w ❯ /, at, 30_000);
     t.send("again\r");
     await t.until(/Second answer\./, at, 30_000);
@@ -2316,4 +2316,193 @@ test("a ticker started while another is drawn takes it down: stopped in any orde
   assert.doesNotMatch(after, /working/, `no working row once both are stopped:\n${JSON.stringify(after)}`);
   assert.doesNotMatch(after, /\x1b\[\?25l/, "the cursor is not hidden again after both are stopped");
   assert.match(before, /\x1b\[\?25h\s*$/, "the cursor is shown when the last one stops");
+});
+
+// ---------------------------------------------------------------- FOL-636: the tag column, agents in words
+
+const visible = (s: string) => s.replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, "");
+const ident = (x: string) => x;
+
+test("FOL-636: every place tag ends in one column; a long summary wraps under its first word; a narrow screen puts the tag on its own row; no terminal keeps the plain end", async () => {
+  const { taggedLine, wrapWords } = await import("../src/commands.mjs");
+  // Short and long lines at 60 columns: the tag ends one cell from the edge on both.
+  const a = visible(taggedLine("  ● Run", "npm test", ident, "  2.4s", "sandbox", 60));
+  const b = visible(taggedLine("  ● Read docs", "react", ident, "", "outside sandbox", 60));
+  assert.equal(a, `  ● Run npm test  2.4s${" ".repeat(59 - "  ● Run npm test  2.4s".length - " · sandbox".length)} · sandbox`);
+  assert.equal(a.length, 59);
+  assert.equal(b.length, 59);
+  assert.ok(b.endsWith(" · outside sandbox"));
+  // Too long for the room before the tag: the first row keeps the tag at the edge, the rest goes on under the summary's start.
+  const long = visible(taggedLine("  ● Run", "git log --oneline --decorate --graph --all and a lot more words to wrap here", ident, "  12s", "outside sandbox", 60)).split("\n");
+  assert.ok(long.length >= 2, long.join("\n"));
+  assert.equal(long[0].length, 59, long.join("\n"));
+  assert.ok(long[0].endsWith(" · outside sandbox"));
+  for (const row of long.slice(1)) {
+    assert.match(row, /^ {8}\S/, `under the summary's first word: ${JSON.stringify(row)}`);
+    assert.ok(row.length <= 59, row);
+    assert.doesNotMatch(row, /outside sandbox/);
+  }
+  // No word was cut: the words read back whole, in order, the time on the last row.
+  const words = long.map((r, i) => (i === 0 ? r.slice("  ● Run ".length, r.lastIndexOf(" · outside sandbox")) : r)).join(" ").trim().split(/\s+/);
+  assert.deepEqual(words, "git log --oneline --decorate --graph --all and a lot more words to wrap here 12s".split(" "));
+  // Too narrow for a short summary beside the tag: the tag on a row of its own, right-aligned.
+  const narrow = visible(taggedLine("  ● Run", "npm test", ident, "", "cloud", 20)).split("\n");
+  assert.deepEqual(narrow, ["  ● Run npm test", `${" ".repeat(19 - " · cloud".length)} · cloud`]);
+  // No terminal (cols 0): the plain end, no padding.
+  assert.equal(visible(taggedLine("  ● Run", "npm test", ident, "  2.4s", "sandbox", 0)), "  ● Run npm test  2.4s · sandbox");
+  // No place: no tag, no padding.
+  assert.equal(visible(taggedLine("  ● Edit", "src/a.ts", ident, "", "", 60)), "  ● Edit src/a.ts");
+  // Words break at spaces; only a word wider than a whole row is cut.
+  assert.deepEqual(wrapWords("aa bbb cc", 6, 6), ["aa bbb", "cc"]);
+  assert.deepEqual(wrapWords("aaaaaaa b", 3, 8), ["", "aaaaaaa", "b"], "a word that fits a whole row moves down whole");
+  assert.deepEqual(wrapWords("aaaaaaa b", 3, 9), ["", "aaaaaaa b"]);
+  assert.deepEqual(wrapWords("https://x.example/abcdef", 8, 8), ["https://", "x.exampl", "e/abcdef"]);
+});
+
+test("FOL-636: agents started and returned in words; a reply's agent calls and cloud jobs are counted by where they run", async () => {
+  const { startedSentence, returnedSentence, agentStarts } = await import("../src/commands.mjs");
+  assert.equal(startedSentence(2, 1), "Started 2 agents here and 1 in the cloud");
+  assert.equal(startedSentence(0, 1), "Started 1 agent in the cloud");
+  assert.equal(startedSentence(3, 0), "Started 3 agents here");
+  assert.equal(startedSentence(1, 0), "Started 1 agent here");
+  assert.equal(startedSentence(0, 0), "");
+  assert.equal(returnedSentence({ where: "cloud", name: "coder", ok: true }), "The cloud agent coder returned");
+  assert.equal(returnedSentence({ where: "local", name: "reviewer", ok: true }), "The local agent reviewer returned");
+  assert.equal(returnedSentence({ where: "cloud", name: "coder", ok: false, why: "out of credit\nmore" }), "The cloud agent coder failed: out of credit more");
+  assert.equal(returnedSentence({ where: "local", name: "x", ok: false }), "The local agent x failed");
+  // One reply: two agents here, one cloud agent, a cloud job of two tasks, a wait, a refused agent, a Read.
+  const calls = [
+    { name: "agent", input: { agent: "a" } },
+    { name: "agent", input: { agent: "b" } },
+    { name: "agent", input: { where: "cloud", cloud_agent: "coder" } },
+    { name: "agent", input: { agent: "nobody" } },
+    { name: "cloud_jobs", input: { tasks: ["x", "y"] } },
+    { name: "cloud_jobs", input: { wait: true } },
+    { name: "Read", input: { file_path: "a.txt" } },
+  ];
+  const how = {
+    agent: (i: any) => (i.agent === "nobody" ? { problem: "no such agent" } : { where: i.where === "cloud" ? "cloud" : "here" }),
+    cloud: (i: any) => (i.wait ? { wait: true } : { tasks: i.tasks }),
+    left: 10,
+    capped: false,
+  };
+  assert.deepEqual(agentStarts(calls, how), { here: 2, cloud: 3 });
+  assert.equal(startedSentence(2, 3), "Started 2 agents here and 3 in the cloud");
+  // A spend ceiling starts nothing in the cloud; past the turn's limit of sub-agents nothing more starts.
+  assert.deepEqual(agentStarts(calls, { ...how, capped: true }), { here: 2, cloud: 0 });
+  assert.deepEqual(agentStarts(calls, { ...how, left: 1 }), { here: 1, cloud: 2 });
+});
+
+test("FOL-636: a cloud turn says the agents its cloud agent started in one line, and what came of each before the call's line", async () => {
+  const { at: runCli, raw: rawBody } = await import("./fake-platform.ts");
+  const d = repo();
+  const ID = "d".repeat(64);
+  const events = [
+    { t: "2026-12-01T01:00:01.000Z", type: "tool", text: "Agent", call: "d1", io: { input: { subagent_type: "fixer", description: "fix it", prompt: "fix" } } },
+    { t: "2026-12-01T01:00:01.100Z", type: "tool", text: "Agent", call: "d2", io: { input: { subagent_type: "reviewer", description: "review it", prompt: "review" } } },
+    { t: "2026-12-01T01:00:13.000Z", type: "tool", text: "Agent", call: "d1", ms: 12_000 },
+    { t: "2026-12-01T01:00:14.000Z", type: "tool", text: "Agent", call: "d2", ms: 13_000, err: true, io: { output: "it ran out of turns\nmore" } },
+    { t: "2026-12-01T01:00:15.000Z", type: "text", text: "Both back." },
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 2, compressedBytes: 90, expiresAt: "x", reused: false }),
+    [`POST ${WS}/agents/coder/run`]: () => ({ ok: true, runId: "run-dg", test: false, snapshot: ID }),
+    [`GET ${WS}/runs/run-dg`]: () => ({ id: "run-dg", flow: "adhoc:coder", status: "completed", snapshot: { id: ID }, startedAt: "2026-12-01T01:00:00.000Z", finishedAt: "2026-12-01T01:00:16.000Z", steps: [{ agent: "coder", group: 1, status: "completed", attempts: 1, costUsd: 0.05, events, result: "Both back.", startedAt: "2026-12-01T01:00:00.000Z", finishedAt: "2026-12-01T01:00:16.000Z" }] }),
+    [`GET ${WS}/runs/run-dg/archive`]: (_b: unknown, q: URLSearchParams) => (q.get("path") === "snapshot.json" ? rawBody(JSON.stringify({ status: "unchanged", bytes: 0, modified: [], added: [], deleted: [] }), "application/json") : rawBody("", "text/x-diff")),
+  });
+  try {
+    const r = await runCli(s.url, "code", d, "--to", "desk", "--task", "go", "--yes");
+    const out = visible(r.out);
+    assert.match(out, /◆ Started 2 agents in the cloud\n/, out);
+    assert.match(out, /✓ The cloud agent fixer returned · 12s\n\s+● Delegate[^\n]*\n/, out);
+    assert.match(out, /✗ The cloud agent reviewer failed: it ran out of turns · 13s\n\s+● Delegate[^\n]*\n/, out);
+    assert.ok(out.indexOf("Started 2 agents") < out.indexOf("The cloud agent fixer returned"), "started, then returned");
+    // No terminal: the lines carry no padding.
+    for (const l of out.split("\n")) assert.doesNotMatch(l, / {3,}· (sandbox|outside sandbox|cloud)$/, `no padding without a terminal: ${JSON.stringify(l)}`);
+  } finally {
+    s.close();
+  }
+});
+
+test("FOL-636 on a terminal: tool tags in one column at the screen's width, a long query wrapped; a reply's sub-agents and a cloud job said started, each said returned", { skip: !hasPty ? ptySkipReason : coreServerTools ? false : "needs a core with the engine's serverTools (FOL-304)", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const LONG = "how do the place tags in koder line up in one column when the words are long";
+  let phase = "web";
+  let n = 0;
+  const reply: Record<string, (k: number) => unknown> = {
+    web: (k) => (k === 1 ? sse([
+      { type: "server_tool_use", id: "srv1", name: "web_search", input: { query: "node" } },
+      { type: "server_tool_use", id: "srv2", name: "web_search", input: { query: LONG } },
+      { type: "text", text: "First answer." },
+    ], "end_turn") : sse([{ type: "text", text: "(no more)" }])),
+    agents: (k) => (k === 1 ? sse([
+      { type: "tool_use", id: "a1", name: "agent", input: { description: "read a.txt", prompt: "Say hi." } },
+      { type: "tool_use", id: "a2", name: "agent", input: { description: "read it again", prompt: "Say hi." } },
+    ]) : sse([{ type: "text", text: "Sub done." }])),
+    cloud: (k) => (k === 1 ? sse([{ type: "tool_use", id: "j1", name: "cloud_jobs", input: { folder: false, description: "the answer", tasks: ["What is six times seven?"] } }])
+      : k === 2 ? sse([{ type: "tool_use", id: "j2", name: "cloud_jobs", input: { wait: true } }])
+      : sse([{ type: "text", text: "All done: 42." }])),
+  };
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-f636/messages`]: () => ({ messages: [] }),
+    [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\ntools: [web]\nweb:\n  actions: [search]\n---\nYou code.\n" } : { content: "" }),
+    [`POST ${WS}/agents/coder/run`]: () => ({ runId: "run-sub-1" }),
+    [`GET ${WS}/runs/run-sub-1`]: () => ({ id: "run-sub-1", status: "completed", steps: [{ agent: "coder", result: "Six times seven is 42.", costUsd: 0.01 }] }),
+    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => reply[phase](++n),
+  }, { headers: { "foldrun-server-tools": "web_search_20250305,web_fetch_20250910" } });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-f636", "--url", s.url, "--token", "k"], home, { TERM: "dumb", PTY_SIZE: "60x40" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("hello\r");
+    const sent = at;
+    at = await t.until(/First answer\./, at, 30_000);
+    const screen = visible(t.out().slice(sent, at));
+    // What a row finally shows: the working rows are redrawn over with a carriage return.
+    const rows = screen.split("\n").map((l) => l.replace(/\r$/, "").split("\r").at(-1) ?? "");
+    const short = rows.find((l) => /● Search the web node /.test(l));
+    assert.ok(short, screen);
+    assert.match(short, /^ {2}● Search the web node {2,}· cloud$/, JSON.stringify(short));
+    assert.equal(short.length, 59, "the tag ends one cell from the edge of a 60-column screen");
+    const i = rows.findIndex((l) => /● Search the web how /.test(l));
+    assert.ok(i >= 0, screen);
+    assert.equal(rows[i].length, 59, `the long one's tag in the same column: ${JSON.stringify(rows[i])}`);
+    assert.ok(rows[i].endsWith(" · cloud"));
+    // The rest of the query on the rows under it, indented under its first word, no word cut.
+    const indent = "  ● Search the web ".length;
+    const more: string[] = [];
+    for (let k = i + 1; k < rows.length && rows[k].startsWith(" ".repeat(indent)) && rows[k].trim(); k++) more.push(rows[k].trim());
+    assert.ok(more.length >= 1, screen);
+    assert.equal(`${rows[i].slice(indent, rows[i].lastIndexOf(" · cloud")).trim()} ${more.join(" ")}`, LONG);
+    at = await t.until(/\w ❯ /, at, 30_000);
+
+    // Two sub-agents on this computer: "Started 2 agents here", then their rows; each said returned.
+    phase = "agents";
+    n = 0;
+    t.send("agents\r");
+    at = await t.until(/● Delegate explore · read a\.txt +· outside sandbox\r?\n\s+● Delegate explore · read it again +· outside sandbox\r?\n\s+◆ Started 2 agents here\r?\n/, at, 60_000);
+    at = await t.until(/◆ sub-agent explore · read a\.txt[\s\S]*?✓ The local agent explore returned · [^\n]*model call/, at, 60_000);
+    at = await t.until(/◆ sub-agent explore · read it again[\s\S]*?✓ The local agent explore returned · [^\n]*model call/, at, 60_000);
+    at = await t.until(/\w ❯ /, at, 60_000);
+
+    // A cloud job: "Started 1 agent in the cloud", its row, then what came of it first.
+    phase = "cloud";
+    n = 0;
+    t.send("cloud\r");
+    at = await t.until(/● Run [^\n]*· cloud\r?\n\s+◆ Started 1 agent in the cloud\r?\n[\s\S]*☁ cloud run #1 · run-sub-1 · code-[0-9a-z]+\.job1-[0-9a-f]+ · What is six times seven\?/, at, 60_000);
+    at = await t.until(/✓ The cloud agent coder returned · cloud run #1 · run-sub-1 · /, at, 60_000);
+    at = await t.until(/All done: 42\./, at, 60_000);
+    t.send("/quit\r");
+    assert.equal(await t.ended(30_000), 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
 });

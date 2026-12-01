@@ -12,6 +12,25 @@ edited by a person.
 
 <!-- releases -->
 
+## [42.2.0] — 2026-12-01
+
+- feat(code): place tags in one column, long summaries wrap; agents started and returned said in words (FOL-636) (#451) ([47afc3b](https://github.com/foldrun-io/foldrun-cli/commit/47afc3b))
+
+## [42.1.0] — 2026-12-01
+
+### New in the public API
+
+- the `--ask` flag
+- the `--settings` flag
+
+- feat(code): sessions register their owner; koder talks to Claude Code and Codex sessions (FOL-461) (#447) ([740b3e7](https://github.com/foldrun-io/foldrun-cli/commit/740b3e7))
+
+## [42.0.1] — 2026-12-01
+
+### deps
+
+- @foldrun/core 35.8.1 ([cec01be](https://github.com/foldrun-io/foldrun-cli/commit/cec01be))
+
 ## [42.0.0] — 2026-12-01
 
 ### Breaking changes
