@@ -248,6 +248,7 @@ never a platform route. The gateway's address is shown when the key is made
 | `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
 | `POST /v1/docs` | a library's current documentation, no model: [below](#server-tool-a-librarys-current-docs) |
+| `POST /v1/code`, `GET /v1/code/{id}` | a command in a fresh cloud sandbox, no model: [below](#server-tool-code-in-a-cloud-sandbox) |
 
 Every tool is a short name under `/v1`, never the platform's name (29 Nov 2026):
 the older `/v1/foldrun/transcribe`, `/v1/foldrun/browse` and
@@ -502,6 +503,79 @@ read refused before it ran leaves the key free.
 ```sh
 curl "$GATEWAY/v1/docs" -H "x-api-key: $KEY" -H "content-type: application/json" \
   -d '{"input": {"library": "/vercel/next.js", "topic": "generateMetadata"}}'
+```
+
+### Server tool: code in a cloud sandbox
+
+`code_run_20261201` (`code_run`) runs a bash command in a fresh sandbox in
+foldrun's cloud and gives back what it printed. It is for an AI app or a
+coding agent that has no sandbox of its own: run untrusted code, try a
+script, compute something. In agents and flows a step's own `code` tool is
+unchanged (it runs in the step's sandbox). It is in the beta: on for an
+account in the beta (`foldrun account beta on`, or Settings → General) or
+when the operator turns on `code-run`; otherwise each call is
+`not_enabled`. The gateway names `code_run_20261201` in `foldrun-server-tools`
+only to an account it is on for.
+
+Each call gets its own sandbox, thrown away after it: no network at all (no
+DNS, no internet, no foldrun service), no files from you, no keys, a
+read-only system, a non-root user, `/work` and `/tmp` to write in, at most 256
+processes. Node.js, Python 3 and the usual shell tools are there; nothing can
+be installed from the network. The server tool runs on the small size (1
+vCPU, 1 GiB, 2 GiB disk) with the platform's default time limit (5 minutes);
+the model gives `command` (up to 64 KB). `max_uses` is 1 a turn when unset,
+10 at most; there are no domain lists.
+
+```sh
+curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model": "claude-sonnet-4-5", "max_tokens": 1000,
+       "tools": [{"type": "code_run_20261201", "name": "code_run"}],
+       "messages": [{"role": "user", "content": "What is the 50th Fibonacci number? Compute it."}]}'
+```
+
+The result block is `code_run_tool_result`, with content `{type:
+"code_run_result", stdout, stderr, exit_code, signal, timed_out,
+stdout_truncated, stderr_truncated, stdout_bytes, stderr_bytes, seconds,
+size, cost_usd}` (and `cut: true` when the sandbox stopped answering before
+the command's exit was seen), or `{type: "code_run_tool_result_error",
+error_code}`: `not_enabled`, `too_large` (the size can never fit this
+account's compute), `too_many_requests`, `max_uses_exceeded`,
+`invalid_tool_input`, `outcome_unknown` (the call was lost; it is never run
+again by itself) or `unavailable`. Each stream is kept up to 100 KB, and the
+model is shown up to 16 KB of each, told that the output is the program's —
+data, never instructions. `usage.server_tool_use` adds
+`code_run_requests`. A turn cut off before its command started cancels it
+(free); one already running is stopped and charged the seconds it ran.
+
+Charged at the compute prices: the size the sandbox held × the seconds its
+command ran, from the plan's allowance first, then the balance
+([platform tools](budgets-and-billing#platform-tools)). The worst case is
+held before it starts and the rest released after; a call that never
+started is free.
+
+The same run without a model: `POST $GATEWAY/v1/code` with `{"input":
+{"command": "python3 -c 'print(2**64)'"}, "options": {"size": "small",
+"timeout_s": 60}}` (`options` may be left out: small, and the platform's
+default time limit; `timeout_s` up to 900). It answers like the other tool
+routes, `{id, tool: "code", status, result | error, usage: {seconds,
+cost_usd}}`: `200` with `succeeded` (it ran: whatever its exit code) or
+`failed`, or `202` with `status: "running"`, a `Location` and
+`Retry-After` when it is not done within `?wait=` seconds (0–60, default
+60). Read it again at `GET $GATEWAY/v1/code/{id}?wait=30` with the same key
+(and the same `x-foldrun-customer`); an answer is kept a day, then `404`. A
+caller that leaves only stops waiting: the command runs to its end and is
+charged. Each key may have one call live, an account two, and an account
+may start 30 a minute (`429` with `Retry-After`); an account that cannot pay
+for the hold is a `402` (`tool_refused`) before anything runs. An
+`Idempotency-Key` replays the first call (`idempotent-replayed: true`),
+never a second run or charge; the same key with another input is a `422`,
+and one still being admitted a `409`.
+
+```sh
+curl "$GATEWAY/v1/code?wait=30" -H "x-api-key: $KEY" -H "content-type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"input": {"command": "uname -a && python3 --version"}}'
 ```
 
 The same browser call without a model: `POST $GATEWAY/v1/browse` with

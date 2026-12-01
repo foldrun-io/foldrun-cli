@@ -863,6 +863,8 @@ export function serverToolSubject(/** @type {unknown} */ name, /** @type {any} *
   const str = (/** @type {unknown} */ v) => (typeof v === "string" ? v : "");
   if (n === "web_search") return str(q.query);
   if (n === "docs_read") return [str(q.library), str(q.topic)].filter(Boolean).join(" · ");
+  // code_run (FOL-303): the command's first line, as Bash shows one.
+  if (n === "code_run") { const c = str(q.command).trim(); const first = c.split("\n")[0] ?? ""; return first.length > 120 || c.includes("\n") ? `${first.slice(0, 120)}…` : first; }
   if (n === "web_fetch" || n === "web_browse" || n === "foldrun_extract") return str(q.url);
   return str(q.query) || str(q.url);
 }
