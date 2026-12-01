@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.3.1] — 2026-12-01
+
+- test(keys): a live key in the keys ls fixture expires in 2099, not on 1 Dec 2026 ([400fa2d](https://github.com/foldrun-io/foldrun-cli/commit/400fa2d))
+- build(deps-dev): bump @types/node ([aa90ed5](https://github.com/foldrun-io/foldrun-cli/commit/aa90ed5))
+
+### deps
+
+- @foldrun/core 35.5.1 ([5e7eac1](https://github.com/foldrun-io/foldrun-cli/commit/5e7eac1))
+
 ## [41.3.0] — 2026-11-30
 
 - feat(code): compaction everywhere — idle compaction and /compact in the cloud (#429) ([19ff7d4](https://github.com/foldrun-io/foldrun-cli/commit/19ff7d4))
