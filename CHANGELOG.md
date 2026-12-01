@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.4.0] — 2026-12-01
+
+- feat(code): one title per tool on every line, from core's table, with one quiet place tag (FOL-608) (#435) ([f8814e9](https://github.com/foldrun-io/foldrun-cli/commit/f8814e9))
+
 ## [41.3.3] — 2026-12-01
 
 - test(connect): retry a run whose --port was taken by a fake server ([d39bba6](https://github.com/foldrun-io/foldrun-cli/commit/d39bba6))
