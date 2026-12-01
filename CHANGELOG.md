@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.5.1] — 2026-12-01
+
+### deps
+
+- @foldrun/core 35.7.0 ([59cad8b](https://github.com/foldrun-io/foldrun-cli/commit/59cad8b))
+
 ## [41.5.0] — 2026-12-01
 
 - feat(code): /permissions commands, and the memory watchdog on Linux ([76119b6](https://github.com/foldrun-io/foldrun-cli/commit/76119b6))
