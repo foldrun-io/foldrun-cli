@@ -705,16 +705,28 @@ export function sweepLeftovers(/** @type {string} */ copies, /** @type {string} 
   }
   clearTemps(baselines);
   const ids = new Set(names.map((n) => n.replace(/\.owner$/, "")).filter((n) => /^[0-9a-f]{16}$/.test(n)));
+  // A copy with no baseline and no note: a crash between making the two folders. Never found through the baselines,
+  // so it is found here — and removed only after a day, since a live session makes the copy first.
+  try {
+    for (const n of fs.readdirSync(copies)) if (/^[0-9a-f]{16}$/.test(n)) ids.add(n);
+  } catch {
+    /* no copies */
+  }
   for (const id of ids) {
     const note = path.join(baselines, `${id}.owner`);
     let gone = false;
     try {
       gone = !holderAlive(JSON.parse(fs.readFileSync(note, "utf8")));
     } catch {
+      // No readable note: a day old, by the baseline's age or, with no baseline, the copy's.
       try {
         gone = Date.now() - fs.statSync(path.join(baselines, id)).mtimeMs > 86_400_000;
       } catch {
-        gone = true;
+        try {
+          gone = Date.now() - fs.statSync(path.join(copies, id)).mtimeMs > 86_400_000;
+        } catch {
+          gone = true;
+        }
       }
     }
     if (!gone) continue;
