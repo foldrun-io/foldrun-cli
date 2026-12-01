@@ -33,6 +33,7 @@ carries one, and a `/where cloud` turn says cloud once and tags nothing.
 | Write | `Write` | no tag |
 | Edit | `Edit`, `MultiEdit`, `NotebookEdit` | no tag |
 | Run | `Bash`, `bash`, `bash_outside`, `foldrun_code` | sandbox; outside sandbox (`bash_outside`, or the sandbox off) |
+| Run | `code_run` | cloud (a fresh sandbox of its own, no network) |
 | Run | `cloud_jobs` | cloud (waiting for jobs too) |
 | Install | `install`, `mcp__foldrun_install__install` | sandbox / outside sandbox |
 | Find symbol | `Symbols`, `symbols`, `mcp__foldrun_symbols__symbols` | no tag |
@@ -320,6 +321,14 @@ Outside a run, the same look-up is the `docs_read` server tool on
 account ([Using the API](api-usage#server-tool-a-librarys-current-docs)).
 There `library: "foldrun"` reads foldrun's own docs instead, free;
 `foldrun code` offers it to the model on turns on this computer.
+
+Cloud code execution is the same idea for code: outside a run, the
+`code_run` server tool on `/v1/messages` and `POST /v1/code` run a bash
+command in a fresh foldrun sandbox with no network, charged at the compute
+prices ([Using the API](api-usage#server-tool-code-in-a-cloud-sandbox)). In
+a run, a step's own `code` grant is unchanged. `foldrun code` on this
+computer offers `code_run` to the model when web is in the cloud and the
+account has it (beta); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
 
 ### Video — `video`
 

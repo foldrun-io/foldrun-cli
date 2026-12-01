@@ -50,6 +50,11 @@ it out (the flag `beta-program`), and an override for the account or for
 everyone still decides a beta flag first. `example-beta` is the registered
 example: on for accounts in the beta, and read by nothing.
 
+`code-run` is the first real one: cloud code execution
+([`code_run` and `/v1/code`](api-usage#server-tool-code-in-a-cloud-sandbox)),
+on for accounts in the beta and off for the rest until the operator turns it
+on for everyone.
+
 ## The example
 
 `example-flag` is registered, off by default, and read by nothing: turning

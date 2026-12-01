@@ -316,6 +316,19 @@ else it is refused like any other work. A call that fails costs nothing.
 | web browse | $0.002 a browser-minute, one minute at least |
 | extract | $0.001 a page, $0.003 a scanned page, $0.006 a minute of audio or video — listed, not charged yet |
 | docs | $0.002 a look-up that answered (`docs_read` on `/v1/messages`, `/v1/docs`); foldrun's own docs (`library: "foldrun"`) free |
+| code | at the compute prices: the vCPU and GiB the sandbox held (small: 1 vCPU, 1 GiB, 2 GiB disk) × the seconds its command ran, rounded up to a whole second (`code_run` on `/v1/messages`, `POST /v1/code`) |
+
+**code_run** (cloud code execution) is charged like compute, not per call.
+Before it starts, the worst case (the size × the whole time limit) is held;
+the charge is the seconds the command was seen to run, never more than the
+time limit, and the rest of the hold is released. Where the plan's
+allowance has some room but not all of the hold, what is left of the plan is
+held on the plan and the rest on the balance (extra usage must be on for
+that part, else the call is refused); the charge is taken from the plan
+first. A call that never started is free; one cut off after it started is
+charged the seconds it was seen to run. On the Usage page it is the
+**Code sandboxes** meter: the seconds charged and their credits. The
+operator's compute waiver covers it; a models waiver does not.
 
 When work is refused, the answer carries a code:
 

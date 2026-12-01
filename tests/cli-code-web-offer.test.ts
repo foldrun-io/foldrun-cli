@@ -198,6 +198,23 @@ test("docs_read (FOL-303): the gateway's <area>_<verb> tool is offered by its ow
     ["disallowedTools: docs (its area, as the grant is written)", { account: "---\ndisallowedTools: docs\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"]],
     ["web.actions: [search] — docs is not a fetch, so it stays", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search", "docs_read"]],
   ];
+  // code_run (FOL-303) rides the same path: offered by its own name when the gateway says it runs it; [code] or [code_run] takes it away.
+  const withCode = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},code_run_20261201` });
+  for (const [why, files, want] of [
+    ["code_run offered", {}, ["web_search", "web_fetch", "code_run"]],
+    ["disallowedTools: [code]", { project: "---\ndisallowedTools: [code]\n---\n" }, ["web_search", "web_fetch"]],
+    ["disallowedTools: [code_run]", { account: "---\ndisallowedTools: [code_run]\n---\n" }, ["web_search", "web_fetch"]],
+  ] as [string, { project?: string; account?: string }, string[]][]) {
+    const x = await session(plain, withCode, files);
+    try {
+      let at = await x.t.until(/\w ❯ /);
+      at = await x.send("hello", 1, at);
+      assert.deepEqual(x.types(0), want, why);
+      await x.close();
+    } finally {
+      x.stop();
+    }
+  }
   for (const [why, files, want] of cases) {
     const x = await session(plain, withDocs, files);
     try {

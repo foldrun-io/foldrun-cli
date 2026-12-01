@@ -455,6 +455,8 @@ test("a server tool the gateway ran is labelled by its name, and shows its query
   assert.equal(serverToolSubject("web_fetch", null), "");
   assert.equal(serverToolSubject("docs_read", { library: "next.js", topic: "metadata" }), "next.js · metadata");
   assert.equal(serverToolSubject("docs_read", { library: "/vercel/next.js" }), "/vercel/next.js");
+  assert.equal(serverToolSubject("code_run", { command: "python3 -c 'print(1)'" }), "python3 -c 'print(1)'");
+  assert.equal(serverToolSubject("code_run", { command: "cd /work\nnode x.js" }), "cd /work…");
 });
 
 test("appearance: verbs, folder paths, times, sizes, money, models", () => {
