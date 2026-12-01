@@ -1413,7 +1413,7 @@ test("MCP, sub-agents, todos and an added folder in one session: a server starts
     at = await t.until(/sub-agent explore · read a\.txt/, at);
     at = await t.until(/sub-agent explore answered/, at);
     // The cloud job without the folder: started without a question (FOL-382), only the task sent.
-    at = await t.until(/cloud run #1 · run-sub-1 · What is six times seven\?/, at);
+    at = await t.until(/cloud run #1 · run-sub-1 · code-[0-9a-z]+\.job1-[0-9a-f]+ · What is six times seven\?/, at);
     at = await t.until(/✓ cloud run #1 · completed/, at);
     at = await t.until(/All done: 42\./, at);
     at = await t.until(/\w ❯ /, at);
@@ -1468,9 +1468,10 @@ test("MCP, sub-agents, todos and an added folder in one session: a server starts
   assert.match(JSON.stringify(asked[4].messages.at(-1)), /a\.txt holds one line\./);
   // The cloud run was started with the prompt alone: no copy of the folder.
   const run = s.seen.find((x) => x.method === "POST" && x.url === `${WS}/agents/coder/run`);
-  // The prompt and the start's request id (FOL-482), nothing else.
-  const { request: startId, ...rest } = JSON.parse(run!.body);
+  // The prompt, the start's request id (FOL-482) and the job's session context (FOL-461), nothing else.
+  const { request: startId, context: jobContext, ...rest } = JSON.parse(run!.body);
   assert.deepEqual(rest, { task: "What is six times seven?" });
+  assert.match(String(jobContext), /^code-[0-9a-z]+\.job1-[0-9a-f]+$/);
   assert.match(String(startId), /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/);
   assert.equal(s.seen.some((x) => /snapshots/.test(x.url)), false);
   // The call answered once it had started; the result came between calls or to the wait (FOL-382).
