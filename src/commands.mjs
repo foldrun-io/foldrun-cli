@@ -16726,7 +16726,8 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
   const git = (...more) => spawnSync("git", ["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], { input: patch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) {
-    throw new Error(`the patch does not apply to ${dir} as it is now — it was made against the folder as it was sent. git said:\n${plainText(String(check.stderr)).trim()}\nThe patch is kept at ${keepPatch(patch, label)}`);
+    const kept = keepPatch(patch, label);
+    throw Object.assign(new Error(`the patch does not apply to ${dir} as it is now — it was made against the folder as it was sent. git said:\n${plainText(String(check.stderr)).trim()}\nThe patch is kept at ${kept}`), { patchPath: kept });
   }
   // git refuses paths that climb out, name .git, or pass through a link; it
   // would still make or change a link or a submodule entry, which the
@@ -16754,11 +16755,13 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
     if (st?.isSymbolicLink()) odd.push(`${rel} is a link in this folder`);
     const verdict = st ? links(st) : "";
     if (own.some((d) => inOwnFolder(d, path.join(root, rel))) || verdict) {
-      throw new Error(`the patch changes ${plainText(rel)}, ${verdict ? ownLinkWhy(verdict) : "inside foldrun's own folder (its sign-in, settings or cache)"}, which no patch may write — not applied. The patch is kept at ${keepPatch(patch, label)}`);
+      const kept = keepPatch(patch, label);
+      throw Object.assign(new Error(`the patch changes ${plainText(rel)}, ${verdict ? ownLinkWhy(verdict) : "inside foldrun's own folder (its sign-in, settings or cache)"}, which no patch may write — not applied. The patch is kept at ${kept}`), { patchPath: kept });
     }
   }
   if (odd.length) {
-    throw new Error(`the patch makes or changes a link, a submodule, a rename or a copy, which foldrun's patches never do — not applied:\n${plainText(odd.join("\n"))}\nThe patch is kept at ${keepPatch(patch, label)}`);
+    const kept = keepPatch(patch, label);
+    throw Object.assign(new Error(`the patch makes or changes a link, a submodule, a rename or a copy, which foldrun's patches never do — not applied:\n${plainText(odd.join("\n"))}\nThe patch is kept at ${kept}`), { patchPath: kept });
   }
   for (const line of String(git("--stat").stdout).trimEnd().split("\n")) if (line.trim()) console.log(gutterStat(line));
   if (flags.yes !== true && !process.stdin.isTTY) {
@@ -16818,7 +16821,10 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
     return false;
   }
   const done = git();
-  if (done.status !== 0 || done.error) throw new Error(`git apply failed: ${plainText(String(done.stderr)).trim()} — the patch is kept at ${keepPatch(patch, label)}`);
+  if (done.status !== 0 || done.error) {
+    const kept = keepPatch(patch, label);
+    throw Object.assign(new Error(`git apply failed: ${plainText(String(done.stderr)).trim()} — the patch is kept at ${kept}`), { patchPath: kept });
+  }
   console.log(`  ${c.bold(c.green("✓ applied"))} ${c.grey("— review it with git diff, and commit it when you are happy")}`);
   return true;
 }
@@ -22017,6 +22023,68 @@ function cloudPool() {
   return { jobs: [], results: [], next: 1, nudged: false, wake: new Set(), stopped: new Set(), unsure: false, unsureSaid: false };
 }
 
+/**
+ * The session's own record of its cloud jobs (FOL-642), kept in `s.cloudLog` across turns: what `/sessions jobs` lists, the
+ * result of a job that finished while no turn was waiting (taken once into the next turn), and where a patch that did not
+ * apply was kept. `state`: queued, running, done or failed.
+ * @typedef {{ id: string, n: number, task: string, ws: string, startedAt: number, state: "queued" | "running" | "done" | "failed", event: string, context: string, patchPath?: string, dir?: string, held?: string, told?: boolean }} CloudLogEntry
+ */
+/** @param {any} s @param {string} id @returns {CloudLogEntry | undefined} */
+export const cloudLogEntry = (s, id) => (Array.isArray(s.cloudLog) ? s.cloudLog.find((/** @type {CloudLogEntry} */ e) => e.id === id) : undefined);
+
+/** A run record's status as the four states the person sees. @param {unknown} status @returns {"queued" | "running" | "done" | "failed"} */
+export function cloudJobState(status) {
+  const v = String(status ?? "");
+  if (v === "completed") return "done";
+  if (v === "queued" || v === "pending" || v === "waiting" || v === "starting") return "queued";
+  if (v === "running" || v === "") return "running";
+  return "failed";
+}
+
+/** The last thing a run record says: its newest step's text, else its status. @param {any} run */
+function cloudLastEvent(run) {
+  const steps = Array.isArray(run?.steps) ? run.steps : [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const x = steps[i];
+    const text = plainText(String(x?.result ?? x?.summary ?? x?.name ?? "")).replace(/\s+/g, " ").trim();
+    if (text) return text.length > 120 ? `${text.slice(0, 119)}…` : text;
+  }
+  return plainText(String(run?.status ?? "started"));
+}
+
+/** Update one job's record from what was just read of its run. @param {any} s @param {string} id @param {Partial<CloudLogEntry>} patch */
+function cloudLogSet(s, id, patch) {
+  const e = cloudLogEntry(s, id);
+  if (e) Object.assign(e, patch);
+}
+
+/** How to put a kept patch in by hand: the command that exists for it. @param {string} id @param {string} ws @param {string} [dir] */
+export const cloudReapplyCommand = (id, ws, dir) => `foldrun report ${id} patch --to ${ws} --apply --dir ${dir ? JSON.stringify(dir) : "<folder>"}`;
+
+/** The rows of `/sessions jobs` (FOL-642): run id, state, age, last event; a kept patch with how to put it in. @param {CloudLogEntry[]} log @param {string} dir @param {number} [now] @returns {string[]} */
+export function cloudJobsLines(log, dir, now = Date.now()) {
+  /** @type {string[]} */
+  const out = [];
+  for (const e of log) {
+    const mark = e.state === "done" ? c.green("✓") : e.state === "failed" ? c.red("✗") : c.cyan("☁");
+    out.push(`  ${mark} ${c.white(plainText(e.id))} ${c.dim(`· #${e.n} · ${e.state} · ${formatSecs(Math.max(0, now - e.startedAt) / 1000)} ago ·`)} ${c.grey(clipLine(plainText(e.event)))}`);
+    if (e.patchPath) out.push(`    ${c.amber("!")} ${c.grey(`its patch was kept at ${plainText(e.patchPath)} — put it in with: ${plainText(cloudReapplyCommand(e.id, e.ws, e.dir ?? dir))}`)}`);
+  }
+  return out;
+}
+
+/**
+ * What finished while no turn was waiting, as one short note for the next turn, each job once (FOL-642).
+ * Returns the note and the entries it took, so a turn never sent can give them back.
+ * @param {any} s @returns {{ text: string, taken: CloudLogEntry[] }}
+ */
+export function takeCloudLateNote(s) {
+  const entries = (Array.isArray(s.cloudLog) ? s.cloudLog : []).filter((/** @type {CloudLogEntry} */ e) => e.held && !e.told && e.context === s.context);
+  for (const e of entries) e.told = true;
+  const text = entries.map((e) => `[A cloud job finished while no turn was waiting for it — run ${e.id}, ${e.state}.]\n${e.held}${e.patchPath ? `\nIts patch is at ${e.patchPath}; the person can put it in with \`${cloudReapplyCommand(e.id, e.ws, e.dir)}\`.` : ""}`).join("\n\n");
+  return { text, taken: entries };
+}
+
 /** Jobs of the turn whose result is not in yet (running, or its changes being asked about). @param {CloudPool} pool */
 const cloudRunning = (pool) => pool.jobs.filter((j) => !j.settled).length;
 
@@ -22211,6 +22279,7 @@ export async function startCloudJobs(s, job, signal, h) {
         /** @type {CloudJob} */
         const j = { n, id, task, folder: job.folder, agent, ...(where.rel ? { dir: where.dir, at: where.rel } : {}), ...("id" in where && where.id ? { dir: where.dir, repoId: where.id } : {}), done: false, settled: false, counted: false, run: null, finished: Promise.resolve() };
         pool.jobs.push(j);
+        (s.cloudLog ??= []).push({ id, n, task: plainText(task), ws: String(ws), startedAt: Date.now(), state: "queued", event: "started", context: String(s.context) });
         started.push({ n, id, task, context: jobContext });
         liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now() });
         // Started after the turn's stop: stopped now (the stop already sent named only the runs known then).
@@ -22327,9 +22396,9 @@ function cloudRunSeer(url, flags, signal, onRetry) {
      * Waits for the run's end and returns its record; undefined when stopped. Throws `unseen` when it could not
      * be seen. A terminal verdict the platform gave once (the failed run's 500 on older platforms) is kept: a
      * detail read that then fails does not turn it into "unknown".
-     * @param {string} base @param {string} id
+     * @param {string} base @param {string} id @param {(run: any) => void} [onSeen] told each record read, for the session's list of jobs
      */
-    async finish(base, id) {
+    async finish(base, id, onSeen) {
       /** @type {any} */
       let verdict = null;
       for (;;) {
@@ -22338,6 +22407,7 @@ function cloudRunSeer(url, flags, signal, onRetry) {
         const body = await see(`${base}/runs/${enc(id)}?wait=true&timeout=25`, 25 + 20, (err) => (isCloudRunRecord(err?.body, id) ? err.body : undefined), (b) => isCloudRunRecord(b, id) && (b.timedOut === true || isRecordOf(id)(b)));
         if (signal.aborted || body === undefined) return undefined;
         if (body.timedOut === true) continue;
+        if (isCloudRunRecord(body, id)) onSeen?.(body);
         if (isCloudRunRecord(body, id) && !isLive(body)) verdict = body;
         /** @type {any} */
         let run;
@@ -22372,9 +22442,14 @@ async function watchCloudJob(s, r, signal, h) {
   const deliver = (res) => {
     // Kept after a stop too: the turn's end carries it to the next message (Codex).
     r.settled = true;
-    // Later than the turn's end: straight to the next message, of the same conversation (Codex).
+    const state = cloudJobState(res.status === "unknown" ? "failed" : res.status);
+    cloudLogSet(s, r.id, { state, event: res.status === "unknown" ? "lost sight of it" : `${res.status}${res.outcome ? ` — ${res.outcome}` : ""}` });
+    // Later than the turn's end (FOL-642): kept in the session's record, and taken once into the next turn of the same conversation.
     if (pool.closed) {
-      if (s.context === h.at.context) (s.notes ??= []).push(`[A cloud job that finished after the turn ended:]\n${cloudNewsBlock([res], { running: 0, ws: String(ws) }).text}`);
+      if (s.context === h.at.context) {
+        const paragraph = [`#${res.n} (${state}): ${plainText(String(res.task)).slice(0, 120)}`, res.reply ? `Its report: ${plainText(String(res.reply)).replace(/\s+/g, " ").slice(0, 700)}` : "", res.changes ?? res.note ?? ""].filter(Boolean).join(" ");
+        cloudLogSet(s, r.id, { held: paragraph, told: false });
+      }
       return;
     }
     pool.results.push(res);
@@ -22384,7 +22459,7 @@ async function watchCloudJob(s, r, signal, h) {
   // FOL-564: losing sight of a run says nothing about the run (see cloudRunSeer).
   const seer = cloudRunSeer(url, flags, signal, ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${r.n} · retrying (network) · attempt ${attempt}`)}`)));
   try {
-    const run = await seer.finish(base, r.id);
+    const run = await seer.finish(base, r.id, (rec) => cloudLogSet(s, r.id, { state: cloudJobState(rec.status), event: cloudLastEvent(rec) }));
     if (signal.aborted || !run) return;
     r.run = run;
     r.done = true;
@@ -22420,6 +22495,8 @@ async function watchCloudJob(s, r, signal, h) {
   } finally {
     r.settled = true;
     liveCloudRuns.delete(r.id);
+    const e = cloudLogEntry(s, r.id);
+    if (e && (e.state === "queued" || e.state === "running")) cloudLogSet(s, r.id, { state: "failed", event: "stopped with the turn before it finished" });
   }
 }
 
@@ -22434,6 +22511,12 @@ async function cloudJobChanges(s, r, signal, h) {
   // A job on a repository inside the folder (FOL-351): its patch reads from that repository's top and goes there;
   // the files it names are said from the folder, so the agent and the person read them where they are.
   const dir = r.dir ?? s.dir;
+  /** A patch kept for the person: its path goes in the session's record, for /sessions (FOL-642). */
+  const kept = (/** @type {Buffer | string} */ patch) => {
+    const file = keepPatch(patch, r.id);
+    cloudLogSet(s, r.id, { patchPath: file, dir });
+    return file;
+  };
   const fromFolder = (/** @type {string} */ f) => (r.at ? `${r.at}/${f}` : f);
   // The wait summary said the run ended but its details could not be read: what the folder job changed is not known.
   if (r.run?.detailUnavailable) return { outcome: "changes could not be fetched now", changes: `Its changes could not be fetched now (the run's details could not be read) — this does not mean it changed nothing. Get them later with \`foldrun report ${r.id} patch --to ${ws} --apply\` (or \`foldrun runs ${r.id} --to ${ws}\` to look at the run).` };
@@ -22450,17 +22533,17 @@ async function cloudJobChanges(s, r, signal, h) {
   const named = files.length ? files.slice(0, 30).map(oneLine).join(", ") + (files.length > 30 ? ` and ${files.length - 30} more` : "") : "some files";
   const preview = patchPreview(dir, p.patch);
   const yes = "stat" in preview && !signal.aborted && (await h.approveApply(r.n, preview.stat, p.patch, dir, r.at ?? ""));
-  if ("error" in preview) return { outcome: "its patch does not apply — kept in a file", changes: `It changed ${named}, but its patch does not apply to the folder as it is now (it was made on the copy sent at the start; another job's patch or another change may touch the same lines): ${preview.error}. The patch is kept at ${keepPatch(p.patch, r.id)} — read it and make the changes yourself if they are still wanted.` };
-  if (signal.aborted) return { outcome: "not put in: the turn was stopped", changes: `It changed ${named}. Not put into the folder: the person stopped the turn. The patch is kept at ${keepPatch(p.patch, r.id)}.` };
-  if (!yes) return { outcome: "not put in: the person said no", changes: `It changed ${named}. Not put into the folder: the person said no. The patch is kept at ${keepPatch(p.patch, r.id)}.` };
+  if ("error" in preview) return { outcome: "its patch does not apply — kept in a file", changes: `It changed ${named}, but its patch does not apply to the folder as it is now (it was made on the copy sent at the start; another job's patch or another change may touch the same lines): ${preview.error}. The patch is kept at ${kept(p.patch)} — read it and make the changes yourself if they are still wanted.` };
+  if (signal.aborted) return { outcome: "not put in: the turn was stopped", changes: `It changed ${named}. Not put into the folder: the person stopped the turn. The patch is kept at ${kept(p.patch)}.` };
+  if (!yes) return { outcome: "not put in: the person said no", changes: `It changed ${named}. Not put into the folder: the person said no. The patch is kept at ${kept(p.patch)}.` };
   try {
     // Taken file by file: only the files the person took are applied, kept for /undo, and said to be in the folder.
     const picked = typeof yes === "object" ? yes : null;
     // The whole patch is kept before git writes: a full disk then stops the apply, never follows it.
-    const wholeAt = picked ? keepPatch(p.patch, r.id) : "";
+    const wholeAt = picked ? kept(p.patch) : "";
     // The turn's stop reaches the last check before git writes (Codex).
     // The repository it goes into is still the one checked at the start (Codex): else nothing is written.
-    if (r.dir && !sameCloudRepo(r.dir, r.repoId)) return { outcome: "not put in: the repository changed", changes: `It changed ${named}. Not put in: the repository ${plainText(r.at ?? "")} was moved or replaced on disk since the job started. The patch is kept at ${keepPatch(p.patch, r.id)}.` };
+    if (r.dir && !sameCloudRepo(r.dir, r.repoId)) return { outcome: "not put in: the repository changed", changes: `It changed ${named}. Not put in: the repository ${plainText(r.at ?? "")} was moved or replaced on disk since the job started. The patch is kept at ${kept(p.patch)}.` };
     const applied = await applyPatch(dir, picked ? picked.patch : p.patch, { ...flags, yes: true }, r.id, { get asked() { return signal.aborted; }, onAsk: new Set() });
     if (!applied) return { outcome: "not put in: the turn was stopped", changes: `It changed ${named}. Not put into the folder: the person stopped the turn.` };
     // Where it went, so /undo takes it back there.
@@ -22469,6 +22552,7 @@ async function cloudJobChanges(s, r, signal, h) {
     h.changed((picked ? picked.taken.map(fromFolder) : files).map(oneLine));
     return picked ? { outcome: `partly put into the folder (${picked.taken.length} of ${picked.taken.length + picked.refused.length} files)`, changes: `It changed ${named}. ${partNote(picked.taken.map(fromFolder).map(oneLine), picked.refused.map(fromFolder).map(oneLine))} Read the files that went in again before you edit them. The whole patch is kept at ${wholeAt}.` } : { outcome: "put into the folder", changes: `It changed ${named}. Put into the folder — read these files again before you edit them.` };
   } catch (err) {
+    if (typeof /** @type {any} */ (err)?.patchPath === "string") cloudLogSet(s, r.id, { patchPath: /** @type {any} */ (err).patchPath, dir });
     return { outcome: "its patch did not apply", changes: `It changed ${named}, but its patch does not apply to the folder as it is now (it was made on the copy sent at the start; another job's patch or another change may touch the same lines). ${plainText(explain(err))}` };
   }
 }
@@ -25607,12 +25691,16 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     delete s.turnAnswered;
     /** Nothing sent: the notes it would have carried wait for the next turn, and no goal goes on from it (Codex). */
     const noneLeft = (/** @type {string[]} */ notes) => {
+      // The cloud results taken for this turn go back to wait for the next (FOL-642).
+      for (const e of lateTaken.splice(0)) e.told = false;
       s.notes = [...notes, ...(Array.isArray(s.notes) ? s.notes : [])];
       s.turnOk = true;
       s.turnSkipped = true;
       console.log(`  ${c.dim("the message is no longer waiting, or was left out — nothing sent")}\n`);
     };
     const home = s.mode;
+    /** @type {CloudLogEntry[]} */
+    let lateTaken = [];
     try {
       const notes = s.notes;
       s.notes = [];
@@ -25647,7 +25735,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // What the cloud agent is still owed (a patch of its own taken only in part): with this message, when it goes to the cloud.
       /** @type {string[]} */
       const owed = where === "cloud" && Array.isArray(s.cloudOwed) ? s.cloudOwed.slice() : [];
-      const message = [carry, sent, goalNote(s.goal), todoNote, owed.map((x) => `[${x}]`).join("\n"), withNotes(notes, said)].filter(Boolean).join("\n\n");
+      // Cloud jobs that finished while no turn was waiting: once, with this message (FOL-642).
+      const late = takeCloudLateNote(s);
+      lateTaken = late.taken;
+      const message = [carry, sent, goalNote(s.goal), todoNote, owed.map((x) => `[${x}]`).join("\n"), withNotes(late.text ? [...notes, late.text] : notes, said)].filter(Boolean).join("\n\n");
       const before = s.turns ?? 0;
       delete s.turnOk;
       delete s.patchHandled;
@@ -26118,11 +26209,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/sessions" && w0 === "send") [name, rest] = ["#send", after];
       else if (name === "/sessions" && w0 === "read" && !after) [name, rest] = ["#messages", ""];
       else if (name === "/sessions" && w0 === "list" && !after) rest = "";
+      // The cloud jobs of this session (FOL-642): an option of /sessions, no command of its own.
+      else if (name === "/sessions" && w0 === "jobs" && !after) [name, rest] = ["#jobs", ""];
       // Sessions whose messages come in without a y/N (FOL-345): an option of /sessions, no command of its own.
       else if (name === "/sessions" && (w0 === "trust" || w0 === "untrust") && !/\s/.test(after)) [name, rest] = ["#trust", `${w0} ${sub?.[2]?.trim() ?? ""}`.trim()];
       // /sessions <id>: the thread with that session (FOL-307) — an option of /sessions, no command of its own.
       // The id as typed: ids are case-sensitive (Codex).
-      else if (name === "/sessions" && w0 && !after && !["send", "read", "list", "trust", "untrust"].includes(w0)) [name, rest] = ["#thread", /** @type {string} */ (sub?.[1] ?? w0)];
+      else if (name === "/sessions" && w0 && !after && !["send", "read", "list", "jobs", "trust", "untrust"].includes(w0)) [name, rest] = ["#thread", /** @type {string} */ (sub?.[1] ?? w0)];
       // /model holds how hard it thinks and whether its thinking shows; /setup what the agent reads and reaches (FOL-263, owner).
       else if (name === "/model" && w0 === "effort") [name, rest] = ["#effort", after];
       else if (name === "/model" && w0 === "thinking") [name, rest] = ["#thinking", after];
@@ -26142,7 +26235,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     if (name === "/sessions" && rest) {
-      say(`/sessions has no ${plainText(rest)} — /sessions list · <id> · send <id> <text> · read · trust [<id>] · untrust <id>`);
+      say(`/sessions has no ${plainText(rest)} — /sessions list · jobs · <id> · send <id> <text> · read · trust [<id>] · untrust <id>`);
       continue;
     }
     if (name === "/setup") {
@@ -26532,6 +26625,16 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const r = await compactLocal(s, rest, { remember });
       if (r.done) console.log(`  ${c.green("✓")} ${c.dim(`conversation shortened: ${r.had} messages are now this summary — the next turn starts from it`)}\n`);
       else say(r.unsaved ? "not shortened — it could not be saved, so the conversation is as it was" : "not shortened — the conversation is as it was");
+      continue;
+    }
+    if (name === "#jobs") {
+      const log = Array.isArray(s.cloudLog) ? s.cloudLog : [];
+      if (!log.length) {
+        say("no cloud job in this session yet — the agent starts them with cloud_jobs");
+        continue;
+      }
+      for (const line of cloudJobsLines(log, dir)) console.log(line);
+      say("/sessions list shows this session and the others");
       continue;
     }
     if (name === "/sessions") {
