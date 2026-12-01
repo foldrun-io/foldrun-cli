@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.3.2] — 2026-12-01
+
+### deps
+
+- @foldrun/core 37.0.1 ([4cf9f6a](https://github.com/foldrun-io/foldrun-cli/commit/4cf9f6a))
+
 ## [44.3.1] — 2026-12-01
 
 - fix(code): koder's foldrun commands say the sandbox hid the sign-in, and run outside it (FOL-550) (#474) ([4a9c14a](https://github.com/foldrun-io/foldrun-cli/commit/4a9c14a))
