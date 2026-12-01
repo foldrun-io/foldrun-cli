@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [42.2.0] — 2026-12-01
+
+- feat(code): place tags in one column, long summaries wrap; agents started and returned said in words (FOL-636) (#451) ([47afc3b](https://github.com/foldrun-io/foldrun-cli/commit/47afc3b))
+
 ## [42.1.0] — 2026-12-01
 
 ### New in the public API
