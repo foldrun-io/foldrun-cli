@@ -22598,6 +22598,8 @@ async function codeLocalTurn(s, text) {
   /** Every distinct model the turn sent: more than one makes the cache's model ambiguous (a sub-agent on another model). */
   const sentModels = new Set();
   let restoreFetch = () => {};
+  /** Ends the turn's requests still open — after the turn's stops (cloud jobs) were sent, never before. */
+  let endTurnFetches = () => {};
   const abort = new AbortController();
   const cancel = { asked: false, onAsk: new Set() };
   let stopTicker = () => {};
@@ -24407,9 +24409,10 @@ async function codeLocalTurn(s, text) {
       globalThis.fetch = installed;
       restoreFetch = () => {
         if (globalThis.fetch === installed) globalThis.fetch = realFetch;
-        // A request of the turn still open when it ends is ended with it.
-        watched.abortAll();
       };
+      // A request of the turn still open when it ends is ended with it — once the stops of its cloud jobs, which
+      // go out through this fetch on Ctrl-C, are sent: ending them first left the jobs running on the platform.
+      endTurnFetches = () => watched.abortAll();
     }
     const q = engine.foldrunQuery(idle ? { ...queryArgs, options: { ...queryArgs.options, includePartialMessages: true } } : queryArgs);
     // Messages from other sessions while the turn runs (FOL-345): each said once, at once; a trusted session's
@@ -24672,6 +24675,7 @@ async function codeLocalTurn(s, text) {
     if (midSettles.size) await bounded(Promise.all([...midSettles]), 5_000, "turn end: message holds being settled", undefined);
     if (cloudBusy.size || cloudRunning(cloudJobs)) abort.abort();
     if (cloudBusy.size) await bounded(Promise.all([...cloudBusy].map((p) => p.catch(() => null))), timeoutSeconds(s.flags) * 1000, "turn end: cloud calls being stopped", undefined);
+    endTurnFetches();
     stopTicker();
     // This turn's job lists are let go with it: a job its end killed is never drawn by a later ticker (Codex).
     jobSources = [];

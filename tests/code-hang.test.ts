@@ -3,7 +3,7 @@
 //
 //   node --test tests/code-hang.test.ts
 
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,6 +13,13 @@ process.env.FOLDRUN_KODER_LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 
 const { bounded, watchedFetch, endsOnAbort, quietWatch, askBounded } = await import("../src/code-hang.mjs");
 const { turnTrace } = await import("../src/code-trace.mjs");
 const { connectServer } = await import("../src/code-mcp.mjs");
+
+// The bounds unref their timers so koder can exit while one waits. Node 22's test runner
+// then sees an empty event loop and cancels a test waiting only on one ("Promise resolution
+// is still pending but the event loop has already resolved"); CI runs Node 22, so hold the
+// loop open for this file.
+const keepAlive = setInterval(() => {}, 1_000);
+after(() => clearInterval(keepAlive));
 
 const never = <T>() => new Promise<T>(() => {});
 const logged = () => {
