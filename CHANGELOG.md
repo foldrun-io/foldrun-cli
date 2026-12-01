@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [42.0.0] — 2026-12-01
+
+### Breaking changes
+
+- foldrun_docs is no longer a koder tool; it needs a platform (5f3b498)
+
+- feat(code)!: one docs tool — docs_read reads foldrun's own docs; foldrun_docs removed (FOL-628) (#431) (#431) ([5f3b498](https://github.com/foldrun-io/foldrun-cli/commit/5f3b498))
+
+### deps
+
+- @foldrun/core 35.8.0 ([530343d](https://github.com/foldrun-io/foldrun-cli/commit/530343d))
+
 ## [41.6.0] — 2026-12-01
 
 - feat(code): koder shows code_run's command; offer test; docs synced (FOL-303) (#444) ([74eea1f](https://github.com/foldrun-io/foldrun-cli/commit/74eea1f))
