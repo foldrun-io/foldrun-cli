@@ -23,6 +23,7 @@ import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
+import { claudeRef, claudeSessionFolder, askClaudeCode } from "./code-peers.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
@@ -10542,6 +10543,21 @@ async function sessionsCmd(positional, flags, layout) {
     const text = positional.slice(2).join(" ").trim();
     if (!context || !text) throw new Error('`foldrun sessions send <conversation> "…"` — the conversation id `foldrun code` shows in its session line');
     const from = typeof flags.from === "string" ? flags.from : undefined;
+    // A Claude Code session (`claude:<id>`): no inbox, so a copy of it is asked and its answer printed (code-peers.mjs).
+    const cc = claudeRef(context);
+    if (cc) {
+      const dir = claudeSessionFolder(cc);
+      if (!dir) throw new Error(`no Claude Code session ${cc} is kept on this computer (~/.claude/projects)`);
+      const got = await askClaudeCode(cc, text, { cwd: dir, from: from ?? "koder" });
+      if ("error" in got) throw new Error(got.error);
+      if (flags.json === true) {
+        console.log(JSON.stringify({ session: cc, copy: got.copy ?? null, answer: got.answer, costUsd: got.costUsd ?? null }, null, 2));
+        return 0;
+      }
+      console.log(`\n  ${c.green("✓")} ${c.white(`claude:${cc}`)} ${c.dim(`answered${got.costUsd ? ` ($${got.costUsd.toFixed(2)} on your Claude Code login)` : ""} — a copy of that session replied; the open session itself did not see this`)}`);
+      console.log(`\n${got.answer.split("\n").map((/** @type {string} */ l) => `    ${plainText(l)}`).join("\n")}\n`);
+      return 0;
+    }
     const target = await resolve(context);
     const sent = await remoteCall(url, flags, base(target), { method: "POST", body: JSON.stringify({ text, ...(from ? { from } : {}) }) });
     if (flags.json === true) {
