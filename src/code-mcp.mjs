@@ -38,12 +38,15 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { credentialsDir, configDir } from "./credentials.mjs";
 import { writePrivate } from "./code-session.mjs";
+import { trace } from "./code-trace.mjs";
 
 export const MCP_TOOLS_MAX = 100;
 export const MCP_DESCRIPTION_MAX = 2000;
 export const MCP_SCHEMA_MAX = 20_000;
 /** The longest one call may take unless the entry names its own `timeout` (ms). */
 export const MCP_CALL_MS = 10 * 60_000;
+/** The longest a server may take to start and list its tools (ms): a program that never answers must not hold the turn. FOLDRUN_KODER_MCP_START_MS moves it. */
+export const mcpStartMs = () => (Number(process.env.FOLDRUN_KODER_MCP_START_MS) > 0 ? Number(process.env.FOLDRUN_KODER_MCP_START_MS) : 60_000);
 const SCRIPT_MAX = 5 * 1024 * 1024;
 const SERVER_NAME = /^[A-Za-z0-9_-]{1,32}$/;
 const VAR = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
@@ -377,7 +380,7 @@ export async function connectServer(o, name, resolved, signal, taken) {
   const walls = (resolved.spec.type === "stdio" || remote) && o.sandbox ? await o.sandbox() : null;
   if (walls && "refused" in walls) return { why: `the sandbox could not start (${walls.refused}) — /permissions sandbox` };
   if (remote && walls && typeof walls.fetch !== "function") return { why: "this foldrun's sandbox cannot reach a server at a web address — update foldrun (npm i -g foldrun@latest), or turn the sandbox off for this session (/permissions sandbox off)" };
-  const conn = await o.connect({ [name]: resolved.spec }, { env: {}, toolEnv: baseEnv(o.env()), cwd: o.dir, signal, killOnClose: true, maxTools: MCP_TOOLS_MAX, ...(walls ? { sandbox: walls } : {}) });
+  const conn = await connectWithin(o, name, resolved, signal, walls);
   const cut = [];
   const tools = [];
   for (const t of conn.tools) {
@@ -734,4 +737,33 @@ export function editMcpFile(/** @type {string} */ file, /** @type {string} */ na
   fs.chmodSync(tmp, mode);
   fs.renameSync(tmp, file);
   return true;
+}
+
+/** `o.connect` for one server, ended after mcpStartMs(): its own stop is given the connection (the program is killed), and a connection that arrives late is closed. */
+async function connectWithin(/** @type {any} */ o, /** @type {string} */ name, /** @type {any} */ resolved, /** @type {AbortSignal} */ signal, /** @type {any} */ walls) {
+  const ac = new AbortController();
+  const link = () => ac.abort(signal.reason);
+  if (signal.aborted) ac.abort(signal.reason);
+  else signal.addEventListener("abort", link, { once: true });
+  const ms = mcpStartMs();
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const attempt = Promise.resolve(o.connect({ [name]: resolved.spec }, { env: {}, toolEnv: baseEnv(o.env()), cwd: o.dir, signal: ac.signal, killOnClose: true, maxTools: MCP_TOOLS_MAX, ...(walls ? { sandbox: walls } : {}) }));
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      trace("mcp_start_timeout", { server: name, ms });
+      ac.abort(new Error("start timed out"));
+      // Whatever arrives after is closed, never left running.
+      attempt.then((conn) => conn?.close?.(), () => undefined).catch(() => undefined);
+      reject(new Error(`it did not start within ${Math.round(ms / 1000)} seconds (FOLDRUN_KODER_MCP_START_MS)`));
+    }, ms);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([attempt, late]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", link);
+    late.catch(() => undefined);
+  }
 }

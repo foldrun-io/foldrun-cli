@@ -14,12 +14,14 @@ import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, do
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE } from "./code-session.mjs";
-import { filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
+import { watchDrops, filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
+import { trace, traceProcess, turnTrace, plainUrl } from "./code-trace.mjs";
+import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
@@ -4601,7 +4603,11 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
  * --follow` for as long as a stalled tunnel cared to keep the socket.
  * Exported for tests.
  */
-export async function followRemote(url, flags, ws, runId, seen = new Map(), open = new Map(), { holdOpen = false, skipResult = false, quiet = false, onRun = /** @type {((run: any) => void) | undefined} */ (undefined) } = {}) {
+export async function followRemote(url, flags, ws, runId, seen = new Map(), open = new Map(), { holdOpen = false, skipResult = false, quiet = false, onRun = /** @type {((run: any) => void) | undefined} */ (undefined), onTrace = /** @type {((ev: string, data?: Record<string, unknown>) => void) | undefined} */ (undefined) } = {}) {
+  /** The debug log's hook (foldrun code's cloud turn): what happened, never a message; a hook that throws changes nothing. */
+  const note = (/** @type {string} */ ev, /** @type {Record<string, unknown>} */ data = {}) => {
+    try { onTrace?.(ev, data); } catch { /* a log must not end the watch */ }
+  };
   // FOL-563: resumed for as long as the run is live and the last good contact (a frame, or a run read that
   // answered) is within the budget. The run is never stopped from here.
   const budgetSet = Number(env("FOLDRUN_FOLLOW_BUDGET_MS"));
@@ -4620,6 +4626,7 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
    */
   const retrying = async (why, network = true, atLeast = 0) => {
     attempt++;
+    note("cloud_reconnect", { attempt, network, why: plainText(why).slice(0, 160) });
     // A stream that only went quiet while the run is live (a long step prints nothing) is not a network fault.
     console.error(`  ${c.dim(`… ${plainText(why).slice(0, 160)}; ${network ? "retrying (network)" : "reconnecting"} · attempt ${attempt}`)}`);
     const delay = Math.max(cloudReadDelayMs(attempt, backoff), Number.isFinite(atLeast) && atLeast > 0 ? atLeast : 0);
@@ -4629,9 +4636,9 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
   };
   /** @param {string} why @param {string} [status] */
   const giveUp = (why, status) =>
-    new Error(
+    (note("cloud_lost_sight", { status: status ?? null, why: plainText(why).slice(0, 160) }), new Error(
       `${why} — lost sight of ${runId} for ${Math.round((Date.now() - lastGood) / 1000)}s while it is ${status ? `still ${status}` : "perhaps still running"} (it was NOT stopped) — \`foldrun logs ${runId} --to ${ws} --follow\` picks it up again, or ${appFor(url)}/dashboard/${ws}/runs/${runId}`,
-    );
+    ));
   const contact = () => {
     lastGood = Date.now();
     spent = false;
@@ -4645,6 +4652,7 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
     // After any wait, never reopen the stream past the deadline: its first frame would reset the clock (FOL-563).
     if (lastWhy && lostFor()) throw giveUp(lastWhy, lastStatus);
     try {
+      note("cloud_stream_open", { attempt });
       const run = await streamOnce(url, flags, ws, runId, seen, open, { skipResult, quiet, onRun, onContact: contact, until: () => lastGood + budget });
       // holdOpen: the caller reads the run once more when the stream ended
       // with it still live, and flushes after — a start flushed here would
@@ -17181,6 +17189,11 @@ async function messagesForTurn(s, interactive) {
 async function codeTurn(s, task, include = []) {
   await costAccount(s);
   const { url, flags, ws, agent, dir } = s;
+  // The debug log (code-trace.mjs), as a turn on this computer writes it: the run's id, each streamed event's type,
+  // reconnects and the patch step — never a message's text — and a stall line when the turn goes quiet.
+  traceProcess();
+  const tt = turnTrace({ turn: s.turns ?? 0, where: "cloud" });
+  let ttErr = /** @type {unknown} */ (undefined);
   // Ctrl-C is recorded the moment it is pressed, before the run even has an
   // id, and an interrupted turn never applies a patch — however the race
   // between the stop and the run's own end comes out (Codex). A second
@@ -17197,6 +17210,7 @@ async function codeTurn(s, task, include = []) {
   const stop = () => {
     if (!cancel.runId || cancel.stop !== "none") return;
     cancel.stop = "inflight";
+    tt.event("cloud_stop", { runId: cancel.runId });
     cancel.stopPromise = remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(cancel.runId)}/stop`, { method: "POST", body: "{}" }).then(
       () => (cancel.stop = "acked"),
       (err) => {
@@ -17337,6 +17351,7 @@ async function codeTurn(s, task, include = []) {
       throw new Error(`${url} started no run it could name — ${plainText(JSON.stringify(started ?? null).slice(0, 200))}`);
     }
     cancel.runId = runId;
+    tt.event("cloud_run", { runId, ...(started.test ? { test: true } : {}), ...(started?.recovered ? { recovered: true } : {}) });
     if (cancel.asked) stop(); // pressed while the run was being started
     s.lastRun = runId;
     console.log(`${taggedLine(`  ${c.violet("◆")}`, `${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`, c.grey, "", "cloud")}\n`);
@@ -17402,8 +17417,26 @@ async function codeTurn(s, task, include = []) {
         body: JSON.stringify({ question: q.id, answer: answer || "(no answer given — decide yourself if it is safe to, or say plainly what you need)" }),
       });
     };
+    /** Each step's events already logged: a frame (or a read) logs only the new ones, by type. @type {Map<number, number>} */
+    const traced = new Map();
+    /** When the run last showed something new (an event, a status, a question): a frame that repeats itself is not news. */
+    let lastNews = Date.now();
+    let newsKey = "";
     const onRun = (/** @type {any} */ r) => {
       latest = r;
+      try {
+        const steps = Array.isArray(r?.steps) ? r.steps : [];
+        const key = `${r?.status}|${steps.map((/** @type {any} */ st) => `${st?.status}:${Array.isArray(st?.events) ? st.events.length : 0}:${Array.isArray(st?.questions) ? st.questions.length : 0}`).join(",")}`;
+        if (key !== newsKey) { newsKey = key; lastNews = Date.now(); }
+      } catch { /* a log must not change the turn */ }
+      try {
+        (Array.isArray(r?.steps) ? r.steps : []).forEach((/** @type {any} */ st, /** @type {number} */ i) => {
+          const evs = Array.isArray(st?.events) ? st.events : [];
+          for (const e of evs.slice(traced.get(i) ?? 0)) tt.event("cloud_event", { step: i, type: String(e?.type ?? "?").slice(0, 40), ...(e?.type === "tool" ? { tool: String(e.text ?? "").slice(0, 60), ...(e.ms != null ? { ms: Number(e.ms) || 0 } : {}) } : {}) });
+          traced.set(i, evs.length);
+        });
+        tt.event("cloud_frame", { status: String(r?.status ?? "?") });
+      } catch { /* a log must not change the turn */ }
       // The question on the screen, answered elsewhere or given up on, or the run over: taken back.
       if (live) {
         const now = (Array.isArray(r?.steps) ? r.steps : []).flatMap((/** @type {any} */ st) => (Array.isArray(st?.questions) ? st.questions : [])).find((/** @type {any} */ x) => x?.id === live?.id);
@@ -17419,12 +17452,21 @@ async function codeTurn(s, task, include = []) {
       }
     };
     onRun(run);
+    // A run the platform still calls running that shows nothing new for a long while: said once, with what Ctrl-C does.
+    // It stops nothing by itself (FOLDRUN_KODER_CLOUD_QUIET_MS moves the time).
+    const stopQuiet = cloudQuietWatch({
+      idleFor: () => Date.now() - lastNews,
+      explained: () => over || cancel.asked || cancel.phase !== "run" || live !== null,
+      trace: (ev, d) => tt.event(ev, d),
+      say: (mins) => console.log(`\n  ${c.amber("…")} ${c.dim(`the run has been quiet for ${mins} minute${mins === 1 ? "" : "s"} — Ctrl-C stops it, and what it changed so far is offered`)}`),
+    });
     try {
-      if (isLive(run)) run = (await followRemote(url, flags, ws, runId, seen, open, { holdOpen: true, ...view, onRun })) ?? run;
+      if (isLive(run)) run = (await followRemote(url, flags, ws, runId, seen, open, { holdOpen: true, ...view, onRun, onTrace: (ev, d) => tt.event(ev, d) })) ?? run;
     } finally {
       // Over, or following it failed: a question on the screen is taken back, none waiting opens, and what was
       // being sent finishes first — the keyboard is the turn's again (Codex).
       over = true;
+      stopQuiet();
       /** @type {any} */ (live)?.close();
       await asking;
     }
@@ -17452,6 +17494,17 @@ async function codeTurn(s, task, include = []) {
     costNote(s, cloudRow({ kind: "cloud", turn: costTurn(s), run }));
     costTurnEnd(s);
     console.log(`\n${turnLine(s, run, cost, cancel.asked)}`);
+    // What a turn on this computer also says: why it did not finish, and how long a long turn ran in how many model steps.
+    {
+      const why = cancel.asked || run.status === "completed" ? null : cloudTurnWhy(run);
+      if (why) console.log(`  ${c.red("why:")} ${plainText(why)} ${c.grey("— type \"go on\" to carry on from here")}`);
+      const own = (run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
+      const calls = own.reduce((/** @type {number} */ n, /** @type {any} */ x) => n + (Array.isArray(x.calls) ? x.calls.length : 0), 0);
+      const ms = Date.parse(run.finishedAt ?? "") - Date.parse(run.startedAt ?? "");
+      // `limit` 1: the hint about /permissions steps is for turns on this computer, which that limit does not reach.
+      const summary = Number.isFinite(ms) ? turnSummaryLine(calls, ms, null, 1, cancel.asked) : null;
+      if (summary) console.log(summary);
+    }
     // The project records tool calls as metadata (the default), so the lines
     // name the action but not the file or command. Said once a session,
     // with what turning it on stores — opt-in, as tracing tools treat tool
@@ -17468,14 +17521,18 @@ async function codeTurn(s, task, include = []) {
       // turn's own handler — while the patch is fetched too (Codex).
       cancel.phase = "patch";
       cancel.asked = false;
+      tt.event("cloud_patch_fetch", { runId, status: run.status, partial: true });
       const left = process.stdin.isTTY ? await runPatch(url, flags, ws, run, agent).catch(() => null) : null;
+      tt.event("cloud_patch_fetched", { runId, status: left?.status ?? "none", partial: true });
       if (left?.status === "changed" && cancel.asked) {
         console.log(`  ${c.dim("not applied — you pressed Ctrl-C")}`);
       } else if (left?.status === "changed") {
         console.log(`  ${c.dim(stoppedByYou ? "it had changed some files before you stopped it:" : "it changed some files before it ended:")}`);
         /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] }} */
         const part = {};
-        if (await applyPatch(dir, left.patch, { ...flags, yes: bypassYes(s, "apply what it changed?") }, runId, cancel, part)) {
+        const appliedHere = await applyPatch(dir, left.patch, { ...flags, yes: bypassYes(s, "apply what it changed?") }, runId, cancel, part);
+        tt.event("cloud_patch_applied", { runId, applied: Boolean(appliedHere), refused: part.refused?.length ?? 0, partial: true });
+        if (appliedHere) {
           (s.applied ??= []).push({ patch: part.patch ?? String(left.patch), runId });
           if (part.refused?.length) {
             (s.cloudOwed ??= []).push(partNote(part.taken ?? [], part.refused));
@@ -17491,7 +17548,9 @@ async function codeTurn(s, task, include = []) {
       console.log();
       return stoppedByYou ? "cancelled" : run.status;
     }
+    tt.event("cloud_patch_fetch", { runId, status: run.status });
     const p = await runPatch(url, flags, ws, run, agent);
+    tt.event("cloud_patch_fetched", { runId, status: p.status });
     if (cancel.asked) {
       console.log(`  ${c.dim(`not applied — you pressed Ctrl-C. It stays on the run: foldrun report ${runId} patch --to ${ws}`)}\n`);
       return run.status;
@@ -17504,7 +17563,9 @@ async function codeTurn(s, task, include = []) {
       console.log();
       /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] }} */
       const part = {};
-      if (await applyPatch(dir, p.patch, flags.yes !== true && bypassYes(s, "apply it?") ? { ...flags, yes: true } : flags, runId, cancel, part)) {
+      const appliedHere = await applyPatch(dir, p.patch, flags.yes !== true && bypassYes(s, "apply it?") ? { ...flags, yes: true } : flags, runId, cancel, part);
+      tt.event("cloud_patch_applied", { runId, applied: Boolean(appliedHere), refused: part.refused?.length ?? 0 });
+      if (appliedHere) {
         s.patchHandled = !cancel.asked;
         // Exactly what went in: /undo takes back that and no more.
         (s.applied ??= []).push({ patch: part.patch ?? String(p.patch), runId });
@@ -17521,7 +17582,11 @@ async function codeTurn(s, task, include = []) {
       console.log();
     }
     return run.status;
+  } catch (err) {
+    ttErr = err;
+    throw err;
   } finally {
+    tt.end(ttErr ? "error" : cancel.asked ? "stopped" : String(run?.status ?? "ended"), ttErr);
     flushBare();
     stopTicker();
     await keyboardBack();
@@ -22411,6 +22476,12 @@ async function codeLocalTurn(s, text) {
   }
   await costAccount(s);
   const started = Date.now();
+  // The debug log (code-trace.mjs): what the turn waits for, and a stall line when it goes quiet.
+  traceProcess();
+  const tt = turnTrace({ turn: s.turns ?? 0, where: "local", ...(idle ? { idle: true } : {}) });
+  let ttHow = "ok";
+  /** @type {unknown} */
+  let ttErr;
   /** What this turn's request offered ahead of the conversation, besides the model (the key hashes it with the model); and the model the last request of the turn actually named, read from its body. Recorded with the measurement once the usage is read. */
   let toolsOptsNow = /** @type {any} */ (undefined);
   let sentModel = /** @type {string | undefined} */ (undefined);
@@ -22560,15 +22631,19 @@ async function codeLocalTurn(s, text) {
   let questionChain = Promise.resolve();
   let questionsAsked = 0;
   let questionsWaiting = 0;
+  /** What a question that could not be answered (the turn stopped, or nobody can be asked) comes to: a refusal. @type {any} */
+  const NO_ANSWER = { behavior: "deny", message: "The person did not answer: the turn was stopped, or nobody can be asked here. Do not try it another way; say what you need." };
   /**
    * Put one question to the person (FOL-434): after any question before it (in the order they came, each said as
    * "question 2 of 3" while more wait), and not while the person is typing on the input line — held until a second
    * passes without a key, so a "y" meant for the message never answers it (as Codex's TUI does). Counted open from
    * the moment it is its turn, so a line printed meanwhile (said()) waits and no ticker is drawn under it; the
    * working rows come back after. The input line is never stopped for it: its text is kept below the question.
-   * @template T @param {() => Promise<T>} ask @returns {Promise<T>}
+   * Bounded (code-hang.mjs): the turn's stop ends it with `fallback` (a refusal), so a question never left on the
+   * screen holds the ones behind it; and in a script's turn, where nobody can answer, it is refused after seconds.
+   * @template T @param {() => Promise<T>} ask @param {T} fallback @returns {Promise<T>}
    */
-  const withQuestion = (ask) => {
+  const withQuestion = (ask, fallback) => {
     questionsWaiting++;
     const mine = questionChain.then(async () => {
       questionOpen++;
@@ -22580,7 +22655,7 @@ async function codeLocalTurn(s, text) {
         questionsWaiting--;
         const more = questionsWaiting;
         if (more > 0 || questionsAsked > 1) console.log(`    ${c.grey(`question ${questionsAsked} of ${questionsAsked + more}`)}`);
-        return await ask();
+        return await askBounded(ask, fallback, { signal: abort.signal, headless: Boolean(s.headless), withdraw: () => { for (const f of [...cancel.onAsk]) f(); } });
       } finally {
         questionOpen--;
         if (!questionOpen && !questionsWaiting) questionsAsked = 0;
@@ -22880,7 +22955,7 @@ async function codeLocalTurn(s, text) {
           const answer = await askAtTerminal(q, (t) => (signal?.aborted ? Promise.resolve(null) : cancellablePrompt(t, cancel)), signal).finally(() => signal?.removeEventListener("abort", withdrawn)) ?? "";
           if (cancel.asked || signal?.aborted) return { behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: true };
           return { behavior: /** @type {const} */ ("allow"), updatedInput: { question: q.question, options: q.options, answer: answer ?? "", answeredBy: ASK_MARK } };
-        });
+        }, NO_ANSWER);
       }
       // The web (FOL-383): search and fetch only read, and a cloud browser holds nothing of the person's, so they run
       // unasked by default (owner, 26 Nov 2026); /permissions web ask asks for each. A browse on this computer acts as
@@ -23268,7 +23343,7 @@ async function codeLocalTurn(s, text) {
         // More than a no: what they wrote is what the model hears (Codex).
         if (!/^(n|no|)$/.test(answer)) return { behavior: /** @type {const} */ ("deny"), message: `The person said no to this, and said: ${JSON.stringify(words.slice(0, 2_000))}. Do what they said; do not try the same thing another way.` };
         return { behavior: /** @type {const} */ ("deny"), message: "The person said no to this. Do not try it another way; say what you wanted to do and why." };
-      });
+      }, NO_ANSWER);
     };
     // This conversation's /rewind journal; a turn's number is one past the last recorded.
     // An idle turn never opens, advances or saves the journal: it changes no file.
@@ -23427,7 +23502,7 @@ async function codeLocalTurn(s, text) {
         },
         approveUpload: (pack, dest) => {
           // Its preview and question own the screen: the ticker stops for them, background lines wait (FOL-382).
-          const next = gate.then(() => withQuestion(() => agreeToUpload(s, pack, dest, (q) => cancellablePrompt(q, cancel), () => cancel.asked)));
+          const next = gate.then(() => withQuestion(() => agreeToUpload(s, pack, dest, (q) => cancellablePrompt(q, cancel), () => cancel.asked), /** @type {any} */ (false)));
           gate = next.then(() => undefined, () => undefined);
           return next;
         },
@@ -23820,7 +23895,7 @@ async function codeLocalTurn(s, text) {
         for (const t of ownTools) if (subMcp.get(`${def.name}\n${t.name}`) === t) subMcp.delete(`${def.name}\n${t.name}`);
         for (const o of ownServers.splice(0)) {
           s.subMcpLive?.delete(o.conn);
-          await o.conn.close().catch(() => undefined);
+          await bounded(o.conn.close().catch(() => undefined), hangLimits.endMs(), `sub-agent MCP server ${o.name} closing`, undefined);
         }
       };
       if (def.mcp?.length) {
@@ -23974,7 +24049,7 @@ async function codeLocalTurn(s, text) {
             abortController: childAbort,
           },
         });
-        for await (const m of /** @type {AsyncIterable<any>} */ (child)) {
+        for await (const m of endsOnAbort(/** @type {AsyncIterable<any>} */ (child), childAbort.signal)) {
           used.note(m);
           // A sub-agent's calls count toward the turn's ceiling.
           if (m.type === "assistant" || (m.type === "system" && (m.subtype === "compact_boundary" || m.subtype === "compact_failed"))) checkCeiling();
@@ -24215,10 +24290,15 @@ async function codeLocalTurn(s, text) {
         s.modelRelay?.setIdle?.(guard);
       } else guard.stop = () => {};
       const realFetch = globalThis.fetch;
-      const installed = /** @type {typeof fetch} */ ((input, init) => guardedFetch(realFetch, guard)(input, init));
+      const guarded = guardedFetch(realFetch, guard);
+      // Deadlines on every request of the turn (code-hang.mjs): no headers, or a body gone quiet, ends that request with a log line.
+      const watched = watchedFetch(/** @type {typeof fetch} */ (guarded), tt, { plainUrl });
+      const installed = watched.fetch;
       globalThis.fetch = installed;
       restoreFetch = () => {
         if (globalThis.fetch === installed) globalThis.fetch = realFetch;
+        // A request of the turn still open when it ends is ended with it.
+        watched.abortAll();
       };
     }
     const q = engine.foldrunQuery(idle ? { ...queryArgs, options: { ...queryArgs.options, includePartialMessages: true } } : queryArgs);
@@ -24254,7 +24334,21 @@ async function codeLocalTurn(s, text) {
           }
         : {}),
     });
-    for await (const m of /** @type {AsyncIterable<any>} */ (q)) {
+    // The stream ends when the turn is stopped even if the engine ignores the stop, and a stream that goes quiet with
+    // nothing open to explain it is stopped too (code-hang.mjs); both leave a line in the log.
+    const stopQuiet = quietWatch({
+      idleFor: () => tt.idleFor(),
+      explained: () => questionOpen > 0 || questionsWaiting > 0 || tt.open().tools > 0 || tt.open().requests > 0 || cloudRunning(cloudJobs) > 0 || cloudBusy.size > 0 || cancel.asked,
+      onQuiet: () => {
+        cancel.asked = true;
+        ttHow = "quiet";
+        stopTicker();
+        console.log(`\n  ${c.amber("■")} ${c.dim(`stopped: the engine sent nothing for ${Math.round(hangLimits.quietMs() / 60_000)} minutes (FOLDRUN_KODER_QUIET_MS)`)}`);
+        abort.abort();
+      },
+    });
+    try {
+    for await (const m of endsOnAbort(/** @type {AsyncIterable<any>} */ (q), abort.signal)) {
       // Idle summary: a tool block starting in the stream ends the request now, before the gateway can run it.
       if (idle && m.type === "stream_event" && m.event?.type === "content_block_start" && (m.event.content_block?.type === "tool_use" || m.event.content_block?.type === "server_tool_use")) {
         cancel.asked = true;
@@ -24262,6 +24356,7 @@ async function codeLocalTurn(s, text) {
         abort.abort();
         break;
       }
+      tt.message(m);
       used.note(m);
       // The model began reading this turn: what it carried is used now, not at the turn's end — a hold
       // would lapse in a long turn, and a stream that breaks later must not give read messages back (Codex).
@@ -24386,6 +24481,9 @@ async function codeLocalTurn(s, text) {
       }
       if (m.type === "result") result = m;
     }
+    } finally {
+      stopQuiet();
+    }
     // Cloud jobs still running when the reply ended (FOL-382): waited for here — Ctrl-C stops them — and what
     // they found goes with the person's next message, since the agent has answered already.
     // Only after a reply that finished: a failed turn (its turns used up, a cut reply) stops them in its end (Codex).
@@ -24421,6 +24519,8 @@ async function codeLocalTurn(s, text) {
       saveEngineConversation(s, s.localHistory);
     }
   } catch (err) {
+    ttHow = cancel.asked ? "stopped" : "error";
+    ttErr = err;
     stopTicker();
     // Nothing was sent (FOL-305): the caller keeps its notes; no history is written for it (Codex).
     if (/** @type {any} */ (err)?.code === "messages_gone") throw err;
@@ -24444,6 +24544,7 @@ async function codeLocalTurn(s, text) {
     const said = engineModelError(err, s);
     if (!cancel.asked) console.log(`  ${c.red("✗")} ${plainText(said ?? explain(err))}\n`);
   } finally {
+    tt.end(ttHow === "ok" && cancel.asked ? "stopped" : ttHow, ttErr);
     stopTicker();
     // Between turns no one is asked about a site (FOL-312).
     s.endSiteTurn?.();
@@ -24456,11 +24557,11 @@ async function codeLocalTurn(s, text) {
     turnOver = true;
     // Messages held for the turn and never handed in: they wait again, and the prompt takes them up (FOL-345).
     midWatch?.();
-    await Promise.race([midTaking, new Promise((r) => setTimeout(r, 5_000))]);
+    await bounded(midTaking, 5_000, "turn end: mid-turn messages being taken", undefined);
     for (const e of midQueue.splice(0)) midSettle(e, "freed");
-    if (midSettles.size) await Promise.race([Promise.all([...midSettles]), new Promise((r) => setTimeout(r, 5_000))]);
+    if (midSettles.size) await bounded(Promise.all([...midSettles]), 5_000, "turn end: message holds being settled", undefined);
     if (cloudBusy.size || cloudRunning(cloudJobs)) abort.abort();
-    if (cloudBusy.size) await Promise.race([Promise.all([...cloudBusy].map((p) => p.catch(() => null))), new Promise((r) => setTimeout(r, timeoutSeconds(s.flags) * 1000))]);
+    if (cloudBusy.size) await bounded(Promise.all([...cloudBusy].map((p) => p.catch(() => null))), timeoutSeconds(s.flags) * 1000, "turn end: cloud calls being stopped", undefined);
     stopTicker();
     // This turn's job lists are let go with it: a job its end killed is never drawn by a later ticker (Codex).
     jobSources = [];
@@ -24468,7 +24569,7 @@ async function codeLocalTurn(s, text) {
     // A job that finished and is being asked about (its patch) ends now the turn stopped: its result is waited
     // for, briefly, so its report and the kept patch go with the next message (Codex).
     const ending = cloudJobs.jobs.filter((j) => j.done && !j.settled).map((j) => j.finished);
-    if (ending.length) await Promise.race([Promise.all(ending), new Promise((r) => setTimeout(r, 10_000))]);
+    if (ending.length) await bounded(Promise.all(ending), 10_000, "turn end: cloud job results", undefined);
     for (const j of cloudJobs.jobs) liveCloudRuns.delete(j.id);
     if (cloudHanded.length) (s.notes ??= []).push(`[Cloud job results given to you as the turn stopped, which may not have reached you:]\n${cloudHanded.splice(0).join("\n\n")}`);
     // Results the agent did not get to (its reply ended, the turn stopped or failed): with the next message, however
@@ -24486,7 +24587,7 @@ async function codeLocalTurn(s, text) {
     // what was sent and not taken (the turn ended first, or failed): not
     // lost — it starts the next message, before what was typed after it.
     // The same handing back a prompt may be waiting on (Codex): whichever took the text, it is counted once.
-    const typed = (await typeAhead.stop(true)).trim();
+    const typed = String(await bounded(typeAhead.stop(true), hangLimits.endMs(), "turn end: keyboard handed back", "")).trim();
     if (pending.some((e) => e.sent)) console.log(`  ${c.dim("the agent did not get to your message: it is on the next line, to send")}`);
     keepDraft(s, [s.typeAhead, ...pending.splice(0).map((e) => e.t), typed].filter(Boolean).join(" "), typeAhead);
     process.off("SIGINT", onInt);
@@ -24569,6 +24670,21 @@ export function turnSummaryLine(calls, ms, stop, limit, cancelled = false) {
 }
 
 /**
+ * Why a run in the cloud did not finish, in words, as turnEndReason says it for a turn on this computer: the error its
+ * last failed top-level step recorded, clipped to a line; else the run's status. Null when the record says nothing.
+ * @param {any} run
+ */
+export function cloudTurnWhy(run) {
+  const steps = (Array.isArray(run?.steps) ? run.steps : []).filter((/** @type {any} */ x) => !x.subagentOf);
+  const failed = [...steps].reverse().find((/** @type {any} */ x) => x.status === "failed") ?? steps.at(-1);
+  const err = failed ? stepError(failed) : null;
+  const text = typeof err === "string" ? err : err && typeof err === "object" ? String(/** @type {any} */ (err).message ?? "") : "";
+  const one = plainText(text).replace(/\s+/g, " ").trim();
+  if (one) return one.length > 300 ? `${one.slice(0, 299)}…` : one;
+  return run?.status && run.status !== "failed" ? `the run ended ${plainText(String(run.status))}` : null;
+}
+
+/**
  * Why a turn on this computer did not finish, in words (FOL-426): the engine's
  * own error when it sent one, else what its ending means — never empty.
  * @param {any} result the engine's result message @param {number | null} [steps] the limit in force
@@ -24603,7 +24719,10 @@ async function folderState(/** @type {string} */ dir) {
   // and with the same switches the "only looks" commands get.
   const git = (/** @type {string[]} */ args) =>
     new Promise((resolve) => {
-      execFile("git", ["-C", dir, "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : String(stdout)));
+      execFile("git", ["-C", dir, "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { maxBuffer: 64 * 1024 * 1024, timeout: hangLimits.childMs(), killSignal: "SIGKILL" }, (err, stdout) => {
+        if (err && /** @type {any} */ (err).killed) trace("child_timeout", { cmd: "git", arg: args[0], ms: hangLimits.childMs() });
+        resolve(err ? null : String(stdout));
+      });
     });
   const top = await git(["rev-parse", "--show-toplevel"]);
   // The repository's config is read at its top (gitOnlyItself holds to that folder; from a subfolder it says no — Codex).
@@ -28128,6 +28247,8 @@ async function readCodeMessage(state, completer, s) {
     // ssh the 30 ms grouping alone can split it). On only while this prompt
     // waits — a !command or the next program never sees the marks.
     const bracketed = Boolean(process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== "dumb");
+    // A screenshot dropped from macOS's thumbnail is kept the moment its path arrives (FOL-500).
+    if (process.stdin.isTTY) watchDrops(process.stdin);
     let pasting = false;
     const onKey = (/** @type {unknown} */ _s, /** @type {{ name?: string } | undefined} */ key) => {
       // After readline has taken the key: the list follows what is on the line.
