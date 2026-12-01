@@ -12,6 +12,23 @@ edited by a person.
 
 <!-- releases -->
 
+## [43.0.0] — 2026-12-01
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 36.0.0, a new major. (6498f39)
+
+- fix(code): Ctrl-C stops a turn's cloud jobs again; hang tests pass on Node 22 ([dee7416](https://github.com/foldrun-io/foldrun-cli/commit/dee7416))
+- fix(test): sync bundled docs; hooks test accepts on: delivery (main's dev build was red) ([3264f7e](https://github.com/foldrun-io/foldrun-cli/commit/3264f7e))
+- feat(code): /sessions jobs lists cloud jobs; a late job's result reaches the next turn; a kept patch shows its path (FOL-642) (#457) ([94bbd6e](https://github.com/foldrun-io/foldrun-cli/commit/94bbd6e))
+- feat(code): a cloud turn shows start progress and logs its phase timings (#456) ([462eced](https://github.com/foldrun-io/foldrun-cli/commit/462eced))
+- feat(cli): foldrun usage members — spend per member (FOL-596) (#455) ([f334a19](https://github.com/foldrun-io/foldrun-cli/commit/f334a19))
+- koder keeps a debug log (turns, requests, tools, stalls) (#448) ([2313263](https://github.com/foldrun-io/foldrun-cli/commit/2313263))
+
+### deps
+
+- @foldrun/core 36.0.0 ([6498f39](https://github.com/foldrun-io/foldrun-cli/commit/6498f39))
+
 ## [42.2.0] — 2026-12-01
 
 - feat(code): place tags in one column, long summaries wrap; agents started and returned said in words (FOL-636) (#451) ([47afc3b](https://github.com/foldrun-io/foldrun-cli/commit/47afc3b))
