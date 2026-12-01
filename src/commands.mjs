@@ -3570,6 +3570,13 @@ export async function runOfRequest(url, flags, ws, request) {
  * @param {{ request: string, stopBefore?: AbortSignal, keep?: { dir: string, context?: string }, onRetry?: (r: { attempt: number, why: string }) => void }} o
  * @returns {Promise<any>} the platform's answer, or { runId, request, recovered: true } for a run found by its id
  */
+/** Did a cloud start that threw perhaps start a run? Not after a refusal (a 4xx says nothing started) — except
+ *  410 request_run_gone, which says one was started and deleted since (FOL-461, Codex round 32 #5). @param {unknown} err */
+export function startMayHaveRun(err) {
+  if (/** @type {any} */ (err)?.startedThenDeleted === true) return true;
+  return !(err instanceof HttpError && err.status >= 400 && err.status < 500);
+}
+
 export async function startRun(url, flags, ws, agent, payload, { request, stopBefore, keep, onRetry }) {
   if (!REQUEST_ID_SHAPE.test(request)) throw new Error(`internal: ${JSON.stringify(request)} is not a request id the platform accepts`);
   const route = `/v1/workspaces/${enc(ws)}/agents/${enc(agent)}/run`;
@@ -16976,8 +16983,10 @@ async function codeTurn(s, task, include = [], /** @type {{ forMessages?: boolea
         if (Array.isArray(started?.trusted)) delete s.claimsUnchecked;
         break;
       } catch (err) {
-        // An answer that says nothing started (a refusal) marks nothing; one that may have been lost does.
-        if (!(err instanceof HttpError && err.status >= 400 && err.status < 500)) mayHaveRun();
+        // An answer that says nothing started (a refusal) marks nothing; one that may have been lost does — and so does a
+        // 410 request_run_gone, a 4xx that says a run WAS started (and deleted since): startRun marked the saved
+        // conversation, and this session must not save over that mark (FOL-461, Codex round 32 #5).
+        if (startMayHaveRun(err)) mayHaveRun();
         // A grant taken back before the claim: nothing started; those wait to be asked about, the rest go (once).
         const out = err instanceof HttpError && err.status === 409 ? (err.body?.untrusted ?? err.body?.error?.untrusted) : null;
         // A platform from before FOL-461 refuses `{id, trusted}` whole: nothing started, nothing claimed. Those in

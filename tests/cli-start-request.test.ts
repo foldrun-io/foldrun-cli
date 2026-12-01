@@ -420,6 +420,23 @@ test("3. a saved-conversations file that cannot be read is no answer: the record
   }
 });
 
+test("a 410 request_run_gone marks the live conversation as having read outside content; a refusal does not (FOL-461, Codex round 32 #5)", async () => {
+  const { startMayHaveRun } = await import("../src/commands.mjs");
+  const p = await platform(() => ({ status: 410, body: { error: { code: "request_run_gone", message: "gone", runId: "run-9" } } }));
+  let thrown: unknown;
+  try {
+    await startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: request() });
+  } catch (err) {
+    thrown = err;
+  }
+  p.close();
+  assert.equal((thrown as any)?.startedThenDeleted, true);
+  assert.equal(startMayHaveRun(thrown), true, "it ran: the live session is marked");
+  assert.equal(startMayHaveRun(new HttpError("refused", 403, {})), false, "a refusal: nothing ran");
+  assert.equal(startMayHaveRun(new HttpError("down", 503, {})), true, "a 5xx may have started it");
+  assert.equal(startMayHaveRun(new Error("socket hang up")), true);
+});
+
 test("3. several pending starts are kept side by side; a second start never overwrites the first", async () => {
   const dir = folder();
   const p = await platform(() => "cut", () => ({ status: 500, body: { error: "down" } }));
