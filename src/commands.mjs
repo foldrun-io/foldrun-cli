@@ -22,7 +22,8 @@ import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
-import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
+import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
+import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
@@ -10514,25 +10515,97 @@ async function sessionsSearchCmd(/** @type {string[]} */ typed, /** @type {any} 
   return 0;
 }
 
+/** All of stdin, as text (a hook is handed its event there). */
+async function readAllStdin() {
+  let t = "";
+  process.stdin.setEncoding("utf8");
+  for await (const part of process.stdin) t += part;
+  return t;
+}
+
 async function sessionsCmd(positional, flags, layout) {
   // `foldrun sessions search <words>` reads this computer alone: no platform, no project.
   if (positional[0] === "search") return sessionsSearchCmd(positional.slice(1), flags);
+  // `foldrun sessions hook claude` is what Claude Code runs before each prompt (UserPromptSubmit): it hands over the
+  // messages left for that session. `hook install` adds it to Claude Code's settings. Neither needs the platform.
+  if (positional[0] === "hook") {
+    if (positional[1] === "install") {
+      const file = typeof flags.settings === "string" ? flags.settings : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json");
+      const r = installClaudeHook(file);
+      console.log(`  ${c.green("✓")} ${r === "added" ? "Claude Code will hand a session its waiting messages with its next prompt" : "already installed"} ${c.dim(`(${file})`)}`);
+      return 0;
+    }
+    const out = hookOutput(takeInbox("claude", hookSessionId(await readAllStdin())));
+    if (out) process.stdout.write(out + "\n");
+    return 0;
+  }
   const url = platformFor(flags, "sessions");
   const verb = positional[0];
   const context = positional[1];
   const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   if (!ws) throw new Error("which project? `--to <project>` (or run it in the project's folder)");
   const base = (ctx) => `/v1/workspaces/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
+  // Sessions of this project kept on this computer: the platform's list does not hold a laptop-only one (FOL-526/529).
+  const mine = () => listedConversations().filter((x) => x.ws === ws);
+  // An id, the start of one, or the name a session was given (FOL-529).
+  const resolve = async (/** @type {string | undefined} */ ref) => {
+    let ids = [];
+    try {
+      const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions?limit=200`);
+      ids = (Array.isArray(got?.sessions) ? got.sessions : []).map((/** @type {any} */ x) => String(x?.context ?? "")).filter(Boolean);
+    } catch {
+      /* the platform's list is a help here, not a requirement */
+    }
+    const r = resolveSessionRef(String(ref ?? ""), ids, mine());
+    if ("error" in r) throw new Error(r.error);
+    return r.id;
+  };
   if (verb === "send") {
     const text = positional.slice(2).join(" ").trim();
     if (!context || !text) throw new Error('`foldrun sessions send <conversation> "…"` — the conversation id `foldrun code` shows in its session line');
+    // A run id is not a conversation: nobody reads what is sent to one, yet the platform answers "sent".
+    if (/^run-[a-z0-9]+-[a-z0-9]+$/i.test(context)) throw new Error(`${context} is a run, not a conversation — a message to it would never be read. A cloud job's conversation id is shown when it starts (and by foldrun sessions); a message to it waits for its next turn.`);
     const from = typeof flags.from === "string" ? flags.from : undefined;
-    const sent = await remoteCall(url, flags, base(context), { method: "POST", body: JSON.stringify({ text, ...(from ? { from } : {}) }) });
+    // A Claude Code or Codex session (`claude:<id>`, `codex:<id>`): no inbox, so the plan's model answers from the end
+    // of its transcript on this computer, through the sign-in and paid by the plan (code-peers.mjs). Nothing is written to it.
+    const peer = peerRef(context);
+    if (peer) {
+      const found = findPeer(peer.kind, peer.ref);
+      if ("error" in found) throw new Error(found.error);
+      // Default: leave the message for the live session (its hook hands it over at the next prompt). --ask: the plan's model
+      // answers from the end of its transcript instead.
+      if (flags.ask !== true) {
+        if (peer.kind !== "claude") throw new Error("Codex has no hook to hand it a message: use --ask to ask about it from its transcript");
+        deliverToPeer("claude", found.id, text, from ?? "koder");
+        console.log(`\n  ${c.green("✓")} ${c.white(`claude:${found.id.slice(0, 8)}`)} ${c.dim("— left for the session; it reads it with its next prompt (needs `foldrun sessions hook install` once). --ask answers from its transcript now")}\n`);
+        return 0;
+      }
+      const me = await remoteCall(url, flags, "/v1/me");
+      const token = tokenFor(url, { ...flags, quiet: true });
+      if (typeof me?.modelsUrl !== "string" || !me.modelsUrl || !me?.actor?.modelAccess) throw new Error("this sign-in has no model access — run `foldrun login` with model access ticked");
+      const got = await askPeer({ kind: peer.kind, ...found }, text, {
+        from: from ?? "koder",
+        call: async (req) => {
+          const res = await fetch(`${me.modelsUrl.replace(/\/+$/, "")}/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", authorization: `Bearer ${token}` }, body: JSON.stringify(req), signal: AbortSignal.timeout(120_000) });
+          return res.json().catch(() => ({ error: { message: `the models answered ${res.status}` } }));
+        },
+      });
+      if ("error" in got) throw new Error(got.error);
+      if (flags.json === true) {
+        console.log(JSON.stringify({ session: `${peer.kind}:${found.id}`, answer: got.answer, readChars: got.readChars }, null, 2));
+        return 0;
+      }
+      console.log(`\n  ${c.green("✓")} ${c.white(`${peer.kind}:${found.id.slice(0, 8)}`)} ${c.dim("— answered from the end of its transcript by the plan's model; the open session did not see this")}`);
+      console.log(`\n${got.answer.split("\n").map((/** @type {string} */ l) => `    ${plainText(l)}`).join("\n")}\n`);
+      return 0;
+    }
+    const target = await resolve(context);
+    const sent = await remoteCall(url, flags, base(target), { method: "POST", body: JSON.stringify({ text, ...(from ? { from } : {}) }) });
     if (flags.json === true) {
       console.log(JSON.stringify(sent?.message ?? sent, null, 2));
       return 0;
     }
-    console.log(`\n  ${c.green("✓")} sent to ${plainText(context)} ${c.dim(`in ${ws} — it waits until that conversation's person includes it in a turn`)}\n`);
+    console.log(`\n  ${c.green("✓")} sent to ${plainText(target)} ${c.dim(`in ${ws} — it waits until that conversation's person includes it in a turn`)}\n`);
     return 0;
   }
   if (verb === "messages" || verb === "ls") {
@@ -10598,7 +10671,7 @@ async function sessionsCmd(positional, flags, layout) {
     if (flags.with !== undefined && typeof flags.with !== "string") throw new Error("--with names the other conversation: `foldrun sessions messages <conversation> --with <other>`");
     // The thread with another conversation (FOL-307), or what this one sent.
     const q = other ? `?with=${enc(other)}` : flags.sent === true ? "?sent=1" : flags.waiting === true ? "?waiting=1" : "";
-    const got = await remoteCall(url, flags, `${base(context)}${q}`);
+    const got = await remoteCall(url, flags, `${base(await resolve(context))}${q}`);
     // An older platform ignores ?with= and ?sent=: its answer is the inbox, never shown as a thread (Codex).
     if ((other && got?.with !== other) || (flags.sent === true && got?.sent !== true)) throw new Error(`${url} does not answer ${other ? "--with" : "--sent"} yet — an older platform`);
     const messages = Array.isArray(got?.messages) ? got.messages : [];
@@ -10628,12 +10701,15 @@ async function sessionsCmd(positional, flags, layout) {
   const limit = typeof flags.limit === "string" && /^\d+$/.test(flags.limit) ? `?limit=${flags.limit}` : "";
   const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions${limit}`);
   const list = Array.isArray(got?.sessions) ? got.sessions : [];
+  // A session worked on this computer alone is not on the platform: listed here, marked, never hidden (FOL-526/527).
+  const onPlatform = new Set(list.map((/** @type {any} */ x) => String(x?.context ?? "")));
+  const laptop = mine().filter((x) => !onPlatform.has(x.context));
   if (flags.json === true) {
-    console.log(JSON.stringify(list, null, 2));
+    console.log(JSON.stringify([...list, ...laptop.map((x) => ({ context: x.context, where: "this computer", name: x.name ?? null, agent: x.agent || null, dir: x.dir, lastAt: x.at }))], null, 2));
     return 0;
   }
-  if (!list.length) {
-    console.log(`\n  ${c.dim(`no conversations in ${ws} yet — a turn on the platform (foldrun code in the cloud, a run with a context) makes one; turns on a computer alone are not listed`)}\n`);
+  if (!list.length && !laptop.length) {
+    console.log(`\n  ${c.dim(`no conversations in ${ws} yet — a turn on the platform (foldrun code in the cloud, a run with a context) or on this computer makes one`)}\n`);
     return 0;
   }
   console.log();
@@ -10642,7 +10718,18 @@ async function sessionsCmd(positional, flags, layout) {
     console.log(`  ${c.white(plainText(String(x.context)))} ${c.dim(`· ${x.turns}${x.turnsMore ? "+" : ""} turn${x.turns === 1 && !x.turnsMore ? "" : "s"} · ${plainText(String(x.agent ?? "—"))} · ${plainText(String(x.lastStatus ?? ""))} · ${when}`)}`);
     if (x.lastSummary) console.log(`    ${c.grey(noBidi(plainText(String(x.lastSummary))).replace(/\s+/g, " ").slice(0, 120))}`);
   }
-  console.log(`\n  ${c.dim("foldrun code --context <id> carries one on · foldrun sessions messages <id> what it was sent")}\n`);
+  for (const x of laptop.slice(0, 20)) {
+    console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· this computer · ${plainText(x.agent || "—")} · ${x.at.slice(0, 16).replace("T", " ")} · ${homeTilde(plainText(x.dir))}`)}`);
+    if (x.name) console.log(`    ${c.grey(noBidi(plainText(x.name)).replace(/\s+/g, " ").slice(0, 120))}`);
+  }
+  // Claude Code and Codex sessions kept on this computer (last 3 days): addressed as claude:<id> / codex:<id> (code-peers.mjs).
+  for (const kind of /** @type {const} */ (["claude", "codex"])) {
+    const found = peerSessions({ kind, limit: 6 });
+    if (!found.length) continue;
+    console.log(`\n  ${c.dim(`${kind === "claude" ? "Claude Code" : "Codex"} sessions on this computer — foldrun sessions send ${kind}:<id start> "…"`)}`);
+    for (const x of found) console.log(`  ${c.white(`${kind}:${x.id.slice(0, 8)}`)} ${c.dim(`· ${x.at.slice(0, 16).replace("T", " ")} · ${(x.bytes / 1048576).toFixed(1)} MB · ${homeTilde(plainText(x.cwd || "?"))}`)}`);
+  }
+  console.log(`\n  ${c.dim("foldrun code --context <id> carries one on · foldrun sessions send <id or name> '…' · foldrun sessions messages <id> what it was sent")}\n`);
   return 0;
 }
 
@@ -21236,6 +21323,22 @@ export function sessionMessageOf(/** @type {unknown} */ input, /** @type {string
   return { to, text };
 }
 
+/**
+ * A session is registered with the platform when it is made, as the person signed in: its owner is fixed for good, so no
+ * one else can speak as it (messaging plan, design 1). Best effort — an older server, a service key or an id someone else
+ * owns answers an error, which is not worth stopping a session for; a refusal is returned for the caller to show.
+ * @param {{ url: string, flags: any, ws: string, context: string }} s
+ * @returns {Promise<{ ok: boolean, created?: boolean, reason?: string }>}
+ */
+export async function registerSessionOwner(s) {
+  try {
+    const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/owner`, { method: "POST", body: "{}", signal: AbortSignal.timeout(8000) });
+    return { ok: true, created: !!(got && typeof got === "object" && /** @type {any} */ (got).created) };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 /** @returns {Promise<{ text: string, isError?: boolean }>} */
 async function sessionSendCall(/** @type {any} */ s, /** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ signal) {
   const msg = sessionMessageOf(input, s.context);
@@ -21683,6 +21786,16 @@ function stopCloudPool(s, pool, at) {
   })();
 }
 
+/**
+ * The conversation a cloud job is, named after the koder session that started it and the job: a message sent to it with
+ * `foldrun sessions send` waits for that conversation's next turn. 1–200 printable ASCII characters, no spaces.
+ * @param {string} parent @param {number} n @param {string} request
+ */
+export function cloudJobContext(parent, n, request) {
+  const tail = `.job${n}-${String(request).replace(/[^A-Za-z0-9]/g, "").slice(0, 6)}`;
+  return `${String(parent).replace(/[^\x21-\x7e]/g, "").slice(0, 200 - tail.length)}${tail}`;
+}
+
 /** The account's room on the platform now, for the agent; "" when it cannot be read in a few seconds. */
 async function cloudRoom(/** @type {any} */ s) {
   try {
@@ -21759,7 +21872,7 @@ export async function startCloudJobs(s, job, signal, h) {
   // All at once: the platform lines up what it has no room for (FOL-382). Each run is the turn's as soon as its
   // id is read — a slow sibling never hides it from a stop (Codex).
   const numbers = job.tasks.map(() => pool.next++);
-  /** @type {Array<{ n: number, id: string, task: string }>} */
+  /** @type {Array<{ n: number, id: string, task: string, context?: string }>} */
   const started = [];
   /** @type {Array<{ n: number, task: string, why: string, unknown?: boolean, gone?: boolean, request?: string }>} */
   const refused = [];
@@ -21771,7 +21884,10 @@ export async function startCloudJobs(s, job, signal, h) {
       const request = crypto.randomUUID();
       try {
         // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
-        const got = await startRun(url, flags, ws, agent, { task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
+        // The job is a conversation of its own, named after this session: it is listed by `foldrun sessions`, and a message
+        // to it waits for its next turn (a run id is not a conversation, and a message to one went nowhere).
+        const jobContext = cloudJobContext(String(s.context), n, request);
+        const got = await startRun(url, flags, ws, agent, { task, context: jobContext, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
@@ -21781,7 +21897,7 @@ export async function startCloudJobs(s, job, signal, h) {
         /** @type {CloudJob} */
         const j = { n, id, task, folder: job.folder, agent, ...(where.rel ? { dir: where.dir, at: where.rel } : {}), ...("id" in where && where.id ? { dir: where.dir, repoId: where.id } : {}), done: false, settled: false, counted: false, run: null, finished: Promise.resolve() };
         pool.jobs.push(j);
-        started.push({ n, id, task });
+        started.push({ n, id, task, context: jobContext });
         liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now() });
         // Started after the turn's stop: stopped now (the stop already sent named only the runs known then).
         if (signal.aborted) {
@@ -21814,7 +21930,7 @@ export async function startCloudJobs(s, job, signal, h) {
     return { text: `Stopped by the person.${started.length ? ` The cloud runs were told to stop: ${started.map((r) => r.id).join(", ")}.` : unsureHere ? " A start whose answer did not come may have started a run: foldrun runs shows it." : deleted.length ? "" : " Nothing was started."}${deleted.map((r) => `\n#${r.n} WAS started and its run has since been deleted (${r.why}) — it is not running; do not start it again unless asked.`).join("")}${refused.filter((r) => r.unknown).map((r) => `\nWhether #${r.n} started is UNKNOWN — request ${r.request}: \`foldrun runs --request ${r.request} --to ${ws}\` shows its run, if any.`).join("")} Nothing was put into the folder.`, isError: true };
   }
   h.say(() => {
-    for (const r of started) console.log(`  ${c.violet("☁")} ${c.white(`cloud run #${r.n}`)} ${c.grey(`· ${r.id} ·`)} ${c.grey(clipLine(plainText(r.task)))}`);
+    for (const r of started) console.log(`  ${c.violet("☁")} ${c.white(`cloud run #${r.n}`)} ${c.grey(`· ${r.id} · ${r.context ?? ""} ·`)} ${c.grey(clipLine(plainText(r.task)))}`);
     for (const r of refused) console.log(`  ${c.red("✗")} ${c.white(`cloud run #${r.n}`)} ${c.grey(r.unknown ? `start UNKNOWN: ${clipLine(r.why)}` : r.gone ? `started, since deleted: ${clipLine(r.why)}` : `not started: ${clipLine(r.why)}`)}`);
   });
   const text = cloudStartedText({ started, refused, unsure: unsureHere, room, folder: job.folder, running: cloudRunning(pool), ws: String(ws) });
@@ -24498,6 +24614,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const resumed = last && (last.url === undefined || last.url === url) && (last.agent === undefined || last.agent === agent) && (last.mode ?? "cloud") === mode && (mode !== "local" || last.engine === engine) ? last : null;
   if (flags.continue === true && !resumed && typeof flags.context !== "string") console.log(`  ${c.dim("no earlier conversation of this folder to continue — starting a fresh one")}`);
   const s = { url, flags, ws, agent, dir, mode, context: typeof flags.context === "string" ? flags.context : resumed?.context ?? newContext(), notes: /** @type {string[]} */ ([]), engine: mode === "local" ? engine : undefined };
+  void registerSessionOwner(s);
   // This computer's budget (FOL-240), and this session's record of what it holds, so every open session draws on one.
   /** @type {any} */ (s).resources = resources;
   const holdNow = () => {
@@ -25247,6 +25364,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     delete s.label;
     delete s.lastWhere;
     s.context = newContext();
+    void registerSessionOwner(s);
     delete s.localAllow;
     // Trust was given in the conversation being left (FOL-345).
     delete s.trusted;

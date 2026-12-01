@@ -2142,7 +2142,8 @@ test("--local, cloud_jobs with /permissions cloud ask: starting is asked (no sen
     const sent = JSON.parse(runs[0]!.body);
     assert.equal(sent.snapshot, ID);
     assert.equal(sent.task, "add b to a.txt\nthen run the tests");
-    assert.equal(sent.context, undefined, "its own conversation, not this one");
+    // A cloud job is a conversation of its own (peers work): its id hangs off this session's, never this session's itself.
+    assert.match(String(sent.context), /^code-[0-9a-f]+\.job\d+-[0-9a-f]+$/, "its own conversation, not this one");
   } finally {
     s.close();
   }

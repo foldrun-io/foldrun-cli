@@ -198,3 +198,33 @@ export function searchConversations(words, o = {}) {
   }
   return { hits, searched, more };
 }
+
+/**
+ * Which session a typed reference means (FOL-529): its id, an unambiguous
+ * start of an id, or the name the person gave it (or its first message),
+ * among the sessions the platform lists for the project and the ones kept on
+ * this computer. Said plainly when it is none or more than one; a full id the
+ * lists do not know is passed through, as before.
+ * @param {string} ref what was typed
+ * @param {string[]} platformIds contexts the platform lists
+ * @param {Listed[]} local this computer's conversations for the project
+ * @returns {{ id: string } | { error: string }}
+ */
+export function resolveSessionRef(ref, platformIds, local) {
+  const r = String(ref ?? "").trim();
+  if (!r) return { error: "which session? give its id or its name" };
+  const known = new Set([...platformIds, ...local.map((x) => x.context)]);
+  if (known.has(r)) return { id: r };
+  const low = r.toLowerCase();
+  /** @type {Map<string, string>} id → what to show */
+  const hits = new Map();
+  for (const id of known) if (id.toLowerCase().startsWith(low)) hits.set(id, id);
+  if (hits.size === 0) {
+    for (const x of local) if (x.name && x.name.toLowerCase() === low) hits.set(x.context, `${x.name} (${x.context})`);
+    if (hits.size === 0) for (const x of local) if (x.name && low.length >= 3 && x.name.toLowerCase().includes(low)) hits.set(x.context, `${x.name} (${x.context})`);
+  }
+  if (hits.size === 1) return { id: [...hits.keys()][0] };
+  if (hits.size > 1) return { error: `"${r}" matches ${hits.size} sessions — give more of the id: ${[...hits.values()].slice(0, 6).join(", ")}` };
+  // Nothing known by that name: a well-formed id is passed on (a session this computer has not seen); anything else is a mistake worth saying.
+  return /^code-[A-Za-z0-9._-]+$/.test(r) || (/^[A-Za-z0-9][A-Za-z0-9._:-]{7,}$/.test(r) && /\d/.test(r)) ? { id: r } : { error: `no session called "${r}" — \`foldrun sessions\` lists them (this computer's too)` };
+}
