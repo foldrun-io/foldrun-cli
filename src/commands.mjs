@@ -20,7 +20,6 @@ import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs"
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
-import { DEPLOY_PAGE, DEPLOY_TITLE, DEPLOY_GUIDE } from "./code-deploy.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
@@ -11225,13 +11224,67 @@ async function localServerTools(s, gateway = /** @type {{ url: string, key: stri
 
 /** @param {any} s @param {{ url: string, key: string } | null} gateway @param {string[]} why @returns {Promise<{ type: string, name: string }[]>} */
 async function serverToolsFor(s, gateway, why) {
+  // A /plan turn sends nothing anywhere but foldrun's own docs, which never leave foldrun (FOL-628); /compact's turn
+  // (s.noSteer) uses no tools at all.
+  if (s.planOnly && s.noSteer) {
+    why.push("/compact's turn uses no tools");
+    return [];
+  }
+  if (s.planOnly) {
+    why.push("a /plan turn sends nothing anywhere: no search, fetch or extract, only foldrun's own docs");
+    return docsToolFor(s, gateway, why);
+  }
   // tools: [debate, review] (FOL-418) do not depend on where the web runs: asked of the gateway on their own.
   const second = await secondToolsFor(s, gateway, why);
-  return [...(await webServerToolsFor(s, gateway, why)), ...second];
+  const web = await webServerToolsFor(s, gateway, why);
+  return [...web, ...(await docsToolFor(s, gateway, why)), ...second];
 }
+
+/** The docs_read type that reads foldrun's own docs too (FOL-628): a gateway that says it runs one of this date or
+ *  later; an older one would send library "foldrun" to Context7, paid and wrong, so it is never offered there. */
+const DOCS_READ_TYPE = /^docs_read_(\d{8})$/;
+const DOCS_READ_FROM = "20261201";
+
+/**
+ * docs_read (FOL-303, FOL-628): the one docs tool — foldrun's own docs (library "foldrun", free) on every turn the
+ * gateway runs it, and any other library's (Context7, priced per look-up) where the web runs in the cloud and the
+ * agent's web is not off. Held to library foldrun by the gateway (allowed_libraries) on a /plan turn and wherever the
+ * web is kept on this computer or off. disallowedTools naming it or its area (docs) takes it away.
+ * @param {any} s @param {{ url: string, key: string } | null} gateway @param {string[]} why
+ * @returns {Promise<{ type: string, name: string, allowed_libraries?: string[] }[]>}
+ */
+async function docsToolFor(s, gateway, why) {
+  await askGateway(s, gateway, why);
+  if (!Array.isArray(s.gatewayRuns)) return [];
+  const type = s.gatewayRuns.find((/** @type {string} */ t) => (DOCS_READ_TYPE.exec(t)?.[1] ?? "") >= DOCS_READ_FROM);
+  if (!type) {
+    why.push("the gateway does not read foldrun's docs with docs_read yet (an older gateway) — no docs tool is offered");
+    return [];
+  }
+  const off = await otherToolsOff(s);
+  if (off.has("*") || off.has("docs") || off.has("docs_read")) return [];
+  // Any library only where the web is on foldrun's servers and the agent's web is not turned off; else foldrun's own.
+  const open = !s.planOnly && webPlace(s) === "cloud" && (await webGrant(s)) !== null;
+  if (open) return [{ type, name: "docs_read" }];
+  const held = { type, name: "docs_read", allowed_libraries: ["foldrun"] };
+  // An engine that would drop the hold would send an open docs_read: none is offered then (fail closed, Codex).
+  const engine = /** @type {any} */ (await import("@foldrun/core/engine-loop").catch(() => null));
+  const sent = typeof engine?.serverToolsOf === "function" ? engine.serverToolsOf([held]) : [];
+  if (!Array.isArray(sent?.[0]?.allowed_libraries) || sent[0].allowed_libraries.join() !== "foldrun") {
+    why.push("this foldrun's engine cannot hold docs_read to foldrun's own docs — `foldrun update`");
+    return [];
+  }
+  return [held];
+}
+
+/** The turns (each its own `why` list) that already asked the gateway: a failed ask is not made twice in one turn
+ *  (the web's tools, then docs_read, FOL-628 — Codex), only again at the next message. */
+const gatewayAskedIn = new WeakSet();
 
 /** What the gateway says it runs itself (`foldrun-server-tools`), asked once per gateway. @param {any} s @param {{ url: string, key: string } | null} gateway @param {string[]} why */
 async function askGateway(s, gateway, why) {
+  if (gatewayAskedIn.has(why)) return;
+  gatewayAskedIn.add(why);
   // What one gateway said holds for that gateway alone: a sign-in that moved the session to another asks again (Codex).
   if (gateway && s.gatewayRunsFor !== gateway.url) {
     delete s.gatewayRuns;
@@ -11359,7 +11412,8 @@ async function webServerToolsFor(s, gateway, why) {
     // disallowedTools: names it whole or by its area (`docs`, as the agent grant is written).
     const av = m ? null : /^(([a-z]{2,20})_[a-z]{2,20})_\d{8}$/.exec(t);
     if (av) {
-      if (/^web_/.test(av[1]) || offOther.has("*") || offOther.has(av[1]) || offOther.has(av[2])) continue;
+      // docs_read is docsToolFor's (FOL-628): one declaration, never two.
+      if (/^web_/.test(av[1]) || av[1] === "docs_read" || offOther.has("*") || offOther.has(av[1]) || offOther.has(av[2])) continue;
       out.push({ type: t, name: av[1] });
       continue;
     }
@@ -18106,7 +18160,7 @@ function contextBlock(/** @type {any} */ s) {
   const chars = (/** @type {number} */ n) => `${formatTokens(Math.round(n / 4))} tokens, about`;
   const lines = [];
   if (s.mode === "local") {
-    const about = localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", canSend: s.localOnly !== true }));
+    const about = localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read") }));
     const own = folderInstructions(s.dir);
     const skills = folderSkills(s.dir, { relativeTo: s.dir });
     const history = Array.isArray(s.localHistory) ? s.localHistory : null;
@@ -21529,32 +21583,6 @@ async function renameProjectFromSession(/** @type {any} */ s, /** @type {string}
   }
 }
 
-/** foldrun's docs as a tool of the local agent (24 Nov 2026): it knows the platform from the pages, not from a guess. */
-const FOLDRUN_DOCS_TOOL = "foldrun_docs";
-const FOLDRUN_DOCS_DESCRIPTION = "Read foldrun's own documentation (the pages this CLI carries, offline). With no page: the list of pages. With a page: its text. Read the page before you answer how foldrun does something or write a flow, agent, tool, skill or hook file — e.g. flows, agents, scheduling, deploying, tools, secrets, cli, coding-agents.";
-const FOLDRUN_DOCS_SCHEMA = { type: "object", properties: { page: { type: "string", description: "A page's name from the list, e.g. scheduling. Leave out for the list." }, find: { type: "string", description: "Only the parts of the page (its sections) that hold this text, any case — for a long page such as cli or api." } }, additionalProperties: false };
-/** @returns {{ text: string, isError?: boolean }} */
-export function foldrunDocsCall(/** @type {unknown} */ input) {
-  const i = /** @type {{ page?: unknown, find?: unknown }} */ (input && typeof input === "object" ? input : {});
-  // With the deploy page built into the CLI (FOL-270): not on the docs site.
-  const pages = [...docPages(), { slug: DEPLOY_PAGE, title: DEPLOY_TITLE }];
-  const list = () => pages.map((p) => `${p.slug} — ${p.title}`).join("\n");
-  if (typeof i.page !== "string" || !i.page.trim()) return { text: pages.length ? `foldrun's docs pages:\n${list()}` : "this CLI carries no docs pages — docs.foldrun.io has them", isError: !pages.length };
-  const slug = i.page.trim().toLowerCase().replace(/\.md$/, "");
-  // A name from the list only: never a path.
-  const text = slug === DEPLOY_PAGE ? DEPLOY_GUIDE : pages.some((p) => p.slug === slug) ? docPage(slug) : null;
-  if (text === null) return { text: `no page "${slug.slice(0, 60)}" — the pages are:\n${list()}`, isError: true };
-  const MAX = 60_000;
-  if (typeof i.find === "string" && i.find.trim()) {
-    const q = i.find.trim().toLowerCase();
-    // A section: a heading and what is under it, to the next heading.
-    const sections = text.split(/\n(?=#{1,4} )/).filter((sec) => sec.toLowerCase().includes(q));
-    if (!sections.length) return { text: `"${i.find.trim().slice(0, 80)}" is not on the page ${slug}` };
-    const got = sections.join("\n\n");
-    return { text: got.length > MAX ? `${got.slice(0, MAX)}\n\n[… cut — narrow what you look for]` : got };
-  }
-  return { text: text.length > MAX ? `${text.slice(0, MAX)}\n\n[… the page goes on — ask again with find: "<text>" for the part you need]` : text };
-}
 export const isCloudAgents = (/** @type {unknown} */ name) => name === CLOUD_AGENTS_TOOL;
 /** A run id as the platform names one; anything else is never used in a path. */
 const RUN_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -22492,9 +22520,6 @@ async function codeLocalTurn(s, text) {
       if (cancel.asked || signal?.aborted || s.headless?.stopped === true) return { behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: true };
       // Idle compaction: the summary turn may call nothing and ask nobody — no tool runs, no question opens a view.
       if (s.idleCompacting === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
-      // foldrun's own docs pages: text this CLI shipped with, nothing of the
-      // person's read and nothing run — never asked.
-      if (name === FOLDRUN_DOCS_TOOL) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // The todo list is the session's own note: nothing in the folder changes.
       if (name === TODO_WRITE || name === TODO_READ) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // ask_person (FOL-314): the question is put here, in the queue every question waits in; the answer rides back
@@ -22536,7 +22561,7 @@ async function codeLocalTurn(s, text) {
       // /plan: the turn reads and proposes. Whatever would change the
       // folder, run a command or leave this computer is refused unasked —
       // an earlier "always" does not reach into a plan.
-      if (s.planOnly) return { behavior: /** @type {const} */ ("deny"), message: "This is a plan-only turn: nothing is changed, run or sent. Read what you need with Read, Glob and Grep, then give the plan — the files you would change and how, the commands you would run, and what could go wrong. The person runs it by answering." };
+      if (s.planOnly) return { behavior: /** @type {const} */ ("deny"), message: `This is a plan-only turn: nothing is changed, run or sent. Read what you need with Read, Glob and Grep${Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read") ? " (and foldrun's own docs with docs_read)" : ""}, then give the plan — the files you would change and how, the commands you would run, and what could go wrong. The person runs it by answering.` };
       // Edit's edits (FOL-294): every file it names; the call is "inside" only when all of them are.
       const many = editFiles(name, input);
       const file = many ? (many.find((f) => !bothInside(s.dir, f)) ?? many[0]) : input.file_path ?? input.notebook_path ?? input.path;
@@ -23664,8 +23689,9 @@ async function codeLocalTurn(s, text) {
     // Loaded only for a turn that offers them, so a session that never uses them stays light (FOL-265).
     const here = !webCloud && (webMay?.("search") || webMay?.("fetch")) ? await import("./web-here.mjs") : null;
     // Search and fetch on foldrun's servers (FOL-304): only where the gateway said it runs them, and the agent may.
-    // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked (Codex).
-    const serverTools = s.planOnly ? [] : await localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key });
+    // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked
+    // (Codex) — only foldrun's own docs, held to library foldrun by the gateway (FOL-628).
+    const serverTools = await localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key });
     const queryArgs = ({
           prompt: text,
           options: {
@@ -23680,7 +23706,7 @@ async function codeLocalTurn(s, text) {
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
-            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", canSend: s.localOnly !== true }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text, walls ? SANDBOX_NOTE : "", skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text, walls ? SANDBOX_NOTE : "", skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
             tools: [...ENGINE_TOOLS_LOCAL, ...(walls && /** @type {any} */ (engine).ENGINE_TOOLS?.Symbols ? ["Symbols"] : [])],
             extraTools: [
@@ -23733,9 +23759,6 @@ async function codeLocalTurn(s, text) {
                     },
                   }]
                 : []),
-              // foldrun's own docs, from the pages this CLI carries: text that
-              // shipped with it, read with no command and so no question.
-              { name: FOLDRUN_DOCS_TOOL, description: FOLDRUN_DOCS_DESCRIPTION, input_schema: FOLDRUN_DOCS_SCHEMA, run: async (/** @type {unknown} */ input) => foldrunDocsCall(input) },
               // A message to another session of the project: asked every time
               // (the engine asks before any tool not allowed ahead), the text shown.
               // This computer only: the agent cannot post to another session through the platform either (yours, /send, still can).
@@ -26657,7 +26680,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           // What the last turn offered of search, fetch, extract …, and why not (FOL-332).
           const note = webPlace(s) === "cloud" ? s.serverToolsNote : null;
           const listed = (/** @type {string[]} */ n) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}` : n.join(""));
-          if (note) say(note.names.length ? `last turn offered ${listed(note.names)}` : `last turn offered no search, fetch or extract — ${note.why.join("; ")}`);
+          // A turn with docs_read (or a second opinion) but no web still says why the web was not offered (Codex, FOL-628).
+          const webOffered = note ? note.names.filter((/** @type {string} */ n) => !["docs_read", "foldrun_debate", "foldrun_review"].includes(n)) : [];
+          if (note) say(webOffered.length ? `last turn offered ${listed(note.names)}` : `last turn offered ${note.names.length ? `${listed(note.names)}, and ` : ""}no search, fetch or extract${note.why.length ? ` — ${note.why.join("; ")}` : ""}`);
           else if (webPlace(s) === "cloud") say("search, fetch and extract are offered from the first message on, when the gateway and the agent's file allow them");
           continue;
         }

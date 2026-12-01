@@ -13,31 +13,10 @@ import { configDir } from "./credentials.mjs";
 import { usd as fmtUsd } from "./money.mjs";
 import { bandLead, clusters, graphemeCells, cellsOf, displayWidth, clipCells, clipCellsEnd } from "./cells.mjs";
 export { bandLead, cellsOf, displayWidth, clipCells, clipCellsEnd };
-import { toolTitle as coreTitle, toolPlace as coreToolPlace, toolTag as coreTag } from "@foldrun/core/tool-titles";
-
-/**
- * koder's own in-process tools, by the core row they are titled as. foldrun_docs reads the docs koder carries:
- * titled as core's docs row, and it runs in koder's own process, outside the sandbox (core left it out, FOL-628).
- */
-const OWN_TOOLS = Object.assign(Object.create(null), { foldrun_docs: "docs" });
-const ownTool = (/** @type {unknown} */ n) => typeof n === "string" && n in OWN_TOOLS;
-
-/** core's toolTitle, with koder's own tools titled by their core row. */
-export function toolTitle(/** @type {unknown} */ name, /** @type {unknown} */ input = undefined) {
-  return coreTitle(ownTool(name) ? OWN_TOOLS[/** @type {string} */ (name)] : name, /** @type {any} */ (input));
-}
-
-/** @param {unknown} name @param {any} input @param {import("@foldrun/core/tool-titles").ToolWhere} [where] */
-function corePlace(name, input, where = {}) {
-  if (ownTool(name)) return where.cloud === true || where.server === true ? "cloud" : "outside sandbox";
-  return coreToolPlace(name, input, where);
-}
-
-/** core's toolTag, with koder's own tools placed where they run (no tag inside a cloud turn). @param {unknown} name @param {any} input @param {import("@foldrun/core/tool-titles").ToolWhere} [where] */
-export function toolTag(name, input, where = {}) {
-  if (ownTool(name)) return where.cloud === true ? "" : corePlace(name, input, where);
-  return coreTag(name, input, where);
-}
+import { toolTitle, toolPlace as corePlace, toolTag } from "@foldrun/core/tool-titles";
+// Every title and place comes from core's one table (FOL-608); koder has no tool of its own outside it since
+// foldrun_docs left (FOL-628: foldrun's docs are docs_read, run by the gateway).
+export { toolTitle, toolTag };
 
 /** Every slash command, with what it does — /help prints this list. */
 /** The commands, in the groups /help shows (FOL-263; owner, 24 Nov 2026: "i think we need to orgnize them"). */
@@ -1496,7 +1475,6 @@ export function localCallSummary(/** @type {string} */ name, /** @type {Record<s
   if (name === "agent") return `${input.where === "cloud" ? String(input.cloud_agent ?? "") : String(input.agent ?? "explore")} · ${String(input.description ?? "")}`.replace(/^ · /, "").replace(/ ·  · /, " · ");
   if (name === "todo_write" || name === "todo_read") return "";
   if (name === "NotebookEdit") return rel(input.notebook_path);
-  if (name === "foldrun_docs") return `${String(input.page ?? "the list of pages")}${input.find ? ` · ${String(input.find)}` : ""}`;
   if (name === "session_send") return String(input.to ?? "");
   if (name === "cloud_jobs") {
     if (input.wait === true) return running > 0 ? `waiting for ${running} running` : "waiting for the ones running";

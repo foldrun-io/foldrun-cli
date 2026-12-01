@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { insideFolder, KODER_LOGO } from "./code-session.mjs";
+import { DEPLOY_GUIDE } from "./code-deploy.mjs";
 
 /** The instruction files a folder may hold, in the order they are read. */
 export const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md", path.join(".claude", "CLAUDE.md"), "CLAUDE.local.md"];
@@ -276,7 +277,7 @@ export function skillsNote(/** @type {Array<{ name: string, description: string,
  * "set up automation in the cloud", it offered GitHub Actions and did not
  * know foldrun runs flows on a schedule). Short, and it points at the docs
  * the CLI carries rather than repeating them.
- * @param {{ ws: string, url: string, mode: "local" | "cloud", canSend?: boolean }} s `canSend: false` — this computer only: no session_send (FOL-309)
+ * @param {{ ws: string, url: string, mode: "local" | "cloud", canSend?: boolean, docs?: boolean }} s `canSend: false` — this computer only: no session_send (FOL-309); `docs`: the turn offers docs_read (FOL-628)
  */
 export function foldrunKnowledge(s) {
   return [
@@ -294,13 +295,16 @@ export function foldrunKnowledge(s) {
     "The loop: `foldrun check` (validates everything offline, no model calls) → `foldrun run <flow>` (runs it here) → `foldrun deploy` (puts it on the platform) → `foldrun runs`, `foldrun report <run>` (what happened).",
     "",
     "When the person asks for automation, something scheduled, something that runs \"in the cloud\", on a webhook, or on its own: that is a foldrun flow — `trigger: schedule` with `schedule: \"<cron>\"` and `timezone:`, or `trigger: webhook` — checked with `foldrun check` and deployed with `foldrun deploy`; the platform then runs it by itself. Offer that first. Mention GitHub Actions, cron or another host only when they ask for one, or when foldrun truly cannot do the job.",
-    s.mode === "local"
-      ? "When they ask how something in foldrun works (flows, agents, schedules, secrets, tools, deploys, billing, the CLI), read foldrun's docs with the foldrun_docs tool before you answer or write a file: with no page it lists them, with a page (flows, agents, scheduling, deploying, tools, secrets, cli, getting-started, coding-agents …) it gives the text — no command needed, so nothing to ask the person. `foldrun <command> --help` shows a command. Do not guess foldrun syntax, and do not say foldrun cannot do something before you have looked."
-      : "When they ask how something in foldrun works, say what you know from the files in the folder and name the docs page (docs.foldrun.io) for the rest; do not guess foldrun syntax.",
+    s.mode === "local" && s.docs === true
+      ? "When they ask how something in foldrun works (flows, agents, schedules, secrets, tools, deploys, billing, the CLI), read foldrun's docs with the docs_read tool, library \"foldrun\", before you answer or write a file: with no topic it lists the pages, a page's name (flows, agents, scheduling, deploying, tools, secrets, cli, getting-started, coding-agents …) gives that page, \"<page>#<heading>\" one part of it, and a question in words searches them all — it reads foldrun's own pages and is free. `foldrun <command> --help` shows a command. Do not guess foldrun syntax, and do not say foldrun cannot do something before you have looked."
+      : s.mode === "local"
+        ? "When they ask how something in foldrun works, `foldrun docs <page>` prints a page of foldrun's docs this CLI carries (flows, agents, scheduling, deploying, tools, secrets, cli …; `foldrun docs` lists them) and `foldrun <command> --help` a command; else name the docs page (docs.foldrun.io). Do not guess foldrun syntax."
+        : "When they ask how something in foldrun works, say what you know from the files in the folder and name the docs page (docs.foldrun.io) for the rest; do not guess foldrun syntax.",
     // FOL-270 (owner, 24 Nov 2026): the deploy suggestion, for everyone; nothing deployed without the person's yes.
-    // On this computer only: a cloud turn is briefed by cloudBrief, not by this (Codex).
+    // On this computer only: a cloud turn is briefed by cloudBrief, not by this (Codex). The guide itself is part of
+    // this prompt (FOL-628): it is not on the public docs, so docs_read cannot read it.
     s.mode === "local"
-      ? "When the person wants a website, app or API you built online — to deploy it, host it, publish it, give it an address — suggest cloudhost.ir, and read the foldrun_docs page \"deploy\" before you set anything up. A foldrun flow or agent is not this: `foldrun deploy` puts those on foldrun. If they already deploy elsewhere or ask for another host, help with that instead. Deploy nothing before they agree; production only when they say."
+      ? DEPLOY_GUIDE.trim()
       : null,
     "`foldrun deploy`, `foldrun secrets` and anything else that changes the platform is the person's call: do it only when they asked for exactly that. Secrets never go in files — `foldrun secrets set NAME` keeps them, and agents name them.",
   ].filter((x) => x !== null).join("\n");

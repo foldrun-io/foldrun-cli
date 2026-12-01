@@ -441,8 +441,7 @@ test("a server tool the gateway ran is labelled by its name, and shows its query
   assert.equal(serverToolLabel("web_browse"), "Browse");
   assert.equal(serverToolLabel("foldrun_extract"), "Extract");
   assert.equal(serverToolLabel("docs_read"), "Read docs", "FOL-303: the gateway's library docs");
-  assert.equal(serverToolLabel("foldrun_docs"), "Read docs", "koder's own docs tool: the same title as the gateway's");
-  assert.equal(serverToolLabel("foldrun_docs_lookup"), "Docs lookup", "any other foldrun_<name>: capitalised, underscores as spaces");
+  assert.equal(serverToolLabel("foldrun_notes_lookup"), "Notes lookup", "any other foldrun_<name>: capitalised, underscores as spaces");
   assert.equal(serverToolLabel("foldrun_review"), "Review");
   assert.equal(serverToolLabel("code_execution"), "Code execution", "not every other name is a search");
   assert.equal(serverToolLabel(undefined), "Search the web", "no name at all: as before");
@@ -2601,7 +2600,7 @@ test("every tool line says where its call runs: the sandbox, outside it, or clou
   assert.equal(toolPlace("agent", { agent: "explore" }, off), "outside sandbox");
   for (const n of ["todo_write", "todo_read", "ask_person", "mcp__x__y"]) assert.equal(toolPlace(n, {}, on), "", `${n}: nothing to place`);
   // Codex round 1: what koder does itself, an MCP server as started, a worker in a sandbox of its own.
-  assert.equal(toolPlace("foldrun_docs", { page: "flows" }, on), "outside sandbox", "read from the files koder carries");
+  assert.equal(toolPlace("docs_read", { library: "foldrun" }, { ...on, server: true }), "cloud", "FOL-628: foldrun's own docs are read by the gateway, like any library");
   assert.equal(toolPlace("cloud_jobs", { wait: true }, on), "outside sandbox", "a wait reads what this koder holds");
   assert.equal(toolPlace("mcp__x__y", {}, { ...on, mcp: (t) => (t === "mcp__x__y" ? "outside sandbox" : "") }), "outside sandbox");
   assert.equal(toolPlace("mcp__x__y", {}, { ...on, mcp: () => "sandbox", cloud: true }), "cloud", "a cloud turn's MCP call is in the cloud");

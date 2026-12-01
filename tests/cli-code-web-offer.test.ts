@@ -126,7 +126,7 @@ async function session(agentMd: string, models: (n: number) => unknown, files: {
     t.send("/quit\r");
     await t.done;
   };
-  return { t, types, asked0: () => asked[0].tools ?? [], toolsOf: (n: number) => asked[n].tools ?? [], saved, send, close, stop: () => { t.child.kill(); s.close(); } };
+  return { t, types, asked0: () => asked[0].tools ?? [], toolsOf: (n: number) => asked[n].tools ?? [], system: (n: number) => asked[n].system, saved, send, close, stop: () => { t.child.kill(); s.close(); } };
 }
 const announces = () => raw("{}", "application/json", { "foldrun-server-tools": ANNOUNCED });
 
@@ -189,14 +189,15 @@ test("foldrun_extract (FOL-519, Codex): offered where fetch may go; web.actions 
   }
 });
 
-test("docs_read (FOL-303): the gateway's <area>_<verb> tool is offered by its own name; disallowedTools naming it or its area takes it away; foldrun_extract still works", { skip, timeout: 240_000 }, async () => {
-  const withDocs = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129,docs_read_20261130` });
+test("docs_read (FOL-303, FOL-628): the one docs tool — offered by its own name, held to foldrun's own docs where the web is off; disallowedTools naming it or its area takes it away; foldrun_extract still works", { skip, timeout: 300_000 }, async () => {
+  const withDocs = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129,docs_read_20261201` });
   const plain = "---\nname: coder\n---\nYou code.\n";
-  const cases: [string, { project?: string; account?: string }, string[]][] = [
-    ["nothing narrows it", {}, ["web_search", "web_fetch", "foldrun_extract", "docs_read"]],
-    ["disallowedTools: [docs_read]", { project: "---\ndisallowedTools: [docs_read]\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"]],
-    ["disallowedTools: docs (its area, as the grant is written)", { account: "---\ndisallowedTools: docs\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"]],
-    ["web.actions: [search] — docs is not a fetch, so it stays", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search", "docs_read"]],
+  const cases: [string, { project?: string; account?: string }, string[], string[] | undefined][] = [
+    ["nothing narrows it", {}, ["web_search", "web_fetch", "foldrun_extract", "docs_read"], undefined],
+    ["disallowedTools: [docs_read]", { project: "---\ndisallowedTools: [docs_read]\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"], undefined],
+    ["disallowedTools: docs (its area, as the grant is written)", { account: "---\ndisallowedTools: docs\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"], undefined],
+    ["web.actions: [search] — docs is not a fetch, so it stays", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search", "docs_read"], undefined],
+    ["disallowedTools: [web] — foldrun's own docs only", { project: "---\ndisallowedTools: [web]\n---\n" }, ["docs_read"], ["foldrun"]],
   ];
   // code_run (FOL-303) rides the same path: offered by its own name when the gateway says it runs it; [code] or [code_run] takes it away.
   const withCode = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},code_run_20261201` });
@@ -215,16 +216,63 @@ test("docs_read (FOL-303): the gateway's <area>_<verb> tool is offered by its ow
       x.stop();
     }
   }
-  for (const [why, files, want] of cases) {
+  for (const [why, files, want, held] of cases) {
     const x = await session(plain, withDocs, files);
     try {
       let at = await x.t.until(/\w ❯ /);
       at = await x.send("hello", 1, at);
       assert.deepEqual(x.types(0), want, why);
+      const docs = x.toolsOf(0).filter((t: any) => /docs/.test(String(t.name)));
+      assert.deepEqual(docs.map((t: any) => t.name), want.includes("docs_read") ? ["docs_read"] : [], `${why}: one docs tool at most, never foldrun_docs`);
+      if (docs.length) assert.deepEqual(docs[0].allowed_libraries, held, `${why}: ${held ? "held to foldrun" : "any library"}`);
+      if (held) {
+        x.t.send("/where web\r");
+        await x.t.until(/last turn offered docs_read, and no search, fetch or extract — [^\n]*turns the web off: disallowedTools: \[web\]/, at);
+      }
       await x.close();
     } finally {
       x.stop();
     }
+  }
+});
+
+test("FOL-628: a turn lists one docs tool — docs_read, telling the agent library \"foldrun\" — and the old foldrun_docs is gone; an older gateway's docs_read is never offered (it would send foldrun to Context7)", { skip, timeout: 240_000 }, async () => {
+  const plain = "---\nname: coder\n---\nYou code.\n";
+  const x = await session(plain, () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},docs_read_20261201` }));
+  try {
+    let at = await x.t.until(/\w ❯ /);
+    at = await x.send("hello", 1, at);
+    const names = x.toolsOf(0).map((t: any) => String(t.name));
+    assert.deepEqual(names.filter((n: string) => /docs/i.test(n)), ["docs_read"], `one docs tool in ${names.join(", ")}`);
+    assert.match(JSON.stringify(x.system(0)), /docs_read tool, library \\"foldrun\\"/, "the prompt names it");
+    await x.close();
+  } finally {
+    x.stop();
+  }
+  const old = await session(plain, () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},docs_read_20261130` }));
+  try {
+    const at = await old.t.until(/\w ❯ /);
+    await old.send("hello", 1, at);
+    const names = old.toolsOf(0).map((t: any) => String(t.name));
+    assert.deepEqual(names.filter((n: string) => /docs/i.test(n)), [], `no docs tool from an older gateway: ${names.join(", ")}`);
+    assert.doesNotMatch(JSON.stringify(old.system(0)), /docs_read|foldrun_docs/, "and none promised");
+    await old.close();
+  } finally {
+    old.stop();
+  }
+});
+
+test("FOL-628: a /plan turn offers only foldrun's own docs (docs_read held to library foldrun), and no search or fetch", { skip, timeout: 120_000 }, async () => {
+  const x = await session("---\nname: coder\n---\nYou code.\n", () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129,docs_read_20261201` }));
+  try {
+    const at = await x.t.until(/\w ❯ /);
+    await x.send("/plan how would you schedule a flow", 1, at);
+    assert.deepEqual(x.toolsOf(0).filter((t: any) => t.type).map((t: any) => [t.name, t.allowed_libraries]), [["docs_read", ["foldrun"]]]);
+    x.t.send("/where web\r");
+    await x.t.until(/last turn offered docs_read, and no search, fetch or extract — a \/plan turn sends nothing anywhere/);
+    await x.close();
+  } finally {
+    x.stop();
   }
 });
 

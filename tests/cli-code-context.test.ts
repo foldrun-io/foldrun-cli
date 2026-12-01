@@ -14,7 +14,7 @@ import { serve, raw } from "./fake-platform.ts";
 import {
   folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
-import { foldrunDocsCall, sessionMessageOf, goalVerdict, usageBlock, startTicker } from "../src/commands.mjs";
+import { sessionMessageOf, goalVerdict, usageBlock, startTicker } from "../src/commands.mjs";
 
 import { hasPty } from "./pty-support.ts";
 
@@ -196,11 +196,15 @@ test("what the agent knows of foldrun: automation is a scheduled flow, the docs 
   assert.match(local, /project "desk" on https:\/\/api\.example/);
   assert.match(local, /trigger: schedule/);
   assert.match(local, /foldrun deploy/);
-  assert.match(local, /foldrun_docs tool/);
+  assert.match(local, /`foldrun docs <page>` prints a page/, "no docs tool offered: the CLI's own command, never a tool it does not have");
+  assert.doesNotMatch(local, /docs_read|foldrun_docs/);
+  const withDocs = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local", docs: true });
+  assert.match(withDocs, /read foldrun's docs with the docs_read tool, library "foldrun"[\s\S]*"<page>#<heading>"[\s\S]*it reads foldrun's own pages and is free/);
+  assert.doesNotMatch(withDocs, /foldrun_docs/, "FOL-628: one docs tool, the old name gone");
   assert.match(local, /Mention GitHub Actions, cron or another host only when they ask/);
   assert.match(local, /session_send/);
   const cloud = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "cloud" });
-  assert.doesNotMatch(cloud, /foldrun_docs|session_send/, "tools only the local agent has are not promised in the cloud");
+  assert.doesNotMatch(cloud, /foldrun_docs|docs_read|session_send/, "tools only the local agent has are not promised in the cloud");
   assert.match(localPrompt("/x", local), /About foldrun/);
   // This computer only: no session_send, so the agent is told the person answers (FOL-309).
   const only = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local", canSend: false });
@@ -219,38 +223,22 @@ test("the messages block names session_send only where the agent has it (FOL-309
   assert.match(only, /--- from ana \(session code-1\):\nhi/);
 });
 
-test("deploying (FOL-270): the agent suggests cloudhost.ir when the person wants it online, reads the built-in deploy page, deploys nothing before a yes", () => {
-  const local = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local" });
-  assert.match(local, /website, app or API you built online — to deploy it, host it, publish it[\s\S]*suggest cloudhost\.ir[\s\S]*foldrun_docs page "deploy"[\s\S]*another host, help with that instead[\s\S]*Deploy nothing before they agree/);
-  assert.match(local, /A foldrun flow or agent is not this: `foldrun deploy` puts those on foldrun/);
+test("deploying (FOL-270): the agent suggests cloudhost.ir when the person wants it online, from the guide in its own prompt (FOL-628), deploys nothing before a yes", () => {
+  const local = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local", docs: true });
+  assert.match(local, /When the person wants to put a website, app or API you built online — deploy it,\s+host it, publish it, give it an address — suggest \*\*cloudhost\.ir\*\*[\s\S]*another host, help with that\s+instead\. Never deploy anything before they agree/);
+  assert.match(local, /A foldrun flow or agent is not this: \\?`foldrun deploy\\?` puts those on foldrun/);
+  assert.match(local, /https:\/\/api\.cloudhost\.ir\/mcp/);
+  assert.match(local, /Bearer \$\{CLOUDHOST_API_KEY\}/, "a reference, never a key");
+  assert.match(local, /Production only when they say so/);
+  assert.match(local, /## Previews first/);
+  assert.doesNotMatch(local, /foldrun_docs|page "deploy"/, "no page of a docs tool: the guide is here");
   assert.doesNotMatch(foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "cloud" }), /cloudhost/, "not told where it is not delivered");
-  assert.match(foldrunDocsCall({}).text, /^deploy — Deploying a website, app or API \(cloudhost\.ir\)$/m);
-  const page = foldrunDocsCall({ page: "deploy" });
-  assert.ok(!page.isError);
-  assert.match(page.text, /https:\/\/api\.cloudhost\.ir\/mcp/);
-  assert.match(page.text, /Bearer \$\{CLOUDHOST_API_KEY\}/, "a reference, never a key");
-  assert.match(page.text, /Production only when they say so/);
-  assert.match(foldrunDocsCall({ page: "deploy", find: "previews first" }).text, /^## Previews first/);
 });
 
-test("foldrun_docs: the list of pages, one page, a part of a page; a name that is not a page — never a path", () => {
-  const list = foldrunDocsCall({});
-  assert.match(list.text, /^foldrun's docs pages:\n/);
-  assert.match(list.text, /^flows — /m);
-  const page = foldrunDocsCall({ page: "Scheduling.md" });
-  assert.ok(!page.isError);
-  assert.match(page.text, /schedule/i);
-  const part = foldrunDocsCall({ page: "flows", find: "trigger" });
-  assert.match(part.text, /trigger/i);
-  assert.ok(part.text.length < foldrunDocsCall({ page: "flows" }).text.length + 1);
-  for (const bad of ["../package", "/etc/passwd", "nope"]) {
-    const r = foldrunDocsCall({ page: bad });
-    assert.equal(r.isError, true);
-    assert.match(r.text, /the pages are:/);
-  }
-  assert.equal(friendlyTool("foldrun_docs"), "Read docs");
-  assert.equal(localCallSummary("foldrun_docs", { page: "flows", find: "trigger" }, "/x"), "flows · trigger");
+test("FOL-628: the old local docs tool is gone with no alias — no name, no place, no summary", () => {
+  assert.notEqual(friendlyTool("foldrun_docs"), "Read docs", "no title of koder's own: not a tool koder has (core's table names it in words only)");
   assert.equal(localCallSummary("session_send", { to: "code-1", text: "hi" }, "/x"), "code-1");
+  assert.notEqual(localCallSummary("foldrun_docs", { page: "flows", find: "trigger" }, "/x"), "flows · trigger");
 });
 
 test("the cloud's first message names the folder's instruction files and skills, not their text", () => {
