@@ -20,6 +20,7 @@ import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs"
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
+import { traceProcess, turnTrace } from "./code-trace.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
@@ -22070,6 +22071,12 @@ async function codeLocalTurn(s, text) {
   }
   await costAccount(s);
   const started = Date.now();
+  // The debug log (code-trace.mjs): what the turn waits for, and a stall line when it goes quiet.
+  traceProcess();
+  const tt = turnTrace({ turn: s.turns ?? 0, where: "local", ...(idle ? { idle: true } : {}) });
+  let ttHow = "ok";
+  /** @type {unknown} */
+  let ttErr;
   /** What this turn's request offered ahead of the conversation, besides the model (the key hashes it with the model); and the model the last request of the turn actually named, read from its body. Recorded with the measurement once the usage is read. */
   let toolsOptsNow = /** @type {any} */ (undefined);
   let sentModel = /** @type {string | undefined} */ (undefined);
@@ -23870,7 +23877,26 @@ async function codeLocalTurn(s, text) {
         s.modelRelay?.setIdle?.(guard);
       } else guard.stop = () => {};
       const realFetch = globalThis.fetch;
-      const installed = /** @type {typeof fetch} */ ((input, init) => guardedFetch(realFetch, guard)(input, init));
+      const guarded = guardedFetch(realFetch, guard);
+      const installed = /** @type {typeof fetch} */ ((input, init) => {
+        const req = tt.request(input);
+        return guarded(input, init).then(
+          (res) => {
+            req.headers(res.status);
+            // The body is followed on a copy, so a stream that stops halfway shows in the log (the stall line names it).
+            try {
+              const rd = res.clone().body?.getReader();
+              if (!rd) req.end("no body");
+              else {
+                const pump = () => rd.read().then((r) => { if (r.done) req.end("body done"); else { tt.move(); pump(); } }, (e) => req.end("body error", e));
+                pump();
+              }
+            } catch { req.end("headers"); }
+            return res;
+          },
+          (err) => { req.end("failed", err); throw err; },
+        );
+      });
       globalThis.fetch = installed;
       restoreFetch = () => {
         if (globalThis.fetch === installed) globalThis.fetch = realFetch;
@@ -23917,6 +23943,7 @@ async function codeLocalTurn(s, text) {
         abort.abort();
         break;
       }
+      tt.message(m);
       used.note(m);
       // The model began reading this turn: what it carried is used now, not at the turn's end — a hold
       // would lapse in a long turn, and a stream that breaks later must not give read messages back (Codex).
@@ -24066,6 +24093,8 @@ async function codeLocalTurn(s, text) {
       saveEngineConversation(s, s.localHistory);
     }
   } catch (err) {
+    ttHow = cancel.asked ? "stopped" : "error";
+    ttErr = err;
     stopTicker();
     // Nothing was sent (FOL-305): the caller keeps its notes; no history is written for it (Codex).
     if (/** @type {any} */ (err)?.code === "messages_gone") throw err;
@@ -24089,6 +24118,7 @@ async function codeLocalTurn(s, text) {
     const said = engineModelError(err, s);
     if (!cancel.asked) console.log(`  ${c.red("✗")} ${plainText(said ?? explain(err))}\n`);
   } finally {
+    tt.end(ttHow === "ok" && cancel.asked ? "stopped" : ttHow, ttErr);
     stopTicker();
     // Between turns no one is asked about a site (FOL-312).
     s.endSiteTurn?.();
