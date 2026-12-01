@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.5.0] — 2026-12-01
+
+- feat(code): /permissions commands, and the memory watchdog on Linux ([76119b6](https://github.com/foldrun-io/foldrun-cli/commit/76119b6))
+
+### deps
+
+- @foldrun/core 35.6.1 ([711e211](https://github.com/foldrun-io/foldrun-cli/commit/711e211))
+
+### docs
+
+- sync agents.md (a runaway command is stopped, not the step) ([a1d2965](https://github.com/foldrun-io/foldrun-cli/commit/a1d2965))
+
 ## [41.4.1] — 2026-12-01
 
 - fix(code): a script turn's refusal says what was wrong, not --yes (FOL-634) (#437) ([855a4e3](https://github.com/foldrun-io/foldrun-cli/commit/855a4e3))
