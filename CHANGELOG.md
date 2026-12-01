@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [42.1.0] — 2026-12-01
+
+### New in the public API
+
+- the `--ask` flag
+- the `--settings` flag
+
+- feat(code): sessions register their owner; koder talks to Claude Code and Codex sessions (FOL-461) (#447) ([740b3e7](https://github.com/foldrun-io/foldrun-cli/commit/740b3e7))
+
 ## [42.0.1] — 2026-12-01
 
 ### deps
