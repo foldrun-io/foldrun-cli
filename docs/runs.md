@@ -696,6 +696,48 @@ includes it in a turn.
 At most 100 wait for one conversation; they are kept 30 days. Deleting a
 project deletes them; renaming it moves them with it.
 
+### The shared session
+
+One coding agent per project that its editors take turns with, in the cloud,
+on code they share: the way two people at one keyboard would, without either
+laptop having to stay open.
+
+- **Let someone in**: `foldrun sessions share ana@example.com` (in koder,
+  `/sessions share ana@example.com`). Someone not in the account is invited
+  as an editor of this project and mailed; a member without the project is
+  given it. It prints one line to send them:
+  `foldrun sessions join acme/desk`.
+- **Join**: they paste that line (`/sessions join acme/desk` in koder). The
+  invite waiting for them is taken and the session shown. Signed in to
+  another account, they are told to `foldrun login` and pick this one.
+- **Take a turn**: `foldrun sessions shared send "add a login page"`. One
+  turn at a time: while one runs, a second is refused with who holds the
+  agent and since when. The turn runs the project's `coder` agent in its own
+  sandbox, on the shared code; what it leaves becomes the next revision, so
+  the next turn — anyone's — starts from it.
+- **Who sees what**: every member of the project, viewers included, reads
+  the same history — who asked what, what the agent answered, which revision
+  each turn made, who is running one now. There is no private turn here; a
+  person's own `foldrun code` sessions stay theirs alone.
+- **No one's secrets**: a shared turn gets no secret at all — none the agent
+  declares, none an API names, none of the account's — because it runs for
+  everyone in the project. Code that needs a key gets it in a person's own
+  session.
+- **Who pays**: the project's account, as for any cloud turn; the turn's
+  starter is recorded.
+- **Work on your laptop too**: `foldrun sessions shared pull [dir]` writes the
+  shared code into a folder and remembers its revision; `publish [dir]` sends
+  the folder back as the next revision. A publish is refused while a turn
+  runs, and when the code moved since your pull — pull again, merge, publish.
+- **Stop**: `foldrun sessions shared stop` (the turn's starter, or an admin).
+  A starter who stops being an editor mid-turn has the turn stopped, and its
+  code does not become a revision.
+
+A shared turn is not steered, answered, approved or re-run through the run
+routes, and only an admin of the project opens the run itself; everyone else
+reads it through the history. Routes: `/v1/workspaces/<p>/shared-agent` ([API](api)).
+It needs the platform's sandboxes (`FOLDRUN_RUN_ISOLATION=k8s`).
+
 ## Inputs
 
 A run may be handed **files**: storage paths, as the project's storage lists
