@@ -46,7 +46,7 @@ export const OUTSIDE_SCHEMA = {
   properties: {
     command: { type: "string", description: "The command, exactly as it should run." },
     reason: { type: "string", description: "Why it cannot run inside the sandbox, in a few words." },
-    timeout: { type: "number", description: "Milliseconds before it is stopped (default 120000, at most 600000)." },
+    timeout: { type: "number", description: "Milliseconds before it is stopped (default 120000, at most 600000 unless the person allows longer)." },
     run_in_background: { type: "boolean", description: "Leave it running for the rest of this turn (a dev server to open in the browser): answers at once with a job id like o1; it ends when the turn does" },
     job: { type: "string", description: "A job started here, instead of command: read its new output, and with stdin, wait or stop act on it" },
     stdin: { type: "string", description: "With job: text written to its input" },
@@ -179,11 +179,13 @@ export function sandboxFor(o) {
  * session's keys, in the folder. What it printed (the end of it), and how
  * it ended.
  * @param {string} command
- * @param {{ dir: string, env: Record<string, string | undefined>, signal: AbortSignal, timeout?: number }} o
+ * `max` is the longest it may run (/permissions commands time); 10 minutes when not given.
+ * @param {{ dir: string, env: Record<string, string | undefined>, signal: AbortSignal, timeout?: number, max?: number }} o
  * @returns {Promise<{ text: string, isError: boolean }>}
  */
 export function runOutside(command, o) {
-  const ms = Math.min(600_000, Math.max(1000, Number.isFinite(o.timeout) ? Number(o.timeout) : 120_000));
+  const max = Number.isInteger(o.max) && /** @type {number} */ (o.max) >= 1000 ? Math.min(2_147_483_647, /** @type {number} */ (o.max)) : 600_000;
+  const ms = Math.min(max, Math.max(1000, Number.isFinite(o.timeout) ? Number(o.timeout) : Math.min(120_000, max)));
   return new Promise((resolve) => {
     let out = "";
     let cut = false;

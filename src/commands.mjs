@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
-import { readCodePrefs, writeCodePrefs, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE } from "./code-session.mjs";
+import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE } from "./code-session.mjs";
 import { filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
@@ -11011,7 +11011,7 @@ async function resourcesReport(s) {
   // holds neither yet (its cgroup is a later step).
   // With no limit chosen on this computer, foldrun holds nothing here: the agent's ask is shown, not put in force.
   const unlimited = ![budget.cpu, budget.memoryMi, s.resCeiling?.cpu, s.resCeiling?.memoryMi].some((v) => typeof v === "number");
-  const rows = R.resolveLocal({ budget, session: s.resCeiling ?? null, ask: unlimited ? null : asked.ask, held: { cpu: s.mode === "local" && process.platform === "darwin" ? "by priority" : "not yet held", memory: s.mode === "local" && process.platform === "darwin" ? "sampled" : "not yet held" } });
+  const rows = R.resolveLocal({ budget, session: s.resCeiling ?? null, ask: unlimited ? null : asked.ask, held: { cpu: s.mode === "local" && process.platform === "darwin" ? "by priority" : "not yet held", memory: s.mode === "local" && memorySampled() ? "sampled" : "not yet held" } });
   const fig = (/** @type {string} */ k, /** @type {number | null} */ v) => (v === null ? "no limit" : k === "cpu" ? R.formatCpu(v) : R.formatMi(v));
   const others = R.readHolds(path.join(configDir(), "resources")).filter((/** @type {any} */ h) => h.pid !== process.pid);
   const out = [
@@ -11023,7 +11023,7 @@ async function resourcesReport(s) {
   ];
   if (rows.some((/** @type {any} */ x) => x.held === "sampled")) out.push("sampled: about once a second foldrun adds up the memory of everything it started for this session, and stops the largest command when the total is over — a burst between two samples is not caught");
   if (rows.some((/** @type {any} */ x) => x.held === "by priority")) out.push("by priority: when foldrun's processes use more CPU than allowed for a few seconds, the busiest command is moved to low priority (macOS's background band) — it is never stopped for CPU, it gives way to the rest of the computer");
-  if (rows.some((/** @type {any} */ x) => x.held === "not yet held")) out.push("not yet held: recorded and shown; on Linux the limits are held in a later step");
+  if (rows.some((/** @type {any} */ x) => x.held === "not yet held")) out.push(process.platform === "linux" && !memorySampled() ? "not yet held: recorded and shown; this computer has no /bin/ps for foldrun to sample with (install procps)" : "not yet held: recorded and shown; on Linux CPU is held in a later step");
   if (unlimited && asked.ask) out.push("no limit is chosen on this computer, so foldrun holds nothing here — the agent's own size:/resources: included");
   out.push("what you run yourself (!cmd) is never limited");
   return out;
@@ -11050,6 +11050,25 @@ function webAskSaid(s) {
     ? "web calls are asked first — a browse in the cloud; search, fetch and extract run on foldrun's servers inside the model's answer and cannot be asked there (/where web here asks for each)"
     : "web calls are asked first — each search, fetch and browse on this computer";
 }
+
+/** Whether the memory watchdog runs here: macOS, or Linux with a /bin/ps to sample with (a slim image may have none). */
+function memorySampled() {
+  if (process.platform === "darwin") return true;
+  if (process.platform !== "linux") return false;
+  // Asked of ps itself, once: BusyBox's ps is a file at /bin/ps too but cannot give the watchdog's columns, and a
+  // watchdog that reads no rows stops nothing (Codex).
+  if (PS_SAMPLES === undefined) {
+    try {
+      const r = spawnSync("/bin/ps", ["-o", "pid=,ppid=,pgid=,rss=,pcpu=,nice=,comm=", "-p", String(process.pid)], { encoding: "utf8", timeout: 5000 });
+      PS_SAMPLES = r.status === 0 && /^\s*\d+\s+\d+\s+\d+\s+\d+\s+[\d.,]+\s+-?\d+\s+\S/.test(r.stdout);
+    } catch {
+      PS_SAMPLES = false;
+    }
+  }
+  return PS_SAMPLES;
+}
+/** @type {boolean | undefined} whether /bin/ps gives the watchdog's columns here, once asked */
+let PS_SAMPLES;
 
 /**
  * How many model steps one turn on this computer may take before it stops and asks to go on (/permissions steps;
@@ -23095,9 +23114,12 @@ async function codeLocalTurn(s, text) {
     const outsidePgids = new Set();
     const outsideCall = async (/** @type {any} */ input, /** @type {any} */ ctx) => {
       if (input?.job === undefined && (!String(input?.command ?? "").trim() || !String(input?.reason ?? "").trim())) return { text: "bash_outside needs command and reason (or job, for one started here in the background)", isError: true };
+      // The person's command limits hold here too (/permissions commands; Codex): how long, and no background when off.
+      const limits = commandLimitsFor(s);
       if (input?.job === undefined && input?.run_in_background !== true) {
-        return runOutside(String(input?.command ?? ""), { dir: s.dir, env: own, signal: ctx.signal, timeout: input?.timeout });
+        return runOutside(String(input?.command ?? ""), { dir: s.dir, env: own, signal: ctx.signal, timeout: input?.timeout, ...(limits?.maxMs ? { max: limits.maxMs } : {}) });
       }
+      if (input?.job === undefined && limits?.background === false) return { text: "background commands are switched off (/permissions commands background off): run it in the foreground, or ask the person to turn them on", isError: true };
       // A job of an earlier turn ended with it (the loop's clean-up ends every group a turn started): said so, not as a step's loss (FOL-331).
       if (input?.job !== undefined && !outsideJobs.has(String(input.job))) return { text: `no background job ${String(input.job)} — a job started outside the sandbox ends with the turn that started it${outsideJobs.size ? ` (there are: ${[...outsideJobs.keys()].join(", ")})` : ""}; start it again in this turn if it is still needed`, isError: true };
       const Bash = /** @type {any} */ (engine).ENGINE_TOOLS?.Bash;
@@ -23288,6 +23310,7 @@ async function codeLocalTurn(s, text) {
               systemPrompt: [def.prompt, "You work on a private copy of the person's folder, in a sandbox of your own: what you change there comes back as one patch the person is asked about, and nothing else you do reaches their computer. Your commands are not asked. Sites off the sandbox's list are refused (there is no one to ask).", attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
               tools: def.tools,
               maxTurns: Math.min(AGENT_TURNS_EACH, left),
+              ...(commandLimitsFor(s) ? { commandLimits: commandLimitsFor(s) } : {}),
               sites: Array.isArray(s.sandboxSites) ? s.sandboxSites : [],
               // foldrun's own folders, and the person's folder itself: it works on its copy alone.
               denyRead: [...new Set([credentialsDir(), configDir(), cacheDir(), fs.realpathSync(s.dir)])],
@@ -23577,6 +23600,7 @@ async function codeLocalTurn(s, text) {
             },
             canReadOpened: ownOpened,
             maxTurns: Math.min(AGENT_TURNS_EACH, left),
+            ...(commandLimitsFor(s) ? { commandLimits: commandLimitsFor(s) } : {}),
             canUseTool: childCan,
             abortController: childAbort,
           },
@@ -23763,6 +23787,8 @@ async function codeLocalTurn(s, text) {
             canReadOpened: ownOpened,
             // No limit unless the person set one (/permissions steps): the engine stops only when the model is done.
             ...(turnSteps(s) ? { maxTurns: turnSteps(s) } : {}),
+            // How long a command may run and whether one may go to the background (/permissions commands).
+            ...(commandLimitsFor(s) ? { commandLimits: commandLimitsFor(s) } : {}),
             history,
             canUseTool,
             abortController: abort,
@@ -24473,8 +24499,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   };
   const watchLimit = () => {
     const r = /** @type {any} */ (s).resources;
-    // macOS first (owner, 25 Nov 2026); Linux holds it with a cgroup, a later slice — nothing is stopped there yet.
-    if (!r || s.mode !== "local" || process.platform !== "darwin") return null;
+    // macOS first (owner, 25 Nov 2026), then Linux the same way, sampled with ps (1 Dec 2026); a cgroup is a later slice.
+    if (!r || s.mode !== "local" || !memorySampled()) return null;
     // The agent's ask counts only while some limit is set here, the same test as the gate and the report (Codex).
     if (!anyLimit()) return null;
     const vals = [r.budget.memoryMi, /** @type {any} */ (s).resCeiling?.memoryMi, /** @type {any} */ (s).resAsk?.memoryMi].filter((v) => typeof v === "number");
@@ -25470,7 +25496,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const rows = m ? (await m.look().catch(() => ({ rows: [] }))).rows : [];
         return { mcp: rows.map((/** @type {any} */ r) => ({ name: String(r.name), state: String(r.state), source: String(r.source ?? "") })) };
       }
-      return { localOnly: s.localOnly === true, mode: s.mode, web: webPlace(s), webAsk: webAsks(s), cloudAsk: cloudAsks(s), turnSteps: turnSteps(s), sandboxOff: s.sandboxOff === true, strict: s.strict === true, bypass: s.bypass === true, tips: readCodePrefs().tips !== false, repo: inGitRepo(dir) };
+      return { localOnly: s.localOnly === true, mode: s.mode, web: webPlace(s), webAsk: webAsks(s), cloudAsk: cloudAsks(s), turnSteps: turnSteps(s), commands: commandLimitsFor(s) ?? null, sandboxOff: s.sandboxOff === true, strict: s.strict === true, bypass: s.bypass === true, tips: readCodePrefs().tips !== false, repo: inGitRepo(dir) };
     };
     // Another sign-in under this session's profile name: stop, never go on as a different account showing the old one (Codex).
     {
@@ -26847,6 +26873,47 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         say(`${webAskSaid(s)}${kept ? " · kept for you, every session" : " · this session only: it could not be saved"}`);
         continue;
       }
+      // Each command's limits (foldrun-core command-limits.ts): how long one may run (10 minutes unless set) and
+      // whether the agent may start one in the background. Kept for the person, every session, like steps.
+      const cm = /^commands(?:\s+(time|background)(?:\s+(\S+))?)?$/i.exec(rest);
+      if (cm) {
+        const said = () => {
+          const l = commandLimitsFor(s);
+          return `a command may run ${l?.maxMs ? `up to ${commandTimeSaid(l.maxMs)}` : "up to 10 min (the default)"}; ${l?.background === false ? "background commands are off" : "the agent may start one in the background"}`;
+        };
+        const usage = "/permissions commands time 30m · time default · background off · background on";
+        if (!cm[1]) {
+          say(`${said()} — ${usage}`);
+          continue;
+        }
+        const word = cm[2]?.toLowerCase();
+        // An older core reads no commandLimits: a setting it would not keep is refused, never confirmed (Codex).
+        if ((/** @type {any} */ (await import("@foldrun/core/engine-loop")).ENGINE_FEATURES?.commandLimits) !== true) {
+          say(c.yellow("command limits need a newer foldrun — `foldrun update`"));
+          continue;
+        }
+        if (cm[1].toLowerCase() === "time") {
+          const ms = word === "default" ? null : word ? commandTimeMs(word) : undefined;
+          if (ms === undefined || (ms === null && word !== "default")) {
+            say(c.yellow(`a time from 10s to 4h, like 90s, 30m or 2h, or default — ${usage}`));
+            continue;
+          }
+          s.commandMaxMs = ms;
+          const { commandMaxMs: _was, ...prefs } = readCodePrefs();
+          const kept = writeCodePrefs(ms === null ? prefs : { ...prefs, commandMaxMs: ms });
+          say(`${said()}${kept ? " · kept for you, every session" : " · this session only: it could not be saved"}`);
+          continue;
+        }
+        if (word !== "off" && word !== "on") {
+          say(c.yellow(`background on or off — ${usage}`));
+          continue;
+        }
+        s.background = word === "on";
+        const { background: _was, ...prefs } = readCodePrefs();
+        const kept = writeCodePrefs(word === "on" ? prefs : { ...prefs, background: false });
+        say(`${said()}${kept ? " · kept for you, every session" : " · this session only: it could not be saved"}`);
+        continue;
+      }
       // How many model steps one turn may take (owner, 27 Nov 2026): no limit by default; a number stops a
       // turn there and asks to go on. Kept for the person, every session.
       const sp = /^steps(?:\s+(\d{1,5}|off|none))?$/i.exec(rest);
@@ -26904,6 +26971,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (s.bypass === true) console.log(`  ${c.red("!")} ${c.white(`bypass: nothing is asked, outside the sandbox too${keptMode() === "bypass" ? " — kept for your next sessions" : ""}`)} ${c.dim("— /permissions relaxed turns it off")}`);
       console.log(cloudAsks(s) ? `  ${c.dim("·")} ${c.white("cloud jobs are asked about before they start")} ${c.dim("— /permissions cloud bypass starts them unasked")}` : `  ${c.green("✓")} ${c.white("cloud jobs start without a question")} ${c.dim("— a job's changes are still asked before they go into the folder; /permissions cloud ask asks first")}`);
       console.log(turnSteps(s) ? `  ${c.dim("·")} ${c.white(`a turn stops after ${turnSteps(s)} model steps`)} ${c.dim("— /permissions steps off takes the limit away")}` : `  ${c.green("✓")} ${c.white("no step limit: a turn goes on until the model is done")} ${c.dim("— /permissions steps <n> sets one")}`);
+      {
+        const l = commandLimitsFor(s);
+        console.log(`  ${c.dim("·")} ${c.white(`a command may run up to ${l?.maxMs ? commandTimeSaid(l.maxMs) : "10 min"}; background commands ${l?.background === false ? "off" : "allowed"}`)} ${c.dim("— /permissions commands time <30m> · background off|on")}`);
+      }
       if (s.strict !== true) console.log(`  ${c.green("✓")} ${c.white(`commands that only look: ${READ_ONLY_SAID}`)} ${c.dim("— plain forms, inside this folder; /permissions strict asks for these too")}`);
       const rows = [];
       for (const k of s.localAllow?.kinds ?? []) rows.push(k === "changes" ? "file changes inside this folder" : k === "cloud" ? "starting cloud jobs" : k === "cloud-changes" ? "putting a cloud job's changes into this folder" : String(k));

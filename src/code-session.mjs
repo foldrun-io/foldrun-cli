@@ -303,6 +303,8 @@ export function commandMenu(name, st) {
             : { v: "/permissions cloud ask", name: "Ask before cloud jobs", note: "each call is asked first; a job's changes are asked either way" },
           // Model steps per turn (owner, 27 Nov 2026): no limit by default, set here. Last, as cloud's was.
           { v: "/permissions steps ", name: "Steps per turn…", note: st.turnSteps ? `a turn stops after ${st.turnSteps}; off takes it away` : "no limit (the default); a number stops a turn there", ask: "a number of steps, or off" },
+          // Each command's limits (1 Dec 2026): how long one may run, whether one may go to the background. Last, as steps' was.
+          { v: "/permissions commands ", name: "Command limits…", note: `${st.commands?.maxMs ? `up to ${commandTimeSaid(st.commands.maxMs)}` : "up to 10 min (the default)"} a command; background ${st.commands?.background === false ? "off" : "allowed"}`, ask: "time 30m · time default · background off · background on" },
         ],
         tick: st.bypass === true ? "/permissions bypass" : st.strict === true ? "/permissions strict" : "/permissions relaxed",
         start: "/permissions ",
@@ -1629,7 +1631,7 @@ export const sameName = (/** @type {string} */ a, /** @type {string} */ b) =>
 
 const prefsFile = () => path.join(configDir(), "code-prefs.json");
 
-/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", tips?: boolean, idleCompact?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
+/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", tips?: boolean, idleCompact?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, commandMaxMs?: number, background?: boolean, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
 
 /** Only the kinds and choices foldrun knows, from a file a person may have edited. @param {unknown} v */
 function filesPref(v) {
@@ -1647,10 +1649,44 @@ function filesPref(v) {
  * the last /permissions mode, bypass or strict (relaxed is no entry), which a new session at a terminal starts in (FOL-397).
  * @returns {CodePrefs}
  */
+/** The longest one command may be allowed to run (/permissions commands time): 10 seconds to 4 hours. */
+export const COMMAND_MS_MIN = 10_000;
+export const COMMAND_MS_MAX = 4 * 3600_000;
+
+/** A time as the person writes it — 90s, 30m, 2h, or plain seconds — in ms; null when it is not one. @param {string} raw */
+export function commandTimeMs(raw) {
+  const m = /^(\d+(?:\.\d+)?)\s*(s|sec|m|min|h|hr)?$/i.exec(String(raw).trim());
+  if (!m) return null;
+  const unit = (m[2] ?? "s").toLowerCase()[0];
+  const ms = Math.round(Number(m[1]) * (unit === "h" ? 3600_000 : unit === "m" ? 60_000 : 1000));
+  return ms >= COMMAND_MS_MIN && ms <= COMMAND_MS_MAX ? ms : null;
+}
+
+/** A time in ms as a person reads it: 90 s, 30 min, 2 h. @param {number} ms */
+export function commandTimeSaid(ms) {
+  if (ms % 3600_000 === 0) return `${ms / 3600_000} h`;
+  if (ms % 60_000 === 0) return `${ms / 60_000} min`;
+  return `${Math.round(ms / 1000)} s`;
+}
+
+/**
+ * Each command's limits for foldrun's loop (core command-limits.ts), from this session's word, else the kept one:
+ * the longest one may run, and whether the agent may start one in the background. Undefined when both are the
+ * defaults (10 minutes, background allowed). @param {any} s a session: its commandMaxMs (null: the default) and background
+ * @returns {{ maxMs?: number, background?: false } | undefined}
+ */
+export function commandLimitsFor(s) {
+  const prefs = readCodePrefs();
+  const maxMs = s.commandMaxMs !== undefined ? s.commandMaxMs : prefs.commandMaxMs;
+  const background = typeof s.background === "boolean" ? s.background : prefs.background !== false;
+  const out = { ...(Number.isInteger(maxMs) ? { maxMs: /** @type {number} */ (maxMs) } : {}), ...(background ? {} : { background: /** @type {false} */ (false) }) };
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function readCodePrefs() {
   try {
     const doc = JSON.parse(fs.readFileSync(prefsFile(), "utf8"));
-    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.idleCompact === false ? { idleCompact: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && doc.turnSteps >= 5 && doc.turnSteps <= 99999 ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.idleCompact === false ? { idleCompact: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && doc.turnSteps >= 5 && doc.turnSteps <= 99999 ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(Number.isInteger(doc.commandMaxMs) && doc.commandMaxMs >= COMMAND_MS_MIN && doc.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: doc.commandMaxMs } : {}), ...(doc.background === false ? { background: false } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
   } catch {
     return {};
   }
@@ -1660,7 +1696,7 @@ export function readCodePrefs() {
 export function writeCodePrefs(prefs) {
   try {
     fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.idleCompact === false ? { idleCompact: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && prefs.turnSteps >= 5 && prefs.turnSteps <= 99999 ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.idleCompact === false ? { idleCompact: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && prefs.turnSteps >= 5 && prefs.turnSteps <= 99999 ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(typeof prefs.commandMaxMs === "number" && Number.isInteger(prefs.commandMaxMs) && prefs.commandMaxMs >= COMMAND_MS_MIN && prefs.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: prefs.commandMaxMs } : {}), ...(prefs.background === false ? { background: false } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
     return true;
   } catch {
     return false;
