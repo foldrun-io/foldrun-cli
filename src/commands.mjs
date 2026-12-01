@@ -4381,7 +4381,11 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
  * --follow` for as long as a stalled tunnel cared to keep the socket.
  * Exported for tests.
  */
-export async function followRemote(url, flags, ws, runId, seen = new Map(), open = new Map(), { holdOpen = false, skipResult = false, quiet = false, onRun = /** @type {((run: any) => void) | undefined} */ (undefined) } = {}) {
+export async function followRemote(url, flags, ws, runId, seen = new Map(), open = new Map(), { holdOpen = false, skipResult = false, quiet = false, onRun = /** @type {((run: any) => void) | undefined} */ (undefined), onTrace = /** @type {((ev: string, data?: Record<string, unknown>) => void) | undefined} */ (undefined) } = {}) {
+  /** The debug log's hook (foldrun code's cloud turn): what happened, never a message; a hook that throws changes nothing. */
+  const note = (/** @type {string} */ ev, /** @type {Record<string, unknown>} */ data = {}) => {
+    try { onTrace?.(ev, data); } catch { /* a log must not end the watch */ }
+  };
   // FOL-563: resumed for as long as the run is live and the last good contact (a frame, or a run read that
   // answered) is within the budget. The run is never stopped from here.
   const budgetSet = Number(env("FOLDRUN_FOLLOW_BUDGET_MS"));
@@ -4400,6 +4404,7 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
    */
   const retrying = async (why, network = true, atLeast = 0) => {
     attempt++;
+    note("cloud_reconnect", { attempt, network, why: plainText(why).slice(0, 160) });
     // A stream that only went quiet while the run is live (a long step prints nothing) is not a network fault.
     console.error(`  ${c.dim(`… ${plainText(why).slice(0, 160)}; ${network ? "retrying (network)" : "reconnecting"} · attempt ${attempt}`)}`);
     const delay = Math.max(cloudReadDelayMs(attempt, backoff), Number.isFinite(atLeast) && atLeast > 0 ? atLeast : 0);
@@ -4409,9 +4414,9 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
   };
   /** @param {string} why @param {string} [status] */
   const giveUp = (why, status) =>
-    new Error(
+    (note("cloud_lost_sight", { status: status ?? null, why: plainText(why).slice(0, 160) }), new Error(
       `${why} — lost sight of ${runId} for ${Math.round((Date.now() - lastGood) / 1000)}s while it is ${status ? `still ${status}` : "perhaps still running"} (it was NOT stopped) — \`foldrun logs ${runId} --to ${ws} --follow\` picks it up again, or ${appFor(url)}/dashboard/${ws}/runs/${runId}`,
-    );
+    ));
   const contact = () => {
     lastGood = Date.now();
     spent = false;
@@ -4425,6 +4430,7 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
     // After any wait, never reopen the stream past the deadline: its first frame would reset the clock (FOL-563).
     if (lastWhy && lostFor()) throw giveUp(lastWhy, lastStatus);
     try {
+      note("cloud_stream_open", { attempt });
       const run = await streamOnce(url, flags, ws, runId, seen, open, { skipResult, quiet, onRun, onContact: contact, until: () => lastGood + budget });
       // holdOpen: the caller reads the run once more when the stream ended
       // with it still live, and flushes after — a start flushed here would
@@ -16875,6 +16881,11 @@ async function messagesForTurn(s, interactive) {
 async function codeTurn(s, task, include = []) {
   await costAccount(s);
   const { url, flags, ws, agent, dir } = s;
+  // The debug log (code-trace.mjs), as a turn on this computer writes it: the run's id, each streamed event's type,
+  // reconnects and the patch step — never a message's text — and a stall line when the turn goes quiet.
+  traceProcess();
+  const tt = turnTrace({ turn: s.turns ?? 0, where: "cloud" });
+  let ttErr = /** @type {unknown} */ (undefined);
   // Ctrl-C is recorded the moment it is pressed, before the run even has an
   // id, and an interrupted turn never applies a patch — however the race
   // between the stop and the run's own end comes out (Codex). A second
@@ -16891,6 +16902,7 @@ async function codeTurn(s, task, include = []) {
   const stop = () => {
     if (!cancel.runId || cancel.stop !== "none") return;
     cancel.stop = "inflight";
+    tt.event("cloud_stop", { runId: cancel.runId });
     cancel.stopPromise = remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(cancel.runId)}/stop`, { method: "POST", body: "{}" }).then(
       () => (cancel.stop = "acked"),
       (err) => {
@@ -17031,6 +17043,7 @@ async function codeTurn(s, task, include = []) {
       throw new Error(`${url} started no run it could name — ${plainText(JSON.stringify(started ?? null).slice(0, 200))}`);
     }
     cancel.runId = runId;
+    tt.event("cloud_run", { runId, ...(started.test ? { test: true } : {}), ...(started?.recovered ? { recovered: true } : {}) });
     if (cancel.asked) stop(); // pressed while the run was being started
     s.lastRun = runId;
     console.log(`  ${c.violet("◆")} ${c.grey(`${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`)}${placeTag("cloud")}\n`);
@@ -17096,8 +17109,18 @@ async function codeTurn(s, task, include = []) {
         body: JSON.stringify({ question: q.id, answer: answer || "(no answer given — decide yourself if it is safe to, or say plainly what you need)" }),
       });
     };
+    /** Each step's events already logged: a frame (or a read) logs only the new ones, by type. @type {Map<number, number>} */
+    const traced = new Map();
     const onRun = (/** @type {any} */ r) => {
       latest = r;
+      try {
+        (Array.isArray(r?.steps) ? r.steps : []).forEach((/** @type {any} */ st, /** @type {number} */ i) => {
+          const evs = Array.isArray(st?.events) ? st.events : [];
+          for (const e of evs.slice(traced.get(i) ?? 0)) tt.event("cloud_event", { step: i, type: String(e?.type ?? "?").slice(0, 40), ...(e?.type === "tool" ? { tool: String(e.text ?? "").slice(0, 60), ...(e.ms != null ? { ms: Number(e.ms) || 0 } : {}) } : {}) });
+          traced.set(i, evs.length);
+        });
+        tt.event("cloud_frame", { status: String(r?.status ?? "?") });
+      } catch { /* a log must not change the turn */ }
       // The question on the screen, answered elsewhere or given up on, or the run over: taken back.
       if (live) {
         const now = (Array.isArray(r?.steps) ? r.steps : []).flatMap((/** @type {any} */ st) => (Array.isArray(st?.questions) ? st.questions : [])).find((/** @type {any} */ x) => x?.id === live?.id);
@@ -17114,7 +17137,7 @@ async function codeTurn(s, task, include = []) {
     };
     onRun(run);
     try {
-      if (isLive(run)) run = (await followRemote(url, flags, ws, runId, seen, open, { holdOpen: true, ...view, onRun })) ?? run;
+      if (isLive(run)) run = (await followRemote(url, flags, ws, runId, seen, open, { holdOpen: true, ...view, onRun, onTrace: (ev, d) => tt.event(ev, d) })) ?? run;
     } finally {
       // Over, or following it failed: a question on the screen is taken back, none waiting opens, and what was
       // being sent finishes first — the keyboard is the turn's again (Codex).
@@ -17146,6 +17169,17 @@ async function codeTurn(s, task, include = []) {
     costNote(s, cloudRow({ kind: "cloud", turn: costTurn(s), run }));
     costTurnEnd(s);
     console.log(`\n${turnLine(s, run, cost, cancel.asked)}`);
+    // What a turn on this computer also says: why it did not finish, and how long a long turn ran in how many model steps.
+    {
+      const why = cancel.asked || run.status === "completed" ? null : cloudTurnWhy(run);
+      if (why) console.log(`  ${c.red("why:")} ${plainText(why)} ${c.grey("— type \"go on\" to carry on from here")}`);
+      const own = (run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
+      const calls = own.reduce((/** @type {number} */ n, /** @type {any} */ x) => n + (Array.isArray(x.calls) ? x.calls.length : 0), 0);
+      const ms = Date.parse(run.finishedAt ?? "") - Date.parse(run.startedAt ?? "");
+      // `limit` 1: the hint about /permissions steps is for turns on this computer, which that limit does not reach.
+      const summary = Number.isFinite(ms) ? turnSummaryLine(calls, ms, null, 1, cancel.asked) : null;
+      if (summary) console.log(summary);
+    }
     // The project records tool calls as metadata (the default), so the lines
     // name the action but not the file or command. Said once a session,
     // with what turning it on stores — opt-in, as tracing tools treat tool
@@ -17162,14 +17196,18 @@ async function codeTurn(s, task, include = []) {
       // turn's own handler — while the patch is fetched too (Codex).
       cancel.phase = "patch";
       cancel.asked = false;
+      tt.event("cloud_patch_fetch", { runId, status: run.status, partial: true });
       const left = process.stdin.isTTY ? await runPatch(url, flags, ws, run, agent).catch(() => null) : null;
+      tt.event("cloud_patch_fetched", { runId, status: left?.status ?? "none", partial: true });
       if (left?.status === "changed" && cancel.asked) {
         console.log(`  ${c.dim("not applied — you pressed Ctrl-C")}`);
       } else if (left?.status === "changed") {
         console.log(`  ${c.dim(stoppedByYou ? "it had changed some files before you stopped it:" : "it changed some files before it ended:")}`);
         /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] }} */
         const part = {};
-        if (await applyPatch(dir, left.patch, { ...flags, yes: bypassYes(s, "apply what it changed?") }, runId, cancel, part)) {
+        const appliedHere = await applyPatch(dir, left.patch, { ...flags, yes: bypassYes(s, "apply what it changed?") }, runId, cancel, part);
+        tt.event("cloud_patch_applied", { runId, applied: Boolean(appliedHere), refused: part.refused?.length ?? 0, partial: true });
+        if (appliedHere) {
           (s.applied ??= []).push({ patch: part.patch ?? String(left.patch), runId });
           if (part.refused?.length) {
             (s.cloudOwed ??= []).push(partNote(part.taken ?? [], part.refused));
@@ -17185,7 +17223,9 @@ async function codeTurn(s, task, include = []) {
       console.log();
       return stoppedByYou ? "cancelled" : run.status;
     }
+    tt.event("cloud_patch_fetch", { runId, status: run.status });
     const p = await runPatch(url, flags, ws, run, agent);
+    tt.event("cloud_patch_fetched", { runId, status: p.status });
     if (cancel.asked) {
       console.log(`  ${c.dim(`not applied — you pressed Ctrl-C. It stays on the run: foldrun report ${runId} patch --to ${ws}`)}\n`);
       return run.status;
@@ -17198,7 +17238,9 @@ async function codeTurn(s, task, include = []) {
       console.log();
       /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] }} */
       const part = {};
-      if (await applyPatch(dir, p.patch, flags.yes !== true && bypassYes(s, "apply it?") ? { ...flags, yes: true } : flags, runId, cancel, part)) {
+      const appliedHere = await applyPatch(dir, p.patch, flags.yes !== true && bypassYes(s, "apply it?") ? { ...flags, yes: true } : flags, runId, cancel, part);
+      tt.event("cloud_patch_applied", { runId, applied: Boolean(appliedHere), refused: part.refused?.length ?? 0 });
+      if (appliedHere) {
         s.patchHandled = !cancel.asked;
         // Exactly what went in: /undo takes back that and no more.
         (s.applied ??= []).push({ patch: part.patch ?? String(p.patch), runId });
@@ -17215,7 +17257,11 @@ async function codeTurn(s, task, include = []) {
       console.log();
     }
     return run.status;
+  } catch (err) {
+    ttErr = err;
+    throw err;
   } finally {
+    tt.end(ttErr ? "error" : cancel.asked ? "stopped" : String(run?.status ?? "ended"), ttErr);
     flushBare();
     stopTicker();
     await keyboardBack();
@@ -24249,6 +24295,21 @@ export function turnSummaryLine(calls, ms, stop, limit, cancelled = false) {
   const why = cancelled ? "stopped by you" : stop ? `last call ended: ${stop}` : "";
   const hint = !limit && calls >= 25 ? " · /permissions steps 25 makes a turn stop and ask" : "";
   return `  ${c.grey(`${calls} model step${calls === 1 ? "" : "s"} · ${took}${why ? ` · ${why}` : ""}${hint}`)}`;
+}
+
+/**
+ * Why a run in the cloud did not finish, in words, as turnEndReason says it for a turn on this computer: the error its
+ * last failed top-level step recorded, clipped to a line; else the run's status. Null when the record says nothing.
+ * @param {any} run
+ */
+export function cloudTurnWhy(run) {
+  const steps = (Array.isArray(run?.steps) ? run.steps : []).filter((/** @type {any} */ x) => !x.subagentOf);
+  const failed = [...steps].reverse().find((/** @type {any} */ x) => x.status === "failed") ?? steps.at(-1);
+  const err = failed ? stepError(failed) : null;
+  const text = typeof err === "string" ? err : err && typeof err === "object" ? String(/** @type {any} */ (err).message ?? "") : "";
+  const one = plainText(text).replace(/\s+/g, " ").trim();
+  if (one) return one.length > 300 ? `${one.slice(0, 299)}…` : one;
+  return run?.status && run.status !== "failed" ? `the run ended ${plainText(String(run.status))}` : null;
 }
 
 /**

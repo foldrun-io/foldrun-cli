@@ -156,6 +156,13 @@ export function turnTrace(/** @type {{ turn?: unknown, where?: string, model?: s
     open() {
       return { tools: tools.size, requests: requests.size };
     },
+    /** A named step of a turn that is not an engine message (a cloud turn's run, stream event, reconnect, patch): the clock moves and one line is written. `data` must hold no message text. */
+    event(/** @type {string} */ ev, /** @type {Record<string, unknown>} */ data = {}) {
+      lastMove = Date.now();
+      messages++;
+      lastType = ev;
+      trace(ev, data);
+    },
     /** Something happened that is not a message (a key, an answer to a question). */
     move() {
       lastMove = Date.now();
