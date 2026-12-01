@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.1.0] — 2026-12-01
+
+### feat
+
+- delivery hooks in hook add/test and check (#458) ([59c13ea](https://github.com/foldrun-io/foldrun-cli/commit/59c13ea))
+
 ## [44.0.0] — 2026-12-01
 
 ### Breaking changes
