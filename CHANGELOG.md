@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.3.3] — 2026-12-01
+
+- test(connect): retry a run whose --port was taken by a fake server ([d39bba6](https://github.com/foldrun-io/foldrun-cli/commit/d39bba6))
+
 ## [41.3.2] — 2026-12-01
 
 ### deps
