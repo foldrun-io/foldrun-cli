@@ -1,6 +1,7 @@
 // CLI commands. Kept separate from bin/ so the environment is set before the
 // core is imported — single-workspace mode is read at module load.
 
+import { joinCmd, shareCmd, sharedCmd } from "./shared-session.mjs";
 import { writeExact, writeControl, writeFrame, writeBand, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
@@ -10784,8 +10785,13 @@ async function sessionsCmd(positional, flags, layout) {
   const url = platformFor(flags, "sessions");
   const verb = positional[0];
   const context = positional[1];
+  // The project's shared session (FOL-550): share, join, shared — choices of this command, not commands of their own.
+  const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, flags, w, "coder") };
+  if (verb === "join") return joinCmd(positional.slice(1), flags, { ...sharedDeps, ws: "" });
   const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   if (!ws) throw new Error("which project? `--to <project>` (or run it in the project's folder)");
+  if (verb === "share") return shareCmd(positional.slice(1), flags, { ...sharedDeps, ws });
+  if (verb === "shared") return sharedCmd(positional.slice(1), flags, { ...sharedDeps, ws });
   const base = (ctx) => `/v1/workspaces/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
   // Sessions of this project kept on this computer: the platform's list does not hold a laptop-only one (FOL-526/529).
   const mine = () => listedConversations().filter((x) => x.ws === ws);
@@ -10938,7 +10944,7 @@ async function sessionsCmd(positional, flags, layout) {
     console.log();
     return 0;
   }
-  if (verb) throw new Error('`foldrun sessions` lists the project\'s conversations; `foldrun sessions send <conversation> "…"`, `foldrun sessions messages <conversation> [--waiting | --sent | --with <other>]`, `foldrun sessions search <words>`');
+  if (verb) throw new Error('`foldrun sessions` lists the project\'s conversations; `foldrun sessions send <conversation> "…"`, `foldrun sessions messages <conversation> [--waiting | --sent | --with <other>]`, `foldrun sessions search <words>`, `foldrun sessions share <email>`, `foldrun sessions join <account>/<project>`, `foldrun sessions shared [send|pull|publish|stop]`');
   // No verb: the project's conversations, the most recently used first (FOL-236).
   const limit = typeof flags.limit === "string" && /^\d+$/.test(flags.limit) ? `?limit=${flags.limit}` : "";
   const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions${limit}`);
@@ -15954,7 +15960,7 @@ async function remoteBytes(url, flags, apiPath, what) {
   const said = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1];
   const base = said ? path.basename(said.replaceAll("\\", "/")) : undefined;
   const name = base && !base.startsWith(".") ? base : undefined;
-  return { bytes: Buffer.from(await res.arrayBuffer()), name };
+  return { bytes: Buffer.from(await res.arrayBuffer()), name, headers: res.headers };
 }
 
 /**
@@ -26215,11 +26221,14 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/sessions" && w0 === "list" && !after) rest = "";
       // The cloud jobs of this session (FOL-642): an option of /sessions, no command of its own.
       else if (name === "/sessions" && w0 === "jobs" && !after) [name, rest] = ["#jobs", ""];
+      // The project's shared session (FOL-550): share it with an email, join with the line that prints, take turns.
+      // Options of /sessions, no command of their own.
+      else if (name === "/sessions" && (w0 === "share" || w0 === "join" || w0 === "shared")) [name, rest] = ["#shared", `${w0} ${after}`.trim()];
       // Sessions whose messages come in without a y/N (FOL-345): an option of /sessions, no command of its own.
       else if (name === "/sessions" && (w0 === "trust" || w0 === "untrust") && !/\s/.test(after)) [name, rest] = ["#trust", `${w0} ${sub?.[2]?.trim() ?? ""}`.trim()];
       // /sessions <id>: the thread with that session (FOL-307) — an option of /sessions, no command of its own.
       // The id as typed: ids are case-sensitive (Codex).
-      else if (name === "/sessions" && w0 && !after && !["send", "read", "list", "jobs", "trust", "untrust"].includes(w0)) [name, rest] = ["#thread", /** @type {string} */ (sub?.[1] ?? w0)];
+      else if (name === "/sessions" && w0 && !after && !["send", "read", "list", "jobs", "trust", "untrust", "share", "join", "shared"].includes(w0)) [name, rest] = ["#thread", /** @type {string} */ (sub?.[1] ?? w0)];
       // /model holds how hard it thinks and whether its thinking shows; /setup what the agent reads and reaches (FOL-263, owner).
       else if (name === "/model" && w0 === "effort") [name, rest] = ["#effort", after];
       else if (name === "/model" && w0 === "thinking") [name, rest] = ["#thinking", after];
@@ -26239,7 +26248,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     if (name === "/sessions" && rest) {
-      say(`/sessions has no ${plainText(rest)} — /sessions list · jobs · <id> · send <id> <text> · read · trust [<id>] · untrust <id>`);
+      say(`/sessions has no ${plainText(rest)} — /sessions list · jobs · <id> · send <id> <text> · read · trust [<id>] · untrust <id> · share <email> · join <account>/<project> · shared [send|pull|publish|stop]`);
       continue;
     }
     if (name === "/setup") {
@@ -26629,6 +26638,21 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const r = await compactLocal(s, rest, { remember });
       if (r.done) console.log(`  ${c.green("✓")} ${c.dim(`conversation shortened: ${r.had} messages are now this summary — the next turn starts from it`)}\n`);
       else say(r.unsaved ? "not shortened — it could not be saved, so the conversation is as it was" : "not shortened — the conversation is as it was");
+      continue;
+    }
+    if (name === "#shared") {
+      // The project's shared session (FOL-550), the same as `foldrun sessions share|join|shared` in a terminal.
+      const [what = "shared", ...words] = rest.split(/\s+/).filter(Boolean);
+      const deps = { url: s.url, ws: s.ws, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(s.url, s.flags ?? {}, w, "coder") };
+      // The words after `send` are one prompt, as typed.
+      const args = what === "shared" && words[0] === "send" ? ["send", rest.replace(/^shared\s+send\s*/, "")] : words;
+      try {
+        if (what === "share") await shareCmd(args, s.flags ?? {}, deps);
+        else if (what === "join") await joinCmd(args, s.flags ?? {}, deps);
+        else await sharedCmd(args, s.flags ?? {}, deps);
+      } catch (err) {
+        say(`${c.red("✗")} ${plainText(err instanceof Error ? err.message : String(err))}`);
+      }
       continue;
     }
     if (name === "#jobs") {
