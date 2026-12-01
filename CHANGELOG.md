@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.3.4] — 2026-12-01
+
+### deps
+
+- @foldrun/core 37.1.0 ([b74acdd](https://github.com/foldrun-io/foldrun-cli/commit/b74acdd))
+
 ## [44.3.3] — 2026-12-01
 
 ### docs
