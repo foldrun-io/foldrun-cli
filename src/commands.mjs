@@ -23,7 +23,7 @@ import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
-import { claudeRef, claudeSessionFolder, askClaudeCode } from "./code-peers.mjs";
+import { claudeRef, claudeSessionFolder, claudeSessions, resolveClaudeId, claudeTranscriptBytes, BIG_TRANSCRIPT_BYTES, askClaudeCode } from "./code-peers.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
@@ -10544,10 +10544,16 @@ async function sessionsCmd(positional, flags, layout) {
     if (!context || !text) throw new Error('`foldrun sessions send <conversation> "…"` — the conversation id `foldrun code` shows in its session line');
     const from = typeof flags.from === "string" ? flags.from : undefined;
     // A Claude Code session (`claude:<id>`): no inbox, so a copy of it is asked and its answer printed (code-peers.mjs).
-    const cc = claudeRef(context);
-    if (cc) {
+    const ccRef = claudeRef(context);
+    if (ccRef) {
+      const found = resolveClaudeId(ccRef);
+      if ("error" in found) throw new Error(found.error);
+      const cc = found.id;
       const dir = claudeSessionFolder(cc);
       if (!dir) throw new Error(`no Claude Code session ${cc} is kept on this computer (~/.claude/projects)`);
+      // A copy reads the whole transcript again on the person's own Claude Code login: a big one is said first.
+      const size = claudeTranscriptBytes(cc);
+      if (size > BIG_TRANSCRIPT_BYTES && flags.yes !== true) throw new Error(`that session's transcript is ${(size / 1048576).toFixed(0)} MB and a copy reads all of it again on your Claude Code login (a few dollars) — add --yes to go on`);
       const got = await askClaudeCode(cc, text, { cwd: dir, from: from ?? "koder" });
       if ("error" in got) throw new Error(got.error);
       if (flags.json === true) {
@@ -10680,6 +10686,12 @@ async function sessionsCmd(positional, flags, layout) {
   for (const x of laptop.slice(0, 20)) {
     console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· this computer · ${plainText(x.agent || "—")} · ${x.at.slice(0, 16).replace("T", " ")} · ${homeTilde(plainText(x.dir))}`)}`);
     if (x.name) console.log(`    ${c.grey(noBidi(plainText(x.name)).replace(/\s+/g, " ").slice(0, 120))}`);
+  }
+  // Claude Code sessions kept on this computer (last 3 days): addressed as claude:<id>, asked through a copy (code-peers.mjs).
+  const claude = claudeSessions({ limit: 8 });
+  if (claude.length) {
+    console.log(`\n  ${c.dim("Claude Code sessions on this computer — foldrun sessions send claude:<id start> \"…\"")}`);
+    for (const x of claude) console.log(`  ${c.white(`claude:${x.id.slice(0, 8)}`)} ${c.dim(`· ${x.at.slice(0, 16).replace("T", " ")} · ${(x.bytes / 1048576).toFixed(1)} MB · ${homeTilde(plainText(x.cwd || "?"))}`)}`);
   }
   console.log(`\n  ${c.dim("foldrun code --context <id> carries one on · foldrun sessions send <id or name> '…' · foldrun sessions messages <id> what it was sent")}\n`);
   return 0;
