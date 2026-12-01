@@ -741,6 +741,8 @@ the account, visible only to your account.
   calls, `--errors` keeps failures and tool errors. See [cli](cli.md).
 - API: `GET /v1/account/diagnostics` and `GET /v1/account/diagnostics/calls`
   ([api](api.md)).
+- Who sees it: a member or key with every project. The calls are the whole
+  account's, so one limited to some projects is refused.
 
 How to read it: a client that opens a browser window for every step shows as
 replies with several tool calls at once (`parallel`) or the same tool twice
