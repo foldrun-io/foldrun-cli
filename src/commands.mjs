@@ -32690,6 +32690,27 @@ async function a2aCardCmd(flow, flags, layout) {
  * from GET /v1/account/usage/budget. A key scoped to some workspaces sees those, and
  * not the account's figure.
  */
+/** `foldrun usage members [--from D --to D --json]` — what each member spent this period (FOL-596; GET /v1/account/usage/members). */
+async function usageMembersCmd(flags) {
+  const url = platformFor(flags, "usage members");
+  const q = new URLSearchParams();
+  if (typeof flags.from === "string") q.set("from", flags.from);
+  if (typeof flags.until === "string") q.set("to", flags.until);
+  const d = await remoteCall(url, flags, `/v1/account/usage/members${q.size ? `?${q}` : ""}`);
+  if (flags.json === true) {
+    console.log(JSON.stringify(d, null, 2));
+    return 0;
+  }
+  const money = (n) => fmtUsd(Number(n ?? 0), 2);
+  const rows = Array.isArray(d.members) ? d.members : [];
+  console.log(`\n  ${c.bold("spend by member")}  ${c.dim(`${d.period?.from} to ${d.period?.to} · ${d.scope === "team" ? "the whole team" : "yours"} · work at its recorded prices, plan-covered or paid from the wallet`)}`);
+  if (!rows.length) console.log(`  ${c.dim("nothing spent in this period")}`);
+  const width = Math.max(12, ...rows.map((m) => String(m.email ?? m.member ?? "unattributed").length));
+  for (const m of rows) console.log(`  ${String(m.email ?? m.member ?? "unattributed").padEnd(width)}  ${money(m.usd).padStart(10)}  ${c.dim(`plan ${money(m.coveredUsd)} · wallet ${money(m.walletUsd)}`)}`);
+  console.log();
+  return 0;
+}
+
 async function usageBudgetCmd(flags) {
   const url = platformFor(flags, "usage budget");
   const d = await remoteCall(url, flags, "/v1/account/usage/budget");
@@ -32925,6 +32946,7 @@ export async function run(command, positional, flags, workspace, layout) {
       if (positional[0] === "meters") return usageMetersCmd(flags);
       if (positional[0] === "rates") return usageRatesCmd(flags);
       if (positional[0] === "budget") return usageBudgetCmd(flags);
+      if (positional[0] === "members") return usageMembersCmd(flags);
       return usageCmd(flags);
     case "workspace":
       if (positional[0] === "vocabulary") return vocabularyCmd(flags, layout);
