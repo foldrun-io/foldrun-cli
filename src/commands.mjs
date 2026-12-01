@@ -22626,7 +22626,8 @@ async function codeLocalTurn(s, text) {
         const target = typeof file === "string" ? file : undefined;
         if (!child && target !== undefined && !inside) {
           if (FILE_CHANGES.has(name) && s.headless.yes === true) return { behavior: /** @type {const} */ ("deny"), message: `${target} is outside this folder (${s.dir}): a turn from a script changes files only inside it. Use a path inside the folder, or say what the person should change.` };
-          if (!FILE_CHANGES.has(name) && !readableBy(s, target)) return { behavior: /** @type {const} */ ("deny"), message: `${target} is outside this folder (${s.dir}): a turn from a script reads only inside it. Use a path inside the folder, or say what the person should look at.` };
+          // Only the tools that read: an MCP tool or another with an outside path keeps the generic refusal (review).
+          if (["Read", "Glob", "Grep", "LS", "Symbols"].includes(name) && !readableBy(s, target)) return { behavior: /** @type {const} */ ("deny"), message: `${target} is outside this folder (${s.dir}): a turn from a script reads only inside it and the folders added to it. Use a path inside them, or say what the person should look at.` };
         }
         return {
           behavior: /** @type {const} */ ("deny"),

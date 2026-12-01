@@ -609,7 +609,7 @@ test("-p: Edit on the folder itself says it is a folder, with and without --yes"
   }
 });
 
-test("-p --yes: Edit outside the folder says it is outside, without asking for --yes", { timeout: 60_000 }, async () => {
+test("-p --yes: Write outside the folder says it is outside, without asking for --yes", { timeout: 60_000 }, async () => {
   const r = await refusal("Write", (_d, out) => ({ file_path: path.join(out, "x.txt"), content: "x" }), true);
   assert.match(r.said, /is outside this folder \(.*\): a turn from a script changes files only inside it/);
   assert.doesNotMatch(r.said, /--yes/);
@@ -618,11 +618,13 @@ test("-p --yes: Edit outside the folder says it is outside, without asking for -
 
 test("-p --yes: a search outside the folder says a script reads only inside it", { timeout: 60_000 }, async () => {
   const r = await refusal("Grep", (_d, out) => ({ pattern: "a", path: out }), true);
-  assert.match(r.said, /is outside this folder \(.*\): a turn from a script reads only inside it/);
+  assert.match(r.said, /is outside this folder \(.*\): a turn from a script reads only inside it and the folders added to it/);
   assert.doesNotMatch(r.said, /--yes/);
 });
 
 test("-p --yes: the generic refusal never mentions --yes", { timeout: 60_000 }, async () => {
-  const r = await refusal("ask_person", () => ({ question: "q?" }), true);
+  const r = await refusal("session_send", () => ({ to: "code-1", text: "hi" }), true);
+  assert.match(r.said, /This turn runs from a script with no one to ask: reading, commands inside the sandbox and file changes inside the folder/, "the generic refusal is the one reached");
   assert.doesNotMatch(r.said, /--yes/);
 });
+
