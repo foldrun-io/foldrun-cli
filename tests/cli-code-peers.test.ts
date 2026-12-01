@@ -187,3 +187,31 @@ test("a cloud job is a conversation named after its session, valid as a context 
   assert.equal(id, "code-8dcde1eb5204dc5f.job2-111111");
   assert.match(cloudJobContext("x".repeat(300), 1, "r".repeat(40)), /^[\x21-\x7e]{1,200}$/);
 });
+
+test("a new session registers with the platform, and an id someone else owns is reported, not fatal", async () => {
+  const http = await import("node:http");
+  const seen: string[] = [];
+  const server = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.setHeader("content-type", "application/json");
+    if (req.url!.includes("/code-taken/")) {
+      res.statusCode = 403;
+      return res.end(JSON.stringify({ error: "session code-taken belongs to someone else" }));
+    }
+    res.statusCode = 201;
+    res.end(JSON.stringify({ ok: true, created: true }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const { registerSessionOwner } = await import("../src/commands.mjs");
+    const flags = { token: "k_test" } as never;
+    assert.deepEqual(await registerSessionOwner({ url, flags, ws: "desk", context: "code-new1" }), { ok: true, created: true });
+    const taken = await registerSessionOwner({ url, flags, ws: "desk", context: "code-taken" });
+    assert.equal(taken.ok, false);
+    assert.match(taken.reason!, /belongs to someone else/);
+    assert.deepEqual(seen, ["POST /v1/workspaces/desk/sessions/code-new1/owner", "POST /v1/workspaces/desk/sessions/code-taken/owner"]);
+  } finally {
+    server.close();
+  }
+});

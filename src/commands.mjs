@@ -21323,6 +21323,22 @@ export function sessionMessageOf(/** @type {unknown} */ input, /** @type {string
   return { to, text };
 }
 
+/**
+ * A session is registered with the platform when it is made, as the person signed in: its owner is fixed for good, so no
+ * one else can speak as it (messaging plan, design 1). Best effort — an older server, a service key or an id someone else
+ * owns answers an error, which is not worth stopping a session for; a refusal is returned for the caller to show.
+ * @param {{ url: string, flags: any, ws: string, context: string }} s
+ * @returns {Promise<{ ok: boolean, created?: boolean, reason?: string }>}
+ */
+export async function registerSessionOwner(s) {
+  try {
+    const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/owner`, { method: "POST", body: "{}", signal: AbortSignal.timeout(8000) });
+    return { ok: true, created: !!(got && typeof got === "object" && /** @type {any} */ (got).created) };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 /** @returns {Promise<{ text: string, isError?: boolean }>} */
 async function sessionSendCall(/** @type {any} */ s, /** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ signal) {
   const msg = sessionMessageOf(input, s.context);
@@ -24598,6 +24614,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const resumed = last && (last.url === undefined || last.url === url) && (last.agent === undefined || last.agent === agent) && (last.mode ?? "cloud") === mode && (mode !== "local" || last.engine === engine) ? last : null;
   if (flags.continue === true && !resumed && typeof flags.context !== "string") console.log(`  ${c.dim("no earlier conversation of this folder to continue — starting a fresh one")}`);
   const s = { url, flags, ws, agent, dir, mode, context: typeof flags.context === "string" ? flags.context : resumed?.context ?? newContext(), notes: /** @type {string[]} */ ([]), engine: mode === "local" ? engine : undefined };
+  void registerSessionOwner(s);
   // This computer's budget (FOL-240), and this session's record of what it holds, so every open session draws on one.
   /** @type {any} */ (s).resources = resources;
   const holdNow = () => {
@@ -25347,6 +25364,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     delete s.label;
     delete s.lastWhere;
     s.context = newContext();
+    void registerSessionOwner(s);
     delete s.localAllow;
     // Trust was given in the conversation being left (FOL-345).
     delete s.trusted;
