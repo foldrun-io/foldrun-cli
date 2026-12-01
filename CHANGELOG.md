@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.3.2] — 2026-12-01
+
+### deps
+
+- @foldrun/core 35.6.0 ([bb7ddb8](https://github.com/foldrun-io/foldrun-cli/commit/bb7ddb8))
+
 ## [41.3.1] — 2026-12-01
 
 - test(keys): a live key in the keys ls fixture expires in 2099, not on 1 Dec 2026 ([400fa2d](https://github.com/foldrun-io/foldrun-cli/commit/400fa2d))
