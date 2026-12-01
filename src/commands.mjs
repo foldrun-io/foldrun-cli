@@ -22522,6 +22522,15 @@ async function codeLocalTurn(s, text) {
       const many = editFiles(name, input);
       const file = many ? (many.find((f) => !bothInside(s.dir, f)) ?? many[0]) : input.file_path ?? input.notebook_path ?? input.path;
       const inside = file !== undefined && bothInside(s.dir, file);
+      // FOL-634: a file tool given a folder (the session's own, or any existing one) is refused at once, before anyone is asked.
+      if (name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit") {
+        for (const f of many ?? (typeof file === "string" ? [file] : [])) {
+          const abs = path.resolve(s.dir, String(f));
+          let isDir = false;
+          try { isDir = fs.statSync(abs).isDirectory(); } catch { /* not there: a file to make */ }
+          if (isDir) return { behavior: /** @type {const} */ ("deny"), message: `${f} is a folder, not a file: give the path of a file inside it (e.g. ${path.join(abs, "notes.md")}).` };
+        }
+      }
       const noteChanged = () => {
         const names = (many ?? (file !== undefined ? [file] : [])).map((f) => localCallSummary("Write", { file_path: f }, s.dir));
         // The session's own call waits for its result; a sub-agent's result does not come this way, so it counts now.
@@ -22614,11 +22623,18 @@ async function codeLocalTurn(s, text) {
           }
           return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
         }
+        const target = typeof file === "string" ? file : undefined;
+        if (!child && target !== undefined && !inside) {
+          if (FILE_CHANGES.has(name) && s.headless.yes === true) return { behavior: /** @type {const} */ ("deny"), message: `${target} is outside this folder (${s.dir}): a turn from a script changes files only inside it. Use a path inside the folder, or say what the person should change.` };
+          if (!FILE_CHANGES.has(name) && !readableBy(s, target)) return { behavior: /** @type {const} */ ("deny"), message: `${target} is outside this folder (${s.dir}): a turn from a script reads only inside it. Use a path inside the folder, or say what the person should look at.` };
+        }
         return {
           behavior: /** @type {const} */ ("deny"),
           message: (scope === "changes" || (name === "Bash" && s.box?.current())) && !child && s.headless.yes !== true
             ? "This turn runs from a script with no one to ask, and it was not started with --yes, so files are not changed and commands that could change them are not run (commands that only look, like ls or git status, still run). Say what you would change instead."
-            : "This turn runs from a script with no one to ask: reading, commands inside the sandbox and (with --yes) file changes inside the folder are what it may do. Do the work without this, or say what the person should run.",
+            : s.headless.yes === true
+              ? "This turn runs from a script with no one to ask: reading, commands inside the sandbox and file changes inside the folder are what it may do. Do the work without this, or say what the person should run."
+              : "This turn runs from a script with no one to ask: reading, commands inside the sandbox and (with --yes) file changes inside the folder are what it may do. Do the work without this, or say what the person should run.",
         };
       }
       return withQuestion(async () => {
