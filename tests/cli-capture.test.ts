@@ -67,8 +67,14 @@ test("report --tree prints the run as one tree and marks what went wrong (FOL-72
   assert.match(r.out, /▣ daily/);
   assert.match(r.out, /├ ✦ haiku {2}12\.0k in · 140 out · tool_use/);
   assert.equal(r.out.match(/what went wrong/g)?.length, 1, "only the deepest failure is pointed at");
-  assert.match(r.out, /→ Bash {2}toolu_1 {2}1(\.5)?s {2}← what went wrong/);
+  assert.match(r.out, /→ Run {2}toolu_1 {2}1(\.5)?s {2}← what went wrong/);
   assert.match(r.out, /✗ Bash: exit 1/);
+  // --json is the record: the label stays what was recorded.
+  const s2 = await serve({ "/v1/workspaces/blog-desk/runs/run-cap/trace": () => ({ tree, failure: [] }) });
+  const j = await at(s2.url, "report", "run-cap", "--to", "blog-desk", "--tree", "--json");
+  s2.close();
+  assert.equal(j.code, 0, j.out);
+  assert.equal(JSON.parse(j.out.slice(j.out.indexOf("{"))).tree.children[0].children[0].children[0].label, "Bash");
 });
 
 test("report --compare shows what differs from the last good run; rerun --instruction sends it (FOL-72 step 6)", async () => {

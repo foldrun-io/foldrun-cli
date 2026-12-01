@@ -14,6 +14,52 @@ tools/bounce-verify/       folder — tool.md plus the code it runs
 Nothing is callable until an agent names it. That is the whole security model:
 reading one `agent.md` tells you its blast radius.
 
+## What each tool is called
+
+One title per tool, the same in `foldrun code`, the dashboard, `foldrun runs`
+and `foldrun report`. A title is for reading: where you write or match a tool
+(`tools:`, hook matchers, `limits:` keys, `--json` and the recorded call) the
+code name stays. A tool of your own (an MCP server's, a script's) is its own
+name in words, never one of these titles. The place is the quiet tag at the end
+of a line ([in the session](cli#in-the-session)); "no tag" means the tool never
+carries one, and a `/where cloud` turn says cloud once and tags nothing.
+
+| Title | Code name(s) | Where it runs |
+|---|---|---|
+| Read | `Read` | no tag |
+| Find | `Glob` | no tag |
+| List | `LS` | no tag |
+| Search | `Grep` | no tag |
+| Write | `Write` | no tag |
+| Edit | `Edit`, `MultiEdit`, `NotebookEdit` | no tag |
+| Run | `Bash`, `bash`, `bash_outside`, `foldrun_code` | sandbox; outside sandbox (`bash_outside`, or the sandbox off) |
+| Run | `cloud_jobs` | cloud (waiting for jobs too) |
+| Install | `install`, `mcp__foldrun_install__install` | sandbox / outside sandbox |
+| Find symbol | `Symbols`, `symbols`, `mcp__foldrun_symbols__symbols` | no tag |
+| Search the web (Fetch, Browse by its action; `web_search`, `web_fetch` and `web_browse` name it themselves; a bare `web` call is plain Web when neither the recorded display nor the input names the action) | `web`, `web_search`, `web_fetch`, `web_browse`, `WebSearch`, `WebFetch` | cloud; outside sandbox from this computer (`/where web here`) |
+| Extract (Transcribe for audio and video) | `extract_text`, `mcp__foldrun_text__extract_text`, `foldrun_extract` | cloud / outside sandbox |
+| Read docs | `docs`, `docs_read`, `foldrun_docs` | cloud; outside sandbox (the docs koder carries) |
+| Generate | `video`, `generate`, `foldrun_generate` | cloud / outside sandbox |
+| Debate | `debate`, `foldrun_debate`, `mcp__foldrun_second__debate` | cloud / outside sandbox |
+| Review | `review`, `foldrun_review`, `mcp__foldrun_second__review` | cloud / outside sandbox |
+| Ask you | `ask`, `ask_person`, `mcp__foldrun_ask__ask_person` | no tag |
+| List peers | `peers_list`, `mcp__foldrun_peers__peers_list` | no tag |
+| Message a peer | `peers_message`, `mcp__foldrun_peers__peers_message` | no tag |
+| Recall runs | `recall_runs`, `mcp__foldrun_history__recall_runs` | no tag |
+| Read run | `read_run`, `mcp__foldrun_history__read_run` | no tag |
+| Recall desk runs | `recall_desk_runs`, `mcp__foldrun_desks__recall_desk_runs` | no tag |
+| Read desk run | `read_desk_run`, `mcp__foldrun_desks__read_desk_run` | no tag |
+| Search files | `search_files`, `mcp__foldrun_search__search_files` | no tag |
+| Todos | `TodoWrite`, `todo_write`, `todo_read` | no tag |
+| Delegate (`Delegate <name>` only for a declared `delegate_<name>`, recorded as `mcp__foldrun_delegate__delegate_<name>`; `Agent`, `Task`, `agent` and `delegate` are plain Delegate) | `Agent`, `Task`, `agent`, `delegate`, `delegate_<name>`, `mcp__foldrun_delegate__delegate_<name>` | sandbox / outside sandbox / cloud |
+| Consult `<name>` | `consult_<name>` | varies |
+| Call `<owner>` | `mcp__foldrun_apis__call_<api>` (a generic API call), `mcp__foldrun_apis__<api>_<operation>` (a typed operation) | varies |
+| Message (Message remote when it names a declared `remotes:` entry) | `a2a_send` | cloud |
+| Task status | `a2a_status` | cloud |
+| Reply | `a2a_reply` | cloud |
+| Cancel task | `a2a_cancel` | cloud |
+| Message a session | `session_send` | no tag |
+
 ## `outward: true` — the tool changes something that is not ours
 
 A tool that sends, posts, buys, publishes or uploads says so in its own

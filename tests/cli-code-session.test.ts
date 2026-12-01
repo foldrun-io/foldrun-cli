@@ -436,16 +436,16 @@ test("sessions: the last conversation of a folder, only for the same project", (
 });
 
 test("a server tool the gateway ran is labelled by its name, and shows its query or url (FOL-519)", () => {
-  assert.equal(serverToolLabel("web_search"), "Search");
+  assert.equal(serverToolLabel("web_search"), "Search the web");
   assert.equal(serverToolLabel("web_fetch"), "Fetch");
   assert.equal(serverToolLabel("web_browse"), "Browse");
   assert.equal(serverToolLabel("foldrun_extract"), "Extract");
   assert.equal(serverToolLabel("docs_read"), "Read docs", "FOL-303: the gateway's library docs");
-  assert.equal(serverToolLabel("foldrun_docs"), "Docs", "koder's own foldrun docs tool is not a server tool");
+  assert.equal(serverToolLabel("foldrun_docs"), "Read docs", "koder's own docs tool: the same title as the gateway's");
   assert.equal(serverToolLabel("foldrun_docs_lookup"), "Docs lookup", "any other foldrun_<name>: capitalised, underscores as spaces");
   assert.equal(serverToolLabel("foldrun_review"), "Review");
   assert.equal(serverToolLabel("code_execution"), "Code execution", "not every other name is a search");
-  assert.equal(serverToolLabel(undefined), "Search", "no name at all: as before");
+  assert.equal(serverToolLabel(undefined), "Search the web", "no name at all: as before");
   assert.equal(serverToolSubject("web_search", { query: "node 22 release", url: "https://x" }), "node 22 release");
   assert.equal(serverToolSubject("web_fetch", { url: "https://example.com/a", query: "q" }), "https://example.com/a");
   assert.equal(serverToolSubject("web_browse", { url: "https://example.com/b" }), "https://example.com/b");
@@ -461,6 +461,11 @@ test("appearance: verbs, folder paths, times, sizes, money, models", () => {
   assert.equal(friendlyTool("Bash"), "Run");
   assert.equal(friendlyTool("Grep"), "Search");
   assert.equal(friendlyTool("mcp__github__create_issue"), "Create issue");
+  assert.equal(friendlyTool("mcp__github__ask_person"), "Ask person", "a customer's tool of foldrun's name is its own");
+  assert.equal(friendlyTool("mcp__foldrun_ask__ask_person"), "Ask you");
+  assert.equal(friendlyTool("bash_outside"), "Run");
+  assert.equal(friendlyTool("cloud_jobs"), "Run");
+  assert.equal(friendlyTool("web_search"), "Search the web");
   assert.equal(friendlyTool("mcp__foldrun_install__install"), "Install");
   assert.equal(friendlyError("Bash: Exit code 1 calc.py def add(a, b): return a - b\nhead: cannot open"), "Run failed · exit 1");
   assert.equal(friendlyError("the sandbox stopped\nmore detail"), "the sandbox stopped");
@@ -1202,6 +1207,34 @@ test("typing during a turn: kept for the next message, never answers 'apply it?'
     t.child.kill();
     server.closeAllConnections();
     server.close();
+  }
+});
+
+test("each cloud turn's start line carries one quiet 'cloud' marker (FOL-608)", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const s = await platform();
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", FOLDRUN_NO_TICKER: "1", NO_COLOR: "1", COLUMNS: "200" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    for (const msg of ["add b", "add c"]) {
+      t.send(`${msg}\r`);
+      if (msg === "add b") {
+        at = await t.until(/send it\? \[y\]es/, at); // asked once: the second turn goes with the same folder
+        t.send("y\r");
+      }
+      at = await t.until(/apply it to/, at);
+      t.send("n\r");
+      at = await t.until(/\w ❯ /, at);
+    }
+    const starts = t.out().match(/the agent is on it · Ctrl-C stops it[^\n]*/g) ?? [];
+    assert.equal(starts.length, 2, t.out());
+    for (const l of starts) assert.equal((l.match(/cloud/g) ?? []).length, 1, l);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    s.close();
   }
 });
 
@@ -2542,26 +2575,26 @@ for (const [code, title] of [["pro", "Pro"], ["starter", "Starter"]]) test(`--lo
   }
 });
 
-test("every tool line says where its call runs: the sandbox, outside it, or foldrun's cloud (owner 30 Nov, FOL-583)", async () => {
+test("every tool line says where its call runs: the sandbox, outside it, or cloud (owner 30 Nov, FOL-583)", async () => {
   const on = { sandboxed: true, web: "cloud" as const };
   const off = { sandboxed: false, web: "cloud" as const };
   const webHere = { sandboxed: true, web: "here" as const };
   for (const n of ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Symbols"]) {
     assert.equal(toolPlace(n, {}, on), "sandbox", `${n} inside the walls`);
     assert.equal(toolPlace(n, {}, off), "outside sandbox", `${n} with /permissions sandbox off`);
-    assert.equal(toolPlace(n, {}, { ...on, cloud: true }), "foldrun cloud", `${n} in a cloud turn`);
+    assert.equal(toolPlace(n, {}, { ...on, cloud: true }), "cloud", `${n} in a cloud turn`);
   }
   assert.equal(toolPlace("Bash", { job: "j1", wait: 1000 }, on), "sandbox", "a background job's read: where the job runs");
   assert.equal(toolPlace("bash_outside", {}, on), "outside sandbox");
   assert.equal(toolPlace("bash_outside", { job: "o1", stop: true }, on), "outside sandbox");
-  assert.equal(toolPlace("web", { action: "browse" }, on), "foldrun cloud", "the cloud browser by default");
+  assert.equal(toolPlace("web", { action: "browse" }, on), "cloud", "the cloud browser by default");
   assert.equal(toolPlace("web", { action: "browse" }, webHere), "outside sandbox", "your Chrome window with /where web here");
   assert.equal(toolPlace("web_search", {}, webHere), "outside sandbox", "search from your connection");
   assert.equal(toolPlace("web_fetch", {}, webHere), "outside sandbox");
-  assert.equal(toolPlace("web_search", {}, { ...on, server: true }), "foldrun cloud", "a server tool the gateway runs");
-  assert.equal(toolPlace("cloud_jobs", { tasks: ["x"] }, off), "foldrun cloud");
-  assert.equal(toolPlace("session_send", {}, on), "foldrun cloud");
-  assert.equal(toolPlace("agent", { where: "cloud" }, on), "foldrun cloud");
+  assert.equal(toolPlace("web_search", {}, { ...on, server: true }), "cloud", "a server tool the gateway runs");
+  assert.equal(toolPlace("cloud_jobs", { tasks: ["x"] }, off), "cloud");
+  assert.equal(toolPlace("session_send", {}, on), "cloud");
+  assert.equal(toolPlace("agent", { where: "cloud" }, on), "cloud");
   assert.equal(toolPlace("agent", { agent: "explore" }, on), "sandbox");
   assert.equal(toolPlace("agent", { agent: "explore" }, off), "outside sandbox");
   for (const n of ["todo_write", "todo_read", "ask_person", "mcp__x__y"]) assert.equal(toolPlace(n, {}, on), "", `${n}: nothing to place`);
@@ -2569,14 +2602,14 @@ test("every tool line says where its call runs: the sandbox, outside it, or fold
   assert.equal(toolPlace("foldrun_docs", { page: "flows" }, on), "outside sandbox", "read from the files koder carries");
   assert.equal(toolPlace("cloud_jobs", { wait: true }, on), "outside sandbox", "a wait reads what this koder holds");
   assert.equal(toolPlace("mcp__x__y", {}, { ...on, mcp: (t) => (t === "mcp__x__y" ? "outside sandbox" : "") }), "outside sandbox");
-  assert.equal(toolPlace("mcp__x__y", {}, { ...on, mcp: () => "sandbox", cloud: true }), "foldrun cloud", "a cloud turn's MCP call is in the cloud");
+  assert.equal(toolPlace("mcp__x__y", {}, { ...on, mcp: () => "sandbox", cloud: true }), "cloud", "a cloud turn's MCP call is in the cloud");
   assert.equal(toolPlace("agent", { agent: "boxed" }, { ...off, agent: () => ({ where: "here", own: true }) }), "sandbox", "a worker of its own sandbox, the session's off");
   assert.equal(toolPlace("agent", { agent: "plain" }, { ...off, agent: () => ({ where: "here" }) }), "outside sandbox");
   // Codex round 2: as the handler resolves it — a cloud agent it refuses (no cloud this session) runs nowhere.
   assert.equal(toolPlace("agent", { where: "cloud", cloud_agent: "coder" }, { ...on, agent: () => null }), "", "refused: no place");
-  assert.equal(toolPlace("agent", { where: "cloud", cloud_agent: "coder" }, { ...on, agent: () => ({ where: "cloud" }) }), "foldrun cloud");
+  assert.equal(toolPlace("agent", { where: "cloud", cloud_agent: "coder" }, { ...on, agent: () => ({ where: "cloud" }) }), "cloud");
   const { tickerDoing } = await import("../src/commands.mjs");
-  assert.equal(tickerDoing({ label: "Read", n: 3, plainWhere: "foldrun cloud" }), " · Read ×3 · foldrun cloud", "the working line says where too");
+  assert.equal(tickerDoing({ label: "Read", n: 3, plainWhere: "cloud" }), " · Read ×3 · cloud", "the working line says where too");
   assert.equal(tickerDoing({ label: "Read", n: 1 }), " · Read");
   assert.equal(tickerDoing(null), "");
   // What the line said already is not said twice.

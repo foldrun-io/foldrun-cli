@@ -1775,11 +1775,11 @@ test("with the sandbox off, a sub-agent in a sandbox of its own is still shown i
   try {
     let at = await t.until(/\w ❯ /);
     t.send("go\r");
-    at = await t.until(/● Sub-agent fixer · fix it · sandbox\r?\n/, at, 60_000);
-    at = await t.until(/● Sub-agent looker · look · outside sandbox\r?\n/, at, 30_000);
-    at = await t.until(/● Cloud run waiting for the ones running\r?\n/, at, 30_000);
+    at = await t.until(/● Delegate fixer · fix it · sandbox\r?\n/, at, 60_000);
+    at = await t.until(/● Delegate looker · look · outside sandbox\r?\n/, at, 30_000);
+    at = await t.until(/● Run waiting for the ones running · cloud\r?\n/, at, 30_000);
     // A cloud agent the project does not have is refused: it runs nowhere, so no place (Codex round 2).
-    at = await t.until(/● Sub-agent nobody-here · far\r?\n/, at, 30_000);
+    at = await t.until(/● Delegate nobody-here · far\r?\n/, at, 30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -1820,8 +1820,8 @@ test("the sandbox on this computer: a command inside it runs unasked and cannot 
     at = await t.until(/sandbox on: changes stay here and in a package cache[^\n]*\/permissions sandbox/, at, 60_000);
     assert.doesNotMatch(t.out().slice(0, at), /seatbelt|bubblewrap|seccomp|sandbox-runtime/i, "no backend named");
     // Each line says where its call runs (owner 30 Nov, FOL-583): the two commands in the sandbox, the way out outside it.
-    at = await t.until(/● Sandbox run echo made-inside > inside\.txt[^\r\n]*(?<! · sandbox)\r?\n/, at, 60_000);
-    at = await t.until(/● Unsandboxed run echo by-hand[^\r\n]*(?<! · outside sandbox)\r?\n/, at, 60_000);
+    at = await t.until(/● Run echo made-inside > inside\.txt[^\r\n]* · sandbox\r?\n/, at, 60_000);
+    at = await t.until(/● Run echo by-hand[^\r\n]* · outside sandbox\r?\n/, at, 60_000);
     at = await t.until(/OUTSIDE the sandbox — it runs as you[\s\S]*the agent's reason: the file belongs outside this folder[\s\S]*asked\.txt[\s\S]*allow\? \[y\]es · \[n\]o/, at, 60_000);
     assert.doesNotMatch(t.out().slice(0, at), /allow\?[\s\S]*allow\?/, "nothing before the way out was asked");
     assert.equal(fs.readFileSync(path.join(d, "inside.txt"), "utf8"), "made-inside\n");
@@ -1846,7 +1846,7 @@ test("the sandbox on this computer: a command inside it runs unasked and cannot 
     at = await t.until(/off for this session — a command is asked before it runs/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("one more\r");
-    at = await t.until(/● Unsandboxed run echo no-walls > later\.txt\r?\n[\s\S]*allow\? \[y\]es/, at, 30_000);
+    at = await t.until(/● Run echo no-walls > later\.txt · outside sandbox\r?\n[\s\S]*allow\? \[y\]es/, at, 30_000);
     t.send("y\r");
     at = await t.until(/Wrote later\.txt\./, at, 30_000);
     at = await t.until(/\w ❯ /, at);

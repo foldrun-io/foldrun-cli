@@ -913,15 +913,15 @@ account is signed in on this computer, the prompt leads with the profile
 sign-in to another account under the same profile name in another terminal
 stops the session rather than let it go on as that account);
 each turn shows what the agent is doing as it does it (`● Edit src/a.ts`,
-`● Cloud run npm test  2.4s`, paths as your folder knows them) under a line that
-says it is still working, and ends with how long it took, what it cost, what
+`● Run npm test · sandbox`, paths as your folder knows them) under a line that
+says it is still working (on a `/where cloud` turn the start line says `the agent is on it · Ctrl-C stops it · cloud` once, and its calls carry no tag: `● Run npm test  2.4s`), and ends with how long it took, what it cost, what
 the session has cost so far, the model and how much it read. `/status` has
 the rest, the last run's id included.
 
 File names and commands on those lines come from the tool calls' inputs,
 which a project records only with `capture: full` in its AGENTS.md (runs
 then keep each call's input and output, secrets masked). The default,
-`metadata`, keeps the name, size and time, so the lines say `● Cloud run` and
+`metadata`, keeps the name, size and time, so the lines say `● Run` and
 `● Edit`; foldrun code says so once a session and never turns it on itself
 — as tracing tools treat tool arguments, keeping them is the project's
 choice.
@@ -1172,29 +1172,42 @@ thinking (`/model thinking on`), each tool line, a message from another
 session, the reply and the done line. Text that wraps stays under its
 block's margin, and a message keeps its own line breaks and is shown whole.
 
-A command call is named by where it runs: `● Sandbox run` (green),
-`● Unsandboxed run` (amber, `bash_outside` or any command after
-`/permissions sandbox off`) and `● Cloud run` (cyan, a cloud job or a
-command of a `/where cloud` turn); it has no tag at the end. While it runs,
-the rows under the working line show it the same way (`sandbox run`,
-`unsandboxed run`, `cloud run`; `/status jobs off` hides them). Waiting for
-cloud jobs reads `● Cloud run waiting for 2 running`.
+A command is **Run** wherever it runs: `bash`, `bash_outside` and a cloud
+job are the same title, and the place is a quiet tag at the end of the line:
+`● Run echo inside · sandbox`, `● Run echo outside · outside sandbox`,
+`● Run 1 job · cloud`. While it runs, the rows under the working line say
+the same (`Run · npm test · 3.2s · sandbox`; `/status jobs off` hides
+them). Waiting for cloud jobs reads `● Run waiting for 2 running · cloud`.
 
-Every other tool line ends with where its call runs, and so does the working
-line while a row of calls is counted:
+On a cloud turn the start line carries a quiet `cloud` marker and the calls
+under it have no tag. Several bare calls in a row (no file or command to
+show) print as one line with a count (`● Search the web ×2`) only when they
+are the same tool, by the same agent, in the same place; a search followed by
+a fetch stays two lines. A call whose resolved title is recorded (even with
+metadata capture) is titled by what it did, and a replay uses it:
+`● Browse`, `● Transcribe`.
 
-- `sandbox`: a command or file call inside this session's sandbox, a
+A tool line ends with where its call runs when the place can vary. Local
+calls print one by one, each with its tag; only the calls of a cloud turn
+fold into a counted line, and those carry no tag. File tools (Read,
+Find, Search, List, Write, Edit, Find symbol) and tools that only talk to you
+(Ask you, Todos, Message a session, peers, history) carry no tag. A
+`/where cloud` turn says it is in the cloud once; its lines carry no tag.
+
+Every title is in [What each tool is called](tools#what-each-tool-is-called).
+
+- `sandbox`: a command inside this session's sandbox, a
   sub-agent with `sandbox: own` (it runs in one or not at all, even after
   `/permissions sandbox off`), and the tools of an MCP server started inside
   the sandbox;
-- `outside sandbox`: `bash_outside`; any command or file call after
+- `outside sandbox`: `bash_outside`; any command after
   `/permissions sandbox off`, and the tools of a local (stdio) MCP server
   started while it is off; the web from this computer
   (`/where web here`); and what koder does in its own process: reading the
-  foldrun docs it carries, waiting for its cloud jobs;
-- `foldrun cloud`: search, fetch, extract and docs lookups the gateway runs,
-  the cloud browser, starting cloud jobs, a cloud sub-agent, a message to
-  another session, and every call of a `/where cloud` turn.
+  foldrun docs it carries;
+- `cloud`: search, fetch, extract and docs lookups the gateway runs, the
+  cloud browser, starting **and waiting for** cloud jobs (a local wait
+  included), a cloud sub-agent, and the a2a tools.
 
 It is where the call is to run, as koder resolves it, not where the agent
 asked it to go. A call koder handles on this computer is printed before
@@ -1206,6 +1219,25 @@ names the place it was for. The words are there without colour too.
 On this computer's turns no place is named for a todo, a question to you, the tools of an MCP server
 at a web address (it runs on its own host), or a sub-agent request koder
 cannot resolve (a cloud sub-agent the project does not have).
+
+Tool words on lines: a sub-agent is **Delegate**, the plan (TodoWrite) is
+**Todos**, the `web` tool is **Search the web**, **Fetch** or **Browse** by
+its action, reading the docs is **Read docs**, LS is **List**, and
+`ask_person`, `debate`, `review`, `peers_message`, `web_search`, `web_fetch`,
+`foldrun_extract` and `foldrun_generate` read **Ask you**, **Debate**,
+**Review**, **Message a peer**, **Search the web**, **Fetch**, **Extract**
+(**Transcribe** for audio and video) and **Generate**. A cloud turn's tools
+use the same titles as a local turn. An MCP tool of your own
+(`mcp__acme__ask_person`) is its own name in words, never foldrun's title.
+
+A permission question starts with the tool's title and the exact server and
+tool it is for (`● Run · tool Bash`, `● Create issue · the MCP server github ·
+its tool create_issue`), then what it would do.
+
+Tool calls in `foldrun runs`, `foldrun report --calls` and `foldrun report
+--tree` use the same titles (`→ Run`). `foldrun report <run> call <id>` shows
+the title and, beside the call id, the name it was recorded as. `--json` is
+unchanged: it keeps the recorded names (`Bash`).
 
 #### Edits that would not parse
 
