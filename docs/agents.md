@@ -573,6 +573,16 @@ When a retry moves a step up a class after it ran out of memory or disk, each
 of your figures is raised to the bigger class's, so the retry never runs
 smaller than the class it moved to.
 
+One command that grows without end does not cost the step. While a step
+runs, foldrun watches its sandbox's memory, and when it passes 90% of what
+the step holds it stops the largest command the agent started (TERM, then
+KILL), never the agent itself or its MCP servers. The step goes on: the
+command's result says it was stopped, and the run's trail says why
+(`stopped <command>: the sandbox held … MiB of its … MiB`). Give the step
+more memory with `size:` or `resources:` when its work needs it. Each
+command may also run up to 10 minutes; a step's `timeout:` over that raises
+it to the step's own.
+
 Your account's plan may also cap what one step can hold, and how much all of
 an account's running steps hold together
 ([budgets and billing](budgets-and-billing)).
