@@ -205,6 +205,11 @@ test("what the agent knows of foldrun: automation is a scheduled flow, the docs 
   assert.match(local, /session_send/);
   const cloud = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "cloud" });
   assert.doesNotMatch(cloud, /foldrun_docs|docs_read|session_send/, "tools only the local agent has are not promised in the cloud");
+  // FOL-550: the agent knows how to share the project and use its shared agent, on this computer only.
+  assert.match(local, /`foldrun sessions share <email>`[\s\S]*`foldrun sessions join <account>\/<project>`/);
+  assert.match(local, /foldrun sessions shared send[\s\S]*--no-wait[\s\S]*shared pull <dir>[\s\S]*shared publish <dir>/);
+  assert.match(local, /the person's call/);
+  assert.doesNotMatch(cloud, /foldrun sessions share/, "a cloud turn has no sign-in to share with");
   assert.match(localPrompt("/x", local), /About foldrun/);
   // This computer only: no session_send, so the agent is told the person answers (FOL-309).
   const only = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local", canSend: false });
