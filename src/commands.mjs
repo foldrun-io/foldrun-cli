@@ -22,8 +22,8 @@ import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
-import { listConversation, listedConversations, searchWords, searchConversations, MAX_WORDS } from "./code-search.mjs";
-import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
+import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
+import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
@@ -10523,16 +10523,32 @@ async function sessionsCmd(positional, flags, layout) {
   const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   if (!ws) throw new Error("which project? `--to <project>` (or run it in the project's folder)");
   const base = (ctx) => `/v1/workspaces/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
+  // Sessions of this project kept on this computer: the platform's list does not hold a laptop-only one (FOL-526/529).
+  const mine = () => listedConversations().filter((x) => x.ws === ws);
+  // An id, the start of one, or the name a session was given (FOL-529).
+  const resolve = async (/** @type {string | undefined} */ ref) => {
+    let ids = [];
+    try {
+      const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions?limit=200`);
+      ids = (Array.isArray(got?.sessions) ? got.sessions : []).map((/** @type {any} */ x) => String(x?.context ?? "")).filter(Boolean);
+    } catch {
+      /* the platform's list is a help here, not a requirement */
+    }
+    const r = resolveSessionRef(String(ref ?? ""), ids, mine());
+    if ("error" in r) throw new Error(r.error);
+    return r.id;
+  };
   if (verb === "send") {
     const text = positional.slice(2).join(" ").trim();
     if (!context || !text) throw new Error('`foldrun sessions send <conversation> "…"` — the conversation id `foldrun code` shows in its session line');
     const from = typeof flags.from === "string" ? flags.from : undefined;
-    const sent = await remoteCall(url, flags, base(context), { method: "POST", body: JSON.stringify({ text, ...(from ? { from } : {}) }) });
+    const target = await resolve(context);
+    const sent = await remoteCall(url, flags, base(target), { method: "POST", body: JSON.stringify({ text, ...(from ? { from } : {}) }) });
     if (flags.json === true) {
       console.log(JSON.stringify(sent?.message ?? sent, null, 2));
       return 0;
     }
-    console.log(`\n  ${c.green("✓")} sent to ${plainText(context)} ${c.dim(`in ${ws} — it waits until that conversation's person includes it in a turn`)}\n`);
+    console.log(`\n  ${c.green("✓")} sent to ${plainText(target)} ${c.dim(`in ${ws} — it waits until that conversation's person includes it in a turn`)}\n`);
     return 0;
   }
   if (verb === "messages" || verb === "ls") {
@@ -10598,7 +10614,7 @@ async function sessionsCmd(positional, flags, layout) {
     if (flags.with !== undefined && typeof flags.with !== "string") throw new Error("--with names the other conversation: `foldrun sessions messages <conversation> --with <other>`");
     // The thread with another conversation (FOL-307), or what this one sent.
     const q = other ? `?with=${enc(other)}` : flags.sent === true ? "?sent=1" : flags.waiting === true ? "?waiting=1" : "";
-    const got = await remoteCall(url, flags, `${base(context)}${q}`);
+    const got = await remoteCall(url, flags, `${base(await resolve(context))}${q}`);
     // An older platform ignores ?with= and ?sent=: its answer is the inbox, never shown as a thread (Codex).
     if ((other && got?.with !== other) || (flags.sent === true && got?.sent !== true)) throw new Error(`${url} does not answer ${other ? "--with" : "--sent"} yet — an older platform`);
     const messages = Array.isArray(got?.messages) ? got.messages : [];
@@ -10628,12 +10644,15 @@ async function sessionsCmd(positional, flags, layout) {
   const limit = typeof flags.limit === "string" && /^\d+$/.test(flags.limit) ? `?limit=${flags.limit}` : "";
   const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions${limit}`);
   const list = Array.isArray(got?.sessions) ? got.sessions : [];
+  // A session worked on this computer alone is not on the platform: listed here, marked, never hidden (FOL-526/527).
+  const onPlatform = new Set(list.map((/** @type {any} */ x) => String(x?.context ?? "")));
+  const laptop = mine().filter((x) => !onPlatform.has(x.context));
   if (flags.json === true) {
-    console.log(JSON.stringify(list, null, 2));
+    console.log(JSON.stringify([...list, ...laptop.map((x) => ({ context: x.context, where: "this computer", name: x.name ?? null, agent: x.agent || null, dir: x.dir, lastAt: x.at }))], null, 2));
     return 0;
   }
-  if (!list.length) {
-    console.log(`\n  ${c.dim(`no conversations in ${ws} yet — a turn on the platform (foldrun code in the cloud, a run with a context) makes one; turns on a computer alone are not listed`)}\n`);
+  if (!list.length && !laptop.length) {
+    console.log(`\n  ${c.dim(`no conversations in ${ws} yet — a turn on the platform (foldrun code in the cloud, a run with a context) or on this computer makes one`)}\n`);
     return 0;
   }
   console.log();
@@ -10642,7 +10661,11 @@ async function sessionsCmd(positional, flags, layout) {
     console.log(`  ${c.white(plainText(String(x.context)))} ${c.dim(`· ${x.turns}${x.turnsMore ? "+" : ""} turn${x.turns === 1 && !x.turnsMore ? "" : "s"} · ${plainText(String(x.agent ?? "—"))} · ${plainText(String(x.lastStatus ?? ""))} · ${when}`)}`);
     if (x.lastSummary) console.log(`    ${c.grey(noBidi(plainText(String(x.lastSummary))).replace(/\s+/g, " ").slice(0, 120))}`);
   }
-  console.log(`\n  ${c.dim("foldrun code --context <id> carries one on · foldrun sessions messages <id> what it was sent")}\n`);
+  for (const x of laptop.slice(0, 20)) {
+    console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· this computer · ${plainText(x.agent || "—")} · ${x.at.slice(0, 16).replace("T", " ")} · ${homeTilde(plainText(x.dir))}`)}`);
+    if (x.name) console.log(`    ${c.grey(noBidi(plainText(x.name)).replace(/\s+/g, " ").slice(0, 120))}`);
+  }
+  console.log(`\n  ${c.dim("foldrun code --context <id> carries one on · foldrun sessions send <id or name> '…' · foldrun sessions messages <id> what it was sent")}\n`);
   return 0;
 }
 
@@ -21693,6 +21716,35 @@ async function cloudRoom(/** @type {any} */ s) {
 }
 
 /**
+ * A call that failed before anything was sent: the connection timed out while being made. Only this is safe to
+ * try again for a start — a request that was sent may have started a run.
+ * @param {unknown} err
+ */
+export function isConnectTimeout(err) {
+  const text = explain(err);
+  return /timeout exceeded when trying to connect|UND_ERR_CONNECT_TIMEOUT|ConnectTimeoutError/i.test(text);
+}
+
+/**
+ * Runs `start`; on a connect-phase timeout waits (500ms, then 1500ms) and tries again, up to 2 more times.
+ * Stops at once when `signal` aborts. Any other error is thrown as it is.
+ * @template T
+ * @param {() => Promise<T>} start @param {AbortSignal} signal @param {{ delays?: number[], sleep?: (ms: number) => Promise<void> }} [opts]
+ * @returns {Promise<T>}
+ */
+export async function retryConnectTimeout(start, signal, { delays = [500, 1500], sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let i = 0; ; i++) {
+    try {
+      return await start();
+    } catch (err) {
+      if (i >= delays.length || signal.aborted || !isConnectTimeout(err)) throw err;
+      await sleep(/** @type {number} */ (delays[i]));
+      if (signal.aborted) throw err;
+    }
+  }
+}
+
+/**
  * Start one cloud_jobs call's jobs, and answer at once (FOL-382): each one is
  * watched from here on, its result put in the turn's pool when it finishes —
  * for a job with the folder, after its patch was asked about and applied or
@@ -21770,8 +21822,13 @@ export async function startCloudJobs(s, job, signal, h) {
       // One id per job, made before its first send (FOL-482): a lost answer is looked up by it.
       const request = crypto.randomUUID();
       try {
-        // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
-        const got = await startRun(url, flags, ws, agent, { task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
+        // A connect-phase timeout sent nothing, so that start alone is tried again (twice at most); any other failure is not.
+        const got = await retryConnectTimeout(() => remoteCall(url, flags, `${base}/agents/${enc(agent)}/run`, /** @type {RequestInit} */ ({
+          method: "POST",
+          body: JSON.stringify({ task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }),
+          // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
+          stopBefore: signal,
+        })), signal);
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
