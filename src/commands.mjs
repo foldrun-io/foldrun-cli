@@ -25043,6 +25043,8 @@ async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<str
 }
 
 async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Record<string, any>} */ flags, /** @type {any} */ layout, /** @type {{ emit: (o: any) => Promise<void> } | null} */ io) {
+  // What earlier sessions left (kept patches over 14 days, dead sessions' worker copies): cleared in the background, once.
+  void import("./code-sweep.mjs").then((m) => m.sweepAtStart()).catch(() => {});
   // One session, one sign-in: a session reads its token on every call, so
   // without a pin `foldrun use` in another terminal would carry this one's
   // later calls — platform reads and model calls alike — to another account,
