@@ -48,7 +48,24 @@ function readBody(req: http.IncomingMessage): Promise<string> {
   });
 }
 
+/** The port handed out by freePort() is free only until the next listen(0):
+ *  a fake provider or platform started after it may be given the same one
+ *  (1 Dec 2026, dev-deploy: the platform fake sat on 44435 and the CLI said
+ *  "port 44435 is in use"). A run that hits that is tried again on a fresh
+ *  port, up to 3 times; any other outcome is returned as it is. */
 async function runConnect(args: string[], env: Record<string, string | undefined>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await runConnectOnce(args, env);
+    } catch (err) {
+      const i = args.indexOf("--port");
+      if (attempt >= 3 || i < 0 || !/port \d+ is in use/.test(String(err))) throw err;
+      args = [...args.slice(0, i + 1), String(await freePort()), ...args.slice(i + 2)];
+    }
+  }
+}
+
+async function runConnectOnce(args: string[], env: Record<string, string | undefined>) {
   const child = spawn(process.execPath, [CLI, "connect", ...args], {
     cwd: ROOT,
     env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1", ...env },
