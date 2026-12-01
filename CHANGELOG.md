@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.3.3] — 2026-12-01
+
+### docs
+
+- sync — customer limits and diagnostics need every project (FOL-650) (#475) ([bc6366e](https://github.com/foldrun-io/foldrun-cli/commit/bc6366e))
+
 ## [44.3.2] — 2026-12-01
 
 ### deps
