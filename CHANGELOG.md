@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.6.0] — 2026-12-01
+
+- feat(code): koder shows code_run's command; offer test; docs synced (FOL-303) (#444) ([74eea1f](https://github.com/foldrun-io/foldrun-cli/commit/74eea1f))
+
 ## [41.5.1] — 2026-12-01
 
 ### deps
