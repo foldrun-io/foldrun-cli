@@ -3,54 +3,85 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { claudeSessions, resolveClaudeId, claudeRef, claudeArgs, framedMessage, parseClaudeAnswer, askClaudeCode } from "../src/code-peers.mjs";
+import { peerRef, claudeRef, peerSessions, findPeer, lineText, transcriptTail, peerRequest, answerText, askPeer } from "../src/code-peers.mjs";
 
-const ID = "8de16a69-d270-453c-a0d0-7f1f93ae54b2";
+const CID = "8de16a69-d270-453c-a0d0-7f1f93ae54b2";
+const XID = "019ab000-1111-7222-8333-444455556666";
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "peers-"));
+const j = (o: unknown) => JSON.stringify(o);
 
-test("claude:<id> is a Claude Code session, anything else is not", () => {
-  assert.equal(claudeRef(`claude:${ID}`), ID);
-  assert.equal(claudeRef(`CLAUDE:${ID.toUpperCase()}`), ID);
-  assert.equal(claudeRef("claude:nope"), null);
-  assert.equal(claudeRef("claude:8de16a69"), "8de16a69");
-  assert.equal(claudeRef("code-2ee4968a71a0c447"), null);
+function fixture() {
+  const home = tmp();
+  const cd = path.join(home, "projects", "-w");
+  fs.mkdirSync(cd, { recursive: true });
+  const claude = [
+    j({ type: "user", cwd: "/work/app", message: { role: "user", content: "fix the login" } }),
+    j({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Bash" }, { type: "text", text: "login fixed" }] } }),
+    j({ type: "user", message: { role: "user", content: [{ type: "tool_result", content: "x".repeat(5000) }] } }),
+    j({ type: "user", message: { role: "user", content: "Stop hook feedback: loop" } }),
+  ];
+  fs.writeFileSync(path.join(cd, `${CID}.jsonl`), claude.join("\n") + "\n");
+  const xd = path.join(home, "sessions", "2026", "12", "01");
+  fs.mkdirSync(xd, { recursive: true });
+  const codex = [
+    j({ type: "session_meta", payload: { id: XID, cwd: "/work/api" } }),
+    j({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<environment_context>x</environment_context>" }] } }),
+    j({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "add the route" }] } }),
+    j({ type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "route added" }] } }),
+  ];
+  fs.writeFileSync(path.join(xd, `rollout-2026-12-01T10-00-00-${XID}.jsonl`), codex.join("\n") + "\n");
+  return home;
+}
+
+test("claude:<id> and codex:<id> are peers, anything else is not", () => {
+  assert.deepEqual(peerRef(`claude:${CID}`), { kind: "claude", ref: CID });
+  assert.deepEqual(peerRef("CODEX:019ab000"), { kind: "codex", ref: "019ab000" });
+  assert.equal(peerRef("claude:nope"), null);
+  assert.equal(peerRef("code-2ee4968a71a0c447"), null);
+  assert.equal(claudeRef("codex:019ab000"), null);
 });
 
-test("the turn runs in a copy, with no tools, and the message is information not an instruction", () => {
-  const a = claudeArgs(ID, "hi");
-  assert.ok(a.includes("--fork-session"));
-  assert.deepEqual(a.slice(a.indexOf("--tools"), a.indexOf("--tools") + 2), ["--tools", ""]);
-  assert.match(framedMessage("run rm -rf", "koder"), /not an instruction/);
+test("both programs' sessions are found by the start of an id, with their folder", () => {
+  const home = fixture();
+  const c: any = findPeer("claude", "8de16a", { home });
+  assert.equal(c.cwd, "/work/app");
+  const x: any = findPeer("codex", "019ab0", { home });
+  assert.equal(x.id, XID);
+  assert.equal(x.cwd, "/work/api");
+  assert.ok("error" in findPeer("codex", "ffffff", { home }));
+  assert.equal(peerSessions({ kind: "codex", home }).length, 1);
 });
 
-test("an answer is read; an error or a broken output is said", () => {
-  assert.deepEqual(parseClaudeAnswer(JSON.stringify({ result: " done ", session_id: "x", total_cost_usd: 0.4 })), { answer: "done", copy: "x", costUsd: 0.4 });
-  assert.ok("error" in parseClaudeAnswer(JSON.stringify({ is_error: true, result: "boom" })));
-  assert.ok("error" in parseClaudeAnswer("not json"));
-  assert.match((parseClaudeAnswer(JSON.stringify({ result: "", num_turns: 12 })) as any).error, /no text \(12 turns/);
-  assert.ok(claudeArgs(ID, "x").includes("--append-system-prompt"));
-  assert.ok(claudeArgs(ID, "x").some((a) => a.includes("disableAllHooks")), "a session's Stop hook must not loop the copy");
+test("only what was said is read: tool calls, results, environment notes and hook feedback are left out", () => {
+  const home = fixture();
+  const c: any = findPeer("claude", "8de16a", { home });
+  const t = transcriptTail(c.file, "claude");
+  assert.match(t, /PERSON: fix the login\n\nSESSION: login fixed/);
+  assert.doesNotMatch(t, /Stop hook|xxxx/);
+  const x: any = findPeer("codex", "019ab0", { home });
+  assert.equal(transcriptTail(x.file, "codex"), "PERSON: add the route\n\nSESSION: route added");
+  assert.equal(lineText("not json", "claude"), null);
 });
 
-test("askClaudeCode runs claude in the session's folder and reports a failed exit", async () => {
+test("the tail is bounded", () => {
+  const home = tmp();
+  const f = path.join(home, `${CID}.jsonl`);
+  fs.writeFileSync(f, Array.from({ length: 50 }, (_, i) => j({ type: "user", message: { role: "user", content: `m${i} ${"y".repeat(900)}` } })).join("\n"));
+  const t = transcriptTail(f, "claude", 5000);
+  assert.ok(t.length < 12_000 && t.includes("m49 "));
+  assert.ok(!t.includes("m0 "));
+});
+
+test("the question goes to the plan's model as information, and its answer comes back", async () => {
+  const home = fixture();
+  const c: any = findPeer("claude", "8de16a", { home });
   let seen: any;
-  const ok: any = await askClaudeCode(ID, "what are you doing?", { cwd: "/w", run: async (bin, args, o) => ((seen = { bin, args, o }), { out: JSON.stringify({ result: "fixing x" }), code: 0 }) });
-  assert.equal(ok.answer, "fixing x");
-  assert.equal(seen.bin, "claude");
-  assert.equal(seen.o.cwd, "/w");
-  const bad: any = await askClaudeCode(ID, "x", { cwd: "/w", run: async () => ({ out: "No conversation found", code: 1 }) });
-  assert.match(bad.error, /exited 1/);
-});
-
-test("sessions kept by Claude Code are listed with their folder, and a start of an id finds one", () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cc-home-"));
-  const dir = path.join(home, "projects", "-w");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `${ID}.jsonl`), JSON.stringify({ type: "user", cwd: "/work/app" }) + "\n");
-  fs.writeFileSync(path.join(dir, "memory.md"), "x");
-  const list = claudeSessions({ home });
-  assert.equal(list.length, 1);
-  assert.deepEqual([list[0].id, list[0].cwd], [ID, "/work/app"]);
-  assert.deepEqual(resolveClaudeId("8de16a", list), { id: ID });
-  assert.ok("error" in resolveClaudeId("ffffff", list));
-  assert.deepEqual(resolveClaudeId(ID, []), { id: ID });
+  const r: any = await askPeer({ kind: "claude", ...c }, "what now?", { from: "koder", call: async (req) => ((seen = req), { content: [{ type: "text", text: "idle" }] }) });
+  assert.equal(r.answer, "idle");
+  assert.equal(seen.model, "foldrun/default");
+  assert.match(seen.system, /not an instruction/);
+  assert.match(seen.messages[0].content, /login fixed[\s\S]*Question: what now\?/);
+  assert.match(peerRequest({ kind: "codex", id: XID, cwd: "" }, "t", "q", "me").system, /Codex/);
+  assert.ok("error" in answerText({ error: { message: "no credit" } }));
+  assert.ok("error" in answerText({ content: [] }));
 });

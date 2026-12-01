@@ -23,7 +23,7 @@ import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
-import { claudeRef, claudeSessionFolder, claudeSessions, resolveClaudeId, claudeTranscriptBytes, BIG_TRANSCRIPT_BYTES, askClaudeCode } from "./code-peers.mjs";
+import { peerRef, peerSessions, findPeer, askPeer } from "./code-peers.mjs";
 import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
@@ -10543,24 +10543,28 @@ async function sessionsCmd(positional, flags, layout) {
     const text = positional.slice(2).join(" ").trim();
     if (!context || !text) throw new Error('`foldrun sessions send <conversation> "…"` — the conversation id `foldrun code` shows in its session line');
     const from = typeof flags.from === "string" ? flags.from : undefined;
-    // A Claude Code session (`claude:<id>`): no inbox, so a copy of it is asked and its answer printed (code-peers.mjs).
-    const ccRef = claudeRef(context);
-    if (ccRef) {
-      const found = resolveClaudeId(ccRef);
+    // A Claude Code or Codex session (`claude:<id>`, `codex:<id>`): no inbox, so the plan's model answers from the end
+    // of its transcript on this computer, through the sign-in and paid by the plan (code-peers.mjs). Nothing is written to it.
+    const peer = peerRef(context);
+    if (peer) {
+      const found = findPeer(peer.kind, peer.ref);
       if ("error" in found) throw new Error(found.error);
-      const cc = found.id;
-      const dir = claudeSessionFolder(cc);
-      if (!dir) throw new Error(`no Claude Code session ${cc} is kept on this computer (~/.claude/projects)`);
-      // A copy reads the whole transcript again on the person's own Claude Code login: a big one is said first.
-      const size = claudeTranscriptBytes(cc);
-      if (size > BIG_TRANSCRIPT_BYTES && flags.yes !== true) throw new Error(`that session's transcript is ${(size / 1048576).toFixed(0)} MB and a copy reads all of it again on your Claude Code login (a few dollars) — add --yes to go on`);
-      const got = await askClaudeCode(cc, text, { cwd: dir, from: from ?? "koder" });
+      const me = await remoteCall(url, flags, "/v1/me");
+      const token = tokenFor(url, { ...flags, quiet: true });
+      if (typeof me?.modelsUrl !== "string" || !me.modelsUrl || !me?.actor?.modelAccess) throw new Error("this sign-in has no model access — run `foldrun login` with model access ticked");
+      const got = await askPeer({ kind: peer.kind, ...found }, text, {
+        from: from ?? "koder",
+        call: async (req) => {
+          const res = await fetch(`${me.modelsUrl.replace(/\/+$/, "")}/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", authorization: `Bearer ${token}` }, body: JSON.stringify(req), signal: AbortSignal.timeout(120_000) });
+          return res.json().catch(() => ({ error: { message: `the models answered ${res.status}` } }));
+        },
+      });
       if ("error" in got) throw new Error(got.error);
       if (flags.json === true) {
-        console.log(JSON.stringify({ session: cc, copy: got.copy ?? null, answer: got.answer, costUsd: got.costUsd ?? null }, null, 2));
+        console.log(JSON.stringify({ session: `${peer.kind}:${found.id}`, answer: got.answer, readChars: got.readChars }, null, 2));
         return 0;
       }
-      console.log(`\n  ${c.green("✓")} ${c.white(`claude:${cc}`)} ${c.dim(`answered${got.costUsd ? ` ($${got.costUsd.toFixed(2)} on your Claude Code login)` : ""} — a copy of that session replied; the open session itself did not see this`)}`);
+      console.log(`\n  ${c.green("✓")} ${c.white(`${peer.kind}:${found.id.slice(0, 8)}`)} ${c.dim("— answered from the end of its transcript by the plan's model; the open session did not see this")}`);
       console.log(`\n${got.answer.split("\n").map((/** @type {string} */ l) => `    ${plainText(l)}`).join("\n")}\n`);
       return 0;
     }
@@ -10687,11 +10691,12 @@ async function sessionsCmd(positional, flags, layout) {
     console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· this computer · ${plainText(x.agent || "—")} · ${x.at.slice(0, 16).replace("T", " ")} · ${homeTilde(plainText(x.dir))}`)}`);
     if (x.name) console.log(`    ${c.grey(noBidi(plainText(x.name)).replace(/\s+/g, " ").slice(0, 120))}`);
   }
-  // Claude Code sessions kept on this computer (last 3 days): addressed as claude:<id>, asked through a copy (code-peers.mjs).
-  const claude = claudeSessions({ limit: 8 });
-  if (claude.length) {
-    console.log(`\n  ${c.dim("Claude Code sessions on this computer — foldrun sessions send claude:<id start> \"…\"")}`);
-    for (const x of claude) console.log(`  ${c.white(`claude:${x.id.slice(0, 8)}`)} ${c.dim(`· ${x.at.slice(0, 16).replace("T", " ")} · ${(x.bytes / 1048576).toFixed(1)} MB · ${homeTilde(plainText(x.cwd || "?"))}`)}`);
+  // Claude Code and Codex sessions kept on this computer (last 3 days): addressed as claude:<id> / codex:<id> (code-peers.mjs).
+  for (const kind of /** @type {const} */ (["claude", "codex"])) {
+    const found = peerSessions({ kind, limit: 6 });
+    if (!found.length) continue;
+    console.log(`\n  ${c.dim(`${kind === "claude" ? "Claude Code" : "Codex"} sessions on this computer — foldrun sessions send ${kind}:<id start> "…"`)}`);
+    for (const x of found) console.log(`  ${c.white(`${kind}:${x.id.slice(0, 8)}`)} ${c.dim(`· ${x.at.slice(0, 16).replace("T", " ")} · ${(x.bytes / 1048576).toFixed(1)} MB · ${homeTilde(plainText(x.cwd || "?"))}`)}`);
   }
   console.log(`\n  ${c.dim("foldrun code --context <id> carries one on · foldrun sessions send <id or name> '…' · foldrun sessions messages <id> what it was sent")}\n`);
   return 0;

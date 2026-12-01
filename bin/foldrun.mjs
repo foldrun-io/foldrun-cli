@@ -551,6 +551,7 @@ Options
   --engine <e>              text, storage text: the parser that reads the file (docling)
   --engine <e>              login: (with a site) the browser to sign in with — chrome (default: real Google Chrome, Chromium when it is not installed), chromium, firefox or safari
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
+  --quiet                   no "acting as" or progress lines on stderr: the answer alone (--json already prints only JSON)
   --step <n>                approve, reject: decide only that step; default is every step that is waiting
   --payload <json|text|@f>  approve: release a step waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse a step waiting on wait: event instead of a person's gate — it stops waiting, the step fails and the run ends
