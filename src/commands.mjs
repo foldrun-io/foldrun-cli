@@ -24,7 +24,7 @@ import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
-import { priceOf, estimateUsd, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
+import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
@@ -21778,35 +21778,6 @@ async function cloudRoom(/** @type {any} */ s) {
 }
 
 /**
- * A call that failed before anything was sent: the connection timed out while being made. Only this is safe to
- * try again for a start — a request that was sent may have started a run.
- * @param {unknown} err
- */
-export function isConnectTimeout(err) {
-  const text = explain(err);
-  return /timeout exceeded when trying to connect|UND_ERR_CONNECT_TIMEOUT|ConnectTimeoutError/i.test(text);
-}
-
-/**
- * Runs `start`; on a connect-phase timeout waits (500ms, then 1500ms) and tries again, up to 2 more times.
- * Stops at once when `signal` aborts. Any other error is thrown as it is.
- * @template T
- * @param {() => Promise<T>} start @param {AbortSignal} signal @param {{ delays?: number[], sleep?: (ms: number) => Promise<void> }} [opts]
- * @returns {Promise<T>}
- */
-export async function retryConnectTimeout(start, signal, { delays = [500, 1500], sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  for (let i = 0; ; i++) {
-    try {
-      return await start();
-    } catch (err) {
-      if (i >= delays.length || signal.aborted || !isConnectTimeout(err)) throw err;
-      await sleep(/** @type {number} */ (delays[i]));
-      if (signal.aborted) throw err;
-    }
-  }
-}
-
-/**
  * Start one cloud_jobs call's jobs, and answer at once (FOL-382): each one is
  * watched from here on, its result put in the turn's pool when it finishes —
  * for a job with the folder, after its patch was asked about and applied or
@@ -21884,13 +21855,8 @@ export async function startCloudJobs(s, job, signal, h) {
       // One id per job, made before its first send (FOL-482): a lost answer is looked up by it.
       const request = crypto.randomUUID();
       try {
-        // A connect-phase timeout sent nothing, so that start alone is tried again (twice at most); any other failure is not.
-        const got = await retryConnectTimeout(() => remoteCall(url, flags, `${base}/agents/${enc(agent)}/run`, /** @type {RequestInit} */ ({
-          method: "POST",
-          body: JSON.stringify({ task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }),
-          // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
-          stopBefore: signal,
-        })), signal);
+        // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
+        const got = await startRun(url, flags, ws, agent, { task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
