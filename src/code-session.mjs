@@ -49,7 +49,7 @@ export const CODE_GROUPS = [
   ] },
   { group: "Status", commands: [
     ["/status [cost|explain|usage|context|tips on|off|compact on|off|line on|off|jobs on|off|attribution on|off]", "this session: turns, model, where it works, the account — cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
-    ["/sessions [send <id> <text>|read|trust <id>|untrust <id>]", "this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
+    ["/sessions [list|jobs|send <id> <text>|read|trust <id>|untrust <id>]", "jobs: this session's cloud jobs, each with its run id, state, age and last event, and where a patch that did not apply was kept; this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
     ["/help", "these commands"],
@@ -314,6 +314,7 @@ export function commandMenu(name, st) {
         subtitle: "/sessions send <id> <text> · read types it straight away",
         choices: [
           { v: "/sessions list", name: "List them", note: "this session's id and the others on this computer" },
+          { v: "/sessions jobs", name: "Cloud jobs", note: "this session's cloud jobs: run id, state, age, last event, kept patches" },
           { v: "/sessions send ", name: "Send a message…", note: "it waits until that session's person sends their next message", ask: "<id> <text>" },
           { v: "/sessions read", name: "Read what they sent", note: "messages other sessions sent this one" },
           { v: "/sessions trust ", name: "Trust a session…", note: "its messages come in without asking, and get the answer back", ask: "<id>" },
