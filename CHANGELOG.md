@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [43.1.0] — 2026-12-01
+
+### New in the public API
+
+- `foldrun sessions share`
+- `foldrun sessions join`
+- `foldrun sessions shared`
+
+### feat
+
+- foldrun sessions share | join | shared — the project's shared session (FOL-550) (#459) ([7bd62c3](https://github.com/foldrun-io/foldrun-cli/commit/7bd62c3))
+
 ## [43.0.0] — 2026-12-01
 
 ### Breaking changes
