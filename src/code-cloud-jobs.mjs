@@ -103,15 +103,19 @@ export function cloudTasks(/** @type {unknown} */ input) {
  * one of the project's agents without it), or a wait for the ones running.
  * @param {unknown} input
  * @param {{ agents: string[], own: string } | null} cloud the project's agents, for a job without the folder
- * @returns {{ problem: string } | { wait: true } | { folder: boolean, tasks: string[], agent: string | null, description: string, path?: string }}
+ * @returns {{ problem: string } | { wait: true } | { folder: boolean, tasks: string[], agent: string | null, description: string, path?: string, detach?: true }}
  */
 export function cloudJobsInput(input, cloud) {
   const i = /** @type {any} */ (input && typeof input === "object" ? input : {});
   if (i.wait !== undefined) {
     if (i.wait !== true) return { problem: "wait is true or left out" };
+    if (i.detach !== undefined) return { problem: "wait: true goes alone — detach belongs to the call that starts jobs" };
     if (i.tasks !== undefined) return { problem: "wait: true goes alone — it collects the jobs already started; start new ones in a call of their own" };
     return { wait: true };
   }
+  // FOL-648: a detached job is not stopped when the turn ends.
+  if (i.detach !== undefined && typeof i.detach !== "boolean") return { problem: "detach must be true or false (true: the jobs keep running after this turn ends; false or left out: they stop with it)" };
+  const detach = i.detach === true ? { detach: /** @type {const} */ (true) } : {};
   if (i.folder !== undefined && typeof i.folder !== "boolean") return { problem: "folder must be true or false (true: a copy of the folder goes; false: only the task)" };
   // FOL-351: a repository inside the folder, by its path relative to the folder. Where it leads is checked
   // against the disk where the job starts (cloudJobRepo); here only its shape.
@@ -123,13 +127,13 @@ export function cloudJobsInput(input, cloud) {
   const t = cloudTasks(i);
   if (!t.tasks) return { problem: t.error ?? "no tasks" };
   const description = String(i.description ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-  if (i.folder !== false) return { folder: true, tasks: t.tasks, agent: null, description, ...(i.path !== undefined ? { path: String(i.path).trim() } : {}) };
+  if (i.folder !== false) return { folder: true, tasks: t.tasks, agent: null, description, ...(i.path !== undefined ? { path: String(i.path).trim() } : {}), ...detach };
   if (!cloud) return { problem: "folder: false runs the job as one of the project's agents, and the project has none yet" };
   // Shown whole before it leaves, so plain text only (Codex, FOL-258).
   if (t.tasks.some((x) => /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(x))) return { problem: "each task is plain text only (one holds a control character)" };
   const agent = i.agent === undefined ? cloud.own : i.agent;
   if (typeof agent !== "string" || !cloud.agents.includes(agent)) return { problem: `agent: one of ${cloud.agents.join(", ")}` };
-  return { folder: false, tasks: t.tasks, agent, description };
+  return { folder: false, tasks: t.tasks, agent, description, ...detach };
 }
 
 /**
@@ -185,7 +189,7 @@ export function cloudAskLine(o) {
 
 /**
  * What the agent hears when a call has started its jobs.
- * @param {{ started: Array<{ n: number, id: string, task: string }>, refused: Array<{ n: number, task: string, why: string, unknown?: boolean, gone?: boolean }>, unsure: boolean, room: string, folder: boolean, running: number, ws: string }} o
+ * @param {{ started: Array<{ n: number, id: string, task: string }>, refused: Array<{ n: number, task: string, why: string, unknown?: boolean, gone?: boolean }>, unsure: boolean, room: string, folder: boolean, running: number, ws: string, detach?: boolean, headless?: boolean }} o
  */
 export function cloudStartedText(o) {
   const clip = (/** @type {string} */ t) => (t.length > 120 ? `${t.slice(0, 120)}…` : t).replace(/\s+/g, " ");
@@ -213,10 +217,22 @@ export function cloudStartedText(o) {
   }
   if (o.unsure && !unknown.length) lines.push(`One start went unanswered and may be running anyway: foldrun runs --to ${o.ws} shows it.`);
   if (o.room) lines.push(o.room);
-  if (o.started.length) {
+  if (o.started.length && o.detach) lines.push(cloudDetachedText(o.started.map((j) => j.id), o.ws, o.headless === true, o.folder));
+  else if (o.started.length) {
     lines.push(`Each job's result comes to you here as it finishes, between your tool calls (${o.running} running in this turn now). Go on with other work meanwhile; do not do the same work yourself.${o.folder ? " A job's changes go into the folder only after the person says yes, so read changed files again before you edit them." : ""} Before you end your reply, call cloud_jobs with wait: true to collect the rest — a job still running when your reply ends is waited for, and its result goes with the person's next message.`);
   }
   return lines.join("\n");
+}
+
+/**
+ * What the agent is told about jobs started with detach: true (FOL-648). They are not stopped when the turn
+ * ends and are not waited for; in a script's turn (-p) the process exits, so they go on on the platform.
+ * @param {string[]} ids @param {string} ws @param {boolean} headless @param {boolean} [folder]
+ */
+export function cloudDetachedText(ids, ws, headless, folder = true) {
+  const list = ids.join(", ");
+  if (headless) return `Detached: ${list} keep running on the platform and are NOT stopped when this script's turn ends — the process exits and does not wait for them, so their results and cost do not come back here (the cost is read later from the platform). See them with \`foldrun runs --to ${ws}\`; read one with \`foldrun report <run> --to ${ws}\`.${folder ? ` A folder job's changes are never put into the folder from here: \`foldrun report <run> patch --to ${ws} --apply --dir <folder>\` does it.` : ""} Do not call cloud_jobs with wait: true for them.`;
+  return `Detached: ${list} are NOT stopped when this turn ends and are not waited for — do not call cloud_jobs with wait: true for them; go on. Each result comes with the person's next message once the job has finished${folder ? "; a folder job's patch is not asked about (no turn is waiting) — it is kept unapplied and the person is told how to put it in" : ""}. Ctrl-C or leaving foldrun code stops them.`;
 }
 
 /**

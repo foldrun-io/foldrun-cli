@@ -21710,7 +21710,7 @@ export function cloudJobsTool(cloud, asks = false) {
       cloud
         ? `Without the folder (folder: false): each task runs as one of the project ${cloud.project}'s agents (agent: ${cloud.agents.join(", ")}; default ${cloud.own}), with that agent's own tools — the web, the MCP servers and APIs its definition names. Nothing of this folder is sent, only the tasks; only their answers come back.`
         : "Without the folder (folder: false) is not available: the project has no agents yet.",
-      `Each task must stand alone: a cloud job does not see this conversation. Say what to do, how to check it, and what to report. Jobs cost foldrun credits; a small change you can make yourself is quicker here. ${asks ? "The person has asked to be asked before cloud jobs start: one question for each call." : "They start without asking the person."}`,
+      `Each task must stand alone: a cloud job does not see this conversation. Say what to do, how to check it, and what to report. Pass detach: true only for work that should go on after this turn ends (a long job the person will come back to): it is not stopped with the turn and not waited for, so do not call wait: true for it. Jobs cost foldrun credits; a small change you can make yourself is quicker here. ${asks ? "The person has asked to be asked before cloud jobs start: one question for each call." : "They start without asking the person."}`,
     ].join(" "),
     schema: {
       type: "object",
@@ -21720,6 +21720,7 @@ export function cloudJobsTool(cloud, asks = false) {
         path: { type: "string", description: "For folder: true — a git repository inside this folder, relative to it (e.g. \"repo-b\"; a folder inside a repository means that repository). Each job gets a copy of that repository instead of the whole folder, and its changes come back into it. Needed when this folder is not a git repository but holds several; never .., an absolute path, or a link out of the folder." },
         ...(cloud ? { agent: { type: "string", enum: cloud.agents, description: `For folder: false — which agent of the project runs every task of the call. Default: ${cloud.own}.` } } : {}),
         description: { type: "string", description: "The jobs in three to six words, shown to the person." },
+        detach: { type: "boolean", description: "true: the jobs are NOT stopped when this turn ends (a plain job is) — they keep running while the person's session is open, are not waited for, and each result comes with the person's next message once it finishes; a folder job's patch is not asked about, it is kept unapplied for the person to put in. Ctrl-C or leaving foldrun code still stops them. In a script's turn (-p) they keep running on the platform after the process exits. For work that outlives this turn; default false." },
         wait: { type: "boolean", description: "true, alone: wait for the jobs already started in this turn and get the results not yet given to you. It answers when one or more have finished, or after a few minutes with what is still running." },
       },
       additionalProperties: false,
@@ -22123,7 +22124,7 @@ const RUN_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
  * cloud_jobs calls, watched while the turn goes on, their results handed to
  * the agent as each finishes. Every run is off the job rows once it is done
  * or stopped (FOL-343), and stopped when the turn is (Ctrl-C, a failure).
- * @typedef {{ n: number, id: string, task: string, folder: boolean, agent: string, dir?: string, at?: string, repoId?: string, done: boolean, settled: boolean, counted: boolean, run: any, finished: Promise<void> }} CloudJob
+ * @typedef {{ n: number, id: string, task: string, folder: boolean, agent: string, detached?: boolean, stopSent?: boolean, ctl?: AbortController, dir?: string, at?: string, repoId?: string, done: boolean, settled: boolean, counted: boolean, run: any, finished: Promise<void> }} CloudJob
  * @typedef {{ jobs: CloudJob[], results: import("./code-cloud-jobs.mjs").CloudResult[], closed?: boolean, next: number, nudged: boolean, wake: Set<() => void>, stopped: Set<string>, unsure: boolean, unsureSaid: boolean }} CloudPool
  * @returns {CloudPool}
  */
@@ -22135,7 +22136,7 @@ function cloudPool() {
  * The session's own record of its cloud jobs (FOL-642), kept in `s.cloudLog` across turns: what `/sessions jobs` lists, the
  * result of a job that finished while no turn was waiting (taken once into the next turn), and where a patch that did not
  * apply was kept. `state`: queued, running, done or failed.
- * @typedef {{ id: string, n: number, task: string, ws: string, startedAt: number, state: "queued" | "running" | "done" | "failed", event: string, context: string, patchPath?: string, dir?: string, held?: string, told?: boolean }} CloudLogEntry
+ * @typedef {{ id: string, n: number, task: string, ws: string, startedAt: number, state: "queued" | "running" | "done" | "failed", event: string, context: string, patchPath?: string, dir?: string, held?: string, told?: boolean, detached?: boolean }} CloudLogEntry
  */
 /** @param {any} s @param {string} id @returns {CloudLogEntry | undefined} */
 export const cloudLogEntry = (s, id) => (Array.isArray(s.cloudLog) ? s.cloudLog.find((/** @type {CloudLogEntry} */ e) => e.id === id) : undefined);
@@ -22175,7 +22176,7 @@ export function cloudJobsLines(log, dir, now = Date.now()) {
   const out = [];
   for (const e of log) {
     const mark = e.state === "done" ? c.green("✓") : e.state === "failed" ? c.red("✗") : c.cyan("☁");
-    out.push(`  ${mark} ${c.white(plainText(e.id))} ${c.dim(`· #${e.n} · ${e.state} · ${formatSecs(Math.max(0, now - e.startedAt) / 1000)} ago ·`)} ${c.grey(clipLine(plainText(e.event)))}`);
+    out.push(`  ${mark} ${c.white(plainText(e.id))} ${c.dim(`· #${e.n} · ${e.state}${e.detached ? " · detached" : ""} · ${formatSecs(Math.max(0, now - e.startedAt) / 1000)} ago ·`)} ${c.grey(clipLine(plainText(e.event)))}`);
     if (e.patchPath) out.push(`    ${c.amber("!")} ${c.grey(`its patch was kept at ${plainText(e.patchPath)} — put it in with: ${plainText(cloudReapplyCommand(e.id, e.ws, e.dir ?? dir))}`)}`);
   }
   return out;
@@ -22189,12 +22190,30 @@ export function cloudJobsLines(log, dir, now = Date.now()) {
 export function takeCloudLateNote(s) {
   const entries = (Array.isArray(s.cloudLog) ? s.cloudLog : []).filter((/** @type {CloudLogEntry} */ e) => e.held && !e.told && e.context === s.context);
   for (const e of entries) e.told = true;
-  const text = entries.map((e) => `[A cloud job finished while no turn was waiting for it — run ${e.id}, ${e.state}.]\n${e.held}${e.patchPath ? `\nIts patch is at ${e.patchPath}; the person can put it in with \`${cloudReapplyCommand(e.id, e.ws, e.dir)}\`.` : ""}`).join("\n\n");
+  const text = entries.map((e) => `[A cloud job finished while no turn was waiting for it — run ${e.id}, ${e.state}.]\n${e.held}${e.patchPath && !e.held?.includes(cloudReapplyCommand(e.id, e.ws, e.dir)) ? `\nIts patch is at ${e.patchPath}; the person can put it in with \`${cloudReapplyCommand(e.id, e.ws, e.dir)}\`.` : ""}`).join("\n\n");
   return { text, taken: entries };
 }
 
 /** Jobs of the turn whose result is not in yet (running, or its changes being asked about). @param {CloudPool} pool */
-const cloudRunning = (pool) => pool.jobs.filter((j) => !j.settled).length;
+const cloudRunning = (pool) => pool.jobs.filter((j) => !j.settled && !j.detached).length;
+
+/**
+ * The session's detached jobs (FOL-648): kept across turns, stopped only by the person (Ctrl-C, /exit, closing the
+ * session) — a turn's end or failure leaves them. `ctl` ends their watchers when the session closes.
+ * @param {any} s @returns {CloudPool & { ctl: AbortController }}
+ */
+function detachedPool(s) {
+  return (s.cloudDetached ??= { ...cloudPool(), ctl: new AbortController() });
+}
+
+/** Stop the session's detached jobs still going, on the person's own stop (Ctrl-C, /exit). Answers when the stops were sent. @param {any} s @param {"person" | "session"} reason */
+export async function stopDetachedJobs(s, reason) {
+  const pool = /** @type {CloudPool | undefined} */ (s.cloudDetached);
+  if (!pool || !pool.jobs.some((j) => !j.done && !j.stopSent)) return;
+  const at = { turn: costTurn(s), tid: s.turnId, context: s.context };
+  await stopCloudPool(s, pool, at, reason);
+  if (reason === "session") /** @type {any} */ (pool).ctl.abort();
+}
 
 /** The results not yet given to the agent, as one bounded block (summary first); only those in it are taken. @param {CloudPool} pool @param {string} ws */
 function takeCloudNews(pool, ws) {
@@ -22245,13 +22264,22 @@ function countCloudJob(s, r, at) {
 /**
  * Stop every job of the turn still going, all at once, each once; their costs read.
  * Answers the ids whose stop the platform did not take.
+ * `reason` (FOL-648): "turn-end" and "turn-failure" leave a detached job running; "person" (Ctrl-C) and "session"
+ * (/exit, the session closing) stop it too. A job that is not detached is stopped for every reason (FOL-343).
  * @param {any} s @param {CloudPool} pool @param {{ turn: number, tid: unknown, context: unknown }} at
+ * @param {"turn-end" | "turn-failure" | "person" | "session"} [reason]
  */
-function stopCloudPool(s, pool, at) {
+export function stopCloudPool(s, pool, at, reason = "person") {
+  const leaveDetached = reason === "turn-end" || reason === "turn-failure";
   const base = `/v1/workspaces/${enc(s.ws)}`;
   // Each job once: a job started after an earlier stop (its start was on its way) is stopped by the next call.
-  const live = pool.jobs.filter((x) => !x.done && !pool.stopped.has(x.id));
-  for (const r of live) pool.stopped.add(r.id);
+  const live = pool.jobs.filter((x) => !x.done && !pool.stopped.has(x.id) && !x.stopSent && !(x.detached && leaveDetached));
+  for (const r of live) {
+    pool.stopped.add(r.id);
+    r.stopSent = true;
+    // A stopped job's watcher ends with it: its result is the stop's, not a late one.
+    if (r.detached) r.ctl?.abort();
+  }
   return (async () => {
     const failed = (await Promise.all(live.map((r) => remoteCall(s.url, s.flags, `${base}/runs/${enc(r.id)}/stop`, { method: "POST", body: "{}" }).then(() => null, () => r.id)))).filter((x) => x !== null);
     for (const r of live) liveCloudRuns.delete(r.id);
@@ -22301,9 +22329,9 @@ async function cloudRoom(/** @type {any} */ s) {
  * for a job with the folder, after its patch was asked about and applied or
  * kept. `signal` is the turn's own: it stops them all.
  * @param {any} s
- * @param {{ folder: boolean, tasks: string[], agent: string | null, description: string, path?: string }} job
+ * @param {{ folder: boolean, tasks: string[], agent: string | null, description: string, path?: string, detach?: boolean }} job
  * @param {AbortSignal} signal
- * @param {{ pool: CloudPool, asked: boolean, at: { turn: number, tid: unknown, context: unknown }, say: (print: () => void) => void, approveApply: (n: number, lines: string[], patch: Buffer | string, dir: string, at: string) => Promise<boolean | { patch: Buffer, taken: string[], refused: string[] }>, changed: (files: string[]) => void, approveUpload: (pack: any, dest: string) => Promise<boolean> }} h
+ * @param {{ stopReason?: () => "turn-end" | "person", pool: CloudPool, asked: boolean, at: { turn: number, tid: unknown, context: unknown }, say: (print: () => void) => void, approveApply: (n: number, lines: string[], patch: Buffer | string, dir: string, at: string) => Promise<boolean | { patch: Buffer, taken: string[], refused: string[] }>, changed: (files: string[]) => void, approveUpload: (pack: any, dest: string) => Promise<boolean> }} h
  * @returns {Promise<{ text: string, isError?: boolean }>}
  */
 export async function startCloudJobs(s, job, signal, h) {
@@ -22311,6 +22339,10 @@ export async function startCloudJobs(s, job, signal, h) {
   const agent = job.folder ? String(s.agent) : String(job.agent);
   const base = `/v1/workspaces/${enc(ws)}`;
   const { pool } = h;
+  // FOL-648: a detached job is not stopped by the turn's end or failure, only by the person (Ctrl-C, /exit).
+  const detach = job.detach === true;
+  const headless = Boolean(s.headless);
+  const leftRunning = () => detach && (h.stopReason?.() ?? "turn-end") !== "person";
   // Counted against the turn that started them, however late a record comes (Codex).
   void h.at.turn;
   if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
@@ -22385,14 +22417,25 @@ export async function startCloudJobs(s, job, signal, h) {
           return;
         }
         /** @type {CloudJob} */
-        const j = { n, id, task, folder: job.folder, agent, ...(where.rel ? { dir: where.dir, at: where.rel } : {}), ...("id" in where && where.id ? { dir: where.dir, repoId: where.id } : {}), done: false, settled: false, counted: false, run: null, finished: Promise.resolve() };
+        const j = { n, id, task, folder: job.folder, agent, ...(where.rel ? { dir: where.dir, at: where.rel } : {}), ...("id" in where && where.id ? { dir: where.dir, repoId: where.id } : {}), done: false, settled: false, counted: false, run: null, finished: Promise.resolve(), ...(detach ? { detached: true, ctl: new AbortController() } : {}) };
         pool.jobs.push(j);
-        (s.cloudLog ??= []).push({ id, n, task: plainText(task), ws: String(ws), startedAt: Date.now(), state: "queued", event: "started", context: String(s.context) });
+        if (detach) {
+          // Kept in the session's own list too, which outlives the turn: Ctrl-C and /exit stop what is in it.
+          const keep = detachedPool(s);
+          keep.jobs.push(j);
+          keep.ctl.signal.addEventListener("abort", () => /** @type {AbortController} */ (j.ctl).abort(), { once: true });
+        }
+        (s.cloudLog ??= []).push({ id, n, task: plainText(task), ws: String(ws), startedAt: Date.now(), state: "queued", event: detach ? (headless ? "started, detached — running on the platform" : "started, detached") : "started", context: String(s.context), ...(detach ? { detached: true } : {}) });
         started.push({ n, id, task, context: jobContext });
         liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now() });
         // Started after the turn's stop: stopped now (the stop already sent named only the runs known then).
-        if (signal.aborted) {
-          await stopCloudPool(s, pool, h.at);
+        if (signal.aborted && !leftRunning()) {
+          await stopCloudPool(s, pool, h.at, h.stopReason?.() ?? "turn-end");
+          return;
+        }
+        // A script's turn (-p) ends the process: a detached job is not watched, and not waited for (FOL-648).
+        if (detach && headless) {
+          liveCloudRuns.delete(id);
           return;
         }
         j.finished = watchCloudJob(s, j, signal, h);
@@ -22414,9 +22457,9 @@ export async function startCloudJobs(s, job, signal, h) {
   );
   started.sort((a, b) => a.n - b.n);
   refused.sort((a, b) => a.n - b.n);
-  if (signal.aborted) {
+  if (signal.aborted && !(leftRunning() && started.length)) {
     // A start sent before the stop whose answer never came may have started a run: said, with how to find it (Codex).
-    await stopCloudPool(s, pool, h.at);
+    await stopCloudPool(s, pool, h.at, h.stopReason?.() ?? "turn-end");
     const deleted = refused.filter((r) => r.gone);
     return { text: `Stopped by the person.${started.length ? ` The cloud runs were told to stop: ${started.map((r) => r.id).join(", ")}.` : unsureHere ? " A start whose answer did not come may have started a run: foldrun runs shows it." : deleted.length ? "" : " Nothing was started."}${deleted.map((r) => `\n#${r.n} WAS started and its run has since been deleted (${r.why}) — it is not running; do not start it again unless asked.`).join("")}${refused.filter((r) => r.unknown).map((r) => `\nWhether #${r.n} started is UNKNOWN — request ${r.request}: \`foldrun runs --request ${r.request} --to ${ws}\` shows its run, if any.`).join("")} Nothing was put into the folder.`, isError: true };
   }
@@ -22425,7 +22468,8 @@ export async function startCloudJobs(s, job, signal, h) {
     for (const r of refused) console.log(`  ${c.red("✗")} ${c.white(`cloud run #${r.n}`)} ${c.grey(r.unknown ? `start UNKNOWN: ${clipLine(r.why)}` : r.gone ? `started, since deleted: ${clipLine(r.why)}` : `not started: ${clipLine(r.why)}`)}`);
   };
   h.say(startRows);
-  const text = cloudStartedText({ started, refused, unsure: unsureHere, room, folder: job.folder, running: cloudRunning(pool), ws: String(ws) });
+  if (detach && headless && started.length) h.say(() => console.log(`  ${c.amber("!")} ${c.grey(`detached: ${started.map((r) => r.id).join(", ")} keep${started.length === 1 ? "s" : ""} running on the platform and ${started.length === 1 ? "is" : "are"} not stopped when this ends — foldrun runs --to ${plainText(ws)} shows ${started.length === 1 ? "it" : "them"}, foldrun report <run> --to ${plainText(ws)} reads one; the cost is read later from the platform`)}`));
+  const text = cloudStartedText({ started, refused, unsure: unsureHere, room, folder: job.folder, running: cloudRunning(pool), ws: String(ws), detach, headless });
   return started.length ? { text } : { text, isError: true };
 }
 
@@ -22540,9 +22584,12 @@ function cloudRunSeer(url, flags, signal, onRetry) {
 /**
  * Watch one job to its end: the result goes into the pool (and wakes a
  * wait); a folder job's patch is asked about first. Never throws.
- * @param {any} s @param {CloudJob} r @param {AbortSignal} signal @param {Parameters<typeof startCloudJobs>[3]} h
+ * A detached job (FOL-648) is watched on its own signal, never the turn's: it goes on after the turn, and ends with the
+ * session, or with the person's stop of it.
+ * @param {any} s @param {CloudJob} r @param {AbortSignal} turnSignal @param {Parameters<typeof startCloudJobs>[3]} h
  */
-async function watchCloudJob(s, r, signal, h) {
+async function watchCloudJob(s, r, turnSignal, h) {
+  const signal = r.detached && r.ctl ? r.ctl.signal : turnSignal;
   const { url, flags, ws } = s;
   const base = `/v1/workspaces/${enc(ws)}`;
   const t0 = Date.now();
@@ -22604,7 +22651,7 @@ async function watchCloudJob(s, r, signal, h) {
     r.settled = true;
     liveCloudRuns.delete(r.id);
     const e = cloudLogEntry(s, r.id);
-    if (e && (e.state === "queued" || e.state === "running")) cloudLogSet(s, r.id, { state: "failed", event: "stopped with the turn before it finished" });
+    if (e && (e.state === "queued" || e.state === "running")) cloudLogSet(s, r.id, { state: "failed", event: r.detached ? "stopped by the person before it finished" : "stopped with the turn before it finished" });
   }
 }
 
@@ -22639,6 +22686,11 @@ async function cloudJobChanges(s, r, signal, h) {
   if (p.status !== "changed") return { outcome: "no changes came back", changes: `No changes came back: ${plainText(String(p.reason ?? p.status))}.` };
   const files = [...(p.meta?.modified ?? []), ...(p.meta?.added ?? []), ...(p.meta?.deleted ?? [])].map((f) => plainText(typeof f === "string" ? f : String(f?.path ?? ""))).filter(Boolean).map(fromFolder);
   const named = files.length ? files.slice(0, 30).map(oneLine).join(", ") + (files.length > 30 ? ` and ${files.length - 30} more` : "") : "some files";
+  // A detached job (FOL-648): no turn is waiting, so nobody is asked; the patch is kept unapplied, with how to put it in.
+  if (r.detached) {
+    const file = kept(p.patch);
+    return { outcome: "its patch was kept, not put in (detached job)", changes: `It changed ${named}. It was a detached job, so no one was asked about its patch and nothing was put into the folder. The patch is kept at ${file}; the person can put it in with \`${cloudReapplyCommand(r.id, String(ws), dir)}\`.` };
+  }
   const preview = patchPreview(dir, p.patch);
   const yes = "stat" in preview && !signal.aborted && (await h.approveApply(r.n, preview.stat, p.patch, dir, r.at ?? ""));
   if ("error" in preview) return { outcome: "its patch does not apply — kept in a file", changes: `It changed ${named}, but its patch does not apply to the folder as it is now (it was made on the copy sent at the start; another job's patch or another change may touch the same lines): ${preview.error}. The patch is kept at ${kept(p.patch)} — read it and make the changes yourself if they are still wanted.` };
@@ -22717,6 +22769,11 @@ async function codeLocalTurn(s, text) {
       // The terminal as it was: paste marks off (type-ahead turned them on).
       writeControl("\x1b[?2004l");
       console.log(`\n  ${c.dim("stopped")}`);
+      // Detached cloud jobs are the person's to stop (FOL-648): told to stop before this process leaves, briefly.
+      if (s.cloudDetached?.jobs.some((/** @type {CloudJob} */ j) => !j.done && !j.stopSent)) {
+        void bounded(stopDetachedJobs(s, "session"), 5_000, "leaving: detached cloud jobs being stopped", undefined).finally(() => process.exit(130));
+        return;
+      }
       process.exit(130);
     }
     cancel.asked = true;
@@ -22828,7 +22885,10 @@ async function codeLocalTurn(s, text) {
   // The turn's stop (Ctrl-C, its end, a failure) stops every job of it still running, and the turn's end
   // waits for those stops to be sent (FOL-343: none is left on the platform or on the rows).
   abort.signal.addEventListener("abort", () => {
-    if (cloudJobs.jobs.some((j) => !j.done)) cloudBusy.add(stopCloudPool(s, cloudJobs, cloudAt));
+    // FOL-648: the person's Ctrl-C stops every job, a detached one too; the turn's own end or failure leaves a detached job.
+    const reason = cancel.asked ? "person" : "turn-end";
+    if (cloudJobs.jobs.some((j) => !j.done)) cloudBusy.add(stopCloudPool(s, cloudJobs, cloudAt, reason));
+    if (reason === "person") cloudBusy.add(stopDetachedJobs(s, "person"));
   }, { once: true });
   /** Which turn and conversation their costs count against: read at the first start. */
   /** @type {{ turn: number, tid: unknown, context: unknown }} */
@@ -23701,6 +23761,7 @@ async function codeLocalTurn(s, text) {
       const asked = ticket.asked;
       return startCloudJobs(s, job, signal, {
         pool: cloudJobs,
+        stopReason: () => (cancel.asked ? "person" : "turn-end"),
         // Whether the person was asked to start them (or agreed to cloud jobs for the session): what may be made for them.
         asked: Boolean(asked),
         at: cloudAt,
@@ -24711,7 +24772,7 @@ async function codeLocalTurn(s, text) {
     if (result?.subtype === "success" && !result?.is_error && cloudRunning(cloudJobs) && !cancel.asked && !abort.signal.aborted) {
       const n = cloudRunning(cloudJobs);
       said(() => console.log(`  ${c.violet("☁")} ${c.grey(`waiting for ${n} cloud job${n === 1 ? "" : "s"} still running — ${n === 1 ? "its result goes" : "their results go"} with your next message · Ctrl-C stops ${n === 1 ? "it" : "them"}`)}`));
-      await Promise.race([Promise.all(cloudJobs.jobs.map((j) => j.finished)), new Promise((res) => abort.signal.addEventListener("abort", res, { once: true }))]);
+      await Promise.race([Promise.all(cloudJobs.jobs.filter((j) => !j.detached).map((j) => j.finished)), new Promise((res) => abort.signal.addEventListener("abort", res, { once: true }))]);
     }
     {
       // The conversation goes on from here: the whole turn when it
@@ -26146,6 +26207,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     if (isLeave(line)) {
+      await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
       console.log(`\n  ${c.dim(s.turns ? `to go on later: foldrun code --continue${dir === process.cwd() ? "" : ` ${plainText(dir)}`}` : "bye")}\n`);
@@ -26295,6 +26357,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     // /quit picked from /help's list leaves as typed /quit does (Codex).
     if (name === "/quit" && !rest) {
+      await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
       console.log(`\n  ${c.dim(s.turns ? `to go on later: foldrun code --continue${dir === process.cwd() ? "" : ` ${plainText(dir)}`}` : "bye")}\n`);
