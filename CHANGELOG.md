@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.3.0] — 2026-12-01
+
+- feat(code): cloud_jobs detach: a detached job outlives the turn, stops on Ctrl-C or /exit, its result reaches the next turn (FOL-648) (#470) ([045cf84](https://github.com/foldrun-io/foldrun-cli/commit/045cf84))
+
 ## [44.2.0] — 2026-12-01
 
 - feat(code): koder knows how to share the project and use its shared agent (FOL-550) (#464) ([e04a1df](https://github.com/foldrun-io/foldrun-cli/commit/e04a1df))
