@@ -15,7 +15,7 @@
     "registersRunning": true
   },
   "dependencies": {
-    "@foldrun/core": "35.7.0",
+    "@foldrun/core": "35.8.0",
     "gray-matter": "^4.0.3"
   },
   "files": [
