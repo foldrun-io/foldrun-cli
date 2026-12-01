@@ -100,7 +100,9 @@ const weigh = (f: string): Weight => JSON.parse(fs.readFileSync(f, "utf8"));
 // edge — they do not move with the machine — and sit about 50% above what
 // was measured; memory gets a wide margin, since CI machines differ.
 const CEILING = {
-  idle: { modules: 60, heapMb: 40, rssMb: 160 },
+  // 2 Dec 2026: 60 → 66. The start-of-session sweep (#465, src/code-sweep.mjs, loaded lazily after the prompt)
+  // took CI's idle count to 61; still nothing of NEVER below.
+  idle: { modules: 66, heapMb: 40, rssMb: 160 },
   turn: { modules: 80, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
