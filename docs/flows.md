@@ -370,6 +370,8 @@ normal outcome, recorded as one.
 | `path` | the `storage/` prefix to watch, for `trigger: storage` |
 | `url` / `every` | what to poll and how often (default 15m), for `trigger: watch` |
 | `signature` / `signing_secret` | `github` \| `stripe` \| `slack` \| `hmac`, and the NAME of the vault entry to check it against — never the value (`foldrun check` warns: [secret/signing-secret-value](checks#secret-signing-secret-value)) |
+| `hooks` | `trigger: webhook` — delivery hooks (`on: delivery`) that answer at the door before any run: refuse, reply as the sender expects (a URL check, a signature, XML), or start — see [Delivery hooks](hooks#delivery-hooks) |
+| `delivery` | `trigger: webhook` — `body` (the default) hands the first step the body; `file` also hands it the whole request (method, URL, headers, exact bytes) at `inputs/webhook.json`, for a signature check of your own — see [Checking any sender's signature](#checking-any-senders-signature) |
 | `filter` | for a `webhook`, `email`, `flow` or `storage` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
 | `model` / `effort` | defaults for every step |
 | `max_output_tokens` | every step's longest reply, in tokens, unless the step says (over the agent's) |
@@ -442,6 +444,62 @@ that, or `on: any` for both.
 A flow may not chain on itself. First sightings for `watch` record without
 firing, and a `once` instant more than six hours gone at first sighting is
 recorded and never fired.
+
+### Checking any sender's signature
+
+`signature:` checks GitHub, Stripe, Slack and a plain `hmac` at the door.
+Every other sender signs its own way — Twilio, Resend (through Svix),
+Shopify, a partner's own scheme — and foldrun has no rule per vendor. Check
+those with a [delivery hook](hooks#delivery-hooks): your code at the door,
+before any run exists, that refuses a forgery, answers the sender as it
+expects, or starts the run.
+
+```yaml
+---
+trigger: webhook
+hooks: [twilio-signature]
+---
+```
+
+The same hook answers a sender that checks its URL with a GET first and
+expects a challenge back; without a delivery hook a GET is refused.
+
+Resend (Svix) signs `"<svix-id>.<svix-timestamp>.<body>"` with HMAC-SHA256,
+keyed by the base64 part of its `whsec_…` secret; `svix-signature` lists one
+or more `v1,<base64>` values, and the timestamp should be within five
+minutes:
+
+```js
+export default function (req, foldrun) {
+  const id = req.headers["svix-id"], ts = req.headers["svix-timestamp"];
+  if (!id || !(Math.abs(Number(foldrun.now()) - Number(ts)) <= 300)) return { refuse: "stale or unsigned" };
+  const key = { base64: req.secrets.RESEND_WEBHOOK_SECRET.replace(/^whsec_/, "") };
+  const want = foldrun.hmac("sha256", key, `${id}.${ts}.${req.body}`, "base64");
+  const sigs = (req.headers["svix-signature"] ?? "").split(" ").map((s) => s.split(",")[1]);
+  return sigs.some((s) => foldrun.equal(want, s)) ? { start: true } : { refuse: "bad signature" };
+}
+```
+
+**`delivery: file`** is for code that must run inside the run: the first
+step is also handed the whole request (method, public URL, the sender's
+headers, exact bytes) at `inputs/webhook.json`.
+
+```json
+{
+  "method": "POST",
+  "url": "https://api.foldrun.io/v1/hooks/acme/sales/inbound?token=…",
+  "headers": { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "…" },
+  "body": "Body=hi&From=%2B15550001&MessageSid=SM1"
+}
+```
+
+`body_base64` is added with the exact bytes when they are not UTF-8. The
+file is held for the run like any [input](runs#inputs), counted in the
+project's storage while the run is kept and gone when it is deleted; runs
+need an isolated executor (docker or Kubernetes) to be handed files. It
+holds the URL's `?token=`, so whoever can read the run's files can read the
+token. A check there runs after the run has started; a delivery hook is the
+place for one that must stop a forgery before anything runs.
 
 ### Which deliveries start a run
 
