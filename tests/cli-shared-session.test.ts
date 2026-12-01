@@ -48,6 +48,18 @@ test("share: a member without this project is given it, nobody is re-invited", a
   assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "PATCH")!.body), { workspaces: ["other", "desk"] });
 });
 
+test("share: a viewer already in the project is told the command that lets them take turns", async () => {
+  const s = await serve({
+    "/v1/me": () => ME,
+    "GET /v1/team": () => ({ members: [{ id: "u2", email: "ben@x.io", role: "viewer", workspaces: ["desk"] }] }),
+  });
+  const r = await at(s.url, "sessions", "share", "ben@x.io", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /as a viewer \(reads only\) — `foldrun team role ben@x\.io editor`/);
+  assert.match(r.out, /foldrun sessions join /);
+});
+
 test("share: a bad address is refused before anything is sent", async () => {
   const s = await serve({});
   const r = await at(s.url, "sessions", "share", "not-an-email", "--to", "desk");
@@ -168,4 +180,15 @@ test("shared pull again: a file changed here is not written over; a file that be
   assert.equal(fs.readFileSync(path.join(dir, "a/b"), "utf8"), "now a folder\n");
   assert.equal(fs.readFileSync(path.join(dir, "keep.txt"), "utf8"), "2\n");
   assert.equal(fs.existsSync(path.join(dir, "old.txt")), false);
+});
+
+test("inside koder's sandbox, a foldrun command with no sign-in says the sandbox hid it, not \"foldrun login\" (FOL-550)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const os = await import("node:os");
+  const home = (await import("node:fs")).mkdtempSync((await import("node:path")).join(os.tmpdir(), "fr-sbx-"));
+  const run = (extra: Record<string, string>) => spawnSync(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "--to", "w"], { env: { PATH: process.env.PATH ?? "", HOME: home, FOLDRUN_CONFIG_DIR: home, ...extra }, encoding: "utf8" });
+  const inside = run({ FOLDRUN_IN_SANDBOX: "1" });
+  assert.match(inside.stderr + inside.stdout, /koder's sandbox hides[\s\S]*outside the sandbox/);
+  const plain = run({});
+  assert.match(plain.stderr + plain.stdout, /reads a running platform — `foldrun login`/);
 });

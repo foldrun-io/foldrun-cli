@@ -93,6 +93,8 @@ export function sandboxEnv(env) {
     if (!NOT_SECRET.has(k) && (SECRET_NAME.test(k) || SECRET_VALUE.test(v))) kept.push(k);
     else out[k] = v;
   }
+  // A foldrun command run in here says the sandbox hid the sign-in, not "foldrun login" (FOL-550 follow-up).
+  out.FOLDRUN_IN_SANDBOX = "1";
   return { env: out, kept: kept.sort() };
 }
 
