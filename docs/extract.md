@@ -96,9 +96,13 @@ are, with no model call ([cli](cli.md#files-in-a-message)).
 
 ## For an agent
 
-`tools: [text]` gives an agent `extract_text(path, lang?, ocr?)`: the text of
-any file it can read — in its sandbox, in `workspace/storage/`, or a file it
-was handed as an input — read the same way and kept the same way.
+`tools: [text]` gives an agent `extract_text(path, lang?, ocr?, save?)`: the
+text of any file it can read — in its sandbox, in `workspace/storage/`, or a
+file it was handed as an input — read the same way and kept the same way.
+`save: true` also writes all of it beside the file as `<path>.txt`, or in
+`outputs/` when that name is taken — never over an existing file. Text longer
+than 200 KB comes back as its start; ask again with `save: true` to keep it
+all (the second call is answered from the cache).
 
 ```markdown
 ---

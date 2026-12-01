@@ -135,13 +135,16 @@ steps run in parallel, and the flow waits for all of them before the next.
 
 ```markdown
 ---
-trigger: manual          # manual | schedule | webhook
+trigger: manual          # manual | schedule | webhook | email | flow | once | watch | storage
 schedule: "0 9 * * 1"    # cron, when trigger: schedule
 timezone: Australia/Sydney
+owner: ana@example.com   # who answers for it; else the workspace's, else the account's
 model: default           # a default for every step here
 effort: low
 overlap: skip            # skip | queue — what a second run does while one is live
 priority: normal         # high | normal | low — where its runs stand in the queue
+compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }  # optional: what one run may hold at once
+a2a: { publish: false }  # true: outside agents may call it over A2A (admin only; callers need an A2A key; an agent with a secret and Bash needs accept_risk: [agent])
 ---
 
 1. [[researcher]] — Find three sources on {{topic}}.
@@ -161,23 +164,32 @@ Indented under a step, any of:
 | | |
 |---|---|
 | `approve: true` | stop for a human (`!` is shorthand for this) |
-| `when: <condition>` | run only if it holds |
+| `when: <MARKER>` | run only if a line of the previous result begins with it |
+| `when: rows of <path>` | run only if that CSV has a data row — for the steps after an `each:` |
 | `case: <value>` / `else: true` | branch on the previous step's result |
 | `retry: 2` | re-run on failure, up to 5 |
 | `timeout: 900` | seconds before the step is cut off |
-| `verify: <shell>` | the step fails unless the command exits 0 |
+| `verify: <shell>` | the step fails unless the command exits 0; the reply is in `$FOLDRUN_REPLY_FILE`, this attempt's id in `$FOLDRUN_STEP_ATTEMPT_ID` (stamp proof with it: a retry must not pass on an earlier attempt's); one line written to `$FOLDRUN_FAIL_RUN_FILE` with a non-zero exit ends the whole run, no retry or rescue |
 | `verify: judge: <claim>` | a model grades the claim against the output |
 | `verify: contains:` / `not-contains:` / `matches:` / `file:` | the cheap checks, no shell |
 | `model:` / `effort:` | override the flow's default for this step |
+| `max_output_tokens:` | the longest one reply may be, in tokens, for this step |
 | `loop: 3` / `until: <condition>` | repeat until it holds, at most 5 |
-| `each: lines` · `each: rows of <path>` · `each: items` | run once per line / CSV row / JSON element of the previous result |
+| `each: lines` | run once per line of the previous result |
+| `each: rows of <path>` | run once per CSV row |
 | `max: 10` | cap how many iterations `each:` produces |
 | `on-fail: [[agent]]` | who handles it when this step fails |
-| `wait: 30m` · `wait: event` | pause; or hold until something POSTs the run's event URL |
+| `wait: 30m` | pause before running — `90s`, `30m`, `4h`, `3d` |
+| `wait: event` | hold until something POSTs the run's event URL; the body reaches the step |
 | `ask: <question>` | ask a human, use the answer |
 | `preview: draft/*.mdx` | what the approval box shows — paths under `storage/`, globs allowed |
 | `delegate: [[a]], [[b]]` | hand the step to whichever fits, up to 5 |
-| `output: json` | the reply ends with one JSON value; the next step gets it as data |
+| `output: json` | the reply ends with one JSON value; the next step gets it as data, `each: items` fans out over it |
+| `schema: {...}` | with `output: json` — the JSON Schema the value must satisfy; inline, a YAML block under the key, or a file path |
+| `each: items` | run once per element of the previous step's JSON array |
+| `parallel: 3` | how many `each:` instances run at once — default all |
+| `max_turns: 20` | the most model turns before the step is stopped, beside `budget:` and `timeout:` |
+| `limits: {web.search: 10}` | this step's call limits, over the agent's key by key |
 
 A `verify:` with no assertion prefix is a **shell command**, not a sentence.
 `verify: the reply names the file it wrote` runs a program called `the` and
@@ -200,19 +212,30 @@ like.
 ---
 name: researcher
 description: Finds and summarises sources.
+owner: ana@example.com      # who answers for it; else the workspace's, else the account's
 model: default              # fast | default | max
 effort: low                 # how hard to think about it
 size: large                 # small | large | heavy — the sandbox it rents
-tools: [web, read, my-folder-tool]  # built-ins and your own tools/, one list
+media: text                 # text | as-is — an image handed to it: read into text (no image tokens) or looked at itself
+resources: { memory: 4Gi }  # optional: cpu, memory, disk in numbers, over the size class
+tools: [web, read, ask, peers, text, my-folder-tool]  # built-ins and your own tools/, one list; `ask` lets it ask you mid-step, `peers` lets it message the steps running beside it, `text` reads images, PDFs, office files and recordings as text, `docs` reads a library's current docs, `video` renders Remotion video
+second_model: openai/gpt-5.5  # with tools: [debate, review]: another provider's model argues an idea or reviews code, in foldrun code and cloud steps; only what the agent sends it leaves
 disallowedTools: [Bash]     # subtract from what it would otherwise have
-skills: [house-style]       # from skills/
+skills: [house-style]       # from skills/, the library, or the platform's gallery (modern-website, xlsx, pdf, data-analysis, … — `foldrun gallery` lists them; by name only)
+hooks: [no-force-push]      # from hooks/ or the library: code at every tool call
 scripts: [summarise.py]     # from scripts/, each becomes a callable tool
 apis: [{ name: crm }]       # an HTTP API, as a tool
 mcpServers: {}              # an MCP server, as a tool
-agents: [writer]            # colleagues this one may consult
-secrets: [CRM_TOKEN]        # from the vault — never written in these files
-provider: {}                # BYOK: your own model credential
-permissionMode: plan        # plan first, act once approved
+remotes: []                 # outside A2A agents [{name, card, secret?}] — the a2a_send/status/reply/cancel tools
+agents: [writer]            # colleagues this one may consult (an answer, no tools)
+subagents: [researcher]     # colleagues it may delegate a job to (own context, own tools ≤ its own)
+sandbox: own                # delegated to: run each job in its own sandbox (own tools, secrets, network)
+secrets: [CRM_TOKEN]        # keys the agent uses itself; a tool's own come with the tool
+limits: {web.search: 40, crm: 20, calls: 300}  # per step; a call past a limit is refused, never run
+network: [api.example.com]  # sites its sandbox may reach, added to the trusted list; open | trusted | none
+timezone: Australia/Sydney  # the calendar it works to — IANA name or UTC+10
+provider: {}                # BYOK for this agent, where the platform allows own keys (models.byok); account-wide: `foldrun account model set`
+permissionMode: plan        # plan = read-only, whatever else is granted
 runtime:                    # only if scripts need packages
   packages: [requests]
   system: [ffmpeg]          # Debian packages, apt-installed before the step
@@ -223,6 +246,10 @@ You research a topic and report what you found...
 
 Only `name` and the prose are required. Every other field widens or narrows
 what the agent can reach, and the default is narrow.
+
+`timezone:` is nearest-wins all the way down: the agent's own, else its
+flow's, else the project's AGENTS.md, else the account's, else UTC. It sets
+`TZ` and the date the agent is told, so a Sydney desk stamps the Sydney date.
 
 `runtime:` installs pip/npm packages in the sandbox each agent runs in. Pin
 versions the normal way (`pandas>=2`, `lodash@^4`). `system:` adds Debian

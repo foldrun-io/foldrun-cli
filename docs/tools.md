@@ -38,9 +38,9 @@ carries one, and a `/where cloud` turn says cloud once and tags nothing.
 | Install | `install`, `mcp__foldrun_install__install` | sandbox / outside sandbox |
 | Find symbol | `Symbols`, `symbols`, `mcp__foldrun_symbols__symbols` | no tag |
 | Search the web (Fetch, Browse by its action; `web_search`, `web_fetch` and `web_browse` name it themselves; a bare `web` call is plain Web when neither the recorded display nor the input names the action) | `web`, `web_search`, `web_fetch`, `web_browse`, `WebSearch`, `WebFetch` | cloud; outside sandbox from this computer (`/where web here`) |
-| Extract (Transcribe for audio and video) | `extract_text`, `mcp__foldrun_text__extract_text`, `foldrun_extract` | cloud / outside sandbox |
+| Extract (Transcribe for audio and video; granted by `text`) | `extract_text`, `mcp__foldrun_text__extract_text`, `foldrun_extract` | cloud / outside sandbox |
 | Read docs | `docs`, `docs_read` (foldrun's own docs too, library `foldrun`) | cloud |
-| Generate | `video`, `generate`, `foldrun_generate` | cloud / outside sandbox |
+| Generate | `video` (`generate` and `foldrun_generate` are reserved for the `generate` tool, not shipped yet) | cloud / outside sandbox |
 | Debate | `debate`, `foldrun_debate`, `mcp__foldrun_second__debate` | cloud / outside sandbox |
 | Review | `review`, `foldrun_review`, `mcp__foldrun_second__review` | cloud / outside sandbox |
 | Ask you | `ask`, `ask_person`, `mcp__foldrun_ask__ask_person` | no tag |
@@ -59,7 +59,7 @@ carries one, and a `/where cloud` turn says cloud once and tags nothing.
 | Task status | `a2a_status` | cloud |
 | Reply | `a2a_reply` | cloud |
 | Cancel task | `a2a_cancel` | cloud |
-| Message a session | `session_send` | no tag |
+| Message a session | `session_send`, `mcp__foldrun_peers__session_send` | no tag |
 
 ## `outward: true` — the tool changes something that is not ours
 

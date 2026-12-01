@@ -80,8 +80,8 @@ A `webhook` flow has a hook URL —
 `/v1/hooks/<account>/<workspace>/<flow>?token=…` — and an `email` flow an
 inbox URL of the same shape. The token is derived, not stored; rotating it
 (`POST …/hooks/<flow>/rotate`) stops every old URL at once. A flow with
-`signature: github | stripe | slack | hmac` and a `signing_secret:` also has
-the provider's signature checked, and a Slack `url_verification` body is
+`signature: standard | github | stripe | slack | hmac` and a `signing_secret:` also has
+the sender's signature checked ([flows](flows#checking-any-senders-signature)), and a Slack `url_verification` body is
 answered with its challenge and starts nothing.
 
 ## Chaining

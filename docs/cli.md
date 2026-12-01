@@ -1254,7 +1254,7 @@ Tool words on lines: a sub-agent is **Delegate**, the plan (TodoWrite) is
 **Todos**, the `web` tool is **Search the web**, **Fetch** or **Browse** by
 its action, reading the docs is **Read docs**, LS is **List**, and
 `ask_person`, `debate`, `review`, `peers_message`, `web_search`, `web_fetch`,
-`foldrun_extract` and `foldrun_generate` read **Ask you**, **Debate**,
+`foldrun_extract` (and, once it ships, `foldrun_generate`) read **Ask you**, **Debate**,
 **Review**, **Message a peer**, **Search the web**, **Fetch**, **Extract**
 (**Transcribe** for audio and video) and **Generate**. A cloud turn's tools
 use the same titles as a local turn. An MCP tool of your own

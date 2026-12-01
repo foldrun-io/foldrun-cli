@@ -392,7 +392,7 @@ and only when the page came back.
 ### Server tool: a file at a URL, as text
 
 `foldrun_extract_20261129` (`foldrun_extract`) is foldrun's own: it reads the
-file at a URL as text, the way an agent's `extract` tool does. PDFs, Word,
+file at a URL as text, the way an agent's `text` tool (`extract_text`) does. PDFs, Word,
 Excel and PowerPoint files, pages scanned as images (read by OCR), and audio
 or video (transcribed). The model gives `url`, and may add `lang` (`en`, `fa`
 or `auto`, the default) and `ocr` (`auto`, the default, `always` or `never`).
