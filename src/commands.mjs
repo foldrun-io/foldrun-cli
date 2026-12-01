@@ -22,6 +22,7 @@ import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { trace, traceProcess, turnTrace, plainUrl } from "./code-trace.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
+import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
@@ -3816,6 +3817,13 @@ export function toolSummary(input) {
  */
 let codeView = null;
 
+/** The cloud turn's start (timed phases, first-minute notes, the silence line): set by codeTurn, read by printNew. @type {ReturnType<typeof cloudStart> | null} */
+let cloudNow = null;
+/** @param {ReturnType<typeof cloudStart> | null} start Exported for tests. */
+export function setCloudStart(start) {
+  cloudNow = start;
+}
+
 /** A git --stat line in colour: the file white, + green, - red, the total grey. */
 function statLine(/** @type {string} */ line) {
   const m = /^(.*?)(\s*\|\s*)(\d+|Bin[^]*?)\s*(\+*)(-*)$/.exec(line);
@@ -4349,7 +4357,12 @@ export function printNew(run, seen, open = new Map(), { skipResult = false, quie
   for (const { i, step, e } of fresh) {
     runEventSink?.(e, step);
     const note = e.type === "info";
-    if (note && quiet && !REFUSED_NOTE.test(String(e.text ?? ""))) continue;
+    // A cloud turn's start: the phases are timed, and the setup notes that say what is happening show once, dim.
+    const startNote = cloudNow?.event(e);
+    if (note && quiet && !REFUSED_NOTE.test(String(e.text ?? ""))) {
+      if (startNote) liveLog(startNote);
+      continue;
+    }
     if (step === replying && e.type === "text") {
       // The result holds all the step's words: text already inside it is
       // printed with it, once (Codex).
@@ -17270,6 +17283,10 @@ async function codeTurn(s, task, include = []) {
   let seen = null;
   /** @type {Map<string, unknown> | null} */
   let open = null;
+  /** @type {ReturnType<typeof cloudStart> | null} */
+  let phases = null;
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  let phasesTimer;
   try {
     const pack = await packFolder(dir);
     const { packed } = pack;
@@ -17316,6 +17333,7 @@ async function codeTurn(s, task, include = []) {
       console.log(`  ${c.dim("not sent — nothing left this computer")}\n`);
       return "cancelled";
     }
+    phases = cloudStart({ say: (l) => liveLog(l), dim: (t) => c.dim(t) });
     const snap = await pushPacked(url, flags, ws, packed);
     console.log(`  ${c.cyan("↑")} ${c.grey(`sent the folder · ${packed.files} file${packed.files === 1 ? "" : "s"} · ${formatBytes(packed.bytes)}${snap.reused && s.turns ? " · unchanged since the last turn" : ""}`)}`);
     if (cancel.asked) return "cancelled";
@@ -17352,6 +17370,7 @@ async function codeTurn(s, task, include = []) {
     }
     cancel.runId = runId;
     tt.event("cloud_run", { runId, ...(started.test ? { test: true } : {}), ...(started?.recovered ? { recovered: true } : {}) });
+    phases.created();
     if (cancel.asked) stop(); // pressed while the run was being started
     s.lastRun = runId;
     console.log(`${taggedLine(`  ${c.violet("◆")}`, `${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`, c.grey, "", "cloud")}\n`);
@@ -17360,7 +17379,10 @@ async function codeTurn(s, task, include = []) {
     open = new Map();
     const view = { skipResult: true, quiet: flags.verbose !== true };
     codeView = { agent };
+    cloudNow = phases;
     bareRow = null;
+    phasesTimer = setInterval(() => phases?.tick(), 1000);
+    phasesTimer.unref?.();
     stopTicker = startTicker(Date.now(), () => typeAhead.text(), () => (typeAhead.running() ? QUEUE_HINT : ""), { input: Boolean(process.stdin.isTTY) });
     printNew(run, seen, open, view);
     // A question the cloud agent asks (tools: [ask], FOL-298): put here, as a local one is, and the answer sent to
@@ -17437,6 +17459,7 @@ async function codeTurn(s, task, include = []) {
         });
         tt.event("cloud_frame", { status: String(r?.status ?? "?") });
       } catch { /* a log must not change the turn */ }
+      phases?.frame(r);
       // The question on the screen, answered elsewhere or given up on, or the run over: taken back.
       if (live) {
         const now = (Array.isArray(r?.steps) ? r.steps : []).flatMap((/** @type {any} */ st) => (Array.isArray(st?.questions) ? st.questions : [])).find((/** @type {any} */ x) => x?.id === live?.id);
@@ -17587,6 +17610,9 @@ async function codeTurn(s, task, include = []) {
     throw err;
   } finally {
     tt.end(ttErr ? "error" : cancel.asked ? "stopped" : String(run?.status ?? "ended"), ttErr);
+    clearInterval(phasesTimer);
+    cloudNow = null;
+    phases?.end(cancel.asked ? "stopped" : run && !isLive(run) ? String(run.status) : "error");
     flushBare();
     stopTicker();
     await keyboardBack();
