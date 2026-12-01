@@ -179,3 +179,11 @@ test("lines that are valid JSON but not a message are skipped", () => {
     assert.equal(lineText(l, "codex"), null, l);
   }
 });
+
+test("a cloud job is a conversation named after its session, valid as a context id", async () => {
+  const { cloudJobContext } = await import("../src/commands.mjs");
+  const id = cloudJobContext("code-8dcde1eb5204dc5f", 2, "11111111-2222-3333-4444-555555555555");
+  assert.match(id, /^[\x21-\x7e]{1,200}$/);
+  assert.equal(id, "code-8dcde1eb5204dc5f.job2-111111");
+  assert.match(cloudJobContext("x".repeat(300), 1, "r".repeat(40)), /^[\x21-\x7e]{1,200}$/);
+});

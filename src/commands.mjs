@@ -10563,6 +10563,8 @@ async function sessionsCmd(positional, flags, layout) {
   if (verb === "send") {
     const text = positional.slice(2).join(" ").trim();
     if (!context || !text) throw new Error('`foldrun sessions send <conversation> "…"` — the conversation id `foldrun code` shows in its session line');
+    // A run id is not a conversation: nobody reads what is sent to one, yet the platform answers "sent".
+    if (/^run-[a-z0-9]+-[a-z0-9]+$/i.test(context)) throw new Error(`${context} is a run, not a conversation — a message to it would never be read. A cloud job's conversation id is shown when it starts (and by foldrun sessions); a message to it waits for its next turn.`);
     const from = typeof flags.from === "string" ? flags.from : undefined;
     // A Claude Code or Codex session (`claude:<id>`, `codex:<id>`): no inbox, so the plan's model answers from the end
     // of its transcript on this computer, through the sign-in and paid by the plan (code-peers.mjs). Nothing is written to it.
@@ -21768,6 +21770,16 @@ function stopCloudPool(s, pool, at) {
   })();
 }
 
+/**
+ * The conversation a cloud job is, named after the koder session that started it and the job: a message sent to it with
+ * `foldrun sessions send` waits for that conversation's next turn. 1–200 printable ASCII characters, no spaces.
+ * @param {string} parent @param {number} n @param {string} request
+ */
+export function cloudJobContext(parent, n, request) {
+  const tail = `.job${n}-${String(request).replace(/[^A-Za-z0-9]/g, "").slice(0, 6)}`;
+  return `${String(parent).replace(/[^\x21-\x7e]/g, "").slice(0, 200 - tail.length)}${tail}`;
+}
+
 /** The account's room on the platform now, for the agent; "" when it cannot be read in a few seconds. */
 async function cloudRoom(/** @type {any} */ s) {
   try {
@@ -21844,7 +21856,7 @@ export async function startCloudJobs(s, job, signal, h) {
   // All at once: the platform lines up what it has no room for (FOL-382). Each run is the turn's as soon as its
   // id is read — a slow sibling never hides it from a stop (Codex).
   const numbers = job.tasks.map(() => pool.next++);
-  /** @type {Array<{ n: number, id: string, task: string }>} */
+  /** @type {Array<{ n: number, id: string, task: string, context?: string }>} */
   const started = [];
   /** @type {Array<{ n: number, task: string, why: string, unknown?: boolean, gone?: boolean, request?: string }>} */
   const refused = [];
@@ -21856,7 +21868,10 @@ export async function startCloudJobs(s, job, signal, h) {
       const request = crypto.randomUUID();
       try {
         // Not sent after a stop; once sent, its answer is read, so the run it started is known and can be stopped (Codex).
-        const got = await startRun(url, flags, ws, agent, { task, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
+        // The job is a conversation of its own, named after this session: it is listed by `foldrun sessions`, and a message
+        // to it waits for its next turn (a run id is not a conversation, and a message to one went nowhere).
+        const jobContext = cloudJobContext(String(s.context), n, request);
+        const got = await startRun(url, flags, ws, agent, { task, context: jobContext, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
@@ -21866,7 +21881,7 @@ export async function startCloudJobs(s, job, signal, h) {
         /** @type {CloudJob} */
         const j = { n, id, task, folder: job.folder, agent, ...(where.rel ? { dir: where.dir, at: where.rel } : {}), ...("id" in where && where.id ? { dir: where.dir, repoId: where.id } : {}), done: false, settled: false, counted: false, run: null, finished: Promise.resolve() };
         pool.jobs.push(j);
-        started.push({ n, id, task });
+        started.push({ n, id, task, context: jobContext });
         liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now() });
         // Started after the turn's stop: stopped now (the stop already sent named only the runs known then).
         if (signal.aborted) {
@@ -21899,7 +21914,7 @@ export async function startCloudJobs(s, job, signal, h) {
     return { text: `Stopped by the person.${started.length ? ` The cloud runs were told to stop: ${started.map((r) => r.id).join(", ")}.` : unsureHere ? " A start whose answer did not come may have started a run: foldrun runs shows it." : deleted.length ? "" : " Nothing was started."}${deleted.map((r) => `\n#${r.n} WAS started and its run has since been deleted (${r.why}) — it is not running; do not start it again unless asked.`).join("")}${refused.filter((r) => r.unknown).map((r) => `\nWhether #${r.n} started is UNKNOWN — request ${r.request}: \`foldrun runs --request ${r.request} --to ${ws}\` shows its run, if any.`).join("")} Nothing was put into the folder.`, isError: true };
   }
   h.say(() => {
-    for (const r of started) console.log(`  ${c.violet("☁")} ${c.white(`cloud run #${r.n}`)} ${c.grey(`· ${r.id} ·`)} ${c.grey(clipLine(plainText(r.task)))}`);
+    for (const r of started) console.log(`  ${c.violet("☁")} ${c.white(`cloud run #${r.n}`)} ${c.grey(`· ${r.id} · ${r.context ?? ""} ·`)} ${c.grey(clipLine(plainText(r.task)))}`);
     for (const r of refused) console.log(`  ${c.red("✗")} ${c.white(`cloud run #${r.n}`)} ${c.grey(r.unknown ? `start UNKNOWN: ${clipLine(r.why)}` : r.gone ? `started, since deleted: ${clipLine(r.why)}` : `not started: ${clipLine(r.why)}`)}`);
   });
   const text = cloudStartedText({ started, refused, unsure: unsureHere, room, folder: job.folder, running: cloudRunning(pool), ws: String(ws) });
