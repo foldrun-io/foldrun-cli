@@ -1114,6 +1114,7 @@ async function workerMain() {
         localSandbox: walls,
         readable: (/** @type {string} */ f) => inside(f),
         maxTurns: job.maxTurns,
+        ...(job.commandLimits ? { commandLimits: job.commandLimits } : {}),
         // Its own tools, on its own copy: nothing it does reaches the person's folder, so nothing is asked.
         canUseTool: async (/** @type {string} */ name, /** @type {Record<string, any>} */ inp) => {
           if (!job.tools.includes(name)) return { behavior: "deny", message: `${name} is not one of your tools (${job.tools.join(", ")}).` };
