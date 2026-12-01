@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [41.4.1] — 2026-12-01
+
+- fix(code): a script turn's refusal says what was wrong, not --yes (FOL-634) (#437) ([855a4e3](https://github.com/foldrun-io/foldrun-cli/commit/855a4e3))
+
+### deps
+
+- cross-spawn 7.1.2 (GHSA-ghv9-86vm-4v8m, critical: command injection on Windows) (#439) ([5d02971](https://github.com/foldrun-io/foldrun-cli/commit/5d02971))
+
 ## [41.4.0] — 2026-12-01
 
 - feat(code): one title per tool on every line, from core's table, with one quiet place tag (FOL-608) (#435) ([f8814e9](https://github.com/foldrun-io/foldrun-cli/commit/f8814e9))
