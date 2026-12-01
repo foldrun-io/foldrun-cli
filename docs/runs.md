@@ -862,7 +862,8 @@ What follows from it:
   held with the account's daily limit — each call at the most it could cost —
   so calls at once cannot pass it together. A run past it is refused at its
   next model call. None is set by default. `GET /v1/customers/usage?days=7`
-  and `foldrun customers usage` show what each customer was charged.
+  and `foldrun customers usage` show what each customer was charged, to a
+  caller with every project: the list is the whole account's.
 - **Blocked.** An admin with every project can block a customer
   (Settings → API keys → Customers, `foldrun customers block <id>`, or
   `PUT /v1/customers/<id>/block`). Its runs are refused at start (`403`,

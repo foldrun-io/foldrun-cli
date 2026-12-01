@@ -12,6 +12,19 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.2.0] — 2026-12-01
+
+- feat(code): koder knows how to share the project and use its shared agent (FOL-550) (#464) ([e04a1df](https://github.com/foldrun-io/foldrun-cli/commit/e04a1df))
+- feat(code): sweep kept cloud patches (14 days) and orphan worker copies at session start (#465) ([7f80633](https://github.com/foldrun-io/foldrun-cli/commit/7f80633))
+
+### docs
+
+- sync — customer spend needs every project (FOL-649) (#468) ([ded5254](https://github.com/foldrun-io/foldrun-cli/commit/ded5254))
+
+### test
+
+- run code-sweep in npm test, idle module ceiling 66 (#465 broke main CI) (#469) ([ebd19bb](https://github.com/foldrun-io/foldrun-cli/commit/ebd19bb))
+
 ## [44.1.1] — 2026-12-01
 
 ### ci
