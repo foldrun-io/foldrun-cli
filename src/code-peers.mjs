@@ -257,7 +257,8 @@ export function hookOutput(msgs) {
 }
 
 /** The hook's command, as written in Claude Code's settings. */
-export const HOOK_COMMAND = "foldrun sessions hook claude";
+/** Quiet when this computer's foldrun is older and has no such command: a missing hook must never put an error on every prompt. */
+export const HOOK_COMMAND = "foldrun sessions hook claude 2>/dev/null || true";
 
 /** Add the hook to a Claude Code settings file (kept as it is otherwise; once). @param {string} file @returns {"added" | "already"} */
 export function installClaudeHook(file) {
@@ -269,7 +270,7 @@ export function installClaudeHook(file) {
     if (/** @type {any} */ (e)?.code !== "ENOENT") throw new Error(`${file} is not readable JSON — left as it is`);
   }
   const list = ((s.hooks ??= {}).UserPromptSubmit ??= []);
-  if (JSON.stringify(list).includes(HOOK_COMMAND)) return "already";
+  if (JSON.stringify(list).includes("foldrun sessions hook claude")) return "already";
   list.push({ hooks: [{ type: "command", command: HOOK_COMMAND }] });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(s, null, 2) + "\n");
