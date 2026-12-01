@@ -241,9 +241,9 @@ export async function shareCmd(args, flags, d) {
       said = r.sent === false ? `invited ${email} as an editor of ${ws} — the mail did not go (${r.sendError ?? "no mail"}); the join line below takes the invite too` : `invited ${email} as an editor of ${ws} (mailed)`;
     } else if (Array.isArray(m.workspaces) && !m.workspaces.includes(ws)) {
       await remoteCall(url, flags, `/v1/team/members/${encodeURIComponent(m.id)}`, { method: "PATCH", body: JSON.stringify({ workspaces: [...m.workspaces, ws] }) });
-      said = `${email} can now open ${ws}${m.role === "viewer" ? " — as a viewer: they read the session; an admin makes them an editor to take turns" : ""}`;
+      said = `${email} can now open ${ws}${m.role === "viewer" ? ` — as a viewer: they read the session; \`foldrun team role ${email} editor\` (an admin) lets them take turns` : ""}`;
     } else {
-      said = `${email} is already in ${ws}${m.role === "viewer" ? " as a viewer (reads only)" : ""}`;
+      said = `${email} is already in ${ws}${m.role === "viewer" ? ` as a viewer (reads only) — \`foldrun team role ${email} editor\` (an admin) lets them take turns` : ""}`;
     }
   } catch (err) {
     const status = /** @type {any} */ (err)?.status;

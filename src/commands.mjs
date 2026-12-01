@@ -10649,6 +10649,8 @@ function wrap(text, width) {
 function platformFor(flags, what) {
   const url = remoteUrl(flags);
   if (!url) {
+    // Inside koder's sandbox the person's sign-in is hidden on purpose: the person is signed in, the sandbox is the wall.
+    if (process.env.FOLDRUN_IN_SANDBOX === "1") throw new Error(`\`foldrun ${what}\` needs your foldrun sign-in, which koder's sandbox hides from the commands it runs — run it outside the sandbox (the agent asks you first), or in your own terminal`);
     throw new Error(
       `\`foldrun ${what}\` reads a running platform — \`foldrun login\`, or pass --url <url> (or set FOLDRUN_URL)`,
     );

@@ -317,7 +317,7 @@ test("a site for the sandbox: a name or a *.name, never an address, a path or a 
 test("what a command inside the sandbox starts with: the person's environment less what holds a key", async () => {
   const { sandboxEnv } = await import("../src/code-sandbox.mjs");
   const got = sandboxEnv({ PATH: "/usr/bin", HOME: "/h", JAVA_HOME: "/j", EDITOR: "vi", GH_TOKEN: "x", AWS_SECRET_ACCESS_KEY: "y", NPM_CONFIG_REGISTRY: "https://registry.npmjs.org", DATABASE_URL: "postgres://u:pw@db/x", SSH_AUTH_SOCK: "/tmp/agent", HARMLESS: "sk-live-looks-like-a-key", GONE: undefined });
-  assert.deepEqual(Object.keys(got.env).sort(), ["EDITOR", "HOME", "JAVA_HOME", "NPM_CONFIG_REGISTRY", "PATH"]);
+  assert.deepEqual(Object.keys(got.env).sort(), ["EDITOR", "FOLDRUN_IN_SANDBOX", "HOME", "JAVA_HOME", "NPM_CONFIG_REGISTRY", "PATH"]);
   assert.deepEqual(got.kept, ["AWS_SECRET_ACCESS_KEY", "DATABASE_URL", "GH_TOKEN", "HARMLESS", "SSH_AUTH_SOCK"]);
 });
 
