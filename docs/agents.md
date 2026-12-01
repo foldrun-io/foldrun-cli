@@ -47,8 +47,8 @@ what the agent can reach, and the default is narrow.
 
 The fields that govern an agent or guard it may be grouped under the job
 they do. `governance:` holds `owner` and `budget`; `guardrail:` holds
-`limits`, `network`, `hooks`, `disallowedTools`, `permissionMode` and
-`secrets`:
+`limits`, `network`, `hooks`, `disallowedTools`, `permissionMode`,
+`secrets`, `sandbox` and `resources`:
 
 ```yaml
 ---
@@ -69,7 +69,7 @@ refused. See [The four jobs](four-jobs).
 
 | field | values | |
 |---|---|---|
-| `model` | `fast` \| `default` \| `max`, an alias (`opus`), or a full id | a **tier**, so agents don't rot when models are renamed. Synonyms land on their tier: `small`/`cheap` → fast, `large`/`best` → max |
+| `model` | `fast` \| `default` \| `max`, an alias (`opus`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a **tier**, so agents don't rot when models are renamed. Synonyms land on their tier: `small`/`cheap` → fast, `large`/`best` → max |
 | `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. Unset leaves the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
 | `max_output_tokens` | a whole number, 1 to 1048576 | the longest one model reply may be, in tokens — on every provider, each under its own name. Lower keeps replies short, cheap and quick; higher lets an agent that writes long documents finish one in a reply. A flow or a step may set its own. On [foldrun's models](providers#foldruns-models) the price list's ceiling for the model applies too (the lower wins; above it is a [check warning](checks#config-output-fitted)); unset there is the ceiling, and elsewhere the runtime's default |
 | `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud steps. In a `foldrun code` session, `/model second` sets it and the tools in one save |
@@ -105,8 +105,10 @@ the point of the week; a step that weighs two arguments and picks one is not.
 | `permissionMode` | `plan` makes the run read-only, whatever else was granted |
 | `web` | the `web` tool's settings: `actions:` — which of its eight it may use (all when absent) — and who does each, `web: {search: brave, fetch: jina, browse: browserbase, crawl: firecrawl}`, with the key named in the vault. Unset is foldrun's own. `search:` also takes a block of the own engine's settings — engines, categories, safesearch, plugins ([Tools](tools#tuning-the-accounts-own-engine)); `browse:` a block of the browser's ([below](#webbrowse--which-browser-and-how-it-presents-itself)), and `browse:` alone cascades from `AGENTS.md`. The providers and their keys: [Tools](tools#reaching-the-web). A per-action key outside the block is not read — `check` errors on it |
 
-The built-ins, by what they reach. Only **Web** talks to an outside vendor, so
-only Web takes a provider:
+The built-ins, by what they reach. **Web** is the one whose outside vendor
+you choose, so it is the one with a provider setting (debate and review name
+their other model in `second_model:`). The gallery adds `docs` and `video`
+([tools](tools#the-gallery--platform-maintained-tools-and-skills)):
 
 | category | grant | gives | provider |
 |---|---|---|---|

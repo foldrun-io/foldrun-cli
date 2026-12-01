@@ -1631,10 +1631,35 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
   } catch {
     // no provider table: the provider-side search warning is skipped
   }
+  // A delivery hook (on: delivery) runs at a webhook's door, named in a
+  // flow's hooks:; a step hook is an agent's or AGENTS.md's. Each in the
+  // wrong place is an error: a flow would refuse every delivery, and an
+  // agent would run without the guard it names.
+  const onOf = (n) => h.resolveHooks({ workspaceRoot: workspace, libraryRoot, names: [n] }).hooks[0]?.on;
+  const wrongPlace = (where, names, door) => {
+    for (const n of names) {
+      const on = onOf(n);
+      if (!on) continue;
+      if (door && on !== "delivery") note("error", where, `hooks: [${n}] — ${n} is on: ${on}, a step's hook; a flow's hooks: are delivery hooks (on: delivery), run at its webhook before any run`);
+      if (!door && on === "delivery") note("error", where, `hooks: [${n}] — ${n} is a delivery hook (on: delivery); it runs at a webhook flow's door — name it in that flow's hooks:, not here`);
+    }
+  };
+  wrongPlace("account AGENTS.md", accountNames, false);
+  wrongPlace("AGENTS.md", workspaceNames, false);
+  for (const file of ls(path.join(workspace, "flows")).filter((f) => f.endsWith(".md"))) {
+    const f = front(path.join(workspace, "flows", file));
+    const names = h.hookNames(f.hooks);
+    if (!names.length) continue;
+    const where = `flows/${file}`;
+    if (f.trigger !== "webhook") note("warn", where, `hooks: — delivery hooks run only at a webhook's door; this flow's trigger is ${f.trigger ?? "manual"}, so they never run`);
+    missing(where, names);
+    wrongPlace(where, names, true);
+  }
   for (const a of agents) {
     const f = front(path.join(workspace, "agents", a.name, "agent.md"));
     const own = h.hookNames(f.hooks);
     missing(`agents/${a.name}`, own);
+    wrongPlace(`agents/${a.name}`, own, false);
     if (!resolveSearch || !f.web || typeof f.web !== "object" || Array.isArray(f.web)) continue;
     const { hooks } = h.resolveHooks({ workspaceRoot: workspace, libraryRoot, names: [...accountNames, ...workspaceNames, ...own] });
     const gates = hooks.filter((x) => x.on === "tool.call").map((x) => x.name);
@@ -9697,12 +9722,14 @@ function printTriggerEvents(events, limit) {
  *  authentic, before any flow rule had a say. */
 function printTriggerDeliveries(deliveries, limit) {
   if (!deliveries.length) return;
-  const refused = deliveries.filter((d) => d.outcome !== "accepted" && d.outcome !== "dropped").length;
+  // `answered`: a delivery hook replied and started nothing (a URL check) — not a refusal.
+  const fine = (o) => o === "accepted" || o === "dropped" || o === "answered";
+  const refused = deliveries.filter((d) => !fine(d.outcome)).length;
   const shown = deliveries.slice(0, limit);
   const w = Math.max(...shown.map((d) => String(d.flow ?? "").length));
   console.log(`\n  ${c.bold("deliveries at the hook and inbox URLs")}${refused ? c.red(` · ${refused} refused before any flow rule applied`) : ""}${deliveries.length > shown.length ? c.dim(` (${shown.length} of ${deliveries.length} — --limit <n> for more)`) : ""}`);
   for (const d of shown) {
-    const bad = d.outcome !== "accepted" && d.outcome !== "dropped";
+    const bad = !fine(d.outcome);
     const outcome = `${d.outcome}${d.count > 1 ? ` ×${d.count}` : ""}`;
     console.log(`    ${c.dim(triggerStamp(d.t))}  ${pad(String(d.flow ?? ""), w)}  ${bad ? c.red(outcome) : d.outcome === "accepted" ? c.green(outcome) : c.dim(outcome)}  ${c.dim(firstLine(d.detail ?? "", 90))}`);
   }
@@ -13785,6 +13812,7 @@ const HOOK_ANSWER = {
   "tool.result": `{}`,
   "step.start": `{}`,
   "step.end": `{}`,
+  delivery: `{ start: true }`,
 };
 
 /** A sample event per kind, for `hook test` with no --event. */
@@ -13793,9 +13821,44 @@ const HOOK_SAMPLE = {
   "tool.result": { tool: { name: "Bash", input: { command: "ls" }, result: "agent.md\n" } },
   "step.start": { prompt: "Find three sources." },
   "step.end": { reply: "Done." },
+  delivery: { method: "POST", url: "https://example.com/v1/hooks/acme/sales/inbound?token=test", headers: { "content-type": "application/json" }, body: '{"event":"test"}', secrets: {} },
 };
 
+/** A delivery hook's run.mjs: a function the door calls, not a process. */
+function doorRunTemplate(name) {
+  return `// ${name} — a foldrun delivery hook (on: delivery): your code at a flow's
+// webhook, before any run exists. It runs in a sandboxed JavaScript engine on
+// foldrun's servers: no Node, no filesystem, no network, no import — only what
+// it is handed. It answers at once (one second unless hook.md's timeout: says
+// up to three).
+//
+// req:     { method, url, path, query, headers, body, bodyBase64?,
+//            formPairs, form, json, secrets }
+//          headers are lower case; secrets are the ones hook.md lists.
+// foldrun: hmac(alg, key, data, enc), hash(alg, data, enc), equal(a, b),
+//          toBase64(s), fromBase64(s), now()
+//          alg sha1|sha256|sha512; key/data a string, {base64} or {hex};
+//          enc hex|base64|base64url. Compare signatures with equal().
+//
+// Answer one of:
+//   { start: true }                                 start the run
+//   { refuse: "why", status: 403 }                  refuse (400-499)
+//   { respond: { status, headers, body } }          answer the sender, no run
+//   { respond: { ... }, start: true }               answer, and start
+//   input: "..." beside start hands the run that text instead of the body.
+// A throw, a timeout or any other answer refuses the delivery.
+
+export default function (req, foldrun) {
+  // Decide here. This one starts every delivery.
+  void req;
+  void foldrun;
+  return ${HOOK_ANSWER.delivery};
+}
+`;
+}
+
 function hookRunTemplate(name, on) {
+  if (on === "delivery") return doorRunTemplate(name);
   return `// ${name} — a foldrun hook (on: ${on}). Self-contained: Node's built-ins only,
 // no relative imports — it runs from a copy taken when the step starts.
 //
@@ -13925,7 +13988,7 @@ async function hookLsCmd(flags, layout) {
 async function hookAddCmd(positional, flags, layout) {
   const h = await needHooksCore();
   const name = positional[1];
-  if (!name) throw new Error("which hook? `foldrun hook add <name> --on tool.call|tool.result|step.start|step.end`");
+  if (!name) throw new Error("which hook? `foldrun hook add <name> --on tool.call|tool.result|step.start|step.end|delivery`");
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) {
     throw new Error(`"${name}" is not a hook name — lowercase letters, digits and dashes, e.g. no-rm-rf`);
   }
@@ -13944,6 +14007,7 @@ async function hookAddCmd(positional, flags, layout) {
     "---",
     `on: ${on}`,
     ...(tool ? [`tool: ${/[|*:]/.test(tool) ? JSON.stringify(tool) : tool}`] : []),
+    ...(on === "delivery" ? ["secrets: []          # vault secrets it is handed as req.secrets", "timeout: 1           # seconds, 1 to 3"] : []),
     `description: What ${name} checks, in one line.`,
     "---",
     "",
@@ -13959,7 +14023,7 @@ async function hookAddCmd(positional, flags, layout) {
   console.log(`    ${c.dim(`${rel}/hook.md`)}\n    ${c.dim(`${rel}/run.mjs`)}`);
   console.log(`\n  ${c.bold("Next")}
     edit ${path.join(where, "run.mjs")}
-    hooks: [${name}]${" ".repeat(4)}${c.dim("in an agent's frontmatter — or in AGENTS.md for every agent")}
+    hooks: [${name}]${" ".repeat(4)}${c.dim(on === "delivery" ? "in a webhook flow's frontmatter — it runs at the door, before any run" : "in an agent's frontmatter — or in AGENTS.md for every agent")}
     foldrun hook test ${name}${" ".repeat(4)}${c.dim("run it on a sample event, here")}\n`);
   return 0;
 }
@@ -13978,6 +14042,7 @@ function readHookEvent(raw, on) {
 }
 
 function printHookAnswer(name, on, a, where) {
+  if (on === "delivery") return printDoorAnswer(name, a, where);
   const mark = !a.ok ? c.red("✗") : a.decision === "deny" ? c.amber("■") : c.green("✓");
   console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${on ?? "?"} · ${where} · ${a.ms ?? 0}ms`)}`);
   if (!a.ok) console.log(`  ${c.red("failed")}  ${a.failure ?? "no reason given"}${on === "tool.call" || on === "step.start" ? c.dim(" — a gate that fails refuses") : ""}`);
@@ -13989,6 +14054,42 @@ function printHookAnswer(name, on, a, where) {
   if (a.note) console.log(`  ${pad("note", 9)} ${a.note}`);
   console.log();
   return a.ok ? 0 : 1;
+}
+
+/** A delivery hook's answer: what the sender would hear, and whether a run starts. */
+function printDoorAnswer(name, a, where) {
+  const mark = !a.ok ? c.red("✗") : a.refuse ? c.amber("■") : c.green("✓");
+  console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`delivery · ${where} · ${a.ms ?? 0}ms`)}`);
+  if (!a.ok) console.log(`  ${c.red("failed")}  ${a.failure ?? "no reason given"}${c.dim(" — the delivery is refused")}`);
+  if (a.refuse) console.log(`  ${pad("refused", 9)} ${a.refuse.status} ${a.refuse.reason}`);
+  if (a.ok && !a.refuse) console.log(`  ${pad("run", 9)} ${a.start ? "starts" : c.dim("none")}`);
+  if (a.respond) {
+    console.log(`  ${pad("answers", 9)} ${a.respond.status} ${a.respond.headers?.["content-type"] ?? ""}`);
+    if (a.respond.body) console.log(`  ${pad("", 9)} ${a.respond.body.length > 400 ? `${a.respond.body.slice(0, 400)}…` : a.respond.body}`);
+  }
+  if (a.input !== undefined) console.log(`  ${pad("input", 9)} ${a.input}`);
+  for (const l of a.logs ?? []) console.log(`  ${pad("log", 9)} ${c.dim(l)}`);
+  console.log();
+  return a.ok ? 0 : 1;
+}
+
+/** A delivery hook, here, in the engine the door runs it in (core door.ts). */
+async function doorTestHere(def, event, where) {
+  let door;
+  try {
+    door = /** @type {any} */ (await import("@foldrun/core/door"));
+  } catch {
+    throw new Error("this CLI's @foldrun/core cannot run delivery hooks — update it (npm i -g foldrun@latest)");
+  }
+  const headers = {};
+  for (const [k, v] of Object.entries(event.headers ?? {})) if (typeof v === "string") headers[k.toLowerCase()] = v;
+  const secrets = {};
+  for (const [k, v] of Object.entries(event.secrets ?? {})) if (typeof v === "string") secrets[k] = v;
+  const req = door.doorRequest(
+    { method: String(event.method ?? "POST").toUpperCase(), url: String(event.url ?? "https://example.com/v1/hooks/test"), headers, body: Buffer.from(typeof event.body === "string" ? event.body : "") },
+    secrets,
+  );
+  return printDoorAnswer(def.name, await door.runDoorHook(def, req), where);
 }
 
 /**
@@ -14022,6 +14123,7 @@ async function hookTestCmd(positional, flags, layout) {
   const def = r.hooks[0];
   const { event, sample } = readHookEvent(flags.event, def.on);
   if (sample) console.log(`\n  ${c.dim(`no --event, so a sample ${def.on} event: ${JSON.stringify(event)}`)}`);
+  if (def.on === "delivery") return doorTestHere(def, event, def.scope === "account" ? "library" : path.basename(ws));
   const full = { event: def.on, hook: def.name, run_id: null, step: null, agent: null, workspace: path.basename(ws), ...event };
   const a = await h.runHook(def, full, { cwd: ws, env: process.env });
   return printHookAnswer(name, def.on, a, def.scope === "account" ? "library" : path.basename(ws));

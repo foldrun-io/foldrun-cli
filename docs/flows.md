@@ -369,7 +369,7 @@ normal outcome, recorded as one.
 | `after` / `on` | the flow to chain on, and whether on `completed` (default), `failed`, `blocked` or `any` |
 | `path` | the `storage/` prefix to watch, for `trigger: storage` |
 | `url` / `every` | what to poll and how often (default 15m), for `trigger: watch` |
-| `signature` / `signing_secret` | `github` \| `stripe` \| `slack` \| `hmac`, and the NAME of the vault entry to check it against — never the value (`foldrun check` warns: [secret/signing-secret-value](checks#secret-signing-secret-value)) |
+| `signature` / `signing_secret` | `standard` ([Standard Webhooks](https://www.standardwebhooks.com)) \| `github` \| `stripe` \| `slack` \| `hmac`, and the NAME of the vault entry to check it against — never the value (`foldrun check` warns: [secret/signing-secret-value](checks#secret-signing-secret-value)) |
 | `hooks` | `trigger: webhook` — delivery hooks (`on: delivery`) that answer at the door before any run: refuse, reply as the sender expects (a URL check, a signature, XML), or start — see [Delivery hooks](hooks#delivery-hooks) |
 | `delivery` | `trigger: webhook` — `body` (the default) hands the first step the body; `file` also hands it the whole request (method, URL, headers, exact bytes) at `inputs/webhook.json`, for a signature check of your own — see [Checking any sender's signature](#checking-any-senders-signature) |
 | `filter` | for a `webhook`, `email`, `flow` or `storage` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
@@ -447,9 +447,31 @@ recorded and never fired.
 
 ### Checking any sender's signature
 
-`signature:` checks GitHub, Stripe, Slack and a plain `hmac` at the door.
-Every other sender signs its own way — Twilio, Resend (through Svix),
-Shopify, a partner's own scheme — and foldrun has no rule per vendor. Check
+`signature:` checks at the door, before any run:
+
+| `signature:` | the sender signs | headers |
+|---|---|---|
+| `standard` | to the open [Standard Webhooks](https://www.standardwebhooks.com) spec — Svix and every sender built on it (Resend, Clerk, Supabase…), and foldrun's own [notify webhooks](notifications#verifying-a-delivery) | `webhook-id`, `webhook-timestamp`, `webhook-signature` (`svix-*` too) |
+| `github` | `sha256=` hex HMAC of the body | `X-Hub-Signature-256` |
+| `stripe` | `t=…,v1=…` over `"<t>.<body>"` | `Stripe-Signature` |
+| `slack` | `v0=` over `"v0:<ts>:<body>"`, and the `url_verification` challenge | `X-Slack-Signature` |
+| `hmac` | hex HMAC-SHA256 of the body — for anything you sign yourself | `X-Signature` |
+
+All of them use HMAC-SHA256 and, where the scheme has a timestamp, refuse
+one more than five minutes off. For `standard`, store the sender's
+`whsec_…` secret as it is given: the part after `whsec_` is the base64 key,
+as the spec says; any other value is used as its own bytes.
+
+```yaml
+---
+trigger: webhook
+signature: standard
+signing_secret: ${RESEND_WEBHOOK_SECRET}
+---
+```
+
+A sender that signs its own way — Twilio, Shopify, a partner's own scheme —
+needs no rule inside foldrun either. Check
 those with a [delivery hook](hooks#delivery-hooks): your code at the door,
 before any run exists, that refuses a forgery, answers the sender as it
 expects, or starts the run.
@@ -464,21 +486,8 @@ hooks: [twilio-signature]
 The same hook answers a sender that checks its URL with a GET first and
 expects a challenge back; without a delivery hook a GET is refused.
 
-Resend (Svix) signs `"<svix-id>.<svix-timestamp>.<body>"` with HMAC-SHA256,
-keyed by the base64 part of its `whsec_…` secret; `svix-signature` lists one
-or more `v1,<base64>` values, and the timestamp should be within five
-minutes:
-
-```js
-export default function (req, foldrun) {
-  const id = req.headers["svix-id"], ts = req.headers["svix-timestamp"];
-  if (!id || !(Math.abs(Number(foldrun.now()) - Number(ts)) <= 300)) return { refuse: "stale or unsigned" };
-  const key = { base64: req.secrets.RESEND_WEBHOOK_SECRET.replace(/^whsec_/, "") };
-  const want = foldrun.hmac("sha256", key, `${id}.${ts}.${req.body}`, "base64");
-  const sigs = (req.headers["svix-signature"] ?? "").split(" ").map((s) => s.split(",")[1]);
-  return sigs.some((s) => foldrun.equal(want, s)) ? { start: true } : { refuse: "bad signature" };
-}
-```
+`signature:` and delivery hooks go together: the signature is checked
+first, then the hooks decide what the sender hears and whether a run starts.
 
 **`delivery: file`** is for code that must run inside the run: the first
 step is also handed the whole request (method, public URL, the sender's

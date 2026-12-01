@@ -249,6 +249,10 @@ Every attempt carries these headers:
 | `X-Foldrun-Event` | `failed`, `completed`, `blocked`, `awaiting-approval` (a question too: its body has `reason: "question"`), `quarantined`, `sla`, `budget`, `room`, or `test` |
 | `X-Foldrun-Attempt` | 1, 2, … |
 | `X-Foldrun-Timestamp`, `X-Foldrun-Signature` | when `signing_secret:` is set — see below |
+| `webhook-id`, `webhook-timestamp`, `webhook-signature` | when `signing_secret:` is set: the same delivery signed to the [Standard Webhooks](https://www.standardwebhooks.com) spec; `webhook-id` is the delivery id |
+
+The body and every header are also in the API's OpenAPI document, under
+`webhooks` (`GET /v1/openapi.json`).
 
 The URL is read from `notify:` at each attempt, so fixing a typo in it is
 picked up by the next retry. The body is kept as first sent, so a retry is
@@ -281,7 +285,37 @@ attempt, with the same headers, and no log.
 
 ## Verifying a delivery
 
-With `signing_secret:` set, check every delivery before acting on it:
+With `signing_secret:` set, every delivery is signed twice: to the open
+[Standard Webhooks](https://www.standardwebhooks.com) spec, and in foldrun's
+own `X-Foldrun-Signature` scheme. Both are HMAC-SHA256 over a timestamp and
+the body. Check either one before acting on a delivery.
+
+**Standard Webhooks (recommended).** Use the spec's library for your
+language — `standardwebhooks` on npm and PyPI, and for Go, Java, Ruby, PHP,
+Rust, C# and more. It checks the signature, the five-minute window and the
+id. Give it the secret as `whsec_` followed by the base64 of the secret's
+value (a secret you stored already in `whsec_…` form is given as it is):
+
+```js
+import { Webhook } from "standardwebhooks";
+
+const wh = new Webhook("whsec_" + Buffer.from(process.env.FOLDRUN_SIGNING_SECRET).toString("base64"));
+const event = wh.verify(rawBody, headers); // throws on a forgery or a stale delivery
+```
+
+```python
+import base64, os
+from standardwebhooks.webhooks import Webhook
+
+wh = Webhook("whsec_" + base64.b64encode(os.environ["FOLDRUN_SIGNING_SECRET"].encode()).decode())
+event = wh.verify(raw_body, headers)
+```
+
+A foldrun webhook flow checks it with `signature: standard`
+([flows](flows#checking-any-senders-signature)), so one project's
+notifications can start another project's flow.
+
+**foldrun's own scheme**, without a library:
 
 1. Read `X-Foldrun-Timestamp` (Unix seconds) and refuse it when it is more
    than five minutes from your clock — a captured delivery replayed later

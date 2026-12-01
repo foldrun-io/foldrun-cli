@@ -56,7 +56,7 @@ test("hook add scaffolds hook.md + run.mjs; ls lists workspace and library hooks
   assert.match(w.out, /audit\s+step\.end · library/);
 
   // Wrong --on, --tool on a step event, an existing name: refused, nothing written.
-  assert.match((await run(root, "hook", "add", "x", "--on", "run.end")).out, /--on takes tool\.call, tool\.result, step\.start, step\.end(, delivery)? — not "run\.end"/);
+  assert.match((await run(root, "hook", "add", "x", "--on", "run.end")).out, /--on takes tool\.call, tool\.result, step\.start, step\.end, delivery — not "run\.end"/);
   assert.match((await run(root, "hook", "add", "x", "--on", "step.start", "--tool", "Bash")).out, /--tool only means something on tool\.call and tool\.result/);
   assert.match((await run(root, "hook", "add", "guard", "--on", "tool.call")).out, /refusing to overwrite/);
   assert.ok(!fs.existsSync(path.join(ws, "hooks/x")));
@@ -186,4 +186,35 @@ test("hook ls --to <ws> reads the DEPLOYED workspace's hooks: who turns each on,
   assert.match(r.out, /✗ audit\s+library\s+run\.mjs is missing/);
   assert.match(r.out, /2026-10-13 01:02\s+no-rm-rf deny tool\.call Bash\s+run-1 step 2 writer — rm -rf is refused/);
   assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))).hooks, doc.hooks);
+});
+
+test("a delivery hook: add scaffolds the door contract; test runs it in the door's engine; check wants it in a webhook flow's hooks:", async () => {
+  const { root, ws } = account();
+  const add = await run(root, "hook", "add", "door", "--on", "delivery");
+  assert.equal(add.code, 0, add.out);
+  assert.match(fs.readFileSync(path.join(ws, "hooks/door/hook.md"), "utf8"), /^---\non: delivery\nsecrets: \[\]/);
+  assert.match(fs.readFileSync(path.join(ws, "hooks/door/run.mjs"), "utf8"), /export default function \(req, foldrun\)/);
+  const t = await run(root, "hook", "test", "door");
+  assert.equal(t.code, 0, t.out);
+  assert.match(t.out, /✓ door\s+delivery · main/);
+  assert.match(t.out, /run\s+starts/);
+
+  fs.writeFileSync(path.join(ws, "hooks/door/run.mjs"), 'export default (req, f) => { console.log("got", req.method); return req.query.c ? { respond: { body: req.query.c } } : { refuse: "no", status: 403 }; }');
+  const echo = await run(root, "hook", "test", "door", "--event", '{"method":"GET","url":"https://h/x?c=chal-9"}');
+  assert.equal(echo.code, 0, echo.out);
+  assert.match(echo.out, /answers\s+200 text\/plain/);
+  assert.match(echo.out, /chal-9/);
+  assert.match(echo.out, /log\s+got GET/);
+  const no = await run(root, "hook", "test", "door", "--event", '{"method":"POST","url":"https://h/x"}');
+  assert.match(no.out, /refused\s+403 no/);
+
+  // In an agent: an error. In a flow that is not a webhook: a warning. In a webhook flow: fine.
+  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: Does a thing.\nhooks: [door]\n---\n\nYou do it.\n");
+  fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "flows/in.md"), "---\ntrigger: webhook\nhooks: [door]\n---\n\n1. [[a]] — handle it\n");
+  fs.writeFileSync(path.join(ws, "flows/cron.md"), "---\ntrigger: manual\nhooks: [door]\n---\n\n1. [[a]] — handle it\n");
+  const check = await run(root, "check");
+  assert.match(check.out, /door is a delivery hook \(on: delivery\)/);
+  assert.match(check.out, /delivery hooks run only at a webhook's door/);
+  assert.doesNotMatch(check.out, /flows\/in\.md.*hooks:/);
 });

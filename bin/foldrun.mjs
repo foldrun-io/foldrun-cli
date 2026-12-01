@@ -49,7 +49,7 @@
 //   foldrun code  [dir]     code with an agent in a sandbox on the platform: it gets the folder, you apply its patch
 //                           (koder is the short name: `koder [dir]` is `foldrun code [dir]`)
 //   foldrun tool test <name>  exercise one tool alone — no model, no run
-//   foldrun hook <verb>     ls / add / test / rm — your own code at every tool call and step
+//   foldrun hook <verb>     ls / add / test / rm — your own code at every tool call and step, and at a webhook's door
 //   foldrun deploy [dir]    push this account — or one workspace — into an installation
 //   foldrun pull            bring the platform's account down into this folder
 //   foldrun status          what differs here from what is deployed — --platform [--history]: is the platform up
@@ -253,8 +253,8 @@ const HELP = `foldrun — agents are just folders
   foldrun assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   foldrun tool test <name>  exercise one tool alone, no model and no run (key=value args, --to)
   foldrun hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
-  foldrun hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to)
-  foldrun hook test <name>  run one hook here on a sample event, as a step would: its answer and how long it took (--event '<json>'|@file; --to <workspace>: the deployed one, on the platform)
+  foldrun hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
+  foldrun hook test <name>  run one hook here on a sample event, as a step would: its answer and how long it took (--event '<json>'|@file; --to <workspace>: the deployed one, on the platform); a delivery hook's event is a request {method, url, headers, body, secrets} and the answer is what the sender hears
   foldrun hook rm <name>    delete a hook folder — says which agents still turn it on, asks (--yes, --library)
   foldrun extract [dir]     move single-file script tools into folders (tool.md + run.*)
   foldrun run <target>      run an agent or flow HERE (target: name, or flow:name) — on the platform: flow run / invoke a flow, agent run one agent
@@ -590,7 +590,7 @@ Options
   --account                 secrets: account scope instead of the project's
   --wait                    invoke, agent run: hold on and print the result
   --path <p>                tool test: the path an http tool should probe, appended to its base:
-  --on <event>              hook add: what it listens for — tool.call, tool.result, step.start or step.end
+  --on <event>              hook add: what it listens for — tool.call, tool.result, step.start, step.end, or delivery (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.call or tool.result hook sees — Bash, Write|Edit, mcp__* (default all)
   --library                 hook add, hook rm: in the account library (every project), not this project
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
