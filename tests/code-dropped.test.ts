@@ -181,7 +181,7 @@ test("a message sent into a running turn names the kept copy, not the path macOS
     const sent = withKeptCopies(`look at ${typed} — not \`${f}\``, root);
     fs.rmSync(f);
     const copy = keptCopyOf(f);
-    assert.ok(copy && copy.startsWith(path.join(state, "foldrun", "dropped")), "copied when sent, into koder's folder");
+    assert.ok(copy && copy.startsWith(path.join(state, "foldrun-dropped")), "copied when sent, into koder's folder");
     assert.ok(sent.startsWith(`look at '${copy}'`), sent);
     assert.ok(sent.endsWith(`— not \`${f}\``), "the example in backquotes is as written");
     assert.equal(fs.readFileSync(copy).equals(png), true, "the copy holds the screenshot after the original went");
@@ -198,7 +198,7 @@ test("at the prompt a dropped file still there is copied when the message is che
     fs.rmSync(f);
     assert.equal(gone.length, 0);
     assert.equal(found.length, 1);
-    assert.ok(found[0].file.startsWith(path.join(state, "foldrun", "dropped")), found[0].file);
+    assert.ok(found[0].file.startsWith(path.join(state, "foldrun-dropped")), found[0].file);
     assert.ok(fs.existsSync(found[0].real));
     // And one gone before the lookup is said, never skipped.
     const g = path.join(shotDir, "never here.png");
@@ -265,7 +265,7 @@ test("on a terminal: a screenshot path sent into a running turn reaches the agen
     release();
     at = await until(/Seen it\./, at, 30_000);
     const second = bodies[1] ?? "";
-    assert.ok(second.includes(path.join(state, "foldrun", "dropped")), `the agent gets the copy's path: ${second.slice(-600)}`);
+    assert.ok(second.includes(path.join(state, "foldrun-dropped")), `the agent gets the copy's path: ${second.slice(-600)}`);
     assert.ok(!second.includes(JSON.stringify(f).slice(1, -1)), "and not the path macOS emptied");
     child.stdin.write("/quit\r");
   } finally {
@@ -273,4 +273,22 @@ test("on a terminal: a screenshot path sent into a running turn reaches the agen
     await new Promise((r) => child.on("close", r));
     s.close();
   }
+});
+
+test("the copy is a path the agent may open: never inside foldrun's own folders, in the XDG layout too (FOL-500, Codex)", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "koder-xdg-home-"));
+  const state = path.join(home, "state");
+  const f = path.join(shotDir, "Screenshot for the agent.png");
+  fs.writeFileSync(f, png);
+  const script = `
+    const files = await import(${JSON.stringify(new URL("../src/code-files.mjs", import.meta.url).href)});
+    const cmds = await import(${JSON.stringify(new URL("../src/commands.mjs", import.meta.url).href)});
+    const sent = files.withKeptCopies(${JSON.stringify(f.replace(/ /g, "\\ "))}, ${JSON.stringify(home)});
+    const copy = sent.replace(/^'|'$/g, "");
+    process.stdout.write(JSON.stringify({ copy, why: cmds.ownFolderCall({ dir: ${JSON.stringify(home)}, sandboxOff: true }, "Read", { file_path: copy }) }));`;
+  const env: Record<string, string | undefined> = { ...process.env, HOME: home, XDG_STATE_HOME: state };
+  delete env.FOLDRUN_HOME;
+  const r = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], { env: env as NodeJS.ProcessEnv, encoding: "utf8" }));
+  assert.ok(r.copy.startsWith(path.join(state, "foldrun-dropped")), r.copy);
+  assert.equal(r.why, "", "Read of the copy is not refused as foldrun's own");
 });

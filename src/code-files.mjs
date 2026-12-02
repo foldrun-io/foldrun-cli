@@ -25,12 +25,22 @@ function fileIdentity(st) {
 
 // A file dropped on the terminal that macOS removes within seconds — the floating screenshot thumbnail lives in
 // /var/folders/…/TemporaryItems/NSIRD_screencaptureui_*/ and is gone before Enter (owner, 1 Dec 2026; FOL-500). The
-// moment its path reaches the line it is copied to koder's own folder, and the message is read from the copy.
+// moment its path reaches the line it is copied, and the message is read from the copy.
 
-/** Where kept copies go, and how long they stay. */
-export function droppedDir(env = process.env, home = os.homedir()) {
+/** Where kept copies were first put: inside foldrun's state folder in the XDG layout, which the agent may not read. */
+function droppedDirBefore(env = process.env, home = os.homedir()) {
   const base = typeof env.XDG_STATE_HOME === "string" && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(home, ".local", "state");
   return path.join(base, "foldrun", "dropped");
+}
+
+/**
+ * Where kept copies go: beside foldrun's state folder, never inside it — in the XDG layout that folder holds the
+ * sign-in, and the agent is refused every path in it, so a copy there could not be opened by the agent a message
+ * sent into a running turn names it to (Codex).
+ */
+export function droppedDir(env = process.env, home = os.homedir()) {
+  const base = typeof env.XDG_STATE_HOME === "string" && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(home, ".local", "state");
+  return path.join(base, "foldrun-dropped");
 }
 const DROP_KEEP_MS = 3 * 24 * 3600_000;
 const DROP_BYTES_MAX = 100 * 1024 * 1024;
@@ -89,6 +99,8 @@ export function watchDrops(stdin = process.stdin) {
   if (watching) return;
   watching = true;
   pruneDropped();
+  // The copies left where they were first put go the same way.
+  pruneDropped(droppedDirBefore());
   const emit = stdin.emit;
   let tail = "";
   stdin.emit = function (/** @type {any} */ ev, /** @type {any} */ ...a) {
