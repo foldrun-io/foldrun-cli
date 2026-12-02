@@ -12,6 +12,29 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.7.0] — 2026-12-02
+
+### New in the public API
+
+- the `--mcp` flag
+
+- feat(connect): --mcp <url> connects an MCP server that signs in with OAuth (FOL-677) (#488) ([077a361](https://github.com/foldrun-io/foldrun-cli/commit/077a361))
+- fix(report): Codex round 4 — a failed step's red line is its own reason, not an earlier try's error (FOL-657) ([71e47d6](https://github.com/foldrun-io/foldrun-cli/commit/71e47d6))
+- fix(report): a lone failed try of another kind than the step is shown; docs synced (FOL-657) ([3b957d4](https://github.com/foldrun-io/foldrun-cli/commit/3b957d4))
+- feat(report): why each failed step and try failed, by kind (FOL-657) ([fe1bf03](https://github.com/foldrun-io/foldrun-cli/commit/fe1bf03))
+
+### deps
+
+- @foldrun/core 37.6.0 ([c3cce1f](https://github.com/foldrun-io/foldrun-cli/commit/c3cce1f))
+- @foldrun/core 37.5.0 ([7c2d518](https://github.com/foldrun-io/foldrun-cli/commit/7c2d518))
+- @foldrun/core 37.4.0 ([7400120](https://github.com/foldrun-io/foldrun-cli/commit/7400120))
+
+### docs
+
+- sync the pages already merged on foldrun-docs main (agents, secrets) ([d635e73](https://github.com/foldrun-io/foldrun-cli/commit/d635e73))
+- sync from foldrun-docs main (FOL-654) ([c1e8897](https://github.com/foldrun-io/foldrun-cli/commit/c1e8897))
+- sync — a step's waits for an answer share one paid allowance (FOL-654) ([1a244a6](https://github.com/foldrun-io/foldrun-cli/commit/1a244a6))
+
 ## [44.6.0] — 2026-12-02
 
 - fix(koder): every request of a shared command uses one pinned identity (FOL-690, Codex r5) ([bf21d57](https://github.com/foldrun-io/foldrun-cli/commit/bf21d57))
