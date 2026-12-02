@@ -2692,4 +2692,8 @@ test("FOL-616: with no sandbox, only an allowlist of tools goes on — a tool no
   assert.match(String(wallsDownRefusal(per, "Read", { file_path: path.join(keys, "not-there-yet") })), /overlaps/, "a path not there yet");
   assert.equal(wallsDownRefusal(per, "Read", { file_path: path.join(project, "a.md") }), null, "a file of the project is read");
   assert.equal(wallsDownRefusal(per, "Grep", { pattern: "x" }), null, "a search of the folder itself");
+  // A relative Glob whose fixed lead reaches it (Codex r3), and a Grep for its name as text, which is not a place.
+  fs.symlinkSync(keys, path.join(project, "k"));
+  assert.match(String(wallsDownRefusal(per, "Glob", { pattern: "k/*" })), /overlaps/, "a relative pattern's lead");
+  assert.equal(wallsDownRefusal(per, "Grep", { pattern: keys, path: project }), null, "the text searched for is not a place");
 });

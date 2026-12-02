@@ -18432,8 +18432,10 @@ export function wallsDownRefusal(s, name, input) {
   // Each read's own target (Codex r2): a credential place is not read without the walls, whoever said yes to it.
   if (reads.includes(name)) {
     const dir = typeof s?.dir === "string" ? s.dir : process.cwd();
-    const pattern = typeof input?.pattern === "string" && path.isAbsolute(input.pattern) ? input.pattern.split(/[*?{[]/)[0] : "";
-    const targets = [input?.file_path, input?.notebook_path, input?.path, pattern].filter((x) => typeof x === "string" && x);
+    // Where a Glob really walks, worked out as core does: its path, then its pattern's fixed lead, relative or not
+    // (Codex r3). A Grep's pattern is the text it looks for, never a place (Codex r3).
+    const walk = name === "Glob" ? coreSearchRoot(dir, input?.path, typeof input?.pattern === "string" && path.isAbsolute(input.pattern) ? path.relative(dir, input.pattern) : input?.pattern) : "";
+    const targets = [input?.file_path, input?.notebook_path, input?.path, walk].filter((x) => typeof x === "string" && x);
     for (const t of targets.length ? targets : [dir]) {
       const hit = overlapOf(path.resolve(dir, /** @type {string} */ (t)), Array.isArray(down.places) ? down.places : []);
       if (hit) return `Not done: there is no sandbox on this computer this turn (${why}), and ${plainText(String(t)).slice(0, 200)} overlaps ${hit}, where credentials live — without the sandbox it is not read.`;
@@ -24509,7 +24511,8 @@ async function codeLocalTurn(s, text) {
       }
     }
     turnMcp = new Map(mcpTools.map((x) => [x.name, x]));
-    turnAgents = readAgents(s.dir).agents;
+    // A held folder's own sub-agents are project text too (Codex r3): none are read, nor offered.
+    turnAgents = down?.readsHeld ? [] : readAgents(s.dir).agents;
     {
       const names = s.localOnly === true ? [] : await cloudAgentNames(s);
       turnCloud = names.length && s.localOnly !== true ? { agents: names, own: names[0], project: String(s.ws) } : null;
