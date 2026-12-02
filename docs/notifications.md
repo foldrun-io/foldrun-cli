@@ -360,6 +360,104 @@ Answer 2xx as soon as it is verified and recorded; do the work after. A
 receiver that takes longer than 8 seconds is counted as failed and is
 sent the delivery again.
 
+## Account webhook subscriptions
+
+`notify:` is written in files (a project's `AGENTS.md`, or the account's,
+which every project inherits) and deployed. A **webhook subscription** belongs to
+the account: one URL that hears the events it lists from every project, or
+from the ones it names, made through the API, the CLI or Settings → API keys →
+Webhook subscriptions, with no file to deploy. An admin with access to every
+project makes and reads them (a key scoped to some projects is refused).
+
+```sh
+foldrun webhooks subscriptions add https://hooks.example.com/foldrun \
+  --events failed,blocked,awaiting-approval --workspaces rank-desk,seo
+# prints the signing secret once: whsec_…
+foldrun webhooks subscriptions test whs_…
+```
+
+or `POST /v1/webhooks` with `{ "url", "events", "workspaces"?, "description"? }`
+([API](api)). The answer carries the
+subscription and its `secret`, shown that once; later reads show only its
+first characters, and a retry of the same request with its `Idempotency-Key`
+answers `secret: null` (rotate it if it was lost). At most 25 per account.
+`workspaces` names projects the account has now; a name for a project not
+made yet is refused.
+
+| Event | Sent when |
+|---|---|
+| `failed` | a run failed; also a connection that needs reconnecting or is about to expire (a notice's body, with no `runId`) |
+| `completed` | a run finished (not a quiet flow's, nor a test run's) |
+| `blocked` | a run finished but did nothing ([above](#blocked--a-run-that-finished-but-did-nothing)) |
+| `awaiting-approval` | a run is held: a gate or an agent's question waits on a person, or a `wait: event` step waits for its event (the `text` says which; an agent's question has `reason: "question"`, and in a subscription's body `asking: true`) |
+| `quarantined`, `sla`, `budget`, `security`, `room`, `alert`, `provider`, `paused` | the notices described on this page |
+| `asking` | a filter: `awaiting-approval` only when it is an agent's question |
+| `*` | every event above |
+
+A subscription takes the events it names, exactly: unlike `notify:`, where
+`blocked` and the notices follow `failed`, one listing only `failed` hears no
+blocked run and no notice. List each (or `*`).
+
+A subscription does not depend on any project's `notify:`: an event is sent
+to every matching subscription whether or not the project declares one.
+`test` is never sent by an event; only `foldrun webhooks subscriptions test`
+(or `POST /v1/webhooks/<id>/test`, ten an hour, a test redelivered counting among them) sends it.
+
+A notice about the whole account — a model provider not answering, the
+account's budget, a connection no project owns — goes only to subscriptions
+to every project, never to one scoped to some projects. A delivery is
+retried to the subscription's URL as it is when the retry comes due, and
+only while the subscription still covers that project and lists that event. A
+project renamed keeps its place in a subscription's list under the new
+name, and its deliveries follow it; a project deleted leaves it, and a subscription that named only that
+project is turned off (still naming it, never widened to every project):
+set its projects before turning it back on, or a new project given the old
+name is heard.
+
+What arrives is the body under [What arrives](#what-arrives), **without**
+`approveUrl`, `rejectUrl` and `links`: a subscription reaches beyond one
+project, and a link that decides a gate without a login stays with the
+project's own `notify:`. Every delivery is signed to the
+[Standard Webhooks](#verifying-a-delivery) spec with the subscription's own
+secret (`webhook-id`, `webhook-timestamp`, `webhook-signature`), and also
+carries `X-Foldrun-Delivery`, `X-Foldrun-Event`, `X-Foldrun-Attempt` and
+`X-Foldrun-Subscription` (its `whs_…` id). Any Standard Webhooks library
+verifies it with the `whsec_…` secret as given — `new Webhook(secret)`,
+with no base64 step and no `whsec_` added: the examples under
+[Verifying a delivery](#verifying-a-delivery) start from a `notify:` secret,
+which is not in that form yet. `workspace` is `null` in an account-wide
+notice and in a subscription's test, not a project's name.
+
+Deliveries are kept, retried (at once, then 1m, 5m, 30m, 2h and 6h; a test
+is attempted once, never retried) and
+redelivered exactly as [`notify:` ones](#webhook-deliveries-retries-and-redelivery),
+in a log of their own: `foldrun webhooks deliveries --subscription <id>` and
+`foldrun webhooks redeliver <dlv> --subscription <id>`, or the subscription's
+Deliveries in Settings. The same address checks apply: on foldrun's
+platform, https only and no private or internal address (a self-hosted
+install that sets `FOLDRUN_EGRESS_ALLOW_PRIVATE=1` allows both). No redirect
+is followed: a 3xx answer is a failed attempt. A delivery is sent only while
+the subscription still covers the project it came from. A URL that fails every delivery for
+days is switched off and the owner is emailed; an accepted test or redelivery
+switches it back on.
+
+`foldrun webhooks subscriptions set <id>` changes it: `--receiver <url>`,
+`--events`, `--workspaces a,b` (or `'*'` for every project), `--description`, `--enabled false`
+to stop it (a retry that comes due while it is off is skipped, not
+sent later; one not yet due goes to the URL as it is then; a person's
+test or redelivery still goes) and `--enabled true` to start it again (a retry still waiting
+then goes as scheduled), `--rotate-secret` for a new secret, printed once (the old one stops at
+once). `foldrun webhooks subscriptions rm <id>` deletes it and its log.
+
+### Describing them: AsyncAPI
+
+Every webhook foldrun sends, `notify:` and subscriptions alike, is described
+as an [AsyncAPI 3.0](https://www.asyncapi.com) document at
+`GET /v1/asyncapi.json` (no key needed): one message per event, with its
+headers and body schema. `foldrun api spec --asyncapi --out asyncapi.json`
+saves it, for a code generator or a contract test of your receiver. The
+OpenAPI document's `webhooks` section says the same, from the same source.
+
 ## Approve and reject links
 
 A run parked on a person sends its notification with two links per waiting

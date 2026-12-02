@@ -16166,25 +16166,32 @@ function writeDownload(bytes, fallback, flags, from) {
 
 /**
  * `foldrun api spec [--out <file>]` — the platform's OpenAPI 3.1 document
- * (GET /v1/openapi.json, open: no sign-in needed), to stdout or a file.
+ * (GET /v1/openapi.json, open: no sign-in needed), to stdout or a file;
+ * `--asyncapi`: the AsyncAPI 3.0 document of every webhook it sends
+ * (GET /v1/asyncapi.json, open too).
  * @param {string[]} positional @param {Record<string, any>} flags
  */
 async function apiCmd(positional, flags) {
   const [verb] = positional;
   if (verb !== "spec") {
-    console.error("usage: foldrun api spec [--out <file>]   the platform's OpenAPI document");
+    console.error("usage: foldrun api spec [--asyncapi] [--out <file>]   the platform's OpenAPI document (--asyncapi: the AsyncAPI document of its webhooks)");
     return 1;
   }
   const url = remoteUrl(flags);
   if (!url) throw new Error("no platform to ask — foldrun login, or --url / FOLDRUN_URL");
-  const res = await remoteFetch(url, "/v1/openapi.json", {}, { seconds: timeoutSeconds(flags) });
+  // --asyncapi: every webhook foldrun sends, as AsyncAPI 3.0 (FOL-683).
+  const asyncapi = flags.asyncapi === true;
+  const docPath = asyncapi ? "/v1/asyncapi.json" : "/v1/openapi.json";
+  const res = asyncapi
+    ? await remoteFetch(url, "/v1/asyncapi.json", {}, { seconds: timeoutSeconds(flags) })
+    : await remoteFetch(url, "/v1/openapi.json", {}, { seconds: timeoutSeconds(flags) });
   const text = await res.text();
-  if (!res.ok) throw new HttpError(`/v1/openapi.json → HTTP ${res.status}: ${text.slice(0, 160)}`, res.status, {});
+  if (!res.ok) throw new HttpError(`${docPath} → HTTP ${res.status}: ${text.slice(0, 160)}${asyncapi && res.status === 404 ? " — this platform does not publish an AsyncAPI document yet" : ""}`, res.status, {});
   let doc;
   try {
     doc = JSON.parse(text);
   } catch {
-    throw new Error(`/v1/openapi.json did not answer JSON — is ${new URL(url).host} a foldrun platform new enough to publish one?`);
+    throw new Error(`${docPath} did not answer JSON — is ${new URL(url).host} a foldrun platform new enough to publish one?`);
   }
   const out = typeof flags.out === "string" ? flags.out : typeof flags.file === "string" ? flags.file : "-";
   const pretty = JSON.stringify(doc, null, 2) + "\n";
@@ -16193,6 +16200,10 @@ async function apiCmd(positional, flags) {
     return 0;
   }
   fs.writeFileSync(out, pretty);
+  if (asyncapi) {
+    console.log(`  ${c.green("✓")} wrote ${out} — AsyncAPI ${doc.asyncapi}, ${Object.keys(doc.channels ?? {}).length} channels, ${Object.keys(doc.components?.messages ?? {}).length} messages`);
+    return 0;
+  }
   const ops = Object.values(doc.paths ?? {}).reduce((n, item) => n + Object.keys(/** @type {any} */ (item)).length, 0);
   console.log(`  ${c.green("✓")} wrote ${out} — OpenAPI ${doc.openapi}, API version ${doc.info?.version ?? "?"}, ${Object.keys(doc.paths ?? {}).length} paths, ${ops} operations`);
   return 0;
@@ -30961,30 +30972,58 @@ async function notifyCmd(positional, flags, layout) {
  */
 async function webhooksCmd(positional, flags, layout) {
   const verb = positional[0] ?? "deliveries";
+  if (verb === "subscriptions") return webhookSubscriptionsCmd(positional.slice(1), flags);
+  const spelled = Object.keys(flags).find((k) => k.includes("="));
+  if (spelled) throw new Error(`write --${spelled.split("=")[0]} <value>, with a space: --${spelled.split("=")[0]}=… is not read`);
+  for (const k of ["profile", "url", "token", "account", "to"]) {
+    if (flags[k] === true) throw new Error(`--${k} needs a value`);
+  }
+  {
+    // A flag it does not read is refused, never ignored: a misspelt
+    // --subscriptions read another log, and a --dry-run on redeliver sent.
+    const read = new Set(["subscription", "to", "workspace", "json", "quiet", "url", "token", "profile", "account", "timeout", "help",
+      ...(verb === "deliveries" ? ["failed", "status", "event", "limit", "offset"] : [])]);
+    const unread = Object.keys(flags).filter((k) => !read.has(k));
+    if (unread.length) throw new Error(`\`foldrun webhooks ${verb}\` does not read ${unread.map((k) => `--${k}`).join(", ")}`);
+  }
+  if (flags.subscription !== undefined && flags.to !== undefined) {
+    throw new Error("--subscription <id> or --to <project>, not both: a subscription's log is the account's, across its projects");
+  }
   const url = platformFor(flags, `webhooks ${verb}`);
-  const ws = platformWorkspace(flags, layout, `webhooks ${verb}`);
-  const base = `/v1/workspaces/${enc(ws)}/notify/deliveries`;
+  // --subscription <id>: an account subscription's log, not a project's notify:.
+  if (flags.subscription !== undefined && (typeof flags.subscription !== "string" || !flags.subscription.trim())) {
+    // Never the project's log in its place: that is another log, and another receiver.
+    throw new Error("--subscription <id> — the ids are in `foldrun webhooks subscriptions`");
+  }
+  const sub = typeof flags.subscription === "string" ? flags.subscription : null;
+  const ws = sub ? null : platformWorkspace(flags, layout, `webhooks ${verb}`);
+  const where = sub ? `--subscription ${sub}` : `--to ${ws}`;
   if (verb === "redeliver") {
     const id = positional[1];
-    if (!id) throw new Error("`foldrun webhooks redeliver <delivery-id> --to <workspace>` — the id is in `foldrun webhooks deliveries`");
-    const r = await remoteCall(url, flags, `${base}/${enc(id)}/redeliver`, { method: "POST" });
+    if (!id) throw new Error("`foldrun webhooks redeliver <delivery-id> --to <workspace>` (or `--subscription <id>`) — the id is in `foldrun webhooks deliveries`");
+    // One literal path per kind: each is a route the API's surface test reads.
+    const r = sub
+      ? await remoteCall(url, flags, `/v1/webhooks/${enc(sub)}/deliveries/${enc(id)}/redeliver`, { method: "POST" })
+      : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/notify/deliveries/${enc(id)}/redeliver`, { method: "POST" });
     const a = r.attempt ?? {};
     if (flags.json === true) {
       console.log(JSON.stringify(r, null, 2));
       return r.ok ? 0 : 1;
     }
     console.log(`\n  ${r.ok ? c.green("✓") : c.red("✗")} ${c.bold(id)}  ${c.dim(`attempt ${a.n ?? "?"} · ${a.durationMs ?? "?"} ms`)}`);
-    console.log(`  ${a.statusCode ? `HTTP ${a.statusCode}` : a.error ?? "no answer"}${a.response ? c.dim(` — ${firstLine(a.response, 100)}`) : ""}\n`);
+    console.log(`  ${a.statusCode ? `HTTP ${a.statusCode}` : printable(a.error ?? "no answer")}${a.response ? c.dim(` — ${printable(firstLine(a.response, 100))}`) : ""}\n`);
     return r.ok ? 0 : 1;
   }
-  if (verb !== "deliveries" && verb !== "ls") throw new Error("`foldrun webhooks deliveries [--failed]` or `foldrun webhooks redeliver <id>` (--to <workspace>)");
+  if (verb !== "deliveries" && verb !== "ls") throw new Error("`foldrun webhooks deliveries [--failed]` or `foldrun webhooks redeliver <id>` (--to <workspace>, or --subscription <id>), or `foldrun webhooks subscriptions`");
   const q = new URLSearchParams();
   const status = flags.failed === true ? "failed" : typeof flags.status === "string" ? flags.status : "";
   if (status) q.set("status", status);
   if (typeof flags.event === "string") q.set("event", flags.event);
   q.set("limit", String(Number(flags.limit) > 0 ? Math.floor(Number(flags.limit)) : 30));
   if (Number(flags.offset) > 0) q.set("offset", String(Math.floor(Number(flags.offset))));
-  const r = await remoteCall(url, flags, `${base}?${q}`);
+  const r = sub
+    ? await remoteCall(url, flags, `/v1/webhooks/${enc(sub)}/deliveries?${q}`)
+    : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/notify/deliveries?${q}`);
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
@@ -30992,11 +31031,11 @@ async function webhooksCmd(positional, flags, layout) {
   const rows = r.deliveries ?? [];
   console.log();
   if (r.endpoint?.disabledAt) {
-    console.log(`  ${c.red("✗ switched off")} since ${when(r.endpoint.disabledAt)} — ${r.endpoint.disabledReason ?? ""}`);
-    console.log(`  ${c.dim(`an accepted redeliver (or \`foldrun notify test --to ${ws}\`) switches it back on`)}\n`);
+    console.log(`  ${c.red("✗ switched off")} since ${when(r.endpoint.disabledAt)} — ${printable(r.endpoint.disabledReason ?? "")}`);
+    console.log(`  ${c.dim(`an accepted redeliver (or \`${sub ? `foldrun webhooks subscriptions test ${sub}` : `foldrun notify test --to ${ws}`}\`) switches it back on`)}\n`);
   }
   if (!rows.length) {
-    console.log(`  ${c.dim(`no ${status ? `${status} ` : ""}webhook deliveries in ${ws}`)}\n`);
+    console.log(`  ${c.dim(`no ${status ? `${status} ` : ""}webhook deliveries ${sub ? `for ${sub}` : `in ${ws}`}`)}\n`);
     return 0;
   }
   const tone = { delivered: c.green, failed: c.red, pending: c.yellow, skipped: c.dim };
@@ -31005,11 +31044,162 @@ async function webhooksCmd(positional, flags, layout) {
     const label = d.status === "pending" ? "retrying" : d.status;
     const last = d.lastStatusCode ? `HTTP ${d.lastStatusCode}` : d.lastError ?? "";
     const next = d.status === "pending" && d.nextAttemptAt ? c.dim(` next ${when(d.nextAttemptAt)}`) : "";
-    console.log(`  ${c.dim(when(d.createdAt))}  ${pad(d.event, ew)}  ${(tone[d.status] ?? ((x) => x))(pad(label, 9))}  ${c.dim(`${d.attempts}×`)}  ${firstLine(last, 50)}${next}  ${c.dim(d.id)}`);
+    console.log(`  ${c.dim(when(d.createdAt))}  ${pad(d.event, ew)}  ${(tone[d.status] ?? ((x) => x))(pad(label, 9))}  ${c.dim(`${d.attempts}×`)}  ${printable(firstLine(last, 50))}${next}  ${c.dim(d.id)}`);
   }
   const shown = (r.offset ?? 0) + rows.length;
-  console.log(`\n  ${c.dim(`${shown < r.total ? `${shown} of ${r.total} · --offset ${shown} for more · ` : ""}foldrun webhooks redeliver <id> --to ${ws} sends one again`)}\n`);
+  console.log(`\n  ${c.dim(`${shown < r.total ? `${shown} of ${r.total} · --offset ${shown} for more · ` : ""}foldrun webhooks redeliver <id> ${where} sends one again`)}\n`);
   return 0;
+}
+
+/** A comma list flag ("failed,completed") as names; null when not given. */
+const listFlag = (v) => (typeof v === "string" ? v.split(",").map((x) => x.trim()).filter(Boolean) : null);
+
+/** One subscription, as `subscriptions` and `show` print it. */
+function printSubscription(s) {
+  const state = !s.enabled ? c.dim("off") : s.endpoint?.disabledAt ? c.red("switched off") : c.green("on");
+  console.log(`  ${c.bold(s.id)}  ${state}  ${printable(s.url)}`);
+  console.log(`    ${c.dim(`events ${s.events.join(", ")} · ${s.workspaces ? `projects ${s.workspaces.join(", ")}` : "every project"} · secret ${s.secretHint}${s.description ? ` · ${printable(s.description)}` : ""}`)}`);
+  if (s.endpoint?.disabledAt) console.log(`    ${c.red(`switched off ${when(s.endpoint.disabledAt)}`)} — ${printable(s.endpoint.disabledReason ?? "")} ${c.dim(`(an accepted \`foldrun webhooks subscriptions test ${s.id}\` switches it back on)`)}`);
+}
+
+/** The secret, once: said plainly, with what to do with it. */
+function printSecret(secret) {
+  if (typeof secret !== "string" || !secret) {
+    // An Idempotency-Key replay: the subscription exists, its secret was shown to the first answer only.
+    console.log(`\n  ${c.amber("signing secret not shown again")} ${c.dim("— `foldrun webhooks subscriptions set <id> --rotate-secret` makes a new one")}`);
+    return;
+  }
+  console.log(`\n  ${c.bold("signing secret")} ${c.dim("(shown once — store it now)")}\n  ${secret}`);
+  console.log(`  ${c.dim("verify each delivery with any Standard Webhooks library: new Webhook(secret).verify(body, headers)")}`);
+}
+
+/**
+ * `foldrun webhooks subscriptions` — the account's webhook subscriptions
+ * (FOL-683, /v1/webhooks): where foldrun POSTs the events each lists.
+ *   subscriptions                     list them
+ *   subscriptions add <url> --events a,b [--workspaces x,y] [--description "…"]
+ *   subscriptions show <id>
+ *   subscriptions set <id> [--receiver <url>] [--events] [--workspaces x,y|'*'] [--description] [--enabled true|false] [--rotate-secret]
+ *   subscriptions test <id>           send one test event now; exits 1 when refused
+ *   subscriptions rm <id>             asks first (--yes)
+ * The secret is printed once, by add and by set --rotate-secret.
+ */
+async function webhookSubscriptionsCmd(positional, flags) {
+  const [action = "ls", id] = positional;
+  // Spellings that would quietly mean something else — every project, or
+  // an unchanged receiver — are refused, never dropped (Codex review).
+  const spelled = Object.keys(flags).find((k) => k.includes("="));
+  if (spelled) throw new Error(`write --${spelled.split("=")[0]} <value>, with a space: --${spelled.split("=")[0]}=… is not read`);
+  if (flags.to !== undefined && (action === "add" || action === "set")) {
+    throw new Error("a subscription's projects are --workspaces a,b (--to names one project for other commands)");
+  }
+  for (const k of ["receiver", "events", "workspaces", "description", "profile", "url", "token", "account"]) {
+    if (flags[k] === true) throw new Error(`--${k} needs a value`);
+  }
+  // add and set take only the flags they read (and the ones every remote
+  // command does): a misspelt scope must fail, as dropped it would mean
+  // every project (Codex review).
+  // Every action, so `rm --dry-run` is refused rather than deleting.
+  {
+    const read = new Set(["json", "quiet", "url", "token", "profile", "account", "timeout", "help",
+      ...(action === "add" || action === "set" ? ["events", "workspaces", "description"] : []),
+      ...(action === "set" ? ["receiver", "enabled", "rotate-secret"] : []),
+      ...(action === "rm" ? ["yes"] : [])]);
+    const unread = Object.keys(flags).filter((k) => !read.has(k));
+    if (unread.length) {
+      throw new Error(`\`foldrun webhooks subscriptions ${action}\` does not read ${unread.map((k) => `--${k}`).join(", ")}${unread.some((k) => /^(workspace|projects?|to)$/.test(k)) ? " — a subscription's projects are --workspaces a,b" : ""}`);
+    }
+  }
+  if (action === "add") {
+    for (const k of ["enabled", "rotate-secret", "receiver"]) {
+      if (flags[k] !== undefined) throw new Error(`--${k} is for \`set\`: a new subscription is on, with a new secret, at the url given`);
+    }
+  }
+  // A word left over is a value the command did not take (`--rotate-secret false`).
+  const most = action === "add" ? 2 : action === "ls" || action === "list" ? 1 : 2;
+  if (positional.length > most) throw new Error(`\`${positional.slice(most).join(" ")}\` is not read by \`foldrun webhooks subscriptions ${action}\``);
+  const url = platformFor(flags, `webhooks subscriptions ${action}`);
+  const json = flags.json === true;
+  const out = (r) => console.log(JSON.stringify(r, null, 2));
+  const needId = () => {
+    if (!id) throw new Error(`\`foldrun webhooks subscriptions ${action} <id>\` — the ids are in \`foldrun webhooks subscriptions\``);
+  };
+  if (action === "ls" || action === "list") {
+    const r = await remoteCall(url, flags, "/v1/webhooks");
+    if (json) return out(r), 0;
+    console.log();
+    if (!r.subscriptions?.length) console.log(`  ${c.dim("no webhook subscriptions — foldrun webhooks subscriptions add <url> --events failed,completed")}`);
+    for (const s of r.subscriptions ?? []) printSubscription(s);
+    console.log(`\n  ${c.dim(`events: ${(r.events ?? []).map((e) => e.name).join(", ")}, asking, * · at most ${r.max ?? "?"}`)}\n`);
+    return 0;
+  }
+  if (action === "add") {
+    // Positional only: --url is the platform's address, as on every command.
+    const target = positional[1];
+    const events = listFlag(flags.events);
+    if (typeof target !== "string" || !events?.length) throw new Error("`foldrun webhooks subscriptions add <url> --events failed,completed` [--workspaces a,b] [--description \"…\"]");
+    const workspaces = listFlag(flags.workspaces);
+    const r = await remoteCall(url, flags, "/v1/webhooks", {
+      method: "POST",
+      // A --workspaces given empty is sent as given, for the API to refuse:
+      // dropped, it would mean every project (Codex review).
+      body: JSON.stringify({ url: target, events, ...(flags.workspaces !== undefined ? { workspaces: workspaces ?? [] } : {}), ...(typeof flags.description === "string" ? { description: flags.description } : {}) }),
+    });
+    if (json) return out(r), 0;
+    console.log(`\n  ${c.green("✓")} subscribed`);
+    printSubscription(r.subscription);
+    printSecret(r.secret);
+    console.log(`  ${c.dim(`foldrun webhooks subscriptions test ${r.subscription.id} sends one now`)}\n`);
+    return 0;
+  }
+  if (action === "show") {
+    needId();
+    const r = await remoteCall(url, flags, `/v1/webhooks/${enc(id)}`);
+    if (json) return out(r), 0;
+    console.log();
+    printSubscription(r.subscription);
+    console.log(`\n  ${c.dim(`foldrun webhooks deliveries --subscription ${id} for what it sent`)}\n`);
+    return 0;
+  }
+  if (action === "set") {
+    needId();
+    const patch = {};
+    if (typeof flags.receiver === "string") patch.url = flags.receiver;
+    if (flags.events !== undefined) patch.events = listFlag(flags.events) ?? [];
+    // `*` for every project: not a name a project can have, unlike `all`.
+    if (flags.workspaces !== undefined) patch.workspaces = flags.workspaces === "*" ? null : listFlag(flags.workspaces) ?? [];
+    if (typeof flags.description === "string") patch.description = flags.description || null;
+    if (flags.enabled !== undefined) {
+      if (flags.enabled !== "true" && flags.enabled !== "false") throw new Error("--enabled true|false");
+      patch.enabled = flags.enabled === "true";
+    }
+    if (flags["rotate-secret"] === true) patch.rotateSecret = true;
+    if (!Object.keys(patch).length) throw new Error("`foldrun webhooks subscriptions set <id>` with --receiver <url>, --events, --workspaces (or '*' for every project), --description, --enabled true|false or --rotate-secret");
+    const r = await remoteCall(url, flags, `/v1/webhooks/${enc(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+    if (json) return out(r), 0;
+    console.log(`\n  ${c.green("✓")} changed`);
+    printSubscription(r.subscription);
+    if (r.secret) printSecret(r.secret);
+    console.log();
+    return 0;
+  }
+  if (action === "test") {
+    needId();
+    const r = await remoteCall(url, flags, `/v1/webhooks/${enc(id)}/test`, { method: "POST" });
+    if (json) return out(r), r.ok ? 0 : 1;
+    console.log(`\n  ${r.ok ? c.green("✓") : c.red("✗")} ${c.bold(id)}  ${c.dim(r.deliveryId ?? "")}`);
+    console.log(`  ${r.statusCode ? `HTTP ${r.statusCode}` : ""}${r.detail ? `${r.statusCode ? " — " : ""}${printable(firstLine(r.detail, 160))}` : ""}\n`);
+    return r.ok ? 0 : 1;
+  }
+  if (action === "rm") {
+    needId();
+    if (!(await sureToDelete(flags, "webhooks subscriptions rm", `webhook subscription ${id} and its delivery log`))) return 1;
+    const r = await remoteCall(url, flags, `/v1/webhooks/${enc(id)}`, { method: "DELETE" });
+    if (json) return out(r), 0;
+    console.log(`\n  ${c.green("✓")} deleted ${id}\n`);
+    return 0;
+  }
+  throw new Error("`foldrun webhooks subscriptions` [add <url> | show <id> | set <id> | test <id> | rm <id>]");
 }
 
 /**
