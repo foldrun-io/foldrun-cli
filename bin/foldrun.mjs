@@ -730,10 +730,12 @@ if (promptLater && flags.task === undefined && !(flags.help === true || rest.inc
   const got = promptFromWords(positional, undefined, promptAt);
   if ("problem" in got) {
     process.stderr.write(`  ✗ ${got.problem}\n`);
-    process.exit(2);
+    // Every exit waits for its words to leave (FOL-497).
+    await exitDrained(2);
+  } else {
+    flags.task = got.task;
+    positional.splice(0, positional.length, ...got.positional);
   }
-  flags.task = got.task;
-  positional.splice(0, positional.length, ...got.positional);
 }
 
 // Help, before anything runs. `foldrun deploy --help` used to parse --help
