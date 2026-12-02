@@ -46,3 +46,20 @@ test("stepFailureLines: nothing for a step that did not fail or an older platfor
   assert.deepEqual(stepFailureLines({ tries: [{ failure: failure("model", "x") }, { status: "completed" }] }), ["try 1: model"], "a step that recovered still shows the try that failed");
   assert.deepEqual(stepFailureLines({ failure: failure("budget", "Over budget."), tries: [{ failure: failure("model", "x") }] }), ["failed: budget — Over budget.", "try 1: model"], "a lone try of another kind is said (Codex)");
 });
+
+test("the failed step's red line is its own reason, not an earlier try's error (Codex)", async () => {
+  const budget = {
+    id: "run-budget", flow: "watch", status: "failed", startedAt: "2026-12-02T10:00:00.000Z", finishedAt: "2026-12-02T10:02:00.000Z",
+    steps: [{
+      agent: "coder", group: 1, status: "failed", attempts: 1, events: [], result: null,
+      failure: { ...failure("budget", "Over budget."), reason: "over budget: the run spent its $1.00" },
+      tries: [{ n: 1, status: "failed", costUsd: 1, tokens: null, computeSecs: 5, startedAt: "a", finishedAt: "b", error: "the model stream ended early", failure: failure("model", "The model's process failed.") }],
+    }],
+  };
+  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/workspaces/blog-desk/runs/run-budget": () => budget });
+  const r = await at(s.url, "report", "run-budget", "--to", "blog-desk");
+  s.close();
+  assert.match(r.out, /over budget: the run spent its \$1\.00/);
+  assert.doesNotMatch(r.out, /the model stream ended early/);
+  assert.match(r.out, /try 1: model/);
+});

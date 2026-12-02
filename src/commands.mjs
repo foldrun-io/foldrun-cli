@@ -13246,6 +13246,8 @@ export function podTries(step) {
 // along, and `report` and `agent run --wait` printed nothing about it (FOL-106).
 const stepError = (step) =>
   step.error ??
+  // The step's own reason (FOL-657): an earlier try's error is not why it failed.
+  (step.status === "failed" && typeof step.failure?.reason === "string" ? step.failure.reason : undefined) ??
   [...(step.tries ?? [])].reverse().find((t) => t.error)?.error ??
   (step.status === "failed" ? [...(step.events ?? [])].reverse().find((e) => e.type === "error")?.text : null) ??
   null;
