@@ -78,6 +78,7 @@ const CASES: [string, string[], any][] = [
   ["wait", ["--step", "2", "--wait", "30m"], { op: "options", step: 1, set: { wait: "30m" } }],
   ["wait (event)", ["--step", "2", "--wait", "event"], { op: "options", step: 1, set: { wait: "event" } }],
   ["rescue", ["--step", "2", "--on-fail", "fixer"], { op: "options", step: 1, set: { "on-fail": "fixer" } }],
+  ["command", ["--step", "3", "--run", 'node "workspace/scripts/check.mjs" --strict'], { op: "options", step: 2, set: { run: 'node "workspace/scripts/check.mjs" --strict' } }],
   ["subflow", ["--flow", "digest", "--after", "0"], { op: "insert", target: "digest", subflow: true, at: { rail: 0 } }],
 ];
 
@@ -150,7 +151,7 @@ test("a value the grammar cannot read is refused in the parser's words", () => {
 
 test("usage errors name what is missing", () => {
   const { root } = desk();
-  assert.match(run(root, "flow", "add", "publish").stderr, /the patterns are chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, subflow/);
+  assert.match(run(root, "flow", "add", "publish").stderr, /the patterns are chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow/);
   assert.match(run(root, "flow", "add", "publish", "teleport").stderr, /"teleport" is not a pattern/);
   assert.match(run(root, "flow", "add", "publish", "ask", "--question", "x").stderr, /which step\? --step <n> or --step <agent> — publish has 1 researcher, 2 writer, 3 editor/);
   assert.match(run(root, "flow", "add", "publish", "parallel", "--agent", "fixer").stderr, /--group <1-3>/);
@@ -304,4 +305,19 @@ test("flow show --to reads the deployed copy", async () => {
   s.close();
   assert.match(r.out, /blog-desk on http/);
   assert.match(r.out, /2\.\s+writer\s+\[approve\] \[ask: Which list\?\]/);
+});
+
+test("flow add command: --run is required, --off takes it off, and a model option beside it is refused, nothing written", () => {
+  const { root, ws } = desk();
+  assert.match(run(root, "flow", "add", "publish", "command", "--step", "3").stderr, /command: --run "<command>"/);
+  assert.equal(run(root, "flow", "add", "publish", "command", "--step", "3", "--run", "npm test").status, 0);
+  assert.match(flowOf(ws), /3\. \[\[editor\]\] — tighten it\n   run: npm test/);
+  assert.equal(run(root, "flow", "add", "publish", "command", "--step", "3", "--off").status, 0);
+  assert.equal(flowOf(ws), FLOW);
+  fs.writeFileSync(path.join(ws, "flows/publish.md"), FLOW.replace("3. [[editor]] — tighten it", "3. [[editor]] — tighten it\n   model: max"));
+  const before = flowOf(ws);
+  const r = run(root, "flow", "add", "publish", "command", "--step", "3", "--run", "npm test");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /model: cannot go with run:/);
+  assert.equal(flowOf(ws), before, "nothing written");
 });

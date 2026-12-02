@@ -118,6 +118,7 @@ begins.
 | `wait:` | `3d` (`s`/`m`/`h`/`d`, capped at 30 days) or `event` — the run page shows the event URL and can release it with a payload, recorded as released by you (approve with `payload`) |
 | `on-fail:` | another agent takes the step over, with the failure as context — and, for a gated step, the person's approval and answer, which it acts within. The rescuer owes what the step owed: its `verify:`, its `output:`, and a `loop:` step's `until:` marker (a loop that runs out of cycles goes to its rescuer too). A `verify:` that accepts `BLOCKED` never fails, so it never reaches the rescuer. A step refused by the model supply itself — a spent usage window, a credential refused — is not handed to a rescuer on the same supply (the same `provider:`, or both on the project's): it would be refused the same way, and the issue is filed as the cap or the credential |
 | `delegate:` | the step's agent picks who runs next, from this set |
+| `run:` | the step runs this shell command in its agent's sandbox and calls **no model** — see [Command steps](#command-steps) |
 
 ### What is retried without a `retry:`
 
@@ -131,7 +132,8 @@ tried again whoever wrote the flow:
 | a connected account's token (`oauth2` secret) could not be refreshed for a network blip, a 5xx or a 429 | tried three times, about 1 s and 3 s apart; a refusal (revoked, wrong client) is not retried and mails the reconnect link |
 | a `web` provider timed out or answered busy | tried three times, about 2 s and 6 s apart (see the web tool) |
 
-None of the step-level ones runs again once a tool that can act outside the
+A [command step](#command-steps) is never run again by itself: only its own
+`retry:` runs it again. None of the step-level ones runs again once a tool that can act outside the
 project has run in that attempt: the post may already be up. When a step
 still fails, the run says so — `notify:` sends `failed` (and `blocked`, for a
 run that finished but refused), and the run page's **Re-run from here**,
@@ -280,6 +282,71 @@ hand-written subset of JSON Schema: types, `required`, `properties`,
 `enum`, ranges, `pattern`, `items`, `additionalProperties`, `anyOf` /
 `oneOf` / `allOf` / `not`, and a local `$ref`; formats are accepted and not
 checked, so a date that must be a date belongs in a `verify:`.
+
+### Command steps
+
+Some steps need no model: run the tests, build the site, convert a file, call
+a script that already knows what to do. `run:` makes the step run that
+command, and the step passes when it exits 0:
+
+```markdown
+1. [[builder]] — Build and test.
+   run: npm ci && npm test
+   timeout: 15m
+2. [[writer]] — Write the release notes from what changed.
+```
+
+- **It runs as the agent, without its model.** The command runs with
+  `bash -lc` in the agent's folder (`agents/<name>/`, so `workspace/…`
+  reaches the project), in the agent's sandbox, with its `runtime:`, the
+  secrets it lists under `secrets:` (not ones only its tools name), its hooks,
+  and its `network:` list — the trusted sites plus what it declares; a web
+  tool does not open it, since the command uses none of the agent's tools.
+  The agent must be allowed Bash
+  (`tools: [code]`, not taken away by `disallowedTools:` or `permissionMode:
+  plan`), and every `tool.call` hook sees the command as a `Bash` call: it may
+  refuse it or rewrite it, and a rewrite is checked again.
+- **No model is called and nothing is charged for tokens.** The sandbox's
+  compute is charged as for any step.
+- **Exit 0 passes; any other exit fails the step**, with the exit code (or
+  the signal that ended it) and the last 4 KiB of stderr in the run's trail.
+  stdout (its first 64 KiB) is the step's result, which the next step reads.
+  The step's secrets are masked in both, however short, a value the cap cut
+  through included.
+  The command gets the agent's environment and nothing a model uses: no MCP
+  servers, APIs, colleagues or second model.
+- **Inputs arrive as files, never pasted into the command.** What the earlier
+  steps returned (the same text a model step reads as its previous results)
+  is in the file `$FOLDRUN_PREVIOUS_FILE`, an `each:`
+  instance's item in `$FOLDRUN_ITEM_FILE`, what a `wait: event` received in
+  `$FOLDRUN_EVENT_FILE`, and the previous step's `output: json` value comes
+  in on stdin. Nothing a model or a sender wrote is ever spliced into the
+  command's text.
+- **`output: json`** reads the whole of stdout as one JSON value (`false` and
+  `42` count), checked against `schema:` when the step has one.
+- **`verify:`, `timeout:`, `retry:`, `when:`, `case:`, `each:`, `approve:`,
+  `wait:` and `on-fail:` work as on any step.** `timeout:` and a stop end the
+  command's whole process group.
+- **Never run again by itself.** A command may have deployed or pushed, so
+  none of the platform's own retries applies to it; only its `retry:` runs it
+  again, and only after a recorded failed exit (a non-zero code or the signal
+  its `timeout:` sent). A command that exited 0 and then failed its `verify:`
+  or `output: json` check is not retried (what it did is done), nor one whose
+  end never came back, and a command step interrupted by a platform restart
+  fails rather than start over. Its `on-fail:` rescuer takes over the same
+  way: only when the attempt's command is recorded as failed, or as never
+  started. A rescuer that does take over reads the command's exit code
+  and stderr first, then its stdout.
+- **Only in a sandbox.** A step on your own machine (`foldrun run` with no
+  isolation) has no sandbox, so a command step there is refused; set
+  `FOLDRUN_RUN_ISOLATION=container` to run it in Docker.
+- **What cannot go with it**: `model:`, `effort:`, `max_output_tokens:`,
+  `max_turns:`, `delegate:`, `ask:`, `limits:` and `verify: judge:` (each is
+  about a model or its tool calls), and a `[[flow:…]]` step. `foldrun check`
+  names each one.
+
+On the canvas it is the **Command** block; from a terminal, `foldrun flow add
+<flow> command --step <n> --run "<command>"` (`--off` takes it off).
 
 ### Verification is where arithmetic goes
 
@@ -722,6 +789,7 @@ Everything a drop writes is ordinary flow grammar:
 | Ask a person before | `ask: <question>` |
 | Wait | `wait: 30m` or `wait: event` |
 | Rescue | `on-fail: [[agent]]` |
+| Command | `run: <command>` — the step runs a command, no model |
 | Orchestrator + workers, Consult | the agent added to `subagents:` / `agents:` in the step's **agent file** |
 
 The last row, and the "may ask you" toggle, edit the agent's own file, which

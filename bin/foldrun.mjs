@@ -230,7 +230,7 @@ const HELP = `foldrun — agents are just folders
   foldrun agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
   foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
-  foldrun flow add <flow> <pattern>  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, subflow — diff shown, checked, --dry-run
+  foldrun flow add <flow> <pattern>  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow — diff shown, checked, --dry-run
   foldrun flow rm-step <flow> --step <n|agent>  delete one step (its options too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
   foldrun flow rm-step <flow> --step 2,4  delete several steps in one revision (one write, or one PATCH with --to), as the canvas's multi-select delete
   foldrun flow dup-step <flow> --step <n|agent>  copy one step (marker and options) directly under it, in parallel with it — diff, checked, --dry-run
@@ -501,7 +501,7 @@ Options
   --question "<text>"       flow add: the ask a person gets before the step; answer: which question of several (its id)
   --wait <span|event>       flow add: 90s, 30m, 4h, 3d or event
   --on-fail <agent>         flow add: who takes the step over when it fails
-  --off                     flow add: take the pattern off the step instead (fan-out, loop, approval, ask, wait, rescue)
+  --off                     flow add: take the pattern off the step instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
   --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
@@ -563,6 +563,7 @@ Options
   --event-wait              reject: refuse a step waiting on wait: event instead of a person's gate — it stops waiting, the step fails and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
   --run <id>                eval --to: that eval run's verdict, by the id the run printed; runs nothing
+                            flow add … command: the command the step runs in its agent's sandbox, no model
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)

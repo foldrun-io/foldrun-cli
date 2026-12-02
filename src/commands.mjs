@@ -14545,6 +14545,7 @@ const FLOW_PATTERNS = {
   ask: ["ask"],
   wait: ["wait"],
   rescue: ["rescue", "on-fail"],
+  command: ["command", "cmd"],
   subflow: ["subflow", "flow"],
 };
 const patternOf = (word) => Object.keys(FLOW_PATTERNS).find((k) => FLOW_PATTERNS[k].includes(word));
@@ -14650,6 +14651,12 @@ function patternEdit(pattern, flags, steps, groups, flow) {
       const who = need(flags["on-fail"], "rescue: --on-fail <agent> — who takes the step over when it fails (--off removes it)");
       if (who === s.agent) throw new Error(`rescue: ${who} cannot rescue its own step`);
       return { op: "options", step: i, set: { "on-fail": who } };
+    }
+    case "command": {
+      // run: (FOL-667) — the step runs this command in its agent's sandbox in place of the model.
+      if (off) return { op: "options", step: i, set: { run: null } };
+      if (s.subflow) throw new Error(`command: step ${i + 1} runs another flow — a command runs in an agent's sandbox`);
+      return { op: "options", step: i, set: { run: need(flags.run, 'command: --run "<command>" — what the step runs in its agent\'s sandbox, no model (--off removes it)') } };
     }
   }
   throw new Error(`unknown pattern "${pattern}"`);
@@ -15295,6 +15302,8 @@ async function flowShowCmd(positional, flags, layout) {
 
   const chips = (s) =>
     [
+      // run: (FOL-667) — the command first: it is what the step does, and no model is called.
+      s.run !== undefined ? `run: ${firstLine(s.run, 40)}` : null,
       s.approve ? p.amber("approve") : null,
       s.optional ? "optional" : null,
       s.when ? `when: ${s.when}` : null,
@@ -15333,6 +15342,11 @@ async function flowShowCmd(positional, flags, layout) {
       if (s.subflow) return;
       const a = byAgent.get(s.agent);
       if (!a) return;
+      // A command step uses the agent's sandbox and nothing a model does: no model, team or questions to list.
+      if (s.run !== undefined) {
+        for (const x of ofAgent(s.agent)) console.log(`${under}${mark(x)}`);
+        return;
+      }
       if (a.model) console.log(`${under}${p.dim(`model ${a.model}${a.tools?.length ? ` · ${a.tools.length} tool${a.tools.length === 1 ? "" : "s"}` : ""}`)}`);
       for (const w of a.subagents ?? []) console.log(`${under}↳ sub-agent ${w}${ownSandboxOf(byAgent.get(w)) ? p.dim(" (own sandbox)") : ""}`);
       for (const w of a.consults ?? []) console.log(`${under}· consults ${w}`);
