@@ -42,18 +42,18 @@ const LOCK_WAIT_MS = 15_000;
 const storeFile = () => path.join(credentialsDir(), "code-mcp-oauth.json");
 const lockFile = () => `${storeFile()}.lock`;
 
-/** @typedef {{ name: string, endpoint: string, resource: string, issuer: string, token_url: string, client_id: string, scopes: string, access_token: string, refresh_token?: string, expires_at?: number, at: string }} SignIn */
-/** @typedef {{ v: 1, signins: Record<string, SignIn>, clients: Record<string, { client_id: string, port: number, at: string }> }} Store */
+/** @typedef {{ name: string, endpoint: string, resource: string, issuer: string, token_url: string, client_id: string, scopes: string, access_token: string, refresh_token?: string, expires_at?: number, at: string, gen: string }} SignIn */
+/** @typedef {{ v: 1, signins: Record<string, SignIn>, clients: Record<string, { client_id: string, port: number, at: string }>, ended: Record<string, number> }} Store */
 
 /** @returns {Store} */
 export function readStore() {
   try {
     const doc = JSON.parse(fs.readFileSync(storeFile(), "utf8"));
-    if (doc && typeof doc === "object" && doc.v === 1) return { v: 1, signins: doc.signins ?? {}, clients: doc.clients ?? {} };
+    if (doc && typeof doc === "object" && doc.v === 1) return { v: 1, signins: doc.signins ?? {}, clients: doc.clients ?? {}, ended: doc.ended ?? {} };
   } catch {
     /* none yet, or unreadable: signed out */
   }
-  return { v: 1, signins: {}, clients: {} };
+  return { v: 1, signins: {}, clients: {}, ended: {} };
 }
 
 function writeStore(/** @type {Store} */ st) {
@@ -61,15 +61,27 @@ function writeStore(/** @type {Store} */ st) {
   writePrivate(storeFile(), `${JSON.stringify(st, null, 2)}\n`);
 }
 
+/** Whether the process that wrote a lock is still alive (EPERM: alive, not ours to signal). */
+function alive(/** @type {number} */ pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return /** @type {any} */ (err).code === "EPERM";
+  }
+}
+
 /**
  * One holder at a time across every koder on this computer: a file made with
- * O_EXCL. A holder that died leaves it; one older than LOCK_STALE_MS (longer
- * than a token request may take) is taken over.
- * @template T @param {() => Promise<T>} fn @returns {Promise<T>}
+ * O_EXCL holding the holder's pid. It is taken over only when that process is
+ * gone — never for being slow, so a holder paused mid-refresh cannot write
+ * after another took its place (Codex). `commit` writes only while the lock
+ * is still this holder's.
+ * @template T @param {(commit: (st: Store) => void) => Promise<T>} fn @param {{ waitMs?: number }} [o] @returns {Promise<T>}
  */
-export async function withLock(fn) {
+export async function withLock(fn, o = {}) {
   fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
-  const until = Date.now() + LOCK_WAIT_MS;
+  const until = Date.now() + (o.waitMs ?? LOCK_WAIT_MS);
   const mine = `${process.pid} ${crypto.randomBytes(8).toString("hex")}`;
   for (;;) {
     try {
@@ -78,7 +90,11 @@ export async function withLock(fn) {
     } catch (err) {
       if (/** @type {any} */ (err).code !== "EEXIST") throw err;
       try {
-        if (Date.now() - fs.statSync(lockFile()).mtimeMs > LOCK_STALE_MS) fs.rmSync(lockFile(), { force: true });
+        const held = fs.readFileSync(lockFile(), "utf8");
+        const pid = Number(held.split(" ")[0]);
+        // A holder that died, or a file no holder wrote whole (and old enough not to be mid-write).
+        const gone = Number.isInteger(pid) && pid > 0 ? !alive(pid) : Date.now() - fs.statSync(lockFile()).mtimeMs > LOCK_STALE_MS;
+        if (gone && fs.readFileSync(lockFile(), "utf8") === held) fs.rmSync(lockFile(), { force: true });
       } catch {
         /* gone already */
       }
@@ -86,15 +102,21 @@ export async function withLock(fn) {
       await new Promise((r) => setTimeout(r, 40 + Math.random() * 60));
     }
   }
-  try {
-    return await fn();
-  } finally {
-    // Only our own: a holder taken over as stale must not remove the next one's.
+  const ours = () => {
     try {
-      if (fs.readFileSync(lockFile(), "utf8") === mine) fs.rmSync(lockFile(), { force: true });
+      return fs.readFileSync(lockFile(), "utf8") === mine;
     } catch {
-      /* gone */
+      return false;
     }
+  };
+  const commit = (/** @type {Store} */ st) => {
+    if (!ours()) throw new Error("the MCP sign-in lock was lost — nothing was written; try again");
+    writeStore(st);
+  };
+  try {
+    return await fn(commit);
+  } finally {
+    if (ours()) fs.rmSync(lockFile(), { force: true });
   }
 }
 
@@ -102,10 +124,8 @@ export async function withLock(fn) {
 export function signInOf(/** @type {string | undefined} */ id) {
   if (!id) return null;
   const e = readStore().signins[id];
-  return e ? { issuer: e.issuer, resource: e.resource, scopes: e.scopes, at: e.at } : null;
+  return e ? { issuer: e.issuer, resource: e.resource, scopes: e.scopes, at: e.at, gen: String(e.gen ?? "") } : null;
 }
-
-const isLocal = (/** @type {string} */ h) => h === "localhost" || h === "127.0.0.1" || h === "[::1]";
 
 /**
  * The fetcher for one server's sign-in: its own origin the way its traffic
@@ -174,7 +194,7 @@ export async function loopback(check, o = {}) {
     if ("stray" in got) return reply(400, PAGE("Not this sign-in", "This answer is not the one foldrun is waiting for. Go back to the terminal."));
     done = true;
     settle(got);
-    if ("code" in got) reply(200, PAGE("Signed in", "You can close this tab and go back to the terminal."));
+    if ("code" in got) reply(200, PAGE("Answer received", "Go back to the terminal: it says when the sign-in is done."));
     else reply(400, PAGE("Not signed in", "The sign-in did not finish. The terminal says why."));
   });
   await new Promise((resolve, reject) => {
@@ -204,22 +224,33 @@ export async function loopback(check, o = {}) {
 /** Whether an entry's raw headers name Authorization, in any case. */
 export const namesAuthorization = (/** @type {any} */ raw) => Object.keys(raw?.headers ?? {}).some((h) => h.toLowerCase() === "authorization");
 
+/** Why this row cannot sign in, or null — asked before anything is reached (Codex). */
+export function loginProblem(/** @type {{ name: string, resolved?: any, raw?: any }} */ row) {
+  const r = row.resolved;
+  if (!r || "problem" in r) return `${row.name} cannot be started, so it cannot be signed in to`;
+  if (r.spec.type !== "http") return r.spec.type === "sse" ? "sign-in works with Streamable HTTP servers (type http), not the older SSE transport" : "sign-in is for a server at an https address; a program started here takes its keys from env";
+  if (!r.oauthId) return "this server cannot hold a sign-in";
+  // https only: a token is never sent in the clear, not even to this computer (Codex).
+  if (!String(r.spec.url).startsWith("https://")) return "sign-in needs an https address";
+  if (namesAuthorization(row.raw)) return `${row.name}'s entry sends its own Authorization header — remove it to sign in with OAuth instead`;
+  return null;
+}
+
 /**
  * `/setup mcp login`: discover, register (or a client id given), consent in
  * the browser, store. Returns what to tell the person.
  * @param {{ name: string, resolved: any, raw?: any }} row the session's row, with the person's yes
- * @param {{ fetchServer: typeof fetch, clientId?: string, say: (s: string) => void, open?: (url: string) => boolean, signal?: AbortSignal, fetcher?: any, core?: any, ms?: number }} o
+ * @param {{ fetchServer: typeof fetch, clientId?: string, say: (s: string) => void, open?: (url: string) => boolean, signal?: AbortSignal, fetcher?: any, core?: any, ms?: number, current?: () => Promise<boolean> }} o
+ *   `current`: whether the entry still has the person's yes as it had at the start — asked before the code is exchanged and again before it is kept.
  */
 export async function loginServer(row, o) {
   const core = o.core ?? (await import("@foldrun/core/oauth-mcp").catch(() => null));
   if (!core || typeof core.exchangeMcpCode !== "function") throw new Error("this foldrun's core cannot sign in to an MCP server — update foldrun (npm i -g foldrun@latest)");
+  const problem = loginProblem(row);
+  if (problem) throw new Error(problem);
   const r = row.resolved;
-  if (!r || "problem" in r) throw new Error(`${row.name} cannot be started, so it cannot be signed in to`);
-  if (r.spec.type !== "http") throw new Error(r.spec.type === "sse" ? "sign-in works with Streamable HTTP servers (type http), not the older SSE transport" : "sign-in is for a server at an https address; a program started here takes its keys from env");
-  if (!r.oauthId) throw new Error("this server cannot hold a sign-in");
-  if (namesAuthorization(row.raw)) throw new Error(`${row.name}'s entry sends its own Authorization header — remove it to sign in with OAuth instead`);
   const endpoint = r.spec.url;
-  if (!endpoint.startsWith("https://") && !isLocal(new URL(endpoint).hostname)) throw new Error("sign-in needs an https address");
+  const begun = Date.now();
   const fetcher = o.fetcher ?? signInFetcher(endpoint, o.fetchServer);
   const signIn = await core.discoverMcpSignIn(endpoint, fetcher);
   if (signIn.client.par_required) throw new Error(`${signIn.client.issuer} requires pushed authorization requests (PAR), which koder does not send yet`);
@@ -243,10 +274,10 @@ export async function loginServer(row, o) {
       const reg = await core.registerMcpClient(regEndpoint, [lb.redirectUri], fetcher, { name: "foldrun code", ...(signIn.scopes ? { scope: signIn.scopes } : {}) });
       if (reg.client_secret) throw new Error(`${issuer} gave koder a client secret; koder signs in as a public client only`);
       clientId = reg.client_id;
-      await withLock(async () => {
+      await withLock(async (commit) => {
         const st = readStore();
         st.clients[issuer] = { client_id: reg.client_id, port: /** @type {any} */ (lb).port, at: new Date().toISOString() };
-        writeStore(st);
+        commit(st);
       });
     }
     const { verifier, challenge } = core.pkcePair();
@@ -255,14 +286,21 @@ export async function loginServer(row, o) {
     o.say(`${opened ? "your browser opens the sign-in; if it does not, open" : "open this in your browser"}: ${url}`);
     const got = await lb.wait();
     if ("failed" in got) throw new Error(`not signed in: ${got.failed}`);
+    // The yes may have been taken back, or the server removed, while the browser was open (Codex).
+    const gone = "not signed in: the server was removed, changed or its yes taken back while you signed in";
+    if (o.current && !(await o.current())) throw new Error(gone);
     const tokens = await core.exchangeMcpCode(signIn, clientId, { code: got.code, codeVerifier: verifier, redirectUri: lb.redirectUri }, fetcher);
-    await withLock(async () => {
+    if (o.current && !(await o.current())) throw new Error(gone);
+    await withLock(async (commit) => {
       const st = readStore();
+      if ((st.ended[r.oauthId] ?? 0) >= begun) throw new Error("not signed in: you signed out of it while this sign-in was open");
       st.signins[r.oauthId] = {
         name: row.name, endpoint, resource: signIn.resource, issuer, token_url: signIn.client.token_url, client_id: /** @type {string} */ (clientId), scopes: tokens.scope ?? signIn.scopes,
-        access_token: tokens.access_token, ...(tokens.refresh_token ? { refresh_token: tokens.refresh_token } : {}), ...(tokens.expires_at ? { expires_at: tokens.expires_at } : {}), at: new Date().toISOString(),
+        access_token: tokens.access_token, ...(tokens.refresh_token ? { refresh_token: tokens.refresh_token } : {}), ...(tokens.expires_at !== undefined ? { expires_at: tokens.expires_at } : {}), at: new Date().toISOString(),
+        // Changes with each sign-in, never with a renewal: what "always" for a tool was given under (Codex).
+        gen: crypto.randomBytes(8).toString("hex"),
       };
-      writeStore(st);
+      commit(st);
     });
     return { issuer, resource: signIn.resource, refreshes: Boolean(tokens.refresh_token) };
   } finally {
@@ -270,15 +308,16 @@ export async function loginServer(row, o) {
   }
 }
 
-/** `/setup mcp logout`: the sign-in goes from this computer. */
+/** `/setup mcp logout` (and forget, rm): the sign-in goes from this computer, and a sign-in still open for it is not kept. */
 export async function logoutServer(/** @type {string | undefined} */ id) {
   if (!id) return false;
-  return withLock(async () => {
+  return withLock(async (commit) => {
     const st = readStore();
-    if (!st.signins[id]) return false;
+    const had = Boolean(st.signins[id]);
     delete st.signins[id];
-    writeStore(st);
-    return true;
+    st.ended[id] = Date.now();
+    commit(st);
+    return had;
   });
 }
 
@@ -288,19 +327,23 @@ export async function logoutServer(/** @type {string | undefined} */ id) {
  * read again (another session may have renewed, or the person signed out),
  * then refresh; a refresh token the server spent or revoked signs out, a
  * passing failure keeps it.
- * @param {string} id @param {string} name @param {any} fetcher @param {any} [core]
+ * `gen`: the sign-in the connection was made with; another sign-in since (another session) is not used by it.
+ * @param {string} id @param {string} name @param {any} fetcher @param {any} [core] @param {string} [gen]
  */
-export function bearerFor(id, name, fetcher, core) {
+export function bearerFor(id, name, fetcher, core, gen) {
   const out = () => new Error(`signed out of ${name} — /setup mcp login ${name}`);
+  const changed = () => new Error(`${name} was signed in again since it started — /setup mcp restart ${name}`);
   return async (/** @type {{ rejected?: string }} */ { rejected } = {}) => {
-    const fresh = (/** @type {SignIn} */ e) => !e.expires_at || e.expires_at - Date.now() > EARLY_MS;
+    const fresh = (/** @type {SignIn} */ e) => e.expires_at === undefined || e.expires_at - Date.now() > EARLY_MS;
     const now = readStore().signins[id];
     if (!now) throw out();
+    if (gen !== undefined && String(now.gen ?? "") !== gen) throw changed();
     if (rejected === undefined && fresh(now)) return now.access_token;
     const c = core ?? (await import("@foldrun/core/oauth-mcp"));
-    return withLock(async () => {
+    return withLock(async (commit) => {
       const e = readStore().signins[id];
       if (!e) throw out();
+      if (gen !== undefined && String(e.gen ?? "") !== gen) throw changed();
       // Another session renewed it while this one waited.
       if (fresh(e) && (rejected === undefined || e.access_token !== rejected)) return e.access_token;
       if (!e.refresh_token) {
@@ -315,16 +358,18 @@ export function bearerFor(id, name, fetcher, core) {
           const st = readStore();
           if (st.signins[id]?.refresh_token === e.refresh_token) {
             delete st.signins[id];
-            writeStore(st);
+            commit(st);
           }
           throw out();
         }
         throw err;
       }
       const st = readStore();
+      // Signed out or in again while the refresh was out: what came back is not kept.
+      if (st.signins[id]?.refresh_token !== e.refresh_token || st.signins[id]?.gen !== e.gen) throw out();
       st.signins[id] = { ...e, access_token: t.access_token, refresh_token: t.refresh_token ?? e.refresh_token, ...(t.expires_at ? { expires_at: t.expires_at } : {}), at: new Date().toISOString() };
-      if (!t.expires_at) delete st.signins[id].expires_at;
-      writeStore(st);
+      if (t.expires_at === undefined) delete st.signins[id].expires_at;
+      commit(st);
       return t.access_token;
     });
   };

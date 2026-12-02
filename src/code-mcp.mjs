@@ -40,7 +40,7 @@ import crypto from "node:crypto";
 import { credentialsDir, configDir } from "./credentials.mjs";
 import { writePrivate } from "./code-session.mjs";
 import { trace } from "./code-trace.mjs";
-import { bearerFor, signInFetcher, signInOf } from "./code-mcp-oauth.mjs";
+import { bearerFor, signInFetcher, signInOf, logoutServer } from "./code-mcp-oauth.mjs";
 
 export const MCP_TOOLS_MAX = 100;
 export const MCP_DESCRIPTION_MAX = 2000;
@@ -387,7 +387,7 @@ export async function connectServer(o, name, resolved, signal, taken) {
   if (remote && walls && typeof walls.fetch !== "function") return { why: "this foldrun's sandbox cannot reach a server at a web address — update foldrun (npm i -g foldrun@latest), or turn the sandbox off for this session (/permissions sandbox off)" };
   // Signed in with OAuth on this computer (FOL-696): the token for each request, renewed under one lock.
   const signed = resolved.spec.type === "http" && signInOf(resolved.oauthId);
-  const spec = signed ? { ...resolved.spec, bearer: bearerFor(String(resolved.oauthId), name, signInFetcher(resolved.spec.url, walls?.fetch ?? fetch)) } : resolved.spec;
+  const spec = signed ? { ...resolved.spec, bearer: bearerFor(String(resolved.oauthId), name, signInFetcher(resolved.spec.url, walls?.fetch ?? fetch), undefined, signed.gen) } : resolved.spec;
   const conn = await connectWithin(o, name, { ...resolved, spec }, signal, walls);
   const cut = [];
   const tools = [];
@@ -406,7 +406,7 @@ export async function connectServer(o, name, resolved, signal, taken) {
     if (description.length > MCP_DESCRIPTION_MAX) cut.push(`${t.name}: its description was cut at ${MCP_DESCRIPTION_MAX} characters`);
     // Where its calls run, for the tool line (FOL-583): a program started here, inside the walls or not; a server at a web address is its own place.
     const place = resolved.spec.type === "stdio" ? (walls ? "sandbox" : "outside sandbox") : "";
-    tools.push({ ...t, description: description.slice(0, MCP_DESCRIPTION_MAX), readOnly: false, server: name, place, short: t.name.slice(`mcp__${name}__`.length), key: sha(`${resolved.hash}\n${t.name}\n${schema}\n${description}`) });
+    tools.push({ ...t, description: description.slice(0, MCP_DESCRIPTION_MAX), readOnly: false, server: name, place, short: t.name.slice(`mcp__${name}__`.length), key: sha(`${resolved.hash}\n${t.name}\n${schema}\n${description}${signed ? `\nsigned-in ${signed.gen}` : ""}`) });
   }
   const said = (conn.instructions ?? []).map((/** @type {any} */ i) => String(i.text ?? "")).join("\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").slice(0, 4000);
   return { conn, tools, said, cut };
@@ -647,6 +647,8 @@ export function mcpManager(o) {
     async forget(/** @type {any} */ row) {
       await stop(row.name);
       if (row.resolved) changeApprovals((all) => void delete all[row.resolved.hash]);
+      // A sign-in without the yes is not kept: a yes given again must not bring back the account silently (Codex).
+      if (row.resolved?.oauthId) await logoutServer(row.resolved.oauthId).catch(() => false);
     },
     /** A tool never offered again from this server as approved, or offered again. */
     setNever(/** @type {any} */ row, /** @type {string} */ tool, /** @type {boolean} */ never) {

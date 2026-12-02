@@ -14,14 +14,14 @@ import { fileURLToPath } from "node:url";
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-")));
 process.env.FOLDRUN_HOME = home;
 
-const { resolveServer, resolveAgentServer, connectServer } = await import("../src/code-mcp.mjs");
-const { loopback, bearerFor, loginServer, logoutServer, readStore, signInOf, signInFetcher, namesAuthorization } = await import("../src/code-mcp-oauth.mjs");
+const { resolveServer, resolveAgentServer, connectServer, mcpManager, approveServer } = await import("../src/code-mcp.mjs");
+const { loopback, bearerFor, loginServer, logoutServer, readStore, signInOf, signInFetcher, namesAuthorization, withLock, loginProblem } = await import("../src/code-mcp-oauth.mjs");
 const core = await import("@foldrun/core/oauth-mcp");
 const storeFile = path.join(home, "code-mcp-oauth.json");
 const writeStore = (st: unknown) => fs.writeFileSync(storeFile, JSON.stringify(st), { mode: 0o600 });
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-mcp-oauth-")));
-const entry = (name: string, raw: unknown, d = dir, file = path.join(d, ".mcp.json")) => resolveServer({ name, source: "project", file, raw }, d, { PATH: process.env.PATH, HOME: home, TOK: "t" });
+const entry = (name: string, raw: unknown, d = dir, file = path.join(d, ".mcp.json")): any => resolveServer({ name, source: "project", file, raw }, d, { PATH: process.env.PATH, HOME: home, TOK: "t" });
 
 test("a sign-in belongs to the entry — folder, file, name, address — not its headers; never a program's or a sub-agent's", () => {
   const a = entry("linear", { type: "http", url: "https://mcp.example.com/mcp" });
@@ -204,6 +204,7 @@ test("login end to end: discovery, registration, consent, tokens kept for this e
   const said: string[] = [];
   const got = await loginServer(row, { fetchServer: fetch, fetcher: w.fetcher, open: w.open, say: (t: string) => said.push(t), ms: 5000 });
   assert.deepEqual(got, { issuer: "https://auth.example.com", resource: "https://mcp.example.com/mcp", refreshes: true });
+  assert.match(readStore().signins[r.oauthId]!.gen, /^[0-9a-f]{16}$/);
   assert.match(said[0]!, /signs in at https:\/\/auth\.example\.com · for https:\/\/mcp\.example\.com\/mcp · asks for: read/);
   const st = readStore();
   assert.equal(st.signins[r.oauthId]!.access_token, "AT");
@@ -250,4 +251,89 @@ test("the sign-in fetcher: the server's own origin goes its way; another host mu
   await assert.rejects(f("http://auth.example.com/token"), /not https/);
   assert.deepEqual(own, ["https://mcp.example.com/.well-known/oauth-protected-resource error"]);
   assert.deepEqual(pub, [["https://auth.example.com/token", false, "POST"]]);
+});
+
+test("the lock: a holder that died is taken over; a live one is waited for, never taken; a lost lock writes nothing", async () => {
+  const lock = path.join(home, "code-mcp-oauth.json.lock");
+  const dead = spawn(process.execPath, ["-e", ""]);
+  const pid = await new Promise<number>((r) => dead.on("close", () => r(dead.pid!)));
+  fs.writeFileSync(lock, `${pid} old`);
+  assert.equal(await withLock(async () => "got it"), "got it");
+  assert.ok(!fs.existsSync(lock), "released");
+  // A live holder (this test's parent shell stands in: alive, not us), however old its file.
+  fs.writeFileSync(lock, `${process.ppid} slow`);
+  fs.utimesSync(lock, new Date(0), new Date(0));
+  await assert.rejects(withLock(async () => "never", { waitMs: 300 }), /another foldrun session/);
+  assert.equal(fs.readFileSync(lock, "utf8"), `${process.ppid} slow`, "not taken over for being slow");
+  fs.rmSync(lock);
+  writeStore({ v: 1, signins: {}, clients: {}, ended: {} });
+  await assert.rejects(withLock(async (commit: any) => {
+    fs.writeFileSync(lock, "999999 someone-else");
+    commit({ v: 1, signins: { x: signin() }, clients: {}, ended: {} });
+  }), /lock was lost/);
+  assert.deepEqual(readStore().signins, {}, "nothing written");
+  fs.rmSync(lock, { force: true });
+});
+
+test("a login still open when its server is signed out of, or its yes taken back, keeps nothing", async () => {
+  const r = entry("linear", { type: "http", url: "https://mcp.example.com/mcp" });
+  const row = { name: "linear", resolved: r, raw: { type: "http", url: "https://mcp.example.com/mcp" } };
+  fs.rmSync(storeFile, { force: true });
+  const w = world();
+  const open = (url: string) => {
+    logoutServer(r.oauthId).then(() => w.open(url));
+    return true;
+  };
+  await assert.rejects(loginServer(row, { fetchServer: fetch, fetcher: w.fetcher, open, say: () => {}, ms: 5000 }), /signed out of it while/);
+  assert.equal(signInOf(r.oauthId), null);
+  const w2 = world();
+  await assert.rejects(loginServer(row, { fetchServer: fetch, fetcher: w2.fetcher, open: w2.open, say: () => {}, ms: 5000, current: async () => false }), /yes taken back/);
+  assert.equal(signInOf(r.oauthId), null);
+});
+
+test("a connection keeps to the sign-in it was made with; tool keys change with each sign-in", async () => {
+  writeStore({ v: 1, signins: { id1: signin({ gen: "g1" }) }, clients: {}, ended: {} });
+  const b = bearerFor("id1", "linear", null, {}, "g1");
+  assert.equal(await b({}), "OLD");
+  writeStore({ v: 1, signins: { id1: signin({ gen: "g2", access_token: "OTHER" }) }, clients: {}, ended: {} });
+  await assert.rejects(b({}), /signed in again since it started — \/setup mcp restart linear/);
+  const r = entry("linear", { type: "http", url: "https://mcp.example.com/mcp" });
+  const keys: string[] = [];
+  const o = { dir, env: () => ({}), connect: async () => ({ tools: [{ name: "mcp__linear__issues", description: "d", input_schema: {} }], instructions: [], close: async () => {} }) };
+  for (const gen of ["a", "b"]) {
+    writeStore({ v: 1, signins: { [r.oauthId]: signin({ gen }) }, clients: {}, ended: {} });
+    const got: any = await connectServer(o, "linear", r, AbortSignal.timeout(5000));
+    keys.push(got.tools[0].key);
+  }
+  assert.notEqual(keys[0], keys[1]);
+});
+
+test("forget (and rm) delete the sign-in with the yes; a server that failed for want of it starts with it", async () => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-mcp-oauth-")));
+  fs.writeFileSync(path.join(d, ".mcp.json"), JSON.stringify({ mcpServers: { linear: { type: "http", url: "https://mcp.example.com/mcp" } } }));
+  let signedIn = false;
+  const m = mcpManager({ dir: d, env: () => ({}), connect: async (servers: Record<string, any>) => {
+    if (!servers.linear.bearer) throw new Error("401 Unauthorized");
+    return { tools: [], instructions: [], close: async () => {} };
+  } });
+  let row: any = (await m.look()).rows.find((x: any) => x.name === "linear");
+  approveServer(row.resolved.hash, "linear", d);
+  assert.match(String(await m.restart(row, AbortSignal.timeout(5000))), /401/);
+  row = (await m.look()).rows.find((x: any) => x.name === "linear");
+  assert.equal(row.state, "failed");
+  writeStore({ v: 1, signins: { [row.resolved.oauthId]: signin({ gen: "g" }) }, clients: {}, ended: {} });
+  signedIn = true;
+  assert.equal(await m.restart(row, AbortSignal.timeout(5000)), null);
+  row = (await m.look()).rows.find((x: any) => x.name === "linear");
+  assert.equal(row.state, "on");
+  assert.equal(row.signedIn.issuer, "https://auth.example.com");
+  await m.forget(row);
+  assert.equal(signInOf(row.resolved.oauthId), null);
+  assert.ok(signedIn);
+});
+
+test("login is refused before anything is reached: a program, plain http, its own Authorization", () => {
+  assert.match(loginProblem({ name: "kit", resolved: entry("kit", { command: "node", args: ["x"] }) })!, /https address/);
+  assert.match(loginProblem({ name: "loc", resolved: entry("loc", { type: "http", url: "http://localhost:3000/mcp" }) })!, /needs an https/);
+  assert.equal(loginProblem({ name: "ok", resolved: entry("ok", { type: "http", url: "https://mcp.example.com/mcp" }) }), null);
 });

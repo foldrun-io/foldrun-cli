@@ -42,7 +42,7 @@ import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE } from "./code-sandbox.mjs";
-import { loginServer, logoutServer } from "./code-mcp-oauth.mjs";
+import { loginServer, logoutServer, loginProblem } from "./code-mcp-oauth.mjs";
 import { mcpManager, connectServer, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
 import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
@@ -27826,15 +27826,26 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           say(`/setup mcp login ${plainText(row.name)} [--client-id <id>]`);
           continue;
         }
+        const cannot = loginProblem(row);
+        if (cannot) {
+          say(`${plainText(row.name)}: ${plainText(cannot)}`);
+          continue;
+        }
         const via = await m.serverFetch(row);
         if ("why" in via) {
           say(`${plainText(row.name)} cannot be reached for a sign-in: ${plainText(via.why)}`);
           continue;
         }
         try {
-          const got = await loginServer(row, { fetchServer: via.fetch, ...(clientId ? { clientId } : {}), say: (t) => say(plainText(t)) });
+          // Still the same entry with the same yes when the browser comes back (Codex).
+          const current = async () => (await m.look()).rows.some((/** @type {any} */ x) => x.name === row.name && x.state !== "waiting" && x.resolved?.oauthId === row.resolved.oauthId);
+          const got = await loginServer(row, { fetchServer: via.fetch, ...(clientId ? { clientId } : {}), say: (t) => say(plainText(t)), current });
+          // What "always" was given for this server's tools was given under another sign-in, or none (Codex).
+          if (s.localAllow?.mcp) s.localAllow.mcp.clear();
           console.log(`  ${c.green("✓")} ${c.dim(`signed in to ${plainText(row.name)} at ${plainText(got.issuer)} — the token is kept on this computer only (${plainText(homeTilde(credentialsDir()))}), never shown to the agent${got.refreshes ? ", and renewed when it runs out" : "; it cannot be renewed, so sign in again when it runs out"} · /setup mcp logout ${plainText(row.name)}`)}\n`);
-          if (row.state === "on") started(await m.reconnect(row, soon()), row.name);
+          // Running, or failed for want of the sign-in: started again with it. One you turned off stays off (Codex).
+          const now = (await m.look()).rows.find((/** @type {any} */ x) => x.name === row.name);
+          if (now && (now.state === "on" || now.state === "failed")) started(await m.restart(now, soon()), row.name);
         } catch (err) {
           say(`${plainText(row.name)}: ${plainText(explain(err))}`);
         }
@@ -27842,6 +27853,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       if (verb === "logout") {
         const gone = await logoutServer(row.resolved?.oauthId);
+        if (gone && s.localAllow?.mcp) s.localAllow.mcp.clear();
         say(gone ? `signed out of ${plainText(row.name)} on this computer — its token is deleted here (the server may still list the sign-in until it ends)` : `${plainText(row.name)} is not signed in on this computer`);
         if (gone && row.state === "on") started(await m.reconnect(row, soon()), row.name);
         continue;
