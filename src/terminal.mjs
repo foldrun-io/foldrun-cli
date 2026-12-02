@@ -126,7 +126,7 @@ export function guardStream(stream) {
  * Exit once everything written has left (FOL-497): on a pipe Node writes stdout and stderr asynchronously, and
  * process.exit() right after a long console.log cut `foldrun report --json | jq` at 64 KiB. An empty write's
  * callback runs after every write before it; a closed reader (EPIPE) or a stream that never drains does not hold
- * the exit past `limitMs`. Never returns.
+ * the exit past `limitMs` without progress (then the exit is 1, not 0). Never returns.
  * @param {number} code @param {number} [limitMs]
  * @returns {Promise<never>}
  */
@@ -142,8 +142,25 @@ export function exitDrained(code, limitMs = 30_000) {
         done(undefined);
       }
     });
-  setTimeout(() => process.exit(code), limitMs);
-  void Promise.all([flushed(process.stdout), flushed(process.stderr)]).then(() => process.exit(code));
+  // The limit counts time with no progress, not time in all (Codex): a slow reader that keeps reading is waited for.
+  // Cut short by it, the output was not all delivered: the exit says so (1 in place of a 0).
+  // What is still to go: the handle's own queue where it has one (one long write shrinks there as the pipe takes it,
+  // while writableLength holds the whole write until it is done), else the stream's.
+  const pending = (/** @type {any} */ st) => (typeof st?._handle?.writeQueueSize === "number" ? st._handle.writeQueueSize : 0) + (st?.writableLength ?? 0);
+  const left = () => pending(process.stdout) + pending(process.stderr);
+  let last = left();
+  let since = Date.now();
+  const step = Math.max(1, Math.min(1000, limitMs));
+  const watch = setInterval(() => {
+    const now = left();
+    if (now < last) since = Date.now();
+    last = now;
+    if (Date.now() - since >= limitMs) process.exit(code === 0 ? 1 : code);
+  }, step);
+  void Promise.all([flushed(process.stdout), flushed(process.stderr)]).then(() => {
+    clearInterval(watch);
+    process.exit(code);
+  });
   return new Promise(() => {});
 }
 

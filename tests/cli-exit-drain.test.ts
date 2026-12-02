@@ -37,3 +37,44 @@ test("report --json past 64 KiB, into a shell pipe whose reader starts late, arr
     s.close();
   }
 });
+
+// Codex: the limit cut a slow reader that was still reading, and the exit said 0. It counts time with no progress now,
+// and an exit it cuts short is 1.
+const TERMINAL = path.join(import.meta.dirname, "..", "src", "terminal.mjs");
+const writer = (limitMs: number) => `import(${JSON.stringify(TERMINAL)}).then(({ exitDrained }) => { process.stdout.write("y".repeat(1_000_000)); exitDrained(0, ${limitMs}); });`;
+
+test("exitDrained waits for a slow reader that keeps reading, past its limit in all", { skip: process.platform === "win32" ? "a POSIX shell pipe" : false }, async () => {
+  // About 1 MB through a reader that takes 64 KiB every 100 ms: ~1.6 s in all, against a 400 ms limit.
+  const got = await new Promise<{ n: number; code: number | null }>((resolve) => {
+    const child = spawn("/bin/sh", ["-c", `"$NODE" -e "$JS"; echo "exit=$?" >&2`], { env: { ...process.env, NODE: process.execPath, JS: writer(400) }, stdio: ["ignore", "pipe", "pipe"] });
+    let n = 0;
+    let err = "";
+    child.stdout.pause();
+    const tick = setInterval(() => {
+      let c;
+      while ((c = child.stdout.read(65_536)) !== null) n += c.length;
+    }, 100);
+    child.stdout.on("readable", () => {});
+    child.stderr.on("data", (d: Buffer) => (err += d));
+    child.on("close", () => {
+      clearInterval(tick);
+      let c;
+      while ((c = child.stdout.read()) !== null) n += c.length;
+      resolve({ n, code: Number(/exit=(\d+)/.exec(err)?.[1] ?? -1) });
+    });
+  });
+  assert.equal(got.n, 1_000_000);
+  assert.equal(got.code, 0);
+});
+
+test("exitDrained gives up on a reader that stops reading, and the exit is 1, not 0", async () => {
+  const started = Date.now();
+  const code = await new Promise<number>((resolve) => {
+    // Its stdout is never read: the pipe fills and stays full.
+    const child = spawn(process.execPath, ["-e", writer(300)], { stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.pause();
+    child.on("exit", (c) => resolve(c ?? -1));
+  });
+  assert.equal(code, 1);
+  assert.ok(Date.now() - started < 4000, "it did not wait on in all");
+});
