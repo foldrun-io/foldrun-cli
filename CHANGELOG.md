@@ -12,6 +12,46 @@ edited by a person.
 
 <!-- releases -->
 
+## [45.1.0] — 2026-12-02
+
+### New in the public API
+
+- the `--operation` flag
+
+- feat(tool): GraphQL tools — tool new --transport graphql, tool test --operation (FOL-679) (#515) ([7ee8904](https://github.com/foldrun-io/foldrun-cli/commit/7ee8904))
+- feat(invoke): --allowed-hosts holds a flow run to its own hosts (FOL-695) ([ea474a2](https://github.com/foldrun-io/foldrun-cli/commit/ea474a2))
+- fix(code): the prompt-or-folder check loads code-args only for a word that could be a prompt, so a session stays under its module ceiling (FOL-691) ([0060a81](https://github.com/foldrun-io/foldrun-cli/commit/0060a81))
+- feat(flow): flow show lists no model or team under a command step; docs synced (FOL-667) ([c25ae1b](https://github.com/foldrun-io/foldrun-cli/commit/c25ae1b))
+- feat(flow): flow show prints a step's run: (FOL-667) ([3f63908](https://github.com/foldrun-io/foldrun-cli/commit/3f63908))
+- feat(flow): flow add <flow> command --run "…" writes a command step (FOL-667) ([3d5ea53](https://github.com/foldrun-io/foldrun-cli/commit/3d5ea53))
+- fix(koder): with no sandbox an absolute Glob is checked where core walks it and where it names; no agent tool when no sub-agent may start (FOL-616, Codex r4) ([3dabfe4](https://github.com/foldrun-io/foldrun-cli/commit/3dabfe4))
+- fix(koder): with no sandbox a Glob's real walk root is checked, a Grep's text is not taken for a place, and a held folder's sub-agents are not read (FOL-616, Codex r3) ([9716eb1](https://github.com/foldrun-io/foldrun-cli/commit/9716eb1))
+- fix(koder): with no sandbox each read's own target is checked against the credential places, a held folder sends no project text to the model, and an old refusal never skips a later turn's goal check (FOL-616, Codex r2) ([feb1c06](https://github.com/foldrun-io/foldrun-cli/commit/feb1c06))
+- fix(koder): no sandbox also means no goal check, no folder cloud job or patch put in, no MCP start, no browser prep, only reading gateway tools (FOL-616, Codex r1) ([dcd153e](https://github.com/foldrun-io/foldrun-cli/commit/dcd153e))
+- fix(koder): with no sandbox, an allowlist of tools goes on, checked before every allow path (FOL-616) ([054f89e](https://github.com/foldrun-io/foldrun-cli/commit/054f89e))
+- fix(koder): a turn whose sandbox cannot start still answers (FOL-616) ([f3b0033](https://github.com/foldrun-io/foldrun-cli/commit/f3b0033))
+- fix(code): the -p problem exit waits for its words to leave, as every exit does (FOL-691 on FOL-497) ([378fb40](https://github.com/foldrun-io/foldrun-cli/commit/378fb40))
+- fix(code): where -p stood decides which word is the prompt; a folder before it stays the folder (FOL-691, Codex r1) ([db2ad86](https://github.com/foldrun-io/foldrun-cli/commit/db2ad86))
+- fix(koder): -p with flags after it takes the brief as the prompt; a long or many-line prompt is never the folder (FOL-691) ([ca38d4c](https://github.com/foldrun-io/foldrun-cli/commit/ca38d4c))
+- fix(cli): exitDrained's limit counts time with no progress, and an exit it cuts short is 1 (FOL-497, Codex r1) ([d2faa40](https://github.com/foldrun-io/foldrun-cli/commit/d2faa40))
+- fix(cli): every exit waits for stdout and stderr to drain — a long answer on a pipe is whole (FOL-497) ([c82029c](https://github.com/foldrun-io/foldrun-cli/commit/c82029c))
+- fix(usage): pod traffic branches on whether a direction was measured, not on rounded zeros ([98aaaf7](https://github.com/foldrun-io/foldrun-cli/commit/98aaaf7))
+- fix(usage): pods with only pre-split sessions show the total, not 0 in and 0 out ([f85a4f0](https://github.com/foldrun-io/foldrun-cli/commit/f85a4f0))
+- fix(usage): meters hide the deprecated network row and name pre-split GB ([58d5ceb](https://github.com/foldrun-io/foldrun-cli/commit/58d5ceb))
+- feat(usage): usage meters and rates show traffic in and out ([9018109](https://github.com/foldrun-io/foldrun-cli/commit/9018109))
+
+### deps
+
+- @foldrun/core 38.1.0 ([9253e33](https://github.com/foldrun-io/foldrun-cli/commit/9253e33))
+
+### docs
+
+- sync from foldrun-docs main (FOL-695) ([efb4a9a](https://github.com/foldrun-io/foldrun-cli/commit/efb4a9a))
+- sync flows (FOL-667) ([3d5b856](https://github.com/foldrun-io/foldrun-cli/commit/3d5b856))
+- sync flows (FOL-667) ([52c882f](https://github.com/foldrun-io/foldrun-cli/commit/52c882f))
+- sync flows (FOL-667) ([b714f96](https://github.com/foldrun-io/foldrun-cli/commit/b714f96))
+- pods' bytes are measured, not charged ([01653ec](https://github.com/foldrun-io/foldrun-cli/commit/01653ec))
+
 ## [45.0.0] — 2026-12-02
 
 ### Breaking changes
