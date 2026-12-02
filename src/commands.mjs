@@ -33,7 +33,7 @@ import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, 
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
-import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
+import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, REFRESH_SECONDS } from "./claude-route.mjs";
@@ -17572,7 +17572,7 @@ async function codeTurn(s, task, include = []) {
       // looked for in the copy; said here, since the path leaves with the message (owner, 28 Nov 2026).
       const place = cloudPlaceNote(dir);
       console.log(`  ${c.grey("↑")} ${c.grey(`tells the agent where this folder is on this computer: ${plainText(path.resolve(dir))}`)}`);
-      const brief = [place, cloudBrief(dir, new Set(pack.paths))].filter(Boolean).join("\n\n");
+      const brief = [place, selfNote({ session: s.context, ws, account: s.account?.label }), cloudBrief(dir, new Set(pack.paths))].filter(Boolean).join("\n\n");
       if (brief) task = `${brief}\n\n${task}`;
     }
     if (!agreed) {
@@ -18976,7 +18976,7 @@ function contextBlock(/** @type {any} */ s) {
   const chars = (/** @type {number} */ n) => `${formatTokens(Math.round(n / 4))} tokens, about`;
   const lines = [];
   if (s.mode === "local") {
-    const about = localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read") }));
+    const about = localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read") }));
     const own = folderInstructions(s.dir);
     const skills = folderSkills(s.dir, { relativeTo: s.dir });
     const history = Array.isArray(s.localHistory) ? s.localHistory : null;
@@ -22061,6 +22061,11 @@ export function cloudJobsTool(cloud, asks = false) {
 /** One session's agent messages another session (owner, 24 Nov 2026: "sessions should be able to talk to each other"). */
 const SESSION_SEND_TOOL = "session_send";
 const SESSION_SEND_DESCRIPTION = "Send a short message to another foldrun code session of this project — another person's, or the same person's in another folder or terminal — e.g. to tell it what you changed, or to ask it for something only it can see. `to` is that session's conversation id (code-…): use one the person gave you or one a message came from; never invent one. The person sees the message and says yes before it goes. It waits there until that session's person includes it in a turn, so do not wait for an answer: go on with your work, or finish and say you sent it.";
+/** The description with this session's own id in it (FOL-521): the agent can give it as the return address. */
+export function sessionSendDescription(/** @type {unknown} */ own) {
+  const id = typeof own === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(own) ? own : "";
+  return id ? `${SESSION_SEND_DESCRIPTION} Your own id is ${id}: give it when you want the other session to answer you.` : SESSION_SEND_DESCRIPTION;
+}
 const SESSION_SEND_SCHEMA = { type: "object", properties: { to: { type: "string", description: "The other session's conversation id, e.g. code-1a2b3c4d5e6f7a8b" }, text: { type: "string", description: "The message: plain text, complete on its own — the other session has not seen this conversation." } }, required: ["to", "text"], additionalProperties: false };
 /**
  * A message as it may be sent: a conversation id, and plain text a person
@@ -22634,6 +22639,20 @@ export function stopCloudPool(s, pool, at, reason = "person") {
 }
 
 /**
+ * A cloud job's task as it is sent (FOL-521): a first line naming the session that started it, so the job can report
+ * back without being told where. The task itself as the person and the agent wrote it; nothing when the id cannot be said.
+ * A detached job of a script's turn (-p) is not watched (FOL-648): its answer does not go back by itself, and it is told so (Codex).
+ * @param {{ watched?: boolean }} [o]
+ */
+export function withParent(/** @type {string} */ task, /** @type {unknown} */ parent, /** @type {unknown} */ ws, o = {}) {
+  const id = typeof parent === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(parent) ? parent : "";
+  if (!id) return task;
+  const project = typeof ws === "string" && ws && !/[\p{C}"]/u.test(ws) ? ` in project "${ws}"` : "";
+  const back = o.watched === false ? "Nobody is waiting for your final answer: to report back, message that session id." : "Your final answer goes back to it by itself; to tell it something before then, message that session id.";
+  return `[You were started by the koder session ${id}${project}. ${back}]\n\n${task}`;
+}
+
+/**
  * The conversation a cloud job is, named after the koder session that started it and the job: a message sent to it with
  * `foldrun sessions send` waits for that conversation's next turn. 1–200 printable ASCII characters, no spaces.
  * @param {string} parent @param {number} n @param {string} request
@@ -22738,7 +22757,7 @@ export async function startCloudJobs(s, job, signal, h) {
         // The job is a conversation of its own, named after this session: it is listed by `foldrun sessions`, and a message
         // to it waits for its next turn (a run id is not a conversation, and a message to one went nowhere).
         const jobContext = cloudJobContext(String(s.context), n, request);
-        const got = await startRun(url, flags, ws, agent, { task, context: jobContext, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
+        const got = await startRun(url, flags, ws, agent, { task: withParent(task, s.context, ws, { watched: !(detach && headless) }), context: jobContext, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
@@ -24737,7 +24756,7 @@ async function codeLocalTurn(s, text) {
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
-            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text, walls ? SANDBOX_NOTE : "", skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text, walls ? SANDBOX_NOTE : "", skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
             tools: [...ENGINE_TOOLS_LOCAL, ...(walls && /** @type {any} */ (engine).ENGINE_TOOLS?.Symbols ? ["Symbols"] : [])],
             extraTools: [
@@ -24793,7 +24812,7 @@ async function codeLocalTurn(s, text) {
               // A message to another session of the project: asked every time
               // (the engine asks before any tool not allowed ahead), the text shown.
               // This computer only: the agent cannot post to another session through the platform either (yours, /send, still can).
-              ...(s.localOnly === true ? [] : [{ name: SESSION_SEND_TOOL, description: SESSION_SEND_DESCRIPTION, input_schema: SESSION_SEND_SCHEMA, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => sessionSendCall(s, input, ctx.signal) }]),
+              ...(s.localOnly === true ? [] : [{ name: SESSION_SEND_TOOL, description: sessionSendDescription(s.context), input_schema: SESSION_SEND_SCHEMA, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => sessionSendCall(s, input, ctx.signal) }]),
               // A job handed to a second conversation: on this computer, or run in the project's cloud sandbox.
               { name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => agentCall(input, ctx.signal) },
               // A question for the person at the keyboard, the platform's ask_person shape (FOL-314); asked in decide.

@@ -180,3 +180,25 @@ test("a script's turn (-p): the job is not watched, not stopped, and the note sa
     p.close();
   }
 });
+
+test("FOL-521: a cloud job the session starts is told which session started it, so it can report back; the task is listed as written", async () => {
+  const p: any = await fake(["run-child"], Promise.resolve());
+  try {
+    const s: any = { url: p.url, flags, ws: "desk", dir: os.tmpdir(), agent: "coder", context: "code-1a2b3c4d5e6f7a8b", here: {}, ledger: [] };
+    const pl = pool();
+    const turn = new AbortController();
+    const h = hooks(pl);
+    await quiet(() => startCloudJobs(s, { folder: false, tasks: ["check the build"], agent: "coder", description: "" }, turn.signal, h));
+    const start = p.seen.find((x: any) => x.method === "POST" && /\/agents\/coder\/run$/.test(x.url));
+    assert.ok(start, "the job was started");
+    const sent = JSON.parse(start.body);
+    const taskSent = String(sent.task ?? sent.input?.task ?? "");
+    assert.match(taskSent, /^\[You were started by the koder session code-1a2b3c4d5e6f7a8b in project "desk"\./);
+    assert.ok(taskSent.endsWith("check the build"), taskSent);
+    assert.equal(s.cloudLog.at(-1).task, "check the build", "the session's own list shows the task as written");
+    await quiet(() => stopCloudPool(s, pl, h.at, "turn-end"));
+    turn.abort();
+  } finally {
+    p.close();
+  }
+});
