@@ -2631,6 +2631,17 @@ test("FOL-576: the recap keeps each conversation's own cloud jobs and its goal t
   assert.equal(withLast.you, "[cloud jobs: x] no — this is what I typed");
   assert.equal(withLast.agent, "Done. GOAL MET");
   assert.equal((cleanRecapSnap({ you: "typed", agent: "said" }, "code-a") as any).you, "typed");
+  // Resumed and left again with no new message: the restored exchange is kept, not lost (Codex r3).
+  const again: any = recapSnapOf({ context: "code-a", transcript: [], recapThen: { you: "fix the parser", agent: "Fixed it." } });
+  assert.equal(again.you, "fix the parser");
+  assert.equal(again.agent, "Fixed it.");
+  // A newer exchange wins over the restored one.
+  assert.equal((recapSnapOf({ context: "code-a", transcript: [{ you: "newer", agent: "ok" }], recapThen: { you: "older" } }) as any).you, "newer");
+  // As the start files a saved session: its jobs (one kept before jobs carried their conversation) and its last exchange.
+  const filed: any = cleanRecapSnap(recapSnapOf({ context: "code-a", goal: "g", transcript: [{ you: "first" }, { you: "last one", agent: "done" }], carriedJobs: [{ id: "r-a2", task: "t", agent: "coder", ws: "desk", state: "running", context: "code-a" }] }), "code-a");
+  assert.equal(filed.you, "last one");
+  assert.equal(filed.goal, "g");
+  assert.deepEqual(filed.jobs.map((j: any) => j.id), ["r-a2"]);
   const { recapJobShown, runAskedOf } = await import("../src/commands.mjs");
   // Logged as failed because it waited for an approval, approved and finished while away: shown (Codex r2).
   assert.equal(recapJobShown("failed", "completed"), true);

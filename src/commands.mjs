@@ -18086,8 +18086,10 @@ export function recapSnapOf(/** @type {any} */ s) {
   const jobs = recapJobsOf(s);
   const goal = typeof s.goal === "string" && s.goal.trim() ? s.goal.slice(0, 300) : null;
   const last = Array.isArray(s.transcript) ? s.transcript.at(-1) : null;
-  const you = recapLine(last?.you);
-  const agent = recapLine(last?.agent);
+  // No exchange since it was resumed: the one restored with it, so leaving again does not lose it (Codex r3).
+  const then = !recapLine(last?.you) && !recapLine(last?.agent) && s.recapThen && typeof s.recapThen === "object" ? s.recapThen : null;
+  const you = recapLine(then ? then.you : last?.you);
+  const agent = recapLine(then ? then.agent : last?.agent);
   return goal || jobs.length || you || agent ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}), ...(you ? { you } : {}), ...(agent ? { agent } : {}) } : null;
 }
 
@@ -18203,6 +18205,8 @@ function sessionCarry(/** @type {any} */ s) {
     ...(s.cloudBriefed === s.context ? { briefed: true } : {}),
     // The cloud jobs this conversation started, the last ten, for the recap on coming back (FOL-576): read again then.
     ...(recapJobsOf(s).length ? { jobs: recapJobsOf(s) } : {}),
+    // The exchange restored by /resume, while no newer one is kept: filed with the conversation at the next start (Codex r3).
+    ...(s.recapThen && typeof s.recapThen === "object" && (recapLine(s.recapThen.you) || recapLine(s.recapThen.agent)) ? { recapThen: { you: recapLine(s.recapThen.you), agent: recapLine(s.recapThen.agent) } } : {}),
     transcript: s.transcript.slice(cut).map((/** @type {any} */ e) => ({ where: e.where, you: clip(e.you), agent: clip(e.agent), ...(typeof e.applied === "boolean" ? { applied: e.applied } : {}), ...(e.part && Array.isArray(e.part.taken) && Array.isArray(e.part.refused) ? { part: { taken: partNames(e.part.taken), refused: partNames(e.part.refused) } } : {}), ...(typeof e.run === "string" ? { run: e.run } : {}), ...(e.private === true ? { private: true } : {}), ...(typeof e.share === "boolean" ? { share: e.share } : {}) })),
     told: { local: Math.max(0, (s.told?.local ?? 0) - cut), cloud: Math.max(0, (s.told?.cloud ?? 0) - cut) },
     // Not the ones a running turn's take still has on its way: if it never comes back they are not hidden for good (Codex).
@@ -25749,7 +25753,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     const mine = was && typeof was === "object" && was.owner === owner && (was.url === undefined || was.url === url) && was.ws === ws && (was.agent === undefined || was.agent === agent) ? was : null;
     const entry = (/** @type {any} */ e) => (e && typeof e.context === "string" && /^[A-Za-z0-9._-]{1,80}$/.test(e.context) && typeof e.said === "string" && e.said && !hasControl(e.said) && typeof e.at === "string" ? { context: e.context, said: e.said.slice(0, 80), at: e.at.slice(0, 30), mode: e.mode === "local" ? "local" : "cloud", ...(e.briefed === true ? { briefed: true } : {}), ...(cleanRecapSnap(e.recap, e.context) ? { recap: cleanRecapSnap(e.recap, e.context) } : {}) } : null);
     if (mine) {
-      const last = mine.context !== s.context ? entry({ context: mine.context, said: typeof mine.label === "string" && mine.label ? mine.label : Array.isArray(mine.transcript) && typeof mine.transcript[0]?.you === "string" ? plainText(mine.transcript[0].you).replace(/\s+/g, " ").trim().slice(0, 80) : undefined, at: mine.at, mode: mine.lastWhere ?? mine.mode, briefed: mine.briefed, recap: { goal: mine.goal, jobs: mine.jobs } }) : null;
+      const last = mine.context !== s.context ? entry({ context: mine.context, said: typeof mine.label === "string" && mine.label ? mine.label : Array.isArray(mine.transcript) && typeof mine.transcript[0]?.you === "string" ? plainText(mine.transcript[0].you).replace(/\s+/g, " ").trim().slice(0, 80) : undefined, at: mine.at, mode: mine.lastWhere ?? mine.mode, briefed: mine.briefed, recap: recapSnapOf({ context: mine.context, goal: mine.goal, transcript: mine.transcript, recapThen: mine.recapThen, carriedJobs: (Array.isArray(mine.jobs) ? mine.jobs : []).map((/** @type {any} */ j) => (j && typeof j === "object" && j.context === undefined ? { ...j, context: mine.context } : j)) }) }) : null;
       s.past = [last, ...(Array.isArray(mine.past) ? mine.past.map(entry) : [])].filter((e) => e && e.context !== s.context).slice(0, PAST_KEPT);
       if (mine.context === s.context && typeof mine.label === "string" && mine.label && !hasControl(mine.label)) {
         s.label = mine.label.slice(0, 80);
