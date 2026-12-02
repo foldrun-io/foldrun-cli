@@ -521,6 +521,20 @@ test("FOL-579 3. while the status read keeps failing, the stream is tried again 
   }
 });
 
+test("FOL-579 4. the stream's Retry-After: 2 still stands when the status read in between fails with none: the stream is not reopened early", async () => {
+  // The stream says come back in two seconds; the status read fails (503, no Retry-After); the stream must still wait.
+  const p = await fakePlatform(["503-after-2", "finish"], { readsFail: true });
+  try {
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BUDGET_MS: "15000" });
+    assert.equal(r.code, 0, r.out);
+    const [first, second] = p.connectTimes();
+    assert.ok(second! - first! >= 1900, `the stream waited for its own Retry-After: 2 across the failed read (it came back after ${second! - first!} ms)`);
+    assert.match(r.out, /✓.*completed/);
+  } finally {
+    p.close();
+  }
+});
+
 test("R9-3. a stream answered 503 whose body stalls is closed before the reconnect: no socket left per try", async () => {
   const p = await fakePlatform(["503-stall", "503-stall", "finish"]);
   try {

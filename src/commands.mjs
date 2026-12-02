@@ -4794,6 +4794,10 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
       let run;
       /** The status read failed, retryably, and its wait is over: the stream is tried again before another read (FOL-579). */
       let backToStream = false;
+      // The stream's own Retry-After stands while the run is read: a status read that fails with a shorter wait, or
+      // none, must not send the stream back before the time it named (FOL-579, Codex).
+      const streamAfterMs = retryableAnswer ? Number(/** @type {any} */ (err)?.retryAfterMs ?? 0) : 0;
+      const streamNotBefore = Number.isFinite(streamAfterMs) && streamAfterMs > 0 ? Date.now() + streamAfterMs : 0;
       for (;;) {
         // No read once the budget is spent: it would resume the watch past the deadline.
         if (lostFor()) throw giveUp(String(err.message), lastStatus);
@@ -4815,7 +4819,8 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
           const why = String(/** @type {any} */ (readErr)?.message ?? readErr);
           if (lostFor()) throw giveUp(`${err.message}; then ${why}`, lastStatus);
           // A 429/503 that says when to come back is not read again before then (capped at the budget, in retrying).
-          await retrying(why, true, Number(/** @type {any} */ (readErr)?.retryAfterMs ?? 0));
+          // The later of the two: the read's own Retry-After, and what is left of the stream's.
+          await retrying(why, true, Math.max(Number(/** @type {any} */ (readErr)?.retryAfterMs ?? 0) || 0, streamNotBefore - Date.now()));
           // Then the stream again, not another read: the stream may be back while the status endpoint still fails, and a
           // question or the run's end must not wait out the whole budget in this loop (FOL-579, Codex).
           lastWhy = `${err.message}; then ${why}`;
@@ -4840,7 +4845,7 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
       lastStatus = String(run.status);
       if (lostFor()) throw giveUp(lastWhy, lastStatus);
       // The stream's own 429/503 said when to come back: the reconnect waits for it (FOL-579; it was the default 2 s).
-      await retrying(lastWhy, !(err instanceof StreamIdle), retryableAnswer ? Number(/** @type {any} */ (err)?.retryAfterMs ?? 0) : 0);
+      await retrying(lastWhy, !(err instanceof StreamIdle), Math.max(0, streamNotBefore - Date.now()));
     }
   }
 }
