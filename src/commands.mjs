@@ -374,7 +374,7 @@ const KEY_NOTES = {
     ["1. [[agent]]", "the NUMBER is the group: same number runs in parallel, and the flow waits"],
   ],
   tools: [
-    ["transport", "script | http | mcp — script is a program in this folder"],
+    ["transport", "script | http | mcp | graphql — script is a program in this folder"],
     ["name", "what an agent puts in its tools: list"],
     ["description", "the model reads this to decide when to call it"],
     ["run", "the program, relative to this folder"],
@@ -409,7 +409,8 @@ function anyAgentIn(dir) {
  * no formatter and no way to run it except through a run.
  */
 async function scaffoldCmd(kind, positional, flags, layout) {
-  const { KINDS, toolStarter, SCRIPT_LANGUAGES } = await import("@foldrun/core/kinds");
+  const kindsModule = await import("@foldrun/core/kinds");
+  const { KINDS, toolStarter, SCRIPT_LANGUAGES } = kindsModule;
   const one = KINDS[kind].one;
 
   // The other verbs are dispatched before this — `agent run` and `tool test`
@@ -436,14 +437,19 @@ async function scaffoldCmd(kind, positional, flags, layout) {
   let files;
   if (kind === "tools") {
     const transport = typeof flags.transport === "string" ? flags.transport : "script";
-    if (!["script", "http", "mcp"].includes(transport)) {
-      throw new Error(`--transport takes script, http or mcp — not "${transport}"`);
+    if (!["script", "http", "mcp", "graphql"].includes(transport)) {
+      throw new Error(`--transport takes script, http, mcp or graphql — not "${transport}"`);
+    }
+    // A GraphQL tool's template is core's graphqlToolStarter (FOL-679):
+    // an older core has none, and says so rather than writing a guess.
+    if (transport === "graphql" && typeof kindsModule.graphqlToolStarter !== "function") {
+      throw new Error("--transport graphql needs a newer @foldrun/core than this CLI carries — `npm i -g foldrun@latest`");
     }
     const language = typeof flags.language === "string" ? flags.language : "javascript";
     if (!SCRIPT_LANGUAGES.some((l) => l.value === language)) {
       throw new Error(`--language takes ${SCRIPT_LANGUAGES.map((l) => l.value).join(", ")} — not "${language}"`);
     }
-    files = toolStarter(name, transport, language).map((f) => ({ path: f.file, content: f.content }));
+    files = (transport === "graphql" ? kindsModule.graphqlToolStarter(name) : toolStarter(name, transport, language)).map((f) => ({ path: f.file, content: f.content }));
   } else {
     files = [{ path: KINDS[kind].file(name), content: KINDS[kind].template(name, { firstAgent: anyAgentIn(dir) }) }];
   }
@@ -13685,7 +13691,9 @@ const TOOL_TEST_SECONDS = 300;
  * tool and saying something plausible instead.
  *
  * Arguments are `key=value` pairs because that is what the tool declares in
- * `args:` — the platform passes them as the same long flags a run would.
+ * `args:` — the platform passes them as the same long flags a run would. For
+ * a GraphQL tool they are the operation's variables (`--operation` picks
+ * which named query; a test never runs a mutation).
  */
 async function toolTestCmd(positional, flags, layout) {
   const url = platformFor(flags, "tool test");
@@ -13715,8 +13723,13 @@ async function toolTestCmd(positional, flags, layout) {
       `/v1/workspaces/${encodeURIComponent(ws)}/tools/${encodeURIComponent(name)}/test`,
       {
         method: "POST",
-        // `path:` is the http transport's probe path, appended to `base:`.
-        body: JSON.stringify({ args, ...(typeof flags.path === "string" ? { path: flags.path } : {}) }),
+        // `path:` is the http transport's probe path, appended to `base:`;
+        // `operation:` the named query a graphql tool runs.
+        body: JSON.stringify({
+          args,
+          ...(typeof flags.path === "string" ? { path: flags.path } : {}),
+          ...(typeof flags.operation === "string" ? { operation: flags.operation } : {}),
+        }),
       },
       { seconds },
     );

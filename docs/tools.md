@@ -121,6 +121,75 @@ The model never sees a credential — the host substitutes it as the request
 goes out. The method allowlist protects against the agent; the key's own scopes
 protect against everyone else, so pair a read-only tool with a read-only key.
 
+## GraphQL — a GraphQL API as a tool
+
+```yaml
+---
+transport: graphql
+name: github
+description: GitHub's issues and pull requests. Read them; close one when asked.
+url: https://api.github.com/graphql
+headers:
+  Authorization: Bearer ${GITHUB_TOKEN}
+operations: [issues.graphql]
+---
+```
+
+`tools/github/issues.graphql`, beside the tool file:
+
+```graphql
+"""A repository's open issues, newest first."""
+query listIssues($owner: String!, $name: String!, $first: Int = 20) {
+  repository(owner: $owner, name: $name) {
+    issues(first: $first, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes { ...IssueBits }
+    }
+  }
+}
+
+mutation closeIssue($id: ID!) {
+  closeIssue(input: {issueId: $id}) { issue { id state } }
+}
+
+fragment IssueBits on Issue { id number title url }
+```
+
+Each named query and mutation becomes **one typed tool**, its variables the
+tool's arguments (`github_listIssues` takes `owner`, `name` and `first`;
+`String`, `Int`, `Float`, `Boolean` and `ID` are typed, a list, an input
+object or an enum is passed as the JSON value it is). A `"""…"""` above an
+operation is the tool's description; it is not sent to the server, so a
+server on an older GraphQL reads the document too. An operation is sent as
+itself plus the fragments it uses from the same document.
+
+| field | |
+|---|---|
+| `url` | the endpoint every operation is POSTed to (GraphQL over HTTP: `{query, variables, operationName}` as JSON) |
+| `headers` | as an HTTP tool's: `${SECRET}` resolved host-side, and a secret bound to the endpoint's host never enters the sandbox — the egress proxy fills it |
+| `operations` | named queries and mutations, each a tool: inline documents, or `.graphql` / `.gql` files beside the tool file (in its folder; in `tools/` for a single-file tool), never a path outside it. The key written at all — even empty — means only these: the generic tool is withheld, and a list that resolves nothing leaves the tool with no tools that run, never the generic one |
+| `mutations` | `true` lets the generic query tool send a mutation. Without it the generic tool is read-only: a document holding a mutation anywhere is refused before anything is sent. A mutation you list under `operations:` is always offered — listing it is the permission |
+| `persisted` | `apq` — Automatic Persisted Queries: each call sends the query's SHA-256 first and the whole document only when the server answers `PersistedQueryNotFound`. A server that answers `PersistedQueryNotSupported` is asked plainly for the rest of the step |
+| `rate`, `timeout` | as an HTTP tool's |
+
+**No list: a query tool and the schema.** Without `operations:` the agent
+gets `<tool>_query` (a document of its own, with `variables` and
+`operationName`; read-only unless `mutations: true`) and `<tool>_schema`,
+which reads the schema by introspection and gives it as SDL, whole or one
+`type` at a time — read once per step, and kept in a file the agent reads in
+parts when it is long. A server that turns introspection off still answers
+`<tool>_query`; give such an API an `operations:` list.
+
+An answer that carries `errors` and no `data` is an error to the agent, also
+under HTTP 200; partial data with errors comes back as it is. Subscriptions
+are not offered (they need a stream; they come with WebSocket tools). Calls
+count under the tool's name in [`limits:`](#limits--how-many-calls-a-step-may-make)
+— `github: 30` caps every operation of it together, as an OpenAPI tool's
+operations are counted. `foldrun check` parses every document as the runtime
+will and names what will not become a tool
+([config/graphql-operations](checks#config-graphql-operations)).
+`foldrun tool new <name> --transport graphql` (or **New → GraphQL API** in
+the dashboard) writes one to start from.
+
 ## Script — code as a tool
 
 ```yaml
@@ -1976,6 +2045,7 @@ limits:
 | `a2a` | messages to outside agents (`remotes:`) — `a2a_send` and `a2a_reply` together |
 | `a2a.<tool>` | one of `a2a.send`, `a2a.reply`, `a2a.status`, `a2a.cancel` — `a2a.status` caps polling apart from sending |
 | an HTTP tool's name | every call to it — each operation of an `openapi:` tool, and its generic `call_`, all under the one name |
+| a GraphQL tool's name | every call to it — each named operation, and its generic `_query` and `_schema`, under the one name |
 | a script tool's name | every run of it (`desk-email` and `desk_email` are the same key) |
 | an MCP server's name | every tool the server exposes |
 | `read` · `write` · `code` | Read/Glob/Grep · Write/Edit · Bash. An exact SDK name (`Bash`) works too |
