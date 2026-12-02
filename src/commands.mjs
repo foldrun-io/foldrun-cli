@@ -13246,6 +13246,8 @@ export function podTries(step) {
 // along, and `report` and `agent run --wait` printed nothing about it (FOL-106).
 const stepError = (step) =>
   step.error ??
+  // The step's own reason (FOL-657): an earlier try's error is not why it failed.
+  (step.status === "failed" && typeof step.failure?.reason === "string" ? step.failure.reason : undefined) ??
   [...(step.tries ?? [])].reverse().find((t) => t.error)?.error ??
   (step.status === "failed" ? [...(step.events ?? [])].reverse().find((e) => e.type === "error")?.text : null) ??
   null;
@@ -13388,6 +13390,20 @@ async function reportCompareCmd(url, flags, ws, runId) {
   return 0;
 }
 
+/** A step's failure and its failed tries, one line each (FOL-657):
+ *  `failed: timeout — <sentence>`, then `try 1: network` when more than one
+ *  try failed. Nothing for a step that did not fail, or a platform that
+ *  sends no `failure` on a step. */
+export function stepFailureLines(step) {
+  const out = [];
+  const f = step?.failure;
+  if (f?.kind) out.push(`failed: ${f.kind}${f.message ? ` — ${firstLine(f.message, 100)}` : ""}`);
+  const failed = (Array.isArray(step?.tries) ? step.tries : []).map((t, i) => (t?.failure?.kind ? { kind: t.failure.kind, line: `try ${i + 1}: ${t.failure.kind}` } : null)).filter(Boolean);
+  // A lone failed try only when it adds something: no step failure, or another kind.
+  if (failed.length > 1 || (failed.length === 1 && (!f?.kind || failed[0].kind !== f.kind))) out.push(failed.map((t) => t.line).join(" · "));
+  return out;
+}
+
 async function reportCmd(runId, flags, layout) {
   const url = platformFor(flags, "report");
   if (!runId) throw new Error("which run? `foldrun report <run-id>` — `foldrun runs` lists them");
@@ -13461,6 +13477,10 @@ async function reportCmd(runId, flags, layout) {
       const held = step.status === "completed";
       console.log(`      ${held ? c.green("✓") : c.red("✗")} ${c.dim(`verify: ${firstLine(step.verify, 80)}`)}`);
     }
+    // Why this step failed, and each failed try (FOL-657): the run's fixed
+    // kinds, from a platform that sends them.
+    const why = stepFailureLines(step);
+    for (const line of why) console.log(`      ${c.red("✗")} ${c.red(line)}`);
     // The account's browser pod under a slim step: reconnects, the re-run
     // on full after it was lost, or why the step was not re-run.
     const pod = podNote(step);
