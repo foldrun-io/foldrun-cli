@@ -12,6 +12,38 @@ edited by a person.
 
 <!-- releases -->
 
+## [45.0.0] — 2026-12-02
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 38.0.0, a new major. (e49bafa)
+
+### New in the public API
+
+- `foldrun webhooks subscriptions`
+- the `--receiver` flag
+- the `--enabled` flag
+- the `--rotate-secret` flag
+- the `--subscription` flag
+- the `--asyncapi` flag
+
+- feat(cli): foldrun webhooks subscriptions and api spec --asyncapi (FOL-683) (#513) ([8ba0839](https://github.com/foldrun-io/foldrun-cli/commit/8ba0839))
+- fix(code): dropped copies live beside foldrun's state folder, so the agent may open the path a mid-turn message names (FOL-500, Codex) ([cc59974](https://github.com/foldrun-io/foldrun-cli/commit/cc59974))
+- fix(code): a screenshot sent into a running turn reaches the agent as the kept copy; at the prompt the copy is taken when the message is checked (FOL-500) ([daf1d2f](https://github.com/foldrun-io/foldrun-cli/commit/daf1d2f))
+- fix(code): a screenshot name with macOS's narrow no-break space before AM/PM is one path, copied when dropped and said when gone (FOL-500, Codex) ([47f8e14](https://github.com/foldrun-io/foldrun-cli/commit/47f8e14))
+- fix(code): a gone file is said mid-turn too, never for an example in backquotes or a scheme-less link, a dangling link counts, every one is named (FOL-500, Codex) ([cddc079](https://github.com/foldrun-io/foldrun-cli/commit/cddc079))
+- fix(code): a file the message names that is gone, with no copy kept when it was dropped, is said when the message is sent (FOL-500) ([f717fcb](https://github.com/foldrun-io/foldrun-cli/commit/f717fcb))
+
+### deps
+
+- @foldrun/core 38.0.0 ([e49bafa](https://github.com/foldrun-io/foldrun-cli/commit/e49bafa))
+- @foldrun/core 37.8.1 ([b96e24d](https://github.com/foldrun-io/foldrun-cli/commit/b96e24d))
+- @foldrun/core 37.8.0 ([ace8dad](https://github.com/foldrun-io/foldrun-cli/commit/ace8dad))
+
+### docs
+
+- sync from foldrun-docs main (FOL-500) ([73f0da6](https://github.com/foldrun-io/foldrun-cli/commit/73f0da6))
+
 ## [44.10.1] — 2026-12-02
 
 - fix(code): no part is named for shell options, traps, parameter expansions, a word going on after a substitution, or a missing program named twice (FOL-426, Codex) ([1821c5a](https://github.com/foldrun-io/foldrun-cli/commit/1821c5a))
