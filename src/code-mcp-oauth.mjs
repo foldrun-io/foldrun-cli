@@ -28,7 +28,7 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
-import { credentialsDir } from "./credentials.mjs";
+import { credentialsDir, tryFileLock } from "./credentials.mjs";
 import { writePrivate } from "./code-session.mjs";
 import { requestHere } from "./web-here.mjs";
 
@@ -36,11 +36,10 @@ import { requestHere } from "./web-here.mjs";
 export const LOGIN_MS = 5 * 60_000;
 /** A token this close to its end is renewed before it is used. */
 const EARLY_MS = 60_000;
-const LOCK_STALE_MS = 30_000;
-const LOCK_WAIT_MS = 15_000;
+/** Longer than a token request may take (20 s), so a wait outlasts one renewal. */
+const LOCK_WAIT_MS = 30_000;
 
 const storeFile = () => path.join(credentialsDir(), "code-mcp-oauth.json");
-const lockFile = () => `${storeFile()}.lock`;
 
 /** @typedef {{ name: string, endpoint: string, resource: string, issuer: string, token_url: string, client_id: string, scopes: string, access_token: string, refresh_token?: string, expires_at?: number, at: string, gen: string }} SignIn */
 /** @typedef {{ v: 1, signins: Record<string, SignIn>, clients: Record<string, { client_id: string, port: number, at: string }>, ended: Record<string, number> }} Store */
@@ -61,62 +60,31 @@ function writeStore(/** @type {Store} */ st) {
   writePrivate(storeFile(), `${JSON.stringify(st, null, 2)}\n`);
 }
 
-/** Whether the process that wrote a lock is still alive (EPERM: alive, not ours to signal). */
-function alive(/** @type {number} */ pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return /** @type {any} */ (err).code === "EPERM";
-  }
-}
-
 /**
- * One holder at a time across every koder on this computer: a file made with
- * O_EXCL holding the holder's pid. It is taken over only when that process is
- * gone — never for being slow, so a holder paused mid-refresh cannot write
- * after another took its place (Codex). `commit` writes only while the lock
- * is still this holder's.
+ * One holder at a time across every koder on this computer (and every
+ * renewal in this one): the credentials file's lock protocol (tryFileLock) —
+ * linked into place whole, taken over only from a holder that is gone, by
+ * exactly one contender. Waited for without blocking. `commit` writes only
+ * while the lock is still this holder's (Codex).
  * @template T @param {(commit: (st: Store) => void) => Promise<T>} fn @param {{ waitMs?: number }} [o] @returns {Promise<T>}
  */
 export async function withLock(fn, o = {}) {
-  fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
-  const until = Date.now() + (o.waitMs ?? LOCK_WAIT_MS);
-  const mine = `${process.pid} ${crypto.randomBytes(8).toString("hex")}`;
-  for (;;) {
-    try {
-      fs.writeFileSync(lockFile(), mine, { flag: "wx", mode: 0o600 });
-      break;
-    } catch (err) {
-      if (/** @type {any} */ (err).code !== "EEXIST") throw err;
-      try {
-        const held = fs.readFileSync(lockFile(), "utf8");
-        const pid = Number(held.split(" ")[0]);
-        // A holder that died, or a file no holder wrote whole (and old enough not to be mid-write).
-        const gone = Number.isInteger(pid) && pid > 0 ? !alive(pid) : Date.now() - fs.statSync(lockFile()).mtimeMs > LOCK_STALE_MS;
-        if (gone && fs.readFileSync(lockFile(), "utf8") === held) fs.rmSync(lockFile(), { force: true });
-      } catch {
-        /* gone already */
-      }
-      if (Date.now() > until) throw new Error("another foldrun session is renewing an MCP sign-in — try again in a moment");
-      await new Promise((r) => setTimeout(r, 40 + Math.random() * 60));
-    }
+  const until = Date.now() + (o.waitMs ?? (Number(process.env.FOLDRUN_KODER_MCP_LOCK_MS) > 0 ? Number(process.env.FOLDRUN_KODER_MCP_LOCK_MS) : LOCK_WAIT_MS));
+  let lock = tryFileLock(storeFile());
+  while (!lock) {
+    if (Date.now() > until) throw new Error("another foldrun session is renewing an MCP sign-in — try again in a moment");
+    await new Promise((r) => setTimeout(r, 25 + Math.random() * 50));
+    lock = tryFileLock(storeFile());
   }
-  const ours = () => {
-    try {
-      return fs.readFileSync(lockFile(), "utf8") === mine;
-    } catch {
-      return false;
-    }
-  };
+  const held = lock.held;
   const commit = (/** @type {Store} */ st) => {
-    if (!ours()) throw new Error("the MCP sign-in lock was lost — nothing was written; try again");
+    if (!held()) throw new Error("the MCP sign-in lock was lost — nothing was written; try again");
     writeStore(st);
   };
   try {
     return await fn(commit);
   } finally {
-    if (ours()) fs.rmSync(lockFile(), { force: true });
+    lock.release();
   }
 }
 
@@ -290,8 +258,9 @@ export async function loginServer(row, o) {
     const gone = "not signed in: the server was removed, changed or its yes taken back while you signed in";
     if (o.current && !(await o.current())) throw new Error(gone);
     const tokens = await core.exchangeMcpCode(signIn, clientId, { code: got.code, codeVerifier: verifier, redirectUri: lb.redirectUri }, fetcher);
-    if (o.current && !(await o.current())) throw new Error(gone);
     await withLock(async (commit) => {
+      // Last look, under the lock a forget or logout also takes.
+      if (o.current && !(await o.current())) throw new Error(gone);
       const st = readStore();
       if ((st.ended[r.oauthId] ?? 0) >= begun) throw new Error("not signed in: you signed out of it while this sign-in was open");
       st.signins[r.oauthId] = {

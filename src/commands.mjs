@@ -43,7 +43,7 @@ import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE } from "./code-sandbox.mjs";
 import { loginServer, logoutServer, loginProblem } from "./code-mcp-oauth.mjs";
-import { mcpManager, connectServer, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
+import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
 import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
@@ -27766,6 +27766,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const file = /** @type {any} */ (mcpFiles(dir).find((f) => f.source === (project ? "project" : "yours"))).file;
         try {
           if (row && row.resolved && ((row.source === "project") === project)) await m.forget(row);
+          // The entry in the file being edited, even one hidden by yours: its sign-in goes with it (Codex).
+          const inFile = readMcpConfig(dir).servers.find((x) => x.name === target && x.source === (project ? "project" : "yours"));
+          /** @type {any} */
+          const was = inFile ? resolveServer(inFile, dir, localEnv()) : null;
+          if (was?.oauthId) await logoutServer(was.oauthId);
           say(editMcpFile(file, target, null) ? `removed from ${plainText(homeTilde(file))}` : `${plainText(homeTilde(file))} names no server ${plainText(target)}${project ? "" : " — --project for this folder's .mcp.json"}`);
         } catch (err) {
           say(plainText(explain(err)));
@@ -27838,7 +27843,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         try {
           // Still the same entry with the same yes when the browser comes back (Codex).
-          const current = async () => (await m.look()).rows.some((/** @type {any} */ x) => x.name === row.name && x.state !== "waiting" && x.resolved?.oauthId === row.resolved.oauthId);
+          // The same yes (its hash covers type and headers) and still a server that may sign in (Codex).
+          const current = async () => (await m.look()).rows.some((/** @type {any} */ x) => x.name === row.name && x.state !== "waiting" && x.resolved?.hash === row.resolved.hash && !loginProblem(x));
           const got = await loginServer(row, { fetchServer: via.fetch, ...(clientId ? { clientId } : {}), say: (t) => say(plainText(t)), current });
           // What "always" was given for this server's tools was given under another sign-in, or none (Codex).
           if (s.localAllow?.mcp) s.localAllow.mcp.clear();
@@ -27859,7 +27865,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       if (verb === "forget") {
-        await m.forget(row);
+        try {
+          await m.forget(row);
+        } catch (err) {
+          say(`${plainText(row.name)}: ${plainText(explain(err))} — nothing was taken back`);
+          continue;
+        }
         if (s.localAllow?.mcp) s.localAllow.mcp.clear();
         say(`your yes to ${plainText(row.name)} is taken back: it is stopped, and asked about again before it next starts`);
         continue;

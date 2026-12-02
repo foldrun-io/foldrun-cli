@@ -176,7 +176,7 @@ function world(o: { register?: boolean } = {}) {
       assert.equal(form.get("resource"), "https://mcp.example.com/mcp");
       assert.equal(form.get("code"), "the-code");
       assert.ok(form.get("code_verifier"));
-      return json({ access_token: "AT", refresh_token: "RT", token_type: "Bearer", expires_in: 3600, scope: "read" });
+      return json({ access_token: "tok-ACCESS-9f3", refresh_token: "tok-REFRESH-7c1", token_type: "Bearer", expires_in: 3600, scope: "read" });
     }
     return new Response("no", { status: 404 });
   };
@@ -207,10 +207,10 @@ test("login end to end: discovery, registration, consent, tokens kept for this e
   assert.match(readStore().signins[r.oauthId]!.gen, /^[0-9a-f]{16}$/);
   assert.match(said[0]!, /signs in at https:\/\/auth\.example\.com · for https:\/\/mcp\.example\.com\/mcp · asks for: read/);
   const st = readStore();
-  assert.equal(st.signins[r.oauthId]!.access_token, "AT");
+  assert.equal(st.signins[r.oauthId]!.access_token, "tok-ACCESS-9f3");
   assert.equal(st.signins[r.oauthId]!.client_id, "client-1");
   assert.equal(st.clients["https://auth.example.com"]!.client_id, "client-1");
-  assert.ok(!said.join("\n").includes("AT"), "no token is said");
+  assert.ok(!/tok-(ACCESS|REFRESH)/.test(said.join("\n")), "no token is said");
   const again = world();
   await loginServer(row, { fetchServer: fetch, fetcher: again.fetcher, open: again.open, say: () => {}, ms: 5000 });
   assert.equal(again.registered(), 0, "registered once, used again on its port");
@@ -257,22 +257,73 @@ test("the lock: a holder that died is taken over; a live one is waited for, neve
   const lock = path.join(home, "code-mcp-oauth.json.lock");
   const dead = spawn(process.execPath, ["-e", ""]);
   const pid = await new Promise<number>((r) => dead.on("close", () => r(dead.pid!)));
-  fs.writeFileSync(lock, `${pid} old`);
+  fs.writeFileSync(lock, `${pid}:old`);
   assert.equal(await withLock(async () => "got it"), "got it");
   assert.ok(!fs.existsSync(lock), "released");
-  // A live holder (this test's parent shell stands in: alive, not us), however old its file.
-  fs.writeFileSync(lock, `${process.ppid} slow`);
+  // A live holder (the test's parent stands in: alive, not us), however old its file.
+  fs.writeFileSync(lock, `${process.ppid}:slow`);
   fs.utimesSync(lock, new Date(0), new Date(0));
   await assert.rejects(withLock(async () => "never", { waitMs: 300 }), /another foldrun session/);
-  assert.equal(fs.readFileSync(lock, "utf8"), `${process.ppid} slow`, "not taken over for being slow");
+  assert.equal(fs.readFileSync(lock, "utf8"), `${process.ppid}:slow`, "not taken over for being slow");
   fs.rmSync(lock);
   writeStore({ v: 1, signins: {}, clients: {}, ended: {} });
   await assert.rejects(withLock(async (commit: any) => {
-    fs.writeFileSync(lock, "999999 someone-else");
+    fs.writeFileSync(lock, "999999:someone-else");
     commit({ v: 1, signins: { x: signin() }, clients: {}, ended: {} });
   }), /lock was lost/);
   assert.deepEqual(readStore().signins, {}, "nothing written");
   fs.rmSync(lock, { force: true });
+});
+
+test("two koder processes recovering one dead lock hold it one at a time", async () => {
+  const lock = path.join(home, "code-mcp-oauth.json.lock");
+  const dead = spawn(process.execPath, ["-e", ""]);
+  const pid = await new Promise<number>((r) => dead.on("close", () => r(dead.pid!)));
+  fs.writeFileSync(lock, `${pid}:crashed`);
+  const log = path.join(home, "holds.log");
+  fs.rmSync(log, { force: true });
+  const mod = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "code-mcp-oauth.mjs");
+  const child = `
+    import fs from "node:fs";
+    const { withLock } = await import(${JSON.stringify(mod)});
+    await withLock(async () => {
+      fs.appendFileSync(${JSON.stringify(log)}, "in " + process.pid + "\\n");
+      await new Promise((r) => setTimeout(r, 250));
+      fs.appendFileSync(${JSON.stringify(log)}, "out " + process.pid + "\\n");
+    });
+  `;
+  const run = () => new Promise<void>((resolve, reject) => {
+    const p = spawn(process.execPath, ["--input-type=module", "-e", child], { env: { ...process.env, FOLDRUN_HOME: home } });
+    let err = "";
+    p.stderr.on("data", (d) => (err += d));
+    p.on("close", (code) => (code === 0 ? resolve() : reject(new Error(err))));
+  });
+  await Promise.all([run(), run(), run()]);
+  const lines = fs.readFileSync(log, "utf8").trim().split("\n");
+  assert.equal(lines.length, 6);
+  for (let i = 0; i < 6; i += 2) {
+    assert.match(lines[i]!, /^in /);
+    assert.equal(lines[i + 1], lines[i]!.replace("in", "out"), "each hold ends before the next begins");
+  }
+});
+
+test("forget that cannot sign out takes nothing back", async () => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-mcp-oauth-")));
+  fs.writeFileSync(path.join(d, ".mcp.json"), JSON.stringify({ mcpServers: { linear: { type: "http", url: "https://mcp.example.com/mcp" } } }));
+  const m = mcpManager({ dir: d, env: () => ({}), connect: async () => ({ tools: [], instructions: [], close: async () => {} }) });
+  const row: any = (await m.look()).rows.find((x: any) => x.name === "linear");
+  approveServer(row.resolved.hash, "linear", d);
+  writeStore({ v: 1, signins: { [row.resolved.oauthId]: signin({ gen: "g" }) }, clients: {}, ended: {} });
+  process.env.FOLDRUN_KODER_MCP_LOCK_MS = "300";
+  try {
+    await withLock(async () => {
+      await assert.rejects(m.forget(row), /another foldrun session/);
+    }, { waitMs: 1000 });
+  } finally {
+    delete process.env.FOLDRUN_KODER_MCP_LOCK_MS;
+  }
+  assert.ok(signInOf(row.resolved.oauthId), "still signed in");
+  assert.equal(((await m.look()).rows.find((x: any) => x.name === "linear") as any).state === "waiting", false, "the yes is kept");
 });
 
 test("a login still open when its server is signed out of, or its yes taken back, keeps nothing", async () => {

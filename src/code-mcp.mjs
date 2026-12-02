@@ -645,10 +645,11 @@ export function mcpManager(o) {
     },
     /** Takes the yes back: the server stops and will be asked about again. */
     async forget(/** @type {any} */ row) {
+      // A sign-in without the yes is not kept: a yes given again must not bring back the account silently.
+      // Signed out first, and a failure stops the forget, so it can be tried again (Codex).
+      if (row.resolved?.oauthId) await logoutServer(row.resolved.oauthId);
       await stop(row.name);
       if (row.resolved) changeApprovals((all) => void delete all[row.resolved.hash]);
-      // A sign-in without the yes is not kept: a yes given again must not bring back the account silently (Codex).
-      if (row.resolved?.oauthId) await logoutServer(row.resolved.oauthId).catch(() => false);
     },
     /** A tool never offered again from this server as approved, or offered again. */
     setNever(/** @type {any} */ row, /** @type {string} */ tool, /** @type {boolean} */ never) {
