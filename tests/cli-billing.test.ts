@@ -23,7 +23,7 @@ test("billing leads with the balance and the ledger under it", async () => {
   const r = await at(s.url, "billing");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /balance \$42\.50/);
+  assert.match(r.out, /wallet \$42\.50/);
   assert.match(r.out, /billing on/);
   assert.match(r.out, /adjustment/);
   assert.match(r.out, /browser foldrun-browser-acme/);
@@ -37,7 +37,7 @@ test("what the platform says the account should hear is printed, in its words", 
   const r = await at(s.url, "billing");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /balance −\$376\.89/);
+  assert.match(r.out, /wallet −\$376\.89/);
   assert.match(r.out, /the wallet is empty — new runs are refused until it is topped up/);
   assert.match(r.out, /models, compute are waived for this account/);
 });
@@ -135,7 +135,7 @@ test("billing shows the plan, allowance, reset, extra usage, cap, spend and bala
   const r = await at(s.url, "billing");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /balance \$12\.50/);
+  assert.match(r.out, /wallet \$12\.50/);
   assert.match(r.out, /foldrun Pro\s+renews 2026-12-01/);
   assert.match(r.out, /this week 40% of the allowance used.*resets 2026-11-27/);
   assert.match(r.out, /extra usage on · cap \$30\.00 a period · \$4\.25 spent/);
@@ -281,4 +281,35 @@ test("plan renewal (FOL-452): billing plans says who pays it, the grace is said,
   assert.equal(off.code, 0, off.out);
   assert.deepEqual(JSON.parse(put!.body), { renewFromCard: false });
   assert.match(off.out, /plan renewals from the wallet only/);
+});
+
+test("billing shows the plan's credit in the wallet as money (FOL-585): the wallet is plan credit left plus what was topped up, and the % bars go", async () => {
+  const s = await serve({
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 20, entries: [] }),
+    "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [{ name: "month", usedPct: 15 }, { name: "week", usedPct: null }], storageGb: 5, credit: { usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
+  });
+  const r = await at(s.url, "billing");
+  s.close();
+  assert.match(r.out, /wallet \$391\.30/);
+  assert.match(r.out, /plan credit \$371\.30 left of \$435\.00/);
+  assert.match(r.out, /\$63\.70 spent · unused credit ends 2027-01-01/);
+  assert.match(r.out, /topped up \$20\.00/);
+  assert.doesNotMatch(r.out, /of the allowance used/);
+});
+
+test("billing wallet and billing plans show the plan's credit as money (FOL-585), with no runway guess while some is left", async () => {
+  const s = await serve({
+    "GET /v1/billing/wallet": () => ({ enabled: true, summary: { balanceUsd: 20, totalUsd: 391.3, daysLeft: null, emptyOn: null, planCredit: { plan: "pro", usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z", nextUsd: 435 } }, cardSaved: true, autoTopUp: null }),
+    "/v1/billing/coding-plan": () => ({ prices: { starter: 10, pro: 25, max: 120 }, credits: { starter: 87, pro: 435, max: 2175 }, available: { pro: true }, balanceUsd: 20, plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [{ name: "month", usedPct: 15, resetsAt: "2027-01-01T00:00:00Z" }], credit: { usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
+  });
+  const w = await at(s.url, "billing", "wallet");
+  const p = await at(s.url, "billing", "plans");
+  s.close();
+  assert.match(w.out, /wallet\s+\$391\.30/);
+  assert.match(w.out, /plan credit\s+\$371\.30 left of \$435\.00 · \$63\.70 spent/);
+  assert.match(w.out, /then \$435\.00 more when the plan renews/);
+  assert.doesNotMatch(w.out, /days left at this burn/);
+  assert.match(p.out, /\$2,175 of credit in your wallet each period/);
+  assert.match(p.out, /plan credit\s+\$371\.30 left of \$435\.00/);
+  assert.doesNotMatch(p.out, /% used/);
 });
