@@ -1167,6 +1167,22 @@ Text files (`@src/app.ts`) are not read this way: the agent opens those
 itself. Esc leaves the file as a path in the message. At most five files are
 read from one message, each at most 200 MB.
 
+A screenshot dragged from macOS's floating thumbnail arrives as a path in a
+folder macOS empties within seconds (`…/TemporaryItems/NSIRD_screencaptureui_…`),
+usually before Enter. koder copies such a file the moment its path reaches the
+line, at the prompt or while a turn runs, into
+`~/.local/state/foldrun-dropped/` (`$XDG_STATE_HOME/foldrun-dropped/` when
+that is set to a full path). A message sent from the prompt is read from the
+copy (a dropped file still there when it is sent is copied then); a message
+sent into a running turn gives the agent the copy's path in place of the one
+macOS empties. Copies older than three days are removed the next time koder
+starts.
+A file a message names that is gone with no copy, at the prompt or sent into
+a running turn, is said when the message is sent (`… was deleted before it
+was sent … only its path goes with this message: drop or paste it again`),
+never passed over without a word; a path inside backquotes is taken for an
+example and is not reported as gone.
+
 #### How a reply is drawn
 
 The agent writes markdown, and the terminal draws it: headings, **bold**,
