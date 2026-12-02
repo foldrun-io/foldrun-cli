@@ -6026,6 +6026,7 @@ async function invoke(target, flags, layout) {
   if (flags.inputs !== undefined && typeof flags.inputs !== "string") throw new Error("which input set? `--inputs <name>`");
   if (flags.context !== undefined && typeof flags.context !== "string") throw new Error("which conversation? `--context <id>`");
   const files = await runInputs(url, flags, ws);
+  const allowedHosts = allowedHostsFlag(flags["allowed-hosts"]);
   let body;
   try {
     body = await remoteCall(url, flags, `/v1/workspaces/${ws}/flows/${target}/run${wait}`, {
@@ -6051,6 +6052,9 @@ async function invoke(target, flags, layout) {
         ...(files.length ? { inputs: files } : {}),
         // --customer (FOL-168): which of your own users this run is for.
         ...(typeof flags.customer === "string" ? { customer: flags.customer } : {}),
+        // --allowed-hosts a,b (FOL-695): every step held to these hosts;
+        // `none` (or "") holds it to no host.
+        ...(allowedHosts !== undefined ? { allowedHosts } : {}),
       }),
     });
   } catch (err) {
@@ -13783,6 +13787,9 @@ async function toolTestCmd(positional, flags, layout) {
  * question that does not deserve a schedule.
  */
 async function agentRunCmd(positional, flags, layout) {
+  // FOL-695 (Codex r1): never dropped silently — the agent run route does
+  // not take a host list yet, so the flag refuses here, before anything starts.
+  if (flags["allowed-hosts"] !== undefined) throw new Error("--allowed-hosts is for flow runs (`foldrun invoke <flow> --allowed-hosts …`) only, for now — nothing was started");
   const url = platformFor(flags, "agent run");
   const name = positional[1];
   if (!name) throw new Error('which agent? `foldrun agent run <name> --to <workspace> --task "…"`');
@@ -34696,4 +34703,14 @@ export async function run(command, positional, flags, workspace, layout) {
     default:
       throw new Error(`unknown command "${command}" — try \`foldrun --help\``);
   }
+}
+
+/** `--allowed-hosts a,b` (FOL-695) as the API takes it: undefined when not
+ *  given; `none` or an empty value is `[]` (no host). The platform checks
+ *  each name (exact hosts, no wildcard, address or port). */
+export function allowedHostsFlag(v) {
+  if (v === undefined) return undefined;
+  if (v === true) throw new Error("which hosts? `--allowed-hosts preview-42.example.com,api.example.com` (or `none`)");
+  const list = (Array.isArray(v) ? v : [v]).flatMap((x) => String(x).split(/[\s,]+/)).map((x) => x.trim()).filter(Boolean);
+  return list.length === 1 && list[0].toLowerCase() === "none" ? [] : list;
 }

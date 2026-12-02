@@ -109,6 +109,7 @@ headers:
 | `rate` | calls per second from one step — `5/s`, `100/m`; a call over the limit waits, it does not fail |
 | `openapi` | a URL or file; turns one generic tool into typed ones, one per operation |
 | `operations` | only these operations, by `operationId` or `METHOD /path`; the generic tool is withheld. It fails closed: if the document does not load or none of them resolve, the API has no tools that run, never the generic one. Keep an allowlisted document in the project, so a vendor renaming an operation cannot empty it |
+| `transport` | `graphql` makes the tool a GraphQL API: one `url`, named queries as its tools (see [GraphQL](#graphql--a-graphql-api-as-a-tool) below); left out, it is the HTTP API described here |
 
 **The body is the manual.** Everything under a `tool.md`'s frontmatter goes
 to the model with the tool, after `description:` — how to call it, what it
