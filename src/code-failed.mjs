@@ -1,0 +1,184 @@
+// What a failed command says on koder's screen (FOL-426; owner, 27 Nov 2026): the exit code on a line of its own, and
+// which part of a chain failed when the shell's rules can tell, never a red ✗ beside the last line the command happened
+// to print. The screenshot that asked for it: `git diff --stat && git add … && tsc` failed at tsc, which printed
+// nothing, and the ✗ sat beside `docs/api-usage.md | 70 +++` from git, as if that file had failed.
+//
+// The result's last status line is core's own (engine-tools.ts, Bash): `[exit code N]`, `[exit code none, signal S]`,
+// `[stopped after N ms — the command did not finish]`, `[stopped with the step]`; a command run outside the sandbox
+// ends `[exit N — ran outside the sandbox]` (code-sandbox.mjs). Anything else is not a command's end: shown as before.
+
+/** core's status line at the end of a command's result. */
+const STATUS = /^\[(?:exit code (\d+)|exit (\d+) — ran outside the sandbox|exit code none, signal (\w+)|stopped after (\d+) ms — the command did not finish|stopped with the step)\]$/;
+
+/** Words that open a compound command: its parts are not a plain chain, so which one failed is not told. */
+const COMPOUND = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "{", "}", "[[", "]]", "!"]);
+
+/**
+ * A command split the way the shell reads its top level: lists (`;`, `&`, a new line) of and-or chains (`&&`, `||`) of
+ * pipelines (`|`). Quotes, `$(…)`, backquotes and parentheses are kept whole. Null when it cannot be read that simply
+ * (a here-document, a compound command, an open quote): then nothing is told about its parts.
+ * @param {string} command
+ * @returns {Array<{ chain: Array<{ op: "&&" | "||" | null, pipeline: string[] }> }> | null}
+ */
+export function shellChains(command) {
+  const text = String(command ?? "");
+  if (!text.trim() || text.length > 20_000) return null;
+  /** @type {Array<{ chain: Array<{ op: "&&" | "||" | null, pipeline: string[] }> }>} */
+  const lists = [{ chain: [{ op: null, pipeline: [] }] }];
+  let cur = "";
+  /** @type {"'" | '"' | "`" | null} */
+  let quote = null;
+  let depth = 0;
+  const lastChain = () => lists[lists.length - 1].chain;
+  const lastPipe = () => lastChain()[lastChain().length - 1].pipeline;
+  const endCommand = () => {
+    const t = cur.trim();
+    cur = "";
+    if (t) lastPipe().push(t);
+    return t;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1] ?? "";
+    const prev = i > 0 ? text[i - 1] : "";
+    if (quote) {
+      cur += ch;
+      if (ch === "\\" && quote !== "'" && next) {
+        cur += next;
+        i++;
+      } else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "\\") {
+      cur += ch + next;
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    if (ch === "#" && (i === 0 || /\s/.test(prev)) && depth === 0) {
+      // A comment to the end of the line.
+      while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+      continue;
+    }
+    if (ch === "(") depth++;
+    if (ch === ")") depth = Math.max(0, depth - 1);
+    if (depth > 0 || ch === ")") {
+      cur += ch;
+      continue;
+    }
+    if (ch === "<" && next === "<" && text[i + 2] !== "<") return null;
+    if (ch === "&" && next === "&") {
+      if (!endCommand() && !lastPipe().length) return null;
+      lastChain().push({ op: "&&", pipeline: [] });
+      i++;
+      continue;
+    }
+    if (ch === "|" && next === "|") {
+      if (!endCommand() && !lastPipe().length) return null;
+      lastChain().push({ op: "||", pipeline: [] });
+      i++;
+      continue;
+    }
+    // `>|`, `>&2`, `2>&1`, `&>file`: redirects, not separators.
+    if ((ch === "|" && prev === ">") || (ch === "&" && (prev === ">" || prev === "<" || next === ">"))) {
+      cur += ch;
+      continue;
+    }
+    if (ch === "|") {
+      if (!endCommand()) return null;
+      if (next === "&") i++;
+      continue;
+    }
+    if (ch === ";" || ch === "&" || ch === "\n") {
+      if (ch === ";" && next === ";") return null;
+      endCommand();
+      lists.push({ chain: [{ op: null, pipeline: [] }] });
+      continue;
+    }
+    cur += ch;
+  }
+  if (quote || depth > 0) return null;
+  endCommand();
+  // Empty lists (a trailing ";" or a blank line) are dropped; an empty pipeline inside a chain is a misread.
+  const out = lists.filter((l) => l.chain.some((c) => c.pipeline.length));
+  if (!out.length || out.some((l) => l.chain.some((c) => !c.pipeline.length))) return null;
+  for (const l of out) for (const c of l.chain) for (const cmd of c.pipeline) if (COMPOUND.has(cmd.split(/\s+/)[0])) return null;
+  return out;
+}
+
+/** One command for a line on the screen: its first line, clipped. */
+const clip = (/** @type {string} */ t, n = 60) => {
+  const one = String(t).split("\n")[0].replace(/\s+/g, " ").trim();
+  return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+};
+
+/**
+ * Which part of a failed command failed, in words, when the shell's rules say: the exit status is the last pipeline's
+ * that ran, so a list's last chain, and in a chain that ends in `||` its last pipeline; a pipeline's is its last
+ * command's (unless pipefail). A chain that ends in `&&` stops at whichever part failed first, and the output cannot
+ * say which: then that is what is said. Null for a single command (its line above already names it) or a shape not
+ * read simply.
+ * @param {string} command @param {string} body what it printed @param {number} code
+ * @returns {string | null}
+ */
+export function failedPart(command, body, code) {
+  const lists = shellChains(command);
+  if (!lists) return null;
+  const all = lists.flatMap((l) => l.chain.flatMap((c) => c.pipeline));
+  if (all.length < 2) return null;
+  // A program that was not there names itself.
+  const last = String(body).trimEnd().split("\n").pop() ?? "";
+  const missing = code === 127 ? /(?:^|: )([^\s:]+): (?:command )?not found\s*$/.exec(last)?.[1] : undefined;
+  if (missing && all.some((c) => c.split(/\s+/)[0] === missing)) return `${missing} was not found`;
+  const stopsEarly = /\bset\s+(?:-[a-z]*e[a-z]*\b|-o\s+errexit\b)|\bpipefail\b/.test(command);
+  if (stopsEarly) return `one of its ${all.length} parts failed (set -e or pipefail ends it at the first)`;
+  const chain = lists[lists.length - 1].chain;
+  const end = chain[chain.length - 1];
+  if (chain.length > 1 && end.op === "&&") {
+    const joined = chain.length;
+    return `one of the ${joined} parts joined by && failed; the ones after it did not run`;
+  }
+  return `the last part failed: ${clip(end.pipeline[end.pipeline.length - 1])}`;
+}
+
+/**
+ * The lines for a command that failed, from its result (FOL-426): `head` for the ✗ line (the exit code and, when it
+ * can be told, which part failed), `tail` for its last lines of output, shown plain under it. Null when the result
+ * does not end the way a command's does (another tool, a refusal): shown as before.
+ * @param {string} command the command as the agent sent it
+ * @param {string} text the tool's result
+ * @returns {{ head: string, tail: string[] } | null}
+ */
+export function failedCommandLines(command, text) {
+  const lines = String(text ?? "").split("\n");
+  let at = -1;
+  /** @type {RegExpExecArray | null} */
+  let m = null;
+  for (let i = lines.length - 1; i >= 0 && i >= lines.length - 40; i--) {
+    m = STATUS.exec(lines[i].trim());
+    if (m) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0 || !m) return null;
+  const body = lines.slice(0, at).join("\n");
+  let head;
+  if (m[1] !== undefined || m[2] !== undefined) {
+    const code = Number(m[1] ?? m[2]);
+    const part = failedPart(command, body, code);
+    head = `exit ${code}${part ? ` · ${part}` : ""}`;
+  } else if (m[3] !== undefined) head = `ended by ${m[3]}`;
+  else if (m[4] !== undefined) {
+    const secs = Math.round(Number(m[4]) / 1000);
+    head = `stopped after ${secs >= 60 ? `${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, "0")}s` : `${secs}s`}: it did not finish`;
+  } else head = "stopped with the turn";
+  // Its own words (core's notes in brackets are its own, not the command's), the last two lines that say something.
+  const said = body.split("\n").filter((l) => l.trim() && !/^\[(?:\d+ characters of output dropped|it left something running)/.test(l.trim()));
+  const tail = said.length ? said.slice(-2).map((l) => clip(l, 140)) : ["(it printed nothing)"];
+  return { head, tail };
+}

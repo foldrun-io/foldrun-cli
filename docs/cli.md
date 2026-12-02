@@ -1187,6 +1187,17 @@ job are the same title, and the place is a quiet tag at the end of the line:
 the same (`Run · npm test · 3.2s · sandbox`; `/status jobs off` hides
 them). Waiting for cloud jobs reads `● Run waiting for 2 running · cloud`.
 
+**A command that fails says how, on a line of its own.** On a turn on this
+computer the `✗` line gives the exit code (`✗ exit 2`), or how it ended
+(`ended by SIGKILL`, `stopped after 2m00s: it did not finish`), and which part
+of a chain failed when the shell's rules can tell: a list's status is its last
+part's (`make; npm test` → `the last part failed: npm test`), as is a pipeline's
+and a chain that ends in `||`; a program that was not there names itself
+(`tsc was not found`). In a chain joined by `&&` any part may have stopped it,
+and the line says so (`one of the 3 parts joined by && failed; the ones after
+it did not run`). The command's last two lines of output follow, plain, under
+the `✗` — never beside it.
+
 On a cloud turn the start line carries a quiet `cloud` marker and the calls
 under it have no tag. Several bare calls in a row (no file or command to
 show) print as one line with a count (`● Search the web ×2`) only when they
