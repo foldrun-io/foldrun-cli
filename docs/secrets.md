@@ -225,7 +225,11 @@ filled by the proxy on the way to that host alone ([MCP](tools#mcp--someone-else
 
 The sites are the most a bound secret is ever filled for: an `apis:` base,
 an MCP server or a remote on another host does not get it, and the run says
-so. A step with no egress proxy to fill it (an install without one, or an
+so. A local (stdio) MCP server, which runs in the sandbox, gets `${NAME}` in
+its env, never the value; a browser vendor's key keeps the sites the vault
+gave it. A bound secret is filled over https only, never into a plain
+`http://` request, and never for the proxy's own machine (`localhost`,
+`127.x`): a server there cannot use a site-bound secret. A step with no egress proxy to fill it (an install without one, or an
 open browsing step) does not get the value either: the secret is withheld,
 and calls that need it fail saying why. Site binding is enforced at the
 sandbox; a run with no sandbox (a local `foldrun run`, a self-host without
