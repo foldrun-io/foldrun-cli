@@ -268,6 +268,78 @@ On a cluster, a refused step's pod also loses its direct route to the
 world: the network policy gives it the proxy only (and DNS, on a cluster
 that does not wall it).
 
+### Narrowing a run
+
+A run can be held to fewer hosts than its agents' `network:` allows, chosen
+when it is started: `allowedHosts` on `POST …/flows/<flow>/run` (the
+dashboard's **Run with…** box, `foldrun invoke <flow> --allowed-hosts a,b`).
+A build flow that checks the preview it just made gives the run that
+preview's host, and its check step cannot open another customer's preview on
+the same domain, whatever its script tries.
+
+```sh
+curl -X POST "$FOLDRUN_URL/v1/workspaces/$WS/flows/build/run" \
+  -H "authorization: Bearer $FOLDRUN_TOKEN" -H "content-type: application/json" \
+  -d '{"task": "check the deploy", "allowedHosts": ["preview-42.example.com"]}'
+```
+
+- **It only narrows.** A step reaches a host only when its agent's
+  `network:` allows it *and* the run's list names it. A host a secret is
+  granted to is no exception. `[]` holds the run to no host at all. In a held
+  run the agent's own list refuses too, even on an install that otherwise
+  only reports ([report-only, then refuse](#report-only-then-refuse)).
+  The platform still renews an OAuth secret's token itself, from the worker
+  and with what the vault holds; nothing a step sends goes with it.
+- **Exact host names**, at most 50: `preview-42.example.com`, never
+  `*.example.com`, an address or a port. A name it cannot take is a `400`,
+  and nothing starts.
+- **Held at the egress proxy and the sandbox's wall**, never by the agent's
+  own code. Every step of the run is walled to the proxy and has no DNS of
+  its own, whatever its level, and every enforced refusal is a hard one.
+  For each host the proxy ends TLS itself, so a request goes on to that host
+  alone, whatever name the client puts in its `Host` header or TLS server
+  name. That is what keeps a sibling preview behind the same ingress out of
+  reach.
+- **What a held run does without:** web search (the query's words would go
+  to the search engine); outside agents (`remotes:` — their own calls are not
+  held); a vendor's browser and the browse service (only foldrun's own
+  browser, inside the step's sandbox, browses); the model's own
+  `web_search` and `web_fetch`; and a model call that hands the provider a
+  URL to fetch (an image or document by URL — send it inline). No
+  `openapi:` URL is fetched for a held run; a copy fetched earlier is used.
+  Inside a tunnel a request names a path on that host only (`GET /path`).
+  The proxy's certificate is for the tunnel's host, so a client that names
+  another host in TLS fails. The step's
+  model calls on foldrun's models go through as always.
+- **A rerun is held to the same list**, as is a turn its conversation
+  compacts. Sub-agents with `sandbox: own` run as steps of the same run and
+  are held the same. A run of another flow that this one triggers
+  (`trigger: flow`) is a run of its own and is not held.
+- **The install turns it on**: the admin console's **Runs held to their own
+  hosts** (`runs.held_hosts`, off by default). Off, a start with
+  `allowedHosts`, and a rerun of a held run, is a `409` (`held_runs_off`)
+  and nothing starts. Turn it on only once every worker runs a release that
+  holds such runs. Before rolling back to one that does not:
+  1. turn it off;
+  2. restart the web and worker deployments (`kubectl rollout restart
+     deployment/foldrun-web deployment/foldrun-worker`) and wait until both
+     rollouts finish. A running process may still hold its old copy of the
+     setting (one whose reads fail keeps it), so only a restart is known to
+     have read the change: a new process reads settings before it takes work,
+     falling back to `FOLDRUN_HELD_RUNS`, which must not be `1`. A rollout
+     reports done while old pods may still be stopping, so also wait until
+     every web and worker pod from before the restart is gone (`kubectl get
+     pods -l 'app in (foldrun-web,foldrun-worker)'` lists none older than the
+     restart): only then has every start they had taken finished;
+  3. then wait for, or stop, **every held run that has not ended**: queued,
+     running, waiting on a `wait:` or an approval, or asking a question (the
+     run list shows `allowedHosts`). An approved or resumed one goes back on
+     the queue, and an older worker would run it unheld.
+- **It needs the hosted sandbox** (the k8s tier with the egress proxy's
+  forward door and the DNS wall). Anywhere else, the run's steps are refused
+  before they run, never run wider than asked. The run's page, `GET
+  …/runs/<id>` and the runs list show the list as `allowedHosts`.
+
 ### Where it is not held
 
 `foldrun run` on your own machine has no sandbox, and a compose install with

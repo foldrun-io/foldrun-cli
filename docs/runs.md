@@ -873,6 +873,14 @@ A same-`Idempotency-Key` retry is answered from that key's 24-hour cache with
 the first answer as it was, so its body has no `replayed: true`. The
 `Idempotent-Replayed: true` header says so instead.
 
+## Held to its own hosts
+
+A run started with `allowedHosts` (`foldrun invoke <flow> --allowed-hosts
+a,b`, or **Run with…** in the dashboard) holds every step to those hosts, on
+top of each agent's `network:`. The run's page shows the list under **Held
+to**, and a rerun keeps it. The full rules are in
+[narrowing a run](network#narrowing-a-run).
+
 ## End customers
 
 When your account serves people of your own — a product built on foldrun,

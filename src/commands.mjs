@@ -16,7 +16,7 @@ import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLoc
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
-import { watchDrops, filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
+import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
@@ -12002,9 +12002,25 @@ async function accountFrontRead(/** @type {any} */ s, /** @type {string} */ aske
   return front;
 }
 
+/**
+ * A file named in a message that is gone, with no copy kept when it was dropped: said when the message is sent, never
+ * passed over without a word — the agent would get a path to nothing (FOL-500, owner 29 Nov 2026). At the prompt and
+ * for a message sent into a running turn alike.
+ * @param {string} line @param {string} dir
+ */
+function sayGone(line, dir, gone = goneIn(line, dir)) {
+  for (const g of gone) {
+    const name = plainText(path.basename(g.file));
+    console.log(`  ${c.amber("!")} ${c.grey(g.shot
+      ? `${name} was deleted before it was sent — macOS removes a screenshot's file soon after its thumbnail goes; only its path goes with this message: drop or paste it again`
+      : `${name} is not there (${plainText(homeTilde(g.file))}) — only its path goes with this message`)}`);
+  }
+}
+
 async function filesForTurn(s, line, dir) {
   delete s.turnImages;
-  const found = filesIn(line, dir);
+  const { found, gone } = filesAndGone(line, dir);
+  sayGone(line, dir, gone);
   if (!found.length) return line;
   /** Images to send as they are (FOL-268): on this computer, where the person's turn carries them. @type {Array<{ data: string, mediaType: string, name: string }>} */
   const images = [];
@@ -23186,11 +23202,14 @@ async function codeLocalTurn(s, text) {
   /** The thinking the model summarised this turn, in order. */
   /** @type {string[]} */
   const thought = [];
-  const onSendNow = (/** @type {string} */ t) => {
+  const onSendNow = (/** @type {string} */ typed) => {
+    // A screenshot dropped while the turn runs: the agent gets the copy's path, not one macOS is about to empty (FOL-500).
+    const t = withKeptCopies(typed, s.dir);
     pending.push({ t, sent: true, n: typedSeq++, at: ++typedCount });
     // The ticker clears its own line before anything is printed, so it is
     // left as it is: restarting it here could start a second (Codex).
     console.log(`  ${c.grey("↳")} ${c.grey(clipLine(t))} ${c.dim("· the agent reads it after what it is doing now")}`);
+    sayGone(t, s.dir);
   };
   // Not during /compact (s.noSteer): that turn takes no message, so Enter queues (Codex).
   const onSend = steers && !s.noSteer ? onSendNow : undefined;

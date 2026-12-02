@@ -275,6 +275,7 @@ claude.ai or Claude Code there, nor any MCP configuration on disk.
 | `--no-task` | `agent run`: start it with no instruction — the agent works from its own prompt alone |
 | `--task "<text>"` | `flow inputs save`: the task the saved set holds |
 | `--file <path>` | `invoke`, `agent run`: a file handed to the run — repeatable; a storage path, or a local one (`./`, `../`, `/`, `~`) uploaded to `storage/inputs/<upload id>/` first. The first step finds them in `inputs/` ([inputs](runs#inputs)) |
+| `--allowed-hosts <a,b>` | `invoke`, `flow run`: hold every step of the run to these hosts — exact names, comma-separated; `none` for no host. It only narrows what each agent's `network:` allows, and is held at the egress proxy ([narrowing a run](network#narrowing-a-run)) |
 | `--customer <id>` | `invoke`, `agent run`: which of your own users the run is for ([end customers](runs#end-customers)); `runs`: only that customer's runs |
 | `--context <id>` | `invoke`, `agent run`, `code`: a turn of that [conversation](runs#conversations) — the first step reads the earlier runs started with the same context (any id you choose, 1–200 printable characters, no spaces); `runs`: only that conversation's runs |
 | `--request <id>` | `runs`: the run that request id started — the id koder makes before each cloud start and prints when a start's answer is lost, 8–128 of `A-Za-z0-9._-`; none if the start never reached the platform. It lists, and starts nothing |

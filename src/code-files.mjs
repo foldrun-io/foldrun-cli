@@ -25,17 +25,28 @@ function fileIdentity(st) {
 
 // A file dropped on the terminal that macOS removes within seconds — the floating screenshot thumbnail lives in
 // /var/folders/…/TemporaryItems/NSIRD_screencaptureui_*/ and is gone before Enter (owner, 1 Dec 2026; FOL-500). The
-// moment its path reaches the line it is copied to koder's own folder, and the message is read from the copy.
+// moment its path reaches the line it is copied, and the message is read from the copy.
 
-/** Where kept copies go, and how long they stay. */
-export function droppedDir(env = process.env, home = os.homedir()) {
+/** Where kept copies were first put: inside foldrun's state folder in the XDG layout, which the agent may not read. */
+function droppedDirBefore(env = process.env, home = os.homedir()) {
   const base = typeof env.XDG_STATE_HOME === "string" && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(home, ".local", "state");
   return path.join(base, "foldrun", "dropped");
 }
+
+/**
+ * Where kept copies go: beside foldrun's state folder, never inside it — in the XDG layout that folder holds the
+ * sign-in, and the agent is refused every path in it, so a copy there could not be opened by the agent a message
+ * sent into a running turn names it to (Codex).
+ */
+export function droppedDir(env = process.env, home = os.homedir()) {
+  const base = typeof env.XDG_STATE_HOME === "string" && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(home, ".local", "state");
+  return path.join(base, "foldrun-dropped");
+}
 const DROP_KEEP_MS = 3 * 24 * 3600_000;
 const DROP_BYTES_MAX = 100 * 1024 * 1024;
-/** Paths inside a volatile temp folder, with "\ " or whole quotes for spaces. */
-const VOLATILE = /(?:'(\/[^'\n]*\/TemporaryItems\/[^'\n]+)'|"(\/[^"\n]*\/TemporaryItems\/[^"\n]+)"|(\/(?:\\ |[^\s'"\\])*\/TemporaryItems\/(?:\\ |[^\s'"\\])+))/g;
+/** Paths inside a volatile temp folder, with "\ " or whole quotes for spaces; macOS's narrow no-break space before
+ *  AM/PM in a screenshot's name is part of the path, though \s counts it as a space (Codex). */
+const VOLATILE = /(?:'(\/[^'\n]*\/TemporaryItems\/[^'\n]+)'|"(\/[^"\n]*\/TemporaryItems\/[^"\n]+)"|(\/(?:\\ |\u202f|[^\s'"\\])*\/TemporaryItems\/(?:\\ |\u202f|[^\s'"\\])+))/g;
 /** @type {Map<string, string>} original path -> kept copy */
 const keptCopies = new Map();
 
@@ -88,6 +99,8 @@ export function watchDrops(stdin = process.stdin) {
   if (watching) return;
   watching = true;
   pruneDropped();
+  // The copies left where they were first put go the same way.
+  pruneDropped(droppedDirBefore());
   const emit = stdin.emit;
   let tail = "";
   stdin.emit = function (/** @type {any} */ ev, /** @type {any} */ ...a) {
@@ -102,6 +115,80 @@ export function watchDrops(stdin = process.stdin) {
     }
     return emit.call(this, ev, ...a);
   };
+}
+
+/**
+ * The files a message names (as filesIn reads them) that are not there and have no kept copy (FOL-500): said to the
+ * person when the message is sent, never passed over without a word. `shot` when it was a screenshot's thumbnail
+ * file (macOS's screencaptureui folder), which is the usual reason. Code in backquotes is an example, not a file to
+ * send: left out (Codex). A link that points at nothing counts as gone.
+ * @param {string} line @param {string} dir
+ * @returns {Array<{ raw: string, file: string, shot: boolean }>}
+ */
+export function goneIn(line, dir) {
+  /** @type {Array<{ raw: string, file: string, shot: boolean }>} */
+  const out = [];
+  const seen = new Set();
+  const prose = String(line).replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/`[^`\n]*`/g, " ");
+  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
+  for (const m of prose.matchAll(re)) {
+    const at = m[2] === "@";
+    const word = m[3] ?? m[4] ?? (m[5] ?? "").replace(/\\ /g, " ");
+    // `//host/x.png` is a link without its scheme, not a file.
+    if (!word || word.startsWith("//") || (!at && !/^(\/|~\/|\.{1,2}\/)/.test(word)) || !fileKindOf(word)) continue;
+    const file = path.resolve(dir, word.startsWith("~/") ? path.join(os.homedir(), word.slice(2)) : word);
+    if (seen.has(file) || keptCopyOf(file)) continue;
+    seen.add(file);
+    try {
+      fs.statSync(file);
+    } catch (err) {
+      if (/** @type {any} */ (err)?.code === "ENOENT") out.push({ raw: word, file, shot: /\/TemporaryItems\/NSIRD_screencaptureui_/.test(file) });
+    }
+  }
+  return out;
+}
+
+/**
+ * A message sent into a running turn, with each dropped path that has a kept copy written as the copy's path (FOL-500,
+ * owner 29 Nov 2026): such a message is never read for files, so the agent gets the text — and the original is
+ * already gone by the time it reads it. Dropped files still there are copied now first. Code in backquotes is left
+ * as it is.
+ * @param {string} line @param {string} dir
+ * @returns {string}
+ */
+export function withKeptCopies(line, dir) {
+  if (!String(line).includes("/TemporaryItems/")) return line;
+  keepDropped(line);
+  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
+  // Where backquoted code runs, so a path inside it is left as written.
+  /** @type {Array<[number, number]>} */
+  const code = [...String(line).matchAll(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g)].map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  let out = "";
+  let from = 0;
+  for (const m of String(line).matchAll(re)) {
+    const start = (m.index ?? 0) + m[1].length + m[2].length;
+    const end = (m.index ?? 0) + m[0].length;
+    if (code.some(([a, b]) => start < b && end > a)) continue;
+    const word = m[3] ?? m[4] ?? (m[5] ?? "").replace(/\\ /g, " ");
+    if (!word || !word.includes("/TemporaryItems/")) continue;
+    const copy = keptCopyOf(path.resolve(dir, word));
+    if (!copy) continue;
+    out += line.slice(from, start) + (/[\s'"\\]/.test(copy) ? `'${copy.replace(/'/g, "'\\''")}'` : copy);
+    from = end;
+  }
+  return out + line.slice(from);
+}
+
+/**
+ * The files a message at the prompt names, and those it names that are gone (FOL-500): dropped files still there are
+ * copied first and read from the copy; the gone check comes after the lookup, so a file that went in between is said,
+ * never skipped without a word (Codex).
+ * @param {string} line @param {string} dir
+ */
+export function filesAndGone(line, dir) {
+  keepDropped(line);
+  const found = filesIn(line, dir);
+  return { found, gone: goneIn(line, dir) };
 }
 
 /** @typedef {{ raw: string, file: string, real: string, link: boolean, inside: boolean, id: string, kind: FileKind, bytes: number, typed: boolean }} FoundFile */
@@ -134,7 +221,7 @@ export function filesIn(line, dir) {
   const out = [];
   const seen = new Set();
   // @"…", @'…', '…', "…", or a run of non-space characters where "\ " is a space.
-  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |[^\s])+))/g;
+  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
   for (const m of line.matchAll(re)) {
     const at = m[2] === "@";
     const quoted = m[3] ?? m[4];
