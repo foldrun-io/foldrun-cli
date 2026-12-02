@@ -122,6 +122,31 @@ export function guardStream(stream) {
   return true;
 }
 
+/**
+ * Exit once everything written has left (FOL-497): on a pipe Node writes stdout and stderr asynchronously, and
+ * process.exit() right after a long console.log cut `foldrun report --json | jq` at 64 KiB. An empty write's
+ * callback runs after every write before it; a closed reader (EPIPE) or a stream that never drains does not hold
+ * the exit past `limitMs`. Never returns.
+ * @param {number} code @param {number} [limitMs]
+ * @returns {Promise<never>}
+ */
+export function exitDrained(code, limitMs = 30_000) {
+  const flushed = (/** @type {NodeJS.WriteStream} */ stream) =>
+    new Promise((done) => {
+      try {
+        if (!stream || stream.destroyed || stream.writableEnded) return done(undefined);
+        // A closed reader answers with an error: that is the end too.
+        stream.once("error", () => done(undefined));
+        (/** @type {any} */ (stream).__foldrunRawWrite ?? stream.write.bind(stream))("", () => done(undefined));
+      } catch {
+        done(undefined);
+      }
+    });
+  setTimeout(() => process.exit(code), limitMs);
+  void Promise.all([flushed(process.stdout), flushed(process.stderr)]).then(() => process.exit(code));
+  return new Promise(() => {});
+}
+
 /** Guard stdout and stderr. Once, at start-up. */
 export function guardTerminal() {
   guardStream(process.stdout);
