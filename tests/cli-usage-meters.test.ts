@@ -30,7 +30,7 @@ const USAGE = {
       { meter: "network_out", quantity: 0.5, unit: "GB", rateCreditsPerUnit: 20, credits: 10 },
       { meter: "search", quantity: 24, unit: "pod-hour", rateCreditsPerUnit: null, credits: 1.6, sessions: 3, networkGb: 0.2, networkInGb: 0.1, networkOutGb: 0.05, networkUnsplitGb: 0.05 },
       { meter: "browser", quantity: 2.5, unit: "pod-hour", rateCreditsPerUnit: null, credits: 4.2, sessions: 1, networkGb: 1.25, networkInGb: 1, networkOutGb: 0.25 },
-      { meter: "warm", quantity: 0.05, unit: "pod-hour", rateCreditsPerUnit: null, credits: 0.3, sessions: 2, networkGb: 0.4, networkInGb: 0, networkOutGb: 0, networkUnsplitGb: 0.43 },
+      { meter: "warm", quantity: 0.05, unit: "pod-hour", rateCreditsPerUnit: null, credits: 0.3, sessions: 2, networkGb: 0.4, networkUnsplitGb: 0.43 },
     ],
     planFee: { usd: 29, credits: 2900, label: "Starter plan, monthly fee", includedCredits: 3000 },
     bySize: [{ size: "small", steps: 40, hours: 2.5, vcpu: 1, memGiB: 1, diskGiB: 2, creditsPerHour: 8 }],

@@ -30068,11 +30068,11 @@ async function usageMetersCmd(flags) {
     // and the bytes they move; their sessions and GB moved read beside them.
     // Each way apart since 3 Dec 2026 (each has its own price); an older platform says the total.
     // Only pre-split sessions: no direction was measured, so say the total, not "0 in, 0 out".
-    const unsplitOnly = m.networkUnsplitGb && !m.networkInGb && !m.networkOutGb;
+    const unsplitOnly = m.networkInGb === undefined && m.networkUnsplitGb !== undefined;
     const moved = unsplitOnly
       ? `${creditsText(m.networkUnsplitGb)} GB moved, from before in and out were kept apart`
       : m.networkInGb !== undefined
-        ? `${creditsText(m.networkInGb)} GB in, ${creditsText(m.networkOutGb ?? 0)} GB out${m.networkUnsplitGb ? `, ${creditsText(m.networkUnsplitGb)} GB from before in and out were kept apart` : ""}`
+        ? `${creditsText(m.networkInGb)} GB in, ${creditsText(m.networkOutGb ?? 0)} GB out${m.networkUnsplitGb !== undefined ? `, ${creditsText(m.networkUnsplitGb)} GB from before in and out were kept apart` : ""}`
         : `${creditsText(m.networkGb ?? 0)} GB moved`;
     const podNote = m.sessions !== undefined ? c.dim(` (${m.sessions} ${m.sessions === 1 ? "session" : "sessions"}, ${moved})`) : "";
     const over = storageNote + podNote;
