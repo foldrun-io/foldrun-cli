@@ -12002,16 +12002,24 @@ async function accountFrontRead(/** @type {any} */ s, /** @type {string} */ aske
   return front;
 }
 
-async function filesForTurn(s, line, dir) {
-  delete s.turnImages;
-  // A file named in the message that is gone, with no copy kept when it was dropped: said now, never passed over
-  // without a word — the agent would get a path that does not exist (FOL-500, owner 29 Nov 2026).
+/**
+ * A file named in a message that is gone, with no copy kept when it was dropped: said when the message is sent, never
+ * passed over without a word — the agent would get a path to nothing (FOL-500, owner 29 Nov 2026). At the prompt and
+ * for a message sent into a running turn alike.
+ * @param {string} line @param {string} dir
+ */
+function sayGone(line, dir) {
   for (const g of goneIn(line, dir)) {
     const name = plainText(path.basename(g.file));
-    console.log(`  ${c.amber("!")} ${c.grey(g.temp
-      ? `${name} was deleted before it was sent — macOS removes a screenshot's file when its thumbnail goes; nothing of it goes with this message: drop or paste it again`
-      : `${name} is not there (${plainText(homeTilde(g.file))}) — nothing of it goes with this message`)}`);
+    console.log(`  ${c.amber("!")} ${c.grey(g.shot
+      ? `${name} was deleted before it was sent — macOS removes a screenshot's file soon after its thumbnail goes; only its path goes with this message: drop or paste it again`
+      : `${name} is not there (${plainText(homeTilde(g.file))}) — only its path goes with this message`)}`);
   }
+}
+
+async function filesForTurn(s, line, dir) {
+  delete s.turnImages;
+  sayGone(line, dir);
   const found = filesIn(line, dir);
   if (!found.length) return line;
   /** Images to send as they are (FOL-268): on this computer, where the person's turn carries them. @type {Array<{ data: string, mediaType: string, name: string }>} */
@@ -23199,6 +23207,7 @@ async function codeLocalTurn(s, text) {
     // The ticker clears its own line before anything is printed, so it is
     // left as it is: restarting it here could start a second (Codex).
     console.log(`  ${c.grey("↳")} ${c.grey(clipLine(t))} ${c.dim("· the agent reads it after what it is doing now")}`);
+    sayGone(t, s.dir);
   };
   // Not during /compact (s.noSteer): that turn takes no message, so Enter queues (Codex).
   const onSend = steers && !s.noSteer ? onSendNow : undefined;

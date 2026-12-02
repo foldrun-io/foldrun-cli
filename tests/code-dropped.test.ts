@@ -72,7 +72,19 @@ test("a file the message names that is gone, with no kept copy, is found to be s
   fs.writeFileSync(here, png);
   const missingPlain = path.join(root, "nope.pdf");
   const r = goneIn(`look at ${gone.replace(/ /g, "\\ ")} and '${kept}' and ${here} and ${missingPlain} and notes.png and /usr/bin`, root);
-  assert.deepEqual(r.map((g: { file: string; temp: boolean }) => [g.file, g.temp]), [[gone, true], [missingPlain, false]]);
+  assert.deepEqual(r.map((g: { file: string; shot: boolean }) => [g.file, g.shot]), [[gone, true], [missingPlain, false]]);
+});
+
+test("goneIn leaves out examples in backquotes and scheme-less links, counts a dangling link, names every one, and calls only the thumbnail's folder a screenshot (FOL-500, Codex)", () => {
+  const block = "```\ncp ./example.png ./output.png\n```";
+  assert.deepEqual(goneIn(`${block} and \`./x.png\` and //cdn.example.com/logo.png`, root), []);
+  const link = path.join(root, "dangling.png");
+  fs.symlinkSync(path.join(root, "no-target.png"), link);
+  const temp = path.join(root, "TemporaryItems/report.pdf");
+  const many = Array.from({ length: 7 }, (_, i) => path.join(root, `m${i}.png`));
+  const r = goneIn(`${link} ${temp} ${many.join(" ")}`, root);
+  assert.equal(r.length, 9, "every one, past the five a message reads");
+  assert.deepEqual(r.slice(0, 2).map((g: { file: string; shot: boolean }) => [g.file, g.shot]), [[link, false], [temp, false]]);
 });
 
 function sse(content: Array<{ type: "text"; text: string }>) {
@@ -126,7 +138,7 @@ test("on a terminal: a screenshot path that macOS already removed is said when t
     child.stdin.write(`what is in ${gone.replace(/ /g, "\\ ")}`);
     await new Promise((r) => setTimeout(r, 100));
     child.stdin.write("\r");
-    at = await until(/Screenshot 2026-12-03 at 9\.00\.00 AM\.png was deleted before it was sent — macOS removes a screenshot's file when its thumbnail goes; nothing of it goes with this message: drop or paste it again/, at, 20_000);
+    at = await until(/Screenshot 2026-12-03 at 9\.00\.00 AM\.png was deleted before it was sent — macOS removes a screenshot's file soon after its thumbnail goes; only its path goes with this message: drop or paste it again/, at, 20_000);
     at = await until(/Seen\./, at, 30_000);
     child.stdin.write("/quit\r");
   } finally {

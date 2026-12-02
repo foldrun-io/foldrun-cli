@@ -106,29 +106,31 @@ export function watchDrops(stdin = process.stdin) {
 
 /**
  * The files a message names (as filesIn reads them) that are not there and have no kept copy (FOL-500): said to the
- * person when the message is sent, never passed over without a word. `temp` when it was in a folder macOS empties
- * (a screenshot's thumbnail), which is the usual reason.
+ * person when the message is sent, never passed over without a word. `shot` when it was a screenshot's thumbnail
+ * file (macOS's screencaptureui folder), which is the usual reason. Code in backquotes is an example, not a file to
+ * send: left out (Codex). A link that points at nothing counts as gone.
  * @param {string} line @param {string} dir
- * @returns {Array<{ raw: string, file: string, temp: boolean }>}
+ * @returns {Array<{ raw: string, file: string, shot: boolean }>}
  */
 export function goneIn(line, dir) {
-  /** @type {Array<{ raw: string, file: string, temp: boolean }>} */
+  /** @type {Array<{ raw: string, file: string, shot: boolean }>} */
   const out = [];
   const seen = new Set();
+  const prose = String(line).replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/`[^`\n]*`/g, " ");
   const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |[^\s])+))/g;
-  for (const m of line.matchAll(re)) {
+  for (const m of prose.matchAll(re)) {
     const at = m[2] === "@";
     const word = m[3] ?? m[4] ?? (m[5] ?? "").replace(/\\ /g, " ");
-    if (!word || (!at && !/^(\/|~\/|\.{1,2}\/)/.test(word)) || !fileKindOf(word)) continue;
+    // `//host/x.png` is a link without its scheme, not a file.
+    if (!word || word.startsWith("//") || (!at && !/^(\/|~\/|\.{1,2}\/)/.test(word)) || !fileKindOf(word)) continue;
     const file = path.resolve(dir, word.startsWith("~/") ? path.join(os.homedir(), word.slice(2)) : word);
     if (seen.has(file) || keptCopyOf(file)) continue;
     seen.add(file);
     try {
-      fs.lstatSync(file);
+      fs.statSync(file);
     } catch (err) {
-      if (/** @type {any} */ (err)?.code === "ENOENT") out.push({ raw: word, file, temp: file.includes("/TemporaryItems/") });
+      if (/** @type {any} */ (err)?.code === "ENOENT") out.push({ raw: word, file, shot: /\/TemporaryItems\/NSIRD_screencaptureui_/.test(file) });
     }
-    if (out.length >= FILES_MAX) break;
   }
   return out;
 }
