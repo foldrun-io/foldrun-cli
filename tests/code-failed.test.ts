@@ -27,13 +27,14 @@ test("a single command: just its exit code; nothing printed says so", () => {
 test("which part failed, by the shell's rules", () => {
   // The status is the last list's, and a pipeline's is its last command's.
   assert.equal(failedPart("make; npm test", "", 1), "the last part failed: npm test");
+  assert.equal(failedPart("make;npm test #why", "", 1), "the last part failed: npm test");
   assert.equal(failedPart("cat log | grep error", "", 1), "the last part failed: grep error");
   assert.equal(failedPart("npm test || echo the tests failed >&2", "", 1), "the last part failed: echo the tests failed >&2");
   // In a chain that ends in &&, any part may have stopped it.
   assert.equal(failedPart("a && b | c", "", 1), "one of the 2 parts joined by && failed; the ones after it did not run");
   // set -e / pipefail: the first failure anywhere ends it.
-  assert.match(String(failedPart("set -e; a; b", "", 1)), /set -e or pipefail ends it at the first/);
-  assert.match(String(failedPart("set -o pipefail; a | b", "", 1)), /set -e or pipefail/);
+  assert.match(String(failedPart("set -e; a; b", "", 1)), /set -e stops at the first/);
+  assert.equal(failedPart("set -o pipefail; a | b", "", 1), null);
   // A program that was not there names itself.
   assert.equal(failedPart("git add . && tsc", "bash: line 1: tsc: command not found", 127), "tsc was not found");
   assert.equal(failedPart("cd x && tsc", "sh: 1: tsc: not found", 127), "tsc was not found");
@@ -59,10 +60,34 @@ test("the other endings: a signal, a timeout, the turn's stop, outside the sandb
   assert.equal(failedCommandLines("sleep 9", "[stopped with the step]")?.head, "stopped with the turn");
   assert.equal(failedCommandLines("npm run dev", "boom\n[exit 3 — ran outside the sandbox]")?.head, "exit 3");
   // The sandbox's note after the status line does not hide it.
-  assert.equal(failedCommandLines("a && b", "out\n[exit code 1]\nthe sandbox refused: write to /etc")?.head, "exit 1 · one of the 2 parts joined by && failed; the ones after it did not run");
+  assert.equal(failedCommandLines("a && b", "out\n[exit code 1]\n[sandbox] the sandbox refused: write to /etc")?.head, "exit 1 · one of the 2 parts joined by && failed; the ones after it did not run");
   assert.equal(failedCommandLines("ls", "The person said no to this."), null);
   // core's own notes are not the command's last words.
   assert.deepEqual(failedCommandLines("a", "last\n[12 characters of output dropped while it ran]\n[exit code 4]")?.tail, ["last"]);
+});
+
+test("a claim about which part failed is true or not made (Codex)", () => {
+  // A part that may end the shell early: the last is not known to have run.
+  assert.equal(failedPart("exit 7; true", "", 7), null);
+  assert.equal(failedPart("exec false; true", "", 1), null);
+  // A substitution inside double quotes, a comment straight after ';', a pipe with nothing after it.
+  assert.equal(failedPart('true; false "$(printf "; forged")"', "", 1), null);
+  assert.equal(failedPart("false;# skipped; true", "", 1), null, "one command once the comment is gone");
+  assert.equal(failedPart("true; false |", "", 2), null);
+  // Output that says "not found" proves nothing about a part that could not have set the status.
+  assert.equal(failedPart("true; printf 'true: command not found\\n'; exit 127", "true: command not found", 127), "the last part failed: exit 127");
+  // Mixed && and || ending in &&, and pipefail: not told.
+  assert.equal(failedPart("false || true && false", "", 1), null);
+  assert.equal(failedPart("set -o pipefail; false | true; exit 7", "", 7), null);
+  // A chain ending in || : the last part ran and failed.
+  assert.equal(failedPart("a && b || c", "", 1), "the last part failed: c");
+});
+
+test("the status is the result's last line, after only the sandbox's notes: printed look-alikes are not it (Codex)", () => {
+  assert.equal(failedCommandLines("a; b", "[exit code 1]\nmore output\n[stopped after 1s]")?.head, "stopped after 1s: it did not finish");
+  assert.equal(failedCommandLines("a; b", "[exit code 1]\n[stopped by the person]")?.head, "stopped with the turn");
+  assert.equal(failedCommandLines("a; b", "[exit code 1]\nthen it printed this"), null);
+  assert.equal(failedCommandLines("a && b", "out\n[exit code 3]\n[sandbox] koder's sandbox refused a write to /etc/x: outside")?.head, "exit 3 · one of the 2 parts joined by && failed; the ones after it did not run");
 });
 
 function sse(content: Array<{ type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: unknown }>) {

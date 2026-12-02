@@ -1195,8 +1195,10 @@ part's (`make; npm test` → `the last part failed: npm test`), as is a pipeline
 and a chain that ends in `||`; a program that was not there names itself
 (`tsc was not found`). In a chain joined by `&&` any part may have stopped it,
 and the line says so (`one of the 3 parts joined by && failed; the ones after
-it did not run`). The command's last two lines of output follow, plain, under
-the `✗` — never beside it.
+it did not run`). Where the text cannot settle it (an `exit` or `exec` before
+the last part, `&&` and `||` mixed, `pipefail`) only the exit code is given.
+The command's last two lines of output follow, plain, under the `✗` — never
+beside it.
 
 On a cloud turn the start line carries a quiet `cloud` marker and the calls
 under it have no tag. Several bare calls in a row (no file or command to

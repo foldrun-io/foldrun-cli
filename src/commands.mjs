@@ -25214,15 +25214,15 @@ async function codeLocalTurn(s, text) {
             changedPending.delete(b.tool_use_id);
             if (b.type === "tool_result" && !b.is_error) for (const n of held) changed.add(n);
           }
-          if (b.type === "tool_result" && b.is_error && !/person said no|person stopped|user doesn't want/i.test(said)) {
-            // A failed command: its exit code (and which part failed, when that can be told) beside the ✗, its last
-            // output plain under it — never the ✗ beside whatever it printed first (FOL-426).
-            const cmd = typeof b.tool_use_id === "string" ? commandCalls.get(b.tool_use_id) : undefined;
-            const failed = cmd !== undefined ? failedCommandLines(cmd, plainText(said)) : null;
-            // One write, so the working row is never drawn between the ✗ and its output.
-            if (failed) console.log([`    ${c.red("✗")} ${c.red(failed.head)}`, ...failed.tail.map((l) => `      ${c.grey(l)}`)].join("\n"));
-            else console.log(`    ${c.red("✗")} ${c.grey(clipLine(plainText(said)))}`);
-          }
+          // A failed command: its exit code (and which part failed, when that can be told) beside the ✗, its last
+          // output plain under it — never the ✗ beside whatever it printed first (FOL-426). Read before the refusal
+          // check: a command's own output may say "person stopped" (Codex).
+          const cmd = b.type === "tool_result" && b.is_error && typeof b.tool_use_id === "string" ? commandCalls.get(b.tool_use_id) : undefined;
+          const failed = cmd !== undefined ? failedCommandLines(cmd, said) : null;
+          // One write, so the working row is never drawn between the ✗ and its output; every part made plain — the
+          // heading quotes the command, which may hold terminal codes (Codex).
+          if (failed) console.log([`    ${c.red("✗")} ${c.red(plainText(failed.head))}`, ...failed.tail.map((l) => `      ${c.grey(plainText(l))}`)].join("\n"));
+          else if (b.type === "tool_result" && b.is_error && !/person said no|person stopped|user doesn't want/i.test(said)) console.log(`    ${c.red("✗")} ${c.grey(clipLine(plainText(said)))}`);
           if (b.type === "tool_result" && typeof b.tool_use_id === "string") commandCalls.delete(b.tool_use_id);
         }
       }
