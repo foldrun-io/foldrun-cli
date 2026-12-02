@@ -1,0 +1,253 @@
+// Signing in to an MCP server with OAuth from foldrun code on this computer
+// (FOL-696, src/code-mcp-oauth.mjs): what a sign-in belongs to, the loopback
+// callback, renewal under one lock across processes, the whole login against
+// a fake server and authorization server, and the token reaching the
+// server's connection.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-")));
+process.env.FOLDRUN_HOME = home;
+
+const { resolveServer, resolveAgentServer, connectServer } = await import("../src/code-mcp.mjs");
+const { loopback, bearerFor, loginServer, logoutServer, readStore, signInOf, signInFetcher, namesAuthorization } = await import("../src/code-mcp-oauth.mjs");
+const core = await import("@foldrun/core/oauth-mcp");
+const storeFile = path.join(home, "code-mcp-oauth.json");
+const writeStore = (st: unknown) => fs.writeFileSync(storeFile, JSON.stringify(st), { mode: 0o600 });
+
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-mcp-oauth-")));
+const entry = (name: string, raw: unknown, d = dir, file = path.join(d, ".mcp.json")) => resolveServer({ name, source: "project", file, raw }, d, { PATH: process.env.PATH, HOME: home, TOK: "t" });
+
+test("a sign-in belongs to the entry — folder, file, name, address — not its headers; never a program's or a sub-agent's", () => {
+  const a = entry("linear", { type: "http", url: "https://mcp.example.com/mcp" });
+  const withHeader = entry("linear", { type: "http", url: "https://mcp.example.com/mcp", headers: { "X-Org": "${TOK}" } });
+  assert.ok(a.oauthId && a.oauthId === withHeader.oauthId);
+  assert.notEqual(a.hash, withHeader.hash, "the yes still covers the headers");
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-mcp-oauth-")));
+  assert.notEqual(entry("linear", { type: "http", url: "https://mcp.example.com/mcp" }, other).oauthId, a.oauthId, "another project's entry is not signed in by it");
+  assert.notEqual(entry("linear2", { type: "http", url: "https://mcp.example.com/mcp" }).oauthId, a.oauthId);
+  assert.notEqual(entry("linear", { type: "http", url: "https://mcp.example.com/other" }).oauthId, a.oauthId);
+  assert.equal(entry("kit", { command: "node", args: ["x.mjs"] }).oauthId, undefined);
+  const sub = resolveAgentServer({ name: "helper", source: "project", file: path.join(dir, "a.md") }, { name: "linear", raw: { type: "http", url: "https://mcp.example.com/mcp" } }, dir, {}, false);
+  assert.equal(sub.oauthId, undefined);
+  assert.ok(namesAuthorization({ headers: { AUTHORIZATION: "x" } }));
+  assert.ok(!namesAuthorization({ headers: { "X-Auth": "x" } }));
+});
+
+const get = (port: number, q: string, host = `127.0.0.1:${port}`) =>
+  new Promise<number>((resolve, reject) => {
+    import("node:http").then(({ request }) => {
+      const req = request({ host: "127.0.0.1", port, path: `/callback?${q}`, headers: { host } }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  });
+
+test("the loopback: a stray or a wrong Host leaves it open, the first valid answer ends it, a second is not taken", async () => {
+  const check = (q: URLSearchParams) => core.checkMcpCallback(q, { state: "S", issuer: "https://auth.example.com" });
+  const lb = await loopback(check, { ms: 5000 });
+  const waiting = lb.wait();
+  assert.equal(await get(lb.port, "state=WRONG&code=x&iss=https://auth.example.com"), 400);
+  assert.equal(await get(lb.port, "state=S&code=x&iss=https://auth.example.com", "evil.example.com"), 404);
+  assert.equal(await get(lb.port, "state=S&code=good&iss=https://auth.example.com"), 200);
+  assert.deepEqual(await waiting, { code: "good" });
+  await assert.rejects(get(lb.port, "state=S&code=again&iss=https://auth.example.com"), "closed after the answer");
+});
+
+test("the loopback gives up after its time, and when stopped", async () => {
+  const check = () => ({ stray: "x" }) as const;
+  const lb = await loopback(check, { ms: 100 });
+  assert.match(((await lb.wait()) as { failed: string }).failed, /did not come back/);
+  const ac = new AbortController();
+  const lb2 = await loopback(check, { ms: 5000, signal: ac.signal });
+  const w = lb2.wait();
+  ac.abort();
+  assert.deepEqual(await w, { failed: "stopped" });
+});
+
+const signin = (over: Record<string, unknown> = {}) => ({ name: "linear", endpoint: "https://mcp.example.com/mcp", resource: "https://mcp.example.com", issuer: "https://auth.example.com", token_url: "https://auth.example.com/token", client_id: "c1", scopes: "", access_token: "OLD", refresh_token: "R1", at: "x", ...over });
+
+function fakeCore(answer: (rt: string) => Promise<unknown>) {
+  const calls: string[] = [];
+  return {
+    calls,
+    core: {
+      refreshMcpToken: async (_s: unknown, _c: string, rt: string) => {
+        calls.push(rt);
+        return answer(rt);
+      },
+    },
+  };
+}
+
+test("renewal: the stored token while it lasts; early when it nearly ends; a refused one renewed; a rotation omitted keeps the old refresh token", async () => {
+  writeStore({ v: 1, signins: { id1: signin({ expires_at: Date.now() + 3600_000 }) }, clients: {} });
+  const f = fakeCore(async () => ({ access_token: "NEW", expires_at: Date.now() + 3600_000 }));
+  const bearer = bearerFor("id1", "linear", null, f.core);
+  assert.equal(await bearer({}), "OLD");
+  assert.equal(f.calls.length, 0);
+  assert.equal(await bearer({ rejected: "OLD" }), "NEW");
+  assert.equal(readStore().signins.id1!.refresh_token, "R1", "no new refresh token: the old one stays");
+  // A late 401 for a token another session already replaced: the winner's token, no second refresh.
+  assert.equal(await bearer({ rejected: "OLD" }), "NEW");
+  assert.equal(f.calls.length, 1);
+  writeStore({ v: 1, signins: { id1: signin({ expires_at: Date.now() + 10_000 }) }, clients: {} });
+  assert.equal(await bearer({}), "NEW", "under a minute left: renewed first");
+  assert.equal(fs.statSync(storeFile).mode & 0o777, 0o600);
+});
+
+test("renewal: a spent refresh token signs out; a passing failure keeps the sign-in; signed out sends nothing", async () => {
+  writeStore({ v: 1, signins: { id1: signin() }, clients: {} });
+  const passing = fakeCore(async () => { throw Object.assign(new Error("503"), { kind: "transient" }); });
+  await assert.rejects(bearerFor("id1", "linear", null, passing.core)({ rejected: "OLD" }), /503/);
+  assert.ok(readStore().signins.id1, "kept");
+  const spent = fakeCore(async () => { throw Object.assign(new Error("invalid_grant"), { kind: "grant" }); });
+  await assert.rejects(bearerFor("id1", "linear", null, spent.core)({ rejected: "OLD" }), /signed out of linear — \/setup mcp login linear/);
+  assert.equal(readStore().signins.id1, undefined);
+  await assert.rejects(bearerFor("id1", "linear", null, spent.core)({}), /signed out/);
+});
+
+test("two koder processes renewing at once spend the refresh token once", async () => {
+  writeStore({ v: 1, signins: { id1: signin() }, clients: {} });
+  const count = path.join(home, "refreshes.log");
+  fs.rmSync(count, { force: true });
+  const mod = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "code-mcp-oauth.mjs");
+  const child = `
+    import fs from "node:fs";
+    const { bearerFor } = await import(${JSON.stringify(mod)});
+    const core = { refreshMcpToken: async (_s, _c, rt) => {
+      fs.appendFileSync(${JSON.stringify(count)}, rt + "\\n");
+      await new Promise((r) => setTimeout(r, 300));
+      return { access_token: "NEW-" + process.pid, refresh_token: "R2", expires_at: Date.now() + 3600000 };
+    } };
+    process.stdout.write(await bearerFor("id1", "linear", null, core)({ rejected: "OLD" }));
+  `;
+  const run = () => new Promise<string>((resolve, reject) => {
+    const p = spawn(process.execPath, ["--input-type=module", "-e", child], { env: { ...process.env, FOLDRUN_HOME: home } });
+    let out = "";
+    let err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
+    p.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(err))));
+  });
+  const [a, b] = await Promise.all([run(), run()]);
+  assert.equal(fs.readFileSync(count, "utf8").trim().split("\n").length, 1, "one refresh");
+  assert.equal(a, b, "both use the winner's token");
+  assert.equal(readStore().signins.id1!.refresh_token, "R2");
+});
+
+test("logout takes the sign-in away; one not signed in says so", async () => {
+  writeStore({ v: 1, signins: { id1: signin() }, clients: {} });
+  assert.equal(await logoutServer("id1"), true);
+  assert.equal(signInOf("id1"), null);
+  assert.equal(await logoutServer("id1"), false);
+});
+
+// A server and its authorization server, answered in process.
+function world(o: { register?: boolean } = {}) {
+  const seen: string[] = [];
+  let registered = 0;
+  const json = (doc: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(doc), { status, headers: { "content-type": "application/json", ...headers } });
+  const fetcher = async (url: string, init: RequestInit = {}) => {
+    assert.equal(init.redirect, "error", `no redirect for ${url}`);
+    const key = `${init.method ?? "GET"} ${url}`;
+    seen.push(key);
+    if (key === "POST https://mcp.example.com/mcp") return json({}, 401, { "www-authenticate": 'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp", scope="read"' });
+    if (url === "https://mcp.example.com/.well-known/oauth-protected-resource/mcp") return json({ resource: "https://mcp.example.com/mcp", authorization_servers: ["https://auth.example.com"] });
+    if (url === "https://auth.example.com/.well-known/oauth-authorization-server") {
+      return json({ issuer: "https://auth.example.com", authorization_endpoint: "https://auth.example.com/authorize", token_endpoint: "https://auth.example.com/token", code_challenge_methods_supported: ["S256"], authorization_response_iss_parameter_supported: true, ...(o.register === false ? {} : { registration_endpoint: "https://auth.example.com/register" }) });
+    }
+    if (key === "POST https://auth.example.com/register") {
+      registered++;
+      const body = JSON.parse(String(init.body));
+      assert.match(body.redirect_uris[0], /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+      return json({ client_id: `client-${registered}` }, 201);
+    }
+    if (key === "POST https://auth.example.com/token") {
+      const form = new URLSearchParams(String(init.body));
+      assert.equal(form.get("resource"), "https://mcp.example.com/mcp");
+      assert.equal(form.get("code"), "the-code");
+      assert.ok(form.get("code_verifier"));
+      return json({ access_token: "AT", refresh_token: "RT", token_type: "Bearer", expires_in: 3600, scope: "read" });
+    }
+    return new Response("no", { status: 404 });
+  };
+  // The browser: one stray answer first, then the real one, as the authorization server would send it.
+  const open = (url: string) => {
+    const u = new URL(url);
+    const back = new URL(u.searchParams.get("redirect_uri")!);
+    const state = u.searchParams.get("state")!;
+    assert.equal(u.searchParams.get("resource"), "https://mcp.example.com/mcp");
+    assert.equal(u.searchParams.get("code_challenge_method"), "S256");
+    (async () => {
+      await get(Number(back.port), `state=nope&code=x&iss=https://auth.example.com`);
+      await get(Number(back.port), `state=${encodeURIComponent(state)}&code=the-code&iss=${encodeURIComponent("https://auth.example.com")}`);
+    })();
+    return true;
+  };
+  return { fetcher, open, seen, registered: () => registered };
+}
+
+test("login end to end: discovery, registration, consent, tokens kept for this entry; a second login reuses the client", async () => {
+  fs.rmSync(storeFile, { force: true });
+  const r = entry("linear", { type: "http", url: "https://mcp.example.com/mcp" });
+  const row = { name: "linear", resolved: r, raw: { type: "http", url: "https://mcp.example.com/mcp" } };
+  const w = world();
+  const said: string[] = [];
+  const got = await loginServer(row, { fetchServer: fetch, fetcher: w.fetcher, open: w.open, say: (t: string) => said.push(t), ms: 5000 });
+  assert.deepEqual(got, { issuer: "https://auth.example.com", resource: "https://mcp.example.com/mcp", refreshes: true });
+  assert.match(said[0]!, /signs in at https:\/\/auth\.example\.com · for https:\/\/mcp\.example\.com\/mcp · asks for: read/);
+  const st = readStore();
+  assert.equal(st.signins[r.oauthId]!.access_token, "AT");
+  assert.equal(st.signins[r.oauthId]!.client_id, "client-1");
+  assert.equal(st.clients["https://auth.example.com"]!.client_id, "client-1");
+  assert.ok(!said.join("\n").includes("AT"), "no token is said");
+  const again = world();
+  await loginServer(row, { fetchServer: fetch, fetcher: again.fetcher, open: again.open, say: () => {}, ms: 5000 });
+  assert.equal(again.registered(), 0, "registered once, used again on its port");
+});
+
+test("login refuses what it cannot sign in: a program, an SSE server, its own Authorization header, a server with no registration and no client id", async () => {
+  const base = { fetchServer: fetch, say: () => {}, ms: 2000 };
+  await assert.rejects(loginServer({ name: "kit", resolved: entry("kit", { command: "node", args: ["x"] }) }, base), /https address/);
+  await assert.rejects(loginServer({ name: "old", resolved: entry("old", { type: "sse", url: "https://mcp.example.com/sse" }) }, base), /SSE/);
+  const raw = { type: "http", url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer ${TOK}" } };
+  await assert.rejects(loginServer({ name: "own", resolved: entry("own", raw), raw }, base), /Authorization header/);
+  fs.rmSync(storeFile, { force: true });
+  const w = world({ register: false });
+  await assert.rejects(loginServer({ name: "noreg", resolved: entry("noreg", { type: "http", url: "https://mcp.example.com/mcp" }) }, { ...base, fetcher: w.fetcher, open: w.open }), /--client-id/);
+});
+
+test("a signed-in server is connected with a bearer; one signed out without", async () => {
+  const r = entry("linear", { type: "http", url: "https://mcp.example.com/mcp" });
+  writeStore({ v: 1, signins: { [r.oauthId]: signin({ access_token: "LIVE", expires_at: Date.now() + 3600_000 }) }, clients: {} });
+  const specs: any[] = [];
+  const o = { dir, env: () => ({}), connect: async (servers: Record<string, any>) => { specs.push(servers.linear); return { tools: [], instructions: [], close: async () => {} }; } };
+  await connectServer(o, "linear", r, AbortSignal.timeout(5000));
+  assert.equal(typeof specs[0].bearer, "function");
+  assert.equal(await specs[0].bearer({}), "LIVE");
+  await logoutServer(r.oauthId);
+  await connectServer(o, "linear", r, AbortSignal.timeout(5000));
+  assert.equal(specs[1].bearer, undefined);
+});
+
+test("the sign-in fetcher: the server's own origin goes its way; another host must be https and goes by the public-address door, never redirected", async () => {
+  const own: string[] = [];
+  const pub: any[] = [];
+  const f = signInFetcher("https://mcp.example.com/mcp", (async (u: string, i: RequestInit) => { own.push(`${u} ${i.redirect}`); return new Response("{}"); }) as typeof fetch, {
+    requestPublic: async (u: string, i: any) => { pub.push([u, i.redirects, i.method]); return { status: 200, url: u, type: "application/json", body: Buffer.from("{}"), cut: false }; },
+  });
+  await f("https://mcp.example.com/.well-known/oauth-protected-resource");
+  await f("https://auth.example.com/token", { method: "POST", body: "a=b" });
+  await assert.rejects(f("http://auth.example.com/token"), /not https/);
+  assert.deepEqual(own, ["https://mcp.example.com/.well-known/oauth-protected-resource error"]);
+  assert.deepEqual(pub, [["https://auth.example.com/token", false, "POST"]]);
+});

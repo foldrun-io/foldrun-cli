@@ -358,12 +358,14 @@ export function commandMenu(name, st) {
       const servers = (st.mcp ?? []).filter((x) => x.state !== "hidden" && x.state !== "problem");
       return {
         title: "MCP servers",
-        subtitle: "/setup mcp on|off|restart|tools|forget <name> · add · rm types it straight away",
+        subtitle: "/setup mcp on|off|restart|tools|forget|login|logout <name> · add · rm types it straight away",
         choices: [
           { v: "/setup mcp ", name: "List them", note: "every server, whether it runs, its tools" },
           ...servers.flatMap((x) => [
             { v: `/setup mcp ${x.state === "on" ? "off" : "on"} ${x.name}`, name: `${x.state === "on" ? "Stop" : "Start"} ${clip(x.name)}`, note: x.state === "on" ? "running now" : x.state === "waiting" ? "waits for your yes" : "not running" },
             ...(x.state === "on" ? [{ v: `/setup mcp tools ${x.name}`, name: `Tools of ${clip(x.name)}`, note: "what it offers the agent" }, { v: `/setup mcp restart ${x.name}`, name: `Restart ${clip(x.name)}`, note: "stop it and start it again" }] : []),
+            // A server at a web address with your yes may sign in with OAuth (FOL-696).
+            ...(x.remote && x.state !== "waiting" ? [x.signedIn ? { v: `/setup mcp logout ${x.name}`, name: `Sign out of ${clip(x.name)}`, note: "its token is deleted on this computer" } : { v: `/setup mcp login ${x.name}`, name: `Sign in to ${clip(x.name)}`, note: "in your browser, with OAuth" }] : []),
           ]),
           { v: "/setup mcp add ", name: "Add a server…", note: "<name> -- <program> [args…], or <name> <https address>", ask: "<name> -- <program> [args…], or <name> <https address>" },
           // Removed from the file it is written in: the folder's .mcp.json takes --project (Codex).

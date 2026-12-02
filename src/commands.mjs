@@ -42,6 +42,7 @@ import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE } from "./code-sandbox.mjs";
+import { loginServer, logoutServer } from "./code-mcp-oauth.mjs";
 import { mcpManager, connectServer, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
 import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
@@ -18255,6 +18256,8 @@ async function mcpEngine() {
 async function mcpConnect(/** @type {Record<string, any>} */ servers, /** @type {Record<string, any>} */ ctx) {
   const engine = await mcpEngine();
   if (!engine) throw new Error("this foldrun's engine cannot connect MCP servers — update foldrun (npm i -g foldrun@latest)");
+  // A signed-in server needs an engine that puts the token on its requests and never sends a tool call twice (FOL-696).
+  if (Object.values(servers).some((x) => x?.bearer) && engine.ENGINE_MCP_FEATURES?.bearer !== true) throw new Error("this foldrun's engine cannot use an MCP sign-in — update foldrun (npm i -g foldrun@latest)");
   return engine.connectMcp(servers, { client: KODER_MCP_CLIENT, ...ctx });
 }
 
@@ -26612,7 +26615,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (cmd === "/setup mcp") {
         const m = await mcpOf(s).catch(() => null);
         const rows = m ? (await m.look().catch(() => ({ rows: [] }))).rows : [];
-        return { mcp: rows.map((/** @type {any} */ r) => ({ name: String(r.name), state: String(r.state), source: String(r.source ?? "") })) };
+        return { mcp: rows.map((/** @type {any} */ r) => ({ name: String(r.name), state: String(r.state), source: String(r.source ?? ""), remote: r.resolved?.spec?.type === "http", signedIn: Boolean(r.signedIn) })) };
       }
       return { localOnly: s.localOnly === true, mode: s.mode, web: webPlace(s), webAsk: webAsks(s), cloudAsk: cloudAsks(s), turnSteps: turnSteps(s), commands: commandLimitsFor(s) ?? null, sandboxOff: s.sandboxOff === true, strict: s.strict === true, bypass: s.bypass === true, tips: readCodePrefs().tips !== false, repo: inGitRepo(dir) };
     };
@@ -27730,10 +27733,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (!rows.length && !problems.length) say(`no MCP servers — /setup mcp add <name> -- <program> [args…] or /setup mcp add <name> <https address> names one (in ${homeTilde(path.join(configDir(), "mcp.json"))}; --project writes this folder's .mcp.json)`);
         for (const r of rows) {
           const state = r.state === "on" ? c.green(`running · ${r.tools.length} tool${r.tools.length === 1 ? "" : "s"}`) : r.state === "waiting" ? c.amber(`waits for your yes — /setup mcp on ${plainText(r.name)}`) : r.state === "ready" ? c.cyan("starts with your next message on this computer") : r.state === "off" ? c.grey(`off for this session — /setup mcp on ${plainText(r.name)}`) : r.state === "failed" ? c.red(`did not start: ${plainText(String(r.why))} — /setup mcp restart ${plainText(r.name)}`) : r.state === "hidden" ? c.grey(`not used: ${plainText(String(r.why))}`) : c.red(`cannot be started: ${plainText(String(r.why))}`);
-          console.log(`  ${c.white(plainText(r.name).padEnd(16))} ${c.dim(r.source === "project" ? "project" : "yours  ")} ${state}`);
+          const signed = r.signedIn ? c.dim(` · signed in at ${plainText(String(r.signedIn.issuer))} (/setup mcp logout ${plainText(r.name)})`) : "";
+          console.log(`  ${c.white(plainText(r.name).padEnd(16))} ${c.dim(r.source === "project" ? "project" : "yours  ")} ${state}${signed}`);
         }
         for (const x of problems) console.log(`  ${c.amber("!")} ${c.dim(`${plainText(homeTilde(x.file))}: ${plainText(x.why)}`)}`);
-        if (rows.length) say("/setup mcp on|off|restart|tools|forget <name> · never|allow <name> <tool> · add · rm — these run on this computer; in the cloud the agent has the MCP servers its own definition names (mcpServers: in its agent.md), and the agent here can hand it a job (the agent tool, where: cloud)");
+        if (rows.length) say("/setup mcp on|off|restart|tools|forget|login|logout <name> · never|allow <name> <tool> · add · rm — these run on this computer; in the cloud the agent has the MCP servers its own definition names (mcpServers: in its agent.md), and the agent here can hand it a job (the agent tool, where: cloud)");
         else console.log();
         continue;
       }
@@ -27769,7 +27773,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       if (!row) {
-        say(target ? `no MCP server ${plainText(target)} — /setup mcp lists them` : "/setup mcp on|off|restart|tools|forget <name> · never|allow <name> <tool> · add · rm");
+        say(target ? `no MCP server ${plainText(target)} — /setup mcp lists them` : "/setup mcp on|off|restart|tools|forget|login|logout <name> · never|allow <name> <tool> · add · rm");
         continue;
       }
       if (row.state === "problem") {
@@ -27811,6 +27815,37 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         continue;
       }
+      if (verb === "login") {
+        if (row.state === "waiting") {
+          say(`it has not had your yes — /setup mcp on ${plainText(row.name)} first (a sign-in is for a server you agreed to)`);
+          continue;
+        }
+        const ci = more.indexOf("--client-id");
+        const clientId = ci >= 0 ? more[ci + 1] : undefined;
+        if (ci >= 0 && (!clientId || !/^[\x21-\x7e]{1,512}$/.test(clientId))) {
+          say(`/setup mcp login ${plainText(row.name)} [--client-id <id>]`);
+          continue;
+        }
+        const via = await m.serverFetch(row);
+        if ("why" in via) {
+          say(`${plainText(row.name)} cannot be reached for a sign-in: ${plainText(via.why)}`);
+          continue;
+        }
+        try {
+          const got = await loginServer(row, { fetchServer: via.fetch, ...(clientId ? { clientId } : {}), say: (t) => say(plainText(t)) });
+          console.log(`  ${c.green("✓")} ${c.dim(`signed in to ${plainText(row.name)} at ${plainText(got.issuer)} — the token is kept on this computer only (${plainText(homeTilde(credentialsDir()))}), never shown to the agent${got.refreshes ? ", and renewed when it runs out" : "; it cannot be renewed, so sign in again when it runs out"} · /setup mcp logout ${plainText(row.name)}`)}\n`);
+          if (row.state === "on") started(await m.reconnect(row, soon()), row.name);
+        } catch (err) {
+          say(`${plainText(row.name)}: ${plainText(explain(err))}`);
+        }
+        continue;
+      }
+      if (verb === "logout") {
+        const gone = await logoutServer(row.resolved?.oauthId);
+        say(gone ? `signed out of ${plainText(row.name)} on this computer — its token is deleted here (the server may still list the sign-in until it ends)` : `${plainText(row.name)} is not signed in on this computer`);
+        if (gone && row.state === "on") started(await m.reconnect(row, soon()), row.name);
+        continue;
+      }
       if (verb === "forget") {
         await m.forget(row);
         if (s.localAllow?.mcp) s.localAllow.mcp.clear();
@@ -27841,7 +27876,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         say(`${row.tools.length} tool${row.tools.length === 1 ? "" : "s"} (${MCP_TOOLS_MAX} at most from one server) · each call is shown and asked · /setup mcp never ${plainText(row.name)} <tool> stops one being offered`);
         continue;
       }
-      say("/setup mcp on|off|restart|tools|forget <name> · never|allow <name> <tool> · add · rm");
+      say("/setup mcp on|off|restart|tools|forget|login|logout <name> · never|allow <name> <tool> · add · rm");
       continue;
     }
     if (name === "#doctor") {
