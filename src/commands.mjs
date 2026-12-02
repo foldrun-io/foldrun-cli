@@ -30065,7 +30065,7 @@ async function usageMetersCmd(flags) {
     const rate = m.rateCreditsPerUnit == null ? "" : `at ${creditsText(m.rateCreditsPerUnit)} credits per ${m.meter === "storage" ? "GB-month" : m.unit}`;
     const storageNote = m.meter === "storage" ? c.dim(m.includedGb !== undefined ? ` (${m.includedGb} GB included, ${m.overGb} over)` : "") : "";
     // The pods are charged for the vCPU and GiB they hold while they live
-    // and the bytes they move; their sessions and GB moved read beside them.
+    // (their bytes measured, not charged); sessions and GB moved read beside them.
     // Each way apart since 3 Dec 2026 (each has its own price); an older platform says the total.
     // Only pre-split sessions: no direction was measured, so say the total, not "0 in, 0 out".
     const unsplitOnly = m.networkInGb === undefined && m.networkUnsplitGb !== undefined;
