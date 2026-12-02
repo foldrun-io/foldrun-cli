@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.8.0] — 2026-12-02
+
+- test(billing): synthetic plan-credit amounts in the fixtures (FOL-585, Codex) ([25a24f5](https://github.com/foldrun-io/foldrun-cli/commit/25a24f5))
+- fix(billing): foldrun billing takes /v1/billing's plan credit and total over adding them up (FOL-585, Codex) ([866b527](https://github.com/foldrun-io/foldrun-cli/commit/866b527))
+- feat(billing): foldrun billing shows the plan's credit as money (FOL-585) ([e353dd9](https://github.com/foldrun-io/foldrun-cli/commit/e353dd9))
+
+### docs
+
+- sync — plan credit in the wallet; bought credit never expires (FOL-585) ([13b7c7e](https://github.com/foldrun-io/foldrun-cli/commit/13b7c7e))
+
 ## [44.7.0] — 2026-12-02
 
 ### New in the public API
