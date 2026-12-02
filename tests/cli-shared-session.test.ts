@@ -672,3 +672,32 @@ test("shared watch (standalone): the profile signed in as another account mid-st
   assert.ok(auths.some((a) => a.includes("fr_api_acme")), "opened as acme");
   assert.ok(!auths.some((a) => a.includes("fr_api_other")), "nothing sent as the other account");
 });
+
+test("shared watch (standalone, no --profile): `current` switched to another profile mid-stream — the reconnect still sends the first profile's key", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const { spawn } = await import("node:child_process");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const ends: (() => void)[] = [];
+  const s = await serve({
+    "GET /v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { ends.push(end); write(ev("state", STATE())); }),
+  });
+  const creds = (current: string) => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current, profiles: { a: { url: s.url, token: "fr_api_aaa", account: "acme", email: "ana@example.com" }, b: { url: s.url, token: "fr_api_bbb", account: "other-co", email: "bo@example.com" } } }), { mode: 0o600 });
+  creds("a");
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bin", "foldrun.mjs"), "sessions", "shared", "watch", "--to", "desk"], { env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  try {
+    for (let i = 0; i < 200 && !ends.length; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(ends.length, 1, out);
+    creds("b");
+    ends[0]();
+    for (let i = 0; i < 200 && ends.length < 2 && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 25));
+  } finally {
+    child.kill("SIGKILL");
+  }
+  const auths = s.seen.filter((x: any) => x.url.endsWith("/shared-agent/stream")).map((x: any) => String(x.headers?.authorization ?? ""));
+  s.close();
+  assert.equal(auths.length, 2, `reconnected as the same profile: ${out}`);
+  assert.deepEqual(auths, ["Bearer fr_api_aaa", "Bearer fr_api_aaa"]);
+});

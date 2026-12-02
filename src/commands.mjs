@@ -3346,18 +3346,28 @@ async function renewedToken(url, flags) {
  * `pin`: the sessionAccount(flags) the stream was opened with — another sign-in stops it before any request.
  */
 async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, signal, afterDrop = false, pin } = {}) {
-  if (pin) {
-    const gone = accountChanged(pin);
-    if (gone) throw Object.assign(new Error(`${gone} — stopped following the shared session (it was opened as ${pin.label})`), { fatal: true, moved: true });
-  }
+  const named = pin?.profile ? { ...flags, profile: pin.profile } : null;
+  if (named) await renewIfDue(named);
   const routes = groupOf(url) ? credentialsDir() : null;
   const was = streamOrigins.get(url);
   if (routes && afterDrop && was) await switchAfterStall(routes, url, was).catch(() => null);
+  let token;
+  if (named) {
+    // One read of the profile, after every await: identity and token come from the same record.
+    const rec = profileByName(pin.profile);
+    if (!rec || normaliseUrl(rec.url) !== pin.pinned?.url || String(rec.account ?? "") !== pin.pinned?.account || String(rec.email ?? "") !== pin.pinned?.email) {
+      throw Object.assign(new Error(`${accountChanged(pin) ?? `the profile ${pin.profile} changed`} — stopped following the shared session (it was opened as ${pin.label})`), { fatal: true, moved: true });
+    }
+    if (!rec.token) throw new Error(NOT_SIGNED_IN);
+    token = rec.token;
+  } else {
+    token = await renewedToken(url, flags);
+  }
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   streamOrigins.set(url, target.origin);
   return fetch(target, {
     method,
-    headers: { authorization: `Bearer ${await renewedToken(url, flags)}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": API_VERSION, ...(lastEventId ? { "last-event-id": lastEventId } : {}) },
+    headers: { authorization: `Bearer ${token}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": API_VERSION, ...(lastEventId ? { "last-event-id": lastEventId } : {}) },
     signal,
   });
 }
