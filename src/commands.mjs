@@ -23975,7 +23975,8 @@ async function codeLocalTurn(s, text) {
     const rewindLabel = plainText(typeof s.turnTyped === "string" ? s.turnTyped : text).replace(/\s+/g, " ").trim().slice(0, 80) || "(a message)";
     // The limit on tool steps in a row (FOL-600): asked here only where someone can answer; a script's turn has the engine's maxTurns.
     // A terminal for both: a question written to a file while the keyboard waits would hold the turn unseen (Codex).
-    const loopCap = s.headless || !process.stdin.isTTY || !process.stdout.isTTY ? null : turnSteps(s);
+    // Never the idle summary's: it asks nothing of anyone (Codex).
+    const loopCap = idle || s.headless || !process.stdin.isTTY || !process.stdout.isTTY ? null : turnSteps(s);
     /** The person said no at the limit: every tool of that step is refused, reads included (Codex). */
     let loopStopped = false;
     /** @typedef {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} CanUseTool */
@@ -24008,6 +24009,12 @@ async function codeLocalTurn(s, text) {
       // The steps before this one each went on: that many in a row.
       const inRow = n - 1 - loopBase;
       if (inRow < loopCap) return null;
+      // The person just sent something into the turn (Enter while this reply came): not "without a word from you" —
+      // the count starts again from here, as when the engine takes it (Codex).
+      if (pending.some((e) => e.sent)) {
+        loopBase = n - 1;
+        return null;
+      }
       const took = formatSecs((Date.now() - started) / 1000);
       // /permissions bypass asks nothing: said, and it goes on.
       if (s.bypass === true && !s.headless) {
@@ -24033,7 +24040,9 @@ async function codeLocalTurn(s, text) {
         // Stopped as Esc stops it: the turn ends here, the conversation kept, "go on" carries on.
         console.log(`    ${c.grey(`stopped after ${inRow} tool steps in a row — type "go on" to carry on from here`)}`);
         stop();
-      }, undefined).then(() => {}, () => stop());
+        // A stop while the question waited its turn to open (Ctrl-C during the typing pause) never reached the
+        // callback: it is a stop all the same, and nothing of this step runs (Codex).
+      }, undefined).then(() => { if (cancel.asked) stop(); }, () => stop());
     };
     /**
      * The engine's messages, each handed on first; the next is asked for only after loopHeld's question, if any, is
