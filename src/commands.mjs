@@ -31815,6 +31815,33 @@ async function oauthClientsCmd(positional, flags) {
 }
 
 /**
+ * `foldrun connect NAME --mcp <url>` — an MCP server that signs in with OAuth
+ * (FOL-677). The platform saves the app from the server's URL (POST
+ * /v1/oauth/clients { mcp }: discovery, registration, the server as its
+ * resource), then the consent runs as `--client` runs it. Sent to the
+ * dashboard's address, as /v1/oauth/start is: the app is registered with the
+ * callback that address serves.
+ */
+async function connectMcp(name, flags) {
+  if (typeof flags.mcp !== "string" || !flags.mcp.trim()) throw new Error("--mcp <url> — the MCP server's address, like https://mcp.example.com/mcp");
+  if (flags.client !== undefined) throw new Error("--mcp saves its own app (mcp-<host>); leave out --client");
+  if (flags["client-secret"] !== undefined && typeof flags["client-id"] !== "string") throw new Error("--client-secret goes with --client-id");
+  const url = platformFor(flags, "connect --mcp");
+  const saved = await remoteCall(appFor(url, flags), flags, "/v1/oauth/clients", {
+    method: "POST",
+    body: JSON.stringify({
+      mcp: flags.mcp.trim(),
+      ...(typeof flags["client-id"] === "string" ? { client_id: flags["client-id"] } : {}),
+      ...(typeof flags["client-secret"] === "string" ? { client_secret: flags["client-secret"] } : {}),
+    }),
+  });
+  const how = { "metadata-document": "foldrun's client metadata document", dynamic: "registered foldrun there", manual: "the client id you gave" }[saved.registration] ?? saved.registration;
+  console.log(`\n  ${c.green("✓")} saved ${c.bold(saved.name)} for ${saved.resource_name ?? saved.resource} ${c.dim(`— signs in at ${saved.issuer} (${how})`)}`);
+  console.log(`  ${c.dim(`In a tool file or mcpServers:, write  Authorization: Bearer \${${name}}  under headers:`)}`);
+  return connectFromClient(name, { ...flags, client: saved.name });
+}
+
+/**
  * `foldrun connect NAME --client <saved>` — the Connections page's Connect: a
  * consent from a client saved on the platform, the grant landing as NAME by
  * the platform's own callback. Waits for it to arrive.
@@ -33691,6 +33718,10 @@ export async function run(command, positional, flags, workspace, layout) {
     case "probe":
       return probeCmd(positional[0], flags);
     case "connect":
+      if (flags.mcp !== undefined) {
+        if (!/^[A-Z][A-Z0-9_]*$/.test(positional[0] ?? "")) throw new Error("`foldrun connect NAME --mcp <server URL>` — NAME in UPPER_SNAKE_CASE, the secret the grant becomes");
+        return connectMcp(positional[0], flags);
+      }
       if (typeof flags.client === "string") {
         if (!/^[A-Z][A-Z0-9_]*$/.test(positional[0] ?? "")) throw new Error("`foldrun connect NAME --client <saved client>` — NAME in UPPER_SNAKE_CASE, the secret the grant becomes");
         return connectFromClient(positional[0], flags);

@@ -203,6 +203,40 @@ the sandbox: the sandbox's copy of the server's URL and headers holds
 other. An unbound secret is filled before the step starts, so the sandbox
 holds its value — bind a key you would not hand the agent.
 
+### An MCP server that signs in with OAuth
+
+Most hosted MCP servers (an issue tracker's, a wiki's) do not take a fixed
+key: they expect the client to sign in. Connect one once from its URL —
+Settings → Secrets → Connections → **MCP server — OAuth sign-in**, or
+
+```sh
+foldrun connect LINEAR --mcp https://mcp.linear.app/mcp
+```
+
+foldrun reads the server's protected resource metadata (RFC 9728), finds its
+authorization server, registers itself there (its client ID metadata
+document, or dynamic registration, RFC 7591), and opens the consent page.
+The token is asked for that server alone (RFC 8707), refreshed before every
+use, and the secret is bound to the server's host, so the sandbox holds only
+`${LINEAR}` and the egress proxy fills it. Then use it like any key:
+
+```yaml
+---
+transport: mcp
+name: linear
+url: https://mcp.linear.app/mcp
+headers:
+  Authorization: Bearer ${LINEAR}
+---
+```
+
+A server that lets no app register itself needs one you register there by
+hand: `--client-id` (and `--client-secret`), with the redirect URL the
+Connections form shows. Any connection kind works the same way in a
+server's `headers:`, `url:` or `env:`: what is filled in is always the live
+value (an access token), never the stored refresh token or client secret; a
+connection named in a local server's `env:` is not filled.
+
 ## The library — define it once
 
 ```
