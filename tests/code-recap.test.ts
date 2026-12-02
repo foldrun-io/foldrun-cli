@@ -72,3 +72,16 @@ test("recapLines: a job waiting for an approval is not finished; the goal a conv
   assert.equal(then["goal then"], "ship the parser — not set now: /goal sets it again");
   assert.equal(Object.fromEntries(recapLines({ goal: "a", goalThen: "b" }))["goal then"], undefined);
 });
+
+test("the person's words: cloud jobs' results are never theirs — a steered results block, a carried results note over many paragraphs; a bracketed title stays (Codex r2)", () => {
+  // As cloudSteer sends it into a turn: a block of its own, lowercase header, one paragraph or many.
+  const news = "[cloud jobs: 1 results available, none still being watched]\n#1 run r1: completed, $0.02\n\n--- #1 (run r1): completed\nTask: fix it\nReport:\nAll green.\n\nSecond paragraph of the report.";
+  assert.equal(personText(news), "");
+  assert.equal(fromConversation([{ role: "user", content: [{ type: "text", text: "fix the tests" }] }, { role: "assistant", content: [{ type: "text", text: "on it" }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: "ok" }, { type: "text", text: "[cloud jobs: 1 results available, none still being watched]\n#1 run r1: completed" }] }]).you, "fix the tests");
+  // Carried before the person's words (withNotes: notes, then what was typed): the report's paragraphs are not theirs.
+  const carried = `[Cloud jobs that finished after your last words this turn — the person has not seen you say anything about them yet.]\n${news}\n\nnow ship it`;
+  assert.equal(personText(carried), "now ship it");
+  assert.equal(personText(`[Cloud job results given to you as the turn stopped, which may not have reached you:]\n${news}\n\nand the docs`), "and the docs");
+  assert.equal(personText("[The Hobbit] is the book to summarise"), "[The Hobbit] is the book to summarise");
+  assert.equal(personText("[The Hobbit]"), "[The Hobbit]");
+});

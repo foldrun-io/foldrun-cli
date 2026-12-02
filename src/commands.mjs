@@ -18055,14 +18055,40 @@ export function cleanRecapJobs(list, ctx) {
     .slice(-10);
 }
 
+/**
+ * Whether a job kept for the recap is shown once read again (FOL-576). The log keeps a run waiting for an approval as
+ * failed (cloudJobState): logged failed and failed still was over before the conversation was left; anything else was
+ * waiting then — still waiting, or approved and running or finished since (Codex r2).
+ * @param {string} state @param {string} status
+ */
+export function recapJobShown(state, status) {
+  return !(state === "failed" && status !== "awaiting-approval" && cloudJobState(status) === "failed");
+}
+
+/** A listed run's request, when the run says it ("" when not): never the conversation's name (Codex r2). @param {any} run */
+export function runAskedOf(run) {
+  const task = typeof run?.task === "string" ? run.task : typeof run?.inputs?.task === "string" ? run.inputs.task : "";
+  return task && !hasControl(task) ? task : "";
+}
+
 /** The conversation a listed run belongs to: the run list names it as an object, { id } (as `foldrun runs --context` reads it); a bare id is taken too (Codex). @param {any} run */
 export const runContextId = (run) => (typeof run?.context === "string" ? run.context : typeof run?.context?.id === "string" ? run.context.id : null);
 
-/** What /resume shows of a conversation that was left (FOL-576): its goal then and its cloud jobs, kept with it in the list. */
+/** One line of kept recap text: control characters out, at most 300 characters. @param {unknown} x */
+const recapLine = (x) => (typeof x === "string" ? x.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").trim().slice(0, 300) : "");
+
+/**
+ * What /resume shows of a conversation that was left (FOL-576): its goal then, its cloud jobs, and its last exchange as
+ * the session kept it — what the person typed and the agent's last words, never read back out of the message as sent,
+ * which carries the session's own notes and cloud results in front of the person's words (Codex). Kept with it in the list.
+ */
 export function recapSnapOf(/** @type {any} */ s) {
   const jobs = recapJobsOf(s);
   const goal = typeof s.goal === "string" && s.goal.trim() ? s.goal.slice(0, 300) : null;
-  return goal || jobs.length ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}) } : null;
+  const last = Array.isArray(s.transcript) ? s.transcript.at(-1) : null;
+  const you = recapLine(last?.you);
+  const agent = recapLine(last?.agent);
+  return goal || jobs.length || you || agent ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}), ...(you ? { you } : {}), ...(agent ? { agent } : {}) } : null;
 }
 
 /** A kept recap snapshot read back: a goal of plain text, the conversation's own jobs. @param {unknown} r @param {string} ctx */
@@ -18071,7 +18097,9 @@ export function cleanRecapSnap(r, ctx) {
   const any = /** @type {any} */ (r);
   const goal = typeof any.goal === "string" && any.goal.trim() && !hasControl(any.goal) ? any.goal.slice(0, 300) : null;
   const jobs = cleanRecapJobs(any.jobs, ctx);
-  return goal || jobs.length ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}) } : null;
+  const you = recapLine(any.you);
+  const agent = recapLine(any.agent);
+  return goal || jobs.length || you || agent ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}), ...(you ? { you } : {}), ...(agent ? { agent } : {}) } : null;
 }
 
 /**
@@ -18097,25 +18125,33 @@ async function showRecap(s, url, flags, o = {}) {
       }
     }
     const kept = recap.fromConversation(conv);
+    // What the session kept of the last exchange when the conversation was left (/resume) comes before reading it
+    // back out of the kept messages.
+    const then = s.recapThen && typeof s.recapThen === "object" ? s.recapThen : null;
+    if (then?.you) kept.you = then.you;
+    if (then?.agent) kept.agent = then.agent;
     const last = Array.isArray(s.transcript) && s.transcript.length ? s.transcript.at(-1) : null;
     // A cloud conversation taken up with nothing of it here (/resume): its last run on the platform says how it ended.
     if (!last && s.mode !== "local" && !kept.agent) {
       const got = await bounded(remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(String(s.ws))}/runs?context=${encodeURIComponent(String(s.context))}&limit=1`, {}, { seconds: 4, retry: false }).catch(() => null), 5_000, "recap: the conversation's last run", null);
       const run = Array.isArray(got?.runs) ? got.runs[0] : null;
       if (run && runContextId(run) === s.context) {
-        if (typeof s.label === "string") kept.you = s.label;
+        // Its last request, when the run says it; never the conversation's name, which is its first request or a
+        // /rename (Codex): nothing is said then.
+        const task = runAskedOf(run);
+        if (!kept.you && task) kept.you = task;
         kept.agent = typeof run.summary === "string" && run.summary ? run.summary : `its last turn: ${String(run.status ?? "unknown")}`;
       }
     }
     // Only the jobs that were not over when the conversation was left: read again, together, bounded. The log keeps a
-    // run that waits for an approval as failed (cloudJobState), so those are read too, and shown only if still waiting.
+    // run that waits for an approval as failed (cloudJobState), so those are read too, and shown unless they failed.
     const open = (Array.isArray(s.carriedJobs) ? s.carriedJobs : []).filter((/** @type {any} */ j) => j.context === String(s.context) && (j.state === "queued" || j.state === "running" || j.state === "failed"));
     const read = await bounded(
       Promise.all(open.map(async (/** @type {any} */ j) => {
         try {
           const run = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(j.ws || String(s.ws))}/runs/${encodeURIComponent(j.id)}`, {}, { seconds: 4, retry: false });
           const status = String(run?.status ?? "unknown");
-          if (j.state === "failed" && status !== "awaiting-approval") return null;
+          if (!recapJobShown(j.state, status)) return null;
           return { agent: j.agent || "cloud job", task: j.task, status, summary: typeof run?.summary === "string" ? run.summary : null };
         } catch {
           return null;
@@ -26301,6 +26337,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     delete s.cloudBriefed;
     delete s.carriedJobs;
     delete s.goalThen;
+    delete s.recapThen;
     // Nothing of the old conversation stays in the count (Codex).
     for (const k of ["measure", "hints", "turns", "costUsd", "model", "contextTokens", "cachedTokens", "modelCalls", "secs", "goal", "goalCheck", "goalFiles", "lastRun", "todos", "privateSeen", "todosWithheld", "ledger", "lastLocalEnd", "lastLocalCached", "turnNo", "cloudOwed", "turnPart"]) delete s[k];
     s.notes = [];
@@ -26338,6 +26375,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     s.carriedJobs = snap?.jobs ?? [];
     if (snap?.goal) s.goalThen = snap.goal;
     else delete s.goalThen;
+    if (snap?.you || snap?.agent) s.recapThen = { ...(snap.you ? { you: snap.you } : {}), ...(snap.agent ? { agent: snap.agent } : {}) };
+    else delete s.recapThen;
     for (const k of ["measure", "hints", "turns", "costUsd", "model", "contextTokens", "cachedTokens", "modelCalls", "secs", "goal", "goalCheck", "goalFiles", "lastRun", "todos", "privateSeen", "todosWithheld", "ledger", "lastLocalEnd", "lastLocalCached", "turnNo", "cloudOwed", "turnPart"]) delete s[k];
     s.notes = [];
     s.transcript = [];

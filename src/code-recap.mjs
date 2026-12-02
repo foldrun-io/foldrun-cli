@@ -48,16 +48,29 @@ const CARRY_END = "(end of the earlier part — the person's message follows)";
 export function isSessionNote(/** @type {string} */ p) {
   const t = p.trim();
   if (/^The person (ran `|took back )/.test(t)) return true;
-  if (!/^\[(The |This session |A cloud job |Cloud job|Sent with this message |You were started by |… )/.test(t)) return false;
+  if (!/^\[(The person |The session's |The image |This session |A cloud job |Cloud job|Sent with this message |You were started by |… )/.test(t)) return false;
   return t.endsWith("]") || (t.split("\n")[0] ?? "").trimEnd().endsWith("]");
 }
 
-/** What the person typed, out of a message as the session sent it: the carried earlier part and the notes before it left out. */
+/** A block the session sends into a turn by itself (cloudSteer, cloud_jobs' wait): the cloud jobs' results or a reminder, never typed. */
+const CLOUD_BLOCK = /^\[cloud jobs: /;
+/** The notes that carry cloud jobs' results before the person's words: their reports run over many paragraphs. */
+const CLOUD_NOTE = /^\[(Cloud job results given to you as the turn stopped|Cloud jobs that finished after your last words)/m;
+
+/**
+ * What the person typed, out of a message as the session sent it: the carried earlier part and the notes before it left
+ * out. A block that is the cloud jobs' results alone is none of theirs. A message that carries cloud results before
+ * the person's words (withNotes: notes, then what was typed) keeps only its last paragraph: a report's own paragraphs
+ * cannot be told from theirs (Codex). The recap reads what the session kept of the exchange first; this is for a
+ * conversation kept without it.
+ */
 export function personText(/** @type {string} */ text) {
   let t = String(text ?? "");
   const end = t.lastIndexOf(CARRY_END);
   if (end >= 0) t = t.slice(end + CARRY_END.length);
+  if (CLOUD_BLOCK.test(t.trim())) return "";
   const paras = t.split(/\n{2,}/);
+  if (CLOUD_NOTE.test(t)) return (paras.filter((p) => p.trim()).at(-1) ?? "").trim();
   while (paras.length && (!paras[0].trim() || isSessionNote(paras[0]))) paras.shift();
   return paras.join("\n\n").trim();
 }

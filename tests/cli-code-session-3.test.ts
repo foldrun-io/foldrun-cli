@@ -2625,4 +2625,20 @@ test("FOL-576: the recap keeps each conversation's own cloud jobs and its goal t
   assert.equal(runContextId({ context: { id: "code-a" } }), "code-a");
   assert.equal(runContextId({ context: "code-a" }), "code-a");
   assert.equal(runContextId({}), null);
+  // The last exchange as the session kept it goes with the conversation (Codex r2): never read back out of the message as sent.
+  s.transcript = [{ where: "cloud", you: "[cloud jobs: x] no — this is what I typed", agent: "Done.\nGOAL MET" }];
+  const withLast: any = cleanRecapSnap(recapSnapOf(s), "code-a");
+  assert.equal(withLast.you, "[cloud jobs: x] no — this is what I typed");
+  assert.equal(withLast.agent, "Done. GOAL MET");
+  assert.equal((cleanRecapSnap({ you: "typed", agent: "said" }, "code-a") as any).you, "typed");
+  const { recapJobShown, runAskedOf } = await import("../src/commands.mjs");
+  // Logged as failed because it waited for an approval, approved and finished while away: shown (Codex r2).
+  assert.equal(recapJobShown("failed", "completed"), true);
+  assert.equal(recapJobShown("failed", "running"), true);
+  assert.equal(recapJobShown("failed", "awaiting-approval"), true);
+  assert.equal(recapJobShown("failed", "failed"), false);
+  assert.equal(recapJobShown("running", "completed"), true);
+  // A cloud conversation's last request is the run's own, never the conversation's name.
+  assert.equal(runAskedOf({ task: "add the tests" }), "add the tests");
+  assert.equal(runAskedOf({ summary: "done", context: { id: "code-a" } }), "");
 });
