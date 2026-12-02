@@ -649,6 +649,8 @@ export function mcpManager(o) {
       // Signed out first, and a failure stops the forget, so it can be tried again (Codex).
       if (row.resolved?.oauthId) await logoutServer(row.resolved.oauthId);
       await stop(row.name);
+      // A yes given for this session only (bypass) goes too (Codex).
+      if (row.resolved) forSession.delete(row.resolved.hash);
       if (row.resolved) changeApprovals((all) => void delete all[row.resolved.hash]);
     },
     /** A tool never offered again from this server as approved, or offered again. */

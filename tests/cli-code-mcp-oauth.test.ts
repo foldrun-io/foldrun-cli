@@ -388,3 +388,14 @@ test("login is refused before anything is reached: a program, plain http, its ow
   assert.match(loginProblem({ name: "loc", resolved: entry("loc", { type: "http", url: "http://localhost:3000/mcp" }) })!, /needs an https/);
   assert.equal(loginProblem({ name: "ok", resolved: entry("ok", { type: "http", url: "https://mcp.example.com/mcp" }) }), null);
 });
+
+test("forget takes back a yes given for this session only", async () => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-mcp-oauth-")));
+  fs.writeFileSync(path.join(d, ".mcp.json"), JSON.stringify({ mcpServers: { linear: { type: "http", url: "https://mcp.example.com/mcp" } } }));
+  const m = mcpManager({ dir: d, env: () => ({}), connect: async () => ({ tools: [], instructions: [], close: async () => {} }) });
+  let row: any = (await m.look()).rows.find((x: any) => x.name === "linear");
+  assert.equal(await m.approveForSession(row, AbortSignal.timeout(5000)), null);
+  await m.forget(row);
+  row = (await m.look()).rows.find((x: any) => x.name === "linear");
+  assert.equal(row.state, "waiting");
+});

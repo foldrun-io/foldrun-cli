@@ -27765,9 +27765,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const project = more.includes("--project");
         const file = /** @type {any} */ (mcpFiles(dir).find((f) => f.source === (project ? "project" : "yours"))).file;
         try {
-          if (row && row.resolved && ((row.source === "project") === project)) await m.forget(row);
-          // The entry in the file being edited, even one hidden by yours: its sign-in goes with it (Codex).
-          const inFile = readMcpConfig(dir).servers.find((x) => x.name === target && x.source === (project ? "project" : "yours"));
+          const visible = Boolean(row && row.resolved && ((row.source === "project") === project));
+          if (visible) await m.forget(row);
+          // An entry of the file being edited that is hidden by yours: its sign-in goes with it (Codex).
+          const inFile = visible ? null : readMcpConfig(dir).servers.find((x) => x.name === target && x.source === (project ? "project" : "yours"));
           /** @type {any} */
           const was = inFile ? resolveServer(inFile, dir, localEnv()) : null;
           if (was?.oauthId) await logoutServer(was.oauthId);
@@ -27868,7 +27869,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         try {
           await m.forget(row);
         } catch (err) {
-          say(`${plainText(row.name)}: ${plainText(explain(err))} — nothing was taken back`);
+          say(`${plainText(row.name)}: ${plainText(explain(err))} — /setup mcp forget ${plainText(row.name)} tries again`);
           continue;
         }
         if (s.localAllow?.mcp) s.localAllow.mcp.clear();
