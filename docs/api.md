@@ -765,8 +765,12 @@ the same authorization server as `/v1/mcp`'s, with a second resource:
   request; the app acts as the person by their id, under the address they
   have now, read with their role and projects in one go. A code approved for
   a project that is renamed or deleted before or during the exchange is
-  refused. One thing outlives a disconnection: a signed storage link the app
-  already holds (a download link lasts five minutes, an upload link ten). A route opens only if its method and path are in the scope table
+  refused. A token a refresh narrowed acts with the role its own scopes need.
+  One thing outlives a disconnection: a signed storage link the app already
+  holds (a download link lasts five minutes, an upload link ten). And what
+  is written in a project's files is the project's to read: `workspaces:read`
+  reads them as a viewer's key does, so a credential belongs in the vault
+  (`foldrun secrets`), never in a file (`foldrun check` flags one). A route opens only if its method and path are in the scope table
   (`server/oauth-app-scopes.ts`) and the token holds that scope, in a project
   the connection names. Otherwise `403` with `code`: `not_open_to_apps` (no
   app may call it: API keys, the team, sign-in, MFA, profile, sessions,
