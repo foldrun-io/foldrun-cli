@@ -15322,6 +15322,11 @@ async function flowShowCmd(positional, flags, layout) {
       if (s.subflow) return;
       const a = byAgent.get(s.agent);
       if (!a) return;
+      // A command step uses the agent's sandbox and nothing a model does: no model, team or questions to list.
+      if (s.run !== undefined) {
+        for (const x of ofAgent(s.agent)) console.log(`${under}${mark(x)}`);
+        return;
+      }
       if (a.model) console.log(`${under}${p.dim(`model ${a.model}${a.tools?.length ? ` · ${a.tools.length} tool${a.tools.length === 1 ? "" : "s"}` : ""}`)}`);
       for (const w of a.subagents ?? []) console.log(`${under}↳ sub-agent ${w}${ownSandboxOf(byAgent.get(w)) ? p.dim(" (own sandbox)") : ""}`);
       for (const w of a.consults ?? []) console.log(`${under}· consults ${w}`);

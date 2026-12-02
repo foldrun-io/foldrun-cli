@@ -308,8 +308,12 @@ command, and the step passes when it exits 0:
 - **Exit 0 passes; any other exit fails the step**, with the exit code (or
   the signal that ended it) and the last 4 KiB of stderr in the run's trail.
   stdout (its first 64 KiB) is the step's result, which the next step reads.
-- **Inputs arrive as files, never pasted into the command.** The previous
-  group's result is in the file `$FOLDRUN_PREVIOUS_FILE`, an `each:`
+  The step's secrets are masked in both, a value the cap cut through included.
+  The command gets the agent's environment and nothing a model uses: no MCP
+  servers, APIs, colleagues or second model.
+- **Inputs arrive as files, never pasted into the command.** What the earlier
+  steps returned (the same text a model step reads as its previous results)
+  is in the file `$FOLDRUN_PREVIOUS_FILE`, an `each:`
   instance's item in `$FOLDRUN_ITEM_FILE`, what a `wait: event` received in
   `$FOLDRUN_EVENT_FILE`, and the previous step's `output: json` value comes
   in on stdin. Nothing a model or a sender wrote is ever spliced into the
@@ -321,8 +325,10 @@ command, and the step passes when it exits 0:
   command's whole process group.
 - **Never run again by itself.** A command may have deployed or pushed, so
   none of the platform's own retries applies to it; only its `retry:` runs it
-  again, and a command interrupted by a platform restart fails rather than
-  start over.
+  again, after a failed exit. A command that ran and then failed only its
+  `verify:` or `output: json` check is not retried (what it did is done), and
+  a command step interrupted by a platform restart fails rather than start
+  over.
 - **Only in a sandbox.** A step on your own machine (`foldrun run` with no
   isolation) has no sandbox, so a command step there is refused; set
   `FOLDRUN_RUN_ISOLATION=container` to run it in Docker.
