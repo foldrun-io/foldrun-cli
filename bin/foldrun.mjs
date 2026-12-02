@@ -360,6 +360,7 @@ const HELP = `foldrun — agents are just folders
   foldrun notify test       send one test notification from a project and say what happened (--to <workspace>)
   foldrun webhooks deliveries  the notify: webhooks a project sent, newest first — status, attempts, last answer (--failed, --status <s>, --event <e>, --limit, --offset, --to)
   foldrun webhooks redeliver <id>  send one delivery again now, same X-Foldrun-Delivery id; exits 1 when refused (--to)
+  foldrun webhooks subscriptions  the account's webhook subscriptions: where foldrun POSTs the events each lists (admin) — add <url> --events a,b [--workspaces] [--description] (prints the signing secret once), show <id>, set <id> [--receiver <url>] [--events] [--workspaces x,y|'*'] [--description] [--enabled true|false] [--rotate-secret], test <id>, rm <id>; deliveries and redeliver take --subscription <id> for one's log
   foldrun notifications     what mail you get, category by category, and which are always sent (--json)
   foldrun notifications set <category> on|off  turn one off or back on — account-wide, or --to <workspace> for run-alerts and approvals
   foldrun flags             the feature flags for this account: each on or off, and why — set for this account, for every account, a staged rollout, or the default (--json). Read-only: the platform's operator changes them
@@ -398,7 +399,7 @@ const HELP = `foldrun — agents are just folders
   foldrun source put <path> --check  the editor's checked save: refused with the issues (exit 1, nothing saved) when the file would not check out; --empty writes an empty file
   foldrun source share <path>  the dashboard's Move to shared: a skill, tool, script, knowledge or memory file (a skill or folder tool whole) into the account library, then out of the project — asks (--yes), --dry-run, --overwrite (--to)
   foldrun open [page]       the dashboard for this project, in the browser
-  foldrun api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>
+  foldrun api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   foldrun api version       the API version this account's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
   foldrun changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   foldrun version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
@@ -567,8 +568,14 @@ Options
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
   --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
-  --events <a,b>            account set notify: failed, awaiting-approval, completed
+  --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
+  --subscription <id>       webhooks deliveries, redeliver: an account subscription's log instead of a project's notify: (--to)
+  --workspaces <a,b>        webhooks subscriptions add, set: only events from these projects (set: '*' for every project)
+  --receiver <url>          webhooks subscriptions set: a new address to POST to (--url stays the platform's)
+  --rotate-secret           webhooks subscriptions set: a new signing secret, printed once; the old one stops at once
+  --enabled true|false      webhooks subscriptions set: turn it off (no new deliveries; a retry due while it is off is skipped) or back on
+  --asyncapi                api spec: the AsyncAPI 3.0 document of every webhook the platform sends instead of the OpenAPI one
   --limit <n>               runs, billing, history, changelog: how many rows; triggers: how many decisions and deliveries (default 10)
   --page <n>                runs: the nth page of --limit, newest first
   --before <cursor>         runs: the page after the cursor the last page printed (a time or a run id works too)
@@ -667,7 +674,7 @@ if (!command || command === "--help" || command === "-h") {
 // `--value` as the account's argument and stored an empty secret; `--force
 // ./dir` swallowed the directory. A flag followed by another flag is also
 // boolean, so an unlisted switch at least does not eat its neighbour.
-const BOOLEAN_FLAGS = new Set(["here", "ask", "no-sandbox", "local-only", "apply", "read-only", "account", "follow", "force", "oauth2", "wait", "watch", "print", "dry-run", "help", "no-browser", "local", "test", "flat", "yes", "platform", "json", "forever", "all", "check", "new-client", "quiet", "off", "can-ask", "preview", "csv", "failed", "starter", "history", "list", "library", "clear", "security", "changed", "write-baseline", "no-baseline", "rules", "calls", "tree", "tool-error", "stop", "last", "no-pkce", "generate-key", "device", "write", "dpop", "export", "isolated", "no-wait", "dismissed", "unread", "team", "started", "mine", "none", "a2a", "gateway", "claude-code", "login", "unreachable", "public-card", "private-card", "return-immediately", "online", "overwrite", "no-send", "event-wait", "with-client", "use", "clear-name", "clear-description", "clear-examples", "clear-accept-risk", "clear-address", "clear-email", "clear-abn", "no-task", "empty", "plain", "no-beep", "require-customer", "no-write", "verbose", "waiting", "sent", "include-messages", "take", "home", "continue", "cloud", "model-access", "no-limit", "own-key", "no-resources"]);
+const BOOLEAN_FLAGS = new Set(["asyncapi", "rotate-secret", "here", "ask", "no-sandbox", "local-only", "apply", "read-only", "account", "follow", "force", "oauth2", "wait", "watch", "print", "dry-run", "help", "no-browser", "local", "test", "flat", "yes", "platform", "json", "forever", "all", "check", "new-client", "quiet", "off", "can-ask", "preview", "csv", "failed", "starter", "history", "list", "library", "clear", "security", "changed", "write-baseline", "no-baseline", "rules", "calls", "tree", "tool-error", "stop", "last", "no-pkce", "generate-key", "device", "write", "dpop", "export", "isolated", "no-wait", "dismissed", "unread", "team", "started", "mine", "none", "a2a", "gateway", "claude-code", "login", "unreachable", "public-card", "private-card", "return-immediately", "online", "overwrite", "no-send", "event-wait", "with-client", "use", "clear-name", "clear-description", "clear-examples", "clear-accept-risk", "clear-address", "clear-email", "clear-abn", "no-task", "empty", "plain", "no-beep", "require-customer", "no-write", "verbose", "waiting", "sent", "include-messages", "take", "home", "continue", "cloud", "model-access", "no-limit", "own-key", "no-resources"]);
 // Flags said more than once collect into a list: `--tag a --tag b`.
 const REPEATABLE = new Set(["tag", "expect", "header", "site", "add", "remove", "rule", "authorize-param", "example", "accept-risk"]);
 /** Flags that become a list only when given more than once (FOL-163 `--file`). */
