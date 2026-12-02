@@ -14,7 +14,13 @@ import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, 
 import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder, toolPlace} from "../src/code-session.mjs";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
-const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S]*?reaches it\.\n\n/, "");
+// The cloud brief's notes before what was typed: where the folder is, and who this session is (FOL-521).
+// A cloud job's task without the line naming the session that started it (FOL-521), which every job carries.
+const jobTask = (task: string) => {
+  assert.match(task, /^\[You were started by the koder session code-[0-9a-f]{16} in project "desk"\./, "the job is told which session started it");
+  return task.replace(/^\[You were started by the koder session [^\]]*\]\n\n/, "");
+};
+const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S]*?reaches it\.\n\n/, "").replace(/^This session's own id is [\s\S]*?shows the same id\.\n\n/, "");
 
 
 const WS = "/v1/workspaces/desk";
@@ -2141,7 +2147,7 @@ test("--local, cloud_jobs with /permissions cloud ask: starting is asked (no sen
     assert.equal(runs.length, 1);
     const sent = JSON.parse(runs[0]!.body);
     assert.equal(sent.snapshot, ID);
-    assert.equal(sent.task, "add b to a.txt\nthen run the tests");
+    assert.equal(jobTask(sent.task), "add b to a.txt\nthen run the tests");
     // A cloud job is a conversation of its own (peers work): its id hangs off this session's, never this session's itself.
     assert.match(String(sent.context), /^code-[0-9a-f]+\.job\d+-[0-9a-f]+$/, "its own conversation, not this one");
   } finally {
@@ -2497,7 +2503,7 @@ test("--local, cloud_jobs (FOL-382): one call starts many jobs without the folde
     }
     // Many in one call, both ways: five runs of the project's agent, the tasks alone sent.
     const runs = s.seen.filter((x: any) => x.method === "POST" && x.url === `${WS}/agents/researcher/run`);
-    assert.deepEqual(runs.map((x: any) => JSON.parse(x.body).task).sort(), ["five", "four", "one", "three", "two"]);
+    assert.deepEqual(runs.map((x: any) => jobTask(JSON.parse(x.body).task)).sort(), ["five", "four", "one", "three", "two"]);
     assert.ok(runs.every((x: any) => JSON.parse(x.body).snapshot === undefined), "no folder sent");
     // Not blocked: the agent's next call came while all five were still running.
     assert.equal(runningAtNextCall, 5);

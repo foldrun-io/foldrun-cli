@@ -15,7 +15,8 @@ import { serve, raw, signIn } from "./fake-platform.ts";
 import { streamEvent } from "../src/commands.mjs";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
-const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S]*?reaches it\.\n\n/, "");
+// The cloud brief's notes before what was typed: where the folder is, and who this session is (FOL-521).
+const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S]*?reaches it\.\n\n/, "").replace(/^This session's own id is [\s\S]*?shows the same id\.\n\n/, "");
 
 
 const ID = "c".repeat(64);
