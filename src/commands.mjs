@@ -2961,6 +2961,9 @@ export class HttpError extends Error {
 
 const RETRY_STATUS = new Set([429, 502, 503, 504]);
 
+/** How long a Retry-After kept on an error may be: a day. Each caller caps it as it needs (the cloud follow at its budget, FOL-579). */
+const RETRY_AFTER_KEPT_S = 24 * 3600;
+
 /** Retry-After as milliseconds — seconds or an HTTP date — else one second, never past the timeout. */
 function retryAfterMs(res, seconds) {
   const h = res.headers.get("retry-after");
@@ -3428,7 +3431,10 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry
     const type = (res.headers.get("content-type") ?? "unknown type").split(";")[0].trim();
     const title = text.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim();
     const line = title || text.split("\n").map((l) => l.trim()).find(Boolean) || "";
-    throw new HttpError(`${apiPath} → HTTP ${res.status} (${type})${line ? `: ${line.slice(0, 160)}` : ""} — not the platform's answer; is ${new URL(url).host} the right address, and is it up?`, res.status, {});
+    const proxyPage = new HttpError(`${apiPath} → HTTP ${res.status} (${type})${line ? `: ${line.slice(0, 160)}` : ""} — not the platform's answer; is ${new URL(url).host} the right address, and is it up?`, res.status, {});
+    // A proxy's 503 page that says when to come back is not asked again before then (FOL-579: it was dropped here).
+    if (res.headers.get("retry-after")) proxyPage.retryAfterMs = retryAfterMs(res, RETRY_AFTER_KEPT_S);
+    throw proxyPage;
   }
   if (!res.ok) {
     // The body is the useful half of a failure and throwing it away is how a
@@ -3449,7 +3455,8 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry
     const failedRun = body?.error?.runId ?? body?.runId;
     if (typeof failedRun === "string") /** @type {any} */ (failure).runId = failedRun;
     const after = res.headers.get("retry-after");
-    if (after) /** @type {any} */ (failure).retryAfterMs = retryAfterMs(res, 60);
+    // Kept whole, not cut to 60 s (FOL-579): a proxy that asks for 120 s is not asked again after 60.
+    if (after) /** @type {any} */ (failure).retryAfterMs = retryAfterMs(res, RETRY_AFTER_KEPT_S);
     throw failure;
   }
   return body;
@@ -4636,7 +4643,10 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
       // keep a socket open per reconnect (FOL-563).
       ctrl.abort();
       const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : "";
-      throw new HttpError(`stream → HTTP ${res.status}${hint}`, res.status, {});
+      const refused = new HttpError(`stream → HTTP ${res.status}${hint}`, res.status, {});
+      // When to come back, as the status read keeps it (FOL-579): the reconnect waits for it.
+      if (res.headers.get("retry-after")) refused.retryAfterMs = retryAfterMs(res, RETRY_AFTER_KEPT_S);
+      throw refused;
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -4782,6 +4792,12 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
       // Read the run: a network failure or a retryable answer is tried again inside the budget (Codex: the read
       // has its own tries, apart from the stream's).
       let run;
+      /** The status read failed, retryably, and its wait is over: the stream is tried again before another read (FOL-579). */
+      let backToStream = false;
+      // The stream's own Retry-After stands while the run is read: a status read that fails with a shorter wait, or
+      // none, must not send the stream back before the time it named (FOL-579, Codex).
+      const streamAfterMs = retryableAnswer ? Number(/** @type {any} */ (err)?.retryAfterMs ?? 0) : 0;
+      const streamNotBefore = Number.isFinite(streamAfterMs) && streamAfterMs > 0 ? Date.now() + streamAfterMs : 0;
       for (;;) {
         // No read once the budget is spent: it would resume the watch past the deadline.
         if (lostFor()) throw giveUp(String(err.message), lastStatus);
@@ -4803,9 +4819,16 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
           const why = String(/** @type {any} */ (readErr)?.message ?? readErr);
           if (lostFor()) throw giveUp(`${err.message}; then ${why}`, lastStatus);
           // A 429/503 that says when to come back is not read again before then (capped at the budget, in retrying).
-          await retrying(why, true, Number(/** @type {any} */ (readErr)?.retryAfterMs ?? 0));
+          // The later of the two: the read's own Retry-After, and what is left of the stream's.
+          await retrying(why, true, Math.max(Number(/** @type {any} */ (readErr)?.retryAfterMs ?? 0) || 0, streamNotBefore - Date.now()));
+          // Then the stream again, not another read: the stream may be back while the status endpoint still fails, and a
+          // question or the run's end must not wait out the whole budget in this loop (FOL-579, Codex).
+          lastWhy = `${err.message}; then ${why}`;
+          backToStream = true;
+          break;
         }
       }
+      if (backToStream) continue;
       // As a stream frame is: its new lines printed, and the run handed to whoever follows it for more (a question
       // it asks, FOL-298) — a stream that keeps failing must not hide a question the read shows (FOL-563).
       try {
@@ -4821,7 +4844,8 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
       lastWhy = String(err.message);
       lastStatus = String(run.status);
       if (lostFor()) throw giveUp(lastWhy, lastStatus);
-      await retrying(lastWhy, !(err instanceof StreamIdle));
+      // The stream's own 429/503 said when to come back: the reconnect waits for it (FOL-579; it was the default 2 s).
+      await retrying(lastWhy, !(err instanceof StreamIdle), Math.max(0, streamNotBefore - Date.now()));
     }
   }
 }
