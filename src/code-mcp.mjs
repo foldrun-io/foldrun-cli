@@ -30,8 +30,9 @@
 // that sub-agent, not for the session. Its tools are offered to that
 // sub-agent's conversation only.
 //
-// Not here: OAuth sign-in to a remote server, resources, prompts, a list
-// that changes while connected (`/setup mcp restart` reads it again).
+// OAuth sign-in to a server at an https address: code-mcp-oauth.mjs
+// (FOL-696). Not here: resources, prompts, a list that changes while
+// connected (`/setup mcp restart` reads it again).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -39,6 +40,7 @@ import crypto from "node:crypto";
 import { credentialsDir, configDir } from "./credentials.mjs";
 import { writePrivate } from "./code-session.mjs";
 import { trace } from "./code-trace.mjs";
+import { bearerFor, signInFetcher, signInOf, logoutServer } from "./code-mcp-oauth.mjs";
 
 export const MCP_TOOLS_MAX = 100;
 export const MCP_DESCRIPTION_MAX = 2000;
@@ -149,7 +151,7 @@ function realInside(/** @type {string} */ dir, /** @type {string} */ abs) {
  * @param {{ name: string, source: string, file: string, raw: any }} server
  * @param {string} dir
  * @param {Record<string, string | undefined>} env
- * @returns {{ problem: string } | { spec: Record<string, any>, shown: { kind: "program" | "address", line: string, program?: string, scripts: string[], env: { name: string, from: string | null }[], headers: { name: string, from: string[] }[], gets: string[] }, hash: string }}
+ * @returns {{ problem: string } | { spec: Record<string, any>, shown: { kind: "program" | "address", line: string, program?: string, scripts: string[], env: { name: string, from: string | null }[], headers: { name: string, from: string[] }[], gets: string[] }, hash: string, oauthId?: string }}
  */
 export function resolveServer(server, dir, env) {
   const raw = server.raw;
@@ -278,6 +280,9 @@ export function resolveServer(server, dir, env) {
       spec: { type, url: u.href, headers, timeout, redirect: "error" },
       shown: { kind: "address", line: u.href, scripts: [], env: [], headers: headersShown, gets: [] },
       hash,
+      // What an OAuth sign-in belongs to (FOL-696): this entry — the folder, its file, its name, its
+      // address — not its headers or timeout, and never the address alone.
+      oauthId: sha(JSON.stringify(["oauth", top, server.source, server.file, server.name, u.href])),
     };
   } catch (err) {
     return { problem: err instanceof Error ? err.message : String(err) };
@@ -357,7 +362,7 @@ export function allowSiteFor(/** @type {any} */ s, /** @type {{ addNow?: boolean
  * proxy when the sandbox is on (its site allowed for the session).
  * @param {{ dir: string, env: () => Record<string, string | undefined>, connect: (servers: Record<string, any>, ctx: Record<string, any>) => Promise<any>, sandbox?: () => Promise<any>, allowSite?: (host: string) => string | null }} o
  * @param {string} name
- * @param {{ spec: Record<string, any>, hash: string }} resolved
+ * @param {{ spec: Record<string, any>, hash: string, oauthId?: string }} resolved
  * @param {AbortSignal} signal
  * @param {(tool: string) => string | null} [taken] the server that already offers a tool of that name
  * @returns {Promise<{ conn: any, tools: any[], said: string, cut: string[] } | { why: string }>}
@@ -380,7 +385,10 @@ export async function connectServer(o, name, resolved, signal, taken) {
   const walls = (resolved.spec.type === "stdio" || remote) && o.sandbox ? await o.sandbox() : null;
   if (walls && "refused" in walls) return { why: `the sandbox could not start (${walls.refused}) — /permissions sandbox` };
   if (remote && walls && typeof walls.fetch !== "function") return { why: "this foldrun's sandbox cannot reach a server at a web address — update foldrun (npm i -g foldrun@latest), or turn the sandbox off for this session (/permissions sandbox off)" };
-  const conn = await connectWithin(o, name, resolved, signal, walls);
+  // Signed in with OAuth on this computer (FOL-696): the token for each request, renewed under one lock.
+  const signed = resolved.spec.type === "http" && signInOf(resolved.oauthId);
+  const spec = signed ? { ...resolved.spec, bearer: bearerFor(String(resolved.oauthId), name, signInFetcher(resolved.spec.url, walls?.fetch ?? fetch), undefined, signed.gen) } : resolved.spec;
+  const conn = await connectWithin(o, name, { ...resolved, spec }, signal, walls);
   const cut = [];
   const tools = [];
   for (const t of conn.tools) {
@@ -398,7 +406,7 @@ export async function connectServer(o, name, resolved, signal, taken) {
     if (description.length > MCP_DESCRIPTION_MAX) cut.push(`${t.name}: its description was cut at ${MCP_DESCRIPTION_MAX} characters`);
     // Where its calls run, for the tool line (FOL-583): a program started here, inside the walls or not; a server at a web address is its own place.
     const place = resolved.spec.type === "stdio" ? (walls ? "sandbox" : "outside sandbox") : "";
-    tools.push({ ...t, description: description.slice(0, MCP_DESCRIPTION_MAX), readOnly: false, server: name, place, short: t.name.slice(`mcp__${name}__`.length), key: sha(`${resolved.hash}\n${t.name}\n${schema}\n${description}`) });
+    tools.push({ ...t, description: description.slice(0, MCP_DESCRIPTION_MAX), readOnly: false, server: name, place, short: t.name.slice(`mcp__${name}__`.length), key: sha(`${resolved.hash}\n${t.name}\n${schema}\n${description}${signed ? `\nsigned-in ${signed.gen}` : ""}`) });
   }
   const said = (conn.instructions ?? []).map((/** @type {any} */ i) => String(i.text ?? "")).join("\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").slice(0, 4000);
   return { conn, tools, said, cut };
@@ -421,6 +429,8 @@ export function resolveAgentServer(agent, server, dir, env, unwalled) {
   const r = resolveServer({ name: server.name, source: agent.source, file: String(agent.file ?? ""), raw: server.raw }, dir, env);
   if ("problem" in r) return r;
   const bare = r.spec.type === "stdio" && unwalled;
+  // A session's sign-in is never a sub-agent's: its server is reached as its entry says.
+  delete r.oauthId;
   return { ...r, hash: sha(`${r.hash}\nsub-agent ${agent.name}${bare ? "\nno-sandbox" : ""}`), shown: { ...r.shown, ...(bare ? { unwalled: true } : {}) } };
 }
 
@@ -497,7 +507,8 @@ export function mcpManager(o) {
       // Without a yes to what it is now it waits, whatever else is true of it.
       const state = !ok ? "waiting" : off.has(s.name) ? "off" : now ? "on" : failed.has(`${s.name}\n${r.hash}`) ? "failed" : "ready";
       rows.push({
-        name: s.name, source: s.source, file: s.file, state: /** @type {"off" | "on" | "waiting" | "failed" | "ready"} */ (state), resolved: r,
+        name: s.name, source: s.source, file: s.file, state: /** @type {"off" | "on" | "waiting" | "failed" | "ready"} */ (state), resolved: r, raw: s.raw,
+        signedIn: r.spec.type === "http" ? signInOf(r.oauthId) : null,
         ...(state === "failed" ? { why: failed.get(`${s.name}\n${r.hash}`) } : {}),
         ...(now ? { tools: now.tools, said: now.said, cut: now.cut } : {}),
         never: ok?.never ?? [],
@@ -570,6 +581,26 @@ export function mcpManager(o) {
 
   return {
     look,
+    /**
+     * How a sign-in reaches this server (FOL-696): the way its traffic goes — its site allowed for
+     * the session, through the sandbox's proxy when the sandbox is on.
+     * @returns {Promise<{ fetch: typeof fetch } | { why: string }>}
+     */
+    async serverFetch(/** @type {any} */ row) {
+      const host = new URL(row.resolved.spec.url).hostname;
+      const problem = o.allowSite ? o.allowSite(host) : null;
+      if (problem) return { why: problem };
+      const walls = o.sandbox ? await o.sandbox() : null;
+      if (walls && "refused" in walls) return { why: `the sandbox could not start (${walls.refused}) — /permissions sandbox` };
+      if (walls && typeof walls.fetch !== "function") return { why: "this foldrun's sandbox cannot reach a server at a web address — update foldrun" };
+      return { fetch: walls?.fetch ?? fetch };
+    },
+    /** Stop a running server and start it again as it is now (a sign-in came or went). */
+    async reconnect(/** @type {any} */ row, /** @type {AbortSignal} */ signal) {
+      if (!live.has(row.name)) return null;
+      await stop(row.name);
+      return start(row.name, signal);
+    },
     /** Add the sites of the remote servers that would start, before the turn puts up its walls. */
     async addRemoteSites() {
       addSites((await look()).rows);
@@ -614,7 +645,12 @@ export function mcpManager(o) {
     },
     /** Takes the yes back: the server stops and will be asked about again. */
     async forget(/** @type {any} */ row) {
+      // A sign-in without the yes is not kept: a yes given again must not bring back the account silently.
+      // Signed out first, and a failure stops the forget, so it can be tried again (Codex).
+      if (row.resolved?.oauthId) await logoutServer(row.resolved.oauthId);
       await stop(row.name);
+      // A yes given for this session only (bypass) goes too (Codex).
+      if (row.resolved) forSession.delete(row.resolved.hash);
       if (row.resolved) changeApprovals((all) => void delete all[row.resolved.hash]);
     },
     /** A tool never offered again from this server as approved, or offered again. */

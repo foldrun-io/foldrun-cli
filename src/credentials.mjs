@@ -132,36 +132,53 @@ export function withFileLock(target, fn) {
   return locked(fn, target);
 }
 
-function locked(fn, target = file()) {
+/**
+ * One attempt at the lock of `target`, never waiting: `held()` says whether
+ * it is still this holder's, `release()` gives it back (only if it is). Null
+ * when another holder has it. The same protocol as `locked` — for a holder
+ * that waits without blocking (an MCP sign-in renewed over the network,
+ * FOL-696).
+ * @param {string} target @returns {{ held: () => boolean, release: () => void } | null}
+ */
+export function tryFileLock(target) {
   fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
   const lock = `${target}.lock`;
   const token = `${process.pid}:${crypto.randomBytes(8).toString("hex")}`;
-  const until = Date.now() + LOCK_WAIT_MS;
   sweepClaims(lock);
   // The lock is written whole first, then hard-linked into place (atomic,
   // EEXIST when held): never an empty lock to be taken for a crashed one
   // while its maker is merely slow (Codex review).
   const mine = `${lock}.${token.replace(":", "-")}.own`;
   fs.writeFileSync(mine, token, { mode: 0o600 });
+  let got = false;
   try {
-    for (;;) {
-      try {
-        fs.linkSync(mine, lock);
-        break;
-      } catch (err) {
-        if (err?.code !== "EEXIST") throw err;
-      }
-      if (takeOver(lock, token)) break;
-      if (Date.now() > until) throw new Error(`${lock} is held by another foldrun command — try again, or remove it if no foldrun is running`);
-      pause(25);
+    try {
+      fs.linkSync(mine, lock);
+      got = true;
+    } catch (err) {
+      if (err?.code !== "EEXIST") throw err;
     }
+    if (!got) got = takeOver(lock, token);
   } finally {
     fs.rmSync(mine, { force: true });
+  }
+  if (!got) return null;
+  const held = () => readLock(lock) === token;
+  return { held, release: () => void (held() && fs.rmSync(lock, { force: true })) };
+}
+
+function locked(fn, target = file()) {
+  const until = Date.now() + LOCK_WAIT_MS;
+  let lock = tryFileLock(target);
+  while (!lock) {
+    if (Date.now() > until) throw new Error(`${target}.lock is held by another foldrun command — try again, or remove it if no foldrun is running`);
+    pause(25);
+    lock = tryFileLock(target);
   }
   try {
     return fn();
   } finally {
-    if (readLock(lock) === token) fs.rmSync(lock, { force: true });
+    lock.release();
   }
 }
 

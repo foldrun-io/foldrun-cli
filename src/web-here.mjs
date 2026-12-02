@@ -103,7 +103,8 @@ function publicLookup(/** @type {string} */ host, /** @type {any} */ opts, /** @
 
 /**
  * One request from this computer to a public address, following redirects (each hop checked), at most BYTES_MAX.
- * @param {string} url @param {{ method?: string, body?: string, headers?: Record<string, string>, signal?: AbortSignal, userAgent?: string }} [o]
+ * @param {string} url @param {{ method?: string, body?: string, headers?: Record<string, string>, signal?: AbortSignal, userAgent?: string, redirects?: boolean }} [o]
+ * `redirects: false`: a redirect is refused (OAuth back-channel requests, FOL-696).
  * @returns {Promise<{ status: number, url: string, type: string, body: Buffer, cut: boolean }>}
  */
 export async function requestHere(url, o = {}) {
@@ -173,6 +174,7 @@ export async function requestHere(url, o = {}) {
       req.end(body);
     });
     const r = /** @type {any} */ (res);
+    if (r.redirect && o.redirects === false) throw new Error(`${u.host} answered with a redirect (${r.status}) — refused`);
     if (r.redirect) {
       at = r.redirect;
       // A 303 (and a 301/302 after a POST, as browsers do) goes on as a GET.
