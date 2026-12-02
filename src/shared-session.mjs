@@ -360,7 +360,7 @@ export function sharedView({ c, plainText, print }) {
         const text = String(e.text ?? "");
         liveText.set(e.turn, liveText.has(e.turn) ? `${liveText.get(e.turn)}\n${text}` : text);
         for (const l of text.split("\n")) print(`    ${plainText(l)}`);
-      } else if (e.kind === "tool") print(`    ${c.cyan("⏺")} ${c.grey(name)}`);
+      } else if (e.kind === "tool") print(`    ${c.grey("⏺")} ${c.grey(name)}`);
       else if (e.kind === "tool_end" && e.ok === false) print(`    ${c.red("✗")} ${c.grey(name)}`);
     },
     queued(/** @type {any} */ a, /** @type {any} */ freshState = undefined) {
