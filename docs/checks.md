@@ -485,6 +485,23 @@ platform (the Checks page, a save, a deploy) when the account runs on
 foldrun's models; `foldrun check` offline does not know the account's
 choice, and an agent or project with its own `provider:` is not checked.
 
+### config/ask-paid-wait
+
+*warn.* An agent granted `ask` whose `ask: {timeout}` is longer than the
+default 30 minutes, run with no question asked before it starts. While
+`ask_person` waits for an answer, the step's sandbox stays up and is charged,
+up to the step's `timeout:` (or 30 minutes) in all. A question you know before
+the work starts goes on the flow step as `ask: <question>`: the run parks with
+no sandbox until someone answers, costs nothing while it waits, and the answer
+reaches the step's prompt ([flows](flows#every-step-option)). Keep `ask` in
+`tools:` for the rare question that only comes up halfway through, with a
+short `ask: {timeout}`. Each use is said where it runs: a flow step without
+`ask:` on its own line, its `on-fail:` rescuer (gated as the step is), a
+`delegate:` pick on the step that picks (the chooser's `ask:` and `timeout:`
+do not cover it), and an agent no flow runs on its own
+`ask:` line. A `run:` command and a `[[flow:…]]` step make no model calls
+and are not checked; a command step's `on-fail:` rescuer is.
+
 ### config/own-model-key
 
 *error, online only.* An agent's or a project's `provider:` block — a model

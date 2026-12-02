@@ -1260,6 +1260,9 @@ async function checkProblems(workspace, flags = {}) {
   const outwardAgents = agents
     .filter((a) => (a.ownTools ?? []).some((t) => usable[t]?.outward === true))
     .map((a) => a.name);
+  // FOL-668: why each agent cannot run a reuse: step (core reads it from the frontmatter). An older core has no
+  // answer, and the rule is then skipped rather than guessed at.
+  const reuseAgents = agents.some((a) => "reuseProblem" in a) ? Object.fromEntries(agents.map((a) => [a.name, a.reuseProblem ?? null])) : undefined;
   // Every skill name in scope, found the way the runtime finds them — the
   // agent's own, the workspace's, the cross-client .agents/skills/, and the
   // account library. Discovery comes from core so this cannot drift from
@@ -1536,7 +1539,7 @@ async function checkProblems(workspace, flags = {}) {
     }
     // A spelling hint (../../storage → workspace/storage) is info, not a warning:
     // the old path works, and a check that cries wolf gets ignored.
-    for (const w of lintFlow(f, { agents: [...agentNames], outwardAgents })) note(w.level ?? (w.kind === "spelling" ? "info" : "warn"), `flows/${f.file}`, w.message, w.line, w.kind);
+    for (const w of lintFlow(f, { agents: [...agentNames], outwardAgents, ...(reuseAgents ? { reuseAgents } : {}) })) note(w.level ?? (w.kind === "spelling" ? "info" : "warn"), `flows/${f.file}`, w.message, w.line, w.kind);
   }
 
   for (const e of evals) {
@@ -1947,7 +1950,8 @@ async function runTarget(target, flags) {
   // the runner's own half of it — send-capable secrets are withheld from
   // scripts, FOLDRUN_TEST_MODE=1 is set, and state/ and storage/ writes
   // are moved under runs/<id>/test-writes/ after each step.
-  const opts = flags.test === true ? { test: true } : {};
+  // --fresh (FOL-668): every reuse: step runs, looking up no kept answer; its answers are still kept.
+  const opts = { ...(flags.test === true ? { test: true } : {}), ...(flags.fresh === true ? { fresh: true } : {}) };
   let run;
   if (asFlow) {
     const flow = loadFlow(T, P, name);
@@ -6048,6 +6052,8 @@ async function invoke(target, flags, layout) {
         // --test: the platform marks the run a test run — sends refused or
         // sunk at the proxy, send-capable secrets withheld, state/ kept.
         ...(flags.test === true ? { test: true } : {}),
+        // --fresh (FOL-668): every reuse: step runs; its answers are still kept.
+        ...(flags.fresh === true ? { fresh: true } : {}),
         // --once <key>: the same key twice is one run — a CI step that
         // retries after a dropped response used to start and pay for two.
         ...(typeof flags.once === "string" && flags.once ? { idempotencyKey: flags.once } : {}),

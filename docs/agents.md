@@ -187,6 +187,14 @@ The same tools are on `/v1/messages` for your own app
 
 ### Asking a person mid-step
 
+**Ask before the step when you can.** A question you know before the work
+starts goes on the flow step as `ask: <question>`: the run parks with no
+sandbox until someone answers, costs nothing while it waits, and the answer
+reaches the step's prompt. `ask_person` is for the rare question that only
+comes up halfway through the work, and its wait is paid (below);
+`foldrun check` warns (`config/ask-paid-wait`) about an agent that may wait
+long that way with no step asking first.
+
 `tools: [ask]` gives the agent `ask_person`. It posts a question — with up to
 ten `options` when the answer is one of a few — and waits. The question shows
 on the run page, in the dashboard's banner, in `foldrun approvals`, and goes
@@ -210,9 +218,10 @@ step, every question and every retry of it, share one allowance — the step's
 what is left of that, whichever is less; once it is used up, a new question
 gets the "nobody answered" outcome at once. The run page says what is left
 when a question opens ("up to N min of paid waiting left for this step"), and
-a step asks at most three questions per try. An approval gate (`!`) parks
-the run and costs nothing while parked — use `ask` for a question that only
-comes up halfway through, a gate for one you know about before the step.
+a step asks at most three questions per try. A step's `ask:` and an approval
+gate (`!`) park the run and cost nothing while parked — use `ask_person` for a
+question that only comes up halfway through, the step's `ask:` for one you
+know about before the step.
 
 **Messages into a running step.** On the platform, a person can also say
 something to any running agent — the run page's box, `foldrun message
