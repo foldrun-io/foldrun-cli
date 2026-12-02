@@ -34,8 +34,9 @@ export function droppedDir(env = process.env, home = os.homedir()) {
 }
 const DROP_KEEP_MS = 3 * 24 * 3600_000;
 const DROP_BYTES_MAX = 100 * 1024 * 1024;
-/** Paths inside a volatile temp folder, with "\ " or whole quotes for spaces. */
-const VOLATILE = /(?:'(\/[^'\n]*\/TemporaryItems\/[^'\n]+)'|"(\/[^"\n]*\/TemporaryItems\/[^"\n]+)"|(\/(?:\\ |[^\s'"\\])*\/TemporaryItems\/(?:\\ |[^\s'"\\])+))/g;
+/** Paths inside a volatile temp folder, with "\ " or whole quotes for spaces; macOS's narrow no-break space before
+ *  AM/PM in a screenshot's name is part of the path, though \s counts it as a space (Codex). */
+const VOLATILE = /(?:'(\/[^'\n]*\/TemporaryItems\/[^'\n]+)'|"(\/[^"\n]*\/TemporaryItems\/[^"\n]+)"|(\/(?:\\ |\u202f|[^\s'"\\])*\/TemporaryItems\/(?:\\ |\u202f|[^\s'"\\])+))/g;
 /** @type {Map<string, string>} original path -> kept copy */
 const keptCopies = new Map();
 
@@ -117,7 +118,7 @@ export function goneIn(line, dir) {
   const out = [];
   const seen = new Set();
   const prose = String(line).replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/`[^`\n]*`/g, " ");
-  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |[^\s])+))/g;
+  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
   for (const m of prose.matchAll(re)) {
     const at = m[2] === "@";
     const word = m[3] ?? m[4] ?? (m[5] ?? "").replace(/\\ /g, " ");
@@ -165,7 +166,7 @@ export function filesIn(line, dir) {
   const out = [];
   const seen = new Set();
   // @"…", @'…', '…', "…", or a run of non-space characters where "\ " is a space.
-  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |[^\s])+))/g;
+  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
   for (const m of line.matchAll(re)) {
     const at = m[2] === "@";
     const quoted = m[3] ?? m[4];

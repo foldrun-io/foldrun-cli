@@ -147,3 +147,15 @@ test("on a terminal: a screenshot path that macOS already removed is said when t
     s.close();
   }
 });
+
+test("a screenshot name with macOS's narrow no-break space before AM is one path: kept when dropped, said when gone (FOL-500, Codex)", () => {
+  const name = "Screenshot 2026-12-03 at 9.00.00\u202fAM.png";
+  const shot = path.join(shotDir, name);
+  fs.writeFileSync(shot, png);
+  const typed = shot.replace(/ /g, "\\ ");
+  keepDropped(typed, keep);
+  assert.ok(keptCopyOf(shot), "copied whole");
+  fs.rmSync(shot);
+  const gone = path.join(shotDir, "Other 9.01.00\u202fPM.png");
+  assert.deepEqual(goneIn(`see ${gone.replace(/ /g, "\\ ")}`, root).map((g: { file: string }) => g.file), [gone]);
+});
