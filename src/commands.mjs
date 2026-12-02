@@ -18434,8 +18434,10 @@ export function wallsDownRefusal(s, name, input) {
     const dir = typeof s?.dir === "string" ? s.dir : process.cwd();
     // Where a Glob really walks, worked out as core does: its path, then its pattern's fixed lead, relative or not
     // (Codex r3). A Grep's pattern is the text it looks for, never a place (Codex r3).
-    const walk = name === "Glob" ? coreSearchRoot(dir, input?.path, typeof input?.pattern === "string" && path.isAbsolute(input.pattern) ? path.relative(dir, input.pattern) : input?.pattern) : "";
-    const targets = [input?.file_path, input?.notebook_path, input?.path, walk].filter((x) => typeof x === "string" && x);
+    // The pattern goes in as written, as core walks it (Codex r4); an absolute one is checked as the place it names too.
+    const walk = name === "Glob" ? coreSearchRoot(dir, input?.path, input?.pattern) : "";
+    const named = name === "Glob" && typeof input?.pattern === "string" && path.isAbsolute(input.pattern) ? input.pattern.split(/[*?{[]/)[0] : "";
+    const targets = [input?.file_path, input?.notebook_path, input?.path, walk, named].filter((x) => typeof x === "string" && x);
     for (const t of targets.length ? targets : [dir]) {
       const hit = overlapOf(path.resolve(dir, /** @type {string} */ (t)), Array.isArray(down.places) ? down.places : []);
       if (hit) return `Not done: there is no sandbox on this computer this turn (${why}), and ${plainText(String(t)).slice(0, 200)} overlaps ${hit}, where credentials live — without the sandbox it is not read.`;
@@ -25033,7 +25035,8 @@ async function codeLocalTurn(s, text) {
               // This computer only: the agent cannot post to another session through the platform either (yours, /send, still can).
               ...(s.localOnly === true ? [] : [{ name: SESSION_SEND_TOOL, description: sessionSendDescription(s.context), input_schema: SESSION_SEND_SCHEMA, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => sessionSendCall(s, input, ctx.signal) }]),
               // A job handed to a second conversation: on this computer, or run in the project's cloud sandbox.
-              { name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => agentCall(input, ctx.signal) },
+              // Not offered when no sub-agent may be started (a held folder's, Codex r4): an empty list is no tool.
+              ...(turnAgents.length ? [{ name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => agentCall(input, ctx.signal) }] : []),
               // A question for the person at the keyboard, the platform's ask_person shape (FOL-314); asked in decide.
               {
                 name: ASK_TOOL_LOCAL, description: ASK_DESCRIPTION_LOCAL, input_schema: ASK_SCHEMA_LOCAL,

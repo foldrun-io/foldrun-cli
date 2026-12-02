@@ -2652,6 +2652,7 @@ test("FOL-576: the recap keeps each conversation's own cloud jobs and its goal t
   // A cloud conversation's last request is the run's own, never the conversation's name.
   assert.equal(runAskedOf({ task: "add the tests" }), "add the tests");
   assert.equal(runAskedOf({ summary: "done", context: { id: "code-a" } }), "");
+});
 
 test("FOL-616: without the walls, a folder that holds or sits in a place credentials live is not read; a project folder is", async () => {
   const { credentialOverlap, wallsDownNote } = await import("../src/code-sandbox.mjs");
