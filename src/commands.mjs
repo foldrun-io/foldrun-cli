@@ -11543,13 +11543,19 @@ function memorySampled() {
 /** @type {boolean | undefined} whether /bin/ps gives the watchdog's columns here, once asked */
 let PS_SAMPLES;
 
+/** Tool steps in a row a turn on this computer takes before it asks to go on, when the person set none (FOL-600; owner, 30 Nov 2026). */
+export const LOOP_ASK_DEFAULT = 25;
+
 /**
- * How many model steps one turn on this computer may take before it stops and asks to go on (/permissions steps;
- * owner, 27 Nov 2026: no limit by default, the person sets one). This session's word, else the kept one; null: none.
+ * How many tool steps in a row one turn on this computer takes before it pauses and asks to go on (/permissions steps;
+ * FOL-600, owner 30 Nov 2026: "a visible limit (default 25 tool turns in a row) pauses and asks"). At a terminal it
+ * asks; a script's turn (-p), with no one to ask, stops there and says so. This session's word, else the kept one,
+ * else 25; null when the person turned it off (`/permissions steps off`).
  * @param {any} s @returns {number | null}
  */
-function turnSteps(s) {
+export function turnSteps(s) {
   const v = s.turnSteps !== undefined ? s.turnSteps : readCodePrefs().turnSteps;
+  if (v === undefined) return LOOP_ASK_DEFAULT;
   return Number.isInteger(v) && v > 0 ? v : null;
 }
 
@@ -23151,11 +23157,18 @@ async function codeLocalTurn(s, text) {
   const pending = [];
   /** Each entry's place in the order typed, so one given back goes back there. */
   let typedSeq = 0;
+  /** The main agent's replies in this turn (FOL-600), counted as they come — not the usage meter, which also counts
+   *  compaction and second-model calls — and how many of them came before the current run of tool steps "in a row"
+   *  began: moved on by the person's yes or a message they sent in. */
+  let loopSteps = 0;
+  let loopBase = 0;
   /** The engine takes what was sent, in order; what was set aside stays. */
   const takeSent = () => {
     const taken = pending.filter((e) => e.sent);
     for (let i = pending.length - 1; i >= 0; i--) if (pending[i].sent) pending.splice(i, 1);
     if (taken.length) lastSteer = taken;
+    // The person spoke into the turn: the tool steps "in a row" count again from here (FOL-600).
+    if (taken.length) loopBase = loopSteps;
     // What the engine took mid-turn is part of what the person said (Codex).
     if (Array.isArray(s.turnSteer)) s.turnSteer.push(...taken.map((e) => e.t));
     return taken.map((e) => e.t);
@@ -23979,11 +23992,97 @@ async function codeLocalTurn(s, text) {
     const rewindJournal = idle ? /** @type {any} */ ({ off: "idle compaction", entries: [] }) : rewindOf(s);
     let rewindTurn = 0;
     const rewindLabel = plainText(typeof s.turnTyped === "string" ? s.turnTyped : text).replace(/\s+/g, " ").trim().slice(0, 80) || "(a message)";
+    // The limit on tool steps in a row (FOL-600): asked here only where someone can answer; a script's turn has the engine's maxTurns.
+    // A terminal for both: a question written to a file while the keyboard waits would hold the turn unseen (Codex).
+    // Never the idle summary's: it asks nothing of anyone (Codex).
+    const loopCap = idle || s.headless || !process.stdin.isTTY || !process.stdout.isTTY ? null : turnSteps(s);
+    /** The person said no at the limit: every tool of that step is refused, reads included (Codex). */
+    let loopStopped = false;
+    /** Messages sent into the turn that already started the count again. @type {WeakSet<object>} */
+    const loopCounted = new WeakSet();
     /** @typedef {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} CanUseTool */
     /** @type {CanUseTool} */
     const canUseTool = (name, input, opts, child, readsOnly) => {
       // The idle summary runs nothing, not even a read: refused before any allow path below.
       if (s.idleCompacting === true) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run. Answer with the summary as text." });
+      // Stopped at the limit (FOL-600): nothing of that step runs.
+      if (loopStopped && !child) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: /** @type {const} */ (true) });
+      return canUseToolPast(name, input, opts, child, readsOnly);
+    };
+    /**
+     * At a terminal, after the limit's number of tool steps in a row (/permissions steps, 25 unless set), the turn
+     * waits on one question before the next step goes on: as many again, or stop the turn (FOL-600). Asked on the main
+     * agent's reply itself (heldAtLimit), before the engine is asked for anything more: no tool of that step runs and no
+     * request is made while it waits — whatever the step holds (tools, refused calls, a paused turn's continuation).
+     * A script's turn is held by the engine's own limit instead (maxTurns below).
+     * @param {any} m a message from the engine
+     * @returns {Promise<void> | null}
+     */
+    const loopHeld = (m) => {
+      if (m?.type !== "assistant" || m.parent_tool_use_id) return null;
+      loopSteps++;
+      if (!loopCap || cancel.asked) return null;
+      const content = Array.isArray(m.message?.content) ? m.message.content : [];
+      const stopReason = m.message?.stop_reason;
+      // A reply that ends the turn is not held; one that goes on (tools, or a paused turn the engine continues) is.
+      if (!((stopReason === "tool_use" && content.some((/** @type {any} */ b) => b.type === "tool_use")) || stopReason === "pause_turn")) return null;
+      const n = loopSteps;
+      // The steps before this one each went on: that many in a row.
+      const inRow = n - 1 - loopBase;
+      if (inRow < loopCap) return null;
+      // The person just sent something into the turn (Enter while this reply came): not "without a word from you" —
+      // the count starts again from here, as when the engine takes it (Codex).
+      // Each message once: one the engine has not taken yet (a paused turn's continuation takes none) does not
+      // reset it again at every reply (Codex).
+      const fresh = pending.filter((e) => e.sent && !loopCounted.has(e));
+      if (fresh.length) {
+        for (const e of fresh) loopCounted.add(e);
+        loopBase = n - 1;
+        return null;
+      }
+      const took = formatSecs((Date.now() - started) / 1000);
+      // /permissions bypass asks nothing: said, and it goes on.
+      if (s.bypass === true && !s.headless) {
+        loopBase = n - 1;
+        said(() => console.log(`    ${c.grey(`${inRow} tool steps in a row · ${took} — bypass: going on without asking`)}`));
+        return null;
+      }
+      const stop = () => {
+        loopStopped = true;
+        if (cancel.asked) return;
+        cancel.asked = true;
+        stopTicker();
+        abort.abort();
+      };
+      return withQuestion(async () => {
+        console.log(`    ${c.amber("!")} ${c.white(`${inRow} tool steps in a row without a word from you`)} ${c.grey(`· ${took}${used.lastStop ? ` · last call ended: ${plainText(used.lastStop)}` : ""}`)}`);
+        const answer = ((await cancellablePrompt(`    ${c.bold("keep going?")} ${c.grey("[")}${c.cyan("y")}${c.grey(`]es, ${loopCap} more · [`)}${c.cyan("n")}${c.grey("]o, stop here — /permissions steps changes the number")} `, cancel)) ?? "").trim().toLowerCase();
+        if (cancel.asked) return stop();
+        if (answer === "y" || answer === "yes") {
+          loopBase = n - 1;
+          return;
+        }
+        // Stopped as Esc stops it: the turn ends here, the conversation kept, "go on" carries on.
+        console.log(`    ${c.grey(`stopped after ${inRow} tool steps in a row — type "go on" to carry on from here`)}`);
+        stop();
+        // A stop while the question waited its turn to open (Ctrl-C during the typing pause) never reached the
+        // callback: it is a stop all the same, and nothing of this step runs (Codex).
+      }, undefined).then(() => { if (cancel.asked) stop(); }, () => stop());
+    };
+    /**
+     * The engine's messages, each handed on first; the next is asked for only after loopHeld's question, if any, is
+     * answered — the engine runs nothing in between (FOL-600).
+     * @param {AsyncIterable<any>} source
+     */
+    async function* heldAtLimit(source) {
+      for await (const m of source) {
+        yield m;
+        const held = loopHeld(m);
+        if (held) await held;
+      }
+    }
+    /** canUseTool past the limit on tool steps in a row. @type {CanUseTool} */
+    const canUseToolPast = (name, input, opts, child, readsOnly) => {
       ownCallStarts();
       // foldrun's own folders (the sign-in, settings, cache) are never the agent's, even when the session's
       // folder holds them (koder in the home folder): a file tool that names one is refused — before the reads
@@ -24858,8 +24957,9 @@ async function codeLocalTurn(s, text) {
               return ok;
             },
             canReadOpened: ownOpened,
-            // No limit unless the person set one (/permissions steps): the engine stops only when the model is done.
-            ...(turnSteps(s) ? { maxTurns: turnSteps(s) } : {}),
+            // The limit on tool steps in a row (FOL-600): at a terminal it asks (loopHeld); with no one to ask (-p) the
+            // engine stops the turn there, and the turn says why.
+            ...(!loopCap && turnSteps(s) && !idle ? { maxTurns: turnSteps(s) } : {}),
             // How long a command may run and whether one may go to the background (/permissions commands).
             ...(commandLimitsFor(s) ? { commandLimits: commandLimitsFor(s) } : {}),
             history,
@@ -24979,7 +25079,7 @@ async function codeLocalTurn(s, text) {
       },
     });
     try {
-    for await (const m of endsOnAbort(/** @type {AsyncIterable<any>} */ (q), abort.signal)) {
+    for await (const m of heldAtLimit(endsOnAbort(/** @type {AsyncIterable<any>} */ (q), abort.signal))) {
       // Idle summary: a tool block starting in the stream ends the request now, before the gateway can run it.
       if (idle && m.type === "stream_event" && m.event?.type === "content_block_start" && (m.event.content_block?.type === "tool_use" || m.event.content_block?.type === "server_tool_use")) {
         cancel.asked = true;
@@ -25299,7 +25399,10 @@ async function codeLocalTurn(s, text) {
   // Why it stopped, and how to go on (FOL-426): a turn that did not finish always says.
   const why = s.turnWhy;
   delete s.turnWhy;
-  if (!ok && !cancel.asked && why) console.log(`  ${c.red("why:")} ${plainText(why)} ${c.grey("— type \"go on\" to carry on from here")}`);
+  // A script's result says it too, not only stderr (FOL-600).
+  s.lastTurnWhy = !ok && !cancel.asked && why ? plainText(why) : undefined;
+  // A script's text output is the answer: the why goes to stderr there (Codex).
+  if (!ok && !cancel.asked && why) (s.headless ? console.error : console.log)(`  ${c.red("why:")} ${plainText(why)} ${c.grey("— type \"go on\" to carry on from here")}`);
   // How long the turn ran and why its last call stopped (FOL-600): said when it was long enough to wonder about.
   workingSteps = null;
   const summary = turnSummaryLine(used.calls, Date.now() - started, used.lastStop, turnSteps(s), cancel.asked);
@@ -25310,8 +25413,8 @@ async function codeLocalTurn(s, text) {
 
 /**
  * The line under a long turn (FOL-600): its model steps, how long it ran and why the last call stopped, in the
- * model API's own word. Nothing for a short turn. A long one with no step limit says how to set one: the
- * limit stays off by default (owner, 27 Nov 2026), so this only tells.
+ * model API's own word. Nothing for a short turn. A long one with the limit turned off (/permissions steps off)
+ * says how to have it asked again.
  * @param {number} calls @param {number} ms @param {string | null} stop @param {number | null} limit @param {boolean} cancelled
  * @returns {string | null}
  */
@@ -25320,7 +25423,7 @@ export function turnSummaryLine(calls, ms, stop, limit, cancelled = false) {
   const secs = Math.round(ms / 1000);
   const took = secs >= 60 ? `${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, "0")}s` : `${secs}s`;
   const why = cancelled ? "stopped by you" : stop ? `last call ended: ${stop}` : "";
-  const hint = !limit && calls >= 25 ? " · /permissions steps 25 makes a turn stop and ask" : "";
+  const hint = !limit && calls >= LOOP_ASK_DEFAULT ? ` · /permissions steps ${LOOP_ASK_DEFAULT} asks after ${LOOP_ASK_DEFAULT} tool steps in a row` : "";
   return `  ${c.grey(`${calls} model step${calls === 1 ? "" : "s"} · ${took}${why ? ` · ${why}` : ""}${hint}`)}`;
 }
 
@@ -25347,7 +25450,8 @@ export function cloudTurnWhy(run) {
 export function turnEndReason(result, steps = null) {
   if (Array.isArray(result?.errors) && typeof result.errors[0] === "string" && result.errors[0].trim()) return result.errors[0];
   switch (result?.subtype) {
-    case "error_max_turns": return `it used the ${steps ?? "set number of"} model steps you allow one turn (/permissions steps changes it)`;
+    // Only a turn with no one to ask meets it: at a terminal the limit asks instead (FOL-600).
+    case "error_max_turns": return `it used the ${steps ?? "set number of"} model steps (requests to the model) a turn with no one to ask may take (/permissions steps <n> or off, in koder at a terminal, changes it for every session)`;
     case "error_max_output": return "the reply was cut off at the output limit";
     case "error_refusal": return "the model declined to answer";
     case "error_context_full": return "the conversation filled the model's context window";
@@ -25922,6 +26026,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.headless = { yes: flags.yes === true, before: new Map(), commands: false };
           delete s.turnOk;
           delete s.turnStopped;
+          delete s.lastTurnWhy;
           const was = await folderState(dir);
           // Ctrl-C at any point of the turn, even before the model is called (a credit or key check), is a stop (Codex).
           let stopped = false;
@@ -25976,7 +26081,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             applied,
             where: s.mode === "local" ? "local" : "cloud",
             // A turn that did not complete says why, as a thrown failure does (Codex).
-            ...(status !== "completed" ? { error: status === "cancelled" ? "the turn was stopped" : s.mode === "local" ? "the turn on this computer did not finish — its lines on stderr say why" : `the cloud run ended ${String(status ?? "failed")}${s.lastRun ? ` — foldrun runs show ${String(s.lastRun)}` : ""}` } : {}),
+            ...(status !== "completed" ? { error: status === "cancelled" ? "the turn was stopped" : s.mode === "local" ? (typeof s.lastTurnWhy === "string" && s.lastTurnWhy ? `the turn on this computer did not finish: ${s.lastTurnWhy}` : "the turn on this computer did not finish — its lines on stderr say why") : `the cloud run ended ${String(status ?? "failed")}${s.lastRun ? ` — foldrun runs show ${String(s.lastRun)}` : ""}` } : {}),
           });
         }
         code = status === "completed" ? 0 : status === "cancelled" ? 130 : 1;
@@ -28449,13 +28554,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         say(`${said()}${kept ? " · kept for you, every session" : " · this session only: it could not be saved"}`);
         continue;
       }
-      // How many model steps one turn may take (owner, 27 Nov 2026): no limit by default; a number stops a
-      // turn there and asks to go on. Kept for the person, every session.
+      // How many tool steps in a row a turn takes before it asks to go on (FOL-600; owner, 30 Nov 2026): 25
+      // unless set; a script's turn stops there. Kept for the person, every session; off takes it away.
       const sp = /^steps(?:\s+(\d{1,5}|off|none))?$/i.exec(rest);
       if (sp) {
-        const said = () => turnSteps(s) ? `a turn stops after ${turnSteps(s)} model steps and asks to go on` : "no limit: a turn goes on until the model is done (Esc or Ctrl-C stops it)";
+        const said = () => turnSteps(s) ? `after ${turnSteps(s)} tool steps in a row a turn asks before it goes on (a turn from a script stops there)` : "no limit: a turn goes on until the model is done (Esc or Ctrl-C stops it)";
         if (!sp[1]) {
-          say(`${said()} — /permissions steps <n> sets one · steps off takes it away`);
+          say(`${said()} — /permissions steps <n> changes it · steps off takes it away`);
           continue;
         }
         const n = /^\d+$/.test(sp[1]) ? Number(sp[1]) : null;
@@ -28464,7 +28569,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           continue;
         }
         s.turnSteps = n;
-        const kept = writeCodePrefs({ ...readCodePrefs(), turnSteps: n });
+        // Off is kept as 0: nothing kept means the default of 25 (FOL-600).
+        const kept = writeCodePrefs({ ...readCodePrefs(), turnSteps: n ?? 0 });
         say(`${said()}${kept ? " · kept for you, every session" : " · this session only: it could not be saved"}`);
         continue;
       }
@@ -28505,7 +28611,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       if (s.bypass === true) console.log(`  ${c.red("!")} ${c.white(`bypass: nothing is asked, outside the sandbox too${keptMode() === "bypass" ? " — kept for your next sessions" : ""}`)} ${c.dim("— /permissions relaxed turns it off")}`);
       console.log(cloudAsks(s) ? `  ${c.dim("·")} ${c.white("cloud jobs are asked about before they start")} ${c.dim("— /permissions cloud bypass starts them unasked")}` : `  ${c.green("✓")} ${c.white("cloud jobs start without a question")} ${c.dim("— a job's changes are still asked before they go into the folder; /permissions cloud ask asks first")}`);
-      console.log(turnSteps(s) ? `  ${c.dim("·")} ${c.white(`a turn stops after ${turnSteps(s)} model steps`)} ${c.dim("— /permissions steps off takes the limit away")}` : `  ${c.green("✓")} ${c.white("no step limit: a turn goes on until the model is done")} ${c.dim("— /permissions steps <n> sets one")}`);
+      console.log(turnSteps(s) ? `  ${c.dim("·")} ${c.white(`after ${turnSteps(s)} tool steps in a row a turn asks before it goes on`)} ${c.dim("— /permissions steps <n> changes it · steps off takes it away")}` : `  ${c.green("✓")} ${c.white("no step limit: a turn goes on until the model is done")} ${c.dim(`— /permissions steps ${LOOP_ASK_DEFAULT} asks again`)}`);
       {
         const l = commandLimitsFor(s);
         console.log(`  ${c.dim("·")} ${c.white(`a command may run up to ${l?.maxMs ? commandTimeSaid(l.maxMs) : "10 min"}; background commands ${l?.background === false ? "off" : "allowed"}`)} ${c.dim("— /permissions commands time <30m> · background off|on")}`);
@@ -30187,7 +30293,7 @@ async function usageCallsCmd(flags) {
     if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return 0; }
     if (!r.calls.length) { console.log(`\n  ${c.dim("no model calls match")}\n`); return 0; }
     console.log(`\n  ${c.bold("newest model calls")}  ${c.dim("when · client · model · status · time · tools offered/called/at once/errors · stop")}`);
-    for (const x of r.calls) console.log(`  ${new Date(x.at).toISOString().slice(5, 19).replace("T", " ")}  ${x.client}  ${x.model}  ${x.status}  ${x.ms}ms  tools ${x.tools}/${x.toolCalls}/${x.parallelCalls}/${x.toolErrors}  ${c.dim(x.stopReason ?? "")}${x.repeatedCalls ? c.yellow(`  repeated ${x.repeatedCalls}`) : ""}`);
+    for (const x of r.calls) console.log(`  ${new Date(x.at).toISOString().slice(5, 19).replace("T", " ")}  ${x.client}  ${x.model}  ${x.status}  ${x.ms}ms  tools ${x.tools}/${x.toolCalls}/${x.parallelCalls}/${x.toolErrors}  ${x.stopReason === "max_tokens" ? c.yellow("max_tokens — cut off at the output limit") : c.dim(x.stopReason ?? "")}${x.repeatedCalls ? c.yellow(`  repeated ${x.repeatedCalls}`) : ""}`);
     console.log();
     return 0;
   }
@@ -30200,6 +30306,8 @@ async function usageCallsCmd(flags) {
   };
   rows("by client", r.byClient);
   rows("by model", r.byModel);
+  // The totals hold no stop reasons: the list marks a reply cut off at the output limit (FOL-600).
+  console.log(`\n  ${c.dim("--list marks each call cut off at the output limit (max_tokens)")}`);
   console.log();
   return 0;
 }

@@ -300,7 +300,7 @@ test("/permissions cloud ask|bypass (FOL-382): starting cloud jobs is unasked un
   assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).cloudAsk, undefined, "bypass again: nothing kept (the default)");
 });
 
-test("/permissions steps (owner, 27 Nov 2026): no limit by default; a number is kept for the person, off takes it away", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+test("/permissions steps (FOL-600): 25 tool steps in a row by default; a number is kept for the person, off is kept too", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await platform();
@@ -309,16 +309,16 @@ test("/permissions steps (owner, 27 Nov 2026): no limit by default; a number is 
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/permissions steps\r");
-    at = await t.until(/no limit: a turn goes on until the model is done/, at);
+    at = await t.until(/after 25 tool steps in a row a turn asks before it goes on \(a turn from a script stops there\)/, at);
     t.send("/permissions steps 3\r");
     at = await t.until(/at least 5 steps/, at);
     assert.equal(prefs().turnSteps, undefined, "a refused number is not kept");
     t.send("/permissions steps 200\r");
-    at = await t.until(/a turn stops after 200 model steps and asks to go on · kept for you, every session/, at);
+    at = await t.until(/after 200 tool steps in a row a turn asks before it goes on .* · kept for you, every session/, at);
     assert.equal(prefs().turnSteps, 200);
     t.send("/permissions steps off\r");
     at = await t.until(/no limit: a turn goes on until the model is done .* · kept for you/, at);
-    assert.equal(prefs().turnSteps, undefined, "off is the default: nothing kept");
+    assert.equal(prefs().turnSteps, 0, "off is kept, as 0: nothing kept is the default of 25");
     t.send("/quit\r");
     await t.done;
   } finally {

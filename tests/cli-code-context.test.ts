@@ -1010,7 +1010,7 @@ test("a turn that did not finish always says why (FOL-426): the engine's own err
   const { turnEndReason } = await import("../src/commands.mjs");
   assert.equal(turnEndReason({ subtype: "error_max_output", errors: ["the reply was cut off"] }), "the reply was cut off");
   // 27 Nov 2026: a turn stopped at the step limit printed a bare "✗ not finished".
-  assert.match(turnEndReason({ subtype: "error_max_turns" }, 120), /used the 120 model steps you allow one turn \(\/permissions steps changes it\)/);
+  assert.match(turnEndReason({ subtype: "error_max_turns" }, 120), /used the 120 model steps \(requests to the model\) a turn with no one to ask may take \(\/permissions steps <n> or off/);
   assert.match(turnEndReason({ subtype: "error_max_turns", errors: [""] }, 120), /120 model steps/);
   assert.match(turnEndReason({ subtype: "error_something_new" }), /error_something_new/);
   assert.match(turnEndReason(undefined), /no result/);

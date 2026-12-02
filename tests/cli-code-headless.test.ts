@@ -629,3 +629,33 @@ test("-p --yes: the generic refusal never mentions --yes", { timeout: 60_000 }, 
   assert.doesNotMatch(r.said, /--yes/);
 });
 
+
+test("-p on this computer: a turn stops after 25 tool steps in a row, no call after it, and the result says why (FOL-600)", { timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let calls = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    // A model that never stops reading (bounded here, so a missing limit fails rather than hangs).
+    "POST /v1/messages": () => {
+      calls++;
+      if (calls > 60) return modelStream([{ type: "text", text: "(no limit)" }]);
+      return modelStream([{ type: "tool_use", id: `r${calls}`, name: "Read", input: { file_path: path.join(d, "hello.txt") } }]);
+    },
+  });
+  try {
+    const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "read forever", "--output-format", "json"]);
+    assert.equal(r.code, 1, r.err);
+    assert.equal(calls, 25, "25 steps, then no 26th call");
+    const res = lines(r.out)[0];
+    assert.equal(res.status, "failed");
+    assert.match(res.error, /used the 25 model steps \(requests to the model\) a turn with no one to ask may take \(\/permissions steps <n> or off/);
+    assert.match(r.err, /why: it used the 25 model steps/);
+  } finally {
+    s.close();
+  }
+});

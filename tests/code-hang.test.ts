@@ -212,7 +212,8 @@ test("commands.mjs uses the bounds: each question, the stream, the fetch, the tu
   assert.match(src, /askBounded\(ask, fallback, \{ signal: abort\.signal, headless: Boolean\(s\.headless\)/);
   assert.equal((src.match(/\}, NO_ANSWER\);/g) ?? []).length, 2, "ask_person and the tool question");
   assert.match(src, /withQuestion\(\(\) => agreeToUpload\([^\n]*\(false\)\)\)/);
-  assert.match(src, /for await \(const m of endsOnAbort\([^\n]*\(q\), abort\.signal\)\)/);
+  // The main stream is held at the steps limit (FOL-600) over the same bounded stream.
+  assert.match(src, /for await \(const m of heldAtLimit\(endsOnAbort\([^\n]*\(q\), abort\.signal\)\)\)/);
   assert.match(src, /for await \(const m of endsOnAbort\([^\n]*\(child\), childAbort\.signal\)\)/);
   assert.match(src, /watchedFetch\(/);
   assert.match(src, /watched\.abortAll\(\)/);
