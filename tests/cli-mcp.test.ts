@@ -245,7 +245,7 @@ test("mcp connections shows a REST API app's scopes; mcp connections <id> inspec
   const row = { id: "g2", client: "Reports Inc", clientId: "fmcp_c_y", redirectHost: "reports.example", person: "vic@acme.test", role: "viewer", workspaces: ["desk"], access: "read", resource: "api", scopes: ["workspaces:read", "runs:read"], createdAt: "2026-12-01T04:00:00Z", lastUsedAt: "2026-12-02T05:30:00Z", revokedAt: null };
   const s = await serve({
     "GET /v1/mcp/connections": () => ({ connections: [row], everyone: false }),
-    "GET /v1/mcp/connections/g2": () => ({ connection: { ...row, machine: false, revokedBy: null, liveTokens: { access: 1, refresh: 1 } } }),
+    "GET /v1/mcp/connections/g2": () => ({ connection: { ...row, machine: false, revokedBy: null } }),
   });
   try {
     const ls = await at(s.url, "mcp", "connections");
@@ -255,11 +255,12 @@ test("mcp connections shows a REST API app's scopes; mcp connections <id> inspec
     assert.equal(one.code, 0, one.out);
     assert.match(one.out, /signed in to\s+the REST API/);
     assert.match(one.out, /scopes\s+workspaces:read runs:read/);
-    assert.match(one.out, /live tokens\s+1 access, 1 refresh/);
+    assert.match(one.out, /approved by\s+vic@acme\.test/);
+    assert.match(one.out, /acts as\s+viewer at most/);
     assert.match(one.out, /foldrun mcp disconnect g2/);
     assert.ok(s.seen.some((x) => x.method === "GET" && x.url === "/v1/mcp/connections/g2"));
     const json = await at(s.url, "mcp", "connections", "g2", "--json");
-    assert.deepEqual(JSON.parse(json.out.slice(json.out.indexOf("{"))).liveTokens, { access: 1, refresh: 1 });
+    assert.deepEqual(JSON.parse(json.out.slice(json.out.indexOf("{"))).scopes, ["workspaces:read", "runs:read"]);
     const two = await at(s.url, "mcp", "connections", "g2", "g3");
     assert.notEqual(two.code, 0);
   } finally {

@@ -90,13 +90,13 @@ apps**: AI apps on `/v1/mcp`, and apps that call the REST API with the scopes
 a person approved ([OAuth apps for the REST API](api#oauth-apps-for-the-rest-api)).
 Each shows the app, where its answers went, whose approval, what access (an
 API app's scopes) and which projects, when it was connected and last used;
-**Details** adds how many tokens are live. **Disconnect** ends it —
+**Details** adds its client id, the role it acts as and, once ended, what ended it. **Disconnect** ends it —
 every token it holds stops at once — and the person can connect it again. You
 see your own; an admin sees everyone's and may disconnect any.
 
 ```sh
 foldrun mcp connections            # yours, or everyone's for an admin (--all adds the disconnected)
-foldrun mcp connections <id>       # one: its scopes, projects and live tokens
+foldrun mcp connections <id>       # one: its scopes, projects and the role it acts as
 foldrun mcp disconnect <id>        # asks first; --yes on a pipe
 ```
 

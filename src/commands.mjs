@@ -12560,7 +12560,7 @@ function connectionWhat(r) {
 
 /** `foldrun mcp connections <id>` — one connection inspected
  *  (GET /v1/mcp/connections/<id>): what it signed in to, its scopes and
- *  projects, who approved it, how many tokens are live. */
+ *  projects, who approved it, the role it acts with. */
 async function mcpConnectionCmd(id, flags) {
   const url = platformFor(flags, "mcp connections");
   const { connection: r } = await remoteCall(url, flags, `/v1/mcp/connections/${encodeURIComponent(id)}`);
@@ -12573,10 +12573,10 @@ async function mcpConnectionCmd(id, flags) {
     ["signed in to", r.resource === "api" ? "the REST API (/v1)" : "/v1/mcp"],
     ["scopes", (r.scopes ?? []).join(" ") || "none"],
     ["projects", r.workspaces ? r.workspaces.join(", ") || "none" : "all projects"],
-    ["approved by", `${r.person} (${r.role})`],
+    ["approved by", r.person],
+    ["acts as", `${r.role} at most — the lower of the approver's role and what its scopes need`],
     ["answers go to", r.machine ? "machine client" : r.redirectHost],
     ["client id", r.clientId],
-    ["live tokens", `${r.liveTokens?.access ?? 0} access, ${r.liveTokens?.refresh ?? 0} refresh`],
     ["connected", when(r.createdAt)],
     ["last used", when(r.lastUsedAt)],
     ...(r.revokedAt ? [["disconnected", `${when(r.revokedAt)}${r.revokedBy ? ` — ${r.revokedBy}` : ""}`]] : []),

@@ -295,7 +295,7 @@ const HELP = `foldrun — agents are just folders
   foldrun inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
   foldrun mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: \`claude mcp add foldrun -- foldrun mcp\` (--read-only: only the tools that read)
   foldrun mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
-  foldrun mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, its live tokens (--json)
+  foldrun mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
   foldrun mcp disconnect <id>           end one: every token it holds stops working (asks; --yes)
   foldrun mcp clients add <name>        a machine client for /v1/mcp, signing in with client credentials (no person approves its tokens): --role viewer|editor|admin, --workspaces a,b, --write (else read only), --token-auth basic|post|jwt (jwt with --jwks-file <path>); prints the client id and secret, the secret once
   foldrun issues            what went wrong, grouped, open until resolved (--to <workspace>, --all, --status, --json)
