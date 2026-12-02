@@ -19613,6 +19613,18 @@ let queuedNow = 0;
  *  the agent did not get to go into the queue where they were typed, between the commands queued beside them. */
 let typedCount = 0;
 
+/**
+ * Take `count` entries from the queue at `start`, and the same from its typing order when that is in step (FOL-390,
+ * Codex: a pop or a /queue rm that left the order a slot long put every message the agent did not get to before
+ * the whole queue at the turn's end, the ones typed after it included).
+ * @param {any} s @param {number} start @param {number} [count]
+ */
+function queueTake(s, start, count = 1) {
+  const list = /** @type {string[]} */ (s.queue ??= []);
+  if (Array.isArray(s.queueOrder) && s.queueOrder.length === list.length) s.queueOrder.splice(start, count);
+  return list.splice(start, count);
+}
+
 /** The queue's own commands, which act at once during a turn: /queue, /queue clear, /queue rm <n> — in any case,
  *  as the dispatcher reads a command's name (Codex). */
 const QUEUE_LINE = /^\/queue(?:\s+(clear|rm\s+(\d+)))?\s*$/i;
@@ -19641,10 +19653,10 @@ function queueOf(/** @type {any} */ s) {
       // The queue's own commands act now: queued behind what they are meant to cancel, they would be too late (Codex).
       const own = QUEUE_LINE.exec(t.trim().toLowerCase());
       if (own) {
-        if (own[1] === "clear") console.log(`  ${c.grey("⏮")} ${c.dim(`dropped ${list.splice(0).length} queued`)}`);
+        if (own[1] === "clear") console.log(`  ${c.grey("⏮")} ${c.dim(`dropped ${queueTake(s, 0, list.length).length} queued`)}`);
         else if (own[2]) {
           const i = Number(own[2]) - 1;
-          console.log(`  ${c.grey("⏮")} ${c.dim(i >= 0 && i < list.length ? `dropped: ${clipLine(plainText(list.splice(i, 1)[0] ?? ""))}` : `nothing at ${own[2]} — ${list.length} queued`)}`);
+          console.log(`  ${c.grey("⏮")} ${c.dim(i >= 0 && i < list.length ? `dropped: ${clipLine(plainText(queueTake(s, i)[0] ?? ""))}` : `nothing at ${own[2]} — ${list.length} queued`)}`);
         } else console.log(list.length ? list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.grey(clipLine(plainText(x)))}`).join("\n") : `  ${c.dim("nothing is queued")}`);
         queuedNow = list.length;
         return true;
@@ -19674,7 +19686,7 @@ function queueOf(/** @type {any} */ s) {
       return true;
     },
     back() {
-      const t = list.pop() ?? null;
+      const t = list.length ? (queueTake(s, list.length - 1)[0] ?? null) : null;
       queuedNow = list.length;
       if (t !== null) console.log(`  ${c.grey("⏮")} ${c.dim(`taken back from the queue${list.length ? ` (${list.length} left)` : ""} — it is on your line again`)}`);
       return t;
@@ -23214,8 +23226,9 @@ async function codeLocalTurn(s, text) {
       m.content = m.content.filter((/** @type {any} */ b) => !(b.type === "text" && words.has(b.text)));
       turnSoFar.splice(unansweredAt + 1);
     } else turnSoFar.splice(unansweredAt);
-    // Back where it was typed among what is waiting (Codex).
-    pending.push(...lastSteer.map((e) => ({ ...e, sent: false })));
+    // Back where it was typed among what is waiting (Codex), still each its own message as sent: the turn's end puts
+    // them in the queue one by one in the order typed, never joined into one draft (FOL-390, Codex).
+    pending.push(...lastSteer.map((e) => ({ ...e, sent: true })));
     pending.sort((a, b) => a.n - b.n);
     unansweredAt = -1;
     lastSteer = null;
@@ -25026,10 +25039,12 @@ async function codeLocalTurn(s, text) {
         ? [...queue.map((t, i) => ({ t, at: ord[i] })), ...sentLeft.map((e) => ({ t: e.t, at: e.at ?? 0 }))].sort((a, b) => a.at - b.at).map((x) => x.t)
         : [...unsent, ...queue];
       queue.splice(0, queue.length, ...merged);
-      s.queueOrder = undefined;
       queuedNow = queue.length;
       console.log(`  ${c.dim(`the agent did not get to ${unsent.length === 1 ? "your message" : `your ${unsent.length} messages`}: ${unsent.length === 1 ? "it is" : "each is"} kept as sent, in the queue in the order typed`)}`);
     }
+    // The typing order is this turn's alone: what changes the queue between turns (/update, a message taken from it)
+    // does not keep it in step, so the next turn starts its own (FOL-390, Codex).
+    s.queueOrder = undefined;
     keepDraft(s, [s.typeAhead, ...left.filter((e) => !e.sent).map((e) => e.t), typed].filter(Boolean).join(" "), typeAhead);
     process.off("SIGINT", onInt);
   }
@@ -27562,12 +27577,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const list = /** @type {string[]} */ (s.queue ??= []);
       const [verb = "", n = ""] = rest.split(/\s+/);
       if (verb === "clear") {
-        const had = list.splice(0).length;
+        const had = queueTake(s, 0, list.length).length;
         say(had ? `dropped ${had} queued message${had === 1 ? "" : "s"}` : "nothing is queued");
       } else if (verb === "rm") {
         const i = Number(n) - 1;
         if (!Number.isInteger(i) || i < 0 || i >= list.length) say(list.length ? `/queue rm <1–${list.length}>` : "nothing is queued");
-        else say(`dropped: ${clipLine(plainText(list.splice(i, 1)[0] ?? ""))}`);
+        else say(`dropped: ${clipLine(plainText(queueTake(s, i)[0] ?? ""))}`);
       } else if (verb) say("/queue · /queue rm <n> · /queue clear");
       else if (!list.length) say("nothing is queued — while a turn runs, type a message and press Tab: it is sent when that turn has finished (Enter sends into the running turn on this computer)");
       else console.log(`${list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.white(clipLine(plainText(x)))}`).join("\n")}\n  ${c.dim("sent in this order, each after the turn before it finished · /queue rm <n> · clear")}\n`);

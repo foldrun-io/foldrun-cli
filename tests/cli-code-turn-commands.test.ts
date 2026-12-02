@@ -251,6 +251,141 @@ test("FOL-390: three messages and a /command typed with Enter during a turn that
   assert.doesNotMatch(JSON.stringify(asked.map((a) => a.messages)), /\/todos|check it/);
 });
 
+test("FOL-390: two messages the engine took into a turn that is stopped before the model answers come back as two messages, in order — never one draft", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 4" } }]),
+    // The engine took both messages into this request; it is stopped before the model answers.
+    () => new Promise((r) => setTimeout(() => r(sse([{ type: "text", text: "Too late." }])), 20_000)),
+    () => sse([{ type: "text", text: "Reply one." }]),
+    () => sse([{ type: "text", text: "Reply two." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-390b/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-390b", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
+  const enter = async (line: string) => {
+    t.send(line);
+    await new Promise((r) => setTimeout(r, 80));
+    t.send("\r");
+  };
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("start\r");
+    at = await t.until(/sleep 4[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Enter: tell the agent now/, at, 5_000);
+    await new Promise((r) => setTimeout(r, 300));
+    await enter("first please");
+    at = await t.until(/↳ first please/, at, 5_000);
+    await enter("second please");
+    at = await t.until(/↳ second please/, at, 5_000);
+    // The command ends, the engine takes both messages into its next request: stopped while it waits.
+    for (let i = 0; i < 300 && asked.length < 2; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(asked.length, 2, "the engine asked again with both messages");
+    assert.match(JSON.stringify(asked[1].messages.at(-1)), /first please[\s\S]*second please/);
+    await new Promise((r) => setTimeout(r, 300));
+    t.send("\x03");
+    at = await t.until(/did not get to your 2 messages/, at, 30_000);
+    at = await t.until(/\w ❯ first please\s*$/m, at, 10_000);
+    t.send("\r");
+    at = await t.until(/Reply one\./, at, 30_000);
+    at = await t.until(/❯ second please · from the queue/, at, 10_000);
+    at = await t.until(/Reply two\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  assert.equal(asked.length, 4);
+  const lastText = (a: any) => JSON.stringify(a.messages.at(-1));
+  assert.match(lastText(asked[2]), /first please/);
+  assert.doesNotMatch(lastText(asked[2]), /second please/);
+  assert.match(lastText(asked[3]), /second please/);
+  assert.doesNotMatch(lastText(asked[3]), /first please/);
+});
+
+test("FOL-390: a queued message taken back with Tab does not move the others: what the agent did not get to stays where it was typed among the queue", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 20" } }]),
+    () => sse([{ type: "text", text: "Reply one." }]),
+    () => sse([{ type: "text", text: "Reply two." }]),
+    () => sse([{ type: "text", text: "Reply three." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-390c/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-390c", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
+  const pause = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("start\r");
+    at = await t.until(/sleep 20[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Enter: tell the agent now/, at, 5_000);
+    await pause(300);
+    // Queued first, then sent, then queued and taken back: the sent one was typed after the first queued one.
+    t.send("queued early");
+    await pause();
+    t.send("\t");
+    at = await t.until(/⏭ queued early · queued for after this turn/, at, 5_000);
+    t.send("sent later");
+    await pause();
+    t.send("\r");
+    at = await t.until(/↳ sent later/, at, 5_000);
+    t.send("taken back");
+    await pause();
+    t.send("\t");
+    at = await t.until(/⏭ taken back · queued for after this turn/, at, 5_000);
+    await pause(200);
+    t.send("\t");
+    at = await t.until(/taken back from the queue/, at, 5_000);
+    await pause(200);
+    t.send("\x03");
+    at = await t.until(/did not get to your message/, at, 30_000);
+    // What was taken back is the draft on the line; the queue holds the other two in the order typed.
+    at = await t.until(/\w ❯ taken back\s*$/m, at, 10_000);
+    t.send("\r");
+    at = await t.until(/❯ queued early · from the queue \(1 more\)/, at, 30_000);
+    at = await t.until(/❯ sent later · from the queue/, at, 30_000);
+    at = await t.until(/Reply three\.[\s\S]*\w ❯ /, at, 30_000);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  // The line first, then the queue in the order typed: the message sent with Enter was typed after "queued early".
+  assert.equal(asked.length, 4);
+  const lastText = (a: any) => JSON.stringify(a.messages.at(-1));
+  assert.match(lastText(asked[1]), /taken back/);
+  assert.match(lastText(asked[2]), /queued early/);
+  assert.match(lastText(asked[3]), /sent later/);
+});
+
 test("typing / during a turn opens the prompt's / list under the input line: /per shows /permissions, ↓ moves, Tab completes, Esc closes it and the turn goes on, a paste stays text (FOL-434)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   fs.mkdirSync(path.join(d, "src"));
