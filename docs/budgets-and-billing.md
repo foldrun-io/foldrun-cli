@@ -234,8 +234,20 @@ old platform plans (Free, Starter $29, Pro $99, Scale $499) were retired on
 The platform's own accounts, accounts the operator fully waives and
 self-hosted installs are not charged.
 
-The plan has an **allowance**, shown as a share used for this month and this
-week with the time each resets. Work goes on the allowance first. Past it, or
+Each plan puts a **plan credit** in the wallet each period, in dollars (the
+amount for each plan is on [foldrun.io/pricing](https://foldrun.io/pricing)).
+It pays for everything at list price — model calls, platform tools, compute
+and traffic — and is spent first, before anything you topped up. The Billing
+page and `foldrun billing` show it as money: the credit, what was spent, what
+is left and when it ends. There is no weekly limit. Unused plan credit ends
+with the period and does not carry over; money you topped up never expires.
+While some plan credit is left (and the balance is not below zero) the wallet
+is not low and runs start. A member who can see only some projects is shown
+the balance and whether plan credit is left, not the account's spend. (A plan
+whose credit the platform has not set keeps the older **allowance**, shown as
+a share used for this month and this week with the time each resets.)
+
+Work goes on the plan credit (or allowance) first. Past it, or
 on a model the plan does not cover, work waits for the reset — unless the
 account turned **extra usage** on (`foldrun billing extra-usage on`). Then it
 is paid from the balance at the listed price, up to an optional **limit** for
@@ -393,11 +405,12 @@ there is no free monthly grant: a plan pays for runs.
 Free credits granted before 27 Nov 2026 still run to the end of their month,
 then what is unused expires and nothing new lands.
 
-**How long a credit lasts.** Credit **bought** (Balance → Add credit) lasts
-**twelve months** from the day it was bought (`FOLDRUN_CREDIT_TTL_MONTHS`;
-`0` turns expiry off). Whoever changes that number should know that prepaid
-credit sold to Australian consumers can attract gift-card rules, which are
-three years.
+**How long a credit lasts.** Credit **bought** (Balance → Add credit)
+**never expires**. A self-hosted install may set a lifetime
+(`FOLDRUN_CREDIT_TTL_MONTHS`, `0` by default: never); whoever sets one should
+know that prepaid credit sold to Australian consumers can attract gift-card
+rules, which are three years. A plan's credit is different: it ends with its
+period.
 
 Which credit a run spends is the order that favours the customer: granted
 credit first, then bought credit oldest-first — so the credit closest to
