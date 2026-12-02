@@ -79,7 +79,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { guardTerminal } from "../src/terminal.mjs";
+import { guardTerminal, exitDrained } from "../src/terminal.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -144,27 +144,27 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
     if (want !== "on" && want !== "off") {
       const a = autoUpdateSetting();
       console.log(`\n  auto-update is ${a.on ? "on" : "off"}${a.by === "env" ? " (FOLDRUN_NO_AUTO_UPDATE is set)" : ""} — foldrun update --auto on|off changes it\n`);
-      process.exit(want === undefined ? 0 : 2);
+      await exitDrained(want === undefined ? 0 : 2);
     }
     try {
       setAutoUpdate(want === "on");
     } catch (err) {
       console.error(`\n  the setting could not be saved: ${err instanceof Error ? err.message : String(err)}\n`);
-      process.exit(1);
+      await exitDrained(1);
     }
     const a = autoUpdateSetting();
     console.log(`\n  auto-update ${want === "on" ? "on: foldrun looks for a newer release once a day and installs patches and features itself" : "off: foldrun no longer looks for updates by itself — foldrun update takes the latest when you ask"}${want === "on" && !a.on ? " (but FOLDRUN_NO_AUTO_UPDATE is set in this shell, and it wins)" : ""}\n`);
-    process.exit(0);
+    await exitDrained(0);
   }
   const check = rest.includes("--check");
   const unknown = rest.filter((a) => a !== "--check");
   if (unknown.length) {
     console.error(`\n  foldrun update takes --check or --auto on|off — not ${unknown.join(" ")}\n`);
-    process.exit(2);
+    await exitDrained(2);
   }
   if (!check && !isGlobalInstall()) {
     console.error(`\n  this foldrun (${current}) is not the one npm i -g installed (a git checkout, an npx cache or a project's own copy), so it is not updated — npm i -g foldrun@latest installs one\n`);
-    process.exit(1);
+    await exitDrained(1);
   }
   const r = checkAndUpdate({ current, install: !check, major: true });
   const say = {
@@ -180,7 +180,7 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   console.log(`\n  ${String(say).replace(/[\u0000-\u001f\u007f-\u009f]/g, "")}${check ? `\n  auto-update is ${auto.on ? "on" : "off"} (foldrun update --auto on|off)` : ""}\n`);
   // updated: said now, not again at the next start.
   if (r.did === "updated") announcement(String(r.latest));
-  process.exit(r.did === "failed" || r.did === "unreachable" || r.did === "busy" ? 1 : 0);
+  await exitDrained(r.did === "failed" || r.did === "unreachable" || r.did === "busy" ? 1 : 0);
 }
 
 // Every other command: say what the last update did, and once a day look
@@ -199,7 +199,7 @@ if (command && !askedHelp && !["--help", "-h", "help", "--version", "-v"].includ
 // `foldrun version` is the long form that also asks the platform.
 if (command === "--version" || command === "-v") {
   console.log(ownVersion() ? `foldrun ${ownVersion()}` : "foldrun (unknown version)");
-  process.exit(0);
+  await exitDrained(0);
 }
 
 const HELP = `foldrun — agents are just folders
@@ -846,10 +846,11 @@ const { run, explain } = await import("../src/commands.mjs");
 
 try {
   const code = await run(command, positional, flags, workspace, layout);
-  process.exit(code ?? 0);
+  // Only once what was printed has left: a JSON document past a pipe's 64 KiB was cut (FOL-497).
+  await exitDrained(code ?? 0);
 } catch (err) {
   // The whole chain, not the top: "fetch failed" is the top, and the
   // ECONNREFUSED underneath it is the part that says what to do.
   console.error(`\n  ${explain(err)}\n`);
-  process.exit(1);
+  await exitDrained(1);
 }
