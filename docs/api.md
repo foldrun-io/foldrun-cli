@@ -763,14 +763,17 @@ the same authorization server as `/v1/mcp`'s, with a second resource:
 - **Every call** reads the token and its connection again (no cache), so a
   revocation, the person's removal or a lowered role takes effect on the next
   request; the app acts as the person by their id, under the address they
-  have now. A code approved for a project that is renamed or deleted before
-  the exchange is dropped. A route opens only if its method and path are in the scope table
+  have now, read with their role and projects in one go. A code approved for
+  a project that is renamed or deleted before or during the exchange is
+  refused. One thing outlives a disconnection: a signed storage link the app
+  already holds (a download link lasts five minutes, an upload link ten). A route opens only if its method and path are in the scope table
   (`server/oauth-app-scopes.ts`) and the token holds that scope, in a project
   the connection names. Otherwise `403` with `code`: `not_open_to_apps` (no
   app may call it: API keys, the team, sign-in, MFA, profile, sessions,
   secrets, connected apps, billing, the console, audit, webhooks, share links,
   creating or deleting projects, storage extract, importing an agent from
-  another project, `/v1/mcp`; promoting a run into an eval needs
+  another project, `GET /v1/account` and `/v1/account/jobs` (they carry
+  notification URLs), `/v1/mcp`; promoting a run into an eval needs
   `workspaces:write`, since it edits the eval file), `insufficient_scope` (with
   `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`) or
   `out_of_scope` (a project it was not given); an ended token is `401
