@@ -331,8 +331,10 @@ command, and the step passes when it exits 0:
   again, and only after a recorded failed exit (a non-zero code or the signal
   its `timeout:` sent). A command that exited 0 and then failed its `verify:`
   or `output: json` check is not retried (what it did is done), nor one whose
-  end never came back, and a command step interrupted by a platform restart
-  fails rather than start over.
+  end never came back — and that one is not handed to its `on-fail:` rescuer
+  either — and a command step interrupted by a platform restart fails rather
+  than start over. A rescuer that does take over reads the command's exit code
+  and stderr first, then its stdout.
 - **Only in a sandbox.** A step on your own machine (`foldrun run` with no
   isolation) has no sandbox, so a command step there is refused; set
   `FOLDRUN_RUN_ISOLATION=container` to run it in Docker.
