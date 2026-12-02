@@ -297,6 +297,19 @@ test("billing shows the plan's credit in the wallet as money (FOL-585): the wall
   assert.doesNotMatch(r.out, /of the allowance used/);
 });
 
+test("billing takes /v1/billing's own plan credit and total over adding them up (FOL-585, Codex)", async () => {
+  const s = await serve({
+    // The platform's total (it may know what the CLI does not, e.g. a credit
+    // read in the same snapshot) wins over balance + the plan view's left.
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 20, totalUsd: 120, planCredit: { plan: "pro", usd: 435, usedUsd: 335, leftUsd: 100, endsAt: "2027-01-01T00:00:00Z", nextUsd: 435 }, entries: [] }),
+    "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [], storageGb: 5, credit: { usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
+  });
+  const r = await at(s.url, "billing");
+  s.close();
+  assert.match(r.out, /wallet \$120\.00/);
+  assert.match(r.out, /plan credit \$100\.00 left of \$435\.00/);
+});
+
 test("billing wallet and billing plans show the plan's credit as money (FOL-585), with no runway guess while some is left", async () => {
   const s = await serve({
     "GET /v1/billing/wallet": () => ({ enabled: true, summary: { balanceUsd: 20, totalUsd: 391.3, daysLeft: null, emptyOn: null, planCredit: { plan: "pro", usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z", nextUsd: 435 } }, cardSaved: true, autoTopUp: null }),

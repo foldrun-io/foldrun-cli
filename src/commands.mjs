@@ -10108,8 +10108,10 @@ async function billingCmd(flags) {
   // The plan's credit, in the wallet as money (FOL-585): spent first, then
   // what was topped up; an older platform does not send it.
   /** @type {{ usd: number, usedUsd: number, leftUsd: number, endsAt: string } | null} */
-  const credit = p && sub?.allowance?.credit && typeof sub.allowance.credit.usd === "number" ? sub.allowance.credit : null;
-  const wallet = balance + (credit ? credit.leftUsd : 0);
+  // /v1/billing's own figures first (Codex): the platform adds them up, the
+  // CLI does not; the plan's view is for an older platform that sends none.
+  const credit = body.planCredit && typeof body.planCredit.usd === "number" ? body.planCredit : p && sub?.allowance?.credit && typeof sub.allowance.credit.usd === "number" ? sub.allowance.credit : null;
+  const wallet = typeof body.totalUsd === "number" ? body.totalUsd : balance + (credit ? credit.leftUsd : 0);
   console.log(`\n  ${wallet > 0 ? c.green("✓") : c.red("✗")} wallet ${c.bold(fmtUsd(wallet, 2))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
   if (credit) {
     console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
