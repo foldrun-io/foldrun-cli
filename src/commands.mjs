@@ -14525,6 +14525,7 @@ const FLOW_PATTERNS = {
   ask: ["ask"],
   wait: ["wait"],
   rescue: ["rescue", "on-fail"],
+  command: ["command", "cmd"],
   subflow: ["subflow", "flow"],
 };
 const patternOf = (word) => Object.keys(FLOW_PATTERNS).find((k) => FLOW_PATTERNS[k].includes(word));
@@ -14630,6 +14631,12 @@ function patternEdit(pattern, flags, steps, groups, flow) {
       const who = need(flags["on-fail"], "rescue: --on-fail <agent> — who takes the step over when it fails (--off removes it)");
       if (who === s.agent) throw new Error(`rescue: ${who} cannot rescue its own step`);
       return { op: "options", step: i, set: { "on-fail": who } };
+    }
+    case "command": {
+      // run: (FOL-667) — the step runs this command in its agent's sandbox in place of the model.
+      if (off) return { op: "options", step: i, set: { run: null } };
+      if (s.subflow) throw new Error(`command: step ${i + 1} runs another flow — a command runs in an agent's sandbox`);
+      return { op: "options", step: i, set: { run: need(flags.run, 'command: --run "<command>" — what the step runs in its agent\'s sandbox, no model (--off removes it)') } };
     }
   }
   throw new Error(`unknown pattern "${pattern}"`);
