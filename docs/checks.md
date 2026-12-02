@@ -511,6 +511,19 @@ file is refused until it moves. The message names the block it belongs in, or
 says to write it at the top when it does none of the four jobs. A key foldrun
 does not read at all, inside a block, is only a note.
 
+### config/graphql-operations
+
+*warn.* A `transport: graphql` tool where something under `operations:`
+will not become a tool: a document that does not parse, a `.graphql` file
+that is missing or not beside the tool file, an operation with no name, a
+subscription (not offered yet: it needs a stream), or a fragment the
+operation uses that is in another document. Each is left out and the rest
+are offered. When the list resolves nothing, the tool has no tools at all:
+it fails closed and never falls back to the generic query tool. A tool with
+no `url:` has nowhere to send and is reported on its `transport:` line. The
+check parses with the same code a run uses. See
+[GraphQL](tools#graphql--a-graphql-api-as-a-tool).
+
 ### config/invalid-frontmatter
 
 *warn.* Frontmatter that YAML cannot read. The commonest cause is a value
