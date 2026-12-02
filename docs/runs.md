@@ -122,6 +122,16 @@ has it) it carries:
 | `used`, `allowed`, `unit`, `scope` | for a limit: what the step used or asked for (null when the sandbox ended before it could be read), what it may hold, in `GiB`, `vCPU` or `s`, and whose limit it is — `step`, `run`, `workspace`, `account`, `install` or `node` |
 | `host` | for a refused site: which |
 
+Each step and each attempt says why it failed the same way. On one run
+(`GET …/runs/<id>`), a failed step carries `failure`, and so does each failed
+attempt in its `tries`. Both have the fields above, except `agent`. An
+attempt's `reason` is the last error that attempt wrote, so a step that hit a
+refused site on its first try and its `timeout:` on the second shows
+`network` for one and `timeout` for the other. The answer of a run started
+with `?wait=true` gives `failure` on each of its `steps` too. A step or
+attempt that did not fail has no `failure`. These are worked out when the run
+is read, so runs recorded earlier have them too.
+
 What each says:
 
 - **A limit is said in figures.** *This step asks for 8 GiB of memory; one

@@ -13388,6 +13388,19 @@ async function reportCompareCmd(url, flags, ws, runId) {
   return 0;
 }
 
+/** A step's failure and its failed tries, one line each (FOL-657):
+ *  `failed: timeout — <sentence>`, then `try 1: network` when more than one
+ *  try failed. Nothing for a step that did not fail, or a platform that
+ *  sends no `failure` on a step. */
+export function stepFailureLines(step) {
+  const out = [];
+  const f = step?.failure;
+  if (f?.kind) out.push(`failed: ${f.kind}${f.message ? ` — ${firstLine(f.message, 100)}` : ""}`);
+  const tries = (Array.isArray(step?.tries) ? step.tries : []).map((t, i) => (t?.failure?.kind ? `try ${i + 1}: ${t.failure.kind}` : null)).filter(Boolean);
+  if (tries.length > 1 || (tries.length && !f?.kind)) out.push(tries.join(" · "));
+  return out;
+}
+
 async function reportCmd(runId, flags, layout) {
   const url = platformFor(flags, "report");
   if (!runId) throw new Error("which run? `foldrun report <run-id>` — `foldrun runs` lists them");
@@ -13461,6 +13474,10 @@ async function reportCmd(runId, flags, layout) {
       const held = step.status === "completed";
       console.log(`      ${held ? c.green("✓") : c.red("✗")} ${c.dim(`verify: ${firstLine(step.verify, 80)}`)}`);
     }
+    // Why this step failed, and each failed try (FOL-657): the run's fixed
+    // kinds, from a platform that sends them.
+    const why = stepFailureLines(step);
+    for (const line of why) console.log(`      ${c.red("✗")} ${c.red(line)}`);
     // The account's browser pod under a slim step: reconnects, the re-run
     // on full after it was lost, or why the step was not re-run.
     const pod = podNote(step);
