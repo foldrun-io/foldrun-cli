@@ -3342,9 +3342,14 @@ async function renewedToken(url, flags) {
  * @param {string} url @param {Record<string, any>} flags @param {string} apiPath
  * `afterDrop`: the last connection failed, ended early or went idle — an address in a route group moves on
  * (switchAfterStall) from the one this stream last opened, as the other calls do after a stall.
- * @param {{ method?: "GET", lastEventId?: string, signal?: AbortSignal, afterDrop?: boolean }} [o]
+ * @param {{ method?: "GET", lastEventId?: string, signal?: AbortSignal, afterDrop?: boolean, pin?: any }} [o]
+ * `pin`: the sessionAccount(flags) the stream was opened with — another sign-in stops it before any request.
  */
-async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, signal, afterDrop = false } = {}) {
+async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, signal, afterDrop = false, pin } = {}) {
+  if (pin) {
+    const gone = accountChanged(pin);
+    if (gone) throw Object.assign(new Error(`${gone} — stopped following the shared session (it was opened as ${pin.label})`), { fatal: true, moved: true });
+  }
   const routes = groupOf(url) ? credentialsDir() : null;
   const was = streamOrigins.get(url);
   if (routes && afterDrop && was) await switchAfterStall(routes, url, was).catch(() => null);
@@ -3361,8 +3366,16 @@ async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, 
 const streamOrigins = new Map();
 
 /** remoteStream as shared-session.mjs takes it: `(apiPath, lastEventId, signal, afterDrop) => Response`. */
-const sharedStream = (/** @type {string} */ url, /** @type {Record<string, any>} */ flags) => (/** @type {string} */ apiPath, /** @type {string | undefined} */ lastEventId, /** @type {AbortSignal | undefined} */ signal, /** @type {boolean | undefined} */ afterDrop) =>
-  remoteStream(url, flags, apiPath, { method: "GET", lastEventId, signal, afterDrop: afterDrop === true });
+const sharedStream = (/** @type {string} */ url, /** @type {Record<string, any>} */ flags) => {
+  const pin = sessionAccount(flags);
+  const open = (/** @type {string} */ apiPath, /** @type {string | undefined} */ lastEventId, /** @type {AbortSignal | undefined} */ signal, /** @type {boolean | undefined} */ afterDrop) =>
+    remoteStream(url, flags, apiPath, { method: "GET", lastEventId, signal, afterDrop: afterDrop === true, pin });
+  open.identityGone = () => {
+    const g = accountChanged(pin);
+    return g ? `${g} — stopped following the shared session (it was opened as ${pin.label})` : null;
+  };
+  return open;
+};
 
 /**
  * A call to the platform's API, as JSON. A body that is not JSON is not the
@@ -26234,11 +26247,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (s.shared === mine) schedule();
     };
     followShared({
-      open: (/** @type {string | undefined} */ last, /** @type {boolean | undefined} */ afterDrop) => {
-        const gone = moved();
-        if (gone) throw Object.assign(new Error(gone), { fatal: true, moved: true });
-        return remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: ctrl.signal, afterDrop: afterDrop === true });
-      },
+      open: (/** @type {string | undefined} */ last, /** @type {boolean | undefined} */ afterDrop, /** @type {AbortSignal | undefined} */ sig) =>
+        remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true, pin: /** @type {any} */ (s).account }),
       onState: (/** @type {any} */ st) => { mine.state = st; view.state(st); },
       onLive: (/** @type {any} */ e) => view.live(e),
       onDown: (/** @type {number} */ secs) => sharedPrint(c.dim(`  the live view has been down ${secs}s \u2014 reconnecting`)),
@@ -26251,7 +26261,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }).catch((/** @type {any} */ err) => {
       if (s.shared !== mine) return;
       if (err?.moved) {
-        endedNow(`  ${c.red("\u2717")} ${plainText(err.message)}\n`);
+        const now = accountChanged(/** @type {any} */ (s).account);
+        const msg = now ? `${now} \u2014 left the shared session (it was opened as ${/** @type {any} */ (s).account?.label ?? "this account"})` : err.message;
+        endedNow(`  ${c.red("\u2717")} ${plainText(msg)}\n`);
         return;
       }
       if (err?.access) {

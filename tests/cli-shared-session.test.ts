@@ -621,3 +621,54 @@ test("sharedView: a waiting turn stopped before its run existed shows as stopped
   v.state(STATE([{ ...w, status: "stopped" }]));
   assert.deepEqual(out, ["  Ana: later", "  stopped"]);
 });
+
+test("followShared: an open that never answers (no headers) is a drop after idleMs: aborted, and the next open follows a drop", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const http = await import("node:http");
+  const hung = http.createServer(() => {});
+  await new Promise<void>((r) => hung.listen(0, "127.0.0.1", () => r()));
+  const port = (hung.address() as any).port;
+  const ac = new AbortController();
+  const seen: { afterDrop: unknown; aborted: () => boolean }[] = [];
+  await followShared({
+    open: (_last: string | undefined, afterDrop?: boolean, sig?: AbortSignal) => {
+      seen.push({ afterDrop, aborted: () => Boolean(sig?.aborted) });
+      if (seen.length === 2) ac.abort();
+      return fetch(`http://127.0.0.1:${port}/stream`, { signal: sig });
+    },
+    signal: ac.signal,
+    idleMs: 150,
+    sleep: () => new Promise((r) => setTimeout(r, 5)),
+  });
+  hung.closeAllConnections?.();
+  hung.close();
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].afterDrop, false);
+  assert.equal(seen[0].aborted(), true, "the silent open was aborted");
+  assert.equal(seen[1].afterDrop, true);
+});
+
+test("shared watch (standalone): the profile signed in as another account mid-stream stops it with one line, no request as the new account", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const ends: (() => void)[] = [];
+  const s = await serve({
+    "GET /v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { ends.push(end); write(ev("state", STATE())); }),
+  });
+  const creds = (account: string, email: string, token: string) => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "acme", profiles: { acme: { url: s.url, token, account, email } } }), { mode: 0o600 });
+  creds("acme", "ana@example.com", "fr_api_acme");
+  const run = cli(["sessions", "shared", "watch", "--to", "desk", "--profile", "acme"], { env: { FOLDRUN_HOME: home } });
+  for (let i = 0; i < 200 && !ends.length; i++) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(ends.length, 1, "the watch opened its stream");
+  creds("other-co", "bo@example.com", "fr_api_other");
+  ends[0]();
+  const r = await run;
+  const opened = s.seen.filter((x) => x.url.endsWith("/shared-agent/stream")).length;
+  const auths = s.seen.map((x: any) => String(x.headers?.authorization ?? ""));
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /now signs in as bo@example\.com[\s\S]*stopped following the shared session \(it was opened as acme · ana@example\.com · acme\)/);
+  assert.equal(opened, 1, "no stream opened as the other account");
+  assert.ok(auths.some((a) => a.includes("fr_api_acme")), "opened as acme");
+  assert.ok(!auths.some((a) => a.includes("fr_api_other")), "nothing sent as the other account");
+});

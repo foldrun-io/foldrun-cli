@@ -142,7 +142,7 @@ const sleepMs = (/** @type {number} */ ms, /** @type {AbortSignal | undefined} *
  * `onDown(seconds)` is called once per outage that lasts more than 30 s.
  *
  * @param {{
- *   open: (lastId: string | undefined, afterDrop?: boolean) => Promise<any>,
+ *   open: (lastEventId: string | undefined, afterDrop?: boolean, signal?: AbortSignal) => Promise<any>,
  *   onState?: (v: any) => void,
  *   onLive?: (v: any) => void,
  *   onDown?: (secs: number) => void,
@@ -175,8 +175,25 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
     let idle = false;
     /** @type {number | null} */
     let openedAt = null;
+    // Each attempt has its own signal: the outer abort ends it, and so does an open that stays silent for idleMs.
+    const attempt = new AbortController();
+    const onOuter = () => attempt.abort();
+    if (signal?.aborted) attempt.abort();
+    else signal?.addEventListener("abort", onOuter, { once: true });
     try {
-      const res = await open(lastId, afterDrop);
+      /** @type {any} */
+      let openTimer;
+      const opening = Promise.resolve().then(() => open(lastId, afterDrop, attempt.signal));
+      opening.catch(() => {});
+      const raced = await Promise.race([opening, new Promise((resolve) => { openTimer = setTimeout(() => resolve(null), idleMs); })]);
+      clearTimeout(openTimer);
+      /** @type {any} */
+      let res = raced;
+      if (raced === null) {
+        attempt.abort();
+        idle = true;
+        res = { status: 0, ok: false, body: null };
+      }
       openedAt = Date.now();
       if (res.status === 404) {
         onUnsupported?.();
@@ -241,6 +258,8 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
       }
     } catch (err) {
       if (/** @type {any} */ (err)?.fatal) throw err;
+    } finally {
+      signal?.removeEventListener("abort", onOuter);
     }
     if (signal?.aborted) break;
     const lasted = openedAt !== null && Date.now() - openedAt >= 5_000;
@@ -427,7 +446,7 @@ export async function sharedCmd(args, flags, d) {
     }, timeoutMs) : null;
     try {
       const r = await followShared({
-        open: (id, afterDrop) => d.openStream(`${base}/stream`, id, ac.signal, afterDrop),
+        open: (id, afterDrop, sig) => d.openStream(`${base}/stream`, id, sig ?? ac.signal, afterDrop),
         onState,
         onLive,
         onDown: (secs) => { if (!quiet) console.log(c.dim(`  no connection for ${secs}s — still trying`)); },
@@ -435,6 +454,10 @@ export async function sharedCmd(args, flags, d) {
       });
       return r === "unsupported" ? r : why;
     } catch (err) {
+      if (/** @type {any} */ (err)?.moved) {
+        console.log(`  ${c.red("✗")} ${plainText(err.message)}`);
+        return "access";
+      }
       if (/** @type {any} */ (err)?.access) {
         console.log(`  ${c.red("✗")} you no longer have access to the shared session of ${plainText(ws)}`);
         return "access";
@@ -536,6 +559,11 @@ export async function sharedCmd(args, flags, d) {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       await new Promise((r) => setTimeout(r, 4_000));
+      const g = d.openStream?.identityGone?.();
+      if (g) {
+        console.log(`  ${c.red("✗")} ${plainText(g)}`);
+        return 1;
+      }
       const state = await remoteCall(url, flags, `${base}?limit=20`);
       const t = (state.turns ?? []).find((x) => x.id === started.turn);
       if (t && t.status !== "running" && t.status !== "waiting") {
