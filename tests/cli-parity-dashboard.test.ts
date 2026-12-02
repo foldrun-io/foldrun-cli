@@ -397,6 +397,45 @@ test("connect --client --scopes asks for this connection's own scopes from a sav
   ]);
 });
 
+test("connect --mcp: the platform saves the app from the server's URL, then the consent runs from it (FOL-677)", async () => {
+  let connected: string | null = null;
+  let starts = 0;
+  const s = await serve({
+    "POST /v1/oauth/clients": () => ({ ok: true, name: "mcp-linear-app", resource: "https://mcp.linear.app/mcp", issuer: "https://mcp.linear.app", scopes: "read", registration: "dynamic", resource_name: "Linear" }),
+    "POST /v1/oauth/start": () => {
+      connected = `2026-12-02T00:00:0${++starts}Z`; // each consent lands anew
+      return { ok: true, url: "https://mcp.linear.app/authorize?x=1", handoff: true };
+    },
+    "/v1/oauth/connections": () => ({ connections: connected ? [{ name: "LINEAR", workspace: "desk", connectedAt: connected }, { name: "LINEAR", workspace: null, connectedAt: connected }] : [] }),
+  });
+  const c = await cli(["connect", "LINEAR", "--mcp", "https://mcp.linear.app/mcp", "--to", "desk", "--url", s.url, "--token", "k", "--no-browser"], { env: { FOLDRUN_CONNECT_POLL_MS: "10" } });
+  const byHand = await cli(["connect", "LINEAR", "--mcp", "https://mcp.example.com/mcp", "--client-id", "cid", "--scopes", "issues:read", "--url", s.url, "--token", "k", "--no-browser"], { env: { FOLDRUN_CONNECT_POLL_MS: "10" } });
+  const secret = await cli(["connect", "LINEAR", "--mcp", "https://mcp.example.com/mcp", "--client-id", "cid", "--client-secret", "shh", "--url", s.url, "--token", "k"]);
+  const bad = await cli(["connect", "linear", "--mcp", "https://mcp.example.com/mcp", "--url", s.url, "--token", "k"]);
+  const both = await cli(["connect", "LINEAR", "--mcp", "https://mcp.example.com/mcp", "--client", "x", "--url", s.url, "--token", "k"]);
+  s.close();
+  assert.equal(c.code, 0, c.out);
+  assert.match(c.out, /saved mcp-linear-app for Linear/);
+  assert.match(c.out, /Authorization: Bearer \$\{LINEAR\}/);
+  assert.match(c.out, /LINEAR connected/);
+  const w = writes(s);
+  assert.deepEqual(w.slice(0, 2), [
+    { method: "POST", url: "/v1/oauth/clients", body: { mcp: "https://mcp.linear.app/mcp" } },
+    { method: "POST", url: "/v1/oauth/start", body: { client: "mcp-linear-app", secret: "LINEAR", workspace: "desk" } },
+  ]);
+  assert.equal(byHand.code, 0, byHand.out);
+  // The scopes the consent asks for are the ones registered (Codex, FOL-677).
+  assert.deepEqual(w[2], { method: "POST", url: "/v1/oauth/clients", body: { mcp: "https://mcp.example.com/mcp", client_id: "cid", scopes: "issues:read" } });
+  assert.deepEqual(w[3]!.body, { client: "mcp-linear-app", secret: "LINEAR", scopes: "issues:read" });
+  assert.notEqual(secret.code, 0, "a typed client secret never goes with --mcp");
+  assert.match(secret.out, /--client-secret does not go with --mcp/);
+  assert.equal(w.length, 4, "the refused one sent nothing");
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.out, /UPPER_SNAKE_CASE/);
+  assert.notEqual(both.code, 0);
+  assert.match(both.out, /leave out --client/);
+});
+
 test("secrets set --kind stores each shape the Connections form stores", async () => {
   const s = await serve({ "PUT /v1/secrets": () => ({ ok: true }) });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-kinds-"));

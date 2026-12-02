@@ -41,6 +41,9 @@ authorization server (Keycloak) and against recorded provider answers.
 | Token exchange | RFC 8693 | Supported | A `token-exchange` secret: another secret's live token traded for a narrower one, cached. Cloud STS is covered by the keyless identity kind; a workload identity as the subject is not yet. |
 | DPoP sender-constrained tokens | RFC 9449 | Supported | `dpop: true` on the app (`--dpop`): each connection's own key; the egress proxy signs a proof for every call through a site binding; nonces honoured. |
 | Mutual-TLS client auth and bound tokens | RFC 8705 | Supported | `token_auth: tls_client_auth` with the certificate and key; presented to the token URL and, through the egress proxy, on the calls the token is bound to. |
+| An MCP server's sign-in found from its URL | RFC 9728, MCP authorization | Supported | Connections → MCP server, or `foldrun connect NAME --mcp <url>`: the 401's `resource_metadata`, else the well-known places, path (and query) first; a document naming any other resource is refused, and the authorization server must list PKCE S256 and send `iss` (RFC 9207). |
+| foldrun registers itself with the server | RFC 7591, client ID metadata documents | Supported | This install's client ID metadata document (`/v1/oauth/client-metadata`) when the server takes one, else dynamic registration as a public client with this install's callback, else a client id you give. |
+| Tokens for one resource | RFC 8707 | Supported | An app saved for an MCP server sends `resource` on the authorize, token and every refresh request; the connection is bound to the server's host, so the token never enters a sandbox. |
 | Client-initiated backchannel authentication | OpenID CIBA | Not needed | No provider an agent needs uses it. |
 
 ## When an AI app signs in to foldrun (`/v1/mcp`)

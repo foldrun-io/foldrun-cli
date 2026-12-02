@@ -315,6 +315,12 @@ How a connection is kept safe, whatever the provider:
 - A provider that **rotates refresh tokens** sends a new one with each
   refresh; it replaces the old one in the vault, where that secret is kept.
 
+An **MCP server** that signs in with OAuth needs no app of yours: give its
+URL (**MCP server — OAuth sign-in** in the form, `foldrun connect NAME --mcp
+<url>`) and foldrun finds its authorization server, registers itself, saves
+the app as `mcp-<host>` (with the path when there is one) and runs the consent. The connection is bound to the
+server's host from the start ([Tools](tools#an-mcp-server-that-signs-in-with-oauth)).
+
 Every kind of OAuth, and what foldrun does about each, is listed in
 [OAuth support](oauth).
 

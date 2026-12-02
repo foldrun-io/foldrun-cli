@@ -375,7 +375,7 @@ const HELP = `foldrun — agents are just folders
   foldrun secrets workspaces NAME [workspace…]  limit an account secret to those projects — every other one finds it not set; --all opens it to every project again, --none to no project, no names shows which may use it (an admin over every project; applies to runs that start after it)
   foldrun secrets workspaces NAME … --if-workspaces <a,b|all|none>  only if the list is still the one you read — refused otherwise, as Settings does
   foldrun secrets clients   the OAuth clients saved on the platform — also add <name> (--authorize-url/--token-url, --client-id, --scopes, --authorize-param name=value), rm <name>
-  foldrun connect NAME      OAuth sign-in from the terminal, stored as an auto-refreshing secret — --client <saved> runs it from a saved client through the platform
+  foldrun connect NAME      OAuth sign-in from the terminal, stored as an auto-refreshing secret — --client <saved> runs it from a saved client through the platform, --mcp <url> from an MCP server's URL
   foldrun deploy [dir]      push the whole account, or deploy <workspace> for one of them
   foldrun pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   foldrun export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
@@ -517,6 +517,7 @@ Options
   --with-client             secrets rm: also delete the account secret's saved OAuth client when no connection uses it any more (asks)
   --use                     account model set: run on the key at once, as account model use own, in the same request
   --client <name>           connect: run the consent from that OAuth client saved on the platform (secrets clients lists them)
+  --mcp <url>               connect: an MCP server that signs in with OAuth, from its URL alone — the platform finds its sign-in (RFC 9728), registers foldrun there, saves the app (mcp-<host>) with the server as its resource, and runs the consent; the secret is bound to the server's host. The server must send iss (RFC 9207). --client-id <id> (a public client) when the server lets no app register itself; --scopes to ask for other scopes
   --subagent <name>         agent link, agent unlink: a worker it delegates to (subagents:)
   --consult <name>          agent link, agent unlink: a colleague it asks (agents:)
   --can-ask                 agent link, agent unlink: ask in its tools — it may ask you mid-step
