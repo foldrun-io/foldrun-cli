@@ -14,7 +14,7 @@ import { serve, raw } from "./fake-platform.ts";
 import {
   folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, foldrunKnowledge, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
-import { sessionMessageOf, goalVerdict, usageBlock, startTicker } from "../src/commands.mjs";
+import { sessionMessageOf, goalVerdict, goalLeft, withoutGoalLine, usageBlock, startTicker } from "../src/commands.mjs";
 
 import { hasPty } from "./pty-support.ts";
 
@@ -696,6 +696,17 @@ test("a goal: the reply's last line says whether it is met; anything else hands 
   assert.equal(goalVerdict(""), "unsaid");
 });
 
+test("a goal's verdict line is said once (FOL-675): the answer drops it, the goal row says what is left", () => {
+  assert.equal(withoutGoalLine("Half way.\n\nGOAL NOT MET: the tests still fail"), "Half way.");
+  assert.equal(withoutGoalLine("Fixed it.\n**GOAL MET.**\n"), "Fixed it.");
+  // Not a verdict on the last line: the reply is kept exactly.
+  assert.equal(withoutGoalLine("GOAL MET\nbut then more text"), "GOAL MET\nbut then more text");
+  assert.equal(goalLeft("Half way.\nGOAL NOT MET: the tests still fail"), "the tests still fail");
+  assert.equal(goalLeft("Half way.\n**GOAL NOT MET** — two files left"), "two files left");
+  assert.equal(goalLeft("Half way.\nGOAL NOT MET"), "");
+  assert.equal(goalLeft("Fixed it.\nGOAL MET"), "");
+});
+
 test("/usage: the plan and what is left, only what the platform answered", () => {
   const plain = (x: string) => x.replace(/\x1b\[[0-9;]*m/g, "");
   const full = plain(usageBlock({ credits: { pots: { planUsd: 872.941, boughtUsd: 50 }, plan: { name: "Scale", paysForTokens: false, resetsAt: "2026-12-13T15:33:54.587Z" } } }));
@@ -751,8 +762,8 @@ test("on a terminal: /goal keeps the agent going until it says the goal is met; 
     await t.type("y\r");
     // What a turn read, and how much of it was cached.
     at = await t.until(/read 48k tokens \(24k cached\) in 2 model calls/, at);
-    at = await t.until(/goal not met yet — going on \(2 of 8\)/, at);
-    at = await t.until(/goal not met yet — going on \(3 of 8\)/, at);
+    at = await t.until(/goal not met[\s\S]*going on \(2 of 8\)/, at);
+    at = await t.until(/goal not met[\s\S]*going on \(3 of 8\)/, at);
     at = await t.until(/having it checked once more before that is accepted/, at);
     at = await t.until(/goal met, and checked a second time: the tests pass/, at);
     at = await t.until(/desk ❯ /, at);

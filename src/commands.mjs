@@ -3876,10 +3876,13 @@ function gutterStat(/** @type {string} */ raw) {
 }
 
 /** koder's answer (FOL-356): its markdown drawn, ◆ before it in the brand's colour — no tool's mark has it. */
-const ANSWER_STYLE = { bold: (/** @type {string} */ x) => c.bold(c.white(x)), cyan: c.cyan, dim: c.grey, head: (/** @type {string} */ x) => c.bold(c.sweep(x)), mark: c.violet, answer: (/** @type {string} */ x) => c.bold(c.sweep(x)) };
+const ANSWER_STYLE = { bold: (/** @type {string} */ x) => c.bold(c.white(x)), cyan: c.cyan, dim: c.grey, head: (/** @type {string} */ x) => c.bold(c.white(x)), mark: c.grey, answer: (/** @type {string} */ x) => c.bold(c.white(x)) };
 
 /** The answer as the screen shows it; a session run from a script (--print, no terminal) prints it with no marks, as before (Codex, FOL-356). */
 function answerFor(/** @type {any} */ s, /** @type {string} */ text) {
+  // A goal's closing line (GOAL MET / GOAL NOT MET: …) is for koder to read: at a terminal the goal row under the
+  // turn says it, so the answer does not say it a second time (owner, 2 Dec 2026). A script still gets it.
+  if (s?.goal && interactiveOut(s)) text = withoutGoalLine(text);
   return formatAnswer(text, process.stdout.columns || 80, s?.headless || typeof s?.flags?.task === "string" || !process.stdout.isTTY ? { ...ANSWER_STYLE, marks: false } : ANSWER_STYLE);
 }
 
@@ -3925,7 +3928,7 @@ function codeToolLine(start, done, agent) {
 /** Where a call ran, at the end of its line: " · sandbox" green, " · outside sandbox" amber, " · cloud" cyan, the dot grey, normal weight; the words alone without colour. */
 function placeTag(/** @type {string} */ place) {
   if (!place) return "";
-  const hue = place === "sandbox" ? c.green : place === "outside sandbox" ? c.amber : c.cyan;
+  const hue = place === "outside sandbox" ? c.amber : c.grey;
   return ` ${c.grey("·")} ${hue(place)}`;
 }
 
@@ -4133,7 +4136,10 @@ export function titleOf(name, input, display = undefined) {
 
 /** A tool's colour by its group in core's table: reading blue, changing amber, running violet, the web pink, the rest cyan. */
 function hueOf(/** @type {string} */ group) {
-  return group === "read" ? c.blue : group === "change" ? c.amber : group === "run" ? c.violet : group === "web" ? c.pink : c.cyan;
+  // One quiet grey for every kind of call (owner, 2 Dec 2026: "more clear simple … less colorful"): the verb in
+  // bold says what it is; colour is kept for what needs a look (a failure red, outside the sandbox amber).
+  void group;
+  return c.grey;
 }
 
 /**
@@ -11085,9 +11091,10 @@ async function askAtTerminal(q, prompt, signal) {
   // Not while the person is typing on the input line: shown after a pause, its choices included (Codex, FOL-434).
   await keyboard.typingPause();
   if (signal?.aborted) return null;
-  console.log(`  ${c.cyan("?")} ${c.bold(q.who ? `${plainText(q.who)} asks you:` : "the agent asks you:")}`);
+  // The question once, after a ? (owner, 2 Dec 2026: "● Ask you" then "? the agent asks you:" said it twice); who asks only when it is not the agent itself.
+  if (q.who) console.log(`  ${c.grey(`${plainText(q.who)} asks:`)}`);
   const width = Math.max(20, (process.stdout.columns || 80) - 6);
-  for (const l of plainText(q.question).split("\n")) for (let i = 0; i < Math.max(1, l.length); i += width) console.log(`    ${c.white(l.slice(i, i + width))}`);
+  plainText(q.question).split("\n").forEach((l, k) => { for (let i = 0; i < Math.max(1, l.length); i += width) console.log(`  ${k === 0 && i === 0 ? c.bold("?") : " "} ${c.bold(l.slice(i, i + width))}`); });
   /** @type {string | null} */
   let answer = null;
   if (q.options.length) {
@@ -11111,7 +11118,7 @@ async function askAtTerminal(q, prompt, signal) {
   } else {
     answer = await typedAnswer(prompt, `    ${c.grey("your answer (Enter for none):")} `);
   }
-  if (answer) console.log(`    ${c.dim(`answered: ${clipCells(plainText(answer.replace(/\s+/g, " ")), width - 10)}`)}`);
+  if (answer) console.log(`    ${c.grey(`↳ ${clipCells(plainText(answer.replace(/\s+/g, " ")), width - 10)}`)}`);
   return answer;
 }
 
@@ -18408,6 +18415,18 @@ function goalNote(/** @type {unknown} */ goal) {
 /** The turn sent when the agent first says the goal is met. */
 const GOAL_CHECK_PROMPT = "Before the goal is accepted, check it once more from the start, as if you had not said it is met: read the result or run what proves it now, and look for what you may have missed. Then end with exactly \"GOAL MET\" or \"GOAL NOT MET: <what is left>\".";
 
+/** The reply without its last line when that line is the goal's verdict. */
+export function withoutGoalLine(/** @type {string} */ reply) {
+  const lines = reply.trimEnd().split("\n");
+  return goalVerdict(reply) === "unsaid" ? reply : lines.slice(0, -1).join("\n").trimEnd();
+}
+
+/** What is left, as a GOAL NOT MET line says it ("" when it says nothing). */
+export function goalLeft(/** @type {string} */ reply) {
+  const last = reply.trim().split("\n").at(-1)?.replace(/[*_`]/g, "").trim() ?? "";
+  return /^GOAL NOT MET\b[:\s—-]*(.*)$/.exec(last)?.[1]?.trim() ?? "";
+}
+
 /** What a reply's last line says about the goal. */
 export function goalVerdict(/** @type {string} */ reply) {
   const last = reply.trim().split("\n").at(-1)?.replace(/[*_`]/g, "").trim() ?? "";
@@ -19815,9 +19834,10 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     const rail = 10;
     const at = frame % (rail * 2 - 2);
     const pos = at < rail ? at : rail * 2 - 2 - at;
-    const bar = colour && left >= rail + 1 + 12 ? [...Array(rail)].map((_, k) => (Math.abs(k - pos) <= 1 ? c.sweep("━", HUE.violet, HUE.cyan, (k / rail)) : c.grey("─"))).join("") : "";
+    // The rail in greys alone: the scanner a shade lighter than the track (owner, 2 Dec 2026: less colour).
+    const bar = colour && left >= rail + 1 + 12 ? [...Array(rail)].map((_, k) => (Math.abs(k - pos) <= 1 ? c.white("━") : c.grey("─"))).join("") : "";
     if (bar) left -= rail + 1;
-    const head = `  ${c.sweep(frames[frame % frames.length], HUE.violet, HUE.cyan, (frame % 10) / 5)} ${c.cyan("working")} ${bar ? `${bar} ` : ""}${c.grey(`${secs}${doing}`)}`;
+    const head = `  ${c.grey(frames[frame % frames.length])} ${c.white("working")} ${bar ? `${bar} ` : ""}${c.grey(`${secs}${doing}`)}`;
     const t = typed();
     lastTyped = t;
     const caret = caretIn(t);
@@ -19830,7 +19850,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // One row per background job, each with its own spinner, under the working row (FOL-343).
     const jobs = jobsOn ? liveJobs() : [];
     const jobLines = jobs.slice(0, JOB_ROWS_MAX).map((j, k) => {
-      const spin = c.sweep(frames[(frame + k * 3) % frames.length], HUE.violet, HUE.cyan, ((frame + k * 3) % 10) / 5);
+      const spin = c.grey(frames[(frame + k * 3) % frames.length]);
       const when = tickerSecs((Date.now() - j.startedAt) / 1000);
       const tail = ` · ${when}${j.id ? ` · ${j.id}` : ""}`;
       const jw = jobWord(j);
@@ -19870,7 +19890,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       const indent = displayWidth(`  ${lead ? `${lead}\u00a0` : ""}❯ `);
       const second = reading ? `  ${lead ? `${lead}\u00a0` : ""}❯ ${t ? (lines ? /** @type {string} */ (lines.rows[0]) : view.shown) : clipCells(hintText, Math.max(1, room))}${last === 0 ? waiting : ""}` : waiting ? `  ${waiting}` : "";
       const firstMark = lines?.above || (lines?.below && last === 0) ? c.dim("…") : " ";
-      const inputRow = reading ? `  ${lead ? `${c.bold(c.cyan(lead))}\u00a0` : ""}${c.violet("❯")}${firstMark}${typedText}${waiting && last === 0 ? c.cyan(waiting) : ""}` : waiting ? `  ${c.cyan(waiting)}` : "";
+      const inputRow = reading ? `  ${lead ? `${c.bold(lead)}\u00a0` : ""}${c.grey("❯")}${firstMark}${typedText}${waiting && last === 0 ? c.cyan(waiting) : ""}` : waiting ? `  ${c.cyan(waiting)}` : "";
       const moreRows = lines ? lines.rows.slice(1).map((r, k) => `${" ".repeat(indent - 1)}${lines.below && k === last - 1 ? c.dim("…") : " "}${r}${waiting && k === last - 1 ? c.cyan(waiting) : ""}`) : [];
       const moreTexts = moreRows.map((r) => plainText(r));
       inputRowsNow = 1 + moreRows.length;
@@ -24722,7 +24742,9 @@ async function codeLocalTurn(s, text) {
             const label = call.label;
             const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir, String(b.name) === "cloud_jobs" && !calls.some((x) => x !== b && x.name === "cloud_jobs" && x.input?.wait !== true) ? cloudRunning(cloudJobs) : -1);
             holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place);
-            console.log(taggedLine(`  ${call.hue("●")} ${c.bold(c.white(clipLine(label)))}`, what ? clipLine(what) : "", c.grey, "", call.place));
+            // At a terminal a question needs no line of its own: it is asked right below, once (owner, 2 Dec 2026). A
+            // script's turn keeps the line, since there the question is refused, never shown.
+            if (String(b.name) !== ASK_TOOL_LOCAL || !interactiveOut(s)) console.log(taggedLine(`  ${call.hue("●")} ${c.bold(c.white(clipLine(label)))}`, what ? clipLine(what) : "", c.grey, "", call.place));
           }
           // The agents this reply hands work to, in words, before each one's own rows (FOL-636; owner: "i lodged x agent
           // local and x in the cloud"). The engine starts them in the order asked; one refused later says so in its row.
@@ -24923,8 +24945,8 @@ async function codeLocalTurn(s, text) {
   recordLocalMeasure(s, { lastInput: used.lastInput, model: used.lastModel, sent: sentModels.size > 1 ? null : sentModel, at: used.lastAt, toolsKey: toolsKeyOf({ ...toolsOptsNow, model: sentModels.size > 1 ? null : sentModel }) });
   s.turnOk = ok && !cancel.asked;
   s.turnStopped = cancel.asked;
-  const how = cancel.asked ? c.bold(c.amber("■ stopped")) : ok ? c.bold(c.green("✓ done")) : c.bold(c.red("✗ not finished"));
-  const parts = [c.white(formatSecs(secs)), s.model ? c.violet(shortModel(plainText(s.model))) : null, s.planLabel ? c.grey(`on ${s.planLabel}`) : null].filter(Boolean);
+  const how = cancel.asked ? `${c.amber("■")} ${c.grey("stopped")}` : ok ? `${c.green("✓")} ${c.grey("done")}` : `${c.red("✗")} ${c.red("not finished")}`;
+  const parts = [c.grey(formatSecs(secs)), s.model ? c.grey(shortModel(plainText(s.model))) : null, s.planLabel ? c.grey(`on ${s.planLabel}`) : null].filter(Boolean);
   console.log(`\n  ${how} ${c.grey("·")} ${parts.join(` ${c.grey("·")} `)}`);
   // Why it stopped, and how to go on (FOL-426): a turn that did not finish always says.
   const why = s.turnWhy;
@@ -26143,7 +26165,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         console.log(`  ${c.dim("↻ the agent says the goal is met — having it checked once more before that is accepted · Ctrl-C stops")}`);
         await runTurn(s.mode, GOAL_CHECK_PROMPT, "(checked the goal once more)");
       } else {
-        console.log(`  ${c.dim(`↻ goal not met yet — going on (${sent + 1} of ${GOAL_ROUNDS}) · Ctrl-C stops`)}`);
+        const left = goalLeft(typeof s.turnReply === "string" ? s.turnReply : "");
+        console.log(`  ${c.grey("↻")} ${c.white(`goal not met${left ? `: ${clipLine(plainText(left))}` : " yet"}`)}`);
+        console.log(`    ${c.grey(`going on (${sent + 1} of ${GOAL_ROUNDS}) · Ctrl-C stops`)}`);
         await runTurn(s.mode, "Go on toward the goal.", "(went on toward the goal)");
       }
     }
@@ -26171,7 +26195,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (s.turnOk === true) {
         fromQueue = /** @type {string} */ (s.queue.shift());
         queuedNow = s.queue.length;
-        console.log(`${c.bold(c.cyan(promptLead(s)))} ${c.violet("❯")} ${plainText(fromQueue)} ${c.dim(`· from the queue${s.queue.length ? ` (${s.queue.length} more)` : ""}`)}`);
+        console.log(`${c.bold(promptLead(s))} ${c.grey("❯")} ${plainText(fromQueue)} ${c.dim(`· from the queue${s.queue.length ? ` (${s.queue.length} more)` : ""}`)}`);
       } else {
         // A turn that was stopped or failed sends nothing after it: what
         // waited is on the line again, to send, change or drop.
@@ -28468,7 +28492,7 @@ async function readCodeMessage(state, completer, s) {
   const { createInterface } = await import("node:readline");
   // The project's name, then a chevron (owner, 19 Nov 2026): where you are
   // talking, which tells two open sessions apart.
-  const ask = `${c.bold(c.cyan(promptLead(s)))} ${c.violet("❯")} `;
+  const ask = `${c.bold(promptLead(s))} ${c.grey("❯")} `;
   tickerLead = promptLead(s);
   return new Promise((resolve) => {
     // A copy: readline adds every line it reads, a paste's included; the
