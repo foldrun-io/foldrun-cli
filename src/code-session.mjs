@@ -321,7 +321,7 @@ export function commandMenu(name, st) {
           { v: "/sessions trust", name: "Trusted sessions", note: "the ones trusted in this conversation (/sessions untrust <id> ends one)" },
           { v: "/sessions share ", name: "Share this project's session…", note: "invites them as an editor if needed, and prints the line they paste to join", ask: "<email>" },
           { v: "/sessions join ", name: "Join a shared session…", note: "paste the line someone shared with you", ask: "<account>/<project>" },
-          { v: "/sessions shared", name: "The shared session", note: "every editor takes turns with one agent; everyone sees every prompt and answer" },
+          { v: "/sessions shared", name: "Open the shared session", note: "everyone in the project sees every turn; what you type there is a turn" },
         ],
         tick: null,
         start: "/sessions list",

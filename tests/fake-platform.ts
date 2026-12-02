@@ -19,6 +19,10 @@ export type Seen = { method: string; url: string; query: URLSearchParams; body: 
  *  every fixture into a 500. */
 export const failing = (status: number, body: unknown) => ({ __status: status, body });
 
+/** An answer that stays open and is written as it goes — server-sent events. `fn` gets a writer, an end and the
+ *  request's headers (Last-Event-ID); the answer ends when `end()` is called or the client goes. */
+export const stream = (fn: (write: (chunk: string) => void, end: () => void, headers: http.IncomingHttpHeaders) => void) => ({ __stream: fn });
+
 /** An answer that is a file, not JSON — a download, a CSV, an export. */
 export const raw = (body: string | Buffer, type: string, headers: Record<string, string> = {}, status = 200) => ({ __raw: body, type, headers, status });
 
@@ -56,6 +60,12 @@ export function serve(
         }
         // A route may answer later (a promise): a slow platform, for tests of what happens meanwhile.
         void Promise.resolve(route(body, query)).then((answer: any) => {
+        if (answer && typeof answer === "object" && "__stream" in answer) {
+          res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+          res.flushHeaders();
+          answer.__stream((chunk: string) => { if (!res.writableEnded) res.write(chunk); }, () => res.end(), req.headers);
+          return;
+        }
         if (answer && typeof answer === "object" && "__raw" in answer) {
           res.writeHead(answer.status ?? 200, { "content-type": answer.type, ...(answer.headers ?? {}) });
           res.end(answer.__raw);

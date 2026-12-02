@@ -7,10 +7,11 @@
 //                          one line to paste — `foldrun sessions join <account>/<project>`
 //   join <account>/<proj>  take the invite waiting for you (if any) and open the shared session
 //   shared                 the history: who asked what, what the agent answered, the code's revision
-//   shared send "<text>"   take a turn (waits for it; --no-wait leaves it running)
+//   shared send "<text>"   take a turn (follows it live; --no-wait leaves it running)
+//   shared watch           follow the session live: every turn, answer and tool step, until Ctrl-C (--timeout <s>)
 //   shared pull [dir]      the shared code into a folder (the folder remembers the revision it holds)
 //   shared publish [dir]   that folder as the next revision — only on the revision it was pulled at
-//   shared stop            stop the running turn (its starter, or an admin)
+//   shared stop [<turn>]   stop the running turn (its starter, or an admin); with a turn id, take back that waiting turn
 //
 // Everything goes through the platform (GET/POST /v1/workspaces/<p>/shared-agent…); nothing here is billed but the
 // turns themselves, which the project's account pays, as any cloud turn.
@@ -56,6 +57,260 @@ export function rememberPull(dir, entry) {
   fs.renameSync(tmp, pullsFile());
 }
 
+/**
+ * Incremental server-sent-events parser (WHATWG rules). `feed` takes decoded text cut anywhere; a blank line
+ * dispatches `{event, data, id}` when data was set. `id` is the last id seen so far (or undefined).
+ * @param {(e: {event: string, data: string, id: string | undefined}) => void} onEvent
+ */
+export function createSseParser(onEvent) {
+  let buf = "";
+  let event = "";
+  /** @type {string[] | null} */
+  let data = null;
+  /** @type {string | undefined} */
+  let lastId;
+  const line = (/** @type {string} */ l) => {
+    if (l === "") {
+      if (data) onEvent({ event: event || "message", data: data.join("\n"), id: lastId });
+      event = "";
+      data = null;
+      return;
+    }
+    if (l[0] === ":") return;
+    const i = l.indexOf(":");
+    const field = i < 0 ? l : l.slice(0, i);
+    let value = i < 0 ? "" : l.slice(i + 1);
+    if (value[0] === " ") value = value.slice(1);
+    if (field === "event") event = value;
+    else if (field === "data") (data ??= []).push(value);
+    else if (field === "id" && !value.includes("\0")) lastId = value;
+  };
+  return {
+    feed(/** @type {string} */ text) {
+      buf += text;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const l = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        line(l.endsWith("\r") ? l.slice(0, -1) : l);
+      }
+    },
+    // The stream ended: a half line or an event not closed by a blank line is dropped.
+    flush() {
+      buf = "";
+      event = "";
+      data = null;
+    },
+  };
+}
+
+/** Trim, then remove one pair of quotes ("…", '…', “…”) wrapping the whole string. */
+export function stripQuotes(s) {
+  const t = String(s ?? "").trim();
+  const pairs = { '"': '"', "'": "'", "\u201c": "\u201d" };
+  return t.length >= 2 && pairs[t[0]] === t[t.length - 1] ? t.slice(1, -1).trim() : t;
+}
+
+const sleepMs = (/** @type {number} */ ms, /** @type {AbortSignal | undefined} */ signal) =>
+  new Promise((resolve) => {
+    if (signal?.aborted) return resolve(undefined);
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve(undefined);
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+
+/**
+ * Follow the shared session's event stream until `signal` aborts: reconnects with a backoff (1 s … 15 s) and
+ * Last-Event-ID. Returns "stopped" (aborted) or "unsupported" (the platform answered 404). 401/403 throw.
+ * `onDown(seconds)` is called once per outage that lasts more than 30 s.
+ *
+ * @param {{
+ *   open: (lastId: string | undefined) => Promise<any>,
+ *   onState?: (v: any) => void,
+ *   onLive?: (v: any) => void,
+ *   onDown?: (secs: number) => void,
+ *   onUnsupported?: () => void,
+ *   signal?: AbortSignal,
+ *   sleep?: (ms: number, signal: AbortSignal | undefined) => Promise<any>,
+ * }} opts
+ */
+export async function followShared({ open, onState, onLive, onDown, onUnsupported, signal, sleep = sleepMs }) {
+  /** @type {string | undefined} */
+  let lastId;
+  let backoff = 1000;
+  /** @type {number | null} */
+  let downSince = null;
+  let warned = false;
+  // A callback's own error ends the follow; it is not a dropped connection.
+  const run = (/** @type {() => void} */ f) => {
+    try {
+      f();
+    } catch (err) {
+      throw Object.assign(err instanceof Error ? err : new Error(String(err)), { fatal: true });
+    }
+  };
+  while (!signal?.aborted) {
+    let got = false;
+    try {
+      const res = await open(lastId);
+      if (res.status === 404) {
+        onUnsupported?.();
+        return "unsupported";
+      }
+      if (res.status === 401 || res.status === 403) throw Object.assign(new Error(`the shared session stream refused: HTTP ${res.status}`), { fatal: true });
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        const parser = createSseParser((ev) => {
+          got = true;
+          downSince = null;
+          warned = false;
+          /** @type {any} */
+          let v;
+          try {
+            v = JSON.parse(ev.data);
+          } catch {
+            return;
+          }
+          if (ev.event === "state") run(() => onState?.(v));
+          else if (ev.event === "live") {
+            run(() => onLive?.(v));
+            if (ev.id) lastId = ev.id;
+          }
+        });
+        const onAbort = () => reader.cancel().catch(() => {});
+        signal?.addEventListener("abort", onAbort, { once: true });
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            parser.feed(decoder.decode(value, { stream: true }));
+          }
+          parser.feed(decoder.decode());
+          parser.flush();
+        } finally {
+          signal?.removeEventListener("abort", onAbort);
+        }
+      }
+    } catch (err) {
+      if (/** @type {any} */ (err)?.fatal) throw err;
+    }
+    if (signal?.aborted) break;
+    if (got) backoff = 1000;
+    downSince ??= Date.now();
+    const secs = Math.round((Date.now() - downSince) / 1000);
+    if (!warned && secs > 30) {
+      warned = true;
+      onDown?.(secs);
+    }
+    await sleep(backoff, signal);
+    backoff = Math.min(backoff * 2, 15_000);
+  }
+  return "stopped";
+}
+
+/**
+ * Turns the session's events into printed lines, one `print(line)` per line. Keeps what it already showed, so a
+ * state event that repeats a turn prints nothing twice.
+ *
+ * @param {{ c: any, plainText: (s: any) => string, print: (line: string) => void }} opts
+ */
+export function sharedView({ c, plainText, print }) {
+  /** @type {Map<string, string>} */
+  const statuses = new Map();
+  const announced = new Set();
+  const liveSeen = new Set();
+  /** @type {any} */
+  let busy = null;
+  let revision = 0;
+  const final = (/** @type {string} */ s) => s === "done" || s === "failed" || s === "stopped";
+  const head = (/** @type {any} */ t) => {
+    announced.add(t.id);
+    const who = plainText(t.mine ? "you" : t.by);
+    if (t.kind === "publish") return print(`  ${c.white(who)} published code`);
+    print(`  ${c.white(who)}: ${plainText(String(t.prompt ?? "").split("\n")[0].slice(0, 200))}`);
+  };
+  const end = (/** @type {any} */ t, /** @type {number} */ before) => {
+    if (t.status === "done") {
+      print(typeof t.revision === "number" && t.revision > before ? `  ${c.cyan(`→ revision ${t.revision}`)}` : c.dim("  no code changed"));
+    } else if (t.status === "failed") print(`${c.red("  failed")}${t.note ? c.dim(` — ${plainText(t.note)}`) : ""}`);
+    else print(c.dim("  stopped"));
+  };
+  const answer = (/** @type {any} */ t, /** @type {number} */ max, /** @type {boolean} */ more) => {
+    if (!t.answer) return;
+    const lines = String(t.answer).trim().split("\n");
+    for (const l of lines.slice(0, max)) print(`    ${plainText(l)}`);
+    if (more && lines.length > max) print(c.dim(`    … ${lines.length - max} more lines`));
+  };
+  return {
+    history(/** @type {any} */ st, limit = 10) {
+      const all = st.turns ?? [];
+      const shown = new Set(all.slice(-limit));
+      if (!shown.size) print(c.dim("  no turns yet — type to take the first"));
+      let before = 0;
+      for (const t of all) {
+        if (shown.has(t)) {
+          head(t);
+          answer(t, 4, true);
+          if (final(t.status)) end(t, before);
+          else print(c.dim(t.status === "running" ? "    running…" : "    waits for its turn"));
+        }
+        if (typeof t.revision === "number") before = Math.max(before, t.revision);
+        statuses.set(t.id, t.status);
+        if (t.status === "waiting") announced.delete(t.id);
+        else announced.add(t.id);
+      }
+      busy = st.busy ?? null;
+      revision = Math.max(revision, Number(st.revision) || 0);
+    },
+    // Record the turns of a state without printing them (all but `except`).
+    seed(/** @type {any} */ st, /** @type {string | undefined} */ except) {
+      for (const t of st.turns ?? []) {
+        if (t.id === except) continue;
+        statuses.set(t.id, t.status);
+        announced.add(t.id);
+      }
+      busy = st.busy ?? null;
+      revision = Math.max(revision, Number(st.revision) || 0);
+    },
+    state(/** @type {any} */ st) {
+      let before = revision;
+      for (const t of st.turns ?? []) {
+        const old = statuses.get(t.id);
+        if (t.status === "waiting" && old === undefined && !t.mine) {
+          const by = st.busy?.by ?? busy?.by;
+          print(c.dim(`  ${plainText(t.by)} waits for ${by ? `${plainText(by)}'s` : "the running"} turn`));
+        }
+        if (!announced.has(t.id) && (t.status === "running" || final(t.status))) head(t);
+        if (final(t.status) && !final(old ?? "")) {
+          if (!liveSeen.has(t.id)) answer(t, 12, false);
+          end(t, before);
+        }
+        if (typeof t.revision === "number") before = Math.max(before, t.revision);
+        statuses.set(t.id, t.status);
+      }
+      busy = st.busy ?? null;
+      revision = Math.max(revision, Number(st.revision) || 0);
+    },
+    live(/** @type {any} */ e) {
+      const name = plainText(String(e.title || e.tool || ""));
+      if (e.kind === "text") {
+        liveSeen.add(e.turn);
+        for (const l of String(e.text ?? "").split("\n")) print(`    ${plainText(l)}`);
+      } else if (e.kind === "tool") print(`    ${c.cyan("⏺")} ${c.grey(name)}`);
+      else if (e.kind === "tool_end" && e.ok === false) print(`    ${c.red("✗")} ${c.grey(name)}`);
+    },
+    queued(/** @type {any} */ a) {
+      const by = a?.by ?? busy?.by;
+      print(c.dim(by ? `  waits for ${plainText(by)}'s turn` : "  waits for the running turn"));
+    },
+  };
+}
+
 /** One turn as a line or two: who, what they asked, how it ended. */
 export function turnLines(t, c, plainText) {
   const when = String(t.at ?? "").slice(0, 16).replace("T", " ");
@@ -84,7 +339,7 @@ export async function sharedCmd(args, flags, d) {
   const base = `/v1/workspaces/${encodeURIComponent(ws)}/shared-agent`;
   const verb = args[0] ?? "show";
   const show = (state, limit = 10) => {
-    console.log(`\n  ${c.bold(`shared session of ${plainText(ws)}`)} ${c.dim(`· code at revision ${state.revision}${state.snapshot ? "" : " (none yet)"}`)}`);
+    console.log(`\n  ${c.bold(`shared session of ${plainText(ws)}`)} ${c.dim(state.revision > 0 ? `· code at revision ${state.revision}` : "· no code yet")}`);
     if (state.busy) console.log(`  ${c.amber("●")} ${plainText(state.busy.by)}${state.busy.mine ? " (you)" : ""} ${c.dim(`is running a turn since ${String(state.busy.since).slice(11, 16)}`)}`);
     const turns = (state.turns ?? []).slice(-limit);
     if (!turns.length) console.log(`\n  ${c.dim("no turns yet — foldrun sessions shared send \"…\" takes the first")}`);
@@ -92,7 +347,34 @@ export async function sharedCmd(args, flags, d) {
       console.log();
       for (const l of turnLines(t, c, plainText)) console.log(l);
     }
-    console.log(`\n  ${c.dim("send \"…\" takes a turn · pull [dir] gets the code · publish [dir] sends your copy back · share <email> lets someone in")}\n`);
+    console.log(`\n  ${c.dim("send \"…\" takes a turn · watch follows live · pull/publish move the code")}\n`);
+  };
+  const timeoutMs = Number(flags.timeout) > 0 ? Number(flags.timeout) * 1000 : 60 * 60_000;
+  // Follows the stream until `onState` aborts, SIGINT or the timeout. Returns "ended" | "unsupported" | "interrupted" | "timeout".
+  const follow = async (onState, onLive, ac, quiet, hasTimeout) => {
+    let why = "ended";
+    const onSig = () => {
+      why = "interrupted";
+      ac.abort();
+    };
+    process.once("SIGINT", onSig);
+    const timer = hasTimeout || verb === "send" ? setTimeout(() => {
+      why = "timeout";
+      ac.abort();
+    }, timeoutMs) : null;
+    try {
+      const r = await followShared({
+        open: (id) => d.openStream(`${base}/stream`, id),
+        onState,
+        onLive,
+        onDown: (secs) => { if (!quiet) console.log(c.dim(`  no connection for ${secs}s — still trying`)); },
+        signal: ac.signal,
+      });
+      return r === "unsupported" ? r : why;
+    } finally {
+      process.removeListener("SIGINT", onSig);
+      if (timer) clearTimeout(timer);
+    }
   };
   if (verb === "show" || verb === "ls" || verb === "history") {
     const state = await remoteCall(url, flags, `${base}?limit=${Number(flags.limit) || 20}`);
@@ -103,34 +385,84 @@ export async function sharedCmd(args, flags, d) {
     show(state, Number(flags.limit) || 10);
     return 0;
   }
+  if (verb === "watch") {
+    if (typeof d.openStream !== "function") throw new Error("this platform has no live stream yet — `foldrun sessions shared` shows the history");
+    const view = sharedView({ c, plainText, print: console.log });
+    let first = true;
+    console.log();
+    const r = await follow((st) => {
+      if (first) view.history(st);
+      else view.state(st);
+      first = false;
+    }, (e) => view.live(e), new AbortController(), false, Number(flags.timeout) > 0);
+    if (r === "unsupported") throw new Error("this platform has no live stream yet — `foldrun sessions shared` shows the history");
+    console.log();
+    return 0;
+  }
   if (verb === "send") {
-    const prompt = args.slice(1).join(" ").trim();
+    const prompt = stripQuotes(args.slice(1).join(" "));
     if (!prompt) throw new Error('`foldrun sessions shared send "what to do"`');
     // The turn runs the project's coder agent: added the way koder adds it when the project has none (asked first).
     if (typeof d.ensureCoder === "function") await d.ensureCoder(ws);
     const request = crypto.randomUUID();
     const started = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
-    if (flags.json === true && flags.wait !== true && flags["no-wait"] === true) {
+    const json = flags.json === true;
+    if (json && flags.wait !== true && flags["no-wait"] === true) {
       console.log(JSON.stringify(started, null, 2));
       return 0;
     }
-    if (flags.json !== true) console.log(`\n  ${c.violet("◆")} ${c.grey(`your turn is running on revision ${started.revision} · everyone in the project sees it · Ctrl-C leaves it running`)}`);
+    const view = sharedView({ c, plainText, print: json ? () => {} : console.log });
+    if (!json) console.log();
+    if (started.queued) {
+      // Without a name in the answer, one read of the session says who holds the turn.
+      if (!started.by) {
+        try {
+          view.seed(await remoteCall(url, flags, `${base}?limit=20`), started.turn);
+        } catch {}
+      }
+      view.queued(started);
+    }
     if (flags["no-wait"] === true) {
       console.log(`  ${c.dim(`turn ${started.turn} · foldrun sessions shared shows how it ended`)}\n`);
       return 0;
     }
-    // Followed by reading the history every few seconds: what every member sees, nothing more.
-    const deadline = Date.now() + (Number(flags.timeout) > 0 ? Number(flags.timeout) * 1000 : 60 * 60_000);
+    if (typeof d.openStream === "function") {
+      let first = true;
+      /** @type {any} */
+      let last = null;
+      const ac = new AbortController();
+      const r = await follow((st) => {
+        if (first) view.seed(st, started.turn);
+        first = false;
+        view.state(st);
+        const t = (st.turns ?? []).find((/** @type {any} */ x) => x.id === started.turn);
+        if (t && ["done", "failed", "stopped"].includes(t.status)) {
+          last = t;
+          ac.abort();
+        }
+      }, (e) => view.live(e), ac, json, true);
+      if (r !== "unsupported") {
+        if (last) {
+          if (json) console.log(JSON.stringify(last, null, 2));
+          else console.log();
+          return last.status === "done" ? 0 : 1;
+        }
+        console.log(c.dim(r === "timeout" ? "  still running — foldrun sessions shared shows how it ends" : "  stopped watching — the turn goes on") + "\n");
+        return 0;
+      }
+    }
+    // An older platform: the history read every few seconds.
+    const deadline = Date.now() + timeoutMs;
     for (;;) {
       await new Promise((r) => setTimeout(r, 4_000));
       const state = await remoteCall(url, flags, `${base}?limit=20`);
       const t = (state.turns ?? []).find((x) => x.id === started.turn);
-      if (t && t.status !== "running") {
-        if (flags.json === true) console.log(JSON.stringify(t, null, 2));
+      if (t && t.status !== "running" && t.status !== "waiting") {
+        if (json) console.log(JSON.stringify(t, null, 2));
         else {
           console.log();
           for (const l of turnLines(t, c, plainText)) console.log(l);
-          console.log(`\n  ${c.dim(t.revision !== null && t.revision !== undefined ? "foldrun sessions shared pull gets the new code" : "the shared code did not move")}\n`);
+          console.log();
         }
         return t.status === "done" ? 0 : 1;
       }
@@ -215,11 +547,12 @@ export async function sharedCmd(args, flags, d) {
     return 0;
   }
   if (verb === "stop") {
-    const r = await remoteCall(url, flags, `${base}/stop`, { method: "POST", body: "{}" });
-    console.log(`\n  ${c.green("✓")} stopped · the code stays at revision ${r.revision}\n`);
+    const turn = args[1] ? String(args[1]) : "";
+    const r = await remoteCall(url, flags, `${base}/stop`, { method: "POST", body: JSON.stringify(turn ? { turn } : {}) });
+    console.log(turn ? `\n  ${c.green("✓")} took back turn ${plainText(turn)}\n` : `\n  ${c.green("✓")} stopped · the code stays at revision ${r.revision}\n`);
     return 0;
   }
-  throw new Error(`\`foldrun sessions shared\` takes send, pull, publish or stop — not "${verb}"`);
+  throw new Error(`\`foldrun sessions shared\` takes send, watch, pull, publish or stop — not "${verb}"`);
 }
 
 /**
@@ -279,6 +612,10 @@ export async function joinCmd(args, flags, d) {
   if (String(me?.account ?? "") !== code.account) {
     console.log(`\n  ${c.amber("!")} this machine is signed in to ${plainText(String(me?.account ?? "another account"))} — run ${c.bold("foldrun login")} and pick ${plainText(code.account)}, then paste the join line again\n`);
     return 1;
+  }
+  if (typeof d.onJoined === "function") {
+    await d.onJoined(code);
+    return 0;
   }
   return sharedCmd(["show"], flags, { ...d, ws: code.project });
 }
