@@ -578,3 +578,46 @@ test("shared send: a turn whose claim was lost (409 not_started) says to send it
   assert.notEqual(r.code, 0);
   assert.match(r.out, /the turn could not start — send it again/);
 });
+
+test("shared send: a start the account cannot take now waits with its reason, and is followed to its end (not an error)", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const mine = { id: "t11", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
+    "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t11", queued: true, position: 1, runId: null, held: "runs are paused for this account" } }),
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE([mine]))); end(); }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /waits — runs are paused for this account/);
+  assert.match(r.out, /ok/);
+  assert.equal(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/workspaces/desk/shared-agent").length, 1, "no fresh read for a held start");
+});
+
+test("shared send: a replayed request of a start that never ran (409 not_started, replayed) says to send it again", async () => {
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
+    "POST /v1/workspaces/desk/shared-agent": () => failing(409, { error: "did not start", code: "not_started", replayed: true }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /the turn could not start — send it again/);
+});
+
+test("sharedView: a waiting turn stopped before its run existed shows as stopped", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const v = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const w = { id: "w", kind: "turn", by: "Ana", mine: false, prompt: "later", status: "waiting", revision: null, at: "x" };
+  v.history(STATE([]), 10);
+  v.state(STATE([w]));
+  out.length = 0;
+  v.state(STATE([{ ...w, status: "stopped" }]));
+  assert.deepEqual(out, ["  Ana: later", "  stopped"]);
+});

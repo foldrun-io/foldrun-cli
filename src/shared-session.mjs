@@ -364,6 +364,10 @@ export function sharedView({ c, plainText, print }) {
       else if (e.kind === "tool_end" && e.ok === false) print(`    ${c.red("✗")} ${c.grey(name)}`);
     },
     queued(/** @type {any} */ a, /** @type {any} */ freshState = undefined) {
+      if (typeof a?.held === "string" && a.held) {
+        print(c.dim(`  waits — ${plainText(a.held)}`));
+        return;
+      }
       const by = a?.by ?? freshState?.busy?.by;
       print(c.dim(by ? `  waits for ${plainText(by)}'s turn` : "  waits for the current turn"));
     },
@@ -498,7 +502,7 @@ export async function sharedCmd(args, flags, d) {
     if (started.queued) {
       /** @type {any} */
       let fresh;
-      if (!started.by) fresh = await remoteCall(url, flags, `${base}?limit=20`).catch(() => undefined);
+      if (!started.by && !started.held) fresh = await remoteCall(url, flags, `${base}?limit=20`).catch(() => undefined);
       view.queued(started, fresh);
     }
     if (flags["no-wait"] === true) {
