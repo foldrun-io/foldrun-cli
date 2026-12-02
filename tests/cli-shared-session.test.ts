@@ -701,3 +701,40 @@ test("shared watch (standalone, no --profile): `current` switched to another pro
   assert.equal(auths.length, 2, `reconnected as the same profile: ${out}`);
   assert.deepEqual(auths, ["Bearer fr_api_aaa", "Bearer fr_api_aaa"]);
 });
+
+test("shared send: the profile switched during the baseline read — the POST still goes as the profile the command started with, or the command stops; never as the other", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  for (const how of ["current", "same-name"] as const) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+    let s: any;
+    const write = (current: string, aAccount = "acme", aEmail = "ana@example.com", aToken = "fr_api_aaa") => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current, profiles: { a: { url: s.url, token: aToken, account: aAccount, email: aEmail }, b: { url: s.url, token: "fr_api_bbb", account: "other-co", email: "bo@example.com" } } }), { mode: 0o600 });
+    const mine = { id: "t20", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
+    s = await serve({
+      "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+      "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+      "GET /v1/workspaces/desk/shared-agent": () => {
+        // Another terminal signs in meanwhile: `current` moves to b, or a itself becomes another person.
+        if (how === "current") write("b");
+        else write("a", "other-co", "bo@example.com", "fr_api_ccc");
+        return STATE([]);
+      },
+      "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t20", queued: false, runId: "r", revision: 1 } }),
+      "/v1/workspaces/desk/shared-agent/stream": () => stream((w, end) => { w(ev("state", STATE([mine]))); end(); }),
+    });
+    write("a");
+    const r = await cli(["sessions", "shared", "send", "go", "--to", "desk"], { env: { FOLDRUN_HOME: home } });
+    const posts = s.seen.filter((x: any) => x.method === "POST" && x.url === "/v1/workspaces/desk/shared-agent");
+    const auths = s.seen.map((x: any) => String(x.headers?.authorization ?? ""));
+    s.close();
+    assert.ok(!auths.some((a: string) => a.includes("fr_api_bbb") || a.includes("fr_api_ccc")), `${how}: nothing sent as another identity: ${auths.join(", ")}`);
+    if (how === "current") {
+      assert.equal(r.code, 0, r.out);
+      assert.equal(posts.length, 1);
+      assert.equal(posts[0].headers.authorization, "Bearer fr_api_aaa");
+    } else {
+      assert.notEqual(r.code, 0, r.out);
+      assert.equal(posts.length, 0, "no turn started as the other person");
+      assert.match(r.out, /now signs in as bo@example\.com/);
+    }
+  }
+});

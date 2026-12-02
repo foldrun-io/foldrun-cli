@@ -3330,8 +3330,32 @@ function credentialsWritable() {
  *  calls that fetch bytes, uploads or streams themselves (FOL-71). Without
  *  it a machine that only ran those would never renew its sign-in. */
 async function renewedToken(url, flags) {
+  const pin = flags?.[PINNED];
+  if (pin) {
+    await renewIfDue(flags);
+    // One read of the profile, after every await: identity and token come from the same record.
+    const rec = profileByName(pin.profile);
+    if (!rec || normaliseUrl(rec.url) !== pin.pinned?.url || String(rec.account ?? "") !== pin.pinned?.account || String(rec.email ?? "") !== pin.pinned?.email) {
+      throw Object.assign(new Error(`${accountChanged(pin) ?? `the profile ${pin.profile} changed`} — stopped following the shared session (it was opened as ${pin.label})`), { fatal: true, moved: true });
+    }
+    if (!rec.token) throw new Error(NOT_SIGNED_IN);
+    announce(url, flags);
+    return rec.token;
+  }
   await renewIfDue(flags);
   return tokenFor(url, flags);
+}
+
+const PINNED = Symbol("pinned identity");
+
+/**
+ * `flags` bound to one profile record: resolved once at a shared command's start; every request made with
+ * these flags goes as that profile and checks its identity first (renewedToken).
+ * @param {Record<string, any>} flags
+ */
+function pinnedFlags(flags, pin = sessionAccount(flags)) {
+  if (!pin?.profile) return flags;
+  return { ...flags, profile: pin.profile, [PINNED]: pin };
 }
 
 /** Opens an event stream of the platform in this process, with the person's sign-in: `(apiPath, lastEventId, signal) => Response`. */
@@ -3342,27 +3366,14 @@ async function renewedToken(url, flags) {
  * @param {string} url @param {Record<string, any>} flags @param {string} apiPath
  * `afterDrop`: the last connection failed, ended early or went idle — an address in a route group moves on
  * (switchAfterStall) from the one this stream last opened, as the other calls do after a stall.
- * @param {{ method?: "GET", lastEventId?: string, signal?: AbortSignal, afterDrop?: boolean, pin?: any }} [o]
- * `pin`: the sessionAccount(flags) the stream was opened with — another sign-in stops it before any request.
+ * @param {{ method?: "GET", lastEventId?: string, signal?: AbortSignal, afterDrop?: boolean }} [o]
+ * Flags from pinnedFlags stop the stream on another sign-in before any request.
  */
-async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, signal, afterDrop = false, pin } = {}) {
-  const named = pin?.profile ? { ...flags, profile: pin.profile } : null;
-  if (named) await renewIfDue(named);
+async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, signal, afterDrop = false } = {}) {
   const routes = groupOf(url) ? credentialsDir() : null;
   const was = streamOrigins.get(url);
   if (routes && afterDrop && was) await switchAfterStall(routes, url, was).catch(() => null);
-  let token;
-  if (named) {
-    // One read of the profile, after every await: identity and token come from the same record.
-    const rec = profileByName(pin.profile);
-    if (!rec || normaliseUrl(rec.url) !== pin.pinned?.url || String(rec.account ?? "") !== pin.pinned?.account || String(rec.email ?? "") !== pin.pinned?.email) {
-      throw Object.assign(new Error(`${accountChanged(pin) ?? `the profile ${pin.profile} changed`} — stopped following the shared session (it was opened as ${pin.label})`), { fatal: true, moved: true });
-    }
-    if (!rec.token) throw new Error(NOT_SIGNED_IN);
-    token = rec.token;
-  } else {
-    token = await renewedToken(url, flags);
-  }
+  const token = await renewedToken(url, flags);
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   streamOrigins.set(url, target.origin);
   return fetch(target, {
@@ -3376,12 +3387,13 @@ async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, 
 const streamOrigins = new Map();
 
 /** remoteStream as shared-session.mjs takes it: `(apiPath, lastEventId, signal, afterDrop) => Response`. */
-const sharedStream = (/** @type {string} */ url, /** @type {Record<string, any>} */ flags) => {
-  const pin = sessionAccount(flags);
+const sharedStream = (/** @type {string} */ url, /** @type {any} */ flags) => {
+  const pf = /** @type {any} */ (flags)[PINNED] ? flags : pinnedFlags(flags);
+  const pin = /** @type {any} */ (pf)[PINNED] ?? null;
   const open = (/** @type {string} */ apiPath, /** @type {string | undefined} */ lastEventId, /** @type {AbortSignal | undefined} */ signal, /** @type {boolean | undefined} */ afterDrop) =>
-    remoteStream(url, flags, apiPath, { method: "GET", lastEventId, signal, afterDrop: afterDrop === true, pin });
+    remoteStream(url, pf, apiPath, { method: "GET", lastEventId, signal, afterDrop: afterDrop === true });
   open.identityGone = () => {
-    const g = accountChanged(pin);
+    const g = pin ? accountChanged(pin) : null;
     return g ? `${g} — stopped following the shared session (it was opened as ${pin.label})` : null;
   };
   return open;
@@ -10875,12 +10887,13 @@ async function sessionsCmd(positional, flags, layout) {
   const verb = positional[0];
   const context = positional[1];
   // The project's shared session (FOL-550): share, join, shared — choices of this command, not commands of their own.
-  const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, openStream: sharedStream(url, flags), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, flags, w, "coder") };
-  if (verb === "join") return joinCmd(positional.slice(1), flags, { ...sharedDeps, ws: "" });
+  const pf = pinnedFlags(flags);
+  const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, openStream: sharedStream(url, pf), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, pf, w, "coder") };
+  if (verb === "join") return joinCmd(positional.slice(1), pf, { ...sharedDeps, ws: "" });
   const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   if (!ws) throw new Error("which project? `--to <project>` (or run it in the project's folder)");
-  if (verb === "share") return shareCmd(positional.slice(1), flags, { ...sharedDeps, ws });
-  if (verb === "shared") return sharedCmd(positional.slice(1), flags, { ...sharedDeps, ws });
+  if (verb === "share") return shareCmd(positional.slice(1), pf, { ...sharedDeps, ws });
+  if (verb === "shared") return sharedCmd(positional.slice(1), pf, { ...sharedDeps, ws });
   const base = (ctx) => `/v1/workspaces/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
   // Sessions of this project kept on this computer: the platform's list does not hold a laptop-only one (FOL-526/529).
   const mine = () => listedConversations().filter((x) => x.ws === ws);
@@ -26197,7 +26210,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const openShared = async (/** @type {string} */ account, /** @type {string} */ project) => {
     const at = new Date().toISOString();
     const ctrl = new AbortController();
-    const flagsNow = s.flags ?? {};
+    const flagsNow = pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account);
     const read = `/v1/workspaces/${enc(project)}/shared-agent?limit=20`;
     const state = await remoteCall(s.url, flagsNow, read);
     // Known good: the old one is let go now.
@@ -26212,6 +26225,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     s.sharedLast = { account, project, at };
     delete s.sharedPending;
     mine = s.shared;
+    mine.flags = flagsNow;
     console.log(`  ${c.bold(c.cyan(`shared \u00b7 ${plainText(account)}/${plainText(project)}`))}${c.dim(" \u2014 what you type goes to everyone in this project \u00b7 /resume goes back to your own conversation")}`);
     view.history(state, 10);
     mine.state = state;
@@ -26258,7 +26272,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     };
     followShared({
       open: (/** @type {string | undefined} */ last, /** @type {boolean | undefined} */ afterDrop, /** @type {AbortSignal | undefined} */ sig) =>
-        remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true, pin: /** @type {any} */ (s).account }),
+        remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true }),
       onState: (/** @type {any} */ st) => { mine.state = st; view.state(st); },
       onLive: (/** @type {any} */ e) => view.live(e),
       onDown: (/** @type {number} */ secs) => sharedPrint(c.dim(`  the live view has been down ${secs}s \u2014 reconnecting`)),
@@ -26294,15 +26308,24 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     const sh = s.shared;
     if (!sh || !prompt.trim()) return;
     const request = crypto.randomUUID();
+    const turnFlags = sh.flags ?? pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account);
     try {
       // The turn runs the project's coder agent: added the way koder adds it when the project has none (asked), once.
       if (!sh.coderChecked) {
-        await ensureCodeAgent(s.url, s.flags ?? {}, sh.project, "coder");
+        await ensureCodeAgent(s.url, turnFlags, sh.project, "coder");
         sh.coderChecked = true;
       }
-      const answer = await remoteCall(s.url, s.flags ?? {}, `/v1/workspaces/${enc(sh.project)}/shared-agent`, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
+      const answer = await remoteCall(s.url, turnFlags, `/v1/workspaces/${enc(sh.project)}/shared-agent`, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
       if (answer?.queued) sh.view.queued(answer, sh.state);
     } catch (err) {
+      if (/** @type {any} */ (err)?.moved) {
+        if (s.shared === sh) {
+          leaveShared();
+          console.log(`  ${c.red("\u2717")} ${plainText(/** @type {any} */ (err).message)}\n`);
+          s.promptRestart?.();
+        }
+        return;
+      }
       if (/** @type {any} */ (err)?.code === "not_started" || /** @type {any} */ (err)?.body?.code === "not_started") {
         say("the turn could not start — send it again");
         s.typeAhead = prompt;
@@ -27100,7 +27123,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (name === "#shared") {
       // The project's shared session (FOL-550), the same as `foldrun sessions share|join|shared` in a terminal.
       const [what = "shared", ...words] = rest.split(/\s+/).filter(Boolean);
-      const deps = { url: s.url, ws: s.shared?.project ?? s.ws, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, openStream: sharedStream(s.url, s.flags ?? {}), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(s.url, s.flags ?? {}, w, "coder") };
+      const sf = s.shared?.flags ?? pinnedFlags(s.flags ?? {}, s.account);
+      const deps = { url: s.url, ws: s.shared?.project ?? s.ws, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, openStream: sharedStream(s.url, sf), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(s.url, sf, w, "coder") };
       // The words after `send` are one prompt, as typed.
       const args = what === "shared" && words[0] === "send" ? ["send", rest.replace(/^shared\s+send\s*/, "")] : words;
       const opening = what === "join" || (what === "shared" && (!args.length || args[0] === "watch" || args[0] === "send"));
@@ -27109,8 +27133,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       try {
-        if (what === "share") await shareCmd(args, s.flags ?? {}, deps);
-        else if (what === "join") await joinCmd(args, s.flags ?? {}, { ...deps, onJoined: (/** @type {any} */ code) => openShared(code.account, code.project) });
+        if (what === "share") await shareCmd(args, sf, deps);
+        else if (what === "join") await joinCmd(args, sf, { ...deps, onJoined: (/** @type {any} */ code) => openShared(code.account, code.project) });
         else if (!args.length || args[0] === "watch" || args[0] === "send") {
           // The shared session opens in this window; a line typed there is a turn.
           const text = args[0] === "send" ? stripQuotes(args.slice(1).join(" ")) : "";
@@ -27119,11 +27143,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             // Reopen the one this window is in, not the window's own project.
             await openShared(s.shared.account, s.shared.project);
           } else if (!s.shared) {
-            const me = await remoteCall(s.url, s.flags ?? {}, "/v1/me");
+            const me = await remoteCall(s.url, sf, "/v1/me");
             await openShared(String(me?.account ?? ""), s.ws);
           }
           if (args[0] === "send") await sharedTurn(text);
-        } else await sharedCmd(args, s.flags ?? {}, deps);
+        } else await sharedCmd(args, sf, deps);
       } catch (err) {
         say(`${c.red("✗")} ${plainText(err instanceof Error ? err.message : String(err))}`);
       }
