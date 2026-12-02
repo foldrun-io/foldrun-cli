@@ -42,7 +42,7 @@ import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE, credentialOverlap, wallsDownNote } from "./code-sandbox.mjs";
+import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE, credentialPlaces, overlapOf, wallsDownNote } from "./code-sandbox.mjs";
 import { loginServer, logoutServer, loginProblem } from "./code-mcp-oauth.mjs";
 import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
 import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
@@ -18426,8 +18426,18 @@ export function wallsDownRefusal(s, name, input) {
   if (!down) return null;
   const why = plainText(String(down.refused ?? "")).slice(0, 300);
   const reads = ["Read", "Glob", "Grep", "LS", "NotebookRead"];
-  if (down.readsHeld && (reads.includes(name) || name === CLOUD_AGENTS_TOOL)) {
-    return `Not done: there is no sandbox on this computer this turn (${why}), and this folder overlaps ${down.readsHeld}, where credentials live — without the sandbox nothing here is read or sent. Tell the person to start foldrun code in a project folder.`;
+  if (down.readsHeld && reads.includes(name)) {
+    return `Not done: there is no sandbox on this computer this turn (${why}), and this folder overlaps ${down.readsHeld}, where credentials live — without the sandbox nothing here is read. Tell the person to start foldrun code in a project folder.`;
+  }
+  // Each read's own target (Codex r2): a credential place is not read without the walls, whoever said yes to it.
+  if (reads.includes(name)) {
+    const dir = typeof s?.dir === "string" ? s.dir : process.cwd();
+    const pattern = typeof input?.pattern === "string" && path.isAbsolute(input.pattern) ? input.pattern.split(/[*?{[]/)[0] : "";
+    const targets = [input?.file_path, input?.notebook_path, input?.path, pattern].filter((x) => typeof x === "string" && x);
+    for (const t of targets.length ? targets : [dir]) {
+      const hit = overlapOf(path.resolve(dir, /** @type {string} */ (t)), Array.isArray(down.places) ? down.places : []);
+      if (hit) return `Not done: there is no sandbox on this computer this turn (${why}), and ${plainText(String(t)).slice(0, 200)} overlaps ${hit}, where credentials live — without the sandbox it is not read.`;
+    }
   }
   // Reading what a background job of an earlier turn printed, or stopping it, runs nothing new.
   const jobLook = (name === "Bash" || name === OUTSIDE_TOOL) && input?.job !== undefined && input?.stdin === undefined;
@@ -24452,18 +24462,20 @@ async function codeLocalTurn(s, text) {
     delete s.wallsDown;
     /** @type {any} */
     let walls = await wallsOf(s);
-    /** The walls could not be put up this turn: why (and whether reading is held back too). @type {{ refused: string, hint?: string, readsHeld?: string | null } | null} */
+    /** The walls could not be put up this turn: why (and whether reading is held back too). @type {{ refused: string, hint?: string, readsHeld?: string | null, places?: string[] } | null} */
     let down = null;
     if (walls && "refused" in walls) {
       const no = /** @type {{ refused: string, hint?: string }} */ (walls);
       // Every folder this session may read, not only its own (Codex): any one that overlaps a credential place holds reads.
+      const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
       /** @type {string | null} */
-      let held = null;
-      for (const root of [s.dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])]) {
-        held = await credentialOverlap(root, [credentialsDir(), configDir(), cacheDir()]);
+      let held = places ? null : "the list of credential places (it could not be loaded)";
+      for (const root of places ? [s.dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])] : []) {
+        held = overlapOf(root, /** @type {string[]} */ (places));
         if (held) break;
       }
-      down = { ...no, readsHeld: held };
+      // Each read's own target is checked against them too (Codex r2): a Read outside the folders could be allowed by a yes.
+      down = { ...no, readsHeld: held, places: places ?? [] };
       s.wallsDown = down;
       said(() => sayNoSandbox(no, { turn: true }));
       walls = null;
@@ -24847,7 +24859,7 @@ async function codeLocalTurn(s, text) {
             // The session's effort: a sub-agent thinks as hard as the agent that hands it the job.
             ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
             // The definition's prose is the person's or the project's own text; the folder's instructions go with it as they do for the session's agent.
-            systemPrompt: [def.prompt, `You work in the person's folder: ${s.dir}`, attributionNote(readCodePrefs().attribution !== false), Array.isArray(s.extraDirs) && s.extraDirs.length ? `They also added these folders, for reading: ${s.extraDirs.join(", ")}` : "", folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
+            systemPrompt: [def.prompt, `You work in the person's folder: ${s.dir}`, attributionNote(readCodePrefs().attribution !== false), Array.isArray(s.extraDirs) && s.extraDirs.length ? `They also added these folders, for reading: ${s.extraDirs.join(", ")}` : "", down?.readsHeld ? "" : folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
             tools: def.tools,
             // Its own MCP servers' tools, in its conversation only. What one answers may hold anything: marked,
             // so the person is asked before the agent's later words about it go to the cloud.
@@ -24959,7 +24971,7 @@ async function codeLocalTurn(s, text) {
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
-            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
             tools: [...ENGINE_TOOLS_LOCAL, ...(walls && !down && /** @type {any} */ (engine).ENGINE_TOOLS?.Symbols ? ["Symbols"] : [])],
             extraTools: [
@@ -26141,6 +26153,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.engine = "foldrun";
           s.headless = { yes: flags.yes === true, before: new Map(), commands: false };
           delete s.turnOk;
+          delete s.wallsDown;
           delete s.turnStopped;
           delete s.lastTurnWhy;
           const was = await folderState(dir);
@@ -26533,6 +26546,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const message = [carry, sent, goalNote(s.goal), todoNote, owed.map((x) => `[${x}]`).join("\n"), withNotes(late.text ? [...notes, late.text] : notes, said)].filter(Boolean).join("\n\n");
       const before = s.turns ?? 0;
       delete s.turnOk;
+      // A sandbox refused on an earlier turn says nothing about this one, in the cloud least of all (Codex r2).
+      delete s.wallsDown;
       delete s.patchHandled;
       s.turnTyped = typed;
       const patches = s.applied?.length ?? 0;

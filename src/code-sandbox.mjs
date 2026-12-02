@@ -65,36 +65,61 @@ export function wallsDownNote(/** @type {{ refused: string, readsHeld?: string |
 }
 
 /**
- * When the walls could not be put up (FOL-616), whether this folder may still be read without them: not when it holds,
- * or sits inside, a place credentials live (core's DENY_READ and the session's own list, `~/` meaning the home folder) —
- * the very thing the walls would have kept out. The path that overlaps, or null.
- * @param {string} dir @param {readonly string[]} [extra]
+ * The places credentials live, as real paths (FOL-616): core's DENY_READ and the session's own list, `~/` meaning the
+ * home folder. Null when core's list cannot be loaded — then nothing is read without the walls (Codex: a partial list
+ * kept here would let through what it leaves out).
+ * @param {readonly string[]} [extra] @returns {Promise<string[] | null>}
  */
-export async function credentialOverlap(dir, extra = []) {
+export async function credentialPlaces(extra = []) {
   /** @type {readonly string[]} */
   let deny = [];
-  // Core's list or nothing is read (Codex): a partial list kept here would let through what it leaves out.
   try {
     deny = (await import("@foldrun/core/local-sandbox")).DENY_READ ?? [];
   } catch {
     deny = [];
   }
-  if (!Array.isArray(deny) || !deny.length) return "the list of credential places (it could not be loaded)";
+  if (!Array.isArray(deny) || !deny.length) return null;
   const home = os.homedir();
-  const real = (/** @type {string} */ p) => {
-    try {
-      return fs.realpathSync.native(p);
-    } catch {
-      return path.resolve(p);
-    }
-  };
-  const under = (/** @type {string} */ f, /** @type {string} */ top) => f === top || f.startsWith(top.endsWith(path.sep) ? top : `${top}${path.sep}`);
-  const root = real(dir);
-  for (const d of [...deny, ...extra]) {
-    const abs = real(d.startsWith("~/") ? path.join(home, d.slice(2)) : d === "~" ? home : d);
-    if (under(abs, root) || under(root, abs)) return abs;
+  return [...deny, ...extra].map((d) => realPath(d.startsWith("~/") ? path.join(home, d.slice(2)) : d === "~" ? home : d));
+}
+
+/** A path as it really is (links followed); as written when it is not there. */
+function realPath(/** @type {string} */ p) {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
   }
+}
+
+/**
+ * The credential place a path holds or sits in, or null (FOL-616). Both ways: a search from the home folder would walk
+ * into ~/.ssh, and a read of ~/.ssh/id_rsa is inside it. The path's own links are followed, and so are its parents'.
+ * @param {string} p @param {readonly string[]} places
+ */
+export function overlapOf(p, places) {
+  let at = path.resolve(p);
+  // A path that is not there yet: its nearest parent that is, then the rest as written.
+  let rest = "";
+  while (!fs.existsSync(at) && path.dirname(at) !== at) {
+    rest = rest ? path.join(path.basename(at), rest) : path.basename(at);
+    at = path.dirname(at);
+  }
+  const root = rest ? path.join(realPath(at), rest) : realPath(at);
+  const under = (/** @type {string} */ f, /** @type {string} */ top) => f === top || f.startsWith(top.endsWith(path.sep) ? top : `${top}${path.sep}`);
+  for (const abs of places) if (under(abs, root) || under(root, abs)) return abs;
   return null;
+}
+
+/**
+ * When the walls could not be put up (FOL-616), whether this folder may still be read without them: not when it holds,
+ * or sits inside, a place credentials live — the very thing the walls would have kept out. The path that overlaps, or null.
+ * @param {string} dir @param {readonly string[]} [extra]
+ */
+export async function credentialOverlap(dir, extra = []) {
+  const places = await credentialPlaces(extra);
+  if (!places) return "the list of credential places (it could not be loaded)";
+  return overlapOf(dir, places);
 }
 
 /** A site as the sandbox takes it: `api.example.com` or `*.example.com`; else null. */

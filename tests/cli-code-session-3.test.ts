@@ -2677,6 +2677,19 @@ test("FOL-616: with no sandbox, only an allowlist of tools goes on — a tool no
   assert.equal(wallsDownRefusal(s, "Bash", { job: "b1" }), null, "reading an earlier job's output runs nothing new");
   assert.ok(wallsDownRefusal(s, "Bash", { job: "b1", stdin: "rm -rf .\n" }), "typing into a job is a command");
   const held = { wallsDown: { refused: "x", readsHeld: "/Users/me/.ssh" } };
-  for (const no of ["Read", "Glob", "Grep", "cloud_jobs"]) assert.match(String(wallsDownRefusal(held, no, {})), /overlaps \/Users\/me\/\.ssh/, no);
+  for (const no of ["Read", "Glob", "Grep"]) assert.match(String(wallsDownRefusal(held, no, {})), /overlaps \/Users\/me\/\.ssh/, no);
   assert.equal(wallsDownRefusal(held, "ask_person", {}), null);
+  // A held folder does not stop a cloud job that takes no folder, nor collecting one (Codex r2): canUseTool refuses folder jobs.
+  assert.equal(wallsDownRefusal(held, "cloud_jobs", { folder: false, tasks: ["x"] }), null);
+  // Each read's own target (Codex r2): a credential place outside the folders is not read, whoever said yes.
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-proj-")));
+  const keys = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-keys-")));
+  fs.writeFileSync(path.join(keys, "id_rsa"), "secret");
+  const per = { dir: project, wallsDown: { refused: "x", readsHeld: null, places: [keys] } };
+  assert.match(String(wallsDownRefusal(per, "Read", { file_path: path.join(keys, "id_rsa") })), /overlaps .*where credentials live/);
+  assert.match(String(wallsDownRefusal(per, "Grep", { pattern: "BEGIN", path: path.dirname(keys) })), /overlaps/, "a search that would walk into it");
+  assert.match(String(wallsDownRefusal(per, "Glob", { pattern: `${keys}/**` })), /overlaps/, "an absolute pattern");
+  assert.match(String(wallsDownRefusal(per, "Read", { file_path: path.join(keys, "not-there-yet") })), /overlaps/, "a path not there yet");
+  assert.equal(wallsDownRefusal(per, "Read", { file_path: path.join(project, "a.md") }), null, "a file of the project is read");
+  assert.equal(wallsDownRefusal(per, "Grep", { pattern: "x" }), null, "a search of the folder itself");
 });
