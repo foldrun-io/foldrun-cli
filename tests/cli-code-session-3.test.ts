@@ -1566,9 +1566,9 @@ test("ask_person in a local turn (FOL-314): a list of choices, an answer of one'
   try {
     let at = await t.until(/\w ❯ /);
     t.send("style the button\r");
-    at = await t.until(/the agent asks you:[\s\S]*Which colour for the button\?[\s\S]*1\. red[\s\S]*2\. green[\s\S]*3\. type my own answer/, at, 30_000);
+    at = await t.until(/\? Which colour for the button\?[\s\S]*1\. red[\s\S]*2\. green[\s\S]*3\. type my own answer/, at, 30_000);
     t.send("2");
-    at = await t.until(/answered: green[\s\S]*And the border\?[\s\S]*type my own answer/, at, 30_000);
+    at = await t.until(/↳ green[\s\S]*And the border\?[\s\S]*type my own answer/, at, 30_000);
     t.send("3");
     at = await t.until(/your answer:/, at, 30_000);
     t.send("a dashed one\r");
@@ -1690,9 +1690,9 @@ test("a cloud agent's question in a cloud turn (FOL-298): shown as a list here, 
     t.send("pick a database\r");
     at = await t.until(/send it\? \[y\]es/, at, 30_000);
     t.send("y\r");
-    at = await t.until(/coder \(in the cloud\) asks you:[\s\S]*Which database\?[\s\S]*1\. Postgres[\s\S]*2\. SQLite[\s\S]*type my own answer/, at, 30_000);
+    at = await t.until(/coder \(in the cloud\) asks:[\s\S]*Which database\?[\s\S]*1\. Postgres[\s\S]*2\. SQLite[\s\S]*type my own answer/, at, 30_000);
     t.send("2");
-    at = await t.until(/answered: SQLite/, at, 15_000);
+    at = await t.until(/↳ SQLite/, at, 15_000);
     at = await t.until(/Using SQLite\./, at, 30_000);
     assert.deepEqual(answered, { question: "q-1", answer: "SQLite" });
     at = await t.until(/\w ❯ /, at, 30_000); // the turn is over: /quit is a command, not a line typed into it
@@ -1804,7 +1804,7 @@ test("a cloud agent's question answered elsewhere (FOL-298): the one on the scre
     t.send("pick a database\r");
     at = await t.until(/send it\? \[y\]es/, at, 30_000);
     t.send("y\r");
-    at = await t.until(/coder \(in the cloud\) asks you:[\s\S]*type my own answer/, at, 30_000);
+    at = await t.until(/coder \(in the cloud\) asks:[\s\S]*type my own answer/, at, 30_000);
     at = await t.until(/answered elsewhere, or no longer asked/, at, 30_000);
     at = await t.until(/\w ❯ /, at, 30_000);
     assert.equal(posted, false, "nothing sent for a question already answered");
