@@ -13396,8 +13396,9 @@ export function stepFailureLines(step) {
   const out = [];
   const f = step?.failure;
   if (f?.kind) out.push(`failed: ${f.kind}${f.message ? ` — ${firstLine(f.message, 100)}` : ""}`);
-  const tries = (Array.isArray(step?.tries) ? step.tries : []).map((t, i) => (t?.failure?.kind ? `try ${i + 1}: ${t.failure.kind}` : null)).filter(Boolean);
-  if (tries.length > 1 || (tries.length && !f?.kind)) out.push(tries.join(" · "));
+  const failed = (Array.isArray(step?.tries) ? step.tries : []).map((t, i) => (t?.failure?.kind ? { kind: t.failure.kind, line: `try ${i + 1}: ${t.failure.kind}` } : null)).filter(Boolean);
+  // A lone failed try only when it adds something: no step failure, or another kind.
+  if (failed.length > 1 || (failed.length === 1 && (!f?.kind || failed[0].kind !== f.kind))) out.push(failed.map((t) => t.line).join(" · "));
   return out;
 }
 

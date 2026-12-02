@@ -44,4 +44,5 @@ test("stepFailureLines: nothing for a step that did not fail or an older platfor
   assert.deepEqual(stepFailureLines({ status: "failed", tries: [{ status: "failed", error: "x" }] }), [], "a platform from before FOL-657");
   assert.deepEqual(stepFailureLines({ failure: failure("memory", "Out of memory.") , tries: [{ failure: failure("memory", "x") }] }), ["failed: memory — Out of memory."], "one failed try says nothing more than the step");
   assert.deepEqual(stepFailureLines({ tries: [{ failure: failure("model", "x") }, { status: "completed" }] }), ["try 1: model"], "a step that recovered still shows the try that failed");
+  assert.deepEqual(stepFailureLines({ failure: failure("budget", "Over budget."), tries: [{ failure: failure("model", "x") }] }), ["failed: budget — Over budget.", "try 1: model"], "a lone try of another kind is said (Codex)");
 });
