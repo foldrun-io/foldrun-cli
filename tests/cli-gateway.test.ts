@@ -7,15 +7,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at, cli } from "./fake-platform.ts";
 
-test("keys create --gateway posts { purpose: gateway, capUsd, dailyUsd } and prints the key once, with the Claude Code lines", async () => {
+test("keys create --gateway posts { purpose: gateway, credential: account, capUsd, dailyUsd } and prints the key once, with the Claude Code lines", async () => {
   const s = await serve({
-    "POST /v1/keys": () => ({ ok: true, key: "mda_gwsecret", id: "g1", prefix: "mda_gwsecre", purpose: "gateway", capUsd: 20, dailyUsd: 5, expiresAt: "2027-02-08T00:00:00Z", gatewayUrl: "https://gateway.example.test" }),
+    "POST /v1/keys": () => ({ ok: true, key: "mda_gwsecret", id: "g1", prefix: "mda_gwsecre", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: 5, expiresAt: "2027-02-08T00:00:00Z", gatewayUrl: "https://gateway.example.test" }),
   });
   const r = await at(s.url, "keys", "create", "laptop", "--gateway", "--cap", "20", "--daily", "5");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "laptop", purpose: "gateway", capUsd: 20, dailyUsd: 5, expires: "90d" });
-  assert.match(r.out, /✓ laptop\s+g1\s+gateway · Claude Code · \$0\.00 of \$20\.00 · \$0\.00 of \$5\.00 today/);
+  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "laptop", purpose: "gateway", credential: "account", capUsd: 20, dailyUsd: 5, expires: "90d" });
+  assert.match(r.out, /✓ laptop\s+g1\s+gateway · Claude Code · your plan, then your account's terms · \$0\.00 of \$20\.00 · \$0\.00 of \$5\.00 today/);
   assert.equal(r.out.split("mda_gwsecret").length - 1, 1, "the key is printed once");
   assert.match(r.out, /export ANTHROPIC_BASE_URL=https:\/\/gateway\.example\.test/);
   assert.match(r.out, /export ANTHROPIC_AUTH_TOKEN=<key>/, "the auth token: an API key makes Claude Code ask, with No preselected");
@@ -62,7 +62,7 @@ test("keys ls shows a gateway key's limits and what it has spent", async () => {
 });
 
 test("--gateway is a switch: a word after it is not swallowed as its value", async () => {
-  const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "mda_x", id: "g2", purpose: "gateway", capUsd: 5, dailyUsd: null, gatewayUrl: null }) });
+  const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "mda_x", id: "g2", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 5, dailyUsd: null, gatewayUrl: null }) });
   const r = await at(s.url, "keys", "create", "--gateway", "laptop", "--cap", "5");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -70,41 +70,42 @@ test("--gateway is a switch: a word after it is not swallowed as its value", asy
   assert.match(r.out, /not set on this platform yet/, "no gateway URL yet: said so");
 });
 
-test("keys create --gateway --login posts credential: login, takes no limit, and keys ls says it is not metered", async () => {
+test("one kind of key (2 Dec 2026): --login and --plan are deprecated, change nothing and say so; a key with limits is the one kind too; keys ls still names an older login key", async () => {
   const s = await serve({
-    "POST /v1/keys": () => ({ ok: true, key: "mda_login", id: "g3", purpose: "gateway", credential: "login", capUsd: null, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }),
-    "/v1/keys": () => ({ keys: [{ id: "g3", prefix: "mda_login123", label: "mine", role: "viewer", workspaces: null, purpose: "gateway", gateway: { capUsd: null, dailyUsd: null, credential: "login" }, createdAt: "2026-11-10T00:00:00Z", revokedAt: null, expiresAt: null, lastUsedAt: null }], gatewayUrl: null }),
+    "POST /v1/keys": (body: string) => {
+      const b = JSON.parse(body);
+      return { ok: true, key: "fr_gw_one", id: "g3", purpose: "gateway", credential: "account", walletUsd: null, capUsd: b.capUsd ?? null, dailyUsd: null, gatewayUrl: "https://gateway.example.test" };
+    },
+    "/v1/keys": () => ({ keys: [{ id: "g9", prefix: "mda_login123", label: "old", role: "viewer", workspaces: null, purpose: "gateway", gateway: { capUsd: null, dailyUsd: null, credential: "login" }, createdAt: "2026-11-10T00:00:00Z", revokedAt: null, expiresAt: null, lastUsedAt: null }], gatewayUrl: null }),
   });
-  const r = await at(s.url, "keys", "create", "mine", "--gateway", "--login");
-  const withCap = await at(s.url, "keys", "create", "mine", "--gateway", "--login", "--cap", "5");
+  const r = await at(s.url, "keys", "create", "mine", "--gateway", "--login", "--plan", "max");
+  const capped = await at(s.url, "keys", "create", "partner", "--gateway", "--cap", "5");
+  const odd = await at(s.url, "keys", "create", "big", "--gateway", "--login", "--plan", "ultra");
+  const planAlone = await at(s.url, "keys", "create", "p", "--gateway", "--plan", "max");
+  const loginCap = await at(s.url, "keys", "create", "lc", "--gateway", "--login", "--cap", "5");
+  const held = await at(s.url, "keys", "create", "cust", "--gateway", "--require-customer", "--cap", "5");
   const ls = await at(s.url, "keys", "ls");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "mine", purpose: "gateway", credential: "login", expires: "90d" });
-  assert.match(r.out, /pro plan · not billed per call/);
-  assert.doesNotMatch(r.out, /shows what it has spent/, "a login key has no spend to show");
-  assert.match(r.out, /the plan's usage limits apply/);
-  assert.equal(withCap.code, 1);
-  assert.match(withCap.out, /--login takes no --cap or --daily/);
-  assert.match(ls.out, /gateway · Claude Code · pro plan · not billed per call/);
-});
-
-test("keys create --gateway --login --plan max posts the plan; --plan is pro or max and goes with --login", async () => {
-  const s = await serve({
-    "POST /v1/keys": () => ({ ok: true, key: "mda_max", id: "g4", purpose: "gateway", credential: "login", plan: "max", capUsd: null, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }),
-  });
-  const r = await at(s.url, "keys", "create", "big", "--gateway", "--login", "--plan", "max");
-  const odd = await at(s.url, "keys", "create", "big", "--gateway", "--login", "--plan", "ultra");
-  const noLogin = await at(s.url, "keys", "create", "big", "--gateway", "--cap", "5", "--plan", "max");
-  s.close();
-  assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "big", purpose: "gateway", credential: "login", plan: "max", expires: "90d" });
-  assert.match(r.out, /max plan · not billed per call/);
+  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "mine", purpose: "gateway", credential: "account", expires: "90d" }, "no login credential, no plan sent");
+  assert.match(r.out, /--login and --plan are deprecated and changed nothing/);
+  assert.match(r.out, /your plan, then your account's terms/);
+  assert.equal(capped.code, 0, capped.out);
+  assert.deepEqual(JSON.parse(s.seen[1].body), { label: "partner", purpose: "gateway", credential: "account", capUsd: 5, expires: "90d" });
   assert.equal(odd.code, 1);
   assert.match(odd.out, /--plan is pro or max/);
-  assert.equal(noLogin.code, 1);
-  assert.match(noLogin.out, /--plan goes with --login/);
-  assert.equal(s.seen.length, 1, "nothing else was sent");
+  assert.match(capped.out, /bind only calls that name an end customer/, "a subscriber's own key does not hold a cap: said before it is made");
+  assert.equal(planAlone.code, 0, planAlone.out);
+  assert.deepEqual(JSON.parse(s.seen[2].body), { label: "p", purpose: "gateway", credential: "account", expires: "90d" });
+  assert.match(planAlone.out, /--plan is deprecated and changed nothing/);
+  assert.equal(loginCap.code, 0, loginCap.out);
+  assert.deepEqual(JSON.parse(s.seen[3].body), { label: "lc", purpose: "gateway", credential: "account", capUsd: 5, expires: "90d" }, "the cap is kept, --login dropped");
+  assert.match(loginCap.out, /--login is deprecated and changed nothing/);
+  assert.equal(held.code, 0, held.out);
+  assert.deepEqual(JSON.parse(s.seen[4].body), { label: "cust", purpose: "gateway", credential: "account", requireCustomer: true, capUsd: 5, expires: "90d" });
+  assert.doesNotMatch(held.out, /bind only calls that name an end customer/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 5, "the odd --plan was refused before any request");
+  assert.match(ls.out, /gateway · Claude Code · pro plan · not billed per call/, "an older login key is still described");
 });
 
 test("keys set changes the tiers named, keeps the rest, and clears with - or --clear", async () => {
@@ -141,7 +142,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const gw = () => ({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }) });
+const gw = () => ({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }) });
 const inDir = (url: string, dir: string, ...args: string[]) => cli([...args, "--url", url, "--token", "k"], { env: { CLAUDE_CONFIG_DIR: dir } });
 
 test("keys create --gateway --claude-code writes the URL and key into a new Claude Code settings file, readable only by you", async () => {
@@ -206,7 +207,7 @@ test("--claude-code refuses a settings file it cannot safely rewrite, before any
 
 test("--claude-code on a platform with no gateway URL writes nothing and says so", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
-  const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_x", id: "g8", purpose: "gateway", capUsd: 5, dailyUsd: null, gatewayUrl: null }) });
+  const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_x", id: "g8", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 5, dailyUsd: null, gatewayUrl: null }) });
   const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "5", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -233,7 +234,7 @@ test("--claude-code writes from the file as it is after the key is made, so a ch
   fs.writeFileSync(file, JSON.stringify({ model: "opus" }));
   const s = await serve({ "POST /v1/keys": () => {
     fs.writeFileSync(file, JSON.stringify({ model: "sonnet", theme: "dark" }));
-    return { ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" };
+    return { ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" };
   } });
   const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
   s.close();
@@ -247,7 +248,7 @@ test("--claude-code: a file broken after the key is made is left alone, and the 
   fs.writeFileSync(file, "{}");
   const s = await serve({ "POST /v1/keys": () => {
     fs.writeFileSync(file, "{ broken");
-    return { ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" };
+    return { ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" };
   } });
   const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
   s.close();
@@ -356,17 +357,16 @@ test("keys create --gateway --account posts credential account with its wallet b
   assert.match(planOnly.out, /your plan, then your account's terms/);
 });
 
-test("--wallet goes with --account; --account and --login are refused together; a bad --wallet is refused — all before any request", async () => {
-  const s = await serve({ "POST /v1/keys": () => ({ ok: true }) });
-  const lone = await at(s.url, "keys", "create", "x", "--gateway", "--daily", "5", "--wallet", "3");
-  const both = await at(s.url, "keys", "create", "x", "--gateway", "--account", "--login");
+test("--wallet needs no --account any more (one kind of key); a bad --wallet is refused before any request", async () => {
+  const s = await serve({ "POST /v1/keys": (body: string) => ({ ok: true, key: "fr_gw_w", id: "w1", purpose: "gateway", credential: "account", walletUsd: JSON.parse(body).walletUsd, capUsd: null, dailyUsd: 5, gatewayUrl: "https://gateway.example.test" }) });
   const bad = await at(s.url, "keys", "create", "x", "--gateway", "--account", "--daily", "5", "--wallet", "-1");
-  s.close();
-  for (const r of [lone, both, bad]) assert.equal(r.code, 1, r.out);
-  assert.match(lone.out, /--wallet goes with --account/);
-  assert.match(both.out, /--account or --login, not both/);
+  assert.equal(bad.code, 1, bad.out);
   assert.match(bad.out, /--wallet is a number of dollars from 0/);
   assert.equal(s.seen.length, 0);
+  const lone = await at(s.url, "keys", "create", "x", "--gateway", "--daily", "5", "--wallet", "3");
+  s.close();
+  assert.equal(lone.code, 0, lone.out);
+  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "x", purpose: "gateway", credential: "account", walletUsd: 3, dailyUsd: 5, expires: "90d" });
 });
 
 test("keys set <id> --wallet <usd> sends walletUsd alone; keys ls shows an account key's credits against its budget", async () => {
