@@ -282,7 +282,8 @@ test("-p on a colour terminal: the thinking stays dim, with no teal or italics, 
     assert.ok(!r.includes(`${ESC}[3m`) && !r.includes(rgbSgr(HUE.thought, false)), `not italic, not teal: ${JSON.stringify(r)}`);
   }
   assert.doesNotMatch(out, /48;/, "no band in a script's run");
-  assert.match(out, /The shown answer\.\r\n\r\n {2}\u001b\[1m\u001b\[38;5;78m✓ done/, "one blank line, then ✓ done, as before FOL-568");
+  // The mark green, the word grey (FOL-675: one quiet grey for the done line).
+  assert.match(out, /The shown answer\.\r\n\r\n {2}\u001b\[38;5;78m✓\u001b\[0m \u001b\[38;5;102mdone/, "one blank line, then ✓ done, as before FOL-568");
 });
 
 test("/model theme light, a restart, /model theme auto: the theme is gone and another preference stays", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
