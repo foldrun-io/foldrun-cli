@@ -55,9 +55,10 @@ authorization server (Keycloak) and against recorded provider answers.
 | Client secret (Basic or body), or a public app | RFC 6749 §2.3.1 | Supported | Registered apps choose `none`, `client_secret_post` or `client_secret_basic`. |
 | Authorization server and resource metadata | RFC 8414, RFC 9728 | Supported | `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`. |
 | Dynamic registration and client metadata documents | RFC 7591, CIMD | Supported | An app registers itself, or names itself by an https URL. |
-| Resource indicators | RFC 8707 | Supported | Tokens are bound to /v1/mcp. |
+| Resource indicators | RFC 8707 | Supported | Two resources, one server: /v1/mcp and the REST API (/v1). A token opens only the one it was issued for; one `resource` per request. |
 | Issuer in the authorization response | RFC 9207 | Supported | Every answer carries `iss`. |
 | Revocation endpoint | RFC 7009 | Supported | `POST /v1/mcp/oauth/revoke`: an app ends its own connection. |
+| OAuth apps for the REST API, with scopes | OAuth 2.1, RFC 6749 §3.3, RFC 6750 §3.1 | Supported | A third-party app calls /v1 as the person who approved it, with the scopes they ticked (`account:read`, `workspaces:read`, `runs:read`, `storage:read`, `workspaces:write`, `flows:run`, `storage:write`), never above their role or outside their projects. `fapp_at_` / `fapp_rt_` tokens, checked again at every call; Settings → API keys → Connected apps, or `foldrun mcp connections <id>`, inspects and ends it. |
 | Client credentials for machine clients | RFC 6749 §4.4 | Supported | An admin registers a machine client (Settings, or `foldrun mcp clients add`) with a role, projects and access; no refresh token; disconnecting it makes it `invalid_client`. |
 | Signed client assertion (private_key_jwt) | RFC 7523 §2.2 | Supported | Apps that register `jwks` or `jwks_uri` sign in with assertions; each `jti` is used once. |
 

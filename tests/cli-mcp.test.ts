@@ -133,7 +133,7 @@ test("a stray argument is refused, and nothing reaches stdout", async () => {
   try {
     const r = await mcp(s.url, [], ["extra"]);
     assert.notEqual(r.code, 0);
-    assert.match(r.stderr, /its verbs are connections, disconnect/);
+    assert.match(r.stderr, /its verbs are connections \[<id>\], disconnect/);
     assert.equal(r.stdout, "");
   } finally {
     s.close();
@@ -234,7 +234,34 @@ test("mcp connections lists the AI apps connected over OAuth; mcp disconnect end
 
     const wrong = await at(s.url, "mcp", "frobnicate");
     assert.notEqual(wrong.code, 0);
-    assert.match(wrong.out, /its verbs are connections, disconnect/);
+    assert.match(wrong.out, /its verbs are connections \[<id>\], disconnect/);
+  } finally {
+    s.close();
+  }
+});
+
+test("mcp connections shows a REST API app's scopes; mcp connections <id> inspects one", async () => {
+  const { at } = await import("./fake-platform.ts");
+  const row = { id: "g2", client: "Reports Inc", clientId: "fmcp_c_y", redirectHost: "reports.example", person: "vic@acme.test", role: "viewer", workspaces: ["desk"], access: "read", resource: "api", scopes: ["workspaces:read", "runs:read"], createdAt: "2026-12-01T04:00:00Z", lastUsedAt: "2026-12-02T05:30:00Z", revokedAt: null };
+  const s = await serve({
+    "GET /v1/mcp/connections": () => ({ connections: [row], everyone: false }),
+    "GET /v1/mcp/connections/g2": () => ({ connection: { ...row, machine: false, revokedBy: null, liveTokens: { access: 1, refresh: 1 } } }),
+  });
+  try {
+    const ls = await at(s.url, "mcp", "connections");
+    assert.equal(ls.code, 0, ls.out);
+    assert.match(ls.out, /Reports Inc .*REST API: workspaces:read runs:read .*desk/);
+    const one = await at(s.url, "mcp", "connections", "g2");
+    assert.equal(one.code, 0, one.out);
+    assert.match(one.out, /signed in to\s+the REST API/);
+    assert.match(one.out, /scopes\s+workspaces:read runs:read/);
+    assert.match(one.out, /live tokens\s+1 access, 1 refresh/);
+    assert.match(one.out, /foldrun mcp disconnect g2/);
+    assert.ok(s.seen.some((x) => x.method === "GET" && x.url === "/v1/mcp/connections/g2"));
+    const json = await at(s.url, "mcp", "connections", "g2", "--json");
+    assert.deepEqual(JSON.parse(json.out.slice(json.out.indexOf("{"))).liveTokens, { access: 1, refresh: 1 });
+    const two = await at(s.url, "mcp", "connections", "g2", "g3");
+    assert.notEqual(two.code, 0);
   } finally {
     s.close();
   }
