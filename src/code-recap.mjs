@@ -36,14 +36,39 @@ export function goalLeftOf(/** @type {unknown} */ reply) {
   return /^GOAL NOT MET\b[:\s—-]*(.*)$/.exec(last)?.[1]?.trim() ?? "";
 }
 
-/** The text of a message's content: a string, or its text blocks; never a tool's result or a note the session added. */
-function textOf(/** @type {any} */ content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((b) => b && b.type === "text" && typeof b.text === "string")
-    .map((b) => String(b.text))
-    .filter((t) => !t.startsWith("[") && !t.startsWith("The conversation history before this point was compacted"))
+/** Where koder's carried part of a conversation ends and the person's own message begins (code-context carryNote). */
+const CARRY_END = "(end of the earlier part — the person's message follows)";
+
+/**
+ * Whether a paragraph is a note the session put in front of the person's words, not something they typed: the
+ * bracketed notes koder writes (a goal, a todo list, an image sent, a cloud job's result, …) — each starts with one of
+ * these words and closes its bracket on its first line or at its end — and the record of a `!` command. A message of
+ * the person's own that starts with a bracket, such as "[release] check the build", is not one (Codex).
+ */
+export function isSessionNote(/** @type {string} */ p) {
+  const t = p.trim();
+  if (/^The person (ran `|took back )/.test(t)) return true;
+  if (!/^\[(The |This session |A cloud job |Cloud job|Sent with this message |You were started by |… )/.test(t)) return false;
+  return t.endsWith("]") || (t.split("\n")[0] ?? "").trimEnd().endsWith("]");
+}
+
+/** What the person typed, out of a message as the session sent it: the carried earlier part and the notes before it left out. */
+export function personText(/** @type {string} */ text) {
+  let t = String(text ?? "");
+  const end = t.lastIndexOf(CARRY_END);
+  if (end >= 0) t = t.slice(end + CARRY_END.length);
+  const paras = t.split(/\n{2,}/);
+  while (paras.length && (!paras[0].trim() || isSessionNote(paras[0]))) paras.shift();
+  return paras.join("\n\n").trim();
+}
+
+/** The text of a message's content: a string, or its text blocks; never a tool's result or a compaction summary. */
+function textOf(/** @type {any} */ content, /** @type {boolean} */ person) {
+  const blocks = typeof content === "string" ? [content] : Array.isArray(content) ? content.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => String(b.text)) : [];
+  return blocks
+    .filter((t) => !t.startsWith("The conversation history before this point was compacted"))
+    .map((t) => (person ? personText(t) : t))
+    .filter(Boolean)
     .join("\n");
 }
 
@@ -84,10 +109,10 @@ export function fromConversation(messages) {
           }
         }
       }
-      const said = textOf(content).trim();
+      const said = textOf(content, true).trim();
       if (said) you = said;
     } else if (/** @type {any} */ (m).role === "assistant") {
-      const said = textOf(content).trim();
+      const said = textOf(content, false).trim();
       if (said) agent = said;
       if (Array.isArray(content)) {
         for (const b of content) {
@@ -101,11 +126,14 @@ export function fromConversation(messages) {
   return { you, agent, todos, files };
 }
 
+/** A run's statuses that are not over (commands.mjs isLive): it is still running, or waits on a person. */
+export const LIVE_JOB = new Set(["queued", "running", "waiting", "awaiting-approval"]);
+
 /**
  * The recap's lines, plain: `[label, text]` pairs the caller paints. Empty when there is nothing to say.
  * @param {{
  *   you?: string, agent?: string, turns?: number,
- *   goal?: string | null,
+ *   goal?: string | null, goalThen?: string | null,
  *   todos?: Array<{ content: string, status: string }> | null,
  *   jobs?: Array<{ agent: string, task: string, status: string, summary?: string | null }>,
  *   files?: { read: string[], changed: string[] } | null,
@@ -123,6 +151,9 @@ export function recapLines(r) {
   if (typeof r.goal === "string" && r.goal.trim()) {
     const left = goalLeftOf(r.agent ?? "");
     out.push(["goal", `${recapText(r.goal)}${left ? ` — not met yet: ${recapText(left, 100)}` : ""}`]);
+  } else if (typeof r.goalThen === "string" && r.goalThen.trim()) {
+    // The goal it had when it was left: /resume does not set it again by itself.
+    out.push(["goal then", `${recapText(r.goalThen)} — not set now: /goal sets it again`]);
   }
   const todos = Array.isArray(r.todos) ? r.todos : [];
   const open = [...todos.filter((t) => t.status === "in_progress"), ...todos.filter((t) => t.status === "pending")];
@@ -132,9 +163,10 @@ export function recapLines(r) {
     out.push(["next", `${shown.join(" · ")}${open.length > 3 ? ` · +${open.length - 3} more` : ""} (${done} of ${todos.length} done)`]);
   } else if (todos.length) out.push(["todos", `all ${todos.length} done`]);
   for (const j of (r.jobs ?? []).slice(0, 5)) {
-    const live = j.status === "running" || j.status === "queued" || j.status === "waiting";
+    const asks = j.status === "awaiting-approval";
+    const live = asks || LIVE_JOB.has(j.status);
     const what = `${recapText(j.agent, 40)}: ${recapText(j.task, 70)}`;
-    out.push([live ? "still running" : "finished while away", `${what}${live ? "" : ` — ${recapText(j.status, 20)}${j.summary ? `: ${recapText(j.summary, 80)}` : ""}`}`]);
+    out.push([live ? "still running" : "finished while away", `${what}${asks ? " — waiting for an approval" : live ? "" : ` — ${recapText(j.status, 20)}${j.summary ? `: ${recapText(j.summary, 80)}` : ""}`}`]);
   }
   if ((r.jobs ?? []).length > 5) out.push(["jobs", `+${(r.jobs ?? []).length - 5} more — /status`]);
   const files = r.files ?? { read: [], changed: [] };

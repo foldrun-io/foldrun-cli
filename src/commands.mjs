@@ -18032,11 +18032,46 @@ export async function resolvePending(s, mode) {
   return out;
 }
 
-/** The cloud jobs a conversation keeps for its recap (FOL-576): those carried from before, then this session's, the last ten. */
-function recapJobsOf(/** @type {any} */ s) {
-  const mine = (Array.isArray(s.cloudLog) ? s.cloudLog : []).map((/** @type {any} */ j) => ({ id: String(j.id), task: String(j.task ?? "").slice(0, 300), agent: String(j.agent ?? ""), ws: String(j.ws ?? ""), state: String(j.state ?? "") }));
-  const before = (Array.isArray(s.carriedJobs) ? s.carriedJobs : []).filter((/** @type {any} */ j) => !mine.some((m) => m.id === j.id));
+/**
+ * The cloud jobs a conversation keeps for its recap (FOL-576): those carried from before, then this session's, the last
+ * ten — each conversation's own only: the session's log holds the jobs of every conversation it went through (Codex).
+ */
+export function recapJobsOf(/** @type {any} */ s) {
+  const ctx = String(s.context);
+  const mine = (Array.isArray(s.cloudLog) ? s.cloudLog : []).filter((/** @type {any} */ j) => String(j.context) === ctx).map((/** @type {any} */ j) => ({ id: String(j.id), task: String(j.task ?? "").slice(0, 300), agent: String(j.agent ?? ""), ws: String(j.ws ?? ""), state: String(j.state ?? ""), context: ctx }));
+  const before = (Array.isArray(s.carriedJobs) ? s.carriedJobs : []).filter((/** @type {any} */ j) => j.context === ctx && !mine.some((m) => m.id === j.id));
   return [...before, ...mine].slice(-10);
+}
+
+/**
+ * Kept recap jobs read back, as strictly as written: a run id, plain short text — and only conversation `ctx`'s. One
+ * kept without its conversation (none written so) is taken as `ctx`'s, the conversation it was kept with.
+ * @param {unknown} list @param {string} ctx
+ */
+export function cleanRecapJobs(list, ctx) {
+  return (Array.isArray(list) ? list : [])
+    .filter((/** @type {any} */ j) => j && typeof j.id === "string" && RUN_ID_SHAPE.test(j.id) && typeof j.task === "string" && !hasControl(j.task) && typeof j.agent === "string" && !hasControl(j.agent) && (j.context === undefined || j.context === ctx))
+    .map((/** @type {any} */ j) => ({ id: j.id, task: j.task.slice(0, 300), agent: j.agent.slice(0, 80), ws: typeof j.ws === "string" && /^[A-Za-z0-9._-]{1,100}$/.test(j.ws) ? j.ws : "", state: ["queued", "running", "done", "failed"].includes(j.state) ? j.state : "done", context: ctx }))
+    .slice(-10);
+}
+
+/** The conversation a listed run belongs to: the run list names it as an object, { id } (as `foldrun runs --context` reads it); a bare id is taken too (Codex). @param {any} run */
+export const runContextId = (run) => (typeof run?.context === "string" ? run.context : typeof run?.context?.id === "string" ? run.context.id : null);
+
+/** What /resume shows of a conversation that was left (FOL-576): its goal then and its cloud jobs, kept with it in the list. */
+export function recapSnapOf(/** @type {any} */ s) {
+  const jobs = recapJobsOf(s);
+  const goal = typeof s.goal === "string" && s.goal.trim() ? s.goal.slice(0, 300) : null;
+  return goal || jobs.length ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}) } : null;
+}
+
+/** A kept recap snapshot read back: a goal of plain text, the conversation's own jobs. @param {unknown} r @param {string} ctx */
+export function cleanRecapSnap(r, ctx) {
+  if (!r || typeof r !== "object") return null;
+  const any = /** @type {any} */ (r);
+  const goal = typeof any.goal === "string" && any.goal.trim() && !hasControl(any.goal) ? any.goal.slice(0, 300) : null;
+  const jobs = cleanRecapJobs(any.jobs, ctx);
+  return goal || jobs.length ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}) } : null;
 }
 
 /**
@@ -18067,18 +18102,21 @@ async function showRecap(s, url, flags, o = {}) {
     if (!last && s.mode !== "local" && !kept.agent) {
       const got = await bounded(remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(String(s.ws))}/runs?context=${encodeURIComponent(String(s.context))}&limit=1`, {}, { seconds: 4, retry: false }).catch(() => null), 5_000, "recap: the conversation's last run", null);
       const run = Array.isArray(got?.runs) ? got.runs[0] : null;
-      if (run && run.context === s.context) {
+      if (run && runContextId(run) === s.context) {
         if (typeof s.label === "string") kept.you = s.label;
         kept.agent = typeof run.summary === "string" && run.summary ? run.summary : `its last turn: ${String(run.status ?? "unknown")}`;
       }
     }
-    // Only the jobs that were not over when the conversation was left: read again, together, bounded.
-    const open = (Array.isArray(s.carriedJobs) ? s.carriedJobs : []).filter((/** @type {any} */ j) => j.state === "queued" || j.state === "running");
+    // Only the jobs that were not over when the conversation was left: read again, together, bounded. The log keeps a
+    // run that waits for an approval as failed (cloudJobState), so those are read too, and shown only if still waiting.
+    const open = (Array.isArray(s.carriedJobs) ? s.carriedJobs : []).filter((/** @type {any} */ j) => j.context === String(s.context) && (j.state === "queued" || j.state === "running" || j.state === "failed"));
     const read = await bounded(
       Promise.all(open.map(async (/** @type {any} */ j) => {
         try {
           const run = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(j.ws || String(s.ws))}/runs/${encodeURIComponent(j.id)}`, {}, { seconds: 4, retry: false });
-          return { agent: j.agent || "cloud job", task: j.task, status: String(run?.status ?? "unknown"), summary: typeof run?.summary === "string" ? run.summary : null };
+          const status = String(run?.status ?? "unknown");
+          if (j.state === "failed" && status !== "awaiting-approval") return null;
+          return { agent: j.agent || "cloud job", task: j.task, status, summary: typeof run?.summary === "string" ? run.summary : null };
         } catch {
           return null;
         }
@@ -18093,6 +18131,7 @@ async function showRecap(s, url, flags, o = {}) {
       agent: last ? last.agent : kept.agent,
       turns: Array.isArray(s.transcript) && s.transcript.length ? s.transcript.length : undefined,
       goal: typeof s.goal === "string" ? s.goal : null,
+      goalThen: typeof s.goalThen === "string" ? s.goalThen : null,
       todos: Array.isArray(s.todos) && s.todos.length ? s.todos : kept.todos,
       jobs: /** @type {any} */ (jobs),
       files: kept.files,
@@ -25672,9 +25711,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // sign-in, platform, project and agent only.
     const was = readSessions(sessionsFile)[path.resolve(dir)];
     const mine = was && typeof was === "object" && was.owner === owner && (was.url === undefined || was.url === url) && was.ws === ws && (was.agent === undefined || was.agent === agent) ? was : null;
-    const entry = (/** @type {any} */ e) => (e && typeof e.context === "string" && /^[A-Za-z0-9._-]{1,80}$/.test(e.context) && typeof e.said === "string" && e.said && !hasControl(e.said) && typeof e.at === "string" ? { context: e.context, said: e.said.slice(0, 80), at: e.at.slice(0, 30), mode: e.mode === "local" ? "local" : "cloud", ...(e.briefed === true ? { briefed: true } : {}) } : null);
+    const entry = (/** @type {any} */ e) => (e && typeof e.context === "string" && /^[A-Za-z0-9._-]{1,80}$/.test(e.context) && typeof e.said === "string" && e.said && !hasControl(e.said) && typeof e.at === "string" ? { context: e.context, said: e.said.slice(0, 80), at: e.at.slice(0, 30), mode: e.mode === "local" ? "local" : "cloud", ...(e.briefed === true ? { briefed: true } : {}), ...(cleanRecapSnap(e.recap, e.context) ? { recap: cleanRecapSnap(e.recap, e.context) } : {}) } : null);
     if (mine) {
-      const last = mine.context !== s.context ? entry({ context: mine.context, said: typeof mine.label === "string" && mine.label ? mine.label : Array.isArray(mine.transcript) && typeof mine.transcript[0]?.you === "string" ? plainText(mine.transcript[0].you).replace(/\s+/g, " ").trim().slice(0, 80) : undefined, at: mine.at, mode: mine.lastWhere ?? mine.mode, briefed: mine.briefed }) : null;
+      const last = mine.context !== s.context ? entry({ context: mine.context, said: typeof mine.label === "string" && mine.label ? mine.label : Array.isArray(mine.transcript) && typeof mine.transcript[0]?.you === "string" ? plainText(mine.transcript[0].you).replace(/\s+/g, " ").trim().slice(0, 80) : undefined, at: mine.at, mode: mine.lastWhere ?? mine.mode, briefed: mine.briefed, recap: { goal: mine.goal, jobs: mine.jobs } }) : null;
       s.past = [last, ...(Array.isArray(mine.past) ? mine.past.map(entry) : [])].filter((e) => e && e.context !== s.context).slice(0, PAST_KEPT);
       if (mine.context === s.context && typeof mine.label === "string" && mine.label && !hasControl(mine.label)) {
         s.label = mine.label.slice(0, 80);
@@ -25701,10 +25740,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   }
   // The cloud jobs it kept for its recap (FOL-576), read as strictly as written: a run id, plain short text.
   if (carried && Array.isArray(carried.jobs)) {
-    s.carriedJobs = carried.jobs
-      .filter((/** @type {any} */ j) => j && typeof j.id === "string" && RUN_ID_SHAPE.test(j.id) && typeof j.task === "string" && !hasControl(j.task) && typeof j.agent === "string" && !hasControl(j.agent))
-      .map((/** @type {any} */ j) => ({ id: j.id, task: j.task.slice(0, 300), agent: j.agent.slice(0, 80), ws: typeof j.ws === "string" && /^[A-Za-z0-9._-]{1,100}$/.test(j.ws) ? j.ws : "", state: ["queued", "running", "done", "failed"].includes(j.state) ? j.state : "done" }))
-      .slice(-10);
+    s.carriedJobs = cleanRecapJobs(carried.jobs, String(s.context));
   }
   // A script's --cloud turn in a folder that works on this computer is one
   // turn: the folder keeps its choice and its conversation (Codex).
@@ -26240,7 +26276,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     prompt.slash = suggestions();
   };
   /** The conversation as /resume lists it, or null when nothing was said in it. */
-  const asPast = () => (typeof s.label === "string" && s.label ? { context: String(s.context), said: s.label, at: new Date().toISOString(), mode: s.lastWhere === "local" || s.lastWhere === "cloud" ? s.lastWhere : s.mode, ...(s.cloudBriefed === s.context ? { briefed: true } : {}) } : null);
+  const asPast = () => (typeof s.label === "string" && s.label ? { context: String(s.context), said: s.label, at: new Date().toISOString(), mode: s.lastWhere === "local" || s.lastWhere === "cloud" ? s.lastWhere : s.mode, ...(s.cloudBriefed === s.context ? { briefed: true } : {}), ...(recapSnapOf(s) ? { recap: recapSnapOf(s) } : {}) } : null);
   /** The current conversation goes first; `without` (the one being gone back to) is taken out before the list is cut. */
   const keepPast = (/** @type {string} */ without = "") => {
     const now = asPast();
@@ -26263,6 +26299,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     delete s.localHistory;
     delete s.lastReply;
     delete s.cloudBriefed;
+    delete s.carriedJobs;
+    delete s.goalThen;
     // Nothing of the old conversation stays in the count (Codex).
     for (const k of ["measure", "hints", "turns", "costUsd", "model", "contextTokens", "cachedTokens", "modelCalls", "secs", "goal", "goalCheck", "goalFiles", "lastRun", "todos", "privateSeen", "todosWithheld", "ledger", "lastLocalEnd", "lastLocalCached", "turnNo", "cloudOwed", "turnPart"]) delete s[k];
     s.notes = [];
@@ -26295,6 +26333,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     delete s.lastReply;
     delete s.cloudBriefed;
     if (to.briefed === true) s.cloudBriefed = s.context;
+    // What its recap shows (FOL-576): the goal and the cloud jobs it had when it was left, kept with it in the list.
+    const snap = cleanRecapSnap(to.recap, String(to.context));
+    s.carriedJobs = snap?.jobs ?? [];
+    if (snap?.goal) s.goalThen = snap.goal;
+    else delete s.goalThen;
     for (const k of ["measure", "hints", "turns", "costUsd", "model", "contextTokens", "cachedTokens", "modelCalls", "secs", "goal", "goalCheck", "goalFiles", "lastRun", "todos", "privateSeen", "todosWithheld", "ledger", "lastLocalEnd", "lastLocalCached", "turnNo", "cloudOwed", "turnPart"]) delete s[k];
     s.notes = [];
     s.transcript = [];
@@ -27475,6 +27518,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const kept = past.find((/** @type {any} */ e) => e.context === hit.context);
       // On this computer, where the line that was found is kept — whichever side the conversation was last worked on.
       goBack({ ...(kept ?? { context: hit.context, said: (hit.name ?? hit.context).slice(0, 80), at: hit.at }), mode: "local" });
+      // Where it stood (FOL-576), as for /resume <number> (Codex).
+      if (readCodePrefs().recap !== false) await showRecap(s, url, flags);
       continue;
     }
     if (name === "/resume") {

@@ -2567,3 +2567,62 @@ test("FOL-576: --continue says where the conversation stood (the last exchange, 
     s.close();
   }
 });
+
+test("FOL-576: /resume find shows where the conversation stood, as /resume <number> does (Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const replies = ["Wrote the parser in src/p.ts.", "Docs written in README.md."];
+  let n = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => sse([{ type: "text", text: replies[n++] ?? "(no more)" }]),
+  });
+  const args = ["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-rf", "--url", s.url, "--token", "k"];
+  try {
+    const t = onTerminal(args, home, { TERM: "dumb", COLUMNS: "200" });
+    try {
+      let at = await t.until(/\w ❯ /);
+      t.send("build the parser\r");
+      at = await t.until(/Wrote the parser/, at, 30_000);
+      at = await t.until(/\w ❯ /, at);
+      t.send("/resume new\r");
+      at = await t.until(/\w ❯ /, at);
+      t.send("write the docs\r");
+      at = await t.until(/Docs written/, at, 30_000);
+      at = await t.until(/\w ❯ /, at);
+      t.send("/resume find parser\r");
+      at = await t.until(/go back to which\?/, at);
+      t.send("1\r");
+      at = await t.until(/back in: build the parser[\s\S]*where it stood[\s\S]*you asked\s+build the parser[\s\S]*the agent\s+Wrote the parser in src\/p\.ts\./, at);
+      at = await t.until(/\w ❯ /, at);
+      t.send("/quit\r");
+      assert.equal(await t.done, 0);
+    } finally {
+      t.child.kill();
+    }
+  } finally {
+    s.close();
+  }
+});
+
+test("FOL-576: the recap keeps each conversation's own cloud jobs and its goal then; a listed run's conversation is its context id (Codex)", async () => {
+  const { recapJobsOf, cleanRecapJobs, recapSnapOf, cleanRecapSnap, runContextId } = await import("../src/commands.mjs");
+  const job = (id: string, context: string) => ({ id, n: 1, task: `task ${id}`, agent: "coder", ws: "desk", state: "running", context });
+  const s: any = { context: "code-a", cloudLog: [job("r-a1", "code-a"), job("r-b1", "code-b")], carriedJobs: [{ id: "r-b0", task: "t", agent: "coder", ws: "desk", state: "running", context: "code-b" }] };
+  assert.deepEqual(recapJobsOf(s).map((j: any) => j.id), ["r-a1"], "another conversation's jobs are not this one's");
+  s.goal = "ship the parser";
+  const snap: any = recapSnapOf(s);
+  assert.equal(snap.goal, "ship the parser");
+  assert.deepEqual(snap.jobs.map((j: any) => j.id), ["r-a1"]);
+  // Read back for the conversation it was kept with only.
+  assert.deepEqual((cleanRecapSnap(snap, "code-a") as any).jobs.map((j: any) => j.id), ["r-a1"]);
+  assert.equal(cleanRecapSnap({ jobs: snap.jobs }, "code-b"), null);
+  assert.deepEqual(cleanRecapJobs([{ id: "r-x", task: "t", agent: "a", state: "running" }], "code-a").map((j: any) => j.context), ["code-a"]);
+  assert.equal(cleanRecapSnap({ goal: "bad\u001b[2J" }, "code-a"), null);
+  assert.equal(runContextId({ context: { id: "code-a" } }), "code-a");
+  assert.equal(runContextId({ context: "code-a" }), "code-a");
+  assert.equal(runContextId({}), null);
+});
