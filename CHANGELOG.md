@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.4.0] — 2026-12-02
+
+- feat(code): one note says why a cloud sandbox start can take a minute (FOL-647) (#481) ([15f52db](https://github.com/foldrun-io/foldrun-cli/commit/15f52db))
+
 ## [44.3.5] — 2026-12-02
 
 ### deps
