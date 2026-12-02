@@ -1,7 +1,7 @@
 // CLI commands. Kept separate from bin/ so the environment is set before the
 // core is imported — single-workspace mode is read at module load.
 
-import { joinCmd, shareCmd, sharedCmd } from "./shared-session.mjs";
+import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, stripQuotes } from "./shared-session.mjs";
 import { writeExact, writeControl, writeFrame, writeBand, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
-import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE } from "./code-session.mjs";
+import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
 import { watchDrops, filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
@@ -2708,6 +2708,7 @@ function accountChanged(/** @type {any} */ account) {
 function promptLead(/** @type {any} */ s) {
   // The whole profile name: two that share a beginning must not look the same (Codex).
   const who = s.account?.several && s.account.profile ? `${plainText(s.account.profile)} · ` : "";
+  if (s.shared) return `${who}shared · ${clipCells(plainText(`${s.shared.account}/${s.shared.project}`), 40)}`;
   return `${who}${clipCells(plainText(s.ws), 24)}`;
 }
 
@@ -3329,9 +3330,74 @@ function credentialsWritable() {
  *  calls that fetch bytes, uploads or streams themselves (FOL-71). Without
  *  it a machine that only ran those would never renew its sign-in. */
 async function renewedToken(url, flags) {
+  const pin = flags?.[PINNED];
+  if (pin) {
+    await renewIfDue(flags);
+    // One read of the profile, after every await: identity and token come from the same record.
+    const rec = profileByName(pin.profile);
+    if (!rec || normaliseUrl(rec.url) !== pin.pinned?.url || String(rec.account ?? "") !== pin.pinned?.account || String(rec.email ?? "") !== pin.pinned?.email) {
+      throw Object.assign(new Error(`${accountChanged(pin) ?? `the profile ${pin.profile} changed`} — stopped following the shared session (it was opened as ${pin.label})`), { fatal: true, moved: true });
+    }
+    if (!rec.token) throw new Error(NOT_SIGNED_IN);
+    announce(url, flags);
+    return rec.token;
+  }
   await renewIfDue(flags);
   return tokenFor(url, flags);
 }
+
+const PINNED = Symbol("pinned identity");
+
+/**
+ * `flags` bound to one profile record: resolved once at a shared command's start; every request made with
+ * these flags goes as that profile and checks its identity first (renewedToken).
+ * @param {Record<string, any>} flags
+ */
+function pinnedFlags(flags, pin = sessionAccount(flags)) {
+  if (!pin?.profile) return flags;
+  return { ...flags, profile: pin.profile, [PINNED]: pin };
+}
+
+/** Opens an event stream of the platform in this process, with the person's sign-in: `(apiPath, lastEventId, signal) => Response`. */
+/**
+ * A platform event stream (server-sent events), opened in this process with the person's sign-in, at the same
+ * address remoteFetch uses — worked out on every open, so a failover is followed on reconnect. `method` is
+ * written at each call so web's surface-coverage scanner reads the route the CLI reaches.
+ * @param {string} url @param {Record<string, any>} flags @param {string} apiPath
+ * `afterDrop`: the last connection failed, ended early or went idle — an address in a route group moves on
+ * (switchAfterStall) from the one this stream last opened, as the other calls do after a stall.
+ * @param {{ method?: "GET", lastEventId?: string, signal?: AbortSignal, afterDrop?: boolean }} [o]
+ * Flags from pinnedFlags stop the stream on another sign-in before any request.
+ */
+async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, signal, afterDrop = false } = {}) {
+  const routes = groupOf(url) ? credentialsDir() : null;
+  const was = streamOrigins.get(url);
+  if (routes && afterDrop && was) await switchAfterStall(routes, url, was).catch(() => null);
+  const token = await renewedToken(url, flags);
+  const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
+  streamOrigins.set(url, target.origin);
+  return fetch(target, {
+    method,
+    headers: { authorization: `Bearer ${token}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": API_VERSION, ...(lastEventId ? { "last-event-id": lastEventId } : {}) },
+    signal,
+  });
+}
+
+/** The address each stream last opened, by platform address. */
+const streamOrigins = new Map();
+
+/** remoteStream as shared-session.mjs takes it: `(apiPath, lastEventId, signal, afterDrop) => Response`. */
+const sharedStream = (/** @type {string} */ url, /** @type {any} */ flags) => {
+  const pf = /** @type {any} */ (flags)[PINNED] ? flags : pinnedFlags(flags);
+  const pin = /** @type {any} */ (pf)[PINNED] ?? null;
+  const open = (/** @type {string} */ apiPath, /** @type {string | undefined} */ lastEventId, /** @type {AbortSignal | undefined} */ signal, /** @type {boolean | undefined} */ afterDrop) =>
+    remoteStream(url, pf, apiPath, { method: "GET", lastEventId, signal, afterDrop: afterDrop === true });
+  open.identityGone = () => {
+    const g = pin ? accountChanged(pin) : null;
+    return g ? `${g} — stopped following the shared session (it was opened as ${pin.label})` : null;
+  };
+  return open;
+};
 
 /**
  * A call to the platform's API, as JSON. A body that is not JSON is not the
@@ -10821,12 +10887,13 @@ async function sessionsCmd(positional, flags, layout) {
   const verb = positional[0];
   const context = positional[1];
   // The project's shared session (FOL-550): share, join, shared — choices of this command, not commands of their own.
-  const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, flags, w, "coder") };
-  if (verb === "join") return joinCmd(positional.slice(1), flags, { ...sharedDeps, ws: "" });
+  const pf = pinnedFlags(flags);
+  const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, openStream: sharedStream(url, pf), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, pf, w, "coder") };
+  if (verb === "join") return joinCmd(positional.slice(1), pf, { ...sharedDeps, ws: "" });
   const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   if (!ws) throw new Error("which project? `--to <project>` (or run it in the project's folder)");
-  if (verb === "share") return shareCmd(positional.slice(1), flags, { ...sharedDeps, ws });
-  if (verb === "shared") return sharedCmd(positional.slice(1), flags, { ...sharedDeps, ws });
+  if (verb === "share") return shareCmd(positional.slice(1), pf, { ...sharedDeps, ws });
+  if (verb === "shared") return sharedCmd(positional.slice(1), pf, { ...sharedDeps, ws });
   const base = (ctx) => `/v1/workspaces/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
   // Sessions of this project kept on this computer: the platform's list does not hold a laptop-only one (FOL-526/529).
   const mine = () => listedConversations().filter((x) => x.ws === ws);
@@ -10979,7 +11046,7 @@ async function sessionsCmd(positional, flags, layout) {
     console.log();
     return 0;
   }
-  if (verb) throw new Error('`foldrun sessions` lists the project\'s conversations; `foldrun sessions send <conversation> "…"`, `foldrun sessions messages <conversation> [--waiting | --sent | --with <other>]`, `foldrun sessions search <words>`, `foldrun sessions share <email>`, `foldrun sessions join <account>/<project>`, `foldrun sessions shared [send|pull|publish|stop]`');
+  if (verb) throw new Error('`foldrun sessions` lists the project\'s conversations; `foldrun sessions send <conversation> "…"`, `foldrun sessions messages <conversation> [--waiting | --sent | --with <other>]`, `foldrun sessions search <words>`, `foldrun sessions share <email>`, `foldrun sessions join <account>/<project>`, `foldrun sessions shared [send|watch|pull|publish|stop]`');
   // No verb: the project's conversations, the most recently used first (FOL-236).
   const limit = typeof flags.limit === "string" && /^\d+$/.test(flags.limit) ? `?limit=${flags.limit}` : "";
   const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions${limit}`);
@@ -25194,8 +25261,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // server, agent, the place the flags name and, on this computer, foldrun's engine — of this folder's and,
   // started in the home folder, the home folder's; where it works and its project come from it (FOL-491, Codex).
   const flagMode = flags.local === true || onlyHere ? "local" : flags.cloud === true ? "cloud" : null;
+  // A plain start in a folder that was left inside the shared session goes on as --continue would: its private conversation comes back.
+  const sharedName = (/** @type {any} */ v) => v && typeof v === "object" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(String(v.account)) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(String(v.project));
+  const rawEntry = readSessions(sessionsFile)[path.resolve(dir)];
+  const plainShared = flags.continue !== true && typeof flags.context !== "string" && typeof flags.task !== "string" && sharedName(rawEntry?.shared) && (typeof flags.to !== "string" || flags.to === rawEntry.ws);
+  const continuing = flags.continue === true || plainShared;
   const continued =
-    flags.continue === true
+    continuing
       ? lastSession(sessionsFile, dir, typeof flags.to === "string" ? flags.to : undefined, startedIn !== dir ? startedIn : undefined, (e) =>
           (typeof flags.context !== "string" || e.context === flags.context) &&
           (e.url === undefined || e.url === url) &&
@@ -25220,7 +25292,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // A script's turn runs in the cloud: never for a folder that chose this
   // computer, unless --cloud says so (Codex: no silent upload).
   if (typeof flags.task === "string" && mode === "local" && flags.local !== true && !onlyHere) throw new Error("this folder works on this computer — say where this script's turn runs: --local -p (here; file changes only with --yes) or --cloud -p (a copy goes to the cloud)");
-  if (asking && flags.local !== true && !onlyHere && flags.cloud !== true && !(flags.continue === true && mode)) {
+  if (asking && flags.local !== true && !onlyHere && flags.cloud !== true && !(continuing && mode)) {
     console.log(`\n  ${c.bold(c.sweep("◆ koder from foldrun.io"))}\n`);
     // Three answers (owner, 24 Nov 2026: "it has to have 3 options and the where allows to change" — FOL-263),
     // the same list as /where, the last one ticked.
@@ -25257,7 +25329,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       localOnly = true;
     }
   }
-  if (asking && flags.local !== true && !onlyHere && flags.cloud !== true && !(flags.continue === true && chosen?.mode)) console.log(`  ${c.dim("works")}  ${mode === "cloud" ? c.cyan("in the cloud") : localOnly ? c.green("on this computer only") : c.green("on this computer, agents in the cloud")}\n`);
+  if (asking && flags.local !== true && !onlyHere && flags.cloud !== true && !(continuing && chosen?.mode)) console.log(`  ${c.dim("works")}  ${mode === "cloud" ? c.cyan("in the cloud") : localOnly ? c.green("on this computer only") : c.green("on this computer, agents in the cloud")}\n`);
   // CPU and memory on this computer (FOL-240): what it allows foldrun, asked once per computer at a terminal.
   const resources = mode === "local" ? await computerBudget(asking, flags) : null;
   const engine = "foldrun";
@@ -25398,7 +25470,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   };
 
   // For turns on this computer, whatever the session is doing now: a cloud session that moves to /local keeps it.
-  if (flags.continue === true && !onlyHere && flags.local !== true ? resumed?.localOnly === true || localOnly : localOnly) /** @type {any} */ (s).localOnly = true;
+  if (continuing && !onlyHere && flags.local !== true ? resumed?.localOnly === true || localOnly : localOnly) /** @type {any} */ (s).localOnly = true;
   // Off only by the person's own word: the flag, or their environment (never a file of the folder).
   if (flags["no-sandbox"] === true || flags.sandbox === false || process.env.FOLDRUN_CODE_SANDBOX === "off") /** @type {any} */ (s).sandboxOff = true;
   // A restart (/update restart or now) hands strict approvals on (FOL-261): only ever stricter, so the variable cannot loosen anything.
@@ -25439,6 +25511,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   })())).digest("hex").slice(0, 24);
   s.owner = owner;
   const carried = resumed && resumed.owner === owner ? resumed : null;
+  // The shared session this folder was last in: its name is offered again, and reopened when it was open (a plain start).
+  // Only what the carried conversation holds; an explicit destination (--context, --to elsewhere) never reopens it.
+  if (carried && sharedName(carried.sharedLast)) s.sharedLast = { account: String(carried.sharedLast.account), project: String(carried.sharedLast.project), at: typeof carried.sharedLast.at === "string" && !Number.isNaN(Date.parse(carried.sharedLast.at)) ? carried.sharedLast.at : new Date().toISOString() };
+  // Held until it is decided: remember() keeps the marker meanwhile.
+  if (carried && sharedName(carried.shared) && typeof flags.context !== "string" && (typeof flags.to !== "string" || flags.to === carried.ws)) s.sharedPending = { account: String(carried.shared.account), project: String(carried.shared.project) };
   if (carried && Array.isArray(carried.shown)) s.shownMessages = new Set(carried.shown.filter((/** @type {unknown} */ x) => typeof x === "string"));
   // The sessions this conversation trusts (FOL-345): its own, under the same sign-in, read as strictly as written.
   if (carried && Array.isArray(carried.trusted)) {
@@ -25515,7 +25592,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // turn: the folder keeps its choice and its conversation (Codex).
   const oneTurn = typeof flags.task === "string" && (chosen?.mode === "local" || mode === "local");
   const remember = () => {
-    if (!oneTurn) rememberSession(sessionsFile, dir, { context: s.context, ws, agent, url, mode: s.mode, .../** @type {any} */ (/** @type {any} */ (s).localOnly === true ? { localOnly: true } : {}), ...(s.engine ? { engine: s.engine } : {}), ...sessionCarry(s) });
+    if (!oneTurn) rememberSession(sessionsFile, dir, { context: s.context, ws, agent, url, mode: s.mode, .../** @type {any} */ (/** @type {any} */ (s).localOnly === true ? { localOnly: true } : {}), ...(s.engine ? { engine: s.engine } : {}), ...(s.shared ? { shared: { account: s.shared.account, project: s.shared.project } } : s.sharedPending ? { shared: s.sharedPending } : {}), ...(s.sharedLast ? { sharedLast: s.sharedLast } : {}), ...(s.shared || s.sharedPending || s.sharedLast ? { owner: s.owner } : {}), ...sessionCarry(s) });
   };
   // The answers are kept now, not after a first turn: asked once (owner).
   remember();
@@ -25719,7 +25796,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     giveHint(s, kind, base, { off, print: (l) => console.log(`  ${c.amber("$")} ${c.grey(l)}\n`) });
   };
+  // While the shared session is open the private conversation is frozen.
+  const frozen = () => Boolean(s.shared);
+  const refuseFrozen = () => say("this window is the shared session — /resume to your own first");
   const runTurn = async (/** @type {"local" | "cloud"} */ where, /** @type {string} */ said, /** @type {string} */ typed = said) => {
+    if (frozen()) {
+      refuseFrozen();
+      s.turnOk = false;
+      return;
+    }
     // Before a turn that pays more than it seems (FOL-262): back after the cache expired; a very long message.
     // Each side's own conversation and cache: a one-off cloud task does not stand for the conversation here (Codex).
     const last = /** @type {any} */ (s).measure?.[where]?.at;
@@ -26042,6 +26127,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     s.past = [...(now ? [now] : []), ...(Array.isArray(s.past) ? s.past : []).filter((/** @type {any} */ e) => e.context !== s.context && e.context !== without)].slice(0, PAST_KEPT);
   };
   const fresh = () => {
+    leaveShared();
     keepPast();
     delete s.label;
     delete s.lastWhere;
@@ -26068,6 +26154,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   };
   /** Go back to an earlier conversation of this folder; the one being left is kept in its place. */
   const goBack = (/** @type {any} */ to) => {
+    leaveShared();
     // The numbers shown before no longer point where they did.
     delete s.resumeShown;
     keepPast(to.context);
@@ -26101,6 +26188,159 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     console.log(`  ${c.green("✓")} ${c.dim(`back in: ${plainText(to.said)} — the agent ${s.mode === "local" ? "on this computer" : "in the cloud"} reads that conversation again from your next message; what the other side did in it is not retold`)}\n`);
   };
   const say = (/** @type {string} */ text) => console.log(`  ${c.dim(text)}\n`);
+  // The project's shared session, opened in this window like any conversation: what is typed there is a turn of it.
+  // A line is drawn only through the open prompt's `above` (which keeps what is typed); with no prompt open it waits.
+  const sharedPrint = (/** @type {string} */ line) => {
+    if (typeof s.promptAbove === "function") s.promptAbove(line);
+    else (s.sharedHeld ??= []).push(line);
+  };
+  // Stops following the open shared session (it stays open).
+  const stopFollowing = () => {
+    s.shared?.ctrl?.abort();
+    if (s.shared?.poll) clearTimeout(s.shared.poll);
+    s.sharedHeld = [];
+  };
+  const leaveShared = () => {
+    if (!s.shared) return;
+    stopFollowing();
+    delete s.shared;
+    remember();
+  };
+  // The only way in. Nothing changes until the new session's history is read: a failure leaves the window as it was.
+  const openShared = async (/** @type {string} */ account, /** @type {string} */ project) => {
+    const at = new Date().toISOString();
+    const ctrl = new AbortController();
+    const flagsNow = pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account);
+    const read = `/v1/workspaces/${enc(project)}/shared-agent?limit=20`;
+    const state = await remoteCall(s.url, flagsNow, read);
+    // Known good: the old one is let go now.
+    stopFollowing();
+    // The history goes straight to the screen (a command is running); later lines go through sharedPrint.
+    let direct = true;
+    // Lines belong to their session: nothing is drawn once another window state replaced this one.
+    /** @type {any} */
+    let mine;
+    const view = sharedView({ c, plainText, print: (/** @type {string} */ l) => { if (s.shared !== mine) return; if (direct) console.log(l); else sharedPrint(l); } });
+    s.shared = { account, project, at, ctrl, view };
+    s.sharedLast = { account, project, at };
+    delete s.sharedPending;
+    mine = s.shared;
+    mine.flags = flagsNow;
+    console.log(`  ${c.bold(c.cyan(`shared \u00b7 ${plainText(account)}/${plainText(project)}`))}${c.dim(" \u2014 what you type goes to everyone in this project \u00b7 /resume goes back to your own conversation")}`);
+    view.history(state, 10);
+    mine.state = state;
+    direct = false;
+    // Reading the session again, for a platform with no live stream: one read at a time, 4 s after the last one ended.
+    const schedule = () => {
+      mine.poll = setTimeout(tick, 4_000);
+      mine.poll.unref?.();
+    };
+    // Another sign-in under this profile: the window leaves the shared session and fetches nothing more.
+    const moved = () => {
+      const msg = accountChanged(/** @type {any} */ (s).account);
+      if (!msg) return null;
+      return `${msg} \u2014 left the shared session (it was opened as ${/** @type {any} */ (s).account?.label ?? "this account"})`;
+    };
+    // The shared session ended from the outside (access gone, another sign-in): left, said once above the open
+    // prompt, and the prompt drawn again so it no longer reads "shared".
+    const endedNow = (/** @type {string} */ line) => {
+      leaveShared();
+      if (typeof s.promptAbove === "function") s.promptAbove(line.replace(/\n$/, ""));
+      else console.log(line);
+      s.promptRestart?.();
+    };
+    const tick = async () => {
+      if (s.shared !== mine) return;
+      const gone = moved();
+      if (gone) {
+        endedNow(`  ${c.red("\u2717")} ${plainText(gone)}\n`);
+        return;
+      }
+      try {
+        const st = await remoteCall(s.url, flagsNow, read);
+        if (s.shared === mine) { mine.state = st; view.state(st); }
+      } catch (err) {
+        const status = /** @type {any} */ (err)?.status;
+        if (status === 401 || status === 403) {
+          if (s.shared === mine) {
+            endedNow(`  ${c.red("\u2717")} you no longer have access to the shared session of ${plainText(account)}/${plainText(project)}\n`);
+          }
+          return;
+        }
+      }
+      if (s.shared === mine) schedule();
+    };
+    followShared({
+      open: (/** @type {string | undefined} */ last, /** @type {boolean | undefined} */ afterDrop, /** @type {AbortSignal | undefined} */ sig) =>
+        remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true }),
+      onState: (/** @type {any} */ st) => { mine.state = st; view.state(st); },
+      onLive: (/** @type {any} */ e) => view.live(e),
+      onDown: (/** @type {number} */ secs) => sharedPrint(c.dim(`  the live view has been down ${secs}s \u2014 reconnecting`)),
+      onUnsupported: () => {
+        if (s.shared !== mine || mine.poll) return;
+        sharedPrint(c.dim("  live lines need a newer platform \u2014 reading the session every 4 s"));
+        schedule();
+      },
+      signal: ctrl.signal,
+    }).catch((/** @type {any} */ err) => {
+      if (s.shared !== mine) return;
+      if (err?.moved) {
+        const now = accountChanged(/** @type {any} */ (s).account);
+        const msg = now ? `${now} \u2014 left the shared session (it was opened as ${/** @type {any} */ (s).account?.label ?? "this account"})` : err.message;
+        endedNow(`  ${c.red("\u2717")} ${plainText(msg)}\n`);
+        return;
+      }
+      if (err?.access) {
+        endedNow(`  ${c.red("\u2717")} you no longer have access to the shared session of ${plainText(account)}/${plainText(project)}\n`);
+        return;
+      }
+      sharedPrint(`  ${c.red("\u2717")} ${plainText(explain(err))}`);
+    });
+    // How many people share it: the members of the account who reach this project.
+    remoteCall(s.url, flagsNow, "/v1/team").then((team) => {
+      const members = Array.isArray(team?.members) ? team.members : [];
+      if (s.shared === mine) mine.people = members.filter((/** @type {any} */ m) => m?.workspaces == null || (Array.isArray(m.workspaces) && m.workspaces.includes(project))).length;
+    }, () => {});
+    remember();
+  };
+  // A line typed in the shared session: one turn of it, for everyone to see.
+  const sharedTurn = async (/** @type {string} */ prompt) => {
+    const sh = s.shared;
+    if (!sh || !prompt.trim()) return;
+    const request = crypto.randomUUID();
+    const turnFlags = sh.flags ?? pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account);
+    try {
+      // The turn runs the project's coder agent: added the way koder adds it when the project has none (asked), once.
+      if (!sh.coderChecked) {
+        await ensureCodeAgent(s.url, turnFlags, sh.project, "coder");
+        sh.coderChecked = true;
+      }
+      const answer = await remoteCall(s.url, turnFlags, `/v1/workspaces/${enc(sh.project)}/shared-agent`, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
+      if (answer?.queued) sh.view.queued(answer, sh.state);
+    } catch (err) {
+      if (/** @type {any} */ (err)?.moved) {
+        if (s.shared === sh) {
+          leaveShared();
+          console.log(`  ${c.red("\u2717")} ${plainText(/** @type {any} */ (err).message)}\n`);
+          s.promptRestart?.();
+        }
+        return;
+      }
+      if (/** @type {any} */ (err)?.code === "not_started" || /** @type {any} */ (err)?.body?.code === "not_started") {
+        say("the turn could not start — send it again");
+        s.typeAhead = prompt;
+        return;
+      }
+      console.log(`  ${c.red("\u2717")} ${plainText(explain(err))}\n`);
+    }
+  };
+  // The shared session in /resume's list: where you are, or where you were last.
+  const sharedRows = () => {
+    if (s.shared) return [{ own: true, context: s.context, said: `your own conversation${s.label ? `: ${s.label}` : ""}`, at: new Date().toISOString(), mode: s.mode }];
+    if (s.sharedLast) return [{ sharedRow: true, context: `shared:${s.sharedLast.account}/${s.sharedLast.project}`, said: `shared \u00b7 ${s.sharedLast.account}/${s.sharedLast.project}`, at: s.sharedLast.at, mode: "cloud" }];
+    return [];
+  };
+  const resumeList = async () => [...sharedRows(), ...(await cloudConversations(s))];
   /**
    * A turn, and — with a goal set — the turns after it: the agent ends each
    * reply saying whether the goal is met, and while it is not the session
@@ -26193,6 +26433,20 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   /** The /commands run beside a turn (FOL-380), in order: what comes next waits for them. */
   /** @type {Promise<void>} */
   let besideRuns = Promise.resolve();
+  // A start in the folder the window left inside the shared session: it opens again (a failure leaves the private conversation).
+  if (s.sharedPending && asking) {
+    const pending = s.sharedPending;
+    try {
+      await openShared(pending.account, pending.project);
+    } catch (err) {
+      console.log(`  ${c.red("\u2717")} ${plainText(explain(err))}\n`);
+      delete s.sharedPending;
+      remember();
+    }
+  } else if (s.sharedPending) {
+    delete s.sharedPending;
+    remember();
+  }
   for (;;) {
     await besideRuns;
     /** @type {string | null} */
@@ -26239,6 +26493,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     if (isLeave(line)) {
+      // The live view ends with the session; the folder still remembers it was in the shared one (--continue).
+      s.shared?.ctrl?.abort();
+      if (s.shared?.poll) clearInterval(s.shared.poll);
       await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
@@ -26253,7 +26510,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // those alone, under the same rules as a typed turn (each tool call asked as usual, the same spend checks).
     const due = Array.isArray(s.trustedDue) ? s.trustedDue : [];
     delete s.trustedDue;
-    if (!line && !fromQueue && due.length && autoTurnRoom(s, true)) {
+    if (!line && !fromQueue && !frozen() && due.length && autoTurnRoom(s, true)) {
       // The hour's count is written down before the turn, so leaving mid-turn does not hand the slot back (Codex).
       remember();
       s.messagesWaiting = 0;
@@ -26266,7 +26523,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       s.turnForMessages = true;
       line = "Read the message from the other session and answer it.";
     }
-    if (!line && !fromQueue && !forMessages && (s.messagesWaiting ?? 0) > 0) {
+    if (!line && !fromQueue && !forMessages && !frozen() && (s.messagesWaiting ?? 0) > 0) {
       s.messagesWaiting = 0;
       if (!(await messagesAtPrompt(s))) continue;
       forMessages = true;
@@ -26297,6 +26554,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         console.log(`  ${c.dim("!<command> runs it in the folder, e.g. !npm test — its output goes with your next message")}\n`);
         continue;
       }
+      if (frozen()) {
+        refuseFrozen();
+        continue;
+      }
       const result = await runShellLive(dir, command);
       s.notes.push(shellNote(command, result));
       console.log(`  ${c.dim(`exit ${result.code} — its output goes with your next message${s.notes.length > 1 ? ` (${s.notes.length} so far)` : ""}`)}\n`);
@@ -26308,7 +26569,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (cmd === "/update") return { auto: autoUpdateSetting().on, update: stagedUpdate(CLI_VERSION)?.version };
       // This folder's, then the project's in the cloud that it does not keep (FOL-264): numbered as /resume <n> reads them.
       if (cmd === "/resume") {
-        s.resumeShown = await cloudConversations(s);
+        s.resumeShown = await resumeList();
         return { past: s.resumeShown };
       }
       if (cmd === "/undo") {
@@ -26351,6 +26612,19 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // Both ends a terminal: a list drawn into a redirected output would wait for a key nobody can see the question for (Codex).
     // A list a choice of a list opens in turn: /setup's MCP servers (FOL-263).
     const listOf = (/** @type {string} */ n, /** @type {string} */ r) => (!r ? n : n === "/setup" && r.toLowerCase() === "mcp" ? "/setup mcp" : "");
+    // In the shared session's window only the allowed commands run; no list opens for the others.
+    if (slash && s.shared && !SHARED_WINDOW_ALLOWED.includes(name)) {
+      refuseFrozen();
+      continue;
+    }
+    // Bare /status there: the shared session and the account, nothing of the private conversation.
+    if (slash && s.shared && name === "/status" && !rest) {
+      const sh = s.shared;
+      console.log(`  ${c.cyan(`shared · ${plainText(sh.account)}/${plainText(sh.project)}${sh.people ? ` · ${sh.people} ${sh.people === 1 ? "person" : "people"}` : ""} · cloud`)}`);
+      if (s.account) console.log(`  ${c.dim("account".padEnd(13))}${plainText(s.account.label)}`);
+      console.log();
+      continue;
+    }
     if (slash && !beside && listOf(name, rest) && codeInteractive && process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === "function") {
       let dropped = false;
       let key = listOf(name, rest);
@@ -26389,6 +26663,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     // /quit picked from /help's list leaves as typed /quit does (Codex).
     if (name === "/quit" && !rest) {
+      s.shared?.ctrl?.abort();
+      if (s.shared?.poll) clearTimeout(s.shared.poll);
       await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
@@ -26441,13 +26717,18 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/setup" && w0 === "dirs") [name, rest] = ["#add-dir", after];
       else if (name === "/setup" && w0 === "check" && !after) [name, rest] = ["#doctor", ""];
     }
+    // In the shared session's window only the allowed commands run (the final name, after the aliases).
+    if (s.shared && !sharedWindowAllows(name, rest)) {
+      refuseFrozen();
+      continue;
+    }
     // Words a command does not take are said back, never dropped (Codex).
     if (name === "/status" && rest && !/^(?:line|jobs|attribution|compact)(?:\s+(?:on|off))?$/i.test(rest)) {
       say(`/status has no ${plainText(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off`);
       continue;
     }
     if (name === "/sessions" && rest) {
-      say(`/sessions has no ${plainText(rest)} — /sessions list · jobs · <id> · send <id> <text> · read · trust [<id>] · untrust <id> · share <email> · join <account>/<project> · shared [send|pull|publish|stop]`);
+      say(`/sessions has no ${plainText(rest)} — /sessions list · jobs · <id> · send <id> <text> · read · trust [<id>] · untrust <id> · share <email> · join <account>/<project> · shared [send|watch|pull|publish|stop]`);
       continue;
     }
     if (name === "/setup") {
@@ -26842,13 +27123,31 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (name === "#shared") {
       // The project's shared session (FOL-550), the same as `foldrun sessions share|join|shared` in a terminal.
       const [what = "shared", ...words] = rest.split(/\s+/).filter(Boolean);
-      const deps = { url: s.url, ws: s.ws, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(s.url, s.flags ?? {}, w, "coder") };
+      const sf = s.shared?.flags ?? pinnedFlags(s.flags ?? {}, s.account);
+      const deps = { url: s.url, ws: s.shared?.project ?? s.ws, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, openStream: sharedStream(s.url, sf), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(s.url, sf, w, "coder") };
       // The words after `send` are one prompt, as typed.
       const args = what === "shared" && words[0] === "send" ? ["send", rest.replace(/^shared\s+send\s*/, "")] : words;
+      const opening = what === "join" || (what === "shared" && (!args.length || args[0] === "watch" || args[0] === "send"));
+      if (opening && (beside || s.queue?.length)) {
+        say("finish or stop the turn first — then /sessions shared");
+        continue;
+      }
       try {
-        if (what === "share") await shareCmd(args, s.flags ?? {}, deps);
-        else if (what === "join") await joinCmd(args, s.flags ?? {}, deps);
-        else await sharedCmd(args, s.flags ?? {}, deps);
+        if (what === "share") await shareCmd(args, sf, deps);
+        else if (what === "join") await joinCmd(args, sf, { ...deps, onJoined: (/** @type {any} */ code) => openShared(code.account, code.project) });
+        else if (!args.length || args[0] === "watch" || args[0] === "send") {
+          // The shared session opens in this window; a line typed there is a turn.
+          const text = args[0] === "send" ? stripQuotes(args.slice(1).join(" ")) : "";
+          if (args[0] === "send" && !text) throw new Error('/sessions shared send "what to do"');
+          if (args[0] !== "send" && s.shared) {
+            // Reopen the one this window is in, not the window's own project.
+            await openShared(s.shared.account, s.shared.project);
+          } else if (!s.shared) {
+            const me = await remoteCall(s.url, sf, "/v1/me");
+            await openShared(String(me?.account ?? ""), s.ws);
+          }
+          if (args[0] === "send") await sharedTurn(text);
+        } else await sharedCmd(args, sf, deps);
       } catch (err) {
         say(`${c.red("✗")} ${plainText(err instanceof Error ? err.message : String(err))}`);
       }
@@ -26870,7 +27169,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         .filter(([folder, e]) => folder !== path.resolve(dir) && e && typeof e.context === "string" && e.ws === ws && (e.url === undefined || e.url === url))
         .sort((a, b) => String(b[1].at ?? "").localeCompare(String(a[1].at ?? "")))
         .slice(0, 12);
-      console.log(`  ${c.white(plainText(s.context))} ${c.dim("— this session; give this id to whoever should message it")}`);
+      if (s.shared) console.log(`  ${c.bold(`shared · ${plainText(s.shared.account)}/${plainText(s.shared.project)}`)}${c.dim(" — this window")}`);
+      console.log(`  ${c.white(plainText(s.context))} ${c.dim(s.shared ? "— your own conversation (/resume goes back to it)" : "— this session; give this id to whoever should message it")}`);
+      if (!s.shared && s.sharedLast) console.log(`  ${c.bold(`shared · ${plainText(s.sharedLast.account)}/${plainText(s.sharedLast.project)}`)}${c.dim(" — open: /resume, or /sessions shared")}`);
       for (const [folder, e] of others) console.log(`  ${c.bold(plainText(String(e.context)))} ${c.dim(`${plainText(homeTilde(folder))} · ${e.mode === "local" ? "on this computer" : "in the cloud"}${e.at ? ` · last used ${String(e.at).slice(0, 10)}` : ""}`)}`);
       say(`${others.length ? "" : `no other session of ${ws} on this computer — a session on another machine shows its id in its header and on /status. `}/sessions send <id> <text> messages one; the agent can too when you ask it (it shows you the message first); /sessions read shows what came in; /sessions trust <id> lets one's messages in without asking`);
       continue;
@@ -27036,7 +27337,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       const hit = found.hits[k - 1].conversation;
       if (hit.context === s.context) {
-        say("that is this conversation");
+        if (s.shared) {
+          leaveShared();
+          say("back in your own conversation");
+        } else say("that is this conversation");
         continue;
       }
       const kept = past.find((/** @type {any} */ e) => e.context === hit.context);
@@ -27050,7 +27354,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // a cloud turn in between would move another conversation into its place (Codex).
       const n0 = Number(rest);
       const shownList = Number.isInteger(n0) && n0 >= 1 && Array.isArray(s.resumeShown) ? s.resumeShown : null;
-      const past = shownList ?? (await cloudConversations(s));
+      const past = shownList ?? (await resumeList());
       if (!shownList) s.resumeShown = past;
       if (!past.length) {
         say("no earlier conversation of this folder is kept — /resume new starts a new one and keeps the one you leave");
@@ -27065,6 +27369,23 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       const to = past[n - 1];
+      // The shared session is a row of the list: leaving it is picking the row of your own conversation.
+      if (to.own === true) {
+        leaveShared();
+        delete s.resumeShown;
+        say("back in your own conversation");
+        continue;
+      }
+      if (to.sharedRow === true) {
+        // A queued line is never dropped: it would go to the shared session.
+        if (s.queue?.length) {
+          say("finish or stop the turn first — then /resume");
+          continue;
+        }
+        delete s.resumeShown;
+        await openShared(s.sharedLast.account, s.sharedLast.project).catch((/** @type {any} */ err) => say(`${c.red("✗")} ${plainText(explain(err))}`));
+        continue;
+      }
       // A conversation worked in the cloud goes on there: the cloud needs git (FOL-274, Codex). Asked before anything moves.
       if (to.mode !== "local" && !inGitRepo(dir) && !(await offerGit(dir, s))) {
         say("not gone back — that conversation is in the cloud, which needs git; this one stays");
@@ -27977,6 +28298,21 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     // \/etc/hosts … : a message that starts with a slash.
     const typedLine = line.startsWith("\\/") ? line.slice(1) : line;
+    // Typed at a shared prompt, but the shared session ended meanwhile: never sent to your own conversation unasked.
+    if (!fromQueue && !forMessages && s.promptWasShared && !s.shared) {
+      s.promptWasShared = false;
+      s.typeAhead = line;
+      say("the shared session ended — your line is back on the input; Enter sends it to your own conversation");
+      continue;
+    }
+    // In the shared session a plain line is a turn of it; the private conversation is not touched.
+    if (s.shared) {
+      if (fromQueue) say("a line queued in your own conversation is not sent to the shared session — it is dropped");
+      else if (forMessages || autoTurn) say("messages for your own session wait until you go back to it (/resume)");
+      // A line wrapped in quotes (the habit of `send "…"`) goes without them.
+      else await sharedTurn(stripQuotes(typedLine));
+      continue;
+    }
     // Something moves the moment Enter sends it: the setup before the model call is round trips to the platform.
     readySince = Date.now();
     // This turn's reads, started together now; the turn takes their answers (owner, 26 Nov 2026).
@@ -28556,7 +28892,8 @@ async function readCodeMessage(state, completer, s) {
       finish("");
       return true;
     };
-    const watching = s ? watchMessages(s, above, { onDue }) : undefined;
+    // None in the shared session: the private inbox is not polled, no auto-turn is reserved.
+    const watching = s && !s.shared ? watchMessages(s, above, { onDue }) : undefined;
     if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
       if (menu?.key(data, write)) return;
       search.feed(data, write);
@@ -28571,7 +28908,7 @@ async function readCodeMessage(state, completer, s) {
     /** @type {NodeJS.Timeout | undefined} */
     let idleTimer;
     const idleState = () => /** @type {const} */ ({
-      enabled: idleEnabled(readCodePrefs()) && s?.idleGatewayOff !== true,
+      enabled: idleEnabled(readCodePrefs()) && s?.idleGatewayOff !== true && !s?.shared,
       headless: Boolean(s?.headless) || typeof s?.flags?.task === "string",
       interactive: tty && process.stdout.isTTY === true,
       hasHistory: s?.mode === "local" && Array.isArray(s?.localHistory) && s.localHistory.length > 0,
@@ -28647,6 +28984,10 @@ async function readCodeMessage(state, completer, s) {
     const finish = (/** @type {string | null} */ v) => {
       if (settled) return;
       settled = true;
+      if (s) {
+        delete s.promptAbove;
+        delete s.promptRestart;
+      }
       clearTimeout(timer);
       clearTimeout(idleTimer);
       clearInterval(ticking);
@@ -28737,6 +29078,20 @@ async function readCodeMessage(state, completer, s) {
       s.typeAhead = "";
       s.typeAheadClosed = null;
     }
+    // The shared session's lines go above the open prompt, only through `above` (what is typed stays); held ones first.
+    if (s) {
+      // A prompt opened in the shared session: a line read after it ended is not sent anywhere unasked (the loop).
+      s.promptWasShared = Boolean(s.shared);
+      // Drawn again with nothing typed lost: only when the line is empty, else the loop's check catches it.
+      s.promptRestart = () => {
+        if (settled || rl.line || lines.length || pasting) return;
+        menu?.erase();
+        process.stdout.write("\r\x1b[2K");
+        finish("");
+      };
+      s.promptAbove = above;
+      for (const l of (s.sharedHeld ?? []).splice(0)) above(l);
+    }
     // The status line from the start, not only after a key (FOL-269).
     if (menu) setImmediate(() => !settled && menu.refresh());
     armIdle();
@@ -28816,6 +29171,7 @@ async function newMessageWaiting(s) {
  * @param {() => void} remember
  */
 async function idleCompactNow(s, remember) {
+  if (s.shared) return;
   // A gateway that did not honour foldrun-server-tools: none ended an attempt: not tried again this session.
   if (s.idleGatewayOff === true) return;
   const at = s.measure?.local?.at;

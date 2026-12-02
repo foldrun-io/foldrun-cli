@@ -192,3 +192,549 @@ test("inside koder's sandbox, a foldrun command with no sign-in says the sandbox
   const plain = run({});
   assert.match(plain.stderr + plain.stdout, /reads a running platform — `foldrun login`/);
 });
+
+// ---- FOL-690: the shared session followed live (server-sent events) ----
+
+const plain = (t: unknown) => String(t ?? "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+const noColour = new Proxy({}, { get: () => (t: string) => t }) as any;
+const ev = (event: string, data: unknown, id?: string) => `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
+test("SSE parser: chunks cut anywhere, CRLF, comments, several data lines, the last id kept", async () => {
+  const { createSseParser } = await import("../src/shared-session.mjs");
+  const got: any[] = [];
+  const p = createSseParser((e: any) => got.push(e));
+  const text = ": keepalive\r\nid: t1:1\r\nevent: live\r\ndata: {\"a\":\r\ndata: 1}\r\n\r\nevent: state\ndata: {}\n\n";
+  for (const ch of text) p.feed(ch);
+  assert.deepEqual(got, [{ event: "live", data: "{\"a\":\n1}", id: "t1:1" }, { event: "state", data: "{}", id: "t1:1" }]);
+});
+
+test("send keeps no surrounding quotes", async () => {
+  const { stripQuotes } = await import("../src/shared-session.mjs");
+  assert.equal(stripQuotes('"hi there"'), "hi there");
+  assert.equal(stripQuotes("“hi”"), "hi");
+  assert.equal(stripQuotes('say "hi"'), 'say "hi"');
+  assert.equal(stripQuotes("'x"), "'x");
+});
+
+test("followShared: reconnects after the server ends the stream, sending Last-Event-ID; 404 is unsupported", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const { stream } = await import("./fake-platform.ts");
+  const ids: (string | undefined)[] = [];
+  let n = 0;
+  const s = await serve({
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end, headers) => {
+      ids.push(headers["last-event-id"] as string | undefined);
+      n++;
+      if (n === 1) {
+        write(ev("state", STATE()));
+        write(ev("live", { turn: "t1", seq: 1, kind: "text", text: "hello" }, "t1:1"));
+        end();
+      } else write(ev("live", { turn: "t1", seq: 2, kind: "text", text: "again" }, "t1:2"));
+    }),
+  });
+  const ac = new AbortController();
+  const lives: string[] = [];
+  const states: unknown[] = [];
+  const r = await followShared({
+    open: (last: string | undefined) => fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`, { headers: last ? { "last-event-id": last } : {}, signal: ac.signal }),
+    onState: (st: unknown) => states.push(st),
+    onLive: (e: any) => { lives.push(e.text); if (lives.length === 2) ac.abort(); },
+    signal: ac.signal,
+    sleep: () => new Promise((r) => setTimeout(r, 10)),
+  });
+  s.close();
+  assert.equal(r, "stopped");
+  assert.deepEqual(lives, ["hello", "again"]);
+  assert.equal(states.length, 1);
+  assert.deepEqual(ids, [undefined, "t1:1"]);
+  const old = await serve({});
+  let said = 0;
+  const u = await followShared({ open: () => fetch(`${old.url}/v1/workspaces/desk/shared-agent/stream`), onUnsupported: () => said++, signal: new AbortController().signal });
+  old.close();
+  assert.equal(u, "unsupported");
+  assert.equal(said, 1);
+});
+
+test("followShared: a refused stream (403) is said, never retried", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => failing(403, { error: "no" }) });
+  await assert.rejects(followShared({ open: () => fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`), signal: new AbortController().signal }), /403/);
+  s.close();
+  assert.equal(s.seen.length, 1);
+});
+
+test("sharedView: history once, then a turn's start, its words and tools, one end line; a waiting turn waits", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const v = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const t1 = { id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a login page", status: "done", answer: "added it", revision: 1, at: "x" };
+  v.history({ ...STATE([t1]), revision: 1 }, 10);
+  assert.deepEqual(out.splice(0), ["  Ana: add a login page", "    added it", "  → revision 1"]);
+  // Nothing printed twice.
+  v.state({ ...STATE([t1]), revision: 1 });
+  assert.deepEqual(out.splice(0), []);
+  const t2 = { id: "t2", kind: "turn", by: "Bijan", mine: false, prompt: "fix the header", status: "running", revision: null, at: "x" };
+  v.state({ ...STATE([t1, t2], { by: "Bijan" }), revision: 1 });
+  v.live({ turn: "t2", seq: 1, kind: "text", text: "Looking at it." });
+  v.live({ turn: "t2", seq: 2, kind: "tool", tool: "Read", title: "Read src/header.tsx" });
+  v.live({ turn: "t2", seq: 3, kind: "tool_end", tool: "Read", title: "Read src/header.tsx", ok: true });
+  // Mine, typed during Bijan's turn: waits, then starts with its own line.
+  v.queued({ ok: true, turn: "t3", queued: true, position: 1 }, STATE([t1, t2], { by: "Bijan" }));
+  const t3w = { id: "t3", kind: "turn", by: "Me", mine: true, prompt: "then add tests", status: "waiting", revision: null, at: "x" };
+  v.state({ ...STATE([t1, { ...t2, status: "done", answer: "Looking at it.", revision: 1 }, t3w]), revision: 1 });
+  v.state({ ...STATE([t1, { ...t2, status: "done", answer: "Looking at it.", revision: 1 }, { ...t3w, status: "running" }]), revision: 1 });
+  assert.deepEqual(out, [
+    "  Bijan: fix the header",
+    "    Looking at it.",
+    "    ⏺ Read src/header.tsx",
+    "  waits for Bijan's turn",
+    "  no code changed",
+    "  you: then add tests",
+  ]);
+});
+
+test("shared send: follows the stream — a queued turn waits, then its words, then it ends (no polling)", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const run = { id: "t9", kind: "turn", by: "Ana", mine: false, prompt: "big job", status: "running", revision: null, at: "x" };
+  const mine = { id: "t10", kind: "turn", by: "Me", mine: true, prompt: "fix it", status: "waiting", revision: null, at: "x" };
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t10", queued: true, position: 1, runId: null } }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([run, mine], { by: "Ana" }),
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => {
+      write(ev("state", STATE([run, mine], { by: "Ana" })));
+      setTimeout(() => {
+        write(ev("state", STATE([{ ...run, status: "done", answer: "ok", revision: 2 }, { ...mine, status: "running" }], { by: "Me" })));
+        write(ev("live", { turn: "t10", seq: 1, kind: "text", text: "Fixed the bug." }, "t10:1"));
+        write(ev("state", { ...STATE([{ ...run, status: "done", answer: "ok", revision: 2 }, { ...mine, status: "done", answer: "Fixed the bug.", revision: 3 }]), revision: 3 }));
+        end();
+      }, 50);
+    }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", '"fix it"', "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const post = s.seen.find((x) => x.method === "POST")!;
+  assert.equal(JSON.parse(post.body).prompt, "fix it");
+  assert.match(r.out, /waits for Ana's turn/);
+  assert.match(r.out, /you: fix it[\s\S]*Fixed the bug\.[\s\S]*→ revision 3/);
+  // One read before the POST (the baseline) and one after a waiting answer (who holds the turn now): no polling.
+  assert.ok(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/workspaces/desk/shared-agent").length <= 2, "no polling while the stream is there");
+});
+
+test("shared send: an older platform (no stream route) is followed by reading the history", async () => {
+  let reads = 0;
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "POST /v1/workspaces/desk/shared-agent": () => ({ ok: true, turn: "t2", runId: "run-x", revision: 1 }),
+    "GET /v1/workspaces/desk/shared-agent": () => (++reads < 2 ? STATE([{ id: "t2", kind: "turn", by: "Me", mine: true, prompt: "go", status: "running", at: "x" }]) : STATE([{ id: "t2", kind: "turn", by: "Me", mine: true, prompt: "go", status: "failed", note: "boom", revision: null, at: "x" }])),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.ok(s.seen.some((x) => x.url.endsWith("/shared-agent/stream")));
+  assert.match(r.out, /boom/);
+});
+
+test("shared watch: the history, then live lines, until the person stops it", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const { spawn } = await import("node:child_process");
+  const s = await serve({
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write) => {
+      write(ev("state", STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a page", status: "done", answer: "added", revision: 1, at: "x" }])));
+      write(ev("state", STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a page", status: "done", answer: "added", revision: 1, at: "x" }, { id: "t2", kind: "turn", by: "Bijan", mine: false, prompt: "style it", status: "running", at: "x" }], { by: "Bijan" })));
+      write(ev("live", { turn: "t2", seq: 1, kind: "tool", tool: "Edit", title: "Edit app.css" }, "t2:1"));
+    }),
+  });
+  const child = spawn(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const end = Date.now() + 10_000;
+  while (!/Edit app\.css/.test(out) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  child.kill("SIGINT");
+  const code = await new Promise<number>((r) => child.on("close", (c) => r(c ?? 1)));
+  s.close();
+  assert.match(out, /Ana: add a page[\s\S]*Bijan: style it[\s\S]*⏺ Edit app\.css/, out);
+  assert.equal(code, 0, out);
+});
+
+test("shared stop <turn>: takes back that waiting turn", async () => {
+  const s = await serve({ "POST /v1/workspaces/desk/shared-agent/stop": () => ({ ok: true, revision: 1 }) });
+  const r = await at(s.url, "sessions", "shared", "stop", "t7", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(s.seen[0]!.body), { turn: "t7" });
+  assert.match(r.out, /took back turn t7/);
+});
+
+// ---- FOL-690, Codex r1 ----
+
+test("SSE parser: lone CR line endings, and a CR that ends one chunk with LF starting the next", async () => {
+  const { createSseParser } = await import("../src/shared-session.mjs");
+  const got: any[] = [];
+  const p = createSseParser((e: any) => got.push(e.data));
+  p.feed("event: state\rdata: a\r\r");
+  p.feed("data: b\r");
+  p.feed("\n\r\n");
+  assert.deepEqual(got, ["a", "b"]);
+});
+
+test("followShared: connections that die right after the first state back off more each time", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const { stream } = await import("./fake-platform.ts");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE())); end(); }) });
+  const ac = new AbortController();
+  const waits: number[] = [];
+  await followShared({
+    open: () => fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`, { signal: ac.signal }),
+    signal: ac.signal,
+    sleep: async (ms: number) => { waits.push(ms); if (waits.length === 4) ac.abort(); },
+  });
+  s.close();
+  assert.deepEqual(waits, [1000, 2000, 4000, 8000]);
+});
+
+test("sharedView: the end prints the answer unless the live words already held all of it", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const v = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const t = (id: string, status: string, answer?: string) => ({ id, kind: "turn", by: "Ana", mine: false, prompt: "go", status, answer, revision: null, at: "x" });
+  v.history(STATE([]), 10);
+  v.state(STATE([t("a", "running"), t("b", "running")]));
+  v.live({ turn: "a", seq: 1, kind: "text", text: "Starting" });
+  v.live({ turn: "b", seq: 1, kind: "text", text: "All of it." });
+  out.length = 0;
+  v.state(STATE([t("a", "done", "Starting\nThen the rest."), t("b", "done", "All of it.")]));
+  assert.deepEqual(out, ["    Starting", "    Then the rest.", "  no code changed", "  no code changed"]);
+});
+
+test("shared send: a fast turn that changed the code says so (the baseline is read before the POST)", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const t = { id: "t5", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "changed it", revision: 2, at: "x" };
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
+    "POST /v1/workspaces/desk/shared-agent": () => ({ ok: true, turn: "t5", queued: false, runId: "r", revision: 1 }),
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", { ...STATE([t]), revision: 2 })); end(); }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /→ revision 2/);
+  const order = s.seen.filter((x) => x.url === "/v1/workspaces/desk/shared-agent").map((x) => x.method);
+  assert.deepEqual(order.slice(0, 2), ["GET", "POST"]);
+});
+
+test("shared watch: the reconnect sends the id of the last whole frame (a frame cut mid-way is not counted)", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const { spawn } = await import("node:child_process");
+  const ids: (string | undefined)[] = [];
+  const s = await serve({
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end, headers) => {
+      ids.push(headers["last-event-id"] as string | undefined);
+      if (ids.length === 1) {
+        write(ev("state", STATE()));
+        write(ev("live", { turn: "t1", seq: 1, kind: "text", text: "one" }, "t1:1"));
+        write('id: t1:2\nevent: live\ndata: {"turn":"t1","se');
+        end();
+      }
+    }),
+  });
+  const child = spawn(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const end = Date.now() + 10_000;
+  while (ids.length < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  child.kill("SIGINT");
+  const code = await new Promise<number>((r) => child.on("close", (c) => r(c ?? 1)));
+  s.close();
+  assert.deepEqual(ids.slice(0, 2), [undefined, "t1:1"], out);
+  assert.equal(code, 0, out);
+});
+
+test("shared watch: Ctrl-C while the stream has not answered yet ends at once (the fetch is aborted)", async () => {
+  const { spawn } = await import("node:child_process");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => new Promise(() => {}) });
+  const child = spawn(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const end = Date.now() + 10_000;
+  while (!s.seen.some((x) => x.url.endsWith("/stream")) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  const at0 = Date.now();
+  child.kill("SIGINT");
+  const code = await new Promise<number>((r) => { const t = setTimeout(() => { child.kill("SIGKILL"); r(-1); }, 5_000); child.on("close", (c) => { clearTimeout(t); r(c ?? 1); }); });
+  s.close();
+  assert.equal(code, 0, out);
+  assert.ok(Date.now() - at0 < 4_000, out);
+});
+
+// ---- FOL-690, Codex r2 ----
+
+test("the shared window's commands are one decided list: every koder command is allowed or refused, nothing in between", async () => {
+  const { CODE_COMMANDS, SHARED_WINDOW_ALLOWED, SHARED_WINDOW_REFUSED, sharedWindowAllows } = await import("../src/code-session.mjs");
+  const names = [...new Set(CODE_COMMANDS.map(([n]: any) => String(n).split(/\s/)[0]))];
+  for (const n of names) {
+    const inAllowed = SHARED_WINDOW_ALLOWED.includes(n);
+    const inRefused = SHARED_WINDOW_REFUSED.includes(n);
+    assert.ok(inAllowed !== inRefused, `${n}: decide whether it runs in a shared window (SHARED_WINDOW_ALLOWED or SHARED_WINDOW_REFUSED in src/code-session.mjs)`);
+  }
+  for (const n of [...SHARED_WINDOW_ALLOWED, ...SHARED_WINDOW_REFUSED]) assert.ok(names.includes(n), `${n} is not a command any more`);
+  // The private conversation's own forms are refused even under an allowed command.
+  for (const [n, r] of [["#send", "code-x hi"], ["#messages", ""], ["#trust", "trust code-x"], ["#thread", "code-x"], ["#jobs", ""], ["#cost", ""], ["#context", ""], ["/export", "x.md"], ["/rename", "x"], ["/where", "cloud"], ["/sessions", "jobs"]]) assert.equal(sharedWindowAllows(n, r), false, `${n} ${r}`);
+  for (const [n, r] of [["/sessions", ""], ["#shared", "shared pull"], ["/resume", "1"], ["#new", ""], ["#search", "x"], ["/help", ""], ["/quit", ""], ["/status", ""], ["/status", "line off"], ["#usage", ""]]) assert.equal(sharedWindowAllows(n, r), true, `${n} ${r}`);
+});
+
+test("SSE parser: a frame ending in CR at the end of a chunk is dispatched at once; the LF that follows is not a second line", async () => {
+  const { createSseParser } = await import("../src/shared-session.mjs");
+  const got: string[] = [];
+  const p = createSseParser((e: any) => got.push(e.data));
+  p.feed("event: state\rdata: a\r\r");
+  assert.deepEqual(got, ["a"]);
+  p.feed("data: b\r");
+  p.feed("\ndata: c\r\n\r\n");
+  assert.deepEqual(got, ["a", "b\nc"]);
+});
+
+test("sharedView: an answer the live words did not hold prints in full", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const v = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const lines = Array.from({ length: 14 }, (_, i) => `line ${i + 1}`);
+  v.history(STATE([]), 10);
+  v.state(STATE([{ id: "a", kind: "turn", by: "Ana", mine: false, prompt: "go", status: "running", revision: null, at: "x" }]));
+  v.live({ turn: "a", seq: 1, kind: "text", text: "Starting" });
+  out.length = 0;
+  v.state(STATE([{ id: "a", kind: "turn", by: "Ana", mine: false, prompt: "go", status: "done", answer: lines.join("\n"), revision: null, at: "x" }]));
+  assert.deepEqual(out, [...lines.map((l) => `    ${l}`), "  no code changed"]);
+});
+
+test("followShared: a stream that goes quiet (not even a keepalive) is dropped and reopened, told it follows a drop", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const { stream } = await import("./fake-platform.ts");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write) => write(ev("state", STATE()))) });
+  const ac = new AbortController();
+  const drops: unknown[] = [];
+  await followShared({
+    open: (_last: string | undefined, afterDrop?: boolean) => {
+      drops.push(afterDrop);
+      if (drops.length === 3) ac.abort();
+      return fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`, { signal: ac.signal });
+    },
+    signal: ac.signal,
+    idleMs: 150,
+    sleep: () => new Promise((r) => setTimeout(r, 5)),
+  });
+  s.close();
+  assert.deepEqual(drops.slice(0, 2), [false, true]);
+});
+
+test("shared send: the waiting line names who holds the turn now (a fresh read), not who held it before the POST", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  let reads = 0;
+  const mine = { id: "t10", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => (++reads === 1 ? STATE([], { by: "Ana" }) : STATE([], { by: "Bijan" })),
+    "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t10", queued: true, position: 1, runId: null } }),
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE([mine]))); end(); }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /waits for Bijan's turn/);
+  assert.doesNotMatch(r.out, /Ana's turn/);
+});
+
+test("followShared: `end` with reason access stops for good — no reconnect; shared watch says so and exits 1", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const { stream } = await import("./fake-platform.ts");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE())); write(ev("end", { reason: "access" })); end(); }) });
+  let opens = 0;
+  await assert.rejects(followShared({ open: () => { opens++; return fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`); }, signal: new AbortController().signal, sleep: async () => {} }), (e: any) => e.access === true);
+  assert.equal(opens, 1);
+  const r = await at(s.url, "sessions", "shared", "watch", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /you no longer have access to the shared session of desk/);
+  assert.equal(s.seen.filter((x) => x.url.endsWith("/stream")).length, 2);
+});
+
+test("shared send: a turn whose claim was lost (409 not_started) says to send it again", async () => {
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
+    "POST /v1/workspaces/desk/shared-agent": () => failing(409, { error: "lost", code: "not_started" }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /the turn could not start — send it again/);
+});
+
+test("shared send: a start the account cannot take now waits with its reason, and is followed to its end (not an error)", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const mine = { id: "t11", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
+    "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t11", queued: true, position: 1, runId: null, held: "runs are paused for this account" } }),
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE([mine]))); end(); }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /waits — runs are paused for this account/);
+  assert.match(r.out, /ok/);
+  assert.equal(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/workspaces/desk/shared-agent").length, 1, "no fresh read for a held start");
+});
+
+test("shared send: a replayed request of a start that never ran (409 not_started, replayed) says to send it again", async () => {
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
+    "POST /v1/workspaces/desk/shared-agent": () => failing(409, { error: "did not start", code: "not_started", replayed: true }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /the turn could not start — send it again/);
+});
+
+test("sharedView: a waiting turn stopped before its run existed shows as stopped", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const v = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const w = { id: "w", kind: "turn", by: "Ana", mine: false, prompt: "later", status: "waiting", revision: null, at: "x" };
+  v.history(STATE([]), 10);
+  v.state(STATE([w]));
+  out.length = 0;
+  v.state(STATE([{ ...w, status: "stopped" }]));
+  assert.deepEqual(out, ["  Ana: later", "  stopped"]);
+});
+
+test("followShared: an open that never answers (no headers) is a drop after idleMs: aborted, and the next open follows a drop", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const http = await import("node:http");
+  const hung = http.createServer(() => {});
+  await new Promise<void>((r) => hung.listen(0, "127.0.0.1", () => r()));
+  const port = (hung.address() as any).port;
+  const ac = new AbortController();
+  const seen: { afterDrop: unknown; aborted: () => boolean }[] = [];
+  await followShared({
+    open: (_last: string | undefined, afterDrop?: boolean, sig?: AbortSignal) => {
+      seen.push({ afterDrop, aborted: () => Boolean(sig?.aborted) });
+      if (seen.length === 2) ac.abort();
+      return fetch(`http://127.0.0.1:${port}/stream`, { signal: sig });
+    },
+    signal: ac.signal,
+    idleMs: 150,
+    sleep: () => new Promise((r) => setTimeout(r, 5)),
+  });
+  hung.closeAllConnections?.();
+  hung.close();
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].afterDrop, false);
+  assert.equal(seen[0].aborted(), true, "the silent open was aborted");
+  assert.equal(seen[1].afterDrop, true);
+});
+
+test("shared watch (standalone): the profile signed in as another account mid-stream stops it with one line, no request as the new account", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const ends: (() => void)[] = [];
+  const s = await serve({
+    "GET /v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { ends.push(end); write(ev("state", STATE())); }),
+  });
+  const creds = (account: string, email: string, token: string) => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "acme", profiles: { acme: { url: s.url, token, account, email } } }), { mode: 0o600 });
+  creds("acme", "ana@example.com", "fr_api_acme");
+  const run = cli(["sessions", "shared", "watch", "--to", "desk", "--profile", "acme"], { env: { FOLDRUN_HOME: home } });
+  for (let i = 0; i < 200 && !ends.length; i++) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(ends.length, 1, "the watch opened its stream");
+  creds("other-co", "bo@example.com", "fr_api_other");
+  ends[0]();
+  const r = await run;
+  const opened = s.seen.filter((x) => x.url.endsWith("/shared-agent/stream")).length;
+  const auths = s.seen.map((x: any) => String(x.headers?.authorization ?? ""));
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /now signs in as bo@example\.com[\s\S]*stopped following the shared session \(it was opened as acme · ana@example\.com · acme\)/);
+  assert.equal(opened, 1, "no stream opened as the other account");
+  assert.ok(auths.some((a) => a.includes("fr_api_acme")), "opened as acme");
+  assert.ok(!auths.some((a) => a.includes("fr_api_other")), "nothing sent as the other account");
+});
+
+test("shared watch (standalone, no --profile): `current` switched to another profile mid-stream — the reconnect still sends the first profile's key", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const { spawn } = await import("node:child_process");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const ends: (() => void)[] = [];
+  const s = await serve({
+    "GET /v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { ends.push(end); write(ev("state", STATE())); }),
+  });
+  const creds = (current: string) => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current, profiles: { a: { url: s.url, token: "fr_api_aaa", account: "acme", email: "ana@example.com" }, b: { url: s.url, token: "fr_api_bbb", account: "other-co", email: "bo@example.com" } } }), { mode: 0o600 });
+  creds("a");
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bin", "foldrun.mjs"), "sessions", "shared", "watch", "--to", "desk"], { env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  try {
+    for (let i = 0; i < 200 && !ends.length; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(ends.length, 1, out);
+    creds("b");
+    ends[0]();
+    for (let i = 0; i < 200 && ends.length < 2 && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 25));
+  } finally {
+    child.kill("SIGKILL");
+  }
+  const auths = s.seen.filter((x: any) => x.url.endsWith("/shared-agent/stream")).map((x: any) => String(x.headers?.authorization ?? ""));
+  s.close();
+  assert.equal(auths.length, 2, `reconnected as the same profile: ${out}`);
+  assert.deepEqual(auths, ["Bearer fr_api_aaa", "Bearer fr_api_aaa"]);
+});
+
+test("shared send: the profile switched during the baseline read — the POST still goes as the profile the command started with, or the command stops; never as the other", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  for (const how of ["current", "same-name"] as const) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+    let s: any;
+    const write = (current: string, aAccount = "acme", aEmail = "ana@example.com", aToken = "fr_api_aaa") => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current, profiles: { a: { url: s.url, token: aToken, account: aAccount, email: aEmail }, b: { url: s.url, token: "fr_api_bbb", account: "other-co", email: "bo@example.com" } } }), { mode: 0o600 });
+    const mine = { id: "t20", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
+    s = await serve({
+      "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+      "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+      "GET /v1/workspaces/desk/shared-agent": () => {
+        // Another terminal signs in meanwhile: `current` moves to b, or a itself becomes another person.
+        if (how === "current") write("b");
+        else write("a", "other-co", "bo@example.com", "fr_api_ccc");
+        return STATE([]);
+      },
+      "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t20", queued: false, runId: "r", revision: 1 } }),
+      "/v1/workspaces/desk/shared-agent/stream": () => stream((w, end) => { w(ev("state", STATE([mine]))); end(); }),
+    });
+    write("a");
+    const r = await cli(["sessions", "shared", "send", "go", "--to", "desk"], { env: { FOLDRUN_HOME: home } });
+    const posts = s.seen.filter((x: any) => x.method === "POST" && x.url === "/v1/workspaces/desk/shared-agent");
+    const auths = s.seen.map((x: any) => String(x.headers?.authorization ?? ""));
+    s.close();
+    assert.ok(!auths.some((a: string) => a.includes("fr_api_bbb") || a.includes("fr_api_ccc")), `${how}: nothing sent as another identity: ${auths.join(", ")}`);
+    if (how === "current") {
+      assert.equal(r.code, 0, r.out);
+      assert.equal(posts.length, 1);
+      assert.equal(posts[0].headers.authorization, "Bearer fr_api_aaa");
+    } else {
+      assert.notEqual(r.code, 0, r.out);
+      assert.equal(posts.length, 0, "no turn started as the other person");
+      assert.match(r.out, /now signs in as bo@example\.com/);
+    }
+  }
+});

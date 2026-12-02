@@ -61,6 +61,21 @@ export const CODE_GROUPS = [
 /** Every command, in /help's order: [name with its words, what it does]. */
 export const CODE_COMMANDS = CODE_GROUPS.flatMap((g) => g.commands);
 
+// While the window is the shared session, only these top-level commands run; every other one is refused.
+// A command added to CODE_COMMANDS is in neither list until someone decides (a test checks that each is in one).
+export const SHARED_WINDOW_ALLOWED = ["/sessions", "/resume", "/help", "/status", "/quit"];
+export const SHARED_WINDOW_REFUSED = ["/where", "/model", "/plan", "/goal", "/review", "/init", "/permissions", "/setup", "/diff", "/undo", "/rename", "/compact", "/export", "/todos", "/queue", "/update"];
+
+/** Whether the final command name (after the alias block) may run in the shared session's window. */
+export function sharedWindowAllows(/** @type {string} */ name, /** @type {string} */ rest = "") {
+  const r = String(rest ?? "").trim();
+  if (name === "/sessions") return r === "";
+  if (name === "/status") return r === "" || /^(?:line|jobs|tips|compact|attribution)(?:\s+(?:on|off))?$/i.test(r);
+  // `/status tips on|off` reaches the code as #cost: a setting of the person, not of the conversation.
+  if (name === "#cost") return /^tips(?:\s+(?:on|off))?$/i.test(r);
+  return ["#shared", "/resume", "#new", "#search", "/help", "/quit", "#usage"].includes(name);
+}
+
 /** Names that work and are not listed on their own line. */
 export const CODE_ALIASES = /** @type {string[]} */ ([]);
 
@@ -321,7 +336,7 @@ export function commandMenu(name, st) {
           { v: "/sessions trust", name: "Trusted sessions", note: "the ones trusted in this conversation (/sessions untrust <id> ends one)" },
           { v: "/sessions share ", name: "Share this project's session…", note: "invites them as an editor if needed, and prints the line they paste to join", ask: "<email>" },
           { v: "/sessions join ", name: "Join a shared session…", note: "paste the line someone shared with you", ask: "<account>/<project>" },
-          { v: "/sessions shared", name: "The shared session", note: "every editor takes turns with one agent; everyone sees every prompt and answer" },
+          { v: "/sessions shared", name: "Open the shared session", note: "everyone in the project sees every turn; what you type there is a turn" },
         ],
         tick: null,
         start: "/sessions list",

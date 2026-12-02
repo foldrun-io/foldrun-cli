@@ -26,7 +26,13 @@ export function statusFields(s, o) {
   const side = s.mode === "local" ? "local" : "cloud";
   const m = s.measure?.[side];
   /** @type {(string | null)[]} */
-  const f = [
+  const f = s.shared ? [
+    // In the shared session: where, and how many are in it — nothing of the private conversation.
+    `shared · ${s.shared.account}/${s.shared.project}`,
+    Number.isInteger(s.shared.people) && s.shared.people > 0 ? `${s.shared.people} ${s.shared.people === 1 ? "person" : "people"}` : null,
+    // The shared agent runs in the project's cloud, whatever the private side is.
+    "cloud",
+  ] : [
     // /permissions bypass (FOL-308): first, so it is never the field left off — painted red by the caller.
     s.bypass === true ? BYPASS_FIELD : null,
     typeof s.label === "string" && s.label ? s.label : "new conversation",

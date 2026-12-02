@@ -708,13 +708,39 @@ laptop having to stay open.
   given it. It prints one line to send them:
   `foldrun sessions join acme/desk`.
 - **Join**: they paste that line (`/sessions join acme/desk` in koder). The
-  invite waiting for them is taken and the session shown. Signed in to
+  invite waiting for them is taken and the session opened. Signed in to
   another account, they are told to `foldrun login` and pick this one.
-- **Take a turn**: `foldrun sessions shared send "add a login page"`. One
-  turn at a time: while one runs, a second is refused with who holds the
-  agent and since when. The turn runs the project's `coder` agent in its own
-  sandbox, on the shared code; what it leaves becomes the next revision, so
-  the next turn — anyone's — starts from it.
+- **It opens in koder**: `/sessions join acme/desk`, or `/sessions shared`
+  in a koder of the project, opens the shared session as the window's
+  session. The prompt reads `shared · acme/desk ❯` and the status line
+  `shared · acme/desk · 3 people`; the last ten turns print, then it goes
+  live: `Bijan: add a login page`, the agent's words and tool lines as they
+  happen, on every member's screen, and one dim end line — `→ revision 2`
+  when the code moved, else `no code changed`, `failed` or `stopped`.
+  Whatever you type is a turn (no `send`, no quotes); a line that starts
+  with `/` is a koder command, but only the ones that make sense there run:
+  `/sessions` (its list, `share`, `join`, `shared …`), `/resume`, `/help`,
+  `/status` and `/quit`; every other command and `!command` says to
+  `/resume` to your own conversation first. Your own conversation is left
+  exactly as it was: `/resume` lists it first ("your own conversation") and
+  takes you back, and lists the shared session (`shared · acme/desk`) to
+  open it again. Starting koder again in the folder, with no `--context` or
+  other project named, reopens the shared session if the window was in it,
+  with your own conversation behind it. The shared session cannot be opened
+  while a turn of your own runs or waits in the queue, and it stops if the
+  profile is signed in as someone else meanwhile.
+- **Take a turn from a terminal or a script**: `foldrun sessions shared
+  send "add a login page"` follows the turn live and ends with it (exit 0
+  when it is done, 1 otherwise; `--no-wait` leaves it running; `--json` the
+  turn as JSON). `foldrun sessions shared watch` follows the session live
+  until Ctrl-C.
+- **One turn at a time, the next one waits**: a line sent while another
+  person's turn runs says `waits for Bijan's turn` and starts by itself when
+  that one ends, on the code as it is then. At most 10 wait per project, 3
+  per person. `foldrun sessions shared stop <turn>` takes back a waiting turn
+  of yours. The turn runs the project's `coder` agent in its own sandbox, on
+  the shared code; what it leaves becomes the next revision, so the next
+  turn — anyone's — starts from it.
 - **Who sees what**: every member of the project, viewers included, reads
   the same history — who asked what, what the agent answered, which revision
   each turn made, who is running one now. There is no private turn here; a
@@ -729,13 +755,17 @@ laptop having to stay open.
   shared code into a folder and remembers its revision; `publish [dir]` sends
   the folder back as the next revision. A publish is refused while a turn
   runs, and when the code moved since your pull — pull again, merge, publish.
-- **Stop**: `foldrun sessions shared stop` (the turn's starter, or an admin).
+- **Stop**: `foldrun sessions shared stop` stops the running turn (its
+  starter, or an admin); `stop <turn>` takes back a waiting one.
   A starter who stops being an editor mid-turn has the turn stopped, and its
   code does not become a revision.
 
 A shared turn is not steered, answered, approved or re-run through the run
 routes, and only an admin of the project opens the run itself; everyone else
-reads it through the history. Routes: `/v1/workspaces/<p>/shared-agent` ([API](api)).
+reads it through the history and its live stream. Routes:
+`/v1/workspaces/<p>/shared-agent` and `…/shared-agent/stream` ([API](api)).
+On a platform without the stream, koder and `send` read the history every
+4 seconds instead.
 It needs the platform's sandboxes (`FOLDRUN_RUN_ISOLATION=k8s`).
 
 ## Inputs
