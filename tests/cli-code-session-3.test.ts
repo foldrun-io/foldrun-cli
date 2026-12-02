@@ -2652,4 +2652,16 @@ test("FOL-576: the recap keeps each conversation's own cloud jobs and its goal t
   // A cloud conversation's last request is the run's own, never the conversation's name.
   assert.equal(runAskedOf({ task: "add the tests" }), "add the tests");
   assert.equal(runAskedOf({ summary: "done", context: { id: "code-a" } }), "");
+
+test("FOL-616: without the walls, a folder that holds or sits in a place credentials live is not read; a project folder is", async () => {
+  const { credentialOverlap, wallsDownNote } = await import("../src/code-sandbox.mjs");
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-proj-")));
+  const keys = path.join(project, "keys");
+  fs.mkdirSync(keys);
+  assert.equal(await credentialOverlap(project, [path.join(os.tmpdir(), "foldrun-nowhere-616")]), null, "a plain project folder is read");
+  assert.equal(await credentialOverlap(project, [keys]), keys, "it holds a credential place");
+  assert.equal(await credentialOverlap(keys, [project]), project, "it sits in one");
+  assert.ok(await credentialOverlap(os.homedir()), "the home folder holds the credential places");
+  assert.match(wallsDownNote({ refused: "x", readsHeld: keys }), /not read either/);
+  assert.match(wallsDownNote({ refused: "x", readsHeld: null }), /Reading files in this folder/);
 });

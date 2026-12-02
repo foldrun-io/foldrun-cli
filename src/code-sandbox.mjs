@@ -59,6 +59,42 @@ export const OUTSIDE_SCHEMA = {
 export const SANDBOX_NOTE =
   "Your Bash commands run inside a sandbox on this computer: they can write only inside this folder and $TMPDIR (never git's hooks or config), can read everything except the person's keys and credentials (the variables of their shell that hold keys are not set either), and reach the network at common package and code sites; any other site is asked of the person while the command runs (on a yes it goes through, inside the sandbox, and stays allowed this session — so just run the command; never send it outside the sandbox only to reach a site). A command inside it runs without the person being asked, so prefer it. When a command is refused for one of the other reasons and the task really needs it, use bash_outside, which asks the person first — do not try to get around the sandbox any other way. To test the app you are building in a browser: a command inside the sandbox cannot listen on a port, so start the dev server with bash_outside and run_in_background (asked), open http://127.0.0.1:<port> with the web tool's browse, and stop the job when done.";
 
+/** What the agent is told when the walls could not be put up (FOL-616): the turn goes on, without programs or changes. */
+export function wallsDownNote(/** @type {{ refused: string, readsHeld?: string | null }} */ no) {
+  return `The sandbox on this computer did not start this turn (${String(no.refused).replace(/[\r\n]+/g, " ").slice(0, 300)}), so no program runs and no file is changed: Bash, Edit and Write are refused, each with this reason. ${no.readsHeld ? "This folder overlaps a place credentials live, so its files are not read either; your other tools work." : "Reading files in this folder, searching them and your other tools work."} Answer from what you can read; when the task needs a command or a change, say so and that the person can run /permissions sandbox off (every command is then asked) or /where cloud. Do not retry a refused command another way.`;
+}
+
+/**
+ * When the walls could not be put up (FOL-616), whether this folder may still be read without them: not when it holds,
+ * or sits inside, a place credentials live (core's DENY_READ and the session's own list, `~/` meaning the home folder) —
+ * the very thing the walls would have kept out. The path that overlaps, or null.
+ * @param {string} dir @param {readonly string[]} [extra]
+ */
+export async function credentialOverlap(dir, extra = []) {
+  /** @type {readonly string[]} */
+  let deny = [];
+  try {
+    deny = (await import("@foldrun/core/local-sandbox")).DENY_READ ?? [];
+  } catch {
+    deny = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config", "~/.netrc"];
+  }
+  const home = os.homedir();
+  const real = (/** @type {string} */ p) => {
+    try {
+      return fs.realpathSync.native(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const under = (/** @type {string} */ f, /** @type {string} */ top) => f === top || f.startsWith(top.endsWith(path.sep) ? top : `${top}${path.sep}`);
+  const root = real(dir);
+  for (const d of [...deny, ...extra]) {
+    const abs = real(d.startsWith("~/") ? path.join(home, d.slice(2)) : d === "~" ? home : d);
+    if (under(abs, root) || under(root, abs)) return abs;
+  }
+  return null;
+}
+
 /** A site as the sandbox takes it: `api.example.com` or `*.example.com`; else null. */
 export function siteOf(/** @type {string} */ typed) {
   const t = String(typed ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "");
