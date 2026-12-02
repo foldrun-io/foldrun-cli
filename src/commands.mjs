@@ -25032,12 +25032,12 @@ async function codeLocalTurn(s, text) {
     const unsent = sentLeft.map((e) => e.t);
     if (unsent.length) {
       const queue = /** @type {string[]} */ (s.queue ??= []);
-      const ord = Array.isArray(s.queueOrder) && s.queueOrder.length === queue.length ? s.queueOrder : null;
-      // Where each was typed among what was queued meanwhile (a /command between two messages stays between them);
-      // without that record, before all of the queue, as they were sent before it ran.
-      const merged = ord
-        ? [...queue.map((t, i) => ({ t, at: ord[i] })), ...sentLeft.map((e) => ({ t: e.t, at: e.at ?? 0 }))].sort((a, b) => a.at - b.at).map((x) => x.t)
-        : [...unsent, ...queue];
+      // Where each was typed among what was queued meanwhile (a /command between two messages stays between them).
+      // What has no order was queued before this turn began (the order is this turn's alone, and every line queued
+      // during it gets one): it goes first, as it was typed first (Codex: A and B queued, A running, C sent with
+      // Enter and not taken went before B).
+      const ord = Array.isArray(s.queueOrder) && s.queueOrder.length === queue.length ? s.queueOrder : queue.map(() => 0);
+      const merged = [...queue.map((t, i) => ({ t, at: ord[i] ?? 0 })), ...sentLeft.map((e) => ({ t: e.t, at: e.at ?? 0 }))].sort((a, b) => a.at - b.at).map((x) => x.t);
       queue.splice(0, queue.length, ...merged);
       queuedNow = queue.length;
       console.log(`  ${c.dim(`the agent did not get to ${unsent.length === 1 ? "your message" : `your ${unsent.length} messages`}: ${unsent.length === 1 ? "it is" : "each is"} kept as sent, in the queue in the order typed`)}`);

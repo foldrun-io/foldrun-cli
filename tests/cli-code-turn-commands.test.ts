@@ -386,6 +386,78 @@ test("FOL-390: a queued message taken back with Tab does not move the others: wh
   assert.match(lastText(asked[3]), /sent later/);
 });
 
+test("FOL-390: a message sent with Enter during a turn started from the queue goes after what was queued before it, not before (Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 4" } }]),
+    () => sse([{ type: "text", text: "Reply zero." }]),
+    () => sse([{ type: "tool_use", id: "b2", name: "Bash", input: { command: "sleep 20" } }]),
+    () => sse([{ type: "text", text: "Reply bee." }]),
+    () => sse([{ type: "text", text: "Reply cee." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-390d/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-390d", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
+  const pause = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("start\r");
+    at = await t.until(/sleep 4[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Enter: tell the agent now/, at, 5_000);
+    await pause(300);
+    // Two queued during the first turn: A and B.
+    t.send("ay message");
+    await pause();
+    t.send("\t");
+    at = await t.until(/⏭ ay message · queued for after this turn/, at, 5_000);
+    t.send("bee message");
+    await pause();
+    t.send("\t");
+    at = await t.until(/⏭ bee message · queued for after this turn/, at, 5_000);
+    at = await t.until(/Reply zero\./, at, 30_000);
+    // A starts from the queue; while it runs, C is sent with Enter and the turn is stopped before the agent takes it.
+    at = await t.until(/❯ ay message · from the queue \(1 more\)/, at, 30_000);
+    at = await t.until(/sleep 20[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Enter: tell the agent now/, at, 5_000);
+    await pause(300);
+    t.send("cee message");
+    await pause();
+    t.send("\r");
+    at = await t.until(/↳ cee message/, at, 5_000);
+    await pause(200);
+    t.send("\x03");
+    at = await t.until(/did not get to your message/, at, 30_000);
+    // B was typed first: it is on the line; C waits in the queue after it.
+    at = await t.until(/\w ❯ bee message\s*$/m, at, 10_000);
+    t.send("\r");
+    at = await t.until(/Reply bee\./, at, 30_000);
+    at = await t.until(/❯ cee message · from the queue/, at, 30_000);
+    at = await t.until(/Reply cee\.[\s\S]*\w ❯ /, at, 30_000);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  const lastText = (a: any) => JSON.stringify(a.messages.at(-1));
+  assert.match(lastText(asked[3]), /bee message/);
+  assert.doesNotMatch(lastText(asked[3]), /cee message/);
+  assert.match(lastText(asked[4]), /cee message/);
+});
+
 test("typing / during a turn opens the prompt's / list under the input line: /per shows /permissions, ↓ moves, Tab completes, Esc closes it and the turn goes on, a paste stays text (FOL-434)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   fs.mkdirSync(path.join(d, "src"));
