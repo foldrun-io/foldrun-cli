@@ -286,13 +286,13 @@ test("plan renewal (FOL-452): billing plans says who pays it, the grace is said,
 test("billing shows the plan's credit in the wallet as money (FOL-585): the wallet is plan credit left plus what was topped up, and the % bars go", async () => {
   const s = await serve({
     "/v1/billing": () => ({ enabled: true, balanceUsd: 20, entries: [] }),
-    "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [{ name: "month", usedPct: 15 }, { name: "week", usedPct: null }], storageGb: 5, credit: { usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
+    "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [{ name: "month", usedPct: 15 }, { name: "week", usedPct: null }], storageGb: 5, credit: { usd: 400, usedUsd: 28.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
   });
   const r = await at(s.url, "billing");
   s.close();
   assert.match(r.out, /wallet \$391\.30/);
-  assert.match(r.out, /plan credit \$371\.30 left of \$435\.00/);
-  assert.match(r.out, /\$63\.70 spent · unused credit ends 2027-01-01/);
+  assert.match(r.out, /plan credit \$371\.30 left of \$400\.00/);
+  assert.match(r.out, /\$28\.70 spent · unused credit ends 2027-01-01/);
   assert.match(r.out, /topped up \$20\.00/);
   assert.doesNotMatch(r.out, /of the allowance used/);
 });
@@ -301,28 +301,28 @@ test("billing takes /v1/billing's own plan credit and total over adding them up 
   const s = await serve({
     // The platform's total (it may know what the CLI does not, e.g. a credit
     // read in the same snapshot) wins over balance + the plan view's left.
-    "/v1/billing": () => ({ enabled: true, balanceUsd: 20, totalUsd: 120, planCredit: { plan: "pro", usd: 435, usedUsd: 335, leftUsd: 100, endsAt: "2027-01-01T00:00:00Z", nextUsd: 435 }, entries: [] }),
-    "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [], storageGb: 5, credit: { usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 20, totalUsd: 120, planCredit: { plan: "pro", usd: 400, usedUsd: 300, leftUsd: 100, endsAt: "2027-01-01T00:00:00Z", nextUsd: 400 }, entries: [] }),
+    "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [], storageGb: 5, credit: { usd: 400, usedUsd: 28.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
   });
   const r = await at(s.url, "billing");
   s.close();
   assert.match(r.out, /wallet \$120\.00/);
-  assert.match(r.out, /plan credit \$100\.00 left of \$435\.00/);
+  assert.match(r.out, /plan credit \$100\.00 left of \$400\.00/);
 });
 
 test("billing wallet and billing plans show the plan's credit as money (FOL-585), with no runway guess while some is left", async () => {
   const s = await serve({
-    "GET /v1/billing/wallet": () => ({ enabled: true, summary: { balanceUsd: 20, totalUsd: 391.3, daysLeft: null, emptyOn: null, planCredit: { plan: "pro", usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z", nextUsd: 435 } }, cardSaved: true, autoTopUp: null }),
-    "/v1/billing/coding-plan": () => ({ prices: { starter: 10, pro: 25, max: 120 }, credits: { starter: 87, pro: 435, max: 2175 }, available: { pro: true }, balanceUsd: 20, plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [{ name: "month", usedPct: 15, resetsAt: "2027-01-01T00:00:00Z" }], credit: { usd: 435, usedUsd: 63.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
+    "GET /v1/billing/wallet": () => ({ enabled: true, summary: { balanceUsd: 20, totalUsd: 391.3, daysLeft: null, emptyOn: null, planCredit: { plan: "pro", usd: 400, usedUsd: 28.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z", nextUsd: 400 } }, cardSaved: true, autoTopUp: null }),
+    "/v1/billing/coding-plan": () => ({ prices: { starter: 10, pro: 25, max: 120 }, credits: { starter: 80, pro: 400, max: 2000 }, available: { pro: true }, balanceUsd: 20, plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [{ name: "month", usedPct: 15, resetsAt: "2027-01-01T00:00:00Z" }], credit: { usd: 400, usedUsd: 28.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
   });
   const w = await at(s.url, "billing", "wallet");
   const p = await at(s.url, "billing", "plans");
   s.close();
   assert.match(w.out, /wallet\s+\$391\.30/);
-  assert.match(w.out, /plan credit\s+\$371\.30 left of \$435\.00 · \$63\.70 spent/);
-  assert.match(w.out, /then \$435\.00 more when the plan renews/);
+  assert.match(w.out, /plan credit\s+\$371\.30 left of \$400\.00 · \$28\.70 spent/);
+  assert.match(w.out, /then \$400\.00 more when the plan renews/);
   assert.doesNotMatch(w.out, /days left at this burn/);
-  assert.match(p.out, /\$2,175 of credit in your wallet each period/);
-  assert.match(p.out, /plan credit\s+\$371\.30 left of \$435\.00/);
+  assert.match(p.out, /\$2,000 of credit in your wallet each period/);
+  assert.match(p.out, /plan credit\s+\$371\.30 left of \$400\.00/);
   assert.doesNotMatch(p.out, /% used/);
 });
