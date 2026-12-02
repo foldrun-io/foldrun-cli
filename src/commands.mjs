@@ -15,6 +15,7 @@ import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, do
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
+import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
@@ -23206,6 +23207,8 @@ async function codeLocalTurn(s, text) {
   const changed = new Set();
   /** Files a call was let change, held until its result says it did (FOL-294): a refused patch changed nothing. */
   const changedPending = new Map();
+  /** The session agent's commands this turn by call id, for the line a failed one gets (FOL-426). @type {Map<string, string>} */
+  const commandCalls = new Map();
   /** @type {any} */
   let result = null;
   // What the turn's model calls used, counted as they are answered (/cost explain).
@@ -25169,6 +25172,8 @@ async function codeLocalTurn(s, text) {
             const label = call.label;
             const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir, String(b.name) === "cloud_jobs" && !calls.some((x) => x !== b && x.name === "cloud_jobs" && x.input?.wait !== true) ? cloudRunning(cloudJobs) : -1);
             holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place);
+            // A command (not input typed into a background job): what its failure line reads its parts from.
+            if ((b.name === "Bash" || b.name === OUTSIDE_TOOL) && typeof b.input?.command === "string" && b.input?.job === undefined && typeof b.id === "string") commandCalls.set(b.id, b.input.command);
             // At a terminal a question needs no line of its own: it is asked right below, once (owner, 2 Dec 2026). A
             // script's turn keeps the line, since there the question is refused, never shown.
             if (String(b.name) !== ASK_TOOL_LOCAL || !interactiveOut(s)) console.log(taggedLine(`  ${call.hue("●")} ${c.bold(c.white(clipLine(label)))}`, what ? clipLine(what) : "", c.grey, "", call.place));
@@ -25209,7 +25214,16 @@ async function codeLocalTurn(s, text) {
             changedPending.delete(b.tool_use_id);
             if (b.type === "tool_result" && !b.is_error) for (const n of held) changed.add(n);
           }
-          if (b.type === "tool_result" && b.is_error && !/person said no|person stopped|user doesn't want/i.test(said)) console.log(`    ${c.red("✗")} ${c.grey(clipLine(plainText(said)))}`);
+          // A failed command: its exit code (and which part failed, when that can be told) beside the ✗, its last
+          // output plain under it — never the ✗ beside whatever it printed first (FOL-426). Read before the refusal
+          // check: a command's own output may say "person stopped" (Codex).
+          const cmd = b.type === "tool_result" && b.is_error && typeof b.tool_use_id === "string" ? commandCalls.get(b.tool_use_id) : undefined;
+          const failed = cmd !== undefined ? failedCommandLines(cmd, said) : null;
+          // One write, so the working row is never drawn between the ✗ and its output; every part made plain — the
+          // heading quotes the command, which may hold terminal codes (Codex).
+          if (failed) console.log([`    ${c.red("✗")} ${c.red(plainText(failed.head))}`, ...failed.tail.map((l) => `      ${c.grey(plainText(l))}`)].join("\n"));
+          else if (b.type === "tool_result" && b.is_error && !/person said no|person stopped|user doesn't want/i.test(said)) console.log(`    ${c.red("✗")} ${c.grey(clipLine(plainText(said)))}`);
+          if (b.type === "tool_result" && typeof b.tool_use_id === "string") commandCalls.delete(b.tool_use_id);
         }
       }
       if (m.type === "result") result = m;

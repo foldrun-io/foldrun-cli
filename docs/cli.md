@@ -1167,6 +1167,22 @@ Text files (`@src/app.ts`) are not read this way: the agent opens those
 itself. Esc leaves the file as a path in the message. At most five files are
 read from one message, each at most 200 MB.
 
+A screenshot dragged from macOS's floating thumbnail arrives as a path in a
+folder macOS empties within seconds (`…/TemporaryItems/NSIRD_screencaptureui_…`),
+usually before Enter. koder copies such a file the moment its path reaches the
+line, at the prompt or while a turn runs, into
+`~/.local/state/foldrun-dropped/` (`$XDG_STATE_HOME/foldrun-dropped/` when
+that is set to a full path). A message sent from the prompt is read from the
+copy (a dropped file still there when it is sent is copied then); a message
+sent into a running turn gives the agent the copy's path in place of the one
+macOS empties. Copies older than three days are removed the next time koder
+starts.
+A file a message names that is gone with no copy, at the prompt or sent into
+a running turn, is said when the message is sent (`… was deleted before it
+was sent … only its path goes with this message: drop or paste it again`),
+never passed over without a word; a path inside backquotes is taken for an
+example and is not reported as gone.
+
 #### How a reply is drawn
 
 The agent writes markdown, and the terminal draws it: headings, **bold**,
@@ -1186,6 +1202,19 @@ job are the same title, and the place is a quiet tag at the end of the line:
 `● Run 1 job · cloud`. While it runs, the rows under the working line say
 the same (`Run · npm test · 3.2s · sandbox`; `/status jobs off` hides
 them). Waiting for cloud jobs reads `● Run waiting for 2 running · cloud`.
+
+**A command that fails says how, on a line of its own.** On a turn on this
+computer the `✗` line gives the exit code (`✗ exit 2`), or how it ended
+(`ended by SIGKILL`, `stopped after 2m00s: it did not finish`), and which part
+of a chain failed when the shell's rules can tell: a list's status is its last
+part's (`make; npm test` → `the last part failed: npm test`), as is a pipeline's
+and a chain that ends in `||`; a program that was not there names itself
+(`tsc was not found`). In a chain joined by `&&` any part may have stopped it,
+and the line says so (`one of the 3 parts joined by && failed; the ones after
+it did not run`). Where the text cannot settle it (an `exit` or `exec` before
+the last part, `&&` and `||` mixed, `pipefail`) only the exit code is given.
+The command's last two lines of output follow, plain, under the `✗` — never
+beside it.
 
 On a cloud turn the start line carries a quiet `cloud` marker and the calls
 under it have no tag. Several bare calls in a row (no file or command to
