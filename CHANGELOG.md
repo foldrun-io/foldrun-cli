@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.10.1] — 2026-12-02
+
+- fix(code): no part is named for shell options, traps, parameter expansions, a word going on after a substitution, or a missing program named twice (FOL-426, Codex) ([1821c5a](https://github.com/foldrun-io/foldrun-cli/commit/1821c5a))
+- fix(code): a failed command's part is named only when the shell's rules settle it; the status is the result's last line; all made plain (FOL-426, Codex) ([e9baa69](https://github.com/foldrun-io/foldrun-cli/commit/e9baa69))
+- fix(code): a failed command shows its exit code and which part of a chain failed, on a line of its own, its last output plain under it (FOL-426) ([48f9397](https://github.com/foldrun-io/foldrun-cli/commit/48f9397))
+
+### docs
+
+- sync from foldrun-docs main (FOL-426) ([64af14b](https://github.com/foldrun-io/foldrun-cli/commit/64af14b))
+
 ## [44.10.0] — 2026-12-02
 
 - fix(code): a message sent into the turn starts the steps count again once, not at every paused reply (FOL-600, Codex) ([536857e](https://github.com/foldrun-io/foldrun-cli/commit/536857e))
