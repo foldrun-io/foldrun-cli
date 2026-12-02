@@ -223,6 +223,14 @@ A **remote MCP server**'s `headers:` and `url:` work the same way: bind the
 key to the server's host and the sandbox's copy of them holds `${NAME}`,
 filled by the proxy on the way to that host alone ([MCP](tools#mcp--someone-elses-tools)).
 
+The sites are the most a bound secret is ever filled for: an `apis:` base,
+an MCP server or a remote on another host does not get it, and the run says
+so. A step with no egress proxy to fill it (an install without one, or an
+open browsing step) does not get the value either: the secret is withheld,
+and calls that need it fail saying why. Site binding is enforced at the
+sandbox; a run with no sandbox (a local `foldrun run`, a self-host without
+one) is the host's own process, with the host's own trust.
+
 What a program in the sandbox writes is unchanged; it sends the placeholder
 where the value would go:
 
