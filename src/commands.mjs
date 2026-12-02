@@ -18408,6 +18408,31 @@ async function wallsOf(/** @type {any} */ s) {
   return walls ?? { refused: box.refusal()?.refused ?? "the sandbox did not start.", hint: box.refusal()?.hint };
 }
 
+/**
+ * The tools a turn may use when its sandbox could not start (FOL-616): an allowlist, so a tool added later is refused
+ * by default. None of them runs a program on this computer or changes the folder: reading (inside the folder, by the
+ * rules that hold with the sandbox off), the todo list, a question to the person, a sub-agent (each of whose calls
+ * comes back here), a message to another session, and the gateway's search and fetch. Refused: Bash and bash_outside,
+ * every change (Edit, Write…, a cloud job's patch), the web tool (its browser is a program here), every MCP tool and
+ * server start, Symbols (a language server), and anything not named. A folder that overlaps a place credentials live
+ * is not read either, nor sent to the cloud. The refusal, or null when the call may go on (or the walls are up).
+ * @param {any} s @param {string} name @param {any} input
+ */
+export function wallsDownRefusal(s, name, input) {
+  const down = s?.wallsDown;
+  if (!down) return null;
+  const why = plainText(String(down.refused ?? "")).slice(0, 300);
+  const reads = ["Read", "Glob", "Grep", "LS", "NotebookRead"];
+  if (down.readsHeld && (reads.includes(name) || name === CLOUD_AGENTS_TOOL)) {
+    return `Not done: there is no sandbox on this computer this turn (${why}), and this folder overlaps ${down.readsHeld}, where credentials live — without the sandbox nothing here is read or sent. Tell the person to start foldrun code in a project folder.`;
+  }
+  // Reading what a background job of an earlier turn printed, or stopping it, runs nothing new.
+  const jobLook = (name === "Bash" || name === OUTSIDE_TOOL) && input?.job !== undefined && input?.stdin === undefined;
+  const safe = [...reads, TODO_WRITE, TODO_READ, ASK_TOOL_LOCAL, AGENT_TOOL, SESSION_SEND_TOOL, CLOUD_AGENTS_TOOL, SEARCH_HERE, FETCH_HERE];
+  if (safe.includes(name) || jobLook) return null;
+  return `Not done: there is no sandbox on this computer this turn (${why}), so no program runs and no file is changed (${String(name).slice(0, 64)} was refused). Answer from what you can read, and tell the person that /permissions sandbox off (every command is then asked) or /where cloud lets this be done.`;
+}
+
 /** A sandbox that could not start, said once the same way everywhere. */
 function sayNoSandbox(/** @type {{ refused: string, hint?: string }} */ no, /** @type {{ turn?: boolean }} */ o = {}) {
   console.log(`  ${c.red("✗")} ${c.white("no sandbox on this computer:")} ${c.grey(plainText(no.refused))}`);
@@ -23614,15 +23639,11 @@ async function codeLocalTurn(s, text) {
       if (s.idleCompacting === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
       // The todo list is the session's own note: nothing in the folder changes.
       if (name === TODO_WRITE || name === TODO_READ) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
-      // The sandbox did not start this turn (FOL-616): a change or a command is refused here, with why — never asked
-      // first and then refused, and never run as the person. A command that only looks is refused by the walls' launch.
-      if (s.wallsDown && (name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit" || name === "Bash" || name === OUTSIDE_TOOL) && !((name === "Bash") && input?.job !== undefined && input?.stdin === undefined)) {
-        return { behavior: /** @type {const} */ ("deny"), message: `Not done: there is no sandbox on this computer this turn (${plainText(String(s.wallsDown.refused)).slice(0, 300)}), so no command runs and no file is changed. Answer from what you can read, and tell the person that /permissions sandbox off (every command is then asked) or /where cloud lets this be done.` };
-      }
-      // Without the walls this folder is read as with the sandbox off — except a folder that holds or sits in a place
-      // credentials live, which the walls would have kept out: then nothing is read either.
-      if (s.wallsDown?.readsHeld && ["Read", "Glob", "Grep", "LS", "Symbols", "NotebookRead"].includes(name)) {
-        return { behavior: /** @type {const} */ ("deny"), message: `Not read: there is no sandbox on this computer this turn, and this folder overlaps ${s.wallsDown.readsHeld}, where credentials live — without the sandbox nothing here is read. Tell the person to start foldrun code in a project folder.` };
+      // The sandbox did not start this turn (FOL-616): only what is safe without it goes on (wallsDownRefusal) — also
+      // for the calls that come here without canUseTool (a cloud job's patch, an MCP server's start).
+      {
+        const no = wallsDownRefusal(s, name, input);
+        if (no) return { behavior: /** @type {const} */ ("deny"), message: no };
       }
       // ask_person (FOL-314): the question is put here, in the queue every question waits in; the answer rides back
       // on the call (any `answer` the model wrote is replaced). Nobody to ask in a script's turn, nor for a sub-agent.
@@ -24049,6 +24070,11 @@ async function codeLocalTurn(s, text) {
     const canUseTool = (name, input, opts, child, readsOnly) => {
       // The idle summary runs nothing, not even a read: refused before any allow path below.
       if (s.idleCompacting === true) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run. Answer with the summary as text." });
+      // No sandbox this turn (FOL-616): before every allow path below — the reads that run unasked included.
+      {
+        const no = wallsDownRefusal(s, name, input);
+        if (no) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: no });
+      }
       // Stopped at the limit (FOL-600): nothing of that step runs.
       if (loopStopped && !child) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: /** @type {const} */ (true) });
       return canUseToolPast(name, input, opts, child, readsOnly);

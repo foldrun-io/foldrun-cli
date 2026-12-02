@@ -2665,3 +2665,18 @@ test("FOL-616: without the walls, a folder that holds or sits in a place credent
   assert.match(wallsDownNote({ refused: "x", readsHeld: keys }), /not read either/);
   assert.match(wallsDownNote({ refused: "x", readsHeld: null }), /Reading files in this folder/);
 });
+
+test("FOL-616: with no sandbox, only an allowlist of tools goes on — a tool not named is refused by default", async () => {
+  const { wallsDownRefusal } = await import("../src/commands.mjs");
+  assert.equal(wallsDownRefusal({}, "Bash", { command: "ls" }), null, "walls up: nothing refused here");
+  const s = { wallsDown: { refused: "bubblewrap is missing", readsHeld: null } };
+  for (const ok of ["Read", "Glob", "Grep", "ask_person", "agent", "session_send", "cloud_jobs", "web_search", "web_fetch"]) assert.equal(wallsDownRefusal(s, ok, {}), null, ok);
+  for (const no of ["Bash", "bash_outside", "Edit", "Write", "MultiEdit", "NotebookEdit", "web", "Symbols", "cloud_apply", "mcp_start", "mcp__github__create_issue", "a_tool_added_next_year"]) {
+    assert.match(String(wallsDownRefusal(s, no, { command: "x" })), /no sandbox on this computer this turn \(bubblewrap is missing\)/, no);
+  }
+  assert.equal(wallsDownRefusal(s, "Bash", { job: "b1" }), null, "reading an earlier job's output runs nothing new");
+  assert.ok(wallsDownRefusal(s, "Bash", { job: "b1", stdin: "rm -rf .\n" }), "typing into a job is a command");
+  const held = { wallsDown: { refused: "x", readsHeld: "/Users/me/.ssh" } };
+  for (const no of ["Read", "Glob", "Grep", "cloud_jobs"]) assert.match(String(wallsDownRefusal(held, no, {})), /overlaps \/Users\/me\/\.ssh/, no);
+  assert.equal(wallsDownRefusal(held, "ask_person", {}), null);
+});
