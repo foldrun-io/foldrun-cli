@@ -10100,17 +10100,28 @@ async function billingCmd(flags) {
   const entries = body.entries ?? [];
   const usd = (/** @type {unknown} */ n) => fmtUsd(Number(n ?? 0), 2);
 
-  console.log(`\n  ${balance > 0 ? c.green("✓") : c.red("✗")} balance ${c.bold(fmtUsd(balance, 2))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
   // The subscription the account works under (23 Nov 2026), where the
   // platform sells one; a platform without it says nothing here.
+  /** @type {any} */
+  const sub = body.enabled ? await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null) : null;
+  const p = sub?.plan && sub.plan.status === "active" ? sub.plan : null;
+  // The plan's credit, in the wallet as money (FOL-585): spent first, then
+  // what was topped up; an older platform does not send it.
+  /** @type {{ usd: number, usedUsd: number, leftUsd: number, endsAt: string } | null} */
+  // /v1/billing's own figures first (Codex): the platform adds them up, the
+  // CLI does not; the plan's view is for an older platform that sends none.
+  const credit = body.planCredit && typeof body.planCredit.usd === "number" ? body.planCredit : p && sub?.allowance?.credit && typeof sub.allowance.credit.usd === "number" ? sub.allowance.credit : null;
+  const wallet = typeof body.totalUsd === "number" ? body.totalUsd : balance + (credit ? credit.leftUsd : 0);
+  console.log(`\n  ${wallet > 0 ? c.green("✓") : c.red("✗")} wallet ${c.bold(fmtUsd(wallet, 2))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
+  if (credit) {
+    console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
+    console.log(`    topped up ${usd(balance)} ${c.dim("· spent after the plan credit, with pay as you go on")}`);
+  }
   if (body.enabled) {
-    /** @type {any} */
-    const sub = await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null);
-    const p = sub?.plan && sub.plan.status === "active" ? sub.plan : null;
     const e = sub?.entitlement;
     if (p) {
       console.log(`  ${c.green("●")} foldrun ${planTitle(p.plan)}  ${c.dim(`${p.renew ? "renews" : "ends"} ${String(p.periodEnd).slice(0, 10)}`)}`);
-      for (const w of (sub.allowance?.windows ?? []).filter((/** @type {any} */ w) => w.usedPct != null)) {
+      for (const w of (credit ? [] : sub.allowance?.windows ?? []).filter((/** @type {any} */ w) => w.usedPct != null)) {
         console.log(`    ${w.name === "month" ? "this month" : "this week"} ${w.usedPct}% of the allowance used ${c.dim(`· resets ${String(w.resetsAt).slice(0, 10)}`)}`);
       }
       // The storage the plan includes (27 Nov 2026); an older platform does not say.
@@ -30224,7 +30235,14 @@ async function billingVerbCmd(positional, flags) {
     if (!sub) {
       const w = await remoteCall(url, flags, "/v1/billing/wallet");
       const s = w.summary ?? {};
-      console.log(`\n  ${c.bold("wallet")}  ${usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
+      // The plan's credit in the wallet (FOL-585): the wallet is it plus
+      // what was topped up; while some is left there is no runway guess.
+      const pc = s.planCredit && typeof s.planCredit.leftUsd === "number" ? s.planCredit : null;
+      console.log(`\n  ${c.bold("wallet")}  ${usd(pc ? s.totalUsd ?? s.balanceUsd + pc.leftUsd : s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
+      if (pc) {
+        console.log(`  plan credit  ${usd(pc.leftUsd)} left${pc.usd ? ` of ${usd(pc.usd)} · ${usd(pc.usedUsd)} spent` : ""} ${c.dim(`· unused credit ends ${String(pc.endsAt).slice(0, 10)}${pc.nextUsd ? `, then ${usd(pc.nextUsd)} more when the plan renews` : ""}`)}`);
+        console.log(`  topped up    ${usd(s.balanceUsd)} ${c.dim("· spent after the plan credit, with pay as you go on")}`);
+      }
       console.log(`  ${c.dim(`burn ${usd(s.burnPerDayUsd)}/day · 7d ${usd(s.spend7dUsd)} · 30d ${usd(s.spend30dUsd)} · month to date ${usd(s.monthToDateUsd)}`)}`);
       if (s.daysLeft != null) console.log(`  ${s.daysLeft < 7 ? c.amber("!") : c.dim("·")} ${c.dim(`about ${Math.round(s.daysLeft)} days left at this burn${s.emptyOn ? ` — empty on ${s.emptyOn.slice(0, 10)}` : ""}${s.suggestedTopUpUsd ? `; ${usd(s.suggestedTopUpUsd)} covers about a month` : ""}`)}`);
       const a = w.autoTopUp;
@@ -32086,7 +32104,9 @@ async function billingPlansCmd(verb, arg, flags) {
       if (!(id in (sub.prices ?? {}))) continue;
       const price = sub.prices?.[id];
       const mark = mine?.plan === id ? c.green("●") : c.dim("○");
-      const note = price == null ? c.dim("not for sale here") : c.dim(id === "max" ? "five times Pro's allowance" : id === "starter" ? "0.4 of Pro's allowance" : "the allowance for one person");
+      // The credit it puts in the wallet a period (FOL-585), where the platform says.
+      const credit = sub.credits?.[id];
+      const note = price == null ? c.dim("not for sale here") : c.dim(typeof credit === "number" ? `${usd(credit).replace(/\.00$/, "")} of credit in your wallet each period` : id === "max" ? "five times Pro's allowance" : id === "starter" ? "0.4 of Pro's allowance" : "the allowance for one person");
       console.log(`  ${mark} ${c.bold(pad(name(id), 8))} ${pad(price == null ? "—" : `${usd(price).replace(/\.00$/, "")}/30 days`, 15)} ${note}`);
     }
     if (mine) {
@@ -32098,7 +32118,9 @@ async function billingPlansCmd(verb, arg, flags) {
       if (mine.renew && r) {
         console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: your wallet holds ${usd(sub.balanceUsd)}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet holds ${usd(sub.balanceUsd)} and no card pays the rest — \`foldrun billing top-up <usd>\` before then`)}`);
       }
-      for (const w of sub.allowance?.windows ?? []) {
+      const pc = sub.allowance?.credit;
+      if (pc && typeof pc.usd === "number") console.log(`  ${pad("plan credit", 14)} ${usd(pc.leftUsd)} left of ${usd(pc.usd)} ${c.dim(`· ${usd(pc.usedUsd)} spent · unused credit ends ${String(pc.endsAt).slice(0, 10)}`)}`);
+      for (const w of pc && typeof pc.usd === "number" ? [] : sub.allowance?.windows ?? []) {
         console.log(`  ${pad(w.name === "month" ? "this month" : "this week", 14)} ${w.usedPct == null ? c.dim("counted, no limit") : `${w.usedPct}% used`} ${c.dim(`· resets ${String(w.resetsAt).slice(0, 16).replace("T", " ")} UTC`)}`);
       }
       if (typeof sub.allowance?.storageGb === "number") console.log(`  ${pad("storage", 14)} ${sub.allowance.storageGb} GB included ${c.dim("· beyond it, by the GB-month")}`);
