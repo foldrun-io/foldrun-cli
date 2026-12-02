@@ -2506,3 +2506,64 @@ test("FOL-636 on a terminal: tool tags in one column at the screen's width, a lo
     s.close();
   }
 });
+
+test("FOL-576: --continue says where the conversation stood (the last exchange, the open todos), no model call for it; /status recap off turns it off", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "td", name: "todo_write", input: { todos: [{ content: "write the parser", status: "completed" }, { content: "add tests", status: "in_progress" }, { content: "update docs", status: "pending" }] } }]),
+    () => sse([{ type: "text", text: "Wrote the parser in src/p.ts. Tests come next." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-rc/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const args = ["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-rc", "--url", s.url, "--token", "k"];
+  try {
+    const t = onTerminal(args, home, { TERM: "dumb", COLUMNS: "200" });
+    try {
+      let at = await t.until(/\w ❯ /);
+      // A fresh conversation has nothing to recap.
+      assert.doesNotMatch(t.out(), /where it stood/);
+      t.send("build the parser\r");
+      at = await t.until(/Wrote the parser/, at, 30_000);
+      at = await t.until(/\w ❯ /, at);
+      t.send("/quit\r");
+      assert.equal(await t.done, 0);
+    } finally {
+      t.child.kill();
+    }
+    const calls = asked.length;
+    const t2 = onTerminal([...args, "--continue"], home, { TERM: "dumb", COLUMNS: "200" });
+    try {
+      let at = await t2.until(/where it stood[\s\S]*you asked\s+build the parser[\s\S]*the agent\s+Wrote the parser in src\/p\.ts\.[\s\S]*next\s+▸ add tests · update docs \(1 of 3 done\)/);
+      at = await t2.until(/\w ❯ /, at);
+      assert.equal(asked.length, calls, "the recap made no model call");
+      t2.send("/status recap off\r");
+      at = await t2.until(/recap off — for you, in every folder/, at);
+      t2.send("/quit\r");
+      assert.equal(await t2.done, 0);
+    } finally {
+      t2.child.kill();
+    }
+    const t3 = onTerminal([...args, "--continue"], home, { TERM: "dumb", COLUMNS: "200" });
+    try {
+      await t3.until(/\w ❯ /);
+      assert.doesNotMatch(t3.out(), /where it stood/);
+      t3.send("/quit\r");
+      assert.equal(await t3.done, 0);
+    } finally {
+      t3.child.kill();
+    }
+  } finally {
+    s.close();
+  }
+});
