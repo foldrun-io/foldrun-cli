@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.5.0] — 2026-12-02
+
+- feat(koder): one accent for what is chosen or pressed; lists, /help, settings and messages in plain text and grey (FOL-675) ([5294326](https://github.com/foldrun-io/foldrun-cli/commit/5294326))
+- feat(koder): a calmer screen — one grey for tool lines, the working row, the done line and the prompt; a question and a goal verdict said once (FOL-675) ([c5fb071](https://github.com/foldrun-io/foldrun-cli/commit/c5fb071))
+
+### test
+
+- the done line's new style (FOL-675) ([be326ae](https://github.com/foldrun-io/foldrun-cli/commit/be326ae))
+
 ## [44.4.1] — 2026-12-02
 
 ### deps
