@@ -863,7 +863,10 @@ the next turn runs the new one.
 ### From a script, CI or another agent
 
 `-p "<task>"` (the short form of `--task`) runs one turn and exits, asking
-nothing. It runs where the flag says:
+nothing. Flags may come between `-p` and the task (`-p --yes --local "<task>"`):
+a word after `-p` that starts with `-` is a flag, and the task is the word that
+is not a folder. A long or many-line task is never read as the folder. It runs
+where the flag says:
 
 - `--cloud -p` (and a folder that works in the cloud): a copy of the folder
   goes to the cloud. `--yes` applies the patch; without it the patch is kept

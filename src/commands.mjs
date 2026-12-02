@@ -25636,6 +25636,14 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     const start = chosenProfile(flags);
     if (start?.name) flags = { ...flags, profile: start.name };
   }
+  // A long or many-line word is a prompt, never a folder (FOL-691): said as such, and never echoed whole.
+  // Loaded only for a word that could read as one (more than one line, or over 255 bytes), so a session's start
+  // loads no more modules than before (cli-code-light's ceiling).
+  const first = positional[0];
+  if (typeof first === "string" && (/[\r\n]/.test(first) || Buffer.byteLength(first) > 255)) {
+    const { promptLike, isFolder, promptNotFolder } = await import("./code-args.mjs");
+    if (promptLike(first) && !isFolder(first)) throw new Error(promptNotFolder(first));
+  }
   let dir = path.resolve(positional[0] ?? ".");
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
     // `foldrun code to my-project` (19 Nov 2026, a tester): the dashes left off.

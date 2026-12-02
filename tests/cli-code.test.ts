@@ -88,6 +88,34 @@ function platform(opts: { agents?: string[]; status?: string; meta?: unknown; pa
 const BASE = { "hello.txt": "hello\n" };
 const AFTER = { "hello.txt": "hello, world\n", "greet.txt": "hi\n" };
 
+test("FOL-691: -p with flags after it takes the long brief as the prompt, never as the folder; with no -p a brief is said to be a prompt", async () => {
+  const d = repo(BASE);
+  const brief = `Build the thing.\n\n${"Read every file under src and list what each one does. ".repeat(8)}`.trimEnd();
+  const s = await platform({ patch: patchFor(BASE, AFTER) });
+  // As met on 2 Dec 2026: -p first, then flags, then the brief — it took --yes as the prompt and the brief as the folder.
+  const r = await at(s.url, "code", d, "-p", "--yes", "--to", "desk", brief);
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /is not a folder/);
+  const run = s.seen.find((x) => x.method === "POST" && x.url.endsWith("/agents/coder/run"))!;
+  assert.equal(typed(JSON.parse(run.body).task), brief);
+  // The brief where the folder goes, with no -p: a prompt, said short — never the whole brief "is not a folder".
+  const s2 = await platform({ patch: patchFor(BASE, AFTER) });
+  const r2 = await at(s2.url, "code", brief, "--to", "desk", "--yes");
+  s2.close();
+  assert.notEqual(r2.code, 0);
+  assert.match(r2.out, /reads as a prompt, not a folder — give it with -p/);
+  assert.doesNotMatch(r2.out, /is not a folder/);
+  assert.ok(!r2.out.includes(brief.slice(0, 120)), "the brief is not echoed whole");
+  // -p with only a folder after it: no prompt, said; nothing is sent.
+  const s3 = await platform({ patch: patchFor(BASE, AFTER) });
+  const r3 = await at(s3.url, "code", "-p", "--yes", "--to", "desk", d);
+  s3.close();
+  assert.equal(r3.code, 2, r3.out);
+  assert.match(r3.out, /-p has no prompt/);
+  assert.ok(!s3.seen.some((x) => x.method === "POST" && x.url.endsWith("/run")));
+});
+
 test("code --task: the folder goes as a snapshot, the agent runs on it in a conversation, and its patch is applied with --yes", async () => {
   const d = repo(BASE);
   const s = await platform({ patch: patchFor(BASE, AFTER) });
