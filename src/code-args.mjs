@@ -36,14 +36,23 @@ export function shortText(/** @type {string} */ word, max = 60) {
 /**
  * `-p` given with no prompt right after it (`-p --yes … "<prompt>"`): the prompt is the last word that is not a
  * folder that is there; a folder stays the folder. A word that reads as a prompt is the prompt even when nothing
- * else is said.
- * @param {string[]} positional @param {(w: string) => boolean} [folder]
+ * else is said. `from` is where `-p` stood among the words: a word after it is looked at first, and one before it
+ * is the prompt only when none came after (Codex: `code missing-dir -p --yes src` took missing-dir as the prompt and
+ * ran in src). When every word after `-p` is a folder and a word came before it, the last one after is the prompt.
+ * @param {string[]} positional @param {(w: string) => boolean} [folder] @param {number} [from]
  * @returns {{ task: string, positional: string[] } | { problem: string }}
  */
-export function promptFromWords(positional, folder = isFolder) {
-  for (let i = positional.length - 1; i >= 0; i--) {
+export function promptFromWords(positional, folder = isFolder, from = 0) {
+  const at = Math.max(0, Math.min(from, positional.length));
+  const pick = (/** @type {number} */ i) => ({ task: /** @type {string} */ (positional[i]), positional: positional.filter((_, k) => k !== i) });
+  for (let i = positional.length - 1; i >= at; i--) {
     const w = /** @type {string} */ (positional[i]);
-    if (promptLike(w) || !folder(w)) return { task: w, positional: positional.filter((_, k) => k !== i) };
+    if (promptLike(w) || !folder(w)) return pick(i);
+  }
+  if (at > 0 && positional.length > at) return pick(positional.length - 1);
+  for (let i = at - 1; i >= 0; i--) {
+    const w = /** @type {string} */ (positional[i]);
+    if (promptLike(w) || !folder(w)) return pick(i);
   }
   return { problem: positional.length ? `-p has no prompt: ${positional.map((w) => `"${shortText(w)}"`).join(", ")} ${positional.length === 1 ? "is a folder" : "are folders"} — foldrun code [dir] -p "<what to do>"` : '-p has no prompt — foldrun code [dir] -p "<what to do>"' };
 }

@@ -690,6 +690,8 @@ const flags = {};
 const positional = [];
 // `-p` with a flag (or nothing) after it: the prompt is a word of its own, found after the loop (FOL-691).
 let promptLater = false;
+/** Where a `-p` with no prompt right after it stood among the words (FOL-691): a word after it is the prompt first. */
+let promptAt = 0;
 for (let i = 0; i < rest.length; i++) {
   if (rest[i] === "-o" && rest[i + 1] !== undefined && textVerb()) {
     flags.out = rest[++i];
@@ -703,6 +705,7 @@ for (let i = 0; i < rest.length; i++) {
   }
   if (rest[i] === "-p" && command === "code") {
     promptLater = true;
+    promptAt = positional.length;
     continue;
   }
   if (!rest[i].startsWith("--")) {
@@ -724,7 +727,7 @@ for (let i = 0; i < rest.length; i++) {
 
 if (promptLater && flags.task === undefined && !(flags.help === true || rest.includes("-h"))) {
   const { promptFromWords } = await import("../src/code-args.mjs");
-  const got = promptFromWords(positional);
+  const got = promptFromWords(positional, undefined, promptAt);
   if ("problem" in got) {
     process.stderr.write(`  ✗ ${got.problem}\n`);
     process.exit(2);

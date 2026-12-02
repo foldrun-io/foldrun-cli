@@ -22,6 +22,14 @@ test("-p with no prompt right after it: the last word that is not a folder is th
   assert.deepEqual(promptFromWords([long], () => true), { task: long, positional: [] });
   assert.match((promptFromWords(["app"], folder) as any).problem, /-p has no prompt: "app" is a folder/);
   assert.match((promptFromWords([], folder) as any).problem, /-p has no prompt/);
+  // Where -p stood decides first (Codex): `code missing-dir -p --yes src` — src is the prompt, missing-dir stays the folder.
+  const has = (w: string) => w === "src" || w === "app";
+  assert.deepEqual(promptFromWords(["missing-dir", "src"], has, 1), { task: "src", positional: ["missing-dir"] });
+  assert.deepEqual(promptFromWords(["app", "fix it"], has, 1), { task: "fix it", positional: ["app"] });
+  assert.deepEqual(promptFromWords(["app", "fix it"], has, 0), { task: "fix it", positional: ["app"] });
+  // Nothing after -p: the words before it are looked at, as ever.
+  assert.deepEqual(promptFromWords(["app", "fix it"], has, 2), { task: "fix it", positional: ["app"] });
+  assert.match((promptFromWords(["app"], has, 1) as any).problem, /-p has no prompt: "app" is a folder/);
 });
 
 test("the message for a brief where the folder goes is short and points at -p", () => {
