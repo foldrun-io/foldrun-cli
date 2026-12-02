@@ -2653,3 +2653,48 @@ test("FOL-576: the recap keeps each conversation's own cloud jobs and its goal t
   assert.equal(runAskedOf({ task: "add the tests" }), "add the tests");
   assert.equal(runAskedOf({ summary: "done", context: { id: "code-a" } }), "");
 });
+
+test("FOL-616: without the walls, a folder that holds or sits in a place credentials live is not read; a project folder is", async () => {
+  const { credentialOverlap, wallsDownNote } = await import("../src/code-sandbox.mjs");
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-proj-")));
+  const keys = path.join(project, "keys");
+  fs.mkdirSync(keys);
+  assert.equal(await credentialOverlap(project, [path.join(os.tmpdir(), "foldrun-nowhere-616")]), null, "a plain project folder is read");
+  assert.equal(await credentialOverlap(project, [keys]), keys, "it holds a credential place");
+  assert.equal(await credentialOverlap(keys, [project]), project, "it sits in one");
+  assert.ok(await credentialOverlap(os.homedir()), "the home folder holds the credential places");
+  assert.match(wallsDownNote({ refused: "x", readsHeld: keys }), /not read either/);
+  assert.match(wallsDownNote({ refused: "x", readsHeld: null }), /Reading files in this folder/);
+});
+
+test("FOL-616: with no sandbox, only an allowlist of tools goes on — a tool not named is refused by default", async () => {
+  const { wallsDownRefusal } = await import("../src/commands.mjs");
+  assert.equal(wallsDownRefusal({}, "Bash", { command: "ls" }), null, "walls up: nothing refused here");
+  const s = { wallsDown: { refused: "bubblewrap is missing", readsHeld: null } };
+  for (const ok of ["Read", "Glob", "Grep", "ask_person", "agent", "session_send", "cloud_jobs", "web_search", "web_fetch"]) assert.equal(wallsDownRefusal(s, ok, {}), null, ok);
+  for (const no of ["Bash", "bash_outside", "Edit", "Write", "MultiEdit", "NotebookEdit", "web", "Symbols", "cloud_apply", "mcp_start", "mcp__github__create_issue", "a_tool_added_next_year"]) {
+    assert.match(String(wallsDownRefusal(s, no, { command: "x" })), /no sandbox on this computer this turn \(bubblewrap is missing\)/, no);
+  }
+  assert.equal(wallsDownRefusal(s, "Bash", { job: "b1" }), null, "reading an earlier job's output runs nothing new");
+  assert.ok(wallsDownRefusal(s, "Bash", { job: "b1", stdin: "rm -rf .\n" }), "typing into a job is a command");
+  const held = { wallsDown: { refused: "x", readsHeld: "/Users/me/.ssh" } };
+  for (const no of ["Read", "Glob", "Grep"]) assert.match(String(wallsDownRefusal(held, no, {})), /overlaps \/Users\/me\/\.ssh/, no);
+  assert.equal(wallsDownRefusal(held, "ask_person", {}), null);
+  // A held folder does not stop a cloud job that takes no folder, nor collecting one (Codex r2): canUseTool refuses folder jobs.
+  assert.equal(wallsDownRefusal(held, "cloud_jobs", { folder: false, tasks: ["x"] }), null);
+  // Each read's own target (Codex r2): a credential place outside the folders is not read, whoever said yes.
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-proj-")));
+  const keys = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-keys-")));
+  fs.writeFileSync(path.join(keys, "id_rsa"), "secret");
+  const per = { dir: project, wallsDown: { refused: "x", readsHeld: null, places: [keys] } };
+  assert.match(String(wallsDownRefusal(per, "Read", { file_path: path.join(keys, "id_rsa") })), /overlaps .*where credentials live/);
+  assert.match(String(wallsDownRefusal(per, "Grep", { pattern: "BEGIN", path: path.dirname(keys) })), /overlaps/, "a search that would walk into it");
+  assert.match(String(wallsDownRefusal(per, "Glob", { pattern: `${keys}/**` })), /overlaps/, "an absolute pattern");
+  assert.match(String(wallsDownRefusal(per, "Read", { file_path: path.join(keys, "not-there-yet") })), /overlaps/, "a path not there yet");
+  assert.equal(wallsDownRefusal(per, "Read", { file_path: path.join(project, "a.md") }), null, "a file of the project is read");
+  assert.equal(wallsDownRefusal(per, "Grep", { pattern: "x" }), null, "a search of the folder itself");
+  // A relative Glob whose fixed lead reaches it (Codex r3), and a Grep for its name as text, which is not a place.
+  fs.symlinkSync(keys, path.join(project, "k"));
+  assert.match(String(wallsDownRefusal(per, "Glob", { pattern: "k/*" })), /overlaps/, "a relative pattern's lead");
+  assert.equal(wallsDownRefusal(per, "Grep", { pattern: keys, path: project }), null, "the text searched for is not a place");
+});

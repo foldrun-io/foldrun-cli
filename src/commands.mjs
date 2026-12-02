@@ -42,7 +42,7 @@ import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE } from "./code-sandbox.mjs";
+import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE, credentialPlaces, overlapOf, wallsDownNote } from "./code-sandbox.mjs";
 import { loginServer, logoutServer, loginProblem } from "./code-mcp-oauth.mjs";
 import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
 import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
@@ -18408,11 +18408,54 @@ async function wallsOf(/** @type {any} */ s) {
   return walls ?? { refused: box.refusal()?.refused ?? "the sandbox did not start.", hint: box.refusal()?.hint };
 }
 
+/** The gateway's tools a turn without the sandbox still offers (FOL-616): the ones that only read. */
+const WALLS_DOWN_SERVER_TOOLS = new Set(["web_search", "web_fetch", "docs_read"]);
+
+/**
+ * The tools a turn may use when its sandbox could not start (FOL-616): an allowlist, so a tool added later is refused
+ * by default. None of them runs a program on this computer or changes the folder: reading (inside the folder, by the
+ * rules that hold with the sandbox off), the todo list, a question to the person, a sub-agent (each of whose calls
+ * comes back here), a message to another session, and the gateway's search and fetch. Refused: Bash and bash_outside,
+ * every change (Edit, Write…, a cloud job's patch), the web tool (its browser is a program here), every MCP tool and
+ * server start, Symbols (a language server), and anything not named. A folder that overlaps a place credentials live
+ * is not read either, nor sent to the cloud. The refusal, or null when the call may go on (or the walls are up).
+ * @param {any} s @param {string} name @param {any} input
+ */
+export function wallsDownRefusal(s, name, input) {
+  const down = s?.wallsDown;
+  if (!down) return null;
+  const why = plainText(String(down.refused ?? "")).slice(0, 300);
+  const reads = ["Read", "Glob", "Grep", "LS", "NotebookRead"];
+  if (down.readsHeld && reads.includes(name)) {
+    return `Not done: there is no sandbox on this computer this turn (${why}), and this folder overlaps ${down.readsHeld}, where credentials live — without the sandbox nothing here is read. Tell the person to start foldrun code in a project folder.`;
+  }
+  // Each read's own target (Codex r2): a credential place is not read without the walls, whoever said yes to it.
+  if (reads.includes(name)) {
+    const dir = typeof s?.dir === "string" ? s.dir : process.cwd();
+    // Where a Glob really walks, worked out as core does: its path, then its pattern's fixed lead, relative or not
+    // (Codex r3). A Grep's pattern is the text it looks for, never a place (Codex r3).
+    // The pattern goes in as written, as core walks it (Codex r4); an absolute one is checked as the place it names too.
+    const walk = name === "Glob" ? coreSearchRoot(dir, input?.path, input?.pattern) : "";
+    const named = name === "Glob" && typeof input?.pattern === "string" && path.isAbsolute(input.pattern) ? input.pattern.split(/[*?{[]/)[0] : "";
+    const targets = [input?.file_path, input?.notebook_path, input?.path, walk, named].filter((x) => typeof x === "string" && x);
+    for (const t of targets.length ? targets : [dir]) {
+      const hit = overlapOf(path.resolve(dir, /** @type {string} */ (t)), Array.isArray(down.places) ? down.places : []);
+      if (hit) return `Not done: there is no sandbox on this computer this turn (${why}), and ${plainText(String(t)).slice(0, 200)} overlaps ${hit}, where credentials live — without the sandbox it is not read.`;
+    }
+  }
+  // Reading what a background job of an earlier turn printed, or stopping it, runs nothing new.
+  const jobLook = (name === "Bash" || name === OUTSIDE_TOOL) && input?.job !== undefined && input?.stdin === undefined;
+  const safe = [...reads, TODO_WRITE, TODO_READ, ASK_TOOL_LOCAL, AGENT_TOOL, SESSION_SEND_TOOL, CLOUD_AGENTS_TOOL, SEARCH_HERE, FETCH_HERE];
+  if (safe.includes(name) || jobLook) return null;
+  return `Not done: there is no sandbox on this computer this turn (${why}), so no program runs and no file is changed (${String(name).slice(0, 64)} was refused). Answer from what you can read, and tell the person that /permissions sandbox off (every command is then asked) or /where cloud lets this be done.`;
+}
+
 /** A sandbox that could not start, said once the same way everywhere. */
-function sayNoSandbox(/** @type {{ refused: string, hint?: string }} */ no) {
+function sayNoSandbox(/** @type {{ refused: string, hint?: string }} */ no, /** @type {{ turn?: boolean }} */ o = {}) {
   console.log(`  ${c.red("✗")} ${c.white("no sandbox on this computer:")} ${c.grey(plainText(no.refused))}`);
   if (no.hint) console.log(`    ${c.grey(plainText(no.hint))}`);
-  console.log(`    ${c.grey("nothing was run. /permissions sandbox off works without it — every command is then asked, and runs as you · /where cloud works in a sandbox on the platform")}`);
+  // A turn still answers (FOL-616): it reads, and refuses each command and change with this reason.
+  console.log(`    ${c.grey(`${o.turn ? "this turn answers from what it can read: no command runs and no file is changed" : "nothing was run"}. /permissions sandbox off works without it — every command is then asked, and runs as you · /where cloud works in a sandbox on the platform`)}`);
 }
 
 /** The question's own name for starting a sub-agent's MCP server (never a tool the model can call). */
@@ -23068,6 +23111,11 @@ async function cloudJobChanges(s, r, signal, h) {
   if (p.status !== "changed") return { outcome: "no changes came back", changes: `No changes came back: ${plainText(String(p.reason ?? p.status))}.` };
   const files = [...(p.meta?.modified ?? []), ...(p.meta?.added ?? []), ...(p.meta?.deleted ?? [])].map((f) => plainText(typeof f === "string" ? f : String(f?.path ?? ""))).filter(Boolean).map(fromFolder);
   const named = files.length ? files.slice(0, 30).map(oneLine).join(", ") + (files.length > 30 ? ` and ${files.length - 30} more` : "") : "some files";
+  // No sandbox this turn (FOL-616, Codex): no file changes, so the patch is kept unapplied, like a detached job's.
+  if (s.wallsDown && !r.detached) {
+    const file = kept(p.patch);
+    return { outcome: "its patch was kept, not put in (no sandbox this turn)", changes: `It changed ${named}. The sandbox on this computer did not start this turn, so nothing was put into the folder. The patch is kept at ${file}; the person can put it in with \`${cloudReapplyCommand(r.id, String(ws), dir)}\`.` };
+  }
   // A detached job (FOL-648): no turn is waiting, so nobody is asked; the patch is kept unapplied, with how to put it in.
   if (r.detached) {
     const file = kept(p.patch);
@@ -23613,6 +23661,12 @@ async function codeLocalTurn(s, text) {
       if (s.idleCompacting === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
       // The todo list is the session's own note: nothing in the folder changes.
       if (name === TODO_WRITE || name === TODO_READ) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
+      // The sandbox did not start this turn (FOL-616): only what is safe without it goes on (wallsDownRefusal) — also
+      // for the calls that come here without canUseTool (a cloud job's patch, an MCP server's start).
+      {
+        const no = wallsDownRefusal(s, name, input);
+        if (no) return { behavior: /** @type {const} */ ("deny"), message: no };
+      }
       // ask_person (FOL-314): the question is put here, in the queue every question waits in; the answer rides back
       // on the call (any `answer` the model wrote is replaced). Nobody to ask in a script's turn, nor for a sub-agent.
       if (name === ASK_TOOL_LOCAL) {
@@ -24038,6 +24092,11 @@ async function codeLocalTurn(s, text) {
     const canUseTool = (name, input, opts, child, readsOnly) => {
       // The idle summary runs nothing, not even a read: refused before any allow path below.
       if (s.idleCompacting === true) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run. Answer with the summary as text." });
+      // No sandbox this turn (FOL-616): before every allow path below — the reads that run unasked included.
+      {
+        const no = wallsDownRefusal(s, name, input);
+        if (no) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: no });
+      }
       // Stopped at the limit (FOL-600): nothing of that step runs.
       if (loopStopped && !child) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: /** @type {const} */ (true) });
       return canUseToolPast(name, input, opts, child, readsOnly);
@@ -24164,6 +24223,8 @@ async function codeLocalTurn(s, text) {
         // Read as the tool reads it: a call it would refuse is refused before any question (FOL-382).
         const job = cloudJobsInput(input, turnCloud);
         if ("problem" in job) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: job.problem });
+        // No sandbox this turn (FOL-616, Codex): a job that takes the folder would run git here and send the folder; refused.
+        if (s.wallsDown && "folder" in job && job.folder) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `The sandbox on this computer did not start this turn, so no job takes the folder. A cloud job with folder: false still works.` });
         // A path that leads out of the folder or to no repository (FOL-351): refused before any question.
         const repo = "folder" in job && job.folder ? cloudJobRepo(s.dir, job.path) : null;
         if (repo && "problem" in repo) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: repo.problem });
@@ -24398,18 +24459,36 @@ async function codeLocalTurn(s, text) {
     // closed) under this turn by a server starting (Codex, FOL-222).
     if (!s.planOnly && !idle && s.sandboxOff !== true) await (await mcpOf(s))?.addRemoteSites?.().catch(() => undefined);
     // The sandbox the agent's commands run in (FOL-214): up before anything
-    // of this turn can start a program. One that cannot start runs nothing.
+    // of this turn can start a program. One that cannot start runs no program — but the turn still answers (FOL-616,
+    // owner 30 Nov 2026: a plain question got "nothing was run"): every command and change is refused in decide, with
+    // why, before anyone is asked; reading goes on as with the sandbox off, unless the folder overlaps credentials.
+    // Said again by each turn: a turn whose sandbox starts is not held to the last one's refusal.
+    delete s.wallsDown;
+    /** @type {any} */
     let walls = await wallsOf(s);
+    /** The walls could not be put up this turn: why (and whether reading is held back too). @type {{ refused: string, hint?: string, readsHeld?: string | null, places?: string[] } | null} */
+    let down = null;
     if (walls && "refused" in walls) {
-      said(() => sayNoSandbox(walls));
-      stopTicker();
-      return;
+      const no = /** @type {{ refused: string, hint?: string }} */ (walls);
+      // Every folder this session may read, not only its own (Codex): any one that overlaps a credential place holds reads.
+      const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
+      /** @type {string | null} */
+      let held = places ? null : "the list of credential places (it could not be loaded)";
+      for (const root of places ? [s.dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])] : []) {
+        held = overlapOf(root, /** @type {string[]} */ (places));
+        if (held) break;
+      }
+      // Each read's own target is checked against them too (Codex r2): a Read outside the folders could be allowed by a yes.
+      down = { ...no, readsHeld: held, places: places ?? [] };
+      s.wallsDown = down;
+      said(() => sayNoSandbox(no, { turn: true }));
+      walls = null;
     }
     // Inside the walls a command is not asked, so it starts without the keys exported in the person's shell.
     const inside = walls ? sandboxEnv(own) : null;
     const shellOwn = inside ? inside.env : own;
     if (inside) s.sandboxKept = inside.kept;
-    if (walls && s.boxSaid !== walls) {
+    if (walls && !down && s.boxSaid !== walls) {
       s.boxSaid = walls;
       said(() => console.log(`  ${c.grey(`sandbox on: ${plainText(walls.describe())} · /permissions sandbox`)}`));
     }
@@ -24421,9 +24500,10 @@ async function codeLocalTurn(s, text) {
       const mcp = await mcpOf(s);
       if (mcp) {
         // Idle compaction starts no server: it offers the tools the last turn offered, as they are.
-        const startedNow = idle ? [] : await mcp.startReady(abort.signal);
+        // No server starts on a turn without the sandbox (FOL-616, Codex): a retry that got through would run it anyway.
+        const startedNow = idle || down ? [] : await mcp.startReady(abort.signal);
         // Still the walls this turn hands on: a site added after all (a server approved meanwhile) reopened them.
-        if (walls) {
+        if (walls && !down) {
           const now = await wallsOf(s);
           if (now && !("refused" in now)) walls = now;
         }
@@ -24433,7 +24513,8 @@ async function codeLocalTurn(s, text) {
       }
     }
     turnMcp = new Map(mcpTools.map((x) => [x.name, x]));
-    turnAgents = readAgents(s.dir).agents;
+    // A held folder's own sub-agents are project text too (Codex r3): none are read, nor offered.
+    turnAgents = down?.readsHeld ? [] : readAgents(s.dir).agents;
     {
       const names = s.localOnly === true ? [] : await cloudAgentNames(s);
       turnCloud = names.length && s.localOnly !== true ? { agents: names, own: names[0], project: String(s.ws) } : null;
@@ -24456,6 +24537,7 @@ async function codeLocalTurn(s, text) {
         return { text: `The sub-agent ${def.name} was not started: ${why} Do the job another way, or tell the person.`, isError: true };
       };
       if (s.planOnly) return notStarted("this is a plan-only turn, and it works on a copy of the folder whose changes come back to be put in.");
+      if (down) return notStarted(`it says sandbox: own, and the sandbox on this computer did not start (${plainText(down.refused)}) — it is never run without one.`);
       if (!walls) return notStarted("it says sandbox: own, and the sandbox on this computer is off (/permissions sandbox) — it is never run without one.");
       if (def.mcp?.length) return notStarted("it says sandbox: own and names MCP servers of its own, which do not run in its sandbox yet.");
       const worker = await import("./code-worker.mjs");
@@ -24684,6 +24766,10 @@ async function codeLocalTurn(s, text) {
               await closeOwn();
               return notStarted(`its MCP server ${server.name} cannot start here (${resolved.problem}).`);
             }
+            if (down) {
+              await closeOwn();
+              return notStarted(`its MCP server ${server.name} does not start: the sandbox on this computer did not start this turn.`);
+            }
             const row = { name: server.name, source: def.source, file: String(def.file ?? ""), resolved };
             if (!readApprovals()[resolved.hash]) {
               const next = gate.then(() => decide(MCP_START, { row }, signal, def.name));
@@ -24778,7 +24864,7 @@ async function codeLocalTurn(s, text) {
             // The session's effort: a sub-agent thinks as hard as the agent that hands it the job.
             ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
             // The definition's prose is the person's or the project's own text; the folder's instructions go with it as they do for the session's agent.
-            systemPrompt: [def.prompt, `You work in the person's folder: ${s.dir}`, attributionNote(readCodePrefs().attribution !== false), Array.isArray(s.extraDirs) && s.extraDirs.length ? `They also added these folders, for reading: ${s.extraDirs.join(", ")}` : "", folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
+            systemPrompt: [def.prompt, `You work in the person's folder: ${s.dir}`, attributionNote(readCodePrefs().attribution !== false), Array.isArray(s.extraDirs) && s.extraDirs.length ? `They also added these folders, for reading: ${s.extraDirs.join(", ")}` : "", down?.readsHeld ? "" : folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
             tools: def.tools,
             // Its own MCP servers' tools, in its conversation only. What one answers may hold anything: marked,
             // so the person is asked before the agent's later words about it go to the cloud.
@@ -24862,7 +24948,8 @@ async function codeLocalTurn(s, text) {
     /** @type {any} */ (turn[0].content[0]).text = text;
     // The web, browsed on this computer (FOL-267): the cloud's web action=browse, in a Chrome window the person
     // sees — offered when this computer's browser is set up (`foldrun browser setup`).
-    const webHere = localBrowserReady({ remoteUrl, galleryCacheDir, credentialsDir }, s.flags);
+    // Not even prepared on a turn without the sandbox (FOL-616, Codex): getting it ready writes its home folder.
+    const webHere = down ? { error: "the sandbox did not start this turn" } : localBrowserReady({ remoteUrl, galleryCacheDir, credentialsDir }, s.flags);
     const webDef = "error" in webHere ? null : localWebDefinition(webHere.browse, (await core()).readFrontmatter);
     // The web in the cloud (FOL-383, the default; FOL-267): the web tool browses in a cloud browser instead, through the gateway's door.
     const webCloud = webPlace(s) === "cloud";
@@ -24873,7 +24960,8 @@ async function codeLocalTurn(s, text) {
     // Search and fetch on foldrun's servers (FOL-304): only where the gateway said it runs them, and the agent may.
     // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked
     // (Codex) — only foldrun's own docs, held to library foldrun by the gateway (FOL-628).
-    const serverTools = await localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key });
+    // Without the sandbox (FOL-616, Codex) only the gateway's reading tools go: server tools never pass canUseTool.
+    const serverTools = (await localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key })).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
     const queryArgs = ({
           prompt: text,
           options: {
@@ -24888,12 +24976,13 @@ async function codeLocalTurn(s, text) {
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
-            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text, walls ? SANDBOX_NOTE : "", skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
-            tools: [...ENGINE_TOOLS_LOCAL, ...(walls && /** @type {any} */ (engine).ENGINE_TOOLS?.Symbols ? ["Symbols"] : [])],
+            tools: [...ENGINE_TOOLS_LOCAL, ...(walls && !down && /** @type {any} */ (engine).ENGINE_TOOLS?.Symbols ? ["Symbols"] : [])],
             extraTools: [
               // The one way out of the sandbox: a command as the person, asked every time.
-              ...(walls ? [{ name: OUTSIDE_TOOL, description: OUTSIDE_DESCRIPTION, input_schema: OUTSIDE_SCHEMA, readOnly: false, run: (/** @type {any} */ input, /** @type {any} */ ctx) => outsideCall(input, ctx) }] : []),
+              // Not while the walls are down: what runs this turn is what would run walled, and nothing runs walled (FOL-616).
+              ...(walls && !down ? [{ name: OUTSIDE_TOOL, description: OUTSIDE_DESCRIPTION, input_schema: OUTSIDE_SCHEMA, readOnly: false, run: (/** @type {any} */ input, /** @type {any} */ ctx) => outsideCall(input, ctx) }] : []),
               // On this computer only: the agent has no way to send the folder, or a job, to the cloud.
               // Cloud jobs: with the folder (a copy, a patch back) or without it (a project agent); off with /where local.
               ...(s.localOnly === true ? [] : [{ name: CLOUD_AGENTS_TOOL, description: cloudTool.description, input_schema: cloudTool.schema, run: (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
@@ -24946,7 +25035,8 @@ async function codeLocalTurn(s, text) {
               // This computer only: the agent cannot post to another session through the platform either (yours, /send, still can).
               ...(s.localOnly === true ? [] : [{ name: SESSION_SEND_TOOL, description: sessionSendDescription(s.context), input_schema: SESSION_SEND_SCHEMA, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => sessionSendCall(s, input, ctx.signal) }]),
               // A job handed to a second conversation: on this computer, or run in the project's cloud sandbox.
-              { name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => agentCall(input, ctx.signal) },
+              // Not offered when no sub-agent may be started (a held folder's, Codex r4): an empty list is no tool.
+              ...(turnAgents.length ? [{ name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => agentCall(input, ctx.signal) }] : []),
               // A question for the person at the keyboard, the platform's ask_person shape (FOL-314); asked in decide.
               {
                 name: ASK_TOOL_LOCAL, description: ASK_DESCRIPTION_LOCAL, input_schema: ASK_SCHEMA_LOCAL,
@@ -26077,6 +26167,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.engine = "foldrun";
           s.headless = { yes: flags.yes === true, before: new Map(), commands: false };
           delete s.turnOk;
+          delete s.wallsDown;
           delete s.turnStopped;
           delete s.lastTurnWhy;
           const was = await folderState(dir);
@@ -26469,6 +26560,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const message = [carry, sent, goalNote(s.goal), todoNote, owed.map((x) => `[${x}]`).join("\n"), withNotes(late.text ? [...notes, late.text] : notes, said)].filter(Boolean).join("\n\n");
       const before = s.turns ?? 0;
       delete s.turnOk;
+      // A sandbox refused on an earlier turn says nothing about this one, in the cloud least of all (Codex r2).
+      delete s.wallsDown;
       delete s.patchHandled;
       s.turnTyped = typed;
       const patches = s.applied?.length ?? 0;
@@ -26809,6 +26902,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (Array.isArray(s.queue) && s.queue.length) return;
       const verdict = goalVerdict(typeof s.turnReply === "string" ? s.turnReply : "");
       if (verdict === "met" && typeof s.goalCheck === "string") {
+        // No program runs on a turn the sandbox did not start (FOL-616, Codex): not the check either; the goal stays.
+        if (s.wallsDown) {
+          say("the agent says the goal is met, but the sandbox did not start this turn, so your check does not run now — the goal stays; send a message once it is back (or /permissions sandbox off)");
+          return;
+        }
         // The person's check decides, not the agent's word.
         // After a cloud turn the check runs on this folder as it is now: the
         // cloud agent's changes are in it only if its patch was applied.

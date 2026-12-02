@@ -1790,6 +1790,87 @@ test("with the sandbox off, a sub-agent in a sandbox of its own is still shown i
   }
 });
 
+test("FOL-616: a turn whose sandbox cannot start still answers — a command and a change are refused, each with why; reading works; never 'nothing was run'", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  fs.writeFileSync(path.join(d, "notes.md"), "the build uses vite\n");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "ls" } }, { type: "tool_use", id: "w1", name: "Write", input: { file_path: path.join(d, "made.txt"), content: "x" } }, { type: "tool_use", id: "r1", name: "Read", input: { file_path: path.join(d, "notes.md") } }]),
+    () => sse([{ type: "text", text: "It uses vite." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-down/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  // The package cache inside the project: the sandbox refuses to start (core's cacheProblem), on any machine.
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-down", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_SANDBOX: "", XDG_CACHE_HOME: path.join(d, ".cache") });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("which bundler does it use?\r");
+    at = await t.until(/no sandbox on this computer:[\s\S]*this turn answers from what it can read/, at, 60_000);
+    at = await t.until(/It uses vite\./, at, 60_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    assert.doesNotMatch(t.out(), /nothing was run/);
+    assert.doesNotMatch(t.out(), /allow\? \[y\]es/, "nothing was asked: refused, not asked and then refused");
+    assert.equal(fs.existsSync(path.join(d, "made.txt")), false, "no file was changed");
+    // The second request carries the three results: the command and the change refused with why, the read done.
+    const results = JSON.stringify(asked[1]?.messages?.at(-1));
+    assert.match(results, /no sandbox on this computer this turn/);
+    assert.match(results, /the build uses vite/);
+    // The agent is told at the start of the turn, and offered no way out of the walls.
+    assert.match(JSON.stringify(asked[0].system), /The sandbox on this computer did not start this turn/);
+    assert.ok(!asked[0].tools.some((x: any) => x.name === "bash_outside"), "no bash_outside while the walls are down");
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
+test("FOL-616: with no sandbox, the goal's own check does not run, a cloud job that takes the folder is refused before git runs, and only the gateway's reading tools go (Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "c1", name: "cloud_jobs", input: { folder: true, description: "fix it", tasks: ["fix the bug"] } }]),
+    () => sse([{ type: "text", text: "Nothing to change.\nGOAL MET" }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-down2/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)\nGOAL MET" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-down2", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_SANDBOX: "", XDG_CACHE_HOME: path.join(d, ".cache") });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send('/goal --check "touch ran.txt" it is fixed\r');
+    at = await t.until(/only when it exits 0\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/the sandbox did not start this turn, so your check does not run now — the goal stays/, at, 60_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    assert.equal(fs.existsSync(path.join(d, "ran.txt")), false, "the check did not run");
+    assert.doesNotMatch(t.out(), /running your check/);
+    assert.match(JSON.stringify(asked[1]?.messages?.at(-1)), /no job takes the folder/);
+    assert.equal(asked.length, 2, "the goal did not send itself on: no program can run");
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
 test("the sandbox on this computer: a command inside it runs unasked and cannot write outside the folder; bash_outside is asked every time; /permissions sandbox off goes back to asking each command", { skip: canSandbox ? false : "no local sandbox on this machine", timeout: 120_000 }, async () => {
   const d = repo();
   const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-outside-")));
