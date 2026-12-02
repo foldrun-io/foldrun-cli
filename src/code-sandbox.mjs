@@ -73,11 +73,13 @@ export function wallsDownNote(/** @type {{ refused: string, readsHeld?: string |
 export async function credentialOverlap(dir, extra = []) {
   /** @type {readonly string[]} */
   let deny = [];
+  // Core's list or nothing is read (Codex): a partial list kept here would let through what it leaves out.
   try {
     deny = (await import("@foldrun/core/local-sandbox")).DENY_READ ?? [];
   } catch {
-    deny = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config", "~/.netrc"];
+    deny = [];
   }
+  if (!Array.isArray(deny) || !deny.length) return "the list of credential places (it could not be loaded)";
   const home = os.homedir();
   const real = (/** @type {string} */ p) => {
     try {

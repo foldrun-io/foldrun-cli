@@ -1834,6 +1834,43 @@ test("FOL-616: a turn whose sandbox cannot start still answers — a command and
   }
 });
 
+test("FOL-616: with no sandbox, the goal's own check does not run, a cloud job that takes the folder is refused before git runs, and only the gateway's reading tools go (Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "c1", name: "cloud_jobs", input: { folder: true, description: "fix it", tasks: ["fix the bug"] } }]),
+    () => sse([{ type: "text", text: "Nothing to change.\nGOAL MET" }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-down2/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)\nGOAL MET" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-down2", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_SANDBOX: "", XDG_CACHE_HOME: path.join(d, ".cache") });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send('/goal --check "touch ran.txt" it is fixed\r');
+    at = await t.until(/only when it exits 0\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/the sandbox did not start this turn, so your check does not run now — the goal stays/, at, 60_000);
+    at = await t.until(/\w ❯ /, at, 30_000);
+    assert.equal(fs.existsSync(path.join(d, "ran.txt")), false, "the check did not run");
+    assert.doesNotMatch(t.out(), /running your check/);
+    assert.match(JSON.stringify(asked[1]?.messages?.at(-1)), /no job takes the folder/);
+    assert.equal(asked.length, 2, "the goal did not send itself on: no program can run");
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
 test("the sandbox on this computer: a command inside it runs unasked and cannot write outside the folder; bash_outside is asked every time; /permissions sandbox off goes back to asking each command", { skip: canSandbox ? false : "no local sandbox on this machine", timeout: 120_000 }, async () => {
   const d = repo();
   const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-outside-")));
