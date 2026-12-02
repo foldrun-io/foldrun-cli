@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.9.0] — 2026-12-02
+
+- feat(setup): koder signs in to an MCP server with OAuth (FOL-696) (#494) ([d38b45e](https://github.com/foldrun-io/foldrun-cli/commit/d38b45e))
+
 ## [44.8.0] — 2026-12-02
 
 - test(billing): synthetic plan-credit amounts in the fixtures (FOL-585, Codex) ([25a24f5](https://github.com/foldrun-io/foldrun-cli/commit/25a24f5))
