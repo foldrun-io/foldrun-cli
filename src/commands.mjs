@@ -31835,7 +31835,8 @@ async function connectMcp(name, flags) {
       mcp: flags.mcp.trim(),
       ...(typeof flags["client-id"] === "string" ? { client_id: flags["client-id"] } : {}),
       // The scopes the consent will ask for are the ones registered.
-      ...(typeof flags.scopes === "string" && flags.scopes.trim() ? { scopes: flags.scopes.trim() } : {}),
+      // An empty --scopes "" is sent too: it asks for none, not the server's.
+      ...(typeof flags.scopes === "string" ? { scopes: flags.scopes.trim() } : {}),
     }),
   });
   const how = { "metadata-document": "foldrun's client metadata document", dynamic: "registered foldrun there", manual: "the client id you gave" }[saved.registration] ?? saved.registration;
