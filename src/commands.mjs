@@ -30055,7 +30055,10 @@ async function usageMetersCmd(flags) {
   if (cr) {
     console.log(`  ${c.dim("plan credits")} ${creditsText(cr.pots.planUsd / cr.usdPerCredit)}  ${c.dim("bought credits")} ${creditsText(cr.pots.boughtUsd / cr.usdPerCredit)}${cr.plan ? `  ${c.dim(`on ${cr.plan.name}${cr.plan.resetsAt ? `, next ${String(cr.plan.resetsAt).slice(0, 10)}` : ""}`)}` : ""}`);
   }
-  const meters = u.compute?.meters ?? [];
+  // A platform that keeps traffic each way also sends the deprecated
+  // both-ways row for older readers: show each way, not both.
+  const all = u.compute?.meters ?? [];
+  const meters = all.some((m) => m.meter === "network_in") ? all.filter((m) => m.meter !== "network") : all;
   console.log(`\n  ${c.bold("compute, storage, network and pods")}`);
   for (const m of meters) {
     const q = m.quantity == null ? "—" : `${creditsText(m.quantity)} ${m.unit}`;
@@ -30064,7 +30067,7 @@ async function usageMetersCmd(flags) {
     // The pods are charged for the vCPU and GiB they hold while they live
     // and the bytes they move; their sessions and GB moved read beside them.
     // Each way apart since 3 Dec 2026 (each has its own price); an older platform says the total.
-    const moved = m.networkInGb !== undefined ? `${creditsText(m.networkInGb)} GB in, ${creditsText(m.networkOutGb ?? 0)} GB out` : `${creditsText(m.networkGb ?? 0)} GB moved`;
+    const moved = m.networkInGb !== undefined ? `${creditsText(m.networkInGb)} GB in, ${creditsText(m.networkOutGb ?? 0)} GB out${m.networkUnsplitGb ? `, ${creditsText(m.networkUnsplitGb)} GB from before in and out were kept apart` : ""}` : `${creditsText(m.networkGb ?? 0)} GB moved`;
     const podNote = m.sessions !== undefined ? c.dim(` (${m.sessions} ${m.sessions === 1 ? "session" : "sessions"}, ${moved})`) : "";
     const over = storageNote + podNote;
     console.log(`  ${pad(names[m.meter] ?? m.meter, 26)} ${pad(q, 18)} ${pad(rate, 34)} ${c.bold(creditsText(m.credits))} credits${over}`);
