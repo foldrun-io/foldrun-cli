@@ -15282,6 +15282,8 @@ async function flowShowCmd(positional, flags, layout) {
 
   const chips = (s) =>
     [
+      // run: (FOL-667) — the command first: it is what the step does, and no model is called.
+      s.run !== undefined ? `run: ${firstLine(s.run, 40)}` : null,
       s.approve ? p.amber("approve") : null,
       s.optional ? "optional" : null,
       s.when ? `when: ${s.when}` : null,
