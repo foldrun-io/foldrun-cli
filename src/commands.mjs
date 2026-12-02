@@ -30049,7 +30049,7 @@ async function usageMetersCmd(flags) {
     console.log(JSON.stringify({ period, credits, tokens, compute, billed }, null, 2));
     return 0;
   }
-  const names = { vcpu: "vCPU", ram: "RAM", disk: "step disk", storage: "storage", network: "network", search: "search pods", browser: "browser pods", warm: "warm builds" };
+  const names = { vcpu: "vCPU", ram: "RAM", disk: "step disk", storage: "storage", network: "network", network_in: "traffic in", network_out: "traffic out", search: "search pods", browser: "browser pods", warm: "warm builds" };
   console.log(`\n  ${c.bold("meters")}  ${c.dim(`${u.period?.from} to ${u.period?.to}, at today's rates`)}`);
   const cr = u.credits;
   if (cr) {
@@ -30063,7 +30063,9 @@ async function usageMetersCmd(flags) {
     const storageNote = m.meter === "storage" ? c.dim(m.includedGb !== undefined ? ` (${m.includedGb} GB included, ${m.overGb} over)` : "") : "";
     // The pods are charged for the vCPU and GiB they hold while they live
     // and the bytes they move; their sessions and GB moved read beside them.
-    const podNote = m.sessions !== undefined ? c.dim(` (${m.sessions} ${m.sessions === 1 ? "session" : "sessions"}, ${creditsText(m.networkGb ?? 0)} GB moved)`) : "";
+    // Each way apart since 3 Dec 2026 (each has its own price); an older platform says the total.
+    const moved = m.networkInGb !== undefined ? `${creditsText(m.networkInGb)} GB in, ${creditsText(m.networkOutGb ?? 0)} GB out` : `${creditsText(m.networkGb ?? 0)} GB moved`;
+    const podNote = m.sessions !== undefined ? c.dim(` (${m.sessions} ${m.sessions === 1 ? "session" : "sessions"}, ${moved})`) : "";
     const over = storageNote + podNote;
     console.log(`  ${pad(names[m.meter] ?? m.meter, 26)} ${pad(q, 18)} ${pad(rate, 34)} ${c.bold(creditsText(m.credits))} credits${over}`);
   }
@@ -30108,7 +30110,7 @@ async function usageRatesCmd(flags) {
   const credits = (usdAmount) => creditsText(usdAmount / cu);
   console.log(`\n  ${c.bold("rates")}  ${c.dim(`one credit is $${cu}`)}`);
   if (r) {
-    for (const [name, rate, per] of [["vCPU", r.vcpuUsdPerHour, "vCPU-hour"], ["RAM", r.ramUsdPerGibHour, "GiB-hour"], ["step disk", r.diskUsdPerGibMonth, "GiB-month"], ["storage over the plan", r.storageUsdPerGbMonth, "GB-month"], ["network", r.networkUsdPerGb, "GB, in and out"]]) {
+    for (const [name, rate, per] of [["vCPU", r.vcpuUsdPerHour, "vCPU-hour"], ["RAM", r.ramUsdPerGibHour, "GiB-hour"], ["step disk", r.diskUsdPerGibMonth, "GiB-month"], ["storage over the plan", r.storageUsdPerGbMonth, "GB-month"], ...(r.networkInUsdPerGb !== undefined ? [["traffic in", r.networkInUsdPerGb, "GB received"], ["traffic out", r.networkOutUsdPerGb ?? 0, "GB sent"]] : [["network", r.networkUsdPerGb, "GB, in and out"]])]) {
       console.log(`  ${pad(name, 22)} $${rate} per ${pad(per, 16)} ${c.dim(`${credits(rate)} credits`)}`);
     }
     // One wallet (FOL-384): the account's terms say whether plan credit pays tokens too.

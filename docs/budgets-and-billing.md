@@ -465,7 +465,8 @@ provider's own invoice.
 | **RAM** | per second, the GiB a step reserves while it runs |
 | **step disk** | per second, the GiB of disk the step may write; deleted when the step ends |
 | **storage** | per GB-month, the files you keep between runs **over your plan's allowance**, accrued daily. Only the GB above what your plan includes are charged (the subscription: what `/v1/pricing` lists for your size — planned Starter 2 GB, Pro 5, Max 25; the old platform plans: Free 2 GB, Starter 10, Pro 100, Scale 1 TB). It counts your projects' files and your run history, as they are now; a GB is 2^30 bytes |
-| **network** | per GB the sandbox moves, both directions |
+| **traffic in** | per GB (10^9 bytes) a sandbox receives from the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
+| **traffic out** | per GB (10^9 bytes) a sandbox sends to the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
 | **search and browser pods** | an account's search engine and its browser run as pods of their own. Each is charged like a step: the vCPU and GiB it holds, for the seconds it lives (idle time included, until it is let go), at the same vCPU and RAM rates, plus the GB it moves at the network rate. A search pod holds 0.25 vCPU and 0.75 GiB and a browser pod 1 vCPU, 3 GiB and 4 GiB of disk by default; the platform's operator sets these sizes, so the size shown is the one in force. Each pod's requests equal its limits, so you are charged for exactly what is reserved for it, at the size the pod was made with. A pod session is not a run, so no minimum run charge applies |
 | **warm builds** | when you deploy, your project's environments (the packages an agent declares) are built ahead of its first step, in a short pod. **You pay for it**, because it is the work the first step would otherwise have done in its own sandbox: a small sandbox's vCPU and RAM, with the disk of the largest agent that uses the environment (a `size: heavy` agent's build gets a heavy sandbox's disk, so it fits), for the seconds it ran from when it was placed on a machine, and the GB it downloaded. Waiting for room is not charged. It is bounded (one build at a time, ten minutes at most) and shown as its own line, so it is never hidden in another |
 
@@ -477,7 +478,7 @@ page's **Compute** tab shows each meter with its quantity, rate and credits,
 the plan fee as its own line, and what each step size costs per hour;
 `foldrun usage meters` prints the same. The search pods, browser pods and
 warm builds each have a line with their pod-hours, sessions and the GB they
-moved; storage shows the GB held now against what your plan includes.
+received and sent; storage shows the GB held now against what your plan includes.
 
 There is deliberately **no per-step fee**. Steps are sandbox-seconds, so a
 step fee would charge compute twice and punish a well-factored flow for
