@@ -6,8 +6,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import { execFileSync, spawn } from "node:child_process";
+import { serve, raw, signIn } from "./fake-platform.ts";
+import { hasPty } from "./pty-support.ts";
 
-const { keepDropped, keptCopyOf, filesIn, watchDrops, pruneDropped } = await import("../src/code-files.mjs");
+const { keepDropped, keptCopyOf, filesIn, watchDrops, pruneDropped, goneIn } = await import("../src/code-files.mjs");
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "koder-drop-"));
 const keep = path.join(root, "kept");
 const shotDir = path.join(root, "var/folders/ab/T/TemporaryItems/NSIRD_screencaptureui_XyZ");
@@ -57,4 +60,78 @@ test("old copies are pruned", () => {
   fs.writeFileSync(f, png);
   pruneDropped(keep, Date.now() + 4 * 24 * 3600_000);
   assert.ok(!fs.existsSync(f));
+});
+
+test("a file the message names that is gone, with no kept copy, is found to be said; a kept one, a present one and prose are not (FOL-500)", () => {
+  const gone = path.join(shotDir, "Screenshot gone.png");
+  const kept = path.join(shotDir, "kept.png");
+  fs.writeFileSync(kept, png);
+  keepDropped(kept, keep);
+  fs.rmSync(kept);
+  const here = path.join(root, "here.png");
+  fs.writeFileSync(here, png);
+  const missingPlain = path.join(root, "nope.pdf");
+  const r = goneIn(`look at ${gone.replace(/ /g, "\\ ")} and '${kept}' and ${here} and ${missingPlain} and notes.png and /usr/bin`, root);
+  assert.deepEqual(r.map((g: { file: string; temp: boolean }) => [g.file, g.temp]), [[gone, true], [missingPlain, false]]);
+});
+
+function sse(content: Array<{ type: "text"; text: string }>) {
+  const ev = (e: Record<string, unknown>) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
+  let out = ev({ type: "message_start", message: { id: "m", model: "claude-sonnet-test", usage: { input_tokens: 100, output_tokens: 1 } } });
+  content.forEach((b, index) => {
+    out += ev({ type: "content_block_start", index, content_block: { type: "text", text: "" } });
+    out += ev({ type: "content_block_delta", index, delta: { type: "text_delta", text: b.text } });
+    out += ev({ type: "content_block_stop", index });
+  });
+  out += ev({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 5 } });
+  out += ev({ type: "message_stop" });
+  return raw(out, "text/event-stream");
+}
+
+test("on a terminal: a screenshot path that macOS already removed is said when the message is sent, not passed over (FOL-500)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "koder-drop-pty-"));
+  execFileSync("git", ["-C", d, "init", "-q"]);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const gone = path.join(root, "var/folders/zz/T/TemporaryItems/NSIRD_screencaptureui_Q/Screenshot 2026-12-03 at 9.00.00 AM.png");
+  const WS = "/v1/workspaces/desk";
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-dp/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => sse([{ type: "text", text: "Seen." }]),
+  });
+  const env = { ...process.env };
+  delete env.BASH_ENV;
+  delete env.ENV;
+  const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, cli, "code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-dp", "--url", s.url, "--token", "k"], {
+    env: { ...env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: "off", FOLDRUN_HOME: home, XDG_STATE_HOME: path.join(home, "state"), FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", COLUMNS: "200" },
+  });
+  let out = "";
+  child.stdout.on("data", (x) => (out += x));
+  child.stderr.on("data", (x) => (out += x));
+  const until = async (re: RegExp, from = 0, ms = 20_000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const m = re.exec(out.slice(from));
+      if (m) return from + m.index + m[0].length;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error(`waited for ${re} — the screen:\n${out}`);
+  };
+  try {
+    let at = await until(/\w ❯ /);
+    child.stdin.write(`what is in ${gone.replace(/ /g, "\\ ")}`);
+    await new Promise((r) => setTimeout(r, 100));
+    child.stdin.write("\r");
+    at = await until(/Screenshot 2026-12-03 at 9\.00\.00 AM\.png was deleted before it was sent — macOS removes a screenshot's file when its thumbnail goes; nothing of it goes with this message: drop or paste it again/, at, 20_000);
+    at = await until(/Seen\./, at, 30_000);
+    child.stdin.write("/quit\r");
+  } finally {
+    setTimeout(() => child.kill(), 3000).unref();
+    await new Promise((r) => child.on("close", r));
+    s.close();
+  }
 });

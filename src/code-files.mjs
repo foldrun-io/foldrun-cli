@@ -104,6 +104,35 @@ export function watchDrops(stdin = process.stdin) {
   };
 }
 
+/**
+ * The files a message names (as filesIn reads them) that are not there and have no kept copy (FOL-500): said to the
+ * person when the message is sent, never passed over without a word. `temp` when it was in a folder macOS empties
+ * (a screenshot's thumbnail), which is the usual reason.
+ * @param {string} line @param {string} dir
+ * @returns {Array<{ raw: string, file: string, temp: boolean }>}
+ */
+export function goneIn(line, dir) {
+  /** @type {Array<{ raw: string, file: string, temp: boolean }>} */
+  const out = [];
+  const seen = new Set();
+  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |[^\s])+))/g;
+  for (const m of line.matchAll(re)) {
+    const at = m[2] === "@";
+    const word = m[3] ?? m[4] ?? (m[5] ?? "").replace(/\\ /g, " ");
+    if (!word || (!at && !/^(\/|~\/|\.{1,2}\/)/.test(word)) || !fileKindOf(word)) continue;
+    const file = path.resolve(dir, word.startsWith("~/") ? path.join(os.homedir(), word.slice(2)) : word);
+    if (seen.has(file) || keptCopyOf(file)) continue;
+    seen.add(file);
+    try {
+      fs.lstatSync(file);
+    } catch (err) {
+      if (/** @type {any} */ (err)?.code === "ENOENT") out.push({ raw: word, file, temp: file.includes("/TemporaryItems/") });
+    }
+    if (out.length >= FILES_MAX) break;
+  }
+  return out;
+}
+
 /** @typedef {{ raw: string, file: string, real: string, link: boolean, inside: boolean, id: string, kind: FileKind, bytes: number, typed: boolean }} FoundFile */
 
 /** At most this many files are taken from one message. */

@@ -16,7 +16,7 @@ import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLoc
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
-import { watchDrops, filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
+import { watchDrops, goneIn, filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
@@ -12004,6 +12004,14 @@ async function accountFrontRead(/** @type {any} */ s, /** @type {string} */ aske
 
 async function filesForTurn(s, line, dir) {
   delete s.turnImages;
+  // A file named in the message that is gone, with no copy kept when it was dropped: said now, never passed over
+  // without a word — the agent would get a path that does not exist (FOL-500, owner 29 Nov 2026).
+  for (const g of goneIn(line, dir)) {
+    const name = plainText(path.basename(g.file));
+    console.log(`  ${c.amber("!")} ${c.grey(g.temp
+      ? `${name} was deleted before it was sent — macOS removes a screenshot's file when its thumbnail goes; nothing of it goes with this message: drop or paste it again`
+      : `${name} is not there (${plainText(homeTilde(g.file))}) — nothing of it goes with this message`)}`);
+  }
   const found = filesIn(line, dir);
   if (!found.length) return line;
   /** Images to send as they are (FOL-268): on this computer, where the person's turn carries them. @type {Array<{ data: string, mediaType: string, name: string }>} */
