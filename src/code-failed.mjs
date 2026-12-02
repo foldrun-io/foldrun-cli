@@ -74,7 +74,7 @@ export function shellChains(command) {
       cur += ch;
       continue;
     }
-    if (ch === "#" && (i === 0 || /[\s;&|()]/.test(prev)) && depth === 0) {
+    if (ch === "#" && (i === 0 || /[\s;&|(]/.test(prev)) && depth === 0) {
       // A comment to the end of the line.
       while (i + 1 < text.length && text[i + 1] !== "\n") i++;
       continue;
@@ -151,8 +151,9 @@ export function failedPart(command, body, code) {
   const word = (/** @type {string} */ c) => c.split(/\s+/)[0];
   // pipefail makes a pipeline's status any part's; set -e ends the list at the first failure: told only for set -e
   // with no pipefail, where any part may be the one (Codex).
-  if (/\bpipefail\b/.test(command)) return null;
-  const errexit = /\bset\s+(?:-[a-z]*e[a-z]*\b|-o\s+errexit\b)/.test(command);
+  // Shapes whose status the text cannot settle: shell options (set -e, -u, pipefail…), a trap that sets the exit, a
+  // parameter expansion (one may end the shell, and `${…}` may hold a separator) — only the exit code then (Codex).
+  if (/(^|[\s;&|(])(set|trap|shopt)\s/.test(command) || command.includes("${")) return null;
   // A part before the last that may end the shell itself: the last is not known to have run.
   if (all.slice(0, -1).some((c) => ENDS_EARLY.has(word(c)))) return null;
   const chain = lists[lists.length - 1].chain;
@@ -161,12 +162,13 @@ export function failedPart(command, body, code) {
   // The commands whose status the whole command's can be: the last pipeline's last command, or in a chain joined by
   // && alone, each pipeline's last command.
   const andOnly = chain.length > 1 && ops.every((o) => o === "&&");
-  const candidates = errexit ? all : andOnly ? chain.map((c) => c.pipeline[c.pipeline.length - 1]) : [end.pipeline[end.pipeline.length - 1]];
-  // A program that was not there names itself, when it is one that could have set the status.
+  const candidates = andOnly ? chain.map((c) => c.pipeline[c.pipeline.length - 1]) : [end.pipeline[end.pipeline.length - 1]];
+  // A program that was not there names itself, when it is one that could have set the status and its name is
+  // nowhere else in the command (an `sh -c '… ls'` could have said it as well — Codex).
   const last = String(body).trimEnd().split("\n").pop() ?? "";
   const missing = code === 127 ? /(?:^|: )([^\s:]+): (?:command )?not found\s*$/.exec(last)?.[1] : undefined;
-  if (missing && candidates.some((c) => word(c) === missing)) return `${missing} was not found`;
-  if (errexit) return `one of its ${all.length} parts failed (set -e stops at the first)`;
+  const once = (/** @type {string} */ w) => (command.match(new RegExp(`(?<![\\w./-])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w./-])`, "g")) ?? []).length === 1;
+  if (missing && candidates.some((c) => word(c) === missing) && once(missing)) return `${missing} was not found`;
   if (andOnly) return `one of the ${chain.length} parts joined by && failed; the ones after it did not run`;
   // Mixed && and || ending in &&: which part stopped it is not told by the text.
   if (end.op === "&&") return null;

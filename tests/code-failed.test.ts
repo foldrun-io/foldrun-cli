@@ -33,7 +33,7 @@ test("which part failed, by the shell's rules", () => {
   // In a chain that ends in &&, any part may have stopped it.
   assert.equal(failedPart("a && b | c", "", 1), "one of the 2 parts joined by && failed; the ones after it did not run");
   // set -e / pipefail: the first failure anywhere ends it.
-  assert.match(String(failedPart("set -e; a; b", "", 1)), /set -e stops at the first/);
+  assert.equal(failedPart("set -e; a; b", "", 1), null);
   assert.equal(failedPart("set -o pipefail; a | b", "", 1), null);
   // A program that was not there names itself.
   assert.equal(failedPart("git add . && tsc", "bash: line 1: tsc: command not found", 127), "tsc was not found");
@@ -79,6 +79,14 @@ test("a claim about which part failed is true or not made (Codex)", () => {
   // Mixed && and || ending in &&, and pipefail: not told.
   assert.equal(failedPart("false || true && false", "", 1), null);
   assert.equal(failedPart("set -o pipefail; false | true; exit 7", "", 7), null);
+  // Expansion errors, a word that goes on after a substitution, a separator in ${…}, a name said twice, a trap (Codex r2).
+  assert.equal(failedPart(": ${X:?required}; true", "", 1), null);
+  assert.equal(failedPart('set -u; echo "$X"; true', "", 1), null);
+  assert.equal(failedPart("true; printf '%s' $(pwd)#suffix; false", "", 1), "the last part failed: false");
+  assert.equal(failedPart("true; false ${X:-x;y}", "", 1), null);
+  assert.equal(failedPart("sh -c 'PATH=/nonexistent; ls' && ls", "sh: 1: ls: not found", 127), "one of the 2 parts joined by && failed; the ones after it did not run");
+  assert.equal(failedPart("set -o nounset -e; false; true", "", 1), null);
+  assert.equal(failedPart("true; trap 'exit 7' EXIT; true", "", 7), null);
   // A chain ending in || : the last part ran and failed.
   assert.equal(failedPart("a && b || c", "", 1), "the last part failed: c");
 });
