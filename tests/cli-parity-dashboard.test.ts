@@ -409,7 +409,8 @@ test("connect --mcp: the platform saves the app from the server's URL, then the 
     "/v1/oauth/connections": () => ({ connections: connected ? [{ name: "LINEAR", workspace: "desk", connectedAt: connected }, { name: "LINEAR", workspace: null, connectedAt: connected }] : [] }),
   });
   const c = await cli(["connect", "LINEAR", "--mcp", "https://mcp.linear.app/mcp", "--to", "desk", "--url", s.url, "--token", "k", "--no-browser"], { env: { FOLDRUN_CONNECT_POLL_MS: "10" } });
-  const byHand = await cli(["connect", "LINEAR", "--mcp", "https://mcp.example.com/mcp", "--client-id", "cid", "--client-secret", "shh", "--url", s.url, "--token", "k", "--no-browser"], { env: { FOLDRUN_CONNECT_POLL_MS: "10" } });
+  const byHand = await cli(["connect", "LINEAR", "--mcp", "https://mcp.example.com/mcp", "--client-id", "cid", "--scopes", "issues:read", "--url", s.url, "--token", "k", "--no-browser"], { env: { FOLDRUN_CONNECT_POLL_MS: "10" } });
+  const secret = await cli(["connect", "LINEAR", "--mcp", "https://mcp.example.com/mcp", "--client-id", "cid", "--client-secret", "shh", "--url", s.url, "--token", "k"]);
   const bad = await cli(["connect", "linear", "--mcp", "https://mcp.example.com/mcp", "--url", s.url, "--token", "k"]);
   const both = await cli(["connect", "LINEAR", "--mcp", "https://mcp.example.com/mcp", "--client", "x", "--url", s.url, "--token", "k"]);
   s.close();
@@ -423,7 +424,12 @@ test("connect --mcp: the platform saves the app from the server's URL, then the 
     { method: "POST", url: "/v1/oauth/start", body: { client: "mcp-linear-app", secret: "LINEAR", workspace: "desk" } },
   ]);
   assert.equal(byHand.code, 0, byHand.out);
-  assert.deepEqual(w[2], { method: "POST", url: "/v1/oauth/clients", body: { mcp: "https://mcp.example.com/mcp", client_id: "cid", client_secret: "shh" } });
+  // The scopes the consent asks for are the ones registered (Codex, FOL-677).
+  assert.deepEqual(w[2], { method: "POST", url: "/v1/oauth/clients", body: { mcp: "https://mcp.example.com/mcp", client_id: "cid", scopes: "issues:read" } });
+  assert.deepEqual(w[3]!.body, { client: "mcp-linear-app", secret: "LINEAR", scopes: "issues:read" });
+  assert.notEqual(secret.code, 0, "a typed client secret never goes with --mcp");
+  assert.match(secret.out, /--client-secret does not go with --mcp/);
+  assert.equal(w.length, 4, "the refused one sent nothing");
   assert.notEqual(bad.code, 0);
   assert.match(bad.out, /UPPER_SNAKE_CASE/);
   assert.notEqual(both.code, 0);

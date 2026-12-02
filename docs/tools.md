@@ -231,11 +231,17 @@ headers:
 ```
 
 A server that lets no app register itself needs one you register there by
-hand: `--client-id` (and `--client-secret`), with the redirect URL the
-Connections form shows. Any connection kind works the same way in a
-server's `headers:`, `url:` or `env:`: what is filled in is always the live
-value (an access token), never the stored refresh token or client secret; a
-connection named in a local server's `env:` is not filled.
+hand, as a public client: `--client-id`, with the redirect URL the
+Connections form shows (a confidential app with a secret is saved by hand
+with its own URLs and connected with `--client`). The server's
+authorization server must send `iss` on its answers (RFC 9207), so foldrun
+can tell its answer from another server's; one that does not is refused.
+The token is asked for the exact resource the server's metadata names, and
+the connection is bound to that host alone, replacing any sites the name
+had. Any connection kind works the same way in a server's `headers:`,
+`url:` or `env:`: what is filled in is always the live value (an access
+token), never the stored refresh token or client secret; a connection named
+in a local server's `env:` is not filled.
 
 ## The library — define it once
 

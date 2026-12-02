@@ -517,7 +517,7 @@ Options
   --with-client             secrets rm: also delete the account secret's saved OAuth client when no connection uses it any more (asks)
   --use                     account model set: run on the key at once, as account model use own, in the same request
   --client <name>           connect: run the consent from that OAuth client saved on the platform (secrets clients lists them)
-  --mcp <url>               connect: an MCP server that signs in with OAuth, from its URL alone — the platform finds its sign-in (RFC 9728), registers foldrun there, saves the app (mcp-<host>) with the server as its resource, and runs the consent; the secret is bound to the server's host. --client-id <id> (and --client-secret) when the server lets no app register itself
+  --mcp <url>               connect: an MCP server that signs in with OAuth, from its URL alone — the platform finds its sign-in (RFC 9728), registers foldrun there, saves the app (mcp-<host>) with the server as its resource, and runs the consent; the secret is bound to the server's host. The server must send iss (RFC 9207). --client-id <id> (a public client) when the server lets no app register itself; --scopes to ask for other scopes
   --subagent <name>         agent link, agent unlink: a worker it delegates to (subagents:)
   --consult <name>          agent link, agent unlink: a colleague it asks (agents:)
   --can-ask                 agent link, agent unlink: ask in its tools — it may ask you mid-step

@@ -31825,14 +31825,17 @@ async function oauthClientsCmd(positional, flags) {
 async function connectMcp(name, flags) {
   if (typeof flags.mcp !== "string" || !flags.mcp.trim()) throw new Error("--mcp <url> — the MCP server's address, like https://mcp.example.com/mcp");
   if (flags.client !== undefined) throw new Error("--mcp saves its own app (mcp-<host>); leave out --client");
-  if (flags["client-secret"] !== undefined && typeof flags["client-id"] !== "string") throw new Error("--client-secret goes with --client-id");
+  // A confidential app is saved by hand (Settings, or the API's { name, config })
+  // and connected with --client: its secret never meets endpoints an MCP server chose.
+  if (flags["client-secret"] !== undefined) throw new Error("--client-secret does not go with --mcp — save a confidential app by hand and connect with --client");
   const url = platformFor(flags, "connect --mcp");
   const saved = await remoteCall(appFor(url, flags), flags, "/v1/oauth/clients", {
     method: "POST",
     body: JSON.stringify({
       mcp: flags.mcp.trim(),
       ...(typeof flags["client-id"] === "string" ? { client_id: flags["client-id"] } : {}),
-      ...(typeof flags["client-secret"] === "string" ? { client_secret: flags["client-secret"] } : {}),
+      // The scopes the consent will ask for are the ones registered.
+      ...(typeof flags.scopes === "string" && flags.scopes.trim() ? { scopes: flags.scopes.trim() } : {}),
     }),
   });
   const how = { "metadata-document": "foldrun's client metadata document", dynamic: "registered foldrun there", manual: "the client id you gave" }[saved.registration] ?? saved.registration;
