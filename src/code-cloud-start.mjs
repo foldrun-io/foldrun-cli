@@ -22,6 +22,7 @@ export function cloudStart({ clock = Date.now, say = () => {}, dim = (s) => s, q
   /** The agent has said or done something: from then on the turn speaks for itself. */
   let speaking = false;
   let noticed = false;
+  let coldSaid = false;
   const shown = new Set();
   return {
     /** The run id is known. */
@@ -40,6 +41,13 @@ export function cloudStart({ clock = Date.now, say = () => {}, dim = (s) => s, q
         const text = String(e.text ?? "").replace(/\s+/g, " ").trim();
         if (!text || SETTINGS_NOTE.test(text) || shown.has(text)) return null;
         shown.add(text);
+        // The platform's "still starting" tick (FOL-641) comes every 10 s: said once, with why (FOL-647: a node gone
+        // after 10 idle minutes is started again, about a minute).
+        if (/^sandbox: still starting/i.test(text)) {
+          if (coldSaid) return null;
+          coldSaid = true;
+          return dim("  · starting a cloud sandbox — up to about a minute when it has been idle for 10+ minutes (Ctrl-C stops)");
+        }
         return dim(`  · ${text.slice(0, 160)}`);
       }
       if (e?.type === "text") mark("firstTextMs");

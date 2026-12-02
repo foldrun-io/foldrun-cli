@@ -107,3 +107,12 @@ test("printNew in the quiet view prints the start notes through the turn's start
   assert.ok(!out.some((l) => l.includes("clock")));
   assert.ok(out.some((l) => l.includes("WebSearch refused")));
 });
+
+test("the platform's 'still starting' ticks become one note that says why (FOL-647)", async () => {
+  const { cloudStart } = await import("../src/code-cloud-start.mjs");
+  const cs = cloudStart({ log: () => {} });
+  const a = cs.event({ type: "info", text: "sandbox: still starting — scheduling, image and boot, 10s so far" });
+  const b = cs.event({ type: "info", text: "sandbox: still starting — scheduling, image and boot, 20s so far" });
+  assert.match(String(a), /starting a cloud sandbox — up to about a minute/);
+  assert.equal(b, null);
+});
