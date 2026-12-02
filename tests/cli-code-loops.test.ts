@@ -115,6 +115,46 @@ test("after the limit's tool steps in a row the turn asks: y goes on for as many
   }
 });
 
+test("a step whose calls never reach a permission check (a tool that is not there) is held all the same, before the engine goes on (FOL-600, Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ turnSteps: 5 }));
+  let calls = 0;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-lq/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    // The engine refuses a tool it does not have without asking koder anything: the old check never saw these.
+    "POST /v1/messages": () => {
+      calls++;
+      if (calls > 40) return sse([{ type: "text", text: "(too many)" }]);
+      return sse([{ type: "tool_use", id: `n${calls}`, name: "NoSuchTool", input: {} }]);
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-lq", "--url", s.url, "--token", "k"], home, { COLUMNS: "160" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("call it\r");
+    at = await t.until(/5 tool steps in a row without a word from you[\s\S]*keep going\?/, at, 30_000);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(calls, 6, "held on the sixth reply; no request while it waits");
+    await new Promise((r) => setTimeout(r, 900));
+    t.send("n");
+    await new Promise((r) => setTimeout(r, 80));
+    t.send("\r");
+    at = await t.until(/■ stopped/, at, 15_000);
+    at = await t.until(/\w ❯ /, at);
+    assert.equal(calls, 6, "no model call after the no");
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
 test("turnSteps: 25 unless the person set a number, none once they turned it off (FOL-600)", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const was = process.env.FOLDRUN_HOME;

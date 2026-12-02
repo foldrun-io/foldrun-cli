@@ -23138,7 +23138,10 @@ async function codeLocalTurn(s, text) {
   const pending = [];
   /** Each entry's place in the order typed, so one given back goes back there. */
   let typedSeq = 0;
-  /** The model steps of this turn before the current run of tool steps "in a row" began (FOL-600): moved on by the person's yes or a message they sent in. */
+  /** The main agent's replies in this turn (FOL-600), counted as they come — not the usage meter, which also counts
+   *  compaction and second-model calls — and how many of them came before the current run of tool steps "in a row"
+   *  began: moved on by the person's yes or a message they sent in. */
+  let loopSteps = 0;
   let loopBase = 0;
   /** The engine takes what was sent, in order; what was set aside stays. */
   const takeSent = () => {
@@ -23146,7 +23149,7 @@ async function codeLocalTurn(s, text) {
     for (let i = pending.length - 1; i >= 0; i--) if (pending[i].sent) pending.splice(i, 1);
     if (taken.length) lastSteer = taken;
     // The person spoke into the turn: the tool steps "in a row" count again from here (FOL-600).
-    if (taken.length) loopBase = used.steps();
+    if (taken.length) loopBase = loopSteps;
     // What the engine took mid-turn is part of what the person said (Codex).
     if (Array.isArray(s.turnSteer)) s.turnSteer.push(...taken.map((e) => e.t));
     return taken.map((e) => e.t);
@@ -23971,58 +23974,79 @@ async function codeLocalTurn(s, text) {
     let rewindTurn = 0;
     const rewindLabel = plainText(typeof s.turnTyped === "string" ? s.turnTyped : text).replace(/\s+/g, " ").trim().slice(0, 80) || "(a message)";
     // The limit on tool steps in a row (FOL-600): asked here only where someone can answer; a script's turn has the engine's maxTurns.
-    const loopCap = s.headless || !process.stdin.isTTY ? null : turnSteps(s);
-    /** The question for the step it was asked at, shared by that step's tools. @type {{ at: number, p: Promise<any> } | null} */
-    let loopAsk = null;
+    // A terminal for both: a question written to a file while the keyboard waits would hold the turn unseen (Codex).
+    const loopCap = s.headless || !process.stdin.isTTY || !process.stdout.isTTY ? null : turnSteps(s);
+    /** The person said no at the limit: every tool of that step is refused, reads included (Codex). */
+    let loopStopped = false;
     /** @typedef {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} CanUseTool */
     /** @type {CanUseTool} */
     const canUseTool = (name, input, opts, child, readsOnly) => {
       // The idle summary runs nothing, not even a read: refused before any allow path below.
       if (s.idleCompacting === true) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run. Answer with the summary as text." });
-      // A long run of tool steps pauses here and asks before this step's tools run (FOL-600).
-      const held = child ? null : loopHeld();
-      if (held) return held.then((r) => r ?? canUseToolPast(name, input, opts, child, readsOnly));
+      // Stopped at the limit (FOL-600): nothing of that step runs.
+      if (loopStopped && !child) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: /** @type {const} */ (true) });
       return canUseToolPast(name, input, opts, child, readsOnly);
     };
     /**
-     * At a terminal, after the limit's number of tool steps in a row (/permissions steps, 25 unless set), the next
-     * step's tools wait for one question: go on for as many again, or stop the turn (FOL-600). The tools of one step
-     * share the one question. A script's turn is held by the engine's own limit instead (maxTurns below).
-     * @returns {Promise<{ behavior: "deny", message: string, interrupt: true } | null> | null}
+     * At a terminal, after the limit's number of tool steps in a row (/permissions steps, 25 unless set), the turn
+     * waits on one question before the next step goes on: as many again, or stop the turn (FOL-600). Asked on the main
+     * agent's reply itself (heldAtLimit), before the engine is asked for anything more: no tool of that step runs and no
+     * request is made while it waits — whatever the step holds (tools, refused calls, a paused turn's continuation).
+     * A script's turn is held by the engine's own limit instead (maxTurns below).
+     * @param {any} m a message from the engine
+     * @returns {Promise<void> | null}
      */
-    const loopHeld = () => {
+    const loopHeld = (m) => {
+      if (m?.type !== "assistant" || m.parent_tool_use_id) return null;
+      loopSteps++;
       if (!loopCap || cancel.asked) return null;
-      const n = used.steps();
-      // The steps before this one each asked for tools (a step with none ends the turn): that many in a row.
+      const content = Array.isArray(m.message?.content) ? m.message.content : [];
+      const stopReason = m.message?.stop_reason;
+      // A reply that ends the turn is not held; one that goes on (tools, or a paused turn the engine continues) is.
+      if (!((stopReason === "tool_use" && content.some((/** @type {any} */ b) => b.type === "tool_use")) || stopReason === "pause_turn")) return null;
+      const n = loopSteps;
+      // The steps before this one each went on: that many in a row.
       const inRow = n - 1 - loopBase;
       if (inRow < loopCap) return null;
-      if (loopAsk?.at === n) return loopAsk.p;
       const took = formatSecs((Date.now() - started) / 1000);
-      const stop = () => ({ behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: /** @type {const} */ (true) });
       // /permissions bypass asks nothing: said, and it goes on.
       if (s.bypass === true && !s.headless) {
         loopBase = n - 1;
         said(() => console.log(`    ${c.grey(`${inRow} tool steps in a row · ${took} — bypass: going on without asking`)}`));
         return null;
       }
-      const p = withQuestion(async () => {
+      const stop = () => {
+        loopStopped = true;
+        if (cancel.asked) return;
+        cancel.asked = true;
+        stopTicker();
+        abort.abort();
+      };
+      return withQuestion(async () => {
         console.log(`    ${c.amber("!")} ${c.white(`${inRow} tool steps in a row without a word from you`)} ${c.grey(`· ${took}${used.lastStop ? ` · last call ended: ${plainText(used.lastStop)}` : ""}`)}`);
         const answer = ((await cancellablePrompt(`    ${c.bold("keep going?")} ${c.grey("[")}${c.cyan("y")}${c.grey(`]es, ${loopCap} more · [`)}${c.cyan("n")}${c.grey("]o, stop here — /permissions steps changes the number")} `, cancel)) ?? "").trim().toLowerCase();
         if (cancel.asked) return stop();
         if (answer === "y" || answer === "yes") {
           loopBase = n - 1;
-          return null;
+          return;
         }
         // Stopped as Esc stops it: the turn ends here, the conversation kept, "go on" carries on.
         console.log(`    ${c.grey(`stopped after ${inRow} tool steps in a row — type "go on" to carry on from here`)}`);
-        cancel.asked = true;
-        stopTicker();
-        abort.abort();
-        return stop();
-      }, stop());
-      loopAsk = { at: n, p };
-      return p;
+        stop();
+      }, undefined).then(() => {}, () => stop());
     };
+    /**
+     * The engine's messages, each handed on first; the next is asked for only after loopHeld's question, if any, is
+     * answered — the engine runs nothing in between (FOL-600).
+     * @param {AsyncIterable<any>} source
+     */
+    async function* heldAtLimit(source) {
+      for await (const m of source) {
+        yield m;
+        const held = loopHeld(m);
+        if (held) await held;
+      }
+    }
     /** canUseTool past the limit on tool steps in a row. @type {CanUseTool} */
     const canUseToolPast = (name, input, opts, child, readsOnly) => {
       ownCallStarts();
@@ -25021,7 +25045,7 @@ async function codeLocalTurn(s, text) {
       },
     });
     try {
-    for await (const m of endsOnAbort(/** @type {AsyncIterable<any>} */ (q), abort.signal)) {
+    for await (const m of heldAtLimit(endsOnAbort(/** @type {AsyncIterable<any>} */ (q), abort.signal))) {
       // Idle summary: a tool block starting in the stream ends the request now, before the gateway can run it.
       if (idle && m.type === "stream_event" && m.event?.type === "content_block_start" && (m.event.content_block?.type === "tool_use" || m.event.content_block?.type === "server_tool_use")) {
         cancel.asked = true;
@@ -25343,7 +25367,8 @@ async function codeLocalTurn(s, text) {
   delete s.turnWhy;
   // A script's result says it too, not only stderr (FOL-600).
   s.lastTurnWhy = !ok && !cancel.asked && why ? plainText(why) : undefined;
-  if (!ok && !cancel.asked && why) console.log(`  ${c.red("why:")} ${plainText(why)} ${c.grey("— type \"go on\" to carry on from here")}`);
+  // A script's text output is the answer: the why goes to stderr there (Codex).
+  if (!ok && !cancel.asked && why) (s.headless ? console.error : console.log)(`  ${c.red("why:")} ${plainText(why)} ${c.grey("— type \"go on\" to carry on from here")}`);
   // How long the turn ran and why its last call stopped (FOL-600): said when it was long enough to wonder about.
   workingSteps = null;
   const summary = turnSummaryLine(used.calls, Date.now() - started, used.lastStop, turnSteps(s), cancel.asked);
@@ -25392,7 +25417,7 @@ export function turnEndReason(result, steps = null) {
   if (Array.isArray(result?.errors) && typeof result.errors[0] === "string" && result.errors[0].trim()) return result.errors[0];
   switch (result?.subtype) {
     // Only a turn with no one to ask meets it: at a terminal the limit asks instead (FOL-600).
-    case "error_max_turns": return `it used the ${steps ?? "set number of"} tool steps in a row a turn with no one to ask may take (/permissions steps <n> or off, in koder at a terminal, changes it for every session)`;
+    case "error_max_turns": return `it used the ${steps ?? "set number of"} model steps (requests to the model) a turn with no one to ask may take (/permissions steps <n> or off, in koder at a terminal, changes it for every session)`;
     case "error_max_output": return "the reply was cut off at the output limit";
     case "error_refusal": return "the model declined to answer";
     case "error_context_full": return "the conversation filled the model's context window";
@@ -30247,6 +30272,8 @@ async function usageCallsCmd(flags) {
   };
   rows("by client", r.byClient);
   rows("by model", r.byModel);
+  // The totals hold no stop reasons: the list marks a reply cut off at the output limit (FOL-600).
+  console.log(`\n  ${c.dim("--list marks each call cut off at the output limit (max_tokens)")}`);
   console.log();
   return 0;
 }

@@ -652,8 +652,8 @@ test("-p on this computer: a turn stops after 25 tool steps in a row, no call af
     assert.equal(calls, 25, "25 steps, then no 26th call");
     const res = lines(r.out)[0];
     assert.equal(res.status, "failed");
-    assert.match(res.error, /used the 25 tool steps in a row a turn with no one to ask may take \(\/permissions steps <n> or off/);
-    assert.match(r.err, /why: it used the 25 tool steps in a row/);
+    assert.match(res.error, /used the 25 model steps \(requests to the model\) a turn with no one to ask may take \(\/permissions steps <n> or off/);
+    assert.match(r.err, /why: it used the 25 model steps/);
   } finally {
     s.close();
   }
