@@ -718,10 +718,13 @@ laptop having to stay open.
   happen, on every member's screen, and one dim end line — `→ revision 2`
   when the code moved, else `no code changed`, `failed` or `stopped`.
   Whatever you type is a turn (no `send`, no quotes); a line that starts
-  with `/` is still a koder command. Your own conversation is left as it
-  was: `/resume` lists it first ("your own conversation") and takes you
-  back, and lists the shared session (`shared · acme/desk`) to open it
-  again. `foldrun code --continue` reopens whichever the window had last.
+  with `/` is still a koder command, but one that would work on your own
+  conversation (`/init`, `/plan`, `/compact`, `/undo`, `!command`) says to
+  `/resume` to it first. Your own conversation is left exactly as it was:
+  `/resume` lists it first ("your own conversation") and takes you back, and
+  lists the shared session (`shared · acme/desk`) to open it again. Starting
+  koder again in the folder reopens whichever the window had last. The
+  shared session cannot be opened while a turn of your own runs.
 - **Take a turn from a terminal or a script**: `foldrun sessions shared
   send "add a login page"` follows the turn live and ends with it (exit 0
   when it is done, 1 otherwise; `--no-wait` leaves it running; `--json` the

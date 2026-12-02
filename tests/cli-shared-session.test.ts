@@ -368,3 +368,107 @@ test("shared stop <turn>: takes back that waiting turn", async () => {
   assert.deepEqual(JSON.parse(s.seen[0]!.body), { turn: "t7" });
   assert.match(r.out, /took back turn t7/);
 });
+
+// ---- FOL-690, Codex r1 ----
+
+test("SSE parser: lone CR line endings, and a CR that ends one chunk with LF starting the next", async () => {
+  const { createSseParser } = await import("../src/shared-session.mjs");
+  const got: any[] = [];
+  const p = createSseParser((e: any) => got.push(e.data));
+  p.feed("event: state\rdata: a\r\r");
+  p.feed("data: b\r");
+  p.feed("\n\r\n");
+  assert.deepEqual(got, ["a", "b"]);
+});
+
+test("followShared: connections that die right after the first state back off more each time", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const { stream } = await import("./fake-platform.ts");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE())); end(); }) });
+  const ac = new AbortController();
+  const waits: number[] = [];
+  await followShared({
+    open: () => fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`, { signal: ac.signal }),
+    signal: ac.signal,
+    sleep: async (ms: number) => { waits.push(ms); if (waits.length === 4) ac.abort(); },
+  });
+  s.close();
+  assert.deepEqual(waits, [1000, 2000, 4000, 8000]);
+});
+
+test("sharedView: the end prints the answer unless the live words already held all of it", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const v = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const t = (id: string, status: string, answer?: string) => ({ id, kind: "turn", by: "Ana", mine: false, prompt: "go", status, answer, revision: null, at: "x" });
+  v.history(STATE([]), 10);
+  v.state(STATE([t("a", "running"), t("b", "running")]));
+  v.live({ turn: "a", seq: 1, kind: "text", text: "Starting" });
+  v.live({ turn: "b", seq: 1, kind: "text", text: "All of it." });
+  out.length = 0;
+  v.state(STATE([t("a", "done", "Starting\nThen the rest."), t("b", "done", "All of it.")]));
+  assert.deepEqual(out, ["    Starting", "    Then the rest.", "  no code changed", "  no code changed"]);
+});
+
+test("shared send: a fast turn that changed the code says so (the baseline is read before the POST)", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const t = { id: "t5", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "changed it", revision: 2, at: "x" };
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
+    "POST /v1/workspaces/desk/shared-agent": () => ({ ok: true, turn: "t5", queued: false, runId: "r", revision: 1 }),
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", { ...STATE([t]), revision: 2 })); end(); }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /→ revision 2/);
+  const order = s.seen.filter((x) => x.url === "/v1/workspaces/desk/shared-agent").map((x) => x.method);
+  assert.deepEqual(order.slice(0, 2), ["GET", "POST"]);
+});
+
+test("shared watch: the reconnect sends the id of the last whole frame (a frame cut mid-way is not counted)", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  const { spawn } = await import("node:child_process");
+  const ids: (string | undefined)[] = [];
+  const s = await serve({
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end, headers) => {
+      ids.push(headers["last-event-id"] as string | undefined);
+      if (ids.length === 1) {
+        write(ev("state", STATE()));
+        write(ev("live", { turn: "t1", seq: 1, kind: "text", text: "one" }, "t1:1"));
+        write('id: t1:2\nevent: live\ndata: {"turn":"t1","se');
+        end();
+      }
+    }),
+  });
+  const child = spawn(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const end = Date.now() + 10_000;
+  while (ids.length < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  child.kill("SIGINT");
+  const code = await new Promise<number>((r) => child.on("close", (c) => r(c ?? 1)));
+  s.close();
+  assert.deepEqual(ids.slice(0, 2), [undefined, "t1:1"], out);
+  assert.equal(code, 0, out);
+});
+
+test("shared watch: Ctrl-C while the stream has not answered yet ends at once (the fetch is aborted)", async () => {
+  const { spawn } = await import("node:child_process");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => new Promise(() => {}) });
+  const child = spawn(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const end = Date.now() + 10_000;
+  while (!s.seen.some((x) => x.url.endsWith("/stream")) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  const at0 = Date.now();
+  child.kill("SIGINT");
+  const code = await new Promise<number>((r) => { const t = setTimeout(() => { child.kill("SIGKILL"); r(-1); }, 5_000); child.on("close", (c) => { clearTimeout(t); r(c ?? 1); }); });
+  s.close();
+  assert.equal(code, 0, out);
+  assert.ok(Date.now() - at0 < 4_000, out);
+});

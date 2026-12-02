@@ -88,15 +88,22 @@ export function createSseParser(onEvent) {
   return {
     feed(/** @type {string} */ text) {
       buf += text;
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const l = buf.slice(0, i);
-        buf = buf.slice(i + 1);
-        line(l.endsWith("\r") ? l.slice(0, -1) : l);
+      let start = 0;
+      for (;;) {
+        const m = /[\r\n]/.exec(buf.slice(start));
+        if (!m) break;
+        const at = start + m.index;
+        // A "\r" last in the buffer may be the first half of "\r\n": it waits for the next chunk.
+        if (buf[at] === "\r" && at === buf.length - 1) break;
+        const l = buf.slice(start, at);
+        start = at + (buf[at] === "\r" && buf[at + 1] === "\n" ? 2 : 1);
+        line(l);
       }
+      buf = buf.slice(start);
     },
-    // The stream ended: a half line or an event not closed by a blank line is dropped.
+    // The stream ended: a trailing "\r" ends its line; a half line or an event not closed by a blank line is dropped.
     flush() {
+      if (buf.endsWith("\r")) line(buf.slice(0, -1));
       buf = "";
       event = "";
       data = null;
@@ -155,8 +162,11 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
   };
   while (!signal?.aborted) {
     let got = false;
+    /** @type {number | null} */
+    let openedAt = null;
     try {
       const res = await open(lastId);
+      openedAt = Date.now();
       if (res.status === 404) {
         onUnsupported?.();
         return "unsupported";
@@ -167,8 +177,6 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
         const decoder = new TextDecoder();
         const parser = createSseParser((ev) => {
           got = true;
-          downSince = null;
-          warned = false;
           /** @type {any} */
           let v;
           try {
@@ -200,7 +208,12 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
       if (/** @type {any} */ (err)?.fatal) throw err;
     }
     if (signal?.aborted) break;
-    if (got) backoff = 1000;
+    // A connection that lived under 5 s is a drop, events or not; only a lasting one that delivered ends the outage.
+    if (got && openedAt !== null && Date.now() - openedAt >= 5_000) {
+      backoff = 1000;
+      downSince = null;
+      warned = false;
+    }
     downSince ??= Date.now();
     const secs = Math.round((Date.now() - downSince) / 1000);
     if (!warned && secs > 30) {
@@ -223,7 +236,10 @@ export function sharedView({ c, plainText, print }) {
   /** @type {Map<string, string>} */
   const statuses = new Map();
   const announced = new Set();
-  const liveSeen = new Set();
+  // The live text of each turn so far (lines joined with "\n").
+  /** @type {Map<string, string>} */
+  const liveText = new Map();
+  const squash = (/** @type {string} */ x) => x.replace(/\s+/g, " ").trim();
   /** @type {any} */
   let busy = null;
   let revision = 0;
@@ -268,11 +284,11 @@ export function sharedView({ c, plainText, print }) {
       revision = Math.max(revision, Number(st.revision) || 0);
     },
     // Record the turns of a state without printing them (all but `except`).
-    seed(/** @type {any} */ st, /** @type {string | undefined} */ except) {
+    seed(/** @type {any} */ st, /** @type {string} */ except = "") {
       for (const t of st.turns ?? []) {
         if (t.id === except) continue;
         statuses.set(t.id, t.status);
-        announced.add(t.id);
+        if (t.status !== "waiting") announced.add(t.id);
       }
       busy = st.busy ?? null;
       revision = Math.max(revision, Number(st.revision) || 0);
@@ -287,7 +303,9 @@ export function sharedView({ c, plainText, print }) {
         }
         if (!announced.has(t.id) && (t.status === "running" || final(t.status))) head(t);
         if (final(t.status) && !final(old ?? "")) {
-          if (!liveSeen.has(t.id)) answer(t, 12, false);
+          // The answer is printed unless the live text already held all of it.
+          const live = liveText.get(t.id);
+          if (!(live !== undefined && squash(live).includes(squash(String(t.answer ?? ""))))) answer(t, 12, false);
           end(t, before);
         }
         if (typeof t.revision === "number") before = Math.max(before, t.revision);
@@ -299,8 +317,9 @@ export function sharedView({ c, plainText, print }) {
     live(/** @type {any} */ e) {
       const name = plainText(String(e.title || e.tool || ""));
       if (e.kind === "text") {
-        liveSeen.add(e.turn);
-        for (const l of String(e.text ?? "").split("\n")) print(`    ${plainText(l)}`);
+        const text = String(e.text ?? "");
+        liveText.set(e.turn, liveText.has(e.turn) ? `${liveText.get(e.turn)}\n${text}` : text);
+        for (const l of text.split("\n")) print(`    ${plainText(l)}`);
       } else if (e.kind === "tool") print(`    ${c.cyan("⏺")} ${c.grey(name)}`);
       else if (e.kind === "tool_end" && e.ok === false) print(`    ${c.red("✗")} ${c.grey(name)}`);
     },
@@ -364,7 +383,7 @@ export async function sharedCmd(args, flags, d) {
     }, timeoutMs) : null;
     try {
       const r = await followShared({
-        open: (id) => d.openStream(`${base}/stream`, id),
+        open: (id) => d.openStream(`${base}/stream`, id, ac.signal),
         onState,
         onLive,
         onDown: (secs) => { if (!quiet) console.log(c.dim(`  no connection for ${secs}s — still trying`)); },
@@ -404,6 +423,14 @@ export async function sharedCmd(args, flags, d) {
     if (!prompt) throw new Error('`foldrun sessions shared send "what to do"`');
     // The turn runs the project's coder agent: added the way koder adds it when the project has none (asked first).
     if (typeof d.ensureCoder === "function") await d.ensureCoder(ws);
+    // What the session holds before this turn: the baseline for "→ revision n" and who is busy.
+    /** @type {any} */
+    let before = {};
+    try {
+      before = (await remoteCall(url, flags, `${base}?limit=20`)) ?? {};
+    } catch {
+      // an older platform, or any error: the send goes on without a seed
+    }
     const request = crypto.randomUUID();
     const started = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
     const json = flags.json === true;
@@ -413,27 +440,17 @@ export async function sharedCmd(args, flags, d) {
     }
     const view = sharedView({ c, plainText, print: json ? () => {} : console.log });
     if (!json) console.log();
-    if (started.queued) {
-      // Without a name in the answer, one read of the session says who holds the turn.
-      if (!started.by) {
-        try {
-          view.seed(await remoteCall(url, flags, `${base}?limit=20`), started.turn);
-        } catch {}
-      }
-      view.queued(started);
-    }
+    view.seed(before);
+    if (started.queued) view.queued(started);
     if (flags["no-wait"] === true) {
       console.log(`  ${c.dim(`turn ${started.turn} · foldrun sessions shared shows how it ended`)}\n`);
       return 0;
     }
     if (typeof d.openStream === "function") {
-      let first = true;
       /** @type {any} */
       let last = null;
       const ac = new AbortController();
       const r = await follow((st) => {
-        if (first) view.seed(st, started.turn);
-        first = false;
         view.state(st);
         const t = (st.turns ?? []).find((/** @type {any} */ x) => x.id === started.turn);
         if (t && ["done", "failed", "stopped"].includes(t.status)) {
