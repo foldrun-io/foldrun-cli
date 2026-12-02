@@ -23979,6 +23979,8 @@ async function codeLocalTurn(s, text) {
     const loopCap = idle || s.headless || !process.stdin.isTTY || !process.stdout.isTTY ? null : turnSteps(s);
     /** The person said no at the limit: every tool of that step is refused, reads included (Codex). */
     let loopStopped = false;
+    /** Messages sent into the turn that already started the count again. @type {WeakSet<object>} */
+    const loopCounted = new WeakSet();
     /** @typedef {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} CanUseTool */
     /** @type {CanUseTool} */
     const canUseTool = (name, input, opts, child, readsOnly) => {
@@ -24011,7 +24013,11 @@ async function codeLocalTurn(s, text) {
       if (inRow < loopCap) return null;
       // The person just sent something into the turn (Enter while this reply came): not "without a word from you" —
       // the count starts again from here, as when the engine takes it (Codex).
-      if (pending.some((e) => e.sent)) {
+      // Each message once: one the engine has not taken yet (a paused turn's continuation takes none) does not
+      // reset it again at every reply (Codex).
+      const fresh = pending.filter((e) => e.sent && !loopCounted.has(e));
+      if (fresh.length) {
+        for (const e of fresh) loopCounted.add(e);
         loopBase = n - 1;
         return null;
       }
