@@ -4267,7 +4267,7 @@ function cloudStartsLine() {
   const n = codeView?.starts ?? 0;
   if (!codeView || !n) return "";
   codeView.starts = 0;
-  return `  ${c.violet("◆")} ${c.white(startedSentence(0, n))}`;
+  return `  ${c.grey("◆")} ${c.white(startedSentence(0, n))}`;
 }
 
 function eventLine(e, rawAgent, open) {
@@ -4300,7 +4300,7 @@ function eventLine(e, rawAgent, open) {
     const words = String(e.text ?? "").trim();
     const shown = replyPaths(folderRelative(words));
     if (!who && e.type === "text" && !words.includes("\n") && clipLine(shown) === shown) (codeView.said ??= []).push(words);
-    return `  ${c.violet("▸")} ${who}${c.grey(clipLine(replyPaths(folderRelative(e.text))))}`;
+    return `  ${c.grey("▸")} ${who}${c.grey(clipLine(replyPaths(folderRelative(e.text))))}`;
   }
   if (e.type === "tool" && e.call != null) {
     if (e.ms == null) {
@@ -10787,7 +10787,7 @@ async function sessionsSearchCmd(/** @type {string[]} */ typed, /** @type {any} 
       console.log(`  ${c.white(plainText(h.conversation.name ?? h.conversation.context))} ${c.dim(`· ${plainText(h.conversation.ws)}${h.conversation.account ? ` (${plainText(h.conversation.account)})` : ""} · ${homeTilde(plainText(h.conversation.dir))} · ${h.conversation.at.slice(0, 16).replace("T", " ")}`)}`);
       console.log(`    ${c.dim(plainText(reopen(h.conversation)))}`);
     }
-    console.log(`    ${c.cyan(`local turn ${h.turn}`)} ${c.dim(`${h.who}:`)} ${c.grey(plainText(h.line))}`);
+    console.log(`    ${c.bold(`local turn ${h.turn}`)} ${c.dim(`${h.who}:`)} ${c.grey(plainText(h.line))}`);
   }
   console.log(`\n  ${c.dim(`${found.more ? "more lines match: add a word to narrow it · " : ""}only conversations worked on this computer are searched · a conversation opens again under the account named beside it: with another signed in, foldrun use (or --profile) first`)}\n`);
   return 0;
@@ -12015,7 +12015,7 @@ function threadLine(m, other, leftOut) {
   const at = typeof m?.at === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(m.at) ? m.at.slice(11, 16) : "";
   const used = Boolean(m?.run || m?.usedLocally);
   const state = out ? (used ? `${plainText(other)} read it in a turn` : `waiting for ${plainText(other)}`) : used ? "you took it into a turn" : leftOut?.has(m?.id) ? "you left it out" : "waiting for you";
-  const head = out ? `${c.violet("→")} ${c.bold("you")} ${c.dim(`to ${plainText(other)}`)}` : `${c.cyan("←")} ${c.bold(noBidi(plainText(other)))}${m?.from ? c.dim(` (${noBidi(plainText(String(m.from)))})`) : ""}`;
+  const head = out ? `${c.grey("→")} ${c.bold("you")} ${c.dim(`to ${plainText(other)}`)}` : `${c.grey("←")} ${c.bold(noBidi(plainText(other)))}${m?.from ? c.dim(` (${noBidi(plainText(String(m.from)))})`) : ""}`;
   const body = marginLines(noBidi(plainText(String(m?.text ?? ""))), (process.stdout.columns || 80) - 6).map((l) => (l ? `    ${l}` : ""));
   return `  ${head} ${c.dim(`· ${at}${at ? " · " : ""}${state}`)}\n${body.join("\n")}`;
 }
@@ -16439,7 +16439,7 @@ function uploadPreview(p, dest, agreed, listedOnly = false) {
     return [...by].map(([k, n]) => `\n      ${n === 1 && !k.endsWith("/") ? shown(k) : `${shown(k)} (${n} file${n === 1 ? "" : "s"}; [d] lists them)`}`).join("");
   };
   const lines = [];
-  lines.push(`  ${c.cyan("↑")} ${c.bold(`sends a copy of this folder to ${oneLine(dest)}`)}`);
+  lines.push(`  ${c.grey("↑")} ${c.bold(`sends a copy of this folder to ${oneLine(dest)}`)}`);
   lines.push(`    ${c.grey(`${p.packed.files} file${p.packed.files === 1 ? "" : "s"} · ${formatBytes(p.packed.bytes)} (${formatBytes(p.packed.archive.length)} packed) · the files git tracks or would add, as they are on disk now`)}`);
   lines.push(`    ${c.grey(agreed ? (listedOnly ? "new since they were last listed:" : "new since your last yes:") : "files:")} ${c.white(listed(fresh))}`);
   const untracked = p.untracked.filter((x) => fresh.includes(x));
@@ -16794,7 +16794,7 @@ async function choosePatchFiles(dir, patch, ask, pad = "  ") {
     // The whole path, never git's shortened one: two files that end alike are told apart at the question.
     const shown = stat ? statLine(plainText(`${name} |${stat.slice(stat.lastIndexOf("|") + 1)}`)) : name;
     for (;;) {
-      const answer = await ask(`${pad}${c.grey(`${i + 1}/${pieces.length}`)} ${c.white(shown)} ${c.grey("— take it? [")}${c.green("y")}${c.grey("/")}${c.red("n")}${c.grey("] (")}${c.cyan("d")}${c.grey(" shows it) ")}`);
+      const answer = await ask(`${pad}${c.grey(`${i + 1}/${pieces.length}`)} ${c.white(shown)} ${c.grey("— take it? [")}${c.cyan("y")}${c.grey("/")}${c.cyan("n")}${c.grey("] (")}${c.cyan("d")}${c.grey(" shows it) ")}`);
       if (answer === null) return { none: "stopped" };
       const a = answer.trim().toLowerCase();
       if (a === "d" || a === "diff") {
@@ -16895,7 +16895,7 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
     let answer = "";
     const several = patchSections(patchText(patch)).length > 1;
     for (;;) {
-      answer = ((await cancellablePrompt(`  ${c.bold(c.white("apply it"))} ${c.grey(`to ${plainText(homeTilde(dir))}?`)} ${c.grey("[")}${c.green("y")}${c.grey("/")}${c.red("N")}${c.grey("]")} ${c.grey("(")}${c.cyan("d")}${c.grey(" shows the diff)")} ${several ? c.grey("(f: file by file) ") : ""}`, cancel)) ?? "").trim();
+      answer = ((await cancellablePrompt(`  ${c.bold(c.white("apply it"))} ${c.grey(`to ${plainText(homeTilde(dir))}?`)} ${c.grey("[")}${c.cyan("y")}${c.grey("/")}${c.red("N")}${c.grey("]")} ${c.grey("(")}${c.cyan("d")}${c.grey(" shows the diff)")} ${several ? c.grey("(f: file by file) ") : ""}`, cancel)) ?? "").trim();
       if (several && /^f(iles?)?$/i.test(answer) && !cancel?.asked) {
         const picked = await choosePatchFiles(dir, patch, (q) => cancellablePrompt(q, cancel));
         if ("none" in picked) {
@@ -17448,7 +17448,7 @@ async function codeTurn(s, task, include = []) {
       // Where the copy came from, so a full path can be given and another folder on this computer is not
       // looked for in the copy; said here, since the path leaves with the message (owner, 28 Nov 2026).
       const place = cloudPlaceNote(dir);
-      console.log(`  ${c.cyan("↑")} ${c.grey(`tells the agent where this folder is on this computer: ${plainText(path.resolve(dir))}`)}`);
+      console.log(`  ${c.grey("↑")} ${c.grey(`tells the agent where this folder is on this computer: ${plainText(path.resolve(dir))}`)}`);
       const brief = [place, cloudBrief(dir, new Set(pack.paths))].filter(Boolean).join("\n\n");
       if (brief) task = `${brief}\n\n${task}`;
     }
@@ -17458,7 +17458,7 @@ async function codeTurn(s, task, include = []) {
     }
     phases = cloudStart({ say: (l) => liveLog(l), dim: (t) => c.dim(t) });
     const snap = await pushPacked(url, flags, ws, packed);
-    console.log(`  ${c.cyan("↑")} ${c.grey(`sent the folder · ${packed.files} file${packed.files === 1 ? "" : "s"} · ${formatBytes(packed.bytes)}${snap.reused && s.turns ? " · unchanged since the last turn" : ""}`)}`);
+    console.log(`  ${c.grey("↑")} ${c.grey(`sent the folder · ${packed.files} file${packed.files === 1 ? "" : "s"} · ${formatBytes(packed.bytes)}${snap.reused && s.turns ? " · unchanged since the last turn" : ""}`)}`);
     if (cancel.asked) return "cancelled";
     // The id of this start, made before the first send and used for every send of it: a lost answer is then
     // looked up by it, never answered with a second billable run (FOL-482). startRun keeps it in the folder's pending
@@ -17496,7 +17496,7 @@ async function codeTurn(s, task, include = []) {
     phases.created();
     if (cancel.asked) stop(); // pressed while the run was being started
     s.lastRun = runId;
-    console.log(`${taggedLine(`  ${c.violet("◆")}`, `${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`, c.grey, "", "cloud")}\n`);
+    console.log(`${taggedLine(`  ${c.grey("◆")}`, `${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`, c.grey, "", "cloud")}\n`);
     run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`);
     seen = new Map();
     open = new Map();
@@ -18171,7 +18171,7 @@ async function mcpOf(/** @type {any} */ s) {
 
 /** The todo list as the person sees it. */
 function todoLines(/** @type {any[]} */ todos) {
-  return todos.map((x) => `    ${x.status === "completed" ? c.green("✔") : x.status === "in_progress" ? c.cyan("▸") : c.grey("○")} ${x.status === "completed" ? c.grey(plainText(x.content)) : x.status === "in_progress" ? c.bold(c.white(plainText(x.content))) : c.white(plainText(x.content))}`);
+  return todos.map((x) => `    ${x.status === "completed" ? c.green("✔") : x.status === "in_progress" ? c.bold("▸") : c.grey("○")} ${x.status === "completed" ? c.grey(plainText(x.content)) : x.status === "in_progress" ? c.bold(c.white(plainText(x.content))) : c.white(plainText(x.content))}`);
 }
 
 /**
@@ -18242,7 +18242,7 @@ export async function runCloudSub(s, job, signal, h) {
       throw new Error(`${url} started no run it could name`);
     }
     liveCloudRuns.set(id, { label: `cloud sub-agent ${job.agent}: ${job.description}`, startedAt: Date.now() });
-    h.say(`  ${c.violet("☁")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${id} ·`)} ${c.grey(clipLine(plainText(job.description)))}`);
+    h.say(`  ${c.grey("☁")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${id} ·`)} ${c.grey(clipLine(plainText(job.description)))}`);
     const t0 = Date.now();
     const run = await cloudRunSeer(url, flags, signal).finish(base, id);
     if (signal.aborted || !run) return { text: `Stopped by the person.${await stop()}`, isError: true };
@@ -18774,7 +18774,7 @@ function turnLine(s, run, cost, stopped) {
     took ? c.white(took) : null,
     c.amber(formatCost(cost)),
     (s.turns ?? 0) > 1 ? `${c.amber(formatCost(s.costUsd ?? 0))} ${c.grey("this session")}` : null,
-    s.model ? c.violet(shortModel(plainText(s.model))) : null,
+    s.model ? c.grey(shortModel(plainText(s.model))) : null,
     s.contextTokens !== undefined ? c.grey(readTokens(s)) : null,
   ].filter(Boolean);
   return `  ${how} ${c.grey("·")} ${parts.join(` ${c.grey("·")} `)}`;
@@ -19561,7 +19561,7 @@ function queueOf(/** @type {any} */ s) {
       list.push(t);
       queuedNow = list.length;
       // A /command held for the end of the turn is said as one (FOL-380): it runs, it is not sent.
-      console.log(`  ${c.cyan("⏭")} ${c.grey(clipLine(t))} ${c.dim(`· ${commandLine(t) ? "runs after this turn" : "queued for after this turn"} (${list.length}) — Tab on an empty line takes it back`)}`);
+      console.log(`  ${c.grey("⏭")} ${c.grey(clipLine(t))} ${c.dim(`· ${commandLine(t) ? "runs after this turn" : "queued for after this turn"} (${list.length}) — Tab on an empty line takes it back`)}`);
       return true;
     },
     back() {
@@ -19890,8 +19890,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       const indent = displayWidth(`  ${lead ? `${lead}\u00a0` : ""}❯ `);
       const second = reading ? `  ${lead ? `${lead}\u00a0` : ""}❯ ${t ? (lines ? /** @type {string} */ (lines.rows[0]) : view.shown) : clipCells(hintText, Math.max(1, room))}${last === 0 ? waiting : ""}` : waiting ? `  ${waiting}` : "";
       const firstMark = lines?.above || (lines?.below && last === 0) ? c.dim("…") : " ";
-      const inputRow = reading ? `  ${lead ? `${c.bold(lead)}\u00a0` : ""}${c.grey("❯")}${firstMark}${typedText}${waiting && last === 0 ? c.cyan(waiting) : ""}` : waiting ? `  ${c.cyan(waiting)}` : "";
-      const moreRows = lines ? lines.rows.slice(1).map((r, k) => `${" ".repeat(indent - 1)}${lines.below && k === last - 1 ? c.dim("…") : " "}${r}${waiting && k === last - 1 ? c.cyan(waiting) : ""}`) : [];
+      const inputRow = reading ? `  ${lead ? `${c.bold(lead)}\u00a0` : ""}${c.grey("❯")}${firstMark}${typedText}${waiting && last === 0 ? c.grey(waiting) : ""}` : waiting ? `  ${c.grey(waiting)}` : "";
+      const moreRows = lines ? lines.rows.slice(1).map((r, k) => `${" ".repeat(indent - 1)}${lines.below && k === last - 1 ? c.dim("…") : " "}${r}${waiting && k === last - 1 ? c.grey(waiting) : ""}`) : [];
       const moreTexts = moreRows.map((r) => plainText(r));
       inputRowsNow = 1 + moreRows.length;
       // The cursor where the next key goes: after the chevron while the line is empty, at its column in what
@@ -19918,7 +19918,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     left -= displayWidth(waiting);
     const room = left - displayWidth(" · next: ");
     const shownText = t && room > 8 ? clipCellsEnd(t, room) : "";
-    const row = `${head}${waiting ? c.cyan(waiting) : ""}${shownText ? `${c.dim(" · next: ")}${shownText}` : ""}`;
+    const row = `${head}${waiting ? c.grey(waiting) : ""}${shownText ? `${c.dim(" · next: ")}${shownText}` : ""}`;
     const rowText = plainText(`${head}${waiting}${shownText ? ` · next: ${shownText}` : ""}`);
     lastList = listKey();
     paint(roomy ? ["", row, ...jobLines] : [row]);
@@ -20608,7 +20608,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
       `  ${c.bold(fit(title))}`,
       ...(subtitle ? [`  ${c.dim(fit(subtitle))}`] : []),
       // Clipped to the room after its own lead ("  ⌕ "), so it stays one row and the redraw goes up as far (Codex).
-      ...(search ? [`  ${c.cyan("⌕")} ${query ? clipCellsEnd(plainText(query), searchRoom()) : c.dim(clipCells(search.hint, searchRoom()))}`] : []),
+      ...(search ? [`  ${c.grey("⌕")} ${query ? clipCellsEnd(plainText(query), searchRoom()) : c.dim(clipCells(search.hint, searchRoom()))}`] : []),
       "",
       ...(from > 0 ? [`    ${c.dim(`↑ ${from} more`)}`] : []),
       ...choices.slice(from, to).map((x, j) => {
@@ -20617,7 +20617,13 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
         // The tick stays on a narrow screen: the note is what is cut (FOL-261).
         const mark = x.v === tick ? "  ✔" : "";
         const line = `${clipCells(`${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}   ${x.note}`, (process.stdout.columns || 80) - 5 - mark.length)}${mark}`;
-        return i === at ? `  ${c.cyan(`❯ ${line}`)}` : `    ${c.dim(line)}`;
+        // One accent, on the chosen row only; the others plain names with grey notes, never dimmed to unreadable
+        // (owner, 2 Dec 2026: "more clear … settings … the slash commands").
+        const namePart = `${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}`;
+        // The row starts with the name exactly, unless the screen cut into the name itself (then it is all name).
+        const name = line.startsWith(namePart) ? namePart : line;
+        const note = line.slice(name.length);
+        return i === at ? `  ${c.cyan("❯")} ${c.bold(c.cyan(name))}${c.cyan(note)}` : `    ${c.white(name)}${c.grey(note)}`;
       }),
       ...(to < choices.length ? [`    ${c.dim(`↓ ${choices.length - to} more`)}`] : []),
       "",
@@ -21306,7 +21312,7 @@ export function homeFolderChoice(/** @type {string} */ dir, /** @type {boolean} 
   // ~/koder must be a folder of its own: not a link back to the home folder, nor one holding the sign-in (Codex).
   const lands = real(to);
   if (lands === home || lands === creds || insideFolder(lands, creds)) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${KODER_HOME_FOLDER} leads back to it — cd into a project folder and run koder there`);
-  console.log(`  ${c.violet("◆")} ${c.dim(`your home folder holds foldrun's sign-in, so koder works in ~/${KODER_HOME_FOLDER} — cd into a project to work on it`)}`);
+  console.log(`  ${c.grey("◆")} ${c.dim(`your home folder holds foldrun's sign-in, so koder works in ~/${KODER_HOME_FOLDER} — cd into a project to work on it`)}`);
   return to;
 }
 
@@ -22197,7 +22203,7 @@ export function cloudJobsLines(log, dir, now = Date.now()) {
   /** @type {string[]} */
   const out = [];
   for (const e of log) {
-    const mark = e.state === "done" ? c.green("✓") : e.state === "failed" ? c.red("✗") : c.cyan("☁");
+    const mark = e.state === "done" ? c.green("✓") : e.state === "failed" ? c.red("✗") : c.grey("☁");
     out.push(`  ${mark} ${c.white(plainText(e.id))} ${c.dim(`· #${e.n} · ${e.state}${e.detached ? " · detached" : ""} · ${formatSecs(Math.max(0, now - e.startedAt) / 1000)} ago ·`)} ${c.grey(clipLine(plainText(e.event)))}`);
     if (e.patchPath) out.push(`    ${c.amber("!")} ${c.grey(`its patch was kept at ${plainText(e.patchPath)} — put it in with: ${plainText(cloudReapplyCommand(e.id, e.ws, e.dir ?? dir))}`)}`);
   }
@@ -22405,7 +22411,7 @@ export async function startCloudJobs(s, job, signal, h) {
       if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
       const snap = await pushPacked(url, flags, ws, pack.packed, signal);
       snapshot = String(snap.snapshotId);
-      h.say(() => console.log(`  ${c.cyan("↑")} ${c.grey(`sent ${where.rel ? `the repository ${plainText(where.rel)}` : "the folder"} to ${plainText(ws)} · ${pack.packed.files} file${pack.packed.files === 1 ? "" : "s"} · ${formatBytes(pack.packed.bytes)}`)}`));
+      h.say(() => console.log(`  ${c.grey("↑")} ${c.grey(`sent ${where.rel ? `the repository ${plainText(where.rel)}` : "the folder"} to ${plainText(ws)} · ${pack.packed.files} file${pack.packed.files === 1 ? "" : "s"} · ${formatBytes(pack.packed.bytes)}`)}`));
     }
   } catch (err) {
     if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
@@ -22486,7 +22492,7 @@ export async function startCloudJobs(s, job, signal, h) {
     return { text: `Stopped by the person.${started.length ? ` The cloud runs were told to stop: ${started.map((r) => r.id).join(", ")}.` : unsureHere ? " A start whose answer did not come may have started a run: foldrun runs shows it." : deleted.length ? "" : " Nothing was started."}${deleted.map((r) => `\n#${r.n} WAS started and its run has since been deleted (${r.why}) — it is not running; do not start it again unless asked.`).join("")}${refused.filter((r) => r.unknown).map((r) => `\nWhether #${r.n} started is UNKNOWN — request ${r.request}: \`foldrun runs --request ${r.request} --to ${ws}\` shows its run, if any.`).join("")} Nothing was put into the folder.`, isError: true };
   }
   const startRows = () => {
-    for (const r of started) console.log(`  ${c.violet("☁")} ${c.white(`cloud run #${r.n}`)} ${c.grey(`· ${r.id} · ${r.context ?? ""} ·`)} ${c.grey(clipLine(plainText(r.task)))}`);
+    for (const r of started) console.log(`  ${c.grey("☁")} ${c.white(`cloud run #${r.n}`)} ${c.grey(`· ${r.id} · ${r.context ?? ""} ·`)} ${c.grey(clipLine(plainText(r.task)))}`);
     for (const r of refused) console.log(`  ${c.red("✗")} ${c.white(`cloud run #${r.n}`)} ${c.grey(r.unknown ? `start UNKNOWN: ${clipLine(r.why)}` : r.gone ? `started, since deleted: ${clipLine(r.why)}` : `not started: ${clipLine(r.why)}`)}`);
   };
   h.say(startRows);
@@ -22850,7 +22856,7 @@ async function codeLocalTurn(s, text) {
     pending.push({ t, sent: true, n: typedSeq++ });
     // The ticker clears its own line before anything is printed, so it is
     // left as it is: restarting it here could start a second (Codex).
-    console.log(`  ${c.violet("↳")} ${c.grey(clipLine(t))} ${c.dim("· the agent reads it after what it is doing now")}`);
+    console.log(`  ${c.grey("↳")} ${c.grey(clipLine(t))} ${c.dim("· the agent reads it after what it is doing now")}`);
   };
   // Not during /compact (s.noSteer): that turn takes no message, so Enter queues (Codex).
   const onSend = steers && !s.noSteer ? onSendNow : undefined;
@@ -23548,7 +23554,7 @@ async function codeLocalTurn(s, text) {
         // "always in this folder": kept for every later session here. Only
         // for a command that rules can match at all, and not under strict.
         const forFolder = !child && s.strict !== true && command !== null && scope === "command" && !("never" in commandParts(command, s.dir, inFolder));
-        const ask = `    ${c.bold("allow?")} ${c.grey("[")}${c.green("y")}${c.grey("]es · [")}${always ? `${c.cyan("a")}${c.grey(always)}` : ""}${forFolder ? `${c.cyan("f")}${c.grey("] always in this folder · [")}` : ""}${c.red("n")}${c.grey("]o")}${isApply ? c.grey(` · [d]iff${patchSections(patchText(String(input.patch ?? ""))).length > 1 ? " · [f]ile by file" : ""}`) : ""} `;
+        const ask = `    ${c.bold("allow?")} ${c.grey("[")}${c.cyan("y")}${c.grey("]es · [")}${always ? `${c.cyan("a")}${c.grey(always)}` : ""}${forFolder ? `${c.cyan("f")}${c.grey("] always in this folder · [")}` : ""}${c.cyan("n")}${c.grey("]o")}${isApply ? c.grey(` · [d]iff${patchSections(patchText(String(input.patch ?? ""))).length > 1 ? " · [f]ile by file" : ""}`) : ""} `;
         // The SDK taking the request back closes the question too (Codex).
         const settle = () => {
           for (const f of cancel.onAsk) f();
@@ -24001,7 +24007,7 @@ async function codeLocalTurn(s, text) {
       if (def.mcp?.length) return notStarted("it says sandbox: own and names MCP servers of its own, which do not run in its sandbox yet.");
       const worker = await import("./code-worker.mjs");
       const t0 = Date.now();
-      said(() => console.log(`  ${c.violet("◆")} ${c.white(`sub-agent ${plainText(def.name)}`)} ${c.grey(`· own sandbox · ${clipLine(plainText(job.description))}`)}`));
+      said(() => console.log(`  ${c.grey("◆")} ${c.white(`sub-agent ${plainText(def.name)}`)} ${c.grey(`· own sandbox · ${clipLine(plainText(job.description))}`)}`));
       /** @type {Awaited<ReturnType<typeof worker.takeSlot>>} */
       let slot;
       try {
@@ -24297,7 +24303,7 @@ async function codeLocalTurn(s, text) {
         return canUseTool(name, inp, opts, def.name, !acts);
       };
       const t0 = Date.now();
-      said(() => console.log(`  ${c.violet("◆")} ${c.white(`sub-agent ${plainText(def.name)}`)} ${c.grey(`· ${clipLine(plainText(job.description))}`)}`));
+      said(() => console.log(`  ${c.grey("◆")} ${c.white(`sub-agent ${plainText(def.name)}`)} ${c.grey(`· ${clipLine(plainText(job.description))}`)}`));
       /** @type {any} */
       let res = null;
       const childCalls = new Set();
@@ -24728,7 +24734,7 @@ async function codeLocalTurn(s, text) {
         }
         if (calls.length) {
           stopTicker();
-          if (words) console.log(`  ${c.violet("▸")} ${c.grey(clipLine(words))}`);
+          if (words) console.log(`  ${c.grey("▸")} ${c.grey(clipLine(words))}`);
           for (const b of calls) {
             const where = {
               ...localWhere(s),
@@ -24755,7 +24761,7 @@ async function codeLocalTurn(s, text) {
             capped: typeof s.turnCeilingUsd === "number",
           });
           const lodgedLine = startedSentence(lodged.here, lodged.cloud);
-          if (lodgedLine) console.log(`  ${c.violet("◆")} ${c.white(lodgedLine)}`);
+          if (lodgedLine) console.log(`  ${c.grey("◆")} ${c.white(lodgedLine)}`);
           if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         } else if (words) reply = words;
       }
@@ -24795,7 +24801,7 @@ async function codeLocalTurn(s, text) {
     // Only after a reply that finished: a failed turn (its turns used up, a cut reply) stops them in its end (Codex).
     if (result?.subtype === "success" && !result?.is_error && cloudRunning(cloudJobs) && !cancel.asked && !abort.signal.aborted) {
       const n = cloudRunning(cloudJobs);
-      said(() => console.log(`  ${c.violet("☁")} ${c.grey(`waiting for ${n} cloud job${n === 1 ? "" : "s"} still running — ${n === 1 ? "its result goes" : "their results go"} with your next message · Ctrl-C stops ${n === 1 ? "it" : "them"}`)}`));
+      said(() => console.log(`  ${c.grey("☁")} ${c.grey(`waiting for ${n} cloud job${n === 1 ? "" : "s"} still running — ${n === 1 ? "its result goes" : "their results go"} with your next message · Ctrl-C stops ${n === 1 ? "it" : "them"}`)}`));
       await Promise.race([Promise.all(cloudJobs.jobs.filter((j) => !j.detached).map((j) => j.finished)), new Promise((res) => abort.signal.addEventListener("abort", res, { once: true }))]);
     }
     {
@@ -25269,7 +25275,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (!p) throw new Error("nothing started");
     ws = p.ws;
     picked = p.isNew;
-    console.log(`  ${c.dim("project")}  ${c.cyan(plainText(ws))}${p.isNew ? c.grey(" · new") : ""}\n`);
+    console.log(`  ${c.dim("project")}  ${c.bold(plainText(ws))}${p.isNew ? c.grey(" · new") : ""}\n`);
   }
   ws ??= platformWorkspace(flags, layout, "code");
   await ensureCodeAgent(url, flags, ws, agent, await ensureCodeProject(url, flags, ws, agent, picked, bypassAtStart() ? { bypass: true } : null), bypassAtStart() ? { bypass: true } : null);
@@ -25648,17 +25654,17 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   console.log(`\n${codeHeader([
     // Which account (FOL-260): two terminals on two accounts look alike once the "acting as" line has scrolled away.
     .../** @type {Array<[string, string, string]>} */ (s.account ? [["account", c.white(plainText(s.account.label)), plainText(s.account.label)]] : []),
-    ["agent", c.violet(plainText(agent)), plainText(agent)],
-    ["project", c.cyan(plainText(ws)), plainText(ws)],
+    ["agent", c.white(plainText(agent)), plainText(agent)],
+    ["project", c.white(plainText(ws)), plainText(ws)],
     ["server", c.white(plainText(host)), plainText(host)],
     ["folder", c.white(plainText(homeTilde(dir))), plainText(homeTilde(dir))],
-    ["works", mode === "local" ? c.green(`on this computer · cloud jobs ${/** @type {any} */ (s).localOnly === true ? "off" : "on"}`) : c.cyan("in the cloud"), mode === "local" ? `on this computer · cloud jobs ${/** @type {any} */ (s).localOnly === true ? "off" : "on"}` : "in the cloud"],
+    ["works", mode === "local" ? c.white(`on this computer · cloud jobs ${/** @type {any} */ (s).localOnly === true ? "off" : "on"}`) : c.white("in the cloud"), mode === "local" ? `on this computer · cloud jobs ${/** @type {any} */ (s).localOnly === true ? "off" : "on"}` : "in the cloud"],
     ["session", `${c.white(plainText(s.context))} ${c.grey(resumed ? "· continuing" : "· new")}`, `${plainText(s.context)} ${resumed ? "· continuing" : "· new"}`],
   ])}`);
   const cloudNote = /** @type {any} */ (s).localOnly === true ? (repo ? " · the agent sends nothing to the cloud (/where)" : " · the agent sends nothing to the cloud; this folder has no git, which the cloud needs (/where offers to set it up)") : ` · agents in the cloud may take heavy jobs, ${cloudAsks(s) ? "each asked first" : "started without a question"} (/where, /permissions cloud)`;
   if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file"}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
   if (/** @type {any} */ (s).bypass === true) console.log(`    ${c.red("BYPASS")} ${c.grey("nothing is asked, outside the sandbox and for cloud jobs too — your last /permissions choice; /permissions relaxed turns it off")}`);
-  console.log(`    ${[["/help", "commands"], ["!cmd", "shell"], ["@", "+ Tab a file"], ["Ctrl-C", "stops a turn"]].map(([k, v]) => `${c.cyan(String(k))} ${c.grey(String(v))}`).join(c.grey("  ·  "))}\n`);
+  console.log(`    ${[["/help", "commands"], ["!cmd", "shell"], ["@", "+ Tab a file"], ["Ctrl-C", "stops a turn"]].map(([k, v]) => `${c.bold(String(k))} ${c.grey(String(v))}`).join(c.grey("  ·  "))}\n`);
   await resolvePending(s, "ask");
   const historyFile = path.join(credentialsDir(), "code-history");
   // The folder's own commands and skills (24 Nov 2026): read at the start
@@ -26224,7 +26230,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const up = stagedUpdate(CLI_VERSION);
       if (up && /** @type {any} */ (s).updateSaid !== `${up.version}:${up.ready}`) {
         /** @type {any} */ (s).updateSaid = `${up.version}:${up.ready}`;
-        console.log(`  ${c.cyan("↑")} ${c.grey(!up.ready ? `foldrun ${up.version} is out — a major version, which may change what worked: /update now takes it (this conversation continues)` : `foldrun ${up.version} is ready — /update restart to use it (this conversation continues)`)}\n`);
+        console.log(`  ${c.grey("↑")} ${c.grey(!up.ready ? `foldrun ${up.version} is out — a major version, which may change what worked: /update now takes it (this conversation continues)` : `foldrun ${up.version} is ready — /update restart to use it (this conversation continues)`)}\n`);
       }
     }
     let line = fromQueue ?? (await readCodeMessage(prompt, completer, s));
@@ -26278,7 +26284,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (erase || !process.stdin.isTTY) printSent(line.startsWith("\\/") ? line.slice(1) : line);
       // Too tall to take back (it scrolled past the top): the echo stays, and the message's end is marked so the
       // answer does not run on from it (Codex, FOL-356).
-      else if (rows > 1 && process.stdout.isTTY === true && process.env.TERM !== "dumb") console.log(`  ${c.violet("┃")} ${c.grey(`(${rows} lines sent)`)}`);
+      else if (rows > 1 && process.stdout.isTTY === true && process.env.TERM !== "dumb") console.log(`  ${c.grey("┃")} ${c.grey(`(${rows} lines sent)`)}`);
     }
     // `/setup mcp add` is where a token gets pasted by mistake: refused there, and never kept (Codex).
     // Anywhere in the line: a stopped turn puts what was queued back joined into one (Codex).
@@ -26361,7 +26367,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const choice = menu.choices.find((x) => x.v === picked);
         let chosen = picked;
         if (choice?.ask) {
-          const answer = await promptMenuAnswer(`  ${c.cyan(choice.name.replace(/…$/, ""))} ${c.dim(`— ${choice.ask} (Esc to go back):`)} `);
+          const answer = await promptMenuAnswer(`  ${c.bold(choice.name.replace(/…$/, ""))} ${c.dim(`— ${choice.ask} (Esc to go back):`)} `);
           const more = answer.text.trim();
           // Enter alone cancels, unless the choice has its own default for it (/export's file name, Codex). Esc always cancels.
           if (answer.escaped || (!more && choice.optional !== true)) {
@@ -26545,7 +26551,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (name === "/help") {
       // Enter-to-send is told only where it works: on this computer, with an engine that takes it.
       const steers = s.mode === "local" && /** @type {any} */ (await import("@foldrun/core/engine-loop")).ENGINE_FEATURES?.steer === true;
-      console.log(`${helpText({ steers, extra: prompt.slash.filter((x) => x.kind) }).split("\n").map((l) => `  ${c.dim(l)}`).join("\n")}\n`);
+      console.log(`${helpText({ steers, extra: prompt.slash.filter((x) => x.kind), paint: { name: c.white, desc: c.grey, head: c.bold } }).split("\n").map((l) => `  ${l}`).join("\n")}\n`);
       continue;
     }
     if (name === "/diff") {
@@ -26597,7 +26603,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (verb === "untrust") say("/sessions untrust <id> — the session's messages are asked about again");
         else if (!list.length) say(`no session is trusted here — /sessions trust <id> lets one's messages in without asking (into a running turn, or a turn of their own at the prompt, at most ${AUTO_TURNS_PER_HOUR()} an hour)`);
         else {
-          for (const e of list) console.log(`  ${c.cyan(plainText(e.context))} ${c.dim(e.sender ? `· pinned to the sign-in ${plainText(e.sender)}` : "· not yet in force: the first of its messages you let in with a yes pins its sign-in")}`);
+          for (const e of list) console.log(`  ${c.bold(plainText(e.context))} ${c.dim(e.sender ? `· pinned to the sign-in ${plainText(e.sender)}` : "· not yet in force: the first of its messages you let in with a yes pins its sign-in")}`);
           say("/sessions untrust <id> ends one");
         }
         continue;
@@ -26865,7 +26871,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         .sort((a, b) => String(b[1].at ?? "").localeCompare(String(a[1].at ?? "")))
         .slice(0, 12);
       console.log(`  ${c.white(plainText(s.context))} ${c.dim("— this session; give this id to whoever should message it")}`);
-      for (const [folder, e] of others) console.log(`  ${c.cyan(plainText(String(e.context)))} ${c.dim(`${plainText(homeTilde(folder))} · ${e.mode === "local" ? "on this computer" : "in the cloud"}${e.at ? ` · last used ${String(e.at).slice(0, 10)}` : ""}`)}`);
+      for (const [folder, e] of others) console.log(`  ${c.bold(plainText(String(e.context)))} ${c.dim(`${plainText(homeTilde(folder))} · ${e.mode === "local" ? "on this computer" : "in the cloud"}${e.at ? ` · last used ${String(e.at).slice(0, 10)}` : ""}`)}`);
       say(`${others.length ? "" : `no other session of ${ws} on this computer — a session on another machine shows its id in its header and on /status. `}/sessions send <id> <text> messages one; the agent can too when you ask it (it shows you the message first); /sessions read shows what came in; /sessions trust <id> lets one's messages in without asking`);
       continue;
     }
@@ -27018,7 +27024,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       found.hits.forEach((h, i) => {
         const mine = h.conversation.context === s.context;
         const called = plainText(h.conversation.name ?? past.find((/** @type {any} */ e) => e.context === h.conversation.context)?.said ?? h.conversation.context);
-        console.log(`  ${c.cyan(String(i + 1).padStart(2))}  ${c.white(called)} ${c.dim(`· ${h.conversation.at.slice(0, 16).replace("T", " ")} · local turn ${h.turn} · ${h.who}${mine ? " · this conversation" : ""}`)}`);
+        console.log(`  ${c.grey(String(i + 1).padStart(2))}  ${c.white(called)} ${c.dim(`· ${h.conversation.at.slice(0, 16).replace("T", " ")} · local turn ${h.turn} · ${h.who}${mine ? " · this conversation" : ""}`)}`);
         console.log(`      ${c.grey(plainText(h.line))}`);
       });
       if (found.more) console.log(`  ${c.dim("… more lines match: add a word to narrow it")}`);
@@ -27054,7 +27060,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (!rest || !Number.isInteger(n) || n < 1 || n > past.length) {
         // The twenty newest; `/resume all` for every one kept. The numbers are the same either way.
         const shown = rest === "all" ? past : past.slice(0, 20);
-        shown.forEach((/** @type {any} */ e, /** @type {number} */ i) => console.log(`  ${c.cyan(String(i + 1).padStart(2))}  ${c.white(plainText(e.said))} ${c.dim(`· ${String(e.at).slice(0, 16).replace("T", " ")} · ${e.mode === "local" ? "on this computer" : "in the cloud"}${e.onlyThere ? " · not kept on this computer: the agent reads its turns from the platform" : ""}${e.lastStatus ? ` · last turn ${e.lastStatus}` : ""}`)}`));
+        shown.forEach((/** @type {any} */ e, /** @type {number} */ i) => console.log(`  ${c.grey(String(i + 1).padStart(2))}  ${c.white(plainText(e.said))} ${c.dim(`· ${String(e.at).slice(0, 16).replace("T", " ")} · ${e.mode === "local" ? "on this computer" : "in the cloud"}${e.onlyThere ? " · not kept on this computer: the agent reads its turns from the platform" : ""}${e.lastStatus ? ` · last turn ${e.lastStatus}` : ""}`)}`));
         say(`/resume <number> goes back to one — this conversation is kept in its place${past.length > shown.length ? ` · ${past.length - shown.length} older: /resume all` : ""} · /resume find <words> finds one by what was said in it`);
         continue;
       }
@@ -27076,7 +27082,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       const n = Number(rest);
       if (!rest || !Number.isInteger(n) || !turns.some((t) => t.turn === n)) {
-        for (const t of turns) console.log(`  ${c.cyan(String(t.turn).padStart(2))}  ${c.white(plainText(t.label))} ${c.dim(`· ${t.files.map((f) => `${plainText(f.path)} ${f.op}`).join(", ")}`)}`);
+        for (const t of turns) console.log(`  ${c.grey(String(t.turn).padStart(2))}  ${c.white(plainText(t.label))} ${c.dim(`· ${t.files.map((f) => `${plainText(f.path)} ${f.op}`).join(", ")}`)}`);
         say("/undo <number> takes back that turn and every turn after it — the files only; the conversation stays. Not covered: what commands changed, cloud patches (/undo)");
         continue;
       }
@@ -27318,7 +27324,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (name === "#agents") {
       const { agents, problems } = readAgents(dir);
       console.log(`  ${c.bold(c.white("on this computer"))} ${c.dim("— the agent hands one a job; only its answer comes back")}`);
-      for (const a of agents) console.log(`  ${c.cyan(plainText(a.name).padEnd(14))} ${c.white(clipLine(plainText(a.description)))}\n  ${" ".repeat(14)} ${c.dim(`${a.source}${a.file ? ` · ${plainText(homeTilde(a.file))}` : ""} · ${a.tools.join(", ")}${a.mcp?.length ? ` · its own MCP server${a.mcp.length === 1 ? "" : "s"} ${a.mcp.map((m) => plainText(m.name)).join(", ")} (mcpServers: — started for its job only, with your yes)` : ""}${agentActs(a) ? " · asked at every call, and for each change and command" : " · reads only, never asked"}`)}`);
+      for (const a of agents) console.log(`  ${c.bold(plainText(a.name).padEnd(14))} ${c.white(clipLine(plainText(a.description)))}\n  ${" ".repeat(14)} ${c.dim(`${a.source}${a.file ? ` · ${plainText(homeTilde(a.file))}` : ""} · ${a.tools.join(", ")}${a.mcp?.length ? ` · its own MCP server${a.mcp.length === 1 ? "" : "s"} ${a.mcp.map((m) => plainText(m.name)).join(", ")} (mcpServers: — started for its job only, with your yes)` : ""}${agentActs(a) ? " · asked at every call, and for each change and command" : " · reads only, never asked"}`)}`);
       for (const x of problems) console.log(`  ${c.amber("!")} ${c.dim(`${plainText(homeTilde(x.file))}: ${plainText(x.why)}`)}`);
       if (s.localOnly === true) {
         console.log(`\n  ${c.bold(c.white("in the cloud"))} ${c.dim("— cloud jobs are off: the agent starts none (/where local+cloud)")}\n`);
@@ -27326,7 +27332,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       const names = await cloudAgentNames(s);
       console.log(`\n  ${c.bold(c.white("in the cloud"))} ${c.dim(`— run in ${plainText(ws)}'s sandbox with the agent's own tools; only the prompt is sent, none of this folder; costs credits, asked first`)}`);
-      console.log(`  ${names.length ? names.map((/** @type {string} */ n) => c.cyan(plainText(n))).join(c.dim(", ")) : c.dim(`none yet — the project ${plainText(ws)} has no agents (a first turn in the cloud makes it and its ${plainText(agent)})`)}`);
+      console.log(`  ${names.length ? names.map((/** @type {string} */ n) => c.bold(plainText(n))).join(c.dim(", ")) : c.dim(`none yet — the project ${plainText(ws)} has no agents (a first turn in the cloud makes it and its ${plainText(agent)})`)}`);
       say(`define your own: ${homeTilde(path.join(configDir(), "agents"))}/<name>.md, or .claude/agents/<name>.md in this folder (frontmatter name, description, tools, and mcpServers: for MCP servers of its own, as in a cloud agent's file; then its instructions). A project's cloud agents are its agents/<name>/agent.md (foldrun docs agents). To have cloud agents change a copy of this folder, the agent uses cloud_agents; a whole turn there is /where cloud.`);
       continue;
     }
@@ -27477,7 +27483,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           continue;
         }
         const never = new Set(row.never ?? []);
-        for (const x of row.tools) console.log(`  ${never.has(x.short) ? c.grey(plainText(x.short).padEnd(28)) : c.cyan(plainText(x.short).padEnd(28))} ${c.dim(never.has(x.short) ? "never offered (/setup mcp allow)" : clipLine(plainText(String(x.description).split("\n")[0] ?? "")))}`);
+        for (const x of row.tools) console.log(`  ${never.has(x.short) ? c.grey(plainText(x.short).padEnd(28)) : c.white(plainText(x.short).padEnd(28))} ${c.dim(never.has(x.short) ? "never offered (/setup mcp allow)" : clipLine(plainText(String(x.description).split("\n")[0] ?? "")))}`);
         for (const x of row.cut ?? []) console.log(`  ${c.amber("!")} ${c.dim(plainText(x))}`);
         if (row.said) console.log(`\n  ${c.dim(`what the server says about itself (shown to you only — it is not given to the agent as instructions):`)}\n${plainText(row.said).split("\n").slice(0, 20).map((l) => `    ${c.grey(clipLine(l))}`).join("\n")}`);
         say(`${row.tools.length} tool${row.tools.length === 1 ? "" : "s"} (${MCP_TOOLS_MAX} at most from one server) · each call is shown and asked · /setup mcp never ${plainText(row.name)} <tool> stops one being offered`);
@@ -27611,7 +27617,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (!own.skills.length) say("no skills in this folder — a skill is a folder with a SKILL.md (a name, a description, the procedure) under .claude/skills/ or skills/; the agent reads one when a task matches it");
       else {
         const w = Math.min(28, Math.max(...own.skills.map((k) => k.name.length)) + 1);
-        console.log(`${own.skills.map((k) => `  ${c.cyan(`/${plainText(k.name)}`.padEnd(w + 1))} ${c.dim(plainText(clipCells(k.description || k.file, Math.max(20, (process.stdout.columns || 80) - w - 6))))}`).join("\n")}`);
+        console.log(`${own.skills.map((k) => `  ${c.bold(`/${plainText(k.name)}`.padEnd(w + 1))} ${c.dim(plainText(clipCells(k.description || k.file, Math.max(20, (process.stdout.columns || 80) - w - 6))))}`).join("\n")}`);
         say("the agent uses one when a task matches it — /<skill> [what to do] asks for one by name");
       }
       continue;
@@ -27620,7 +27626,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const files = folderInstructions(dir).files;
       if (!files.length) say("no AGENTS.md or CLAUDE.md in this folder — /init has the agent write one");
       else {
-        console.log(files.map((f) => `  ${c.cyan(plainText(f.path))} ${c.dim(`${formatTokens(Math.round(f.chars / 4))} tokens${f.cut ? " · cut to fit — the agent reads the rest when it needs it" : ""}`)}`).join("\n"));
+        console.log(files.map((f) => `  ${c.white(plainText(f.path))} ${c.dim(`${formatTokens(Math.round(f.chars / 4))} tokens${f.cut ? " · cut to fit — the agent reads the rest when it needs it" : ""}`)}`).join("\n"));
         say(`${s.mode === "local" ? "read at the start of every turn on this computer" : "in the cloud the agent is pointed at them and reads them from its copy"} — edit them like any file; /init brings AGENTS.md up to date`);
       }
       continue;
@@ -27950,7 +27956,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     turnCommand = (t) => {
       const how = commandDuringTurn(t, (n) => prompt.slash.some((x) => x.name === n)) === "beside" ? "beside" : "after";
       if (how === "beside") {
-        console.log(`  ${c.violet("›")} ${c.grey(clipLine(t))} ${c.dim("· runs now, beside the turn")}`);
+        console.log(`  ${c.grey("›")} ${c.grey(clipLine(t))} ${c.dim("· runs now, beside the turn")}`);
         // One at a time, in the order typed; the next prompt waits for them (the loop's top).
         besideRuns = besideRuns.then(() => {
           // Another sign-in under this profile meanwhile: nothing runs as the other account (Codex); the loop's
@@ -28238,7 +28244,8 @@ function listRows(hits, at, top, cols, n = LIST_ROWS) {
     const cut = clipCells(`${x.name}${x.hint ? ` ${x.hint}` : ""}`, w);
     const label = `${cut}${" ".repeat(Math.max(0, w - displayWidth(cut)))}`;
     const desc = clipCells(x.desc, Math.max(0, cols - w - 6));
-    return `${on ? c.violet("❯") : " "} ${on ? c.bold(c.cyan(label)) : c.cyan(label)}${desc ? `  ${on ? c.white(desc) : c.grey(desc)}` : ""}`;
+    // One accent, on the chosen row only (owner, 2 Dec 2026): the other commands plain, what they do in grey.
+    return `${on ? c.cyan("❯") : " "} ${on ? c.bold(c.cyan(label)) : c.white(label)}${desc ? `  ${on ? c.white(desc) : c.grey(desc)}` : ""}`;
   });
   if (hits.length > view.length) rows.push(c.grey(clipCells(`  ${top + n < hits.length ? "↓" : " "}${top > 0 ? "↑" : " "} ${hits.length} ${hits.some((x) => x.name.startsWith("@")) ? "files" : "commands"} — keep typing to narrow`, Math.max(1, cols))));
   return rows;

@@ -433,15 +433,23 @@ export function commandMenu(name, st) {
 export const MENU_COMMANDS = ["/where", "/model", "/permissions", "/setup", "/undo", "/resume", "/export", "/todos", "/status", "/sessions", "/help", "/update"];
 
 /** @param {{ steers?: boolean, extra?: Array<{ name: string, hint?: string, desc: string }> }} [o] steers: Enter sends into a running turn (foldrun's own loop, FOL-213); extra: the folder's own commands and skills. */
-export function helpText({ steers = false, extra = [] } = {}) {
+/**
+ * @param {{ steers?: boolean, extra?: Array<{ name: string, hint?: string, desc: string }>, paint?: { name?: (s: string) => string, desc?: (s: string) => string, head?: (s: string) => string } }} [o]
+ *   `paint`: how a terminal draws each part (owner, 2 Dec 2026: the command list was all dim); the words are the same without it.
+ */
+export function helpText({ steers = false, extra = [], paint = {} } = {}) {
+  const id = (/** @type {string} */ x) => x;
+  const pn = paint.name ?? id;
+  const pd = paint.desc ?? id;
+  const ph = paint.head ?? id;
   const own = extra.map((x) => [`${x.name}${x.hint ? ` ${x.hint}` : ""}`, x.desc]);
   const w = Math.min(30, Math.max(...[...CODE_COMMANDS, ...own].map(([c]) => c.length)));
   const tips = steers ? CODE_TIPS.map((t) => (t.startsWith("typing while a turn runs") ? "typing while a turn runs: Enter sends it into the turn — the agent reads it after what it is doing now; Tab queues it as a message of its own for after the turn (/queue); a /command is never sent: it runs beside the turn (/status, /help …), or after it when it changes the session; / and @ open the same lists as the prompt" : t)) : CODE_TIPS;
-  const rows = (/** @type {string[][]} */ list) => list.map(([c, d]) => `${c.padEnd(w)}  ${d}`);
+  const rows = (/** @type {string[][]} */ list) => list.map(([c, d]) => `${pn(c.padEnd(w))}  ${pd(d)}`);
   const mark = (/** @type {string} */ c) => (MENU_COMMANDS.includes(String(c).split(" ")[0] ?? "") ? `▸ ${c}` : `  ${c}`);
   // In groups, by what the person is doing (FOL-263).
-  const groups = CODE_GROUPS.flatMap((g) => ["", g.group, ...rows(g.commands.map(([c, d]) => [mark(c), d]))]);
-  return ["typed alone, a command marked ▸ opens a list to choose from (↑↓, Enter); typed with its words, it runs straight away", ...groups, ...(own.length ? ["", "this folder's own:", ...rows(own)] : []), "", ...tips].join("\n");
+  const groups = CODE_GROUPS.flatMap((g) => ["", ph(g.group), ...rows(g.commands.map(([c, d]) => [mark(c), d]))]);
+  return [pd("typed alone, a command marked ▸ opens a list to choose from (↑↓, Enter); typed with its words, it runs straight away"), ...groups, ...(own.length ? ["", ph("this folder's own:"), ...rows(own)] : []), "", ...tips.map(pd)].join("\n");
 }
 
 // ------------------------------------------------------------- history
