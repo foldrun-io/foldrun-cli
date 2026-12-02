@@ -10,7 +10,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { serve, raw, signIn } from "./fake-platform.ts";
 import { hasPty } from "./pty-support.ts";
 
-const { keepDropped, keptCopyOf, filesIn, watchDrops, pruneDropped, goneIn } = await import("../src/code-files.mjs");
+const { keepDropped, keptCopyOf, filesIn, watchDrops, pruneDropped, goneIn, withKeptCopies, filesAndGone } = await import("../src/code-files.mjs");
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "koder-drop-"));
 const keep = path.join(root, "kept");
 const shotDir = path.join(root, "var/folders/ab/T/TemporaryItems/NSIRD_screencaptureui_XyZ");
@@ -158,4 +158,119 @@ test("a screenshot name with macOS's narrow no-break space before AM is one path
   fs.rmSync(shot);
   const gone = path.join(shotDir, "Other 9.01.00\u202fPM.png");
   assert.deepEqual(goneIn(`see ${gone.replace(/ /g, "\\ ")}`, root).map((g: { file: string }) => g.file), [gone]);
+});
+
+/** The default copy folder, under a scratch XDG_STATE_HOME, for what copies with no folder given. */
+function inStateHome<T>(fn: (state: string) => T): T {
+  const was = process.env.XDG_STATE_HOME;
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "koder-state-"));
+  process.env.XDG_STATE_HOME = state;
+  try {
+    return fn(state);
+  } finally {
+    if (was === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = was;
+  }
+}
+
+test("a message sent into a running turn names the kept copy, not the path macOS empties; backquoted code is left as written (FOL-500)", () => {
+  inStateHome((state) => {
+    const f = path.join(shotDir, "Screenshot mid turn\u202fPM.png");
+    fs.writeFileSync(f, png);
+    const typed = f.replace(/ /g, "\\ ");
+    const sent = withKeptCopies(`look at ${typed} — not \`${f}\``, root);
+    fs.rmSync(f);
+    const copy = keptCopyOf(f);
+    assert.ok(copy && copy.startsWith(path.join(state, "foldrun", "dropped")), "copied when sent, into koder's folder");
+    assert.ok(sent.startsWith(`look at '${copy}'`), sent);
+    assert.ok(sent.endsWith(`— not \`${f}\``), "the example in backquotes is as written");
+    assert.equal(fs.readFileSync(copy).equals(png), true, "the copy holds the screenshot after the original went");
+    assert.equal(withKeptCopies("nothing dropped here", root), "nothing dropped here");
+  });
+});
+
+test("at the prompt a dropped file still there is copied when the message is checked, and read from that copy (FOL-500, Codex)", () => {
+  inStateHome((state) => {
+    const f = path.join(shotDir, "Screenshot at the prompt.png");
+    fs.writeFileSync(f, png);
+    const { found, gone } = filesAndGone(f.replace(/ /g, "\\ "), root);
+    // macOS empties the folder now, after the check: what is attached is the copy taken at it.
+    fs.rmSync(f);
+    assert.equal(gone.length, 0);
+    assert.equal(found.length, 1);
+    assert.ok(found[0].file.startsWith(path.join(state, "foldrun", "dropped")), found[0].file);
+    assert.ok(fs.existsSync(found[0].real));
+    // And one gone before the lookup is said, never skipped.
+    const g = path.join(shotDir, "never here.png");
+    const r = filesAndGone(g.replace(/ /g, "\\ "), root);
+    assert.deepEqual([r.found.length, r.gone.map((x: { file: string }) => x.file)], [0, [g]]);
+  });
+});
+
+test("on a terminal: a screenshot path sent into a running turn reaches the agent as the kept copy, after macOS removed it (FOL-500)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "koder-drop-mid-"));
+  execFileSync("git", ["-C", d, "init", "-q"]);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const state = path.join(home, "state");
+  const tmpShots = path.join(root, "var/folders/mid/T/TemporaryItems/NSIRD_screencaptureui_M");
+  fs.mkdirSync(tmpShots, { recursive: true });
+  const f = path.join(tmpShots, "Screenshot 2026-12-03 at 9.05.00 AM.png");
+  fs.writeFileSync(f, png);
+  const bodies: string[] = [];
+  let release = () => {};
+  const firstHeld = new Promise<void>((r) => (release = r));
+  const WS = "/v1/workspaces/desk";
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-dm/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    // The first reply waits until the screenshot was sent in and removed: the turn is running meanwhile.
+    "POST /v1/messages": async (body: string) => {
+      bodies.push(body);
+      if (bodies.length === 1) await firstHeld;
+      return sse([{ type: "text", text: bodies.length === 1 ? "Working." : "Seen it." }]);
+    },
+  });
+  const env = { ...process.env };
+  delete env.BASH_ENV;
+  delete env.ENV;
+  const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, cli, "code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-dm", "--url", s.url, "--token", "k"], {
+    env: { ...env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: "off", FOLDRUN_HOME: home, XDG_STATE_HOME: state, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", COLUMNS: "200" },
+  });
+  let out = "";
+  child.stdout.on("data", (x) => (out += x));
+  child.stderr.on("data", (x) => (out += x));
+  const until = async (re: RegExp, from = 0, ms = 20_000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const m = re.exec(out.slice(from));
+      if (m) return from + m.index + m[0].length;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error(`waited for ${re} — the screen:\n${out}`);
+  };
+  try {
+    let at = await until(/\w ❯ /);
+    child.stdin.write("start\r");
+    at = await until(/Enter: tell the agent now/, at, 20_000);
+    child.stdin.write(f.replace(/ /g, "\\ "));
+    await new Promise((r) => setTimeout(r, 300));
+    child.stdin.write("\r");
+    at = await until(/the agent reads it after what it is doing now/, at, 20_000);
+    // macOS empties its folder before the agent gets to the message.
+    fs.rmSync(f);
+    release();
+    at = await until(/Seen it\./, at, 30_000);
+    const second = bodies[1] ?? "";
+    assert.ok(second.includes(path.join(state, "foldrun", "dropped")), `the agent gets the copy's path: ${second.slice(-600)}`);
+    assert.ok(!second.includes(JSON.stringify(f).slice(1, -1)), "and not the path macOS emptied");
+    child.stdin.write("/quit\r");
+  } finally {
+    setTimeout(() => child.kill(), 3000).unref();
+    await new Promise((r) => child.on("close", r));
+    s.close();
+  }
 });

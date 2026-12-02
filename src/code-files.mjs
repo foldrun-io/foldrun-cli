@@ -136,6 +136,49 @@ export function goneIn(line, dir) {
   return out;
 }
 
+/**
+ * A message sent into a running turn, with each dropped path that has a kept copy written as the copy's path (FOL-500,
+ * owner 29 Nov 2026): such a message is never read for files, so the agent gets the text — and the original is
+ * already gone by the time it reads it. Dropped files still there are copied now first. Code in backquotes is left
+ * as it is.
+ * @param {string} line @param {string} dir
+ * @returns {string}
+ */
+export function withKeptCopies(line, dir) {
+  if (!String(line).includes("/TemporaryItems/")) return line;
+  keepDropped(line);
+  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
+  // Where backquoted code runs, so a path inside it is left as written.
+  /** @type {Array<[number, number]>} */
+  const code = [...String(line).matchAll(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g)].map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  let out = "";
+  let from = 0;
+  for (const m of String(line).matchAll(re)) {
+    const start = (m.index ?? 0) + m[1].length + m[2].length;
+    const end = (m.index ?? 0) + m[0].length;
+    if (code.some(([a, b]) => start < b && end > a)) continue;
+    const word = m[3] ?? m[4] ?? (m[5] ?? "").replace(/\\ /g, " ");
+    if (!word || !word.includes("/TemporaryItems/")) continue;
+    const copy = keptCopyOf(path.resolve(dir, word));
+    if (!copy) continue;
+    out += line.slice(from, start) + (/[\s'"\\]/.test(copy) ? `'${copy.replace(/'/g, "'\\''")}'` : copy);
+    from = end;
+  }
+  return out + line.slice(from);
+}
+
+/**
+ * The files a message at the prompt names, and those it names that are gone (FOL-500): dropped files still there are
+ * copied first and read from the copy; the gone check comes after the lookup, so a file that went in between is said,
+ * never skipped without a word (Codex).
+ * @param {string} line @param {string} dir
+ */
+export function filesAndGone(line, dir) {
+  keepDropped(line);
+  const found = filesIn(line, dir);
+  return { found, gone: goneIn(line, dir) };
+}
+
 /** @typedef {{ raw: string, file: string, real: string, link: boolean, inside: boolean, id: string, kind: FileKind, bytes: number, typed: boolean }} FoundFile */
 
 /** At most this many files are taken from one message. */

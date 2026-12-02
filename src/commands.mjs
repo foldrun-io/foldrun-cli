@@ -16,7 +16,7 @@ import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLoc
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
-import { watchDrops, goneIn, filesIn, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
+import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
@@ -12008,8 +12008,8 @@ async function accountFrontRead(/** @type {any} */ s, /** @type {string} */ aske
  * for a message sent into a running turn alike.
  * @param {string} line @param {string} dir
  */
-function sayGone(line, dir) {
-  for (const g of goneIn(line, dir)) {
+function sayGone(line, dir, gone = goneIn(line, dir)) {
+  for (const g of gone) {
     const name = plainText(path.basename(g.file));
     console.log(`  ${c.amber("!")} ${c.grey(g.shot
       ? `${name} was deleted before it was sent — macOS removes a screenshot's file soon after its thumbnail goes; only its path goes with this message: drop or paste it again`
@@ -12019,8 +12019,8 @@ function sayGone(line, dir) {
 
 async function filesForTurn(s, line, dir) {
   delete s.turnImages;
-  sayGone(line, dir);
-  const found = filesIn(line, dir);
+  const { found, gone } = filesAndGone(line, dir);
+  sayGone(line, dir, gone);
   if (!found.length) return line;
   /** Images to send as they are (FOL-268): on this computer, where the person's turn carries them. @type {Array<{ data: string, mediaType: string, name: string }>} */
   const images = [];
@@ -23202,7 +23202,9 @@ async function codeLocalTurn(s, text) {
   /** The thinking the model summarised this turn, in order. */
   /** @type {string[]} */
   const thought = [];
-  const onSendNow = (/** @type {string} */ t) => {
+  const onSendNow = (/** @type {string} */ typed) => {
+    // A screenshot dropped while the turn runs: the agent gets the copy's path, not one macOS is about to empty (FOL-500).
+    const t = withKeptCopies(typed, s.dir);
     pending.push({ t, sent: true, n: typedSeq++, at: ++typedCount });
     // The ticker clears its own line before anything is printed, so it is
     // left as it is: restarting it here could start a second (Codex).
