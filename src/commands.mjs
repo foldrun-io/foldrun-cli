@@ -13486,7 +13486,9 @@ async function reportCmd(runId, flags, layout) {
   // once it settles, the list-price estimate until then; a local run (or an
   // older platform) has neither, and shows the token cost as before.
   const money = typeof run.chargedUsd === "number" ? `charged ${fmtUsd(run.chargedUsd, 4)}` : typeof run.estimatedUsd === "number" ? `${fmtUsd(run.estimatedUsd, 4)} estimated, not settled yet` : fmtUsd(cost, 4);
-  console.log(`  ${c.dim(`started ${when(run.startedAt)} (${ago(run.startedAt)} ago) · ${runDuration(run)} · ${money}`)}`);
+  // What it costs to run so far (FOL-660): the providers' price for its tokens, retries and the attempt in flight included; not a charge.
+  const spend = typeof run.spendUsd === "number" && run.spendUsd > 0 ? ` · ${fmtUsd(run.spendUsd, 4)} in model tokens` : "";
+  console.log(`  ${c.dim(`started ${when(run.startedAt)} (${ago(run.startedAt)} ago) · ${runDuration(run)} · ${money}${spend}`)}`);
   if (tokens.input || tokens.output) {
     const cached = cachedLabel(measuredShare((run.steps ?? []).map((s) => s.tokens)));
     console.log(`  ${c.dim(`${tokens.input.toLocaleString()} in / ${tokens.output.toLocaleString()} out tokens${cached ? ` · ${cached}` : ""}`)}`);
