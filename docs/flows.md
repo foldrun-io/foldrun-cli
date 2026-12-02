@@ -298,8 +298,11 @@ command, and the step passes when it exits 0:
 
 - **It runs as the agent, without its model.** The command runs with
   `bash -lc` in the agent's folder (`agents/<name>/`, so `workspace/…`
-  reaches the project), in the agent's sandbox, with its `runtime:`, its
-  secrets, its `network:` and its hooks. The agent must be allowed Bash
+  reaches the project), in the agent's sandbox, with its `runtime:`, the
+  secrets it lists under `secrets:` (not ones only its tools name), its hooks,
+  and its `network:` list — the trusted sites plus what it declares; a web
+  tool does not open it, since the command uses none of the agent's tools.
+  The agent must be allowed Bash
   (`tools: [code]`, not taken away by `disallowedTools:` or `permissionMode:
   plan`), and every `tool.call` hook sees the command as a `Bash` call: it may
   refuse it or rewrite it, and a rewrite is checked again.
@@ -325,10 +328,11 @@ command, and the step passes when it exits 0:
   command's whole process group.
 - **Never run again by itself.** A command may have deployed or pushed, so
   none of the platform's own retries applies to it; only its `retry:` runs it
-  again, after a failed exit. A command that ran and then failed only its
-  `verify:` or `output: json` check is not retried (what it did is done), and
-  a command step interrupted by a platform restart fails rather than start
-  over.
+  again, and only after a recorded failed exit (a non-zero code or the signal
+  its `timeout:` sent). A command that exited 0 and then failed its `verify:`
+  or `output: json` check is not retried (what it did is done), nor one whose
+  end never came back, and a command step interrupted by a platform restart
+  fails rather than start over.
 - **Only in a sandbox.** A step on your own machine (`foldrun run` with no
   isolation) has no sandbox, so a command step there is refused; set
   `FOLDRUN_RUN_ISOLATION=container` to run it in Docker.
