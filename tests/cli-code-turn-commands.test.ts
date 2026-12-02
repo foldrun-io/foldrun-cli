@@ -149,7 +149,8 @@ test("a /command typed with Enter during a turn is never sent to the agent: /sta
     const said = JSON.stringify(asked.map((a) => a.messages));
     assert.match(said, /look at this too/);
     assert.doesNotMatch(said, /\/status|\/todos|write the tests|\/nosuch/);
-    // A turn that stops: the queued message goes back on the line, the held command is never joined into it (Codex).
+    // A turn that stops: the queued message goes back on the line, the held command is never joined into it (Codex);
+    // it waits in the queue, its own, and runs after the next turn that finishes (FOL-390).
     t.send("long one\r");
     at = await t.until(/sleep 20[\s\S]*allow\? \[y\]es/, at, 30_000);
     t.send("y\r");
@@ -161,11 +162,11 @@ test("a /command typed with Enter during a turn is never sent to the agent: /sta
     await enter("/todos add later");
     at = await t.until(/⏭ \/todos add later · runs after this turn \(2\)/, at);
     t.send("\x03");
-    at = await t.until(/the queued message was not sent — it is on your line/, at, 30_000);
-    at = await t.until(/this was not run — on an empty line ↑ \(or Ctrl-R\) brings it back: \/todos add later/, at);
+    at = await t.until(/the queued message was not sent — it is on your line; 1 more waits in the queue, each on its own, for after the next turn that finishes/, at, 30_000);
     at = await t.until(/\w ❯ follow up/, at);
     t.send("\r");
     at = await t.until(/\(no more\)/, at, 30_000);
+    at = await t.until(/❯ \/todos add later · from the queue/, at, 10_000);
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
     assert.equal(await t.done, 0);
@@ -177,6 +178,77 @@ test("a /command typed with Enter during a turn is never sent to the agent: /sta
   const last = JSON.stringify(asked[3].messages.at(-1));
   assert.match(last, /follow up/);
   assert.doesNotMatch(last, /\/todos|later/);
+});
+
+test("FOL-390: three messages and a /command typed with Enter during a turn that is stopped stay three messages and one command, in order — never one line", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 20" } }]),
+    () => sse([{ type: "text", text: "Reply one." }]),
+    () => sse([{ type: "text", text: "Reply two." }]),
+    () => sse([{ type: "text", text: "Reply three." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-390/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-390", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
+  const enter = async (line: string) => {
+    t.send(line);
+    await new Promise((r) => setTimeout(r, 80));
+    t.send("\r");
+  };
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("start\r");
+    at = await t.until(/sleep 20[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/Enter: tell the agent now/, at, 5_000);
+    await new Promise((r) => setTimeout(r, 300));
+    await enter("first please");
+    at = await t.until(/↳ first please/, at, 5_000);
+    await enter("/todos add check it");
+    at = await t.until(/⏭ \/todos add check it · runs after this turn/, at, 5_000);
+    await enter("second please");
+    at = await t.until(/↳ second please/, at, 5_000);
+    await enter("third please");
+    at = await t.until(/↳ third please/, at, 5_000);
+    t.send("\x03");
+    at = await t.until(/did not get to your 3 messages/, at, 30_000);
+    at = await t.until(/the queued message was not sent — it is on your line; 3 more wait in the queue/, at, 10_000);
+    at = await t.until(/\w ❯ first please\s*$/m, at);
+    t.send("\r");
+    at = await t.until(/Reply one\./, at, 30_000);
+    at = await t.until(/❯ \/todos add check it · from the queue/, at, 10_000);
+    at = await t.until(/❯ second please · from the queue/, at, 10_000);
+    at = await t.until(/Reply two\./, at, 30_000);
+    at = await t.until(/❯ third please · from the queue/, at, 10_000);
+    at = await t.until(/Reply three\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+  // One request per message, each message alone, in the order typed; the command never reached the agent.
+  assert.equal(asked.length, 4);
+  const lastText = (a: any) => JSON.stringify(a.messages.at(-1));
+  assert.match(lastText(asked[1]), /first please/);
+  assert.doesNotMatch(lastText(asked[1]), /second|third/);
+  assert.match(lastText(asked[2]), /second please/);
+  assert.doesNotMatch(lastText(asked[2]), /first|third/);
+  assert.match(lastText(asked[3]), /third please/);
+  assert.doesNotMatch(JSON.stringify(asked.map((a) => a.messages)), /\/todos|check it/);
 });
 
 test("typing / during a turn opens the prompt's / list under the input line: /per shows /permissions, ↓ moves, Tab completes, Esc closes it and the turn goes on, a paste stays text (FOL-434)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {

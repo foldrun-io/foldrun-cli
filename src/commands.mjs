@@ -19609,6 +19609,10 @@ const isRestartLine = (/** @type {string} */ t) => /^\/update\s+(now|restart)\s*
 /** How many messages wait for the turn to end: the working line says so. */
 let queuedNow = 0;
 
+/** When each line typed during a turn was sent or queued, one count for both (FOL-390): at the turn's end the messages
+ *  the agent did not get to go into the queue where they were typed, between the commands queued beside them. */
+let typedCount = 0;
+
 /** The queue's own commands, which act at once during a turn: /queue, /queue clear, /queue rm <n> — in any case,
  *  as the dispatcher reads a command's name (Codex). */
 const QUEUE_LINE = /^\/queue(?:\s+(clear|rm\s+(\d+)))?\s*$/i;
@@ -19659,7 +19663,11 @@ function queueOf(/** @type {any} */ s) {
         console.log(`  ${c.amber("!")} ${c.grey("20 messages are queued already — this one stays on your line")}`);
         return false;
       }
+      // The queue's typing order beside it (FOL-390); anything that changed the queue otherwise counts as before this.
+      let ord = /** @type {number[]} */ (s.queueOrder ??= []);
+      if (ord.length !== list.length) s.queueOrder = ord = list.map(() => 0);
       list.push(t);
+      ord.push(++typedCount);
       queuedNow = list.length;
       // A /command held for the end of the turn is said as one (FOL-380): it runs, it is not sent.
       console.log(`  ${c.grey("⏭")} ${c.grey(clipLine(t))} ${c.dim(`· ${commandLine(t) ? "runs after this turn" : "queued for after this turn"} (${list.length}) — Tab on an empty line takes it back`)}`);
@@ -22928,7 +22936,7 @@ async function codeLocalTurn(s, text) {
   /** What the person typed during this turn, in order: sent into it with
    *  Enter (and not yet taken by the engine), or set aside when a question
    *  took the keyboard. What is left starts the next message (FOL-213). */
-  /** @type {Array<{ t: string, sent: boolean, n: number }>} */
+  /** @type {Array<{ t: string, sent: boolean, n: number, at?: number }>} */
   const pending = [];
   /** Each entry's place in the order typed, so one given back goes back there. */
   let typedSeq = 0;
@@ -22954,7 +22962,7 @@ async function codeLocalTurn(s, text) {
   /** @type {string[]} */
   const thought = [];
   const onSendNow = (/** @type {string} */ t) => {
-    pending.push({ t, sent: true, n: typedSeq++ });
+    pending.push({ t, sent: true, n: typedSeq++, at: ++typedCount });
     // The ticker clears its own line before anything is printed, so it is
     // left as it is: restarting it here could start a second (Codex).
     console.log(`  ${c.grey("↳")} ${c.grey(clipLine(t))} ${c.dim("· the agent reads it after what it is doing now")}`);
@@ -25002,8 +25010,27 @@ async function codeLocalTurn(s, text) {
     // lost — it starts the next message, before what was typed after it.
     // The same handing back a prompt may be waiting on (Codex): whichever took the text, it is counted once.
     const typed = String(await bounded(typeAhead.stop(true), hangLimits.endMs(), "turn end: keyboard handed back", "")).trim();
-    if (pending.some((e) => e.sent)) console.log(`  ${c.dim("the agent did not get to your message: it is on the next line, to send")}`);
-    keepDraft(s, [s.typeAhead, ...pending.splice(0).map((e) => e.t), typed].filter(Boolean).join(" "), typeAhead);
+    // Each message sent with Enter stays its own message, in the order sent (FOL-390: four sent during one turn came
+    // back as one line, which one Enter then sent as one message): they go to the front of the queue, before what
+    // was queued after them. After a turn that finished they are sent one by one; after one that did not, the queue
+    // says what becomes of them. Only a draft (set aside, never sent) is joined to the line.
+    const left = pending.splice(0);
+    const sentLeft = left.filter((e) => e.sent).sort((a, b) => a.n - b.n);
+    const unsent = sentLeft.map((e) => e.t);
+    if (unsent.length) {
+      const queue = /** @type {string[]} */ (s.queue ??= []);
+      const ord = Array.isArray(s.queueOrder) && s.queueOrder.length === queue.length ? s.queueOrder : null;
+      // Where each was typed among what was queued meanwhile (a /command between two messages stays between them);
+      // without that record, before all of the queue, as they were sent before it ran.
+      const merged = ord
+        ? [...queue.map((t, i) => ({ t, at: ord[i] })), ...sentLeft.map((e) => ({ t: e.t, at: e.at ?? 0 }))].sort((a, b) => a.at - b.at).map((x) => x.t)
+        : [...unsent, ...queue];
+      queue.splice(0, queue.length, ...merged);
+      s.queueOrder = undefined;
+      queuedNow = queue.length;
+      console.log(`  ${c.dim(`the agent did not get to ${unsent.length === 1 ? "your message" : `your ${unsent.length} messages`}: ${unsent.length === 1 ? "it is" : "each is"} kept as sent, in the queue in the order typed`)}`);
+    }
+    keepDraft(s, [s.typeAhead, ...left.filter((e) => !e.sent).map((e) => e.t), typed].filter(Boolean).join(" "), typeAhead);
     process.off("SIGINT", onInt);
   }
   const ok = result?.subtype === "success" && !result?.is_error;
@@ -26487,29 +26514,24 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     let fromQueue = null;
     if (Array.isArray(s.queue) && s.queue.length) {
       if (s.turnOk === true) {
+        s.queueHeld = false;
         fromQueue = /** @type {string} */ (s.queue.shift());
         queuedNow = s.queue.length;
         console.log(`${c.bold(promptLead(s))} ${c.grey("❯")} ${plainText(fromQueue)} ${c.dim(`· from the queue${s.queue.length ? ` (${s.queue.length} more)` : ""}`)}`);
-      } else {
-        // A turn that was stopped or failed sends nothing after it: what
-        // waited is on the line again, to send, change or drop.
-        const kept = s.queue.splice(0);
-        queuedNow = 0;
-        // A held /command is never joined into words, where Enter would send it to the agent (FOL-380, Codex): alone
-        // it goes back on the line as it was; beside anything else, to ↑ (the prompt's history), each on its own.
-        // A draft that is a command takes no words after it either: "/goal" and a queued "clear" are not /goal clear (Codex).
-        const draftCmd = Boolean(s.typeAhead) && commandLine(s.typeAhead);
-        const cmds = draftCmd ? kept : kept.filter(commandLine);
-        const alone = cmds.length === 1 && kept.length === 1 && !s.typeAhead;
-        const words = alone ? kept : draftCmd ? [] : kept.filter((x) => !commandLine(x));
-        s.typeAhead = [s.typeAhead, ...words].filter(Boolean).join(" ");
-        if (words.length) console.log(`  ${c.amber("!")} ${c.grey(`the turn did not finish${s.mode === "cloud" ? " (or its patch was not put in the folder)" : ""}, so ${words.length === 1 ? `the queued ${alone ? "command was not run" : "message was not sent"}` : `the ${words.length} queued messages were not sent`} — ${words.length === 1 ? "it is" : "they are"} on your line`)}`);
-        if (!alone && cmds.length) {
-          // Never a line the prompt keeps out of its history (a pasted token in /setup mcp add, Codex).
-          const keep = cmds.filter((x) => !MCP_ADD_LINE.test(x));
-          prompt.history = [...[...keep].reverse(), ...prompt.history.filter((h) => !keep.includes(h))].slice(0, 500);
-          console.log(`  ${c.amber("!")} ${c.grey(`the turn did not finish, so ${cmds.length === 1 ? "this was" : `these ${cmds.length} were`} not run${keep.length ? ` — on an empty line ↑ (or Ctrl-R) brings ${keep.length === 1 ? "it" : "them"} back` : ""}: ${cmds.map((x) => (MCP_ADD_LINE.test(x) ? "/setup mcp add …" : clipLine(plainText(x)))).join(" · ")}`)}`);
-        }
+      } else if (s.queueHeld !== true) {
+        // A turn that was stopped or failed sends nothing after it by itself. Each waiting message stays its own, in
+        // order (FOL-390): never joined into one line, and a /command among them is never joined into words (FOL-380).
+        // With nothing on the line, the first comes back there, to send, change or drop; the rest wait in the queue
+        // and go one by one after the next turn that finishes. A draft already on the line keeps it: all of them wait.
+        const first = s.typeAhead ? null : /** @type {string} */ (s.queue.shift());
+        queuedNow = s.queue.length;
+        if (first !== null) s.typeAhead = first;
+        // Said once: a /command typed next runs no turn, and must not bring the next one to the line.
+        s.queueHeld = true;
+        const rest = s.queue.length;
+        const what = first !== null ? `the queued ${commandLine(first) ? "command was not run" : "message was not sent"} — it is on your line` : "";
+        const after = rest ? `${rest === 1 ? "1 more waits" : `${rest} more wait`} in the queue, each on its own, for after the next turn that finishes (/queue lists them, /queue clear drops them)` : "";
+        console.log(`  ${c.amber("!")} ${c.grey(`the turn did not finish${s.mode === "cloud" ? " (or its patch was not put in the folder)" : ""}, so ${[what, after].filter(Boolean).join("; ")}`)}`);
       }
     }
     // Between turns (FOL-261): the daily look for a newer foldrun, and once a session, a version ready for /update restart.
