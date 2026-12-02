@@ -203,7 +203,14 @@ ask:
 ```
 
 **It costs while it waits.** The step's sandbox stays up, so the wait is
-charged as the step's seconds like any other. An approval gate (`!`) parks
+charged as the step's seconds like any other. A wait does not use up the
+step's `timeout:` (the work does), but it is capped: all the waits of one
+step, every question and every retry of it, share one allowance — the step's
+`timeout:`, or 30 minutes without one. A question waits its `ask.timeout` or
+what is left of that, whichever is less; once it is used up, a new question
+gets the "nobody answered" outcome at once. The run page says what is left
+when a question opens ("up to N min of paid waiting left for this step"), and
+a step asks at most three questions per try. An approval gate (`!`) parks
 the run and costs nothing while parked — use `ask` for a question that only
 comes up halfway through, a gate for one you know about before the step.
 
