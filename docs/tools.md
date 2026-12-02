@@ -109,7 +109,7 @@ headers:
 | `rate` | calls per second from one step — `5/s`, `100/m`; a call over the limit waits, it does not fail |
 | `openapi` | a URL or file; turns one generic tool into typed ones, one per operation |
 | `operations` | only these operations, by `operationId` or `METHOD /path`; the generic tool is withheld. It fails closed: if the document does not load or none of them resolve, the API has no tools that run, never the generic one. Keep an allowlisted document in the project, so a vendor renaming an operation cannot empty it |
-| `transport` | `graphql` makes the tool a GraphQL API: one `url`, named queries as its tools (see [GraphQL](#graphql--a-graphql-api-as-a-tool) below); left out, it is the HTTP API described here |
+| `transport` | `graphql` makes the tool a GraphQL API: one `url`, named queries as its tools (see [GraphQL](#graphql--a-graphql-api-as-a-tool) below); `websocket` a socket the step keeps open (see [WebSocket](#websocket--a-live-connection-as-a-tool)); left out, it is the HTTP API described here |
 
 **The body is the manual.** Everything under a `tool.md`'s frontmatter goes
 to the model with the tool, after `description:` — how to call it, what it
@@ -187,7 +187,9 @@ read-only tool with a read-only key.
 
 An answer that carries `errors` and no `data` is an error to the agent, also
 under HTTP 200; partial data with errors comes back as it is. Subscriptions
-are not offered (they need a stream; they come with WebSocket tools). Calls
+are not offered as typed tools; a subscription runs over a
+[WebSocket tool](#websocket--a-live-connection-as-a-tool) to the same server,
+with `protocols: [graphql-transport-ws]`. Calls
 count under the tool's name in [`limits:`](#limits--how-many-calls-a-step-may-make)
 — `github: 30` caps every operation of it together, as an OpenAPI tool's
 operations are counted. `foldrun check` parses every document as the runtime
@@ -198,6 +200,97 @@ the dashboard) writes one to start from. Its Test button runs one of the
 listed queries with the variables you type (never a mutation), or reads the
 schema when there is no list; an answer that is not GraphQL (a login page)
 fails it.
+
+## WebSocket — a live connection as a tool
+
+```yaml
+---
+transport: websocket
+name: prices
+description: Live prices. Subscribe to a pair, then read the ticks.
+url: wss://stream.example.com/v1
+headers:
+  Authorization: Bearer ${PRICES_TOKEN}
+protocols: [v1.json]
+timeout: 30
+---
+
+Send `{"op":"subscribe","pair":"BTC-USD"}`; the server answers
+`{"type":"subscribed"}`, then sends `{"type":"tick",…}` until the step ends.
+```
+
+The agent gets two tools on **one socket for the step**: `prices_send` sends
+one message and `prices_read` returns what arrived since the last read. The
+socket opens at the first call (a step that never calls the tool never
+connects) and closes when the step ends.
+
+- **`<tool>_send`** — `message` (text as is; JSON written as a string, or
+  base64 with `base64: true` for a binary message). With `wait_for` it waits
+  for a reply that matches and returns it: `contains` (the text includes it),
+  and/or `path` with `equals` (a JSON field — `$.type`, `$.data.id`,
+  `$["key"]`, `$.items[0]` — equals the value; without `equals`, the field
+  only has to be there). Without `wait_for` it returns once the message is
+  sent, and replies wait for a read.
+- **`<tool>_read`** — oldest first, at most `max` (default 20). With nothing
+  waiting it waits up to `wait` seconds for the first (default 5); with
+  `until` (the same match) it waits for a message that matches and returns
+  everything up to it.
+
+Each answer ends by saying how many messages are still waiting, how many
+were dropped, and whether the server closed the socket (with its code and
+reason). A closed socket opens again at the next call.
+
+| field | |
+|---|---|
+| `url` | the `ws://` or `wss://` address the socket opens, kept exactly as written. A secret is never written here: nothing fills it |
+| `headers` | the opening request's headers: `${SECRET}` resolved host-side, and a secret bound to the URL's host never enters the sandbox — the egress proxy fills it in the opening request |
+| `query` | query parameters added to the address — for a server that takes its key in the query string; a `${SECRET}` is resolved the same way |
+| `protocols` | subprotocols to offer (`Sec-WebSocket-Protocol`), in order; the server's choice must be one of them |
+| `timeout` | the most one call waits for a reply or a message, in seconds (default 30, never past 120) |
+| `rate` | sends per second from one step, as an HTTP tool's calls; a send over it waits |
+
+**A secret goes only over `wss://`.** A tool that would send one over plain
+`ws://` refuses to open, and `foldrun check` says so
+([config/websocket](checks#config-websocket)). In a sandbox the socket opens
+through the egress proxy's forward door: for a host a secret is granted to,
+the proxy fills `${NAME}` in the opening request, so a bound value never
+enters the sandbox; private and internal addresses are refused there, and
+from the dashboard by the same guard an HTTP tool's request meets. After the
+handshake the frames are passed through unread — which is why a secret rides
+in `headers:` or `query:`, never in a message, and why an agent should be
+given a key no wider than what it may do.
+The same holds for what comes back: a server that repeats a bound secret
+in a message says it to the agent, as an HTTP answer would. In a sandbox,
+use `wss://`: the proxy ends TLS for a host a secret is granted to and for
+every host of a run held to its own hosts, and a plain `ws://` handshake
+cannot pass there (it passes only where the proxy tunnels unread). An
+address never carries a `user:password`.
+A secret in `query:` that the proxy fills goes into the address as it is
+stored, unencoded: one holding `+`, `&` or `#` belongs in `headers:`. In a
+test run (`foldrun run --test`) `<tool>_send` is refused — a message could
+change something — and `<tool>_read` still reads.
+
+**What is held.** One message is at most 1 MiB either way (a frame
+announcing more closes the socket before it is read); unread messages are
+kept to the newest 500 (8 MiB), and the answer says how many went; a read
+returns at most 100; a step opens the socket at most 5 times, so a server
+that keeps closing it is not called for ever. No compression is offered.
+What the server sends is shown with every secret value the tool holds
+masked. Calls count under the tool's name in
+[`limits:`](#limits--how-many-calls-a-step-may-make) — `prices: 50` caps
+sends and reads together.
+
+A GraphQL subscription is a WebSocket tool too: `url:` the server's
+WebSocket endpoint, `protocols: [graphql-transport-ws]`; send
+`{"type":"connection_init"}` waiting for `connection_ack`, then
+`{"id":"1","type":"subscribe","payload":{"query":"subscription { … }"}}`
+and read the `next` messages.
+
+`foldrun tool new <name> --transport websocket` (or **New → WebSocket** in
+the dashboard) writes one to start from. Its Test button opens the socket
+and shows what the server sends in a few seconds; type a message and it is
+sent once, with its first reply shown (`foldrun tool test <name>
+--message '…'`).
 
 ## Script — code as a tool
 

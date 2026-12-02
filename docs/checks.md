@@ -524,6 +524,22 @@ no `url:` has nowhere to send and is reported on its `transport:` line. The
 check parses with the same code a run uses. See
 [GraphQL](tools#graphql--a-graphql-api-as-a-tool).
 
+### config/websocket
+
+*warn.* A `transport: websocket` tool that will not open, or would send a
+secret in clear: no `url:`, a `url:` that is not `ws://` or `wss://`, a
+`${SECRET}` in `headers:` or `query:` of a `ws://` tool (a secret goes only
+over `wss://`), a `${SECRET}` written into `url:` itself (nothing fills it
+there — put it in `headers:` or `query:`), a `protocols:` entry that is not
+a subprotocol name, or `base:`/`methods:`/`openapi:`/`operations:`, which a
+WebSocket tool does not read. The runtime refuses the same: a tool with no
+usable `url:` or with an HTTP tool's field gives its agent no send and no
+read, and the step gets none of its secrets or its host (`methods: [GET]`
+does not make it read-only); its name still stands, so an account tool of
+the same name does not answer in its place. One that would send a secret in
+clear will not open. See
+[WebSocket](tools#websocket--a-live-connection-as-a-tool).
+
 ### config/invalid-frontmatter
 
 *warn.* Frontmatter that YAML cannot read. The commonest cause is a value

@@ -161,3 +161,23 @@ test("a graphql tool: --operation names the query, key=value its variables", asy
   assert.equal(body.operation, "listIssues");
   assert.deepEqual(body.args, { owner: "acme", first: "2" });
 });
+
+test("a websocket tool: --message is what the test sends once the socket is open (FOL-681)", async () => {
+  const s = await serve({
+    [route]: () => ({
+      ok: true,
+      transport: "http",
+      summary: "opened → 101 in 40ms — 1 message back",
+      detail: '[1] {"type":"pong"}',
+      ms: 90,
+      missingSecrets: [],
+    }),
+  });
+  const r = await at(s.url, "tool", "test", "serp_check", "--to", "rank-desk", "--message", '{"type":"ping"}');
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /opened → 101/);
+  const body = JSON.parse(s.seen.find((x) => x.method === "POST")!.body);
+  assert.equal(body.message, '{"type":"ping"}');
+  assert.equal("operation" in body, false);
+});
