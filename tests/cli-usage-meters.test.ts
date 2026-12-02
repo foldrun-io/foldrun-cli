@@ -30,7 +30,7 @@ const USAGE = {
       { meter: "network_out", quantity: 0.5, unit: "GB", rateCreditsPerUnit: 20, credits: 10 },
       { meter: "search", quantity: 24, unit: "pod-hour", rateCreditsPerUnit: null, credits: 1.6, sessions: 3, networkGb: 0.2, networkInGb: 0.1, networkOutGb: 0.05, networkUnsplitGb: 0.05 },
       { meter: "browser", quantity: 2.5, unit: "pod-hour", rateCreditsPerUnit: null, credits: 4.2, sessions: 1, networkGb: 1.25, networkInGb: 1, networkOutGb: 0.25 },
-      { meter: "warm", quantity: 0.05, unit: "pod-hour", rateCreditsPerUnit: null, credits: 0.3, sessions: 2, networkGb: 0.4 },
+      { meter: "warm", quantity: 0.05, unit: "pod-hour", rateCreditsPerUnit: null, credits: 0.3, sessions: 2, networkGb: 0.4, networkInGb: 0, networkOutGb: 0, networkUnsplitGb: 0.43 },
     ],
     planFee: { usd: 29, credits: 2900, label: "Starter plan, monthly fee", includedCredits: 3000 },
     bySize: [{ size: "small", steps: 40, hours: 2.5, vcpu: 1, memGiB: 1, diskGiB: 2, creditsPerHour: 8 }],
@@ -53,7 +53,7 @@ test("usage meters: pots, each meter with quantity, rate and credits, the plan f
   assert.match(r.out, /browser pods +2\.5 pod-hour +4\.2 credits \(1 session, 1 GB in, 0\.25 GB out\)/, "and so is the browser, with its traffic each way");
   assert.match(r.out, /traffic in +1\.5 GB +at 5 credits per GB +7\.5 credits/, "traffic received is its own meter");
   assert.match(r.out, /traffic out +0\.5 GB +at 20 credits per GB +10 credits/, "and traffic sent");
-  assert.match(r.out, /warm builds +0\.05 pod-hour +0\.3 credits \(2 sessions, 0\.4 GB moved\)/, "and the warm builds");
+  assert.match(r.out, /warm builds +0\.05 pod-hour +0\.3 credits \(2 sessions, 0\.43 GB moved, from before in and out were kept apart\)/, "and the warm builds; only old sessions: no 0 in, 0 out");
   assert.match(r.out, /plan fee +Starter plan, monthly fee +\$29\.00 for 3,000 credits/);
   assert.match(r.out, /small +40 steps +2\.5 h +1 vCPU · 1 GiB · 2 GiB disk +8 credits an hour/);
   assert.match(r.out, /anthropic +claude-sonnet-5-5 +10 calls +5,000 in \/ 800 out +42\.5 credits/);
