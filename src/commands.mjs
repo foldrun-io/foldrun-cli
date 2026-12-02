@@ -30651,21 +30651,32 @@ async function usageMetersCmd(flags) {
     console.log(JSON.stringify({ period, credits, tokens, compute, billed }, null, 2));
     return 0;
   }
-  const names = { vcpu: "vCPU", ram: "RAM", disk: "step disk", storage: "storage", network: "network", search: "search pods", browser: "browser pods", warm: "warm builds" };
+  const names = { vcpu: "vCPU", ram: "RAM", disk: "step disk", storage: "storage", network: "network", network_in: "traffic in", network_out: "traffic out", search: "search pods", browser: "browser pods", warm: "warm builds" };
   console.log(`\n  ${c.bold("meters")}  ${c.dim(`${u.period?.from} to ${u.period?.to}, at today's rates`)}`);
   const cr = u.credits;
   if (cr) {
     console.log(`  ${c.dim("plan credits")} ${creditsText(cr.pots.planUsd / cr.usdPerCredit)}  ${c.dim("bought credits")} ${creditsText(cr.pots.boughtUsd / cr.usdPerCredit)}${cr.plan ? `  ${c.dim(`on ${cr.plan.name}${cr.plan.resetsAt ? `, next ${String(cr.plan.resetsAt).slice(0, 10)}` : ""}`)}` : ""}`);
   }
-  const meters = u.compute?.meters ?? [];
+  // A platform that keeps traffic each way also sends the deprecated
+  // both-ways row for older readers: show each way, not both.
+  const all = u.compute?.meters ?? [];
+  const meters = all.some((m) => m.meter === "network_in") ? all.filter((m) => m.meter !== "network") : all;
   console.log(`\n  ${c.bold("compute, storage, network and pods")}`);
   for (const m of meters) {
     const q = m.quantity == null ? "—" : `${creditsText(m.quantity)} ${m.unit}`;
     const rate = m.rateCreditsPerUnit == null ? "" : `at ${creditsText(m.rateCreditsPerUnit)} credits per ${m.meter === "storage" ? "GB-month" : m.unit}`;
     const storageNote = m.meter === "storage" ? c.dim(m.includedGb !== undefined ? ` (${m.includedGb} GB included, ${m.overGb} over)` : "") : "";
     // The pods are charged for the vCPU and GiB they hold while they live
-    // and the bytes they move; their sessions and GB moved read beside them.
-    const podNote = m.sessions !== undefined ? c.dim(` (${m.sessions} ${m.sessions === 1 ? "session" : "sessions"}, ${creditsText(m.networkGb ?? 0)} GB moved)`) : "";
+    // (their bytes measured, not charged); sessions and GB moved read beside them.
+    // Each way apart since 3 Dec 2026 (each has its own price); an older platform says the total.
+    // Only pre-split sessions: no direction was measured, so say the total, not "0 in, 0 out".
+    const unsplitOnly = m.networkInGb === undefined && m.networkUnsplitGb !== undefined;
+    const moved = unsplitOnly
+      ? `${creditsText(m.networkUnsplitGb)} GB moved, from before in and out were kept apart`
+      : m.networkInGb !== undefined
+        ? `${creditsText(m.networkInGb)} GB in, ${creditsText(m.networkOutGb ?? 0)} GB out${m.networkUnsplitGb !== undefined ? `, ${creditsText(m.networkUnsplitGb)} GB from before in and out were kept apart` : ""}`
+        : `${creditsText(m.networkGb ?? 0)} GB moved`;
+    const podNote = m.sessions !== undefined ? c.dim(` (${m.sessions} ${m.sessions === 1 ? "session" : "sessions"}, ${moved})`) : "";
     const over = storageNote + podNote;
     console.log(`  ${pad(names[m.meter] ?? m.meter, 26)} ${pad(q, 18)} ${pad(rate, 34)} ${c.bold(creditsText(m.credits))} credits${over}`);
   }
@@ -30710,7 +30721,7 @@ async function usageRatesCmd(flags) {
   const credits = (usdAmount) => creditsText(usdAmount / cu);
   console.log(`\n  ${c.bold("rates")}  ${c.dim(`one credit is $${cu}`)}`);
   if (r) {
-    for (const [name, rate, per] of [["vCPU", r.vcpuUsdPerHour, "vCPU-hour"], ["RAM", r.ramUsdPerGibHour, "GiB-hour"], ["step disk", r.diskUsdPerGibMonth, "GiB-month"], ["storage over the plan", r.storageUsdPerGbMonth, "GB-month"], ["network", r.networkUsdPerGb, "GB, in and out"]]) {
+    for (const [name, rate, per] of [["vCPU", r.vcpuUsdPerHour, "vCPU-hour"], ["RAM", r.ramUsdPerGibHour, "GiB-hour"], ["step disk", r.diskUsdPerGibMonth, "GiB-month"], ["storage over the plan", r.storageUsdPerGbMonth, "GB-month"], ...(r.networkInUsdPerGb !== undefined ? [["traffic in", r.networkInUsdPerGb, "GB received"], ["traffic out", r.networkOutUsdPerGb ?? 0, "GB sent"]] : [["network", r.networkUsdPerGb, "GB, in and out"]])]) {
       console.log(`  ${pad(name, 22)} $${rate} per ${pad(per, 16)} ${c.dim(`${credits(rate)} credits`)}`);
     }
     // One wallet (FOL-384): the account's terms say whether plan credit pays tokens too.
