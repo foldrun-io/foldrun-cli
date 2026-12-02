@@ -1074,4 +1074,8 @@ test("FOL-521: the agent knows its own session id, project and account — its r
   assert.match(sent, /^\[You were started by the koder session code-1a2b3c4d5e6f7a8b in project "desk"\./);
   assert.ok(sent.endsWith("\n\nFix the login test."), "the task itself, as written, after the line");
   assert.equal(withParent("Fix it.", "bad id\n", "desk"), "Fix it.");
+  // A detached job of a script's turn is not watched: it is told to message back itself (Codex).
+  const lone = withParent("Fix it.", "code-1a2b3c4d5e6f7a8b", "desk", { watched: false });
+  assert.match(lone, /Nobody is waiting for your final answer: to report back, message that session id\./);
+  assert.doesNotMatch(lone, /goes back to it by itself/);
 });

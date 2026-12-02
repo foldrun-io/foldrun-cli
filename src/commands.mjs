@@ -22439,21 +22439,24 @@ export function stopCloudPool(s, pool, at, reason = "person") {
 }
 
 /**
+ * A cloud job's task as it is sent (FOL-521): a first line naming the session that started it, so the job can report
+ * back without being told where. The task itself as the person and the agent wrote it; nothing when the id cannot be said.
+ * A detached job of a script's turn (-p) is not watched (FOL-648): its answer does not go back by itself, and it is told so (Codex).
+ * @param {{ watched?: boolean }} [o]
+ */
+export function withParent(/** @type {string} */ task, /** @type {unknown} */ parent, /** @type {unknown} */ ws, o = {}) {
+  const id = typeof parent === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(parent) ? parent : "";
+  if (!id) return task;
+  const project = typeof ws === "string" && ws && !/[\p{C}"]/u.test(ws) ? ` in project "${ws}"` : "";
+  const back = o.watched === false ? "Nobody is waiting for your final answer: to report back, message that session id." : "Your final answer goes back to it by itself; to tell it something before then, message that session id.";
+  return `[You were started by the koder session ${id}${project}. ${back}]\n\n${task}`;
+}
+
+/**
  * The conversation a cloud job is, named after the koder session that started it and the job: a message sent to it with
  * `foldrun sessions send` waits for that conversation's next turn. 1–200 printable ASCII characters, no spaces.
  * @param {string} parent @param {number} n @param {string} request
  */
-/**
- * A cloud job's task as it is sent (FOL-521): a first line naming the session that started it, so the job can report
- * back without being told where. The task itself as the person and the agent wrote it; nothing when the id cannot be said.
- */
-export function withParent(/** @type {string} */ task, /** @type {unknown} */ parent, /** @type {unknown} */ ws) {
-  const id = typeof parent === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(parent) ? parent : "";
-  if (!id) return task;
-  const project = typeof ws === "string" && ws && !/[\p{C}"]/u.test(ws) ? ` in project "${ws}"` : "";
-  return `[You were started by the koder session ${id}${project}. Your final answer goes back to it by itself; to tell it something before then, message that session id.]\n\n${task}`;
-}
-
 export function cloudJobContext(parent, n, request) {
   const tail = `.job${n}-${String(request).replace(/[^A-Za-z0-9]/g, "").slice(0, 6)}`;
   return `${String(parent).replace(/[^\x21-\x7e]/g, "").slice(0, 200 - tail.length)}${tail}`;
@@ -22554,7 +22557,7 @@ export async function startCloudJobs(s, job, signal, h) {
         // The job is a conversation of its own, named after this session: it is listed by `foldrun sessions`, and a message
         // to it waits for its next turn (a run id is not a conversation, and a message to one went nowhere).
         const jobContext = cloudJobContext(String(s.context), n, request);
-        const got = await startRun(url, flags, ws, agent, { task: withParent(task, s.context, ws), context: jobContext, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
+        const got = await startRun(url, flags, ws, agent, { task: withParent(task, s.context, ws, { watched: !(detach && headless) }), context: jobContext, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
