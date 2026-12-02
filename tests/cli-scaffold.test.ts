@@ -78,9 +78,14 @@ test("--language picks the program's language, and --transport its kind", () => 
   assert.equal(run(root, "tool", "new", "remote-api", "--transport", "http").status, 0);
   assert.match(read(root, "workspaces/main/tools/remote-api.md"), /^transport: http$/m);
 
+  // A GraphQL API is one file too, with core's template (FOL-679).
+  assert.equal(run(root, "tool", "new", "gh-api", "--transport", "graphql").status, 0);
+  assert.match(read(root, "workspaces/main/tools/gh-api.md"), /^transport: graphql$/m);
+  assert.match(read(root, "workspaces/main/tools/gh-api.md"), /^url: https:\/\//m);
+
   const bad = run(root, "tool", "new", "nope", "--transport", "carrier-pigeon");
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /--transport takes script, http or mcp/);
+  assert.match(bad.stderr, /--transport takes script, http, mcp or graphql/);
   assert.ok(!exists(root, "workspaces/main/tools/nope.md"), "nothing was written");
 });
 

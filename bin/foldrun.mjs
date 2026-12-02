@@ -251,7 +251,7 @@ const HELP = `foldrun — agents are just folders
   foldrun flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   foldrun assistant ["<message>"]  the dashboard's assistant (also: foldrun ai): answers from the foldrun docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
   foldrun assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
-  foldrun tool test <name>  exercise one tool alone, no model and no run (key=value args, --to)
+  foldrun tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --to)
   foldrun hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   foldrun hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
   foldrun hook test <name>  run one hook here on a sample event, as a step would: its answer and how long it took (--event '<json>'|@file; --to <workspace>: the deployed one, on the platform); a delivery hook's event is a request {method, url, headers, body, secrets} and the answer is what the sender hears
@@ -464,7 +464,7 @@ Options
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
-  --transport <k>           tool new: script (default), http or mcp
+  --transport <k>           tool new: script (default), http, mcp or graphql
   --language <l>            tool new, source new, library new: the script's language — javascript, python, bash
   --task "<text>"           run, invoke, flow run, agent run: the instruction for a manual run; code: one turn, then exit
   --no-task                 agent run: start it with no instruction — the agent works from its own prompt alone
@@ -527,7 +527,7 @@ Options
   --description "<text>"    agent link: what a --subagent is for, when its file has no description:; agent new --platform: its one line
   --model <tier>            agent new --platform: fast, default or max
   --pattern <p>             flow new --platform: pipeline (default), review-loop, fan-out, debate or router
-  --template <t>            tool new --platform, source new, library new: a transport (script, http, mcp) or a gallery entry to start from
+  --template <t>            tool new --platform, source new, library new: a transport (script, http, mcp, graphql) or a gallery entry to start from
   --list                    agent import: list what could be imported, import nothing
   --history                 status --platform: the daily uptime and incidents, not just now
   --eval <name>             promote: the eval file to write to (default <target>-regressions)
@@ -598,6 +598,7 @@ Options
   --account                 secrets: account scope instead of the project's
   --wait                    invoke, agent run: hold on and print the result
   --path <p>                tool test: the path an http tool should probe, appended to its base:
+  --operation <name>        tool test: the named query a graphql tool runs, its variables as key=value
   --on <event>              hook add: what it listens for — tool.call, tool.result, step.start, step.end, or delivery (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.call or tool.result hook sees — Bash, Write|Edit, mcp__* (default all)
   --library                 hook add, hook rm: in the account library (every project), not this project

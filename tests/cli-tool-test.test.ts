@@ -141,3 +141,23 @@ test("tool new still works, and an unknown verb names both", async () => {
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /new, test are the verbs, not "wibble"/);
 });
+
+test("a graphql tool: --operation names the query, key=value its variables", async () => {
+  const s = await serve({
+    [route]: () => ({
+      ok: true,
+      transport: "http",
+      summary: "query listIssues → 200 OK",
+      detail: '{"data":{"repo":{"issues":[]}}}',
+      ms: 120,
+      missingSecrets: [],
+    }),
+  });
+  const r = await at(s.url, "tool", "test", "serp_check", "--to", "rank-desk", "--operation", "listIssues", "owner=acme", "first=2");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /query listIssues → 200 OK/);
+  const body = JSON.parse(s.seen.find((x) => x.method === "POST")!.body);
+  assert.equal(body.operation, "listIssues");
+  assert.deepEqual(body.args, { owner: "acme", first: "2" });
+});
