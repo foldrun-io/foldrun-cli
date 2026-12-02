@@ -18,6 +18,7 @@ import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, command
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
+import { promptLike, isFolder, promptNotFolder } from "./code-args.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
@@ -25636,6 +25637,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     const start = chosenProfile(flags);
     if (start?.name) flags = { ...flags, profile: start.name };
   }
+  // A long or many-line word is a prompt, never a folder (FOL-691): said as such, and never echoed whole.
+  if (positional[0] !== undefined && promptLike(positional[0]) && !isFolder(positional[0])) throw new Error(promptNotFolder(positional[0]));
   let dir = path.resolve(positional[0] ?? ".");
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
     // `foldrun code to my-project` (19 Nov 2026, a tester): the dashes left off.
