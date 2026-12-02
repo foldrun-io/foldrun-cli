@@ -216,8 +216,8 @@ foldrun connect LINEAR --mcp https://mcp.linear.app/mcp
 foldrun reads the server's protected resource metadata (RFC 9728), finds its
 authorization server, registers itself there (its client ID metadata
 document, or dynamic registration, RFC 7591), and opens the consent page.
-The token is asked for that server alone (RFC 8707), refreshed before every
-use, and the secret is bound to the server's host, so the sandbox holds only
+The token is asked for that server alone (RFC 8707), refreshed when it nears
+expiry if the server issued a refresh token, and the secret is bound to the server's host, so the sandbox holds only
 `${LINEAR}` and the egress proxy fills it. Then use it like any key:
 
 ```yaml
