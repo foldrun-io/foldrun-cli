@@ -279,7 +279,7 @@ test("sharedView: history once, then a turn's start, its words and tools, one en
   v.live({ turn: "t2", seq: 2, kind: "tool", tool: "Read", title: "Read src/header.tsx" });
   v.live({ turn: "t2", seq: 3, kind: "tool_end", tool: "Read", title: "Read src/header.tsx", ok: true });
   // Mine, typed during Bijan's turn: waits, then starts with its own line.
-  v.queued({ ok: true, turn: "t3", queued: true, position: 1 });
+  v.queued({ ok: true, turn: "t3", queued: true, position: 1 }, STATE([t1, t2], { by: "Bijan" }));
   const t3w = { id: "t3", kind: "turn", by: "Me", mine: true, prompt: "then add tests", status: "waiting", revision: null, at: "x" };
   v.state({ ...STATE([t1, { ...t2, status: "done", answer: "Looking at it.", revision: 1 }, t3w]), revision: 1 });
   v.state({ ...STATE([t1, { ...t2, status: "done", answer: "Looking at it.", revision: 1 }, { ...t3w, status: "running" }]), revision: 1 });
@@ -319,7 +319,8 @@ test("shared send: follows the stream — a queued turn waits, then its words, t
   assert.equal(JSON.parse(post.body).prompt, "fix it");
   assert.match(r.out, /waits for Ana's turn/);
   assert.match(r.out, /you: fix it[\s\S]*Fixed the bug\.[\s\S]*→ revision 3/);
-  assert.ok(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/workspaces/desk/shared-agent").length <= 1, "no polling while the stream is there");
+  // One read before the POST (the baseline) and one after a waiting answer (who holds the turn now): no polling.
+  assert.ok(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/workspaces/desk/shared-agent").length <= 2, "no polling while the stream is there");
 });
 
 test("shared send: an older platform (no stream route) is followed by reading the history", async () => {
@@ -471,4 +472,109 @@ test("shared watch: Ctrl-C while the stream has not answered yet ends at once (t
   s.close();
   assert.equal(code, 0, out);
   assert.ok(Date.now() - at0 < 4_000, out);
+});
+
+// ---- FOL-690, Codex r2 ----
+
+test("the shared window's commands are one decided list: every koder command is allowed or refused, nothing in between", async () => {
+  const { CODE_COMMANDS, SHARED_WINDOW_ALLOWED, SHARED_WINDOW_REFUSED, sharedWindowAllows } = await import("../src/code-session.mjs");
+  const names = [...new Set(CODE_COMMANDS.map(([n]: any) => String(n).split(/\s/)[0]))];
+  for (const n of names) {
+    const inAllowed = SHARED_WINDOW_ALLOWED.includes(n);
+    const inRefused = SHARED_WINDOW_REFUSED.includes(n);
+    assert.ok(inAllowed !== inRefused, `${n}: decide whether it runs in a shared window (SHARED_WINDOW_ALLOWED or SHARED_WINDOW_REFUSED in src/code-session.mjs)`);
+  }
+  for (const n of [...SHARED_WINDOW_ALLOWED, ...SHARED_WINDOW_REFUSED]) assert.ok(names.includes(n), `${n} is not a command any more`);
+  // The private conversation's own forms are refused even under an allowed command.
+  for (const [n, r] of [["#send", "code-x hi"], ["#messages", ""], ["#trust", "trust code-x"], ["#thread", "code-x"], ["#jobs", ""], ["#cost", ""], ["#context", ""], ["/export", "x.md"], ["/rename", "x"], ["/where", "cloud"], ["/sessions", "jobs"]]) assert.equal(sharedWindowAllows(n, r), false, `${n} ${r}`);
+  for (const [n, r] of [["/sessions", ""], ["#shared", "shared pull"], ["/resume", "1"], ["#new", ""], ["#search", "x"], ["/help", ""], ["/quit", ""], ["/status", ""], ["/status", "line off"], ["#usage", ""]]) assert.equal(sharedWindowAllows(n, r), true, `${n} ${r}`);
+});
+
+test("SSE parser: a frame ending in CR at the end of a chunk is dispatched at once; the LF that follows is not a second line", async () => {
+  const { createSseParser } = await import("../src/shared-session.mjs");
+  const got: string[] = [];
+  const p = createSseParser((e: any) => got.push(e.data));
+  p.feed("event: state\rdata: a\r\r");
+  assert.deepEqual(got, ["a"]);
+  p.feed("data: b\r");
+  p.feed("\ndata: c\r\n\r\n");
+  assert.deepEqual(got, ["a", "b\nc"]);
+});
+
+test("sharedView: an answer the live words did not hold prints in full", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const v = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const lines = Array.from({ length: 14 }, (_, i) => `line ${i + 1}`);
+  v.history(STATE([]), 10);
+  v.state(STATE([{ id: "a", kind: "turn", by: "Ana", mine: false, prompt: "go", status: "running", revision: null, at: "x" }]));
+  v.live({ turn: "a", seq: 1, kind: "text", text: "Starting" });
+  out.length = 0;
+  v.state(STATE([{ id: "a", kind: "turn", by: "Ana", mine: false, prompt: "go", status: "done", answer: lines.join("\n"), revision: null, at: "x" }]));
+  assert.deepEqual(out, [...lines.map((l) => `    ${l}`), "  no code changed"]);
+});
+
+test("followShared: a stream that goes quiet (not even a keepalive) is dropped and reopened, told it follows a drop", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const { stream } = await import("./fake-platform.ts");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write) => write(ev("state", STATE()))) });
+  const ac = new AbortController();
+  const drops: unknown[] = [];
+  await followShared({
+    open: (_last: string | undefined, afterDrop?: boolean) => {
+      drops.push(afterDrop);
+      if (drops.length === 3) ac.abort();
+      return fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`, { signal: ac.signal });
+    },
+    signal: ac.signal,
+    idleMs: 150,
+    sleep: () => new Promise((r) => setTimeout(r, 5)),
+  });
+  s.close();
+  assert.deepEqual(drops.slice(0, 2), [false, true]);
+});
+
+test("shared send: the waiting line names who holds the turn now (a fresh read), not who held it before the POST", async () => {
+  const { stream } = await import("./fake-platform.ts");
+  let reads = 0;
+  const mine = { id: "t10", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => (++reads === 1 ? STATE([], { by: "Ana" }) : STATE([], { by: "Bijan" })),
+    "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t10", queued: true, position: 1, runId: null } }),
+    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE([mine]))); end(); }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /waits for Bijan's turn/);
+  assert.doesNotMatch(r.out, /Ana's turn/);
+});
+
+test("followShared: `end` with reason access stops for good — no reconnect; shared watch says so and exits 1", async () => {
+  const { followShared } = await import("../src/shared-session.mjs");
+  const { stream } = await import("./fake-platform.ts");
+  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE())); write(ev("end", { reason: "access" })); end(); }) });
+  let opens = 0;
+  await assert.rejects(followShared({ open: () => { opens++; return fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`); }, signal: new AbortController().signal, sleep: async () => {} }), (e: any) => e.access === true);
+  assert.equal(opens, 1);
+  const r = await at(s.url, "sessions", "shared", "watch", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /you no longer have access to the shared session of desk/);
+  assert.equal(s.seen.filter((x) => x.url.endsWith("/stream")).length, 2);
+});
+
+test("shared send: a turn whose claim was lost (409 not_started) says to send it again", async () => {
+  const s = await serve({
+    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
+    "POST /v1/workspaces/desk/shared-agent": () => failing(409, { error: "lost", code: "not_started" }),
+  });
+  const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /the turn could not start — send it again/);
 });

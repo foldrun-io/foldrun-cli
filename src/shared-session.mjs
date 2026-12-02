@@ -69,6 +69,8 @@ export function createSseParser(onEvent) {
   let data = null;
   /** @type {string | undefined} */
   let lastId;
+  // A chunk that ended on "\r" already ended its line: a "\n" opening the next chunk belongs to it.
+  let skipLf = false;
   const line = (/** @type {string} */ l) => {
     if (l === "") {
       if (data) onEvent({ event: event || "message", data: data.join("\n"), id: lastId });
@@ -87,24 +89,28 @@ export function createSseParser(onEvent) {
   };
   return {
     feed(/** @type {string} */ text) {
+      if (skipLf && text) {
+        if (text[0] === "\n") text = text.slice(1);
+        skipLf = false;
+      }
       buf += text;
       let start = 0;
       for (;;) {
         const m = /[\r\n]/.exec(buf.slice(start));
         if (!m) break;
         const at = start + m.index;
-        // A "\r" last in the buffer may be the first half of "\r\n": it waits for the next chunk.
-        if (buf[at] === "\r" && at === buf.length - 1) break;
         const l = buf.slice(start, at);
+        // A "\r" last in the chunk ends the line now; a "\n" starting the next chunk is skipped.
+        if (buf[at] === "\r" && at === buf.length - 1) skipLf = true;
         start = at + (buf[at] === "\r" && buf[at + 1] === "\n" ? 2 : 1);
         line(l);
       }
       buf = buf.slice(start);
     },
-    // The stream ended: a trailing "\r" ends its line; a half line or an event not closed by a blank line is dropped.
+    // The stream ended: a half line or an event not closed by a blank line is dropped.
     flush() {
-      if (buf.endsWith("\r")) line(buf.slice(0, -1));
       buf = "";
+      skipLf = false;
       event = "";
       data = null;
     },
@@ -136,16 +142,17 @@ const sleepMs = (/** @type {number} */ ms, /** @type {AbortSignal | undefined} *
  * `onDown(seconds)` is called once per outage that lasts more than 30 s.
  *
  * @param {{
- *   open: (lastId: string | undefined) => Promise<any>,
+ *   open: (lastId: string | undefined, afterDrop?: boolean) => Promise<any>,
  *   onState?: (v: any) => void,
  *   onLive?: (v: any) => void,
  *   onDown?: (secs: number) => void,
  *   onUnsupported?: () => void,
  *   signal?: AbortSignal,
+ *   idleMs?: number,
  *   sleep?: (ms: number, signal: AbortSignal | undefined) => Promise<any>,
  * }} opts
  */
-export async function followShared({ open, onState, onLive, onDown, onUnsupported, signal, sleep = sleepMs }) {
+export async function followShared({ open, onState, onLive, onDown, onUnsupported, signal, idleMs = 45_000, sleep = sleepMs }) {
   /** @type {string | undefined} */
   let lastId;
   let backoff = 1000;
@@ -160,19 +167,24 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
       throw Object.assign(err instanceof Error ? err : new Error(String(err)), { fatal: true });
     }
   };
+  // True when the connection before failed, ended under 5 s or went idle.
+  let afterDrop = false;
   while (!signal?.aborted) {
     let got = false;
+    let failed = true;
+    let idle = false;
     /** @type {number | null} */
     let openedAt = null;
     try {
-      const res = await open(lastId);
+      const res = await open(lastId, afterDrop);
       openedAt = Date.now();
       if (res.status === 404) {
         onUnsupported?.();
         return "unsupported";
       }
-      if (res.status === 401 || res.status === 403) throw Object.assign(new Error(`the shared session stream refused: HTTP ${res.status}`), { fatal: true });
+      if (res.status === 401 || res.status === 403) throw Object.assign(new Error(`the shared session stream refused: HTTP ${res.status}`), { fatal: true, access: true });
       if (res.ok && res.body) {
+        let lostAccess = false;
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         const parser = createSseParser((ev) => {
@@ -184,6 +196,11 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
           } catch {
             return;
           }
+          if (ev.event === "end") {
+            if (v?.reason === "access") lostAccess = true;
+            return;
+          }
+          if (lostAccess) return;
           if (ev.event === "state") run(() => onState?.(v));
           else if (ev.event === "live") {
             run(() => onLive?.(v));
@@ -194,12 +211,30 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
         signal?.addEventListener("abort", onAbort, { once: true });
         try {
           for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            parser.feed(decoder.decode(value, { stream: true }));
+            // No bytes at all (keepalive comments count) for idleMs: the connection is cancelled and counted as a drop.
+            /** @type {any} */
+            let timer;
+            const r = await Promise.race([reader.read(), new Promise((resolve) => { timer = setTimeout(() => resolve(null), idleMs); })]);
+            clearTimeout(timer);
+            if (r === null) {
+              idle = true;
+              reader.cancel().catch(() => {});
+              break;
+            }
+            if (r.done) break;
+            parser.feed(decoder.decode(r.value, { stream: true }));
+            if (lostAccess) {
+              reader.cancel().catch(() => {});
+              break;
+            }
           }
-          parser.feed(decoder.decode());
-          parser.flush();
+          if (lostAccess) throw Object.assign(new Error("the shared session stream ended: access lost"), { fatal: true, access: true });
+          if (!idle) {
+            parser.feed(decoder.decode());
+            parser.flush();
+            if (lostAccess) throw Object.assign(new Error("the shared session stream ended: access lost"), { fatal: true, access: true });
+          }
+          failed = false;
         } finally {
           signal?.removeEventListener("abort", onAbort);
         }
@@ -208,8 +243,10 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
       if (/** @type {any} */ (err)?.fatal) throw err;
     }
     if (signal?.aborted) break;
+    const lasted = openedAt !== null && Date.now() - openedAt >= 5_000;
+    afterDrop = failed || idle || !lasted;
     // A connection that lived under 5 s is a drop, events or not; only a lasting one that delivered ends the outage.
-    if (got && openedAt !== null && Date.now() - openedAt >= 5_000) {
+    if (got && lasted && !idle) {
       backoff = 1000;
       downSince = null;
       warned = false;
@@ -295,6 +332,9 @@ export function sharedView({ c, plainText, print }) {
     },
     state(/** @type {any} */ st) {
       let before = revision;
+      // Live text of a turn the session no longer lists is let go.
+      const ids = new Set((st.turns ?? []).map((/** @type {any} */ t) => t.id));
+      for (const k of [...liveText.keys()]) if (!ids.has(k)) liveText.delete(k);
       for (const t of st.turns ?? []) {
         const old = statuses.get(t.id);
         if (t.status === "waiting" && old === undefined && !t.mine) {
@@ -305,7 +345,7 @@ export function sharedView({ c, plainText, print }) {
         if (final(t.status) && !final(old ?? "")) {
           // The answer is printed unless the live text already held all of it.
           const live = liveText.get(t.id);
-          if (!(live !== undefined && squash(live).includes(squash(String(t.answer ?? ""))))) answer(t, 12, false);
+          if (!(live !== undefined && squash(live).includes(squash(String(t.answer ?? ""))))) answer(t, Infinity, false);
           end(t, before);
         }
         if (typeof t.revision === "number") before = Math.max(before, t.revision);
@@ -323,9 +363,9 @@ export function sharedView({ c, plainText, print }) {
       } else if (e.kind === "tool") print(`    ${c.cyan("⏺")} ${c.grey(name)}`);
       else if (e.kind === "tool_end" && e.ok === false) print(`    ${c.red("✗")} ${c.grey(name)}`);
     },
-    queued(/** @type {any} */ a) {
-      const by = a?.by ?? busy?.by;
-      print(c.dim(by ? `  waits for ${plainText(by)}'s turn` : "  waits for the running turn"));
+    queued(/** @type {any} */ a, /** @type {any} */ freshState = undefined) {
+      const by = a?.by ?? freshState?.busy?.by;
+      print(c.dim(by ? `  waits for ${plainText(by)}'s turn` : "  waits for the current turn"));
     },
   };
 }
@@ -383,13 +423,19 @@ export async function sharedCmd(args, flags, d) {
     }, timeoutMs) : null;
     try {
       const r = await followShared({
-        open: (id) => d.openStream(`${base}/stream`, id, ac.signal),
+        open: (id, afterDrop) => d.openStream(`${base}/stream`, id, ac.signal, afterDrop),
         onState,
         onLive,
         onDown: (secs) => { if (!quiet) console.log(c.dim(`  no connection for ${secs}s — still trying`)); },
         signal: ac.signal,
       });
       return r === "unsupported" ? r : why;
+    } catch (err) {
+      if (/** @type {any} */ (err)?.access) {
+        console.log(`  ${c.red("✗")} you no longer have access to the shared session of ${plainText(ws)}`);
+        return "access";
+      }
+      throw err;
     } finally {
       process.removeListener("SIGINT", onSig);
       if (timer) clearTimeout(timer);
@@ -414,6 +460,7 @@ export async function sharedCmd(args, flags, d) {
       else view.state(st);
       first = false;
     }, (e) => view.live(e), new AbortController(), false, Number(flags.timeout) > 0);
+    if (r === "access") return 1;
     if (r === "unsupported") throw new Error("this platform has no live stream yet — `foldrun sessions shared` shows the history");
     console.log();
     return 0;
@@ -432,7 +479,14 @@ export async function sharedCmd(args, flags, d) {
       // an older platform, or any error: the send goes on without a seed
     }
     const request = crypto.randomUUID();
-    const started = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
+    /** @type {any} */
+    let started;
+    try {
+      started = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
+    } catch (err) {
+      if (/** @type {any} */ (err)?.code === "not_started" || /** @type {any} */ (err)?.body?.code === "not_started") throw new Error("the turn could not start — send it again");
+      throw err;
+    }
     const json = flags.json === true;
     if (json && flags.wait !== true && flags["no-wait"] === true) {
       console.log(JSON.stringify(started, null, 2));
@@ -441,7 +495,12 @@ export async function sharedCmd(args, flags, d) {
     const view = sharedView({ c, plainText, print: json ? () => {} : console.log });
     if (!json) console.log();
     view.seed(before);
-    if (started.queued) view.queued(started);
+    if (started.queued) {
+      /** @type {any} */
+      let fresh;
+      if (!started.by) fresh = await remoteCall(url, flags, `${base}?limit=20`).catch(() => undefined);
+      view.queued(started, fresh);
+    }
     if (flags["no-wait"] === true) {
       console.log(`  ${c.dim(`turn ${started.turn} · foldrun sessions shared shows how it ended`)}\n`);
       return 0;
@@ -458,6 +517,7 @@ export async function sharedCmd(args, flags, d) {
           ac.abort();
         }
       }, (e) => view.live(e), ac, json, true);
+      if (r === "access") return 1;
       if (r !== "unsupported") {
         if (last) {
           if (json) console.log(JSON.stringify(last, null, 2));
