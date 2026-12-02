@@ -342,11 +342,14 @@ command, and the step passes when it exits 0:
   and stderr first, then its stdout.
 - **Only in a sandbox.** A step on your own machine (`foldrun run` with no
   isolation) has no sandbox, so a command step there is refused; set
-  `FOLDRUN_RUN_ISOLATION=container` to run it in Docker.
+  `FOLDRUN_RUN_ISOLATION=container` to run it in Docker. A flow made only of
+  command steps needs no model key to run there.
 - **What cannot go with it**: `model:`, `effort:`, `max_output_tokens:`,
   `max_turns:`, `delegate:`, `ask:`, `limits:` and `verify: judge:` (each is
   about a model or its tool calls), and a `[[flow:…]]` step. `foldrun check`
-  names each one.
+  names each one, and a run refuses the step when it starts — a step refused
+  that way is not retried, and one with `ask:` is never stopped to wait for an
+  answer first.
 
 On the canvas it is the **Command** block; from a terminal, `foldrun flow add
 <flow> command --step <n> --run "<command>"` (`--off` takes it off).

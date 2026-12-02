@@ -1943,14 +1943,20 @@ function assertCredentials() {
 
 async function runTarget(target, flags) {
   if (!target) throw new Error("what should I run? try `foldrun run <agent>` or `foldrun run <flow>`");
-  await useAccountDoor(flags);
-  assertCredentials();
-  await useGallery(flags);
   const { startFlowRun, loadFlow, listAgents, readRun } = await core();
   const T = "default";
   const P = "workspace";
   const name = target.replace(/^flow:/, "");
   const asFlow = target.startsWith("flow:") || !listAgents(T, P).some((a) => a.name === name);
+  // A flow whose every step is a command (`run:`) calls no model: it needs no model key and no
+  // models door (FOL-708).
+  const flowSteps = asFlow ? loadFlow(T, P, name)?.steps : undefined;
+  const commandOnly = Array.isArray(flowSteps) && flowSteps.length > 0 && flowSteps.every((s) => typeof s.run === "string");
+  if (!commandOnly) {
+    await useAccountDoor(flags);
+    assertCredentials();
+  }
+  await useGallery(flags);
 
   // --test: a test run. Locally there is no egress proxy, so what holds is
   // the runner's own half of it — send-capable secrets are withheld from
