@@ -12,6 +12,27 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.6.0] — 2026-12-02
+
+- fix(koder): every request of a shared command uses one pinned identity (FOL-690, Codex r5) ([bf21d57](https://github.com/foldrun-io/foldrun-cli/commit/bf21d57))
+- fix(koder): the shared stream's token and identity come from one profile record (FOL-690, Codex r4) ([de089ee](https://github.com/foldrun-io/foldrun-cli/commit/de089ee))
+- fix(koder): identity pinned in the shared stream itself; idle covers the open (FOL-690, Codex r3) ([628d8a4](https://github.com/foldrun-io/foldrun-cli/commit/628d8a4))
+- fix(koder): the shared session's live tool lines in one grey, as koder's own (FOL-690, FOL-675) ([afc6cff](https://github.com/foldrun-io/foldrun-cli/commit/afc6cff))
+- fix(koder): held and replayed refusals (FOL-690) ([1770a19](https://github.com/foldrun-io/foldrun-cli/commit/1770a19))
+- fix(koder): only shared-safe commands run in a shared window; identity pinned (FOL-690, Codex r2) ([9c87eb4](https://github.com/foldrun-io/foldrun-cli/commit/9c87eb4))
+- fix(koder): the shared session is the window's only destination (FOL-690, Codex r1) ([eb0dd34](https://github.com/foldrun-io/foldrun-cli/commit/eb0dd34))
+- feat(koder): the shared session opens as the window's session and is followed live (FOL-690) ([acbf6c3](https://github.com/foldrun-io/foldrun-cli/commit/acbf6c3))
+
+### deps
+
+- @foldrun/core 37.3.0 ([ab11865](https://github.com/foldrun-io/foldrun-cli/commit/ab11865))
+
+### docs
+
+- sync from foldrun-docs after the rebase (FOL-690) ([7698fdc](https://github.com/foldrun-io/foldrun-cli/commit/7698fdc))
+- sync api.md from foldrun-docs (FOL-690) ([f0c3fd6](https://github.com/foldrun-io/foldrun-cli/commit/f0c3fd6))
+- sync api.md from foldrun-docs (FOL-690, Codex r4) ([45b318f](https://github.com/foldrun-io/foldrun-cli/commit/45b318f))
+
 ## [44.5.0] — 2026-12-02
 
 - feat(koder): one accent for what is chosen or pressed; lists, /help, settings and messages in plain text and grey (FOL-675) ([5294326](https://github.com/foldrun-io/foldrun-cli/commit/5294326))
