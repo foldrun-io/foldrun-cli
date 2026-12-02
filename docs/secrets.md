@@ -229,7 +229,11 @@ so. A local (stdio) MCP server, which runs in the sandbox, gets `${NAME}` in
 its env, never the value; a browser vendor's key keeps the sites the vault
 gave it. A bound secret is filled over https only, never into a plain
 `http://` request, and never for the proxy's own machine (`localhost`,
-`127.x`): a server there cannot use a site-bound secret. A step with no egress proxy to fill it (an install without one, or an
+`127.x`): a server there cannot use a site-bound secret. That holds for the
+address the request connects to, not just the name it uses, and on an install
+with `FOLDRUN_EGRESS_ALLOW_PRIVATE=1` too; a client certificate and a WebSocket
+are held to it the same way. A `provider:` block's token keeps the sites of
+the secret it came from: one bound to another site is not sent to the model. A step with no egress proxy to fill it (an install without one, or an
 open browsing step) does not get the value either: the secret is withheld,
 and calls that need it fail saying why. Site binding is enforced at the
 sandbox; a run with no sandbox (a local `foldrun run`, a self-host without
