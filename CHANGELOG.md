@@ -12,6 +12,28 @@ edited by a person.
 
 <!-- releases -->
 
+## [44.10.0] — 2026-12-02
+
+- fix(code): a message sent into the turn starts the steps count again once, not at every paused reply (FOL-600, Codex) ([536857e](https://github.com/foldrun-io/foldrun-cli/commit/536857e))
+- fix(code): the steps limit treats a stop before its question opened as a stop, never asks in the idle summary, and counts afresh after Enter (FOL-600, Codex) ([71d1d5e](https://github.com/foldrun-io/foldrun-cli/commit/71d1d5e))
+- fix(code): the steps limit is asked on the agent's reply, before the engine runs anything more (FOL-600, Codex) ([7747f97](https://github.com/foldrun-io/foldrun-cli/commit/7747f97))
+- feat(code): a long run of tool steps pauses and asks — 25 in a row unless /permissions steps says otherwise; a script's turn stops there and its result says why; usage --calls marks max_tokens (FOL-600) ([b2baa21](https://github.com/foldrun-io/foldrun-cli/commit/b2baa21))
+- fix(koder): the recap snapshot keeps the exchange /resume restored, and a saved session filed at start gets the same snapshot (FOL-576, Codex r3) ([190499f](https://github.com/foldrun-io/foldrun-cli/commit/190499f))
+- fix(koder): the recap keeps the last exchange as the session had it, never cloud results as what you asked; a job approved while away shows (FOL-576, Codex r2) ([4c4157d](https://github.com/foldrun-io/foldrun-cli/commit/4c4157d))
+- fix(koder): a message sent during a turn started from the queue goes after what was queued before it (FOL-390, Codex r2) ([b286c54](https://github.com/foldrun-io/foldrun-cli/commit/b286c54))
+- fix(follow): the stream's Retry-After stands across a failed status read (FOL-579) ([2808625](https://github.com/foldrun-io/foldrun-cli/commit/2808625))
+- fix(koder): messages the engine took stay separate when the turn stops; the queue's typing order stays in step (FOL-390) ([8278839](https://github.com/foldrun-io/foldrun-cli/commit/8278839))
+- fix(koder): the recap reads each conversation's own jobs and goal, and shows after /resume find (FOL-576) ([1ee94ec](https://github.com/foldrun-io/foldrun-cli/commit/1ee94ec))
+- fix(koder): a detached job of a script's turn is told to message back itself, not that its answer goes back (FOL-521, Codex r1) ([f9c939b](https://github.com/foldrun-io/foldrun-cli/commit/f9c939b))
+- feat(koder): a recap when you come back to a conversation (FOL-576) ([c904c3f](https://github.com/foldrun-io/foldrun-cli/commit/c904c3f))
+- fix(koder): messages typed during a turn stay separate and in order, never one line (FOL-390) ([05c5163](https://github.com/foldrun-io/foldrun-cli/commit/05c5163))
+- fix(koder): the cloud follow honours every Retry-After, and tries the stream again between failed status reads (FOL-579) ([6e01e8f](https://github.com/foldrun-io/foldrun-cli/commit/6e01e8f))
+- feat(koder): the agent knows its own session id, project and account — its return address (FOL-521) ([81d5610](https://github.com/foldrun-io/foldrun-cli/commit/81d5610))
+
+### docs
+
+- sync from foldrun-docs (self-hosting: without step isolation) ([09b255f](https://github.com/foldrun-io/foldrun-cli/commit/09b255f))
+
 ## [44.9.0] — 2026-12-02
 
 - feat(setup): koder signs in to an MCP server with OAuth (FOL-696) (#494) ([d38b45e](https://github.com/foldrun-io/foldrun-cli/commit/d38b45e))
