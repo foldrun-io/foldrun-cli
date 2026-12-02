@@ -60,7 +60,16 @@ test("turnSummaryLine: silent for a short turn, plain for a long one, a hint onl
   const plain = (/** @type {string | null} */ x) => (x ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim();
   assert.equal(turnSummaryLine(2, 20_000, "end_turn", null), null);
   assert.equal(plain(turnSummaryLine(12, 250_000, "end_turn", null)), "12 model steps · 4m10s · last call ended: end_turn");
-  assert.match(plain(turnSummaryLine(30, 90_000, "tool_use", null)), /\/permissions steps 25 makes a turn stop and ask/);
+  assert.match(plain(turnSummaryLine(30, 90_000, "tool_use", null)), /\/permissions steps 25 asks after 25 tool steps in a row/);
   assert.doesNotMatch(plain(turnSummaryLine(30, 90_000, "tool_use", 25)), /permissions steps/);
   assert.match(plain(turnSummaryLine(8, 70_000, "tool_use", null, true)), /stopped by you/);
+});
+
+test("usage --calls --list flags a call cut off at the output limit (FOL-600)", async () => {
+  const s = await serve({ "/v1/account/diagnostics/calls": () => ({ calls: [{ ...CALL, stopReason: "max_tokens" }, { ...CALL, id: "b", stopReason: "end_turn" }] }) });
+  const r = await at(s.url, "usage", "--calls", "--list");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /max_tokens — cut off at the output limit/);
+  assert.equal(r.out.match(/cut off/g)?.length, 1, "only the max_tokens call is flagged");
 });
