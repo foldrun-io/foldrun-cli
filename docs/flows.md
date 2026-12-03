@@ -819,7 +819,8 @@ A burst's run is started once even if the platform stops part way, and
 a start that fails for a reason that may pass is tried again on the
 next tick; a refusal (no funds, a paused project) drops the burst and
 says so. An event that arrives while a burst is being started is kept
-for a burst of its own.
+for a burst of its own. With `idempotency:`, one burst holds at most
+1,000 deliveries; the next is answered `503` (try again) until it fires.
 
 `catchup:` is what a schedule does about a fire that happened while nothing
 was running. `last` — the default, and the behaviour that always applied —
