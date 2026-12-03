@@ -25527,7 +25527,8 @@ async function codeLocalTurn(s, text) {
                       if ("problem" in block) return { text: block.problem, isError: true };
                       // The window's badge names this session by the id foldrun made for it, as /sessions shows (FOL-451):
                       // the page can read the badge, so never a name or a --context a person wrote.
-                      const r = await runLocalWeb({ ...webHere, label: koderBadge(s.context) }, call.argv, { signal: ctx.signal, env: block.env });
+                      // One window for every session (FOL-580): it closes when the last session that used it ends.
+                      const r = await runLocalWeb({ ...webHere, label: koderBadge(s.context), hold: true }, call.argv, { signal: ctx.signal, env: block.env });
                       const files = /outputs\//.test(r.stdout + r.stderr) ? `\n(files named outputs/… are in ${path.join(webHere.paths.work, "outputs")})` : "";
                       const notes = block.notes.length ? `not kept on this computer — ${block.notes.join("; ")}\n` : "";
                       return { text: `${notes}${browseOutput(r)}${files}`, isError: r.code !== 0 };

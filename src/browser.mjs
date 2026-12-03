@@ -26,6 +26,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { tryFileLock } from "./credentials.mjs";
 
 /** When browse.mjs names no version (an older gallery), the runner image's. */
 export const PLAYWRIGHT_FALLBACK = "1.63.0";
@@ -128,10 +129,7 @@ function ensureHome(paths) {
  *  chrome/ when it reads FOLDRUN_BROWSER_LIVE_ROOT, else in the temp folder
  *  keyed by the working directory (galleries before that setting). */
 function liveRecord(paths) {
-  let cwd = paths.work;
-  try { cwd = fs.realpathSync(paths.work); } catch {}
-  const tmp = path.join(os.tmpdir(), "foldrun-live", createHash("sha1").update(cwd).digest("hex").slice(0, 12));
-  for (const root of [paths.chrome, tmp]) {
+  for (const root of liveRoots(paths)) {
     const file = path.join(root, "live-live", "live.json");
     try {
       const info = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -140,7 +138,16 @@ function liveRecord(paths) {
   }
   return null;
 }
-const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
+/** Where browse.mjs keeps its live sessions: our chrome/, and the temp folder keyed by the working directory. */
+function liveRoots(paths) {
+  let cwd = paths.work;
+  try { cwd = fs.realpathSync(paths.work); } catch {}
+  return [paths.chrome, path.join(os.tmpdir(), "foldrun-live", createHash("sha1").update(cwd).digest("hex").slice(0, 12))];
+}
+/** Whether a process runs: one the system will not let us signal (EPERM) runs too — only "no such process" is gone. */
+const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (err) { return /** @type {NodeJS.ErrnoException} */ (err)?.code === "EPERM"; } };
+/** One path, as the computer compares them: Windows ignores letter case. */
+const samePath = (/** @type {string} */ a, /** @type {string} */ b, platform = process.platform) => (platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 /** Whether the foldrun window is open: its Chrome running AND showing a page.
  *  On macOS, closing the last window leaves Chrome running with none, and a
@@ -156,15 +163,19 @@ export async function windowOpen(paths, fetcher = fetch) {
   }
 }
 
-/** Whether a running process is the foldrun window's Chrome — its command line
- *  names this profile — false when it is something else (a pid in an old
- *  live.json may since be anything's), null when that cannot be told. */
+/** Whether a running process is the foldrun window's Chrome — Chrome's own program, on the window's profile —
+ *  false when it is something else (a pid in an old live.json may since be anything's), null when that cannot
+ *  be told. */
 function ourChrome(pid, profileRoot) {
-  const r = process.platform === "win32"
-    ? spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`], { encoding: "utf8", timeout: 15_000 })
-    : spawnSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 });
-  if (r.status !== 0 || r.error) return null;
-  return r.stdout.includes(`--user-data-dir=${profileRoot}`);
+  const list = profileChromes(profileRoot);
+  if (!list) return null;
+  if (list.some((c) => c.pid === pid && samePath(c.profile, path.join(profileRoot, "live-live", "profile")))) return true;
+  // Windows hides the command line of a process it will not show us: running and unreadable is not known.
+  if (process.platform === "win32" && pidAlive(pid)) {
+    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`], PS);
+    if (r.status !== 0 || r.error || (!String(r.stdout).trim() && pidAlive(pid))) return null;
+  }
+  return false;
 }
 
 /** Stop the window's Chrome before its profile goes: closed through the program
@@ -179,7 +190,9 @@ async function stopLive(paths, ctx) {
   const ours = () => ourChrome(pid, root);
   const first = ours();
   if (first === false) return true; // a stale record: our Chrome is not running, and the pid is left alone
-  if (ctx) await runBrowse(ctx, ["--live", "end"], { timeoutMs: 30_000 });
+  if (first === null) return false; // cannot tell it is ours: nothing is closed
+  // The program closes the window only once it is known to be ours: a record's endpoint may since be another's.
+  if (ctx) await runBrowse({ browse: ctx.browse, paths: ctx.paths, label: ctx.label }, ["--live", "end"], { timeoutMs: 30_000, held: true }); // under the window's lock
   const wait = async () => { for (let i = 0; i < 50 && pidAlive(pid); i++) await new Promise((r) => setTimeout(r, 100)); };
   for (const sig of /** @type {const} */ (["SIGTERM", "SIGKILL"])) {
     if (!pidAlive(pid)) break;
@@ -197,23 +210,454 @@ async function stopLive(paths, ctx) {
 
 /**
  * One call of browse.mjs. Never throws: the answer says what happened.
- * @param {{ browse: string, paths: ReturnType<typeof browserPaths>, label?: string }} ctx
+ * @param {{ browse: string, paths: ReturnType<typeof browserPaths>, label?: string, hold?: boolean }} ctx
  * @param {string[]} args
  */
-export function runBrowse(ctx, args, { timeoutMs = 120_000 } = {}) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [ctx.browse, "--browser", "chrome", ...args], {
-      cwd: ctx.paths.work, env: callEnv(ctx.paths, process.env, ctx.label), stdio: ["ignore", "pipe", "pipe"],
+export function runBrowse(ctx, args, { timeoutMs = 120_000, held = false } = {}) {
+  return driveWindow(ctx, ctx.browse, ["--browser", "chrome", ...args], { timeoutMs, env: callEnv(ctx.paths, process.env, ctx.label), held });
+}
+
+// ------------------------------------------------- one window (FOL-580)
+//
+// There is one foldrun window on a computer: one Chrome, one profile. A tester's
+// Claude Desktop had four Chromes in the Dock after one task (29 Nov 2026): every
+// `web` call that named its own `session` started browse.mjs's live session of that
+// name, a Chrome with a profile of its own (signed out). Here `session` is refused
+// by name (a page of its own is a labelled tab), every call takes the window's lock
+// (whichever process makes it: Claude Desktop, Claude Code and koder may all drive
+// it), a Chrome on one of the window's profiles that the record does not name is
+// stopped before a call, and the window closes when the last session that used it
+// ends. The lock and the holders live beside the profile, never in it: `reset`
+// removes the profile while it holds the lock.
+
+const lockTarget = (paths) => path.join(paths.home, "window");
+const holdersDir = (paths) => path.join(paths.home, "holders");
+/** The call running on the window: its process group, so the next holder of the lock can see it is gone. */
+const callFile = (paths) => path.join(paths.home, "window.call");
+const LOCK_POLL_MS = 100;
+const PS = { encoding: /** @type {const} */ ("utf8"), timeout: 15_000, maxBuffer: 64 * 1024 * 1024 };
+
+/** The window's lock, waited for; null when the wait ran out or was stopped. Whoever takes it first waits for
+ *  the call before it to be gone: a holder that died leaves its lock to be taken over while its call may run on.
+ * @param {ReturnType<typeof browserPaths>} paths @param {{ signal?: AbortSignal, timeoutMs: number }} o */
+export async function windowLock(paths, { signal, timeoutMs }) {
+  fs.mkdirSync(paths.home, { recursive: true });
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    if (signal?.aborted) return null;
+    const lock = tryFileLock(lockTarget(paths));
+    if (lock) {
+      if (await settleLastCall(paths)) return lock;
+      lock.release(); // the call before is still running and would not stop: the window is not free
+    }
+    if (Date.now() >= until) return null;
+    await new Promise((r) => setTimeout(r, LOCK_POLL_MS));
+  }
+}
+
+/** What is left running of a call: on POSIX its process group, on Windows the process and the ones it started
+ *  (a parent's id stays on its children there). Only processes running the gallery's programs: an id can be
+ *  anything's later. Null when it cannot be told.
+ * @param {{ pid: number, dir: string }} call */
+function callProcesses(call, platform = process.platform) {
+  const win = platform === "win32";
+  const r = win
+    ? spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)\" }"], PS)
+    : spawnSync("ps", ["-axww", "-o", "pid=,pgid=,args="], PS);
+  if (r.status !== 0 || r.error) return null;
+  /** @type {number[]} */
+  const out = [];
+  for (const line of String(r.stdout).split(/\r?\n/)) {
+    const m = win ? /^(\d+)\t(\d+)\t(.*)$/.exec(line) : /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (!m || !m[3].includes(call.dir)) continue;
+    const pid = Number(m[1]);
+    if (win ? pid === call.pid || Number(m[2]) === call.pid : Number(m[2]) === call.pid) out.push(pid);
+  }
+  return out;
+}
+
+/** Under the lock: what a call left running (its holder died, or it would not stop) is stopped, then forgotten.
+ *  False when some of it is still running, or the computer would not say: the window is not free then. */
+async function settleLastCall(paths) {
+  /** @type {{ pid: number, dir: string } | null} */
+  let call = null;
+  try {
+    const last = JSON.parse(fs.readFileSync(callFile(paths), "utf8"));
+    const c = { pid: Number(last?.pid), dir: typeof last?.dir === "string" ? last.dir : "" };
+    if (Number.isInteger(c.pid) && c.pid > 1 && c.dir) call = c;
+  } catch (err) {
+    if (/** @type {NodeJS.ErrnoException} */ (err)?.code === "ENOENT") return true;
+  }
+  if (!call) {
+    // There, and not a record we can act on: what it names may still run. Not free while it is recent; past the
+    // longest a call could still be acting (a call is stopped after its time, at most minutes), it is forgotten.
+    let age;
+    try {
+      age = Date.now() - fs.statSync(callFile(paths)).mtimeMs;
+    } catch (err) {
+      return /** @type {NodeJS.ErrnoException} */ (err)?.code === "ENOENT";
+    }
+    if (age < 5 * 60_000) return false;
+  } else {
+    // Asked to stop, then made to, each wait bounded in time however slow listing the processes is.
+    for (const sig of /** @type {const} */ (["SIGTERM", "SIGKILL"])) {
+      const left = callProcesses(call);
+      if (!left) return false;
+      if (!left.length) break;
+      for (const pid of left) { try { process.kill(pid, sig); } catch {} }
+      const until = Date.now() + 3_000;
+      while (Date.now() < until && left.some((pid) => pidAlive(pid))) await new Promise((r) => setTimeout(r, 100));
+    }
+    const still = callProcesses(call);
+    if (!still || still.length) return false;
+  }
+  try { fs.rmSync(callFile(paths), { force: true }); } catch {}
+  return true;
+}
+
+/** Chrome's own program, as the system names what a process runs: on macOS the program inside its app (a
+ *  program named Google Chrome anywhere else is not it), on Linux the file it runs with links resolved, on
+ *  Windows chrome.exe. */
+export function isChromeProgram(/** @type {string} */ exe, platform = process.platform) {
+  const file = String(exe ?? "").replace(/ \(deleted\)$/, "");
+  if (platform === "darwin") return /\.app\/Contents\/MacOS\/(Google Chrome( Beta| Dev| Canary| for Testing)?|Chromium)$/.test(file);
+  const name = file.split(/[\\/]/).pop() ?? "";
+  return platform === "win32" ? /^(chrome|chromium)\.exe$/i.test(name) : /^(chrome|chromium|chromium-browser)$/.test(name);
+}
+
+/**
+ * Chrome's main processes (never a helper, never another program) on the window's profiles: `live-<name>/profile`
+ * under `root` — the window's own, and the ones a `session` opened before FOL-580. Chrome is told by the program
+ * the system says the process runs, never by words in its command line. Null when it cannot be told.
+ * @returns {{ pid: number, profile: string }[] | null}
+ */
+export function profileChromes(root, platform = process.platform, run = spawnSync, readExe = (/** @type {number} */ pid) => fs.readlinkSync(`/proc/${pid}/exe`)) {
+  /** @type {Map<number, string>} */
+  const exe = new Map();
+  /** @type {[number, string][]} */
+  const rows = [];
+  if (platform === "win32") {
+    const r = run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | ForEach-Object { \"$($_.ProcessId)`t$($_.ExecutablePath)`t$($_.CommandLine)\" }"], PS);
+    if (r.status !== 0 || r.error) return null;
+    for (const line of String(r.stdout).split(/\r?\n/)) {
+      const [pid, file, ...cmd] = line.split("\t");
+      if (!/^\d+$/.test(pid?.trim() ?? "")) continue;
+      exe.set(Number(pid), file ?? "");
+      rows.push([Number(pid), cmd.join("\t")]);
+    }
+  } else {
+    // The command line of every process; what each runs: on macOS ps's comm (the program's path), on Linux the
+    // link /proc gives (comm there is a name the process may set).
+    const lines = run("ps", ["-axww", "-o", "pid=,args="], PS);
+    if (lines.status !== 0 || lines.error) return null;
+    for (const line of String(lines.stdout).split("\n")) {
+      const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+      if (m) rows.push([Number(m[1]), m[2]]);
+    }
+    if (platform === "darwin") {
+      const names = run("ps", ["-axww", "-o", "pid=,comm="], PS);
+      if (names.status !== 0 || names.error) return null;
+      for (const line of String(names.stdout).split("\n")) {
+        const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+        if (m) exe.set(Number(m[1]), m[2].trim());
+      }
+    }
+  }
+  const sep = platform === "win32" ? "\\" : "/";
+  /** @type {{ pid: number, profile: string }[]} */
+  const out = [];
+  for (const [pid, args] of rows) {
+    if (/ --type=/.test(args)) continue;
+    const dir = /"?--user-data-dir=("?)(.+?)\1"?(?= --|$)/.exec(args)?.[2];
+    const fold = (/** @type {string} */ x) => (platform === "win32" ? x.toLowerCase() : x);
+    if (!dir || !fold(dir).startsWith(fold(`${root}${sep}live-`)) || !fold(dir).endsWith(`${sep}profile`)) continue;
+    if (dir.slice(root.length + 1, -`${sep}profile`.length).includes(sep)) continue;
+    if (platform !== "darwin" && platform !== "win32" && !exe.has(pid)) {
+      try {
+        exe.set(pid, readExe(pid));
+      } catch (err) {
+        if (/** @type {NodeJS.ErrnoException} */ (err)?.code === "ENOENT") continue; // it ended meanwhile
+        return null; // on the window's profile, and what it runs cannot be read: not known
+      }
+    }
+    // Windows names no program for a process it will not show us: not known either.
+    if (platform === "win32" && !exe.get(pid)) return null;
+    if (!isChromeProgram(exe.get(pid) ?? "", platform)) continue;
+    out.push({ pid, profile: dir });
+  }
+  return out;
+}
+
+/** Before a call: a Chrome on the window's profiles that the record does not name — one a cut-off start left
+ *  (every later start handed its window to it and waited 20 s for a port that never came), or one a `session`
+ *  opened before FOL-580 — is asked to quit, then killed if it is still the same Chrome. Sign-ins are on disk.
+ *  True when none is left; false when one is, or the computer would not say. */
+export async function stopStrays(paths, browse = "") {
+  let live = liveRecord(paths);
+  // A gallery that keeps its window under our chrome/ starts a new one there: a window recorded in the temp
+  // folder (older galleries) is then a second Chrome, not the window.
+  if (live && live.root !== paths.chrome && browse && keepsWindowInChrome(browse)) live = null;
+  const roots = liveRoots(paths);
+  const isStray = (/** @type {{ pid: number, profile: string }} */ c) => !(live?.alive && c.pid === live.pid && samePath(c.profile, path.join(live.root, "live-live", "profile")));
+  const list = () => {
+    /** @type {{ pid: number, profile: string }[]} */
+    const all = [];
+    for (const root of roots) {
+      const got = profileChromes(root);
+      if (!got) return null;
+      all.push(...got.filter(isStray));
+    }
+    return all;
+  };
+  const strays = list();
+  if (!strays) return false;
+  if (!strays.length) return true;
+  for (const { pid } of strays) { try { process.kill(pid, "SIGTERM"); } catch {} }
+  for (let i = 0; i < 30 && strays.some((c) => pidAlive(c.pid)); i++) await new Promise((r) => setTimeout(r, 100));
+  // Killed only when it is still identified as that Chrome on that profile (a pid can be anything's by now).
+  const still = list();
+  if (!still) return false;
+  const kill = still.filter((s) => strays.some((c) => c.pid === s.pid && c.profile === s.profile));
+  for (const c of kill) { try { process.kill(c.pid, "SIGKILL"); } catch {} }
+  for (let i = 0; i < 30 && kill.some((c) => pidAlive(c.pid)); i++) await new Promise((r) => setTimeout(r, 100));
+  const after = list();
+  return !!after && after.length === 0;
+}
+
+/** Whether this gallery's browse.mjs keeps its live window under FOLDRUN_BROWSER_LIVE_ROOT. */
+function keepsWindowInChrome(/** @type {string} */ browse) {
+  try { return fs.readFileSync(browse, "utf8").includes("FOLDRUN_BROWSER_LIVE_ROOT"); } catch { return true; }
+}
+
+/** Under the lock, before a call: a record whose pid is no longer the window's Chrome (another program, or
+ *  another Chrome, may have that pid and that debugging port now) is forgotten, so the call never attaches to
+ *  it or closes it. False when that cannot be told or done: the call does not run. */
+function forgetStaleRecord(paths) {
+  const live = liveRecord(paths);
+  if (!live?.alive) return true;
+  const ours = ourChrome(live.pid, live.root);
+  if (ours === true) return true;
+  if (ours === null) return false; // cannot tell: the call does not run
+  try {
+    fs.rmSync(path.join(live.root, "live-live", "live.json"), { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** @type {{ browse: string, paths: ReturnType<typeof browserPaths>, label?: string } | null} */
+let holding = null;
+/** The program call running now, if any: stopped with the process. */
+/** @type {import("node:child_process").ChildProcess | null} */
+let running = null;
+/** Signals this module answers for a process that has no answer of its own (koder): the window still goes. */
+/** @type {Map<NodeJS.Signals, () => void>} */
+const onSignal = new Map();
+
+/** This process uses the window: it closes when the last such process is done with it. Under the window's lock. */
+function holdWindow(ctx) {
+  if (holding) return;
+  fs.mkdirSync(holdersDir(ctx.paths), { recursive: true });
+  fs.writeFileSync(path.join(holdersDir(ctx.paths), String(process.pid)), `${process.pid}\n`);
+  holding = { browse: ctx.browse, paths: ctx.paths, label: ctx.label };
+  process.once("exit", letGoAtExit);
+  // A signal skips "exit": let go first, and with no one else to answer it (koder's own handler comes and goes)
+  // the signal ends the process as it would have — the same rule koder's ticker follows.
+  if (process.platform !== "win32") {
+    for (const sig of /** @type {NodeJS.Signals[]} */ (["SIGHUP", "SIGTERM"])) {
+      const fn = () => {
+        onSignal.delete(sig);
+        letGoAtExit();
+        if (process.listenerCount(sig) === 0) { dropSignals(); process.kill(process.pid, sig); }
+      };
+      onSignal.set(sig, fn);
+      process.once(sig, fn);
+    }
+  }
+}
+function dropSignals() {
+  for (const [sig, fn] of onSignal) process.removeListener(sig, fn);
+  onSignal.clear();
+}
+
+/** Whether another live process holds the window; dead holders are cleared. */
+function othersHold(paths) {
+  let others = 0;
+  try {
+    for (const n of fs.readdirSync(holdersDir(paths))) {
+      const pid = Number(n);
+      if (pid && pid !== process.pid && pidAlive(pid)) others += 1;
+      else if (pid !== process.pid) fs.rmSync(path.join(holdersDir(paths), n), { force: true });
+    }
+  } catch {}
+  return others > 0;
+}
+
+/** Under the window's lock: close the window and every stray on its profiles, unless a session still holds it.
+ *  True when it is closed (or another session keeps it); false when a Chrome could not be stopped. */
+async function closeIfUnheld(ctx) {
+  if (othersHold(ctx.paths)) return true;
+  const closed = await stopLive(ctx.paths, ctx);
+  const clean = await stopStrays(ctx.paths);
+  if (closed && clean) return true;
+  process.stderr.write("foldrun browser: the foldrun Chrome window could not be closed — quit it yourself (its sign-ins stay)\n");
+  return false;
+}
+
+/** The session is over (an MCP client hung up): close the window unless another session still uses it. Until
+ *  that is done, leaving (a signal, exit) still hands the close to a closer. */
+export async function letGoWindow() {
+  const ctx = holding;
+  if (!ctx) return;
+  try { fs.rmSync(path.join(holdersDir(ctx.paths), String(process.pid)), { force: true }); } catch {}
+  const lock = await windowLock(ctx.paths, { timeoutMs: 60_000 });
+  if (lock) {
+    try { await closeIfUnheld(ctx); } finally { lock.release(); }
+  } else if (!othersHold(ctx.paths)) {
+    spawnCloser(ctx); // a call held the window all that while: the closer waits for it
+  }
+  holding = null;
+  process.removeListener("exit", letGoAtExit);
+  dropSignals();
+}
+
+/** A closer that outlives this process, for when it cannot wait: it takes the window's lock (this process's
+ *  lock is taken over once it is gone, and its call stopped), asks the holders again under it, and closes. */
+export async function closeWindowWhenFree(browse, pathsJson) {
+  const paths = JSON.parse(pathsJson);
+  // Long enough to outlast a call record that has to age out (5 minutes).
+  const lock = await windowLock(paths, { timeoutMs: 6 * 60_000 });
+  if (!lock) return;
+  try { await closeIfUnheld({ browse, paths }); } finally { lock.release(); }
+}
+
+function spawnCloser(ctx) {
+  const self = new URL(import.meta.url).href;
+  try {
+    spawn(process.execPath, ["--input-type=module", "-e", `import(${JSON.stringify(self)}).then((m) => m.closeWindowWhenFree(process.argv[1], process.argv[2]))`, ctx.browse, JSON.stringify(ctx.paths)], {
+      cwd: ctx.paths.work, env: callEnv(ctx.paths, process.env), stdio: "ignore", detached: true,
+    }).unref();
+  } catch {}
+}
+
+/** The gallery folder each running call's programs are in. */
+/** @type {WeakMap<import("node:child_process").ChildProcess, string>} */
+const galleryDir = new WeakMap();
+
+/** Stop a call and everything it started (run.mjs starts browse.mjs): its process group where there is one. */
+function stopCall(/** @type {import("node:child_process").ChildProcess} */ child, sig = /** @type {NodeJS.Signals} */ ("SIGTERM")) {
+  try {
+    if (process.platform === "win32" && child.pid) {
+      // Not the tree: the window's Chrome is a child of the call that started it. The call and its programs only.
+      const pids = callProcesses({ pid: child.pid, dir: galleryDir.get(child) ?? "" }) ?? [child.pid];
+      for (const pid of new Set([child.pid, ...pids])) spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore", timeout: 10_000 });
+    } else if (child.pid) process.kill(-child.pid, sig);
+    else child.kill(sig);
+  } catch {
+    try { child.kill(sig); } catch {}
+  }
+}
+
+/** The process is leaving without the chance to wait (exit, a signal): its call stops, and a closer takes over. */
+function letGoAtExit() {
+  const ctx = holding;
+  holding = null;
+  if (running) stopCall(running);
+  if (!ctx) return;
+  try { fs.rmSync(path.join(holdersDir(ctx.paths), String(process.pid)), { force: true }); } catch {}
+  if (othersHold(ctx.paths)) return;
+  spawnCloser(ctx);
+}
+
+/**
+ * Run one program call on the window, holding its lock (or under the caller's: `held`). Never throws.
+ * @param {{ paths: ReturnType<typeof browserPaths>, browse: string, hold?: boolean, label?: string }} ctx @param {string} program
+ * @param {string[]} args
+ * @param {{ timeoutMs: number, env: Record<string, string>, signal?: AbortSignal, held?: boolean, check?: () => string | null }} o
+ * `check` runs under the lock, right before the call: what it answers is why the call does not run.
+ * @returns {Promise<{ code: number, stdout: string, stderr: string, timedOut: boolean }>}
+ */
+async function driveWindow(ctx, program, args, { timeoutMs, env, signal, held = false, check }) {
+  // Whether something of the call may still run: not once it ended by itself (run.mjs waits for browse.mjs).
+  let leftover = false;
+  const lock = held ? null : await windowLock(ctx.paths, { signal, timeoutMs });
+  if (!held && !lock) {
+    return { code: 1, stdout: "", stderr: signal?.aborted ? "stopped before it started\n" : "another session is still using the foldrun window — try again in a moment\n", timedOut: false };
+  }
+  try {
+    if (!held) {
+      // A Chrome on the window's profile that would not stop takes every call's window and never answers.
+      if (!(await stopStrays(ctx.paths, ctx.browse))) {
+        return { code: 1, stdout: "", stderr: "a foldrun Chrome is running on the window's profile and could not be stopped — quit it, then try again\n", timedOut: false };
+      }
+      if (!forgetStaleRecord(ctx.paths)) {
+        return { code: 1, stdout: "", stderr: "could not tell whether the foldrun window's record is still its Chrome — try again; if it repeats, `foldrun browser reset`\n", timedOut: false };
+      }
+    }
+    // Stopped while it waited for the window: nothing runs.
+    if (signal?.aborted) return { code: 1, stdout: "", stderr: "stopped before it started\n", timedOut: false };
+    const problem = check?.();
+    if (problem) return { code: 1, stdout: "", stderr: problem, timedOut: false };
+    if (ctx.hold) holdWindow(ctx);
+    leftover = true;
+    return await new Promise((resolve) => {
+      // On POSIX its own process group: stopping the call stops what it started (run.mjs starts browse.mjs), and
+      // the group is how the next holder of the lock finds what is left of it.
+      const child = spawn(process.execPath, [program, ...args], { cwd: ctx.paths.work, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+      running = child;
+      galleryDir.set(child, path.dirname(program));
+      let stdout = "";
+      let stderr = "";
+      let timedOut = false;
+      let finished = false;
+      /** @type {NodeJS.Timeout[]} */
+      const later = [];
+      // Asked to stop, then made to, then given up on: the lock is never held by a call that will not end
+      // (what is left of it is stopped before the lock goes).
+      const stop = () => {
+        if (later.length) return;
+        stopCall(child);
+        later.push(setTimeout(() => {
+          stopCall(child, "SIGKILL");
+          later.push(setTimeout(() => done(1, "the call did not stop\n"), 5_000));
+        }, 5_000));
+      };
+      const done = (/** @type {number} */ code, /** @type {string} */ extra = "") => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        for (const t of later) clearTimeout(t);
+        signal?.removeEventListener("abort", stop);
+        if (running === child) running = null;
+        resolve({ code, stdout, stderr: stderr + extra, timedOut });
+      };
+      child.stdout.on("data", (d) => { stdout += d; });
+      child.stderr.on("data", (d) => { stderr += d; });
+      signal?.addEventListener("abort", stop, { once: true });
+      const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+      child.on("error", (err) => done(1, `${err.message}\n`));
+      child.on("close", (code) => {
+        if (!later.length) leftover = false;
+        done(code ?? 1);
+      });
+      if (child.pid) {
+        try {
+          fs.writeFileSync(callFile(ctx.paths), JSON.stringify({ pid: child.pid, dir: path.dirname(program) }));
+        } catch (err) {
+          // Unrecorded, what it leaves could outlive the lock: it does not run.
+          stopCall(child, "SIGKILL");
+          done(1, `not run: the window's call record could not be written (${/** @type {Error} */ (err).message})\n`);
+        }
+      }
     });
-    let stdout = "";
-    let stderr = "";
-    let timedOut = false;
-    child.stdout.on("data", (d) => { stdout += d; });
-    child.stderr.on("data", (d) => { stderr += d; });
-    const timer = setTimeout(() => { timedOut = true; child.kill("SIGTERM"); }, timeoutMs);
-    child.on("error", (err) => { clearTimeout(timer); resolve({ code: 1, stdout, stderr: `${stderr}${err.message}\n`, timedOut }); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? 1, stdout, stderr, timedOut }); });
-  });
+  } finally {
+    // Nothing of the call may outlive the lock: what is left of it is stopped before the next call (and the next
+    // holder tries again if it would not stop).
+    if (leftover) await settleLastCall(ctx.paths);
+    else try { fs.rmSync(callFile(ctx.paths), { force: true }); } catch {}
+    lock?.release();
+  }
 }
 
 /** What the model reads: what happened (stderr, without the session chatter) then the page. */
@@ -425,6 +869,7 @@ async function waitForPerson(ctx, args, { sleep, now }) {
   const deadline = now() + timeout;
   while (now() < deadline) {
     await sleep(3_000);
+    if (ctx.hungUp?.aborted) return textResult("stopped: the app hung up", true);
     if (!(await windowOpen(ctx.paths))) return textResult(CLOSED, true);
     const p = await probe(ctx, args);
     if (p && done(p)) return finish(ctx, `the person is done (${args.reason ?? "their part"}) — now on ${p.url}`);
@@ -471,6 +916,8 @@ export function notHere(name, help) {
   if (/^Optional NAME of a secret/.test(help) || name === "captcha_solver") return `${name} uses a secret from foldrun's vault, which this computer does not have — browse in the cloud for it`;
   if (name === "identity") return "identity names an entry of an agent's web.browse identities, which a session on this computer does not have — pass the settings themselves";
   if (name === "extensions") return "extensions load from a cloud workspace — not on this computer";
+  // A session of its own was a Chrome and a profile of its own here, signed out (FOL-580): there is one window.
+  if (name === "session") return "session: on this computer there is one window, and every call shares it and its sign-ins — leave session out; for a page of its own open a tab, actions [{\"tab\": \"new\", \"label\": \"<name>\", \"url\": \"…\"}], and come back to it with [{\"tab\": \"<name>\"}]";
   // It would write this profile's cookies (HttpOnly too) to a plain file (Codex).
   if (name === "state") return "state saves the window's sign-ins to a file — on this computer the profile keeps them already";
   // A hold the window kept open here cannot keep: its tabs from before are read with no request to refuse (Codex).
@@ -593,39 +1040,23 @@ export function localWebArgv(input, def) {
 
 /**
  * One local `web` call: run.mjs beside browse.mjs, in this window's profile. Never throws.
- * @param {{ browse: string, paths: ReturnType<typeof browserPaths>, label?: string }} ctx @param {string[]} argv
+ * @param {{ browse: string, paths: ReturnType<typeof browserPaths>, label?: string, hold?: boolean }} ctx @param {string[]} argv
  * @param {{ signal?: AbortSignal, timeoutMs?: number, env?: Record<string, string> }} [o]
  */
-export function runLocalWeb(ctx, argv, { signal, timeoutMs = 180_000, env = {} } = {}) {
-  if (signal?.aborted) return Promise.resolve({ code: 1, stdout: "", stderr: "stopped before it started\n", timedOut: false });
+export async function runLocalWeb(ctx, argv, { signal, timeoutMs = 180_000, env = {} } = {}) {
+  if (signal?.aborted) return { code: 1, stdout: "", stderr: "stopped before it started\n", timedOut: false };
   // A link in what a call may upload from or write to could point anywhere on this computer (Codex).
-  // The whole of work/: a call may upload from, or download to, anywhere in it.
-  const link = linkUnder([ctx.paths.work]);
-  if (link) return Promise.resolve({ code: 1, stdout: "", stderr: `not run: ${link === LINK_SCAN_FULL ? `${ctx.paths.work} holds too many files to check for links — clear its outputs/` : `${link} is a link`} — the browser's folder holds only real files\n`, timedOut: false });
-  return new Promise((resolve) => {
-    // The agent's block's defaults: only FOLDRUN_BROWSER_* settings, never the window's own (where it runs, its profile).
-    const own = callEnv(ctx.paths, process.env, ctx.label);
-    // Who drives the window is the caller's to say, never an agent file's (FOL-451).
-    const block = Object.fromEntries(Object.entries(env).filter(([k]) => /^FOLDRUN_BROWSER_[A-Z_]+$/.test(k) && k !== "FOLDRUN_BROWSER_LABEL" && !(k in own)));
-    const child = spawn(process.execPath, [path.join(path.dirname(ctx.browse), "run.mjs"), ...argv], {
-      cwd: ctx.paths.work, env: { ...block, ...own }, stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    let timedOut = false;
-    child.stdout.on("data", (d) => { stdout += d; });
-    child.stderr.on("data", (d) => { stderr += d; });
-    const stop = () => child.kill("SIGTERM");
-    signal?.addEventListener("abort", stop, { once: true });
-    const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
-    const done = (/** @type {number} */ code, /** @type {string} */ extra = "") => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", stop);
-      resolve({ code, stdout, stderr: stderr + extra, timedOut });
-    };
-    child.on("error", (err) => done(1, `${err.message}\n`));
-    child.on("close", (code) => done(code ?? 1));
-  });
+  // The whole of work/: a call may upload from, or download to, anywhere in it. Looked at under the window's
+  // lock, right before the call: no other call is writing there then (FOL-580).
+  const check = () => {
+    const link = linkUnder([ctx.paths.work]);
+    return link ? `not run: ${link === LINK_SCAN_FULL ? `${ctx.paths.work} holds too many files to check for links — clear its outputs/` : `${link} is a link`} — the browser's folder holds only real files\n` : null;
+  };
+  // The agent's block's defaults: only FOLDRUN_BROWSER_* settings, never the window's own (where it runs, its profile).
+  const own = callEnv(ctx.paths, process.env, ctx.label);
+  // Who drives the window is the caller's to say, never an agent file's (FOL-451).
+  const block = Object.fromEntries(Object.entries(env).filter(([k]) => /^FOLDRUN_BROWSER_[A-Z_]+$/.test(k) && k !== "FOLDRUN_BROWSER_LABEL" && !(k in own)));
+  return driveWindow(ctx, path.join(path.dirname(ctx.browse), "run.mjs"), argv, { timeoutMs, env: { ...block, ...own }, signal, check });
 }
 
 /** What linkUnder answers when it could not look at everything: not known to be free of links. */
@@ -683,6 +1114,9 @@ export function serveMcp(context, { version, work = browserPaths(() => path.join
   const cancelled = new Set();
   /** The app driving the window, by the name it gave at initialize (FOL-451): the badge on the page says it. */
   let client = "";
+  /** The app hung up: a wait for the person (up to 15 minutes) ends, so the window is let go once the calls
+   *  already sent are answered — each bounded by its own time (FOL-580). */
+  const hungUp = new AbortController();
   const handle = async (line) => {
     let msg;
     try { msg = JSON.parse(line); } catch { return send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "not JSON — one JSON-RPC message per line" } }); }
@@ -732,7 +1166,8 @@ export function serveMcp(context, { version, work = browserPaths(() => path.join
         }
         const got = await context();
         if ("error" in got) return answer(textResult(got.error, true));
-        const ctx = { ...got, label: client || clientBadge("") };
+        // This app's session uses the window: it closes when the app hangs up, unless another still uses it (FOL-580).
+        const ctx = { ...got, label: client || clientBadge(""), hold: true, hungUp: hungUp.signal };
         try {
           if (params?.name === "web") {
             const web = webTool ? await webTool().catch(() => null) : null;
@@ -775,7 +1210,11 @@ export function serveMcp(context, { version, work = browserPaths(() => path.join
     }
     chain = chain.then(() => handle(line)).catch((err) => { process.stderr.write(`foldrun browser: ${err?.message ?? err}\n`); });
   });
-  return new Promise((resolve) => rl.on("close", () => chain.then(() => resolve(0))));
+  // The app hung up: the session is over, and the window goes with it unless another session uses it (FOL-580).
+  return new Promise((resolve) => rl.on("close", () => {
+    hungUp.abort();
+    chain.then(() => letGoWindow()).catch(() => {}).then(() => resolve(0));
+  }));
 }
 
 // ---------------------------------------------------------------- the command
@@ -839,6 +1278,9 @@ export async function browserCmd(positional, flags, deps) {
         const p = await program({ refresh: false });
         return p.browse && deps.readFrontmatter ? localWebDefinition(p.browse, await deps.readFrontmatter()) : null;
       };
+      // An app that quits may stop the server with a signal rather than hang up: leaving through exit lets the
+      // window go as hanging up does (FOL-580).
+      for (const sig of /** @type {const} */ (["SIGTERM", "SIGHUP", "SIGINT"])) process.once(sig, () => process.exit(0));
       return serveMcp(context, { version: deps.version, work: paths.work, webTool, here: () => import("./web-here.mjs") });
     }
 
@@ -902,15 +1344,30 @@ export async function browserCmd(positional, flags, deps) {
     case "reset": {
       if (!(await deps.sureToDelete(flags, "browser reset", `the foldrun browser's profile at ${paths.chrome} — every site signed in there is signed out`))) return 1;
       const ctx = await ready({ refresh: false });
-      const live = liveRecord(paths);
-      // A Chrome still running on the profile keeps its sign-ins and writes
-      // them back: it stops first, or nothing is removed.
-      if (!(await stopLive(paths, "error" in ctx ? null : ctx))) {
-        console.log(`\n  ${c.red("✗")} the foldrun Chrome window is still open${live?.pid ? ` (pid ${live.pid})` : ""} — close it, then run \`foldrun browser reset\` again; nothing was removed\n`);
+      // No call starts on the window while its profile goes (FOL-580): the lock is held from the stop to the delete.
+      const lock = await windowLock(paths, { timeoutMs: 120_000 });
+      if (!lock) {
+        console.log(`\n  ${c.red("✗")} a session is still using the foldrun window — run \`foldrun browser reset\` again when it is done; nothing was removed\n`);
         return 1;
       }
-      fs.rmSync(paths.chrome, { recursive: true, force: true });
-      if (live && live.root !== paths.chrome) fs.rmSync(live.root, { recursive: true, force: true });
+      try {
+        const live = liveRecord(paths);
+        // A Chrome still running on the profile keeps its sign-ins and writes
+        // them back: it stops first, or nothing is removed.
+        if (!(await stopLive(paths, "error" in ctx ? null : ctx))) {
+          console.log(`\n  ${c.red("✗")} the foldrun Chrome window is still open${live?.pid ? ` (pid ${live.pid})` : ""} — close it, then run \`foldrun browser reset\` again; nothing was removed\n`);
+          return 1;
+        }
+        if (!(await stopStrays(paths))) {
+          console.log(`\n  ${c.red("✗")} a foldrun Chrome is still running on the profile — quit it, then run \`foldrun browser reset\` again; nothing was removed\n`);
+          return 1;
+        }
+        fs.rmSync(paths.chrome, { recursive: true, force: true });
+        // And the temp folder's, where older galleries kept theirs: no sign-in is left behind.
+        for (const root of liveRoots(paths)) if (root !== paths.chrome) fs.rmSync(root, { recursive: true, force: true });
+      } finally {
+        lock.release();
+      }
       console.log(`\n  ${c.green("✓")} profile removed — the next window starts signed out\n`);
       return 0;
     }

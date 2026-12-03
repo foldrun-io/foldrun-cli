@@ -72,6 +72,22 @@ function home() {
   fs.writeFileSync(path.join(pw, "package.json"), JSON.stringify({ name: "playwright", version: "1.63.0" }));
   return dir;
 }
+/** A stand-in Chrome: the system says the process runs Chrome's program — on macOS a shell as the program inside
+ *  a Google Chrome.app, on Linux a copy of the shell named chrome — looping, its command line naming `args`. */
+function fakeChrome(...args: string[]) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "fake-chrome-"));
+  const shell = fs.existsSync("/bin/bash") ? "/bin/bash" : "/usr/bin/bash";
+  let exe = path.join(bin, "chrome");
+  if (process.platform === "darwin") {
+    exe = path.join(bin, "Google Chrome.app", "Contents", "MacOS", "Google Chrome");
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
+    fs.symlinkSync(shell, exe);
+  } else {
+    fs.copyFileSync(shell, exe);
+    fs.chmodSync(exe, 0o755);
+  }
+  return spawn(exe, ["-c", "while :; do sleep 0.2; done", ...args], { stdio: "ignore" });
+}
 const fakeBrowse = `// install hint: npm i -g playwright@1.63.0
 console.log(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: Object.keys(process.env).filter((k) => /FOLDRUN|TOKEN|KEY/.test(k)).sort(), label: process.env.FOLDRUN_BROWSER_LABEL ?? null }));
 `;
@@ -164,7 +180,7 @@ test("browser reset stops the window's Chrome first, and never a process that is
   // A Chrome that is ours (its command line names the profile), signed out so
   // the program cannot close it: it is stopped before the profile goes.
   fs.mkdirSync(path.join(live, "profile"), { recursive: true });
-  const ours = hold(`--user-data-dir=${path.join(live, "profile")}`);
+  const ours = fakeChrome(`--user-data-dir=${path.join(live, "profile")}`);
   fs.writeFileSync(path.join(live, "live.json"), JSON.stringify({ pid: ours.pid, endpoint: "http://127.0.0.1:9" }));
   await new Promise((r) => setTimeout(r, 300));
   const r2 = await cli(["browser", "reset", "--yes"], { env: { FOLDRUN_HOME: dir } });
@@ -400,4 +416,248 @@ test("browser mcp: web_search and web_fetch run from this computer under the clo
   assert.match(answers.get(3).result.content[0].text, /local network — refused/);
   assert.match(answers.get(4).result.content[0].text, /needs url/);
   assert.match(answers.get(5).result.content[0].text, /needs query/);
+});
+
+// ------------------------------------------------- one window (FOL-580)
+// A tester's Claude Desktop had four Chromes in the Dock after one task (29 Nov 2026): every web call that named its
+// own `session` started a Chrome of its own, signed out. Proven on a Mac with real Chrome before (4 calls, 4 Chromes,
+// 4 profiles) and after (1); these hold what the CLI decides.
+
+const { profileChromes, stopStrays, letGoWindow, serveMcp } = await import("../src/browser.mjs");
+
+/** run.mjs (and browse.mjs) that log each call's argv with its start and end, taking `ms` to run. */
+function loggingGallery(ms = 0) {
+  const dir = webGallery();
+  const log = path.join(dir, "calls.log");
+  const prog = `const ARGS = { "browse": [ "url", "mode", "actions", "session", "live" ] };
+import fs from "node:fs";
+const t0 = Date.now();
+await new Promise((r) => setTimeout(r, ${ms}));
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), pid: process.pid, t0, t1: Date.now() }) + "\\n");
+console.log("ok");
+`;
+  fs.writeFileSync(path.join(dir, "run.mjs"), prog);
+  fs.writeFileSync(path.join(dir, "browse.mjs"), prog);
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+  return { dir, calls, browse: path.join(dir, "browse.mjs") };
+}
+const homePaths = () => {
+  const paths = browserPaths(() => fs.mkdtempSync(path.join(os.tmpdir(), "one-window-")));
+  fs.mkdirSync(paths.work, { recursive: true });
+  return paths;
+};
+const until = async (ok: () => boolean, ms = 8000) => { for (const t = Date.now(); !ok() && Date.now() - t < ms;) await new Promise((r) => setTimeout(r, 100)); return ok(); };
+
+test("FOL-580: a session is never a browser of its own — it is refused by name, and not offered", () => {
+  const { dir } = loggingGallery();
+  const d = localWebDefinition(path.join(dir, "browse.mjs"), readFrontmatter)!;
+  assert.equal("session" in d.input_schema.properties, false, "browse.mjs starts a Chrome and a profile per session name");
+  assert.match((localWebArgv({ action: "browse", url: "https://example.com", session: "prices" }, d) as any).problem, /^session: on this computer there is one window/);
+  assert.match(String(notHere("session", "")), /\{"tab": "new", "label"/, "it says how to have a page of its own");
+});
+
+test("FOL-580: calls on the window take turns across processes, and one that cannot get it in its time says so", { skip: process.platform === "win32" }, async () => {
+  const g = loggingGallery(600);
+  const paths = homePaths();
+  const url = new URL("../src/browser.mjs", import.meta.url).href;
+  const one = () => new Promise<number>((resolve) => {
+    const p = spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); const r = await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)} }, ["--action", "browse"]); process.exit(r.code);`], { stdio: "ignore", env: process.env });
+    p.on("close", (code) => resolve(code ?? 1));
+  });
+  assert.deepEqual(await Promise.all([one(), one(), one()]), [0, 0, 0]);
+  const calls = g.calls().sort((x: any, y: any) => x.t0 - y.t0);
+  assert.equal(calls.length, 3);
+  for (let i = 1; i < calls.length; i++) assert.ok(calls[i].t0 >= calls[i - 1].t1, `calls overlapped: ${JSON.stringify(calls)}`);
+  assert.ok(!fs.existsSync(paths.chrome) || !fs.readdirSync(paths.chrome).some((n) => n.startsWith("window")), "the lock is beside the profile, so reset cannot delete it under a call");
+  const slow = loggingGallery(1500);
+  const long = runLocalWeb({ browse: slow.browse, paths }, ["--action", "browse"], {});
+  await new Promise((r) => setTimeout(r, 300));
+  const shut: any = await runLocalWeb({ browse: slow.browse, paths }, ["--action", "browse"], { timeoutMs: 300 });
+  assert.match(shut.stderr, /another session is still using the foldrun window/);
+  await long;
+  assert.equal(slow.calls().length, 1);
+});
+
+test("FOL-580: a Chrome on the window's profiles that no record names is stopped before a call — never a helper or another program", { skip: process.platform === "win32" }, async () => {
+  const g = loggingGallery();
+  const paths = homePaths();
+  const profile = (name: string) => path.join(paths.chrome, `live-${name}`, "profile");
+  fs.mkdirSync(profile("live"), { recursive: true });
+  // Another program whose command line only says Google Chrome (a script run by the shell) is not Chrome.
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "not-chrome-"));
+  const script = path.join(bin, "Google Chrome");
+  fs.writeFileSync(script, "while :; do sleep 0.2; done\n");
+  const alive = (p: ReturnType<typeof spawn>) => p.exitCode === null && p.signalCode === null;
+  const stray = fakeChrome(`--user-data-dir=${profile("live")}`);
+  const oldSession = fakeChrome(`--user-data-dir=${profile("prices")}`);
+  const helper = fakeChrome("--type=renderer", `--user-data-dir=${profile("live")}`);
+  const notChrome = spawn("/bin/sh", [script, `--user-data-dir=${profile("live")}`], { stdio: "ignore" });
+  const elsewhere = fakeChrome(`--user-data-dir=${profile("live")}-x`);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual((profileChromes(paths.chrome) ?? []).map((c) => c.pid).sort(), [stray.pid, oldSession.pid].sort());
+  const r: any = await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(await until(() => !alive(stray) && !alive(oldSession)), "an unrecorded window and one a session opened before are stopped");
+  assert.ok(alive(helper) && alive(notChrome) && alive(elsewhere), "never a helper, another program or another profile");
+  for (const p of [helper, notChrome, elsewhere]) p.kill("SIGKILL");
+  // While the record names the running window, it is left alone.
+  const window = fakeChrome(`--user-data-dir=${profile("live")}`);
+  fs.writeFileSync(path.join(paths.chrome, "live-live", "live.json"), JSON.stringify({ pid: window.pid, endpoint: "http://127.0.0.1:9" }));
+  await new Promise((res) => setTimeout(res, 300));
+  await stopStrays(paths);
+  assert.equal(alive(window), true);
+  window.kill("SIGKILL");
+  // What the system says each process runs, then its command line: a program merely named Google Chrome (a
+  // shell linked under that name, a script) is not Chrome.
+  const ps = (comm: string, args: string) => ((_: string, a: string[]) => ({ status: 0, stdout: a.includes("pid=,comm=") ? comm : args })) as any;
+  assert.deepEqual(profileChromes("/p", "darwin", ps(
+    " 12 /A/Google Chrome.app/Contents/MacOS/Google Chrome\n 13 /A/Google Chrome Helper (GPU)\n 14 /usr/bin/node\n 15 /x/Chromium.app/Contents/MacOS/Chromium\n 16 /x/Chromium.app/Contents/MacOS/Chromium\n 17 /bin/sh\n 18 /t/Google Chrome\n",
+    " 12 /A/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/p/live-live/profile --no-first-run\n 13 /A/Helper --type=gpu --user-data-dir=/p/live-live/profile\n 14 /usr/bin/node --user-data-dir=/p/live-live/profile\n 15 /x/Chromium.app/Contents/MacOS/Chromium --user-data-dir=/p/live-a/profile\n 16 /x/Chromium.app/Contents/MacOS/Chromium --user-data-dir=/p/live-a/b/profile\n 17 /bin/sh /t/Google Chrome --user-data-dir=/p/live-live/profile\n 18 /t/Google Chrome -c loop --user-data-dir=/p/live-live/profile\n",
+  )), [{ pid: 12, profile: "/p/live-live/profile" }, { pid: 15, profile: "/p/live-a/profile" }]);
+  // Linux: the file /proc says it runs, links resolved (a shell linked as chrome is the shell).
+  const exes: Record<number, string> = { 21: "/opt/google/chrome/chrome", 22: "/usr/bin/bash", 23: "/opt/google/chrome/chrome (deleted)" };
+  assert.deepEqual(profileChromes("/p", "linux", ps("", " 21 /opt/google/chrome/chrome --user-data-dir=/p/live-live/profile\n 22 /t/chrome --user-data-dir=/p/live-live/profile\n 23 chrome --user-data-dir=/p/live-b/profile\n 24 chrome --user-data-dir=/p/live-c/profile\n"), (pid: number) => { if (!exes[pid]) throw Object.assign(new Error("gone"), { code: "ENOENT" }); return exes[pid]; }),
+    [{ pid: 21, profile: "/p/live-live/profile" }, { pid: 23, profile: "/p/live-b/profile" }]);
+  // On the window's profile and what it runs cannot be read: not known (reset keeps the profile), never "none".
+  const denied = (() => { throw Object.assign(new Error("denied"), { code: "EACCES" }); });
+  assert.equal(profileChromes("/p", "linux", ps("", " 31 chrome --user-data-dir=/p/live-live/profile\n"), denied), null);
+  assert.equal(profileChromes("C:\\p", "win32", ps("", "9\t\t\"chrome.exe\" --user-data-dir=C:\\p\\live-live\\profile\r\n")), null);
+  const win = '7\tC:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\t"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir=C:\\p\\live-live\\profile --no-first-run\r\n8\tC:\\t\\evil.exe\t"C:\\t\\chrome.exe" --user-data-dir=C:\\p\\live-live\\profile\r\n';
+  assert.deepEqual(profileChromes("C:\\p", "win32", ps(win, win)), [{ pid: 7, profile: "C:\\p\\live-live\\profile" }]);
+  assert.deepEqual(profileChromes("c:\\P", "win32", ps(win, win)), [{ pid: 7, profile: "C:\\p\\live-live\\profile" }], "Windows paths ignore letter case");
+  const upper = win.replace("live-live\\profile --no", "LIVE-live\\Profile --no");
+  assert.equal(profileChromes("c:\\P", "win32", ps(upper, upper))?.length, 1);
+  assert.equal(profileChromes("/p", "darwin", (() => ({ status: 1, stdout: "" })) as any), null);
+});
+
+test("FOL-580: the window closes when the last session that used it ends, not while another still uses it", { skip: process.platform === "win32" }, async () => {
+  const g = loggingGallery();
+  const paths = homePaths();
+  const live = path.join(paths.chrome, "live-live");
+  fs.mkdirSync(live, { recursive: true });
+  const alive = (p: ReturnType<typeof spawn>) => p.exitCode === null && p.signalCode === null;
+  // A running window: a stand-in Chrome on the window's profile, named by the record.
+  const open = () => {
+    const chrome = fakeChrome(`--user-data-dir=${path.join(live, "profile")}`);
+    fs.writeFileSync(path.join(live, "live.json"), JSON.stringify({ pid: chrome.pid, endpoint: "http://127.0.0.1:9" }));
+    return chrome;
+  };
+  let chrome = open();
+  const { PassThrough } = await import("node:stream");
+  const session = async (others: number[]) => {
+    const holders = path.join(paths.home, "holders");
+    fs.mkdirSync(holders, { recursive: true });
+    for (const pid of others) fs.writeFileSync(path.join(holders, String(pid)), `${pid}\n`);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const done = serveMcp(async () => ({ browse: g.browse, paths }), { input, output, work: paths.work });
+    const n = g.calls().length;
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "browser_read", arguments: {} } })}\n`);
+    await until(() => g.calls().length > n);
+    input.end();
+    await done;
+  };
+  await new Promise((r) => setTimeout(r, 300));
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  await session([other.pid!]);
+  assert.deepEqual(g.calls().map((c: any) => c.argv.slice(-2)), [["--mode", "aria"]], "another session still uses the window: it stays");
+  assert.ok(alive(chrome));
+  other.kill("SIGKILL");
+  await new Promise((r) => setTimeout(r, 200));
+  await session([]);
+  assert.deepEqual(g.calls().map((c: any) => c.argv.slice(-2)).slice(1), [["--mode", "aria"], ["--live", "end"]], "the last session out closes it");
+  assert.ok(await until(() => !alive(chrome)), "a window the program did not close is stopped");
+  assert.deepEqual(fs.readdirSync(path.join(paths.home, "holders")), [], "a dead session's hold is cleared");
+  await letGoWindow();
+  // A record whose pid is now another program's: the program is never told to close what its endpoint names.
+  const stranger = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  fs.writeFileSync(path.join(live, "live.json"), JSON.stringify({ pid: stranger.pid, endpoint: "http://127.0.0.1:9" }));
+  const before = g.calls().length;
+  await session([]);
+  assert.deepEqual(g.calls().slice(before).map((c: any) => c.argv.slice(-2)), [["--mode", "aria"]], "no close for a record that is not our Chrome");
+  assert.ok(alive(stranger));
+  stranger.kill("SIGKILL");
+  await letGoWindow();
+  // A session that leaves without waiting (koder exiting, the app's signal): a closer outlives it and closes the window.
+  chrome = open();
+  await new Promise((r) => setTimeout(r, 300));
+  const url = new URL("../src/browser.mjs", import.meta.url).href;
+  await new Promise<void>((resolve) => {
+    const p = spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)}, hold: true }, ["--action", "browse"]); process.exit(0);`], { stdio: "ignore", env: process.env });
+    p.on("close", () => resolve());
+  });
+  assert.ok(await until(() => g.calls().filter((c: any) => c.argv.includes("end")).length === 2, 30_000), `the closer ran: ${JSON.stringify(g.calls())}`);
+  assert.ok(await until(() => !alive(chrome), 30_000), "and the window is gone");
+  // Ended by a signal it does not answer (koder has no SIGHUP handler): the window still goes.
+  chrome = open();
+  await new Promise((r) => setTimeout(r, 300));
+  await new Promise<void>((resolve) => {
+    const p = spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)}, hold: true }, ["--action", "browse"]); console.log("held"); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"], env: process.env });
+    p.stdout!.on("data", () => p.kill("SIGHUP"));
+    p.on("close", (_code, sig) => { assert.equal(sig, "SIGHUP", "it still ends as the signal would"); resolve(); });
+  });
+  assert.ok(await until(() => g.calls().filter((c: any) => c.argv.includes("end")).length === 3, 30_000), `the closer ran after a signal: ${JSON.stringify(g.calls())}`);
+  assert.ok(await until(() => !alive(chrome), 30_000));
+});
+
+test("FOL-580: when the app hangs up, a wait for the person ends, and what is left of a call never outlives the lock", { skip: process.platform === "win32" }, async () => {
+  // The page reads back the same address on every look: the person never finishes.
+  const dir = webGallery();
+  fs.writeFileSync(path.join(dir, "browse.mjs"), `console.log(JSON.stringify([{ value: "https://a.example/" }]));\n`);
+  const paths = homePaths();
+  const live = path.join(paths.chrome, "live-live");
+  fs.mkdirSync(live, { recursive: true });
+  // Recorded as running (this test's own pid: never ours, so nothing closes it), its endpoint not answering.
+  fs.writeFileSync(path.join(live, "live.json"), JSON.stringify({ pid: process.pid, endpoint: "http://127.0.0.1:9" }));
+  const { PassThrough } = await import("node:stream");
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const done = serveMcp(async () => ({ browse: path.join(dir, "browse.mjs"), paths }), { input, output, work: paths.work });
+  input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "browser_wait_for_person", arguments: { reason: "sign in", timeout_seconds: 900 } } })}\n`);
+  await new Promise((r) => setTimeout(r, 1000));
+  const t = Date.now();
+  input.end();
+  await done;
+  assert.ok(Date.now() - t < 8_000, `hanging up waited ${Date.now() - t} ms for the person`);
+  assert.match(String(output.read() ?? ""), /stopped: the app hung up/);
+  await letGoWindow();
+  // A holder that died mid-call leaves its call's group running: the next holder of the lock stops it first.
+  const g = loggingGallery();
+  fs.writeFileSync(path.join(g.dir, "left.mjs"), "setTimeout(() => {}, 30000);\n");
+  const leftover = spawn(process.execPath, [path.join(g.dir, "left.mjs")], { stdio: "ignore", detached: true });
+  fs.writeFileSync(path.join(paths.home, "window.call"), JSON.stringify({ pid: leftover.pid, dir: g.dir }));
+  const bystander = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  await new Promise((r) => setTimeout(r, 300));
+  const r: any = await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(await until(() => leftover.exitCode !== null || leftover.signalCode !== null), "the call a dead holder left is stopped before the next one");
+  assert.ok(g.calls().length === 1);
+  assert.ok(bystander.exitCode === null && bystander.signalCode === null, "never a process that is not the gallery's");
+  bystander.kill("SIGKILL");
+  assert.ok(!fs.existsSync(path.join(paths.home, "window.call")), "a finished call leaves nothing to settle");
+  // A record cut short (a crash while writing it): not free while it is recent, forgotten once no call could still act.
+  const rec = path.join(paths.home, "window.call");
+  fs.writeFileSync(rec, "{}");
+  assert.match((await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"], { timeoutMs: 500 }) as any).stderr, /another session is still using/);
+  fs.writeFileSync(rec, '{"pid": 12');
+  const held: any = await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"], { timeoutMs: 500 });
+  assert.match(held.stderr, /another session is still using the foldrun window/);
+  const old = new Date(Date.now() - 10 * 60_000);
+  fs.utimesSync(rec, old, old);
+  const free: any = await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"]);
+  assert.equal(free.code, 0, free.stderr);
+});
+
+test("FOL-580: a call that will not stop when its time is up is made to, and the window is free again", { skip: process.platform === "win32" }, async () => {
+  const g = loggingGallery();
+  // A program that ignores being asked to stop.
+  fs.writeFileSync(path.join(g.dir, "run.mjs"), `process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);\n`);
+  const paths = homePaths();
+  const t = Date.now();
+  const r: any = await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"], { timeoutMs: 300 });
+  assert.equal(r.timedOut, true);
+  assert.ok(Date.now() - t < 9_000, `took ${Date.now() - t} ms`);
+  fs.writeFileSync(path.join(g.dir, "run.mjs"), `console.log("ok");\n`);
+  const next: any = await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"], { timeoutMs: 5_000 });
+  assert.equal(next.code, 0, next.stderr);
 });
