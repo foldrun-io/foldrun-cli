@@ -181,3 +181,23 @@ test("a websocket tool: --message is what the test sends once the socket is open
   assert.equal(body.message, '{"type":"ping"}');
   assert.equal("operation" in body, false);
 });
+
+test("a grpc tool: --operation names the Service/Method, key=value its request's fields (FOL-680)", async () => {
+  const s = await serve({
+    [route]: () => ({
+      ok: true,
+      transport: "http",
+      summary: "/billing.v1.Invoices/GetInvoice → OK",
+      detail: '{"id":"inv_1"}',
+      ms: 40,
+      missingSecrets: [],
+    }),
+  });
+  const r = await at(s.url, "tool", "test", "serp_check", "--to", "rank-desk", "--operation", "Invoices/GetInvoice", "id=inv_1");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /GetInvoice → OK/);
+  const body = JSON.parse(s.seen.find((x) => x.method === "POST")!.body);
+  assert.equal(body.operation, "Invoices/GetInvoice");
+  assert.deepEqual(body.args, { id: "inv_1" });
+});

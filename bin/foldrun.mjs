@@ -465,7 +465,7 @@ Options
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
-  --transport <k>           tool new: script (default), http, mcp, graphql or websocket
+  --transport <k>           tool new: script (default), http, mcp, graphql, websocket or grpc
   --language <l>            tool new, source new, library new: the script's language — javascript, python, bash
   --task "<text>"           run, invoke, flow run, agent run: the instruction for a manual run; code: one turn, then exit
   --no-task                 agent run: start it with no instruction — the agent works from its own prompt alone
@@ -529,7 +529,7 @@ Options
   --description "<text>"    agent link: what a --subagent is for, when its file has no description:; agent new --platform: its one line
   --model <tier>            agent new --platform: fast, default or max
   --pattern <p>             flow new --platform: pipeline (default), review-loop, fan-out, debate or router
-  --template <t>            tool new --platform, source new, library new: a transport (script, http, mcp, graphql, websocket) or a gallery entry to start from
+  --template <t>            tool new --platform, source new, library new: a transport (script, http, mcp, graphql, websocket, grpc) or a gallery entry to start from
   --list                    agent import: list what could be imported, import nothing
   --history                 status --platform: the daily uptime and incidents, not just now
   --eval <name>             promote: the eval file to write to (default <target>-regressions)
@@ -601,7 +601,7 @@ Options
   --account                 secrets: account scope instead of the project's
   --wait                    invoke, agent run: hold on and print the result
   --path <p>                tool test: the path an http tool should probe, appended to its base:
-  --operation <name>        tool test: the named query a graphql tool runs, its variables as key=value
+  --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.call, tool.result, step.start, step.end, or delivery (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.call or tool.result hook sees — Bash, Write|Edit, mcp__* (default all)
   --library                 hook add, hook rm: in the account library (every project), not this project
