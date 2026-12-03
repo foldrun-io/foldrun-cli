@@ -12597,7 +12597,9 @@ async function mcpCmd(positional, flags) {
     }
     return tokenFor(url, flags);
   };
-  const apiPath = `/v1/mcp${flags["read-only"] === true ? "?readonly=1" : ""}`;
+  // --fixed-tools: only the fixed tools, not one tool per flow and agent (FOL-684).
+  const query = [flags["read-only"] === true ? "readonly=1" : "", flags["fixed-tools"] === true ? "targets=0" : ""].filter(Boolean).join("&");
+  const apiPath = `/v1/mcp${query ? `?${query}` : ""}`;
   // Long tool calls (a run's whole record) get longer than a CLI read.
   const seconds = explicitTimeout(flags) ?? 120;
   /** The revision `initialize` settled on, sent on every later request. */
@@ -34101,8 +34103,8 @@ function printPreview(p, rel) {
  *   a2a publish <flow> [--to <ws>] [--name --description --example … --public-card|--private-card] [--accept-risk <agent,…>|--clear-accept-risk]
  *   a2a unpublish <flow> [--to <ws>]            publish: false, the rest of a2a: kept
  *   a2a card <flow> --to <ws>                   the card's URL, then the card
- *   a2a call <card-url> "<text>" [--data <json|@file>] [--context <id>] [--no-wait] [--max-wait <s>]
- *   a2a status <task-id> --card <url>
+ *   a2a call <card-url> "<text>" [--data <json|@file>] [--context <id>] [--no-wait] [--max-wait <s>] [--stream]
+ *   a2a status <task-id> --card <url> [--stream [--max-wait <s>]]
  *   a2a cancel <task-id> --card <url> [--yes]
  *
  * Publishing is an edit of the flow's `a2a:` frontmatter — here, or with
@@ -34408,6 +34410,137 @@ function a2aData(value) {
   }
 }
 
+/** Core's streaming A2A client (FOL-225), or a clear refusal from an older core. */
+function a2aStreaming(A, what) {
+  if (["streamMessage", "subscribeTask", "applyStreamEvent"].some((f) => typeof A[f] !== "function")) {
+    throw new Error(`\`foldrun a2a ${what} --stream\` needs an @foldrun/core with the A2A streaming client — this install's is older; update foldrun (npm i -g foldrun@latest), or leave out --stream to poll`);
+  }
+}
+
+/**
+ * Follow a stream of task events (SendStreamingMessage, SubscribeToTask):
+ * each change of state said as it comes (--json: one event per line), the
+ * task they add up to handed back. Past `maxWait` seconds the stream is let
+ * go — the task goes on — and the task as it stood is answered.
+ */
+/** @param {any} A @param {any} events @param {any} flags @param {AbortController} stop @param {any} [prev] */
+async function a2aFollowStream(A, events, flags, stop, prev = null) {
+  /** @type {any} */
+  let task = prev;
+  /** @type {string | null} */
+  let said = prev ? `${prev.status.state}\n${prev.status.message ? A.replyText({ message: prev.status.message }) : ""}` : null;
+  try {
+  for await (const e of events) {
+    if (flags.json === true) console.log(JSON.stringify(e));
+    if (e.message && !task) {
+      if (flags.json !== true) console.log(`\n${a2aIndented(A.replyText({ message: e.message }))}\n`);
+      return { message: e.message };
+    }
+    const firstTask = !task && e.task;
+    task = A.applyStreamEvent(task, e);
+    if (!task) continue;
+    // The id first, before anything can break, as the polling path does:
+    // a dropped stream still leaves the task in hand.
+    if (firstTask && flags.json !== true) console.error(`  ${c.dim(`task ${printable(task.id)} — following it live (Ctrl-C leaves it running)`)}`);
+    // Said when the state OR its sentence changes: a run reaching a gate
+    // stays working, and "waiting for a person" is what someone must act on.
+    const note = task.status.message ? A.replyText({ message: task.status.message }) : "";
+    const now = `${task.status.state}\n${note}`;
+    if (flags.json !== true && now !== said) {
+      said = now;
+      const state = task.status.state;
+      console.error(`  ${a2aStateMark(state)} ${a2aStateWord(state)}${note && !A.TERMINAL_STATES.has(state) ? c.dim(` — ${printable(note).split("\n")[0].slice(0, 200)}`) : ""}`);
+    }
+    // Ended, or waiting on the caller (input or auth required): the command
+    // answers now, as the polling path does, so the caller can act.
+    if (A.TERMINAL_STATES.has(task.status.state) || A.INTERRUPTED_STATES?.has?.(task.status.state)) break;
+  }
+  } catch (err) {
+    // The task as far as this stream got, for whoever picks it up again.
+    if (err && typeof err === "object") /** @type {any} */ (err).lastTask = task;
+    throw err;
+  }
+  if (stop.signal.aborted && flags.json !== true && task) console.error(`  ${c.dim("stopped following — the task goes on")}`);
+  return { task };
+}
+
+/**
+ * Follow to the end: a stream the server closes before the task ends (its
+ * own lifetime cap, a proxy) is picked up again with SubscribeToTask while
+ * the caller's deadline lasts; a task that ended in between is read with
+ * GetTask.
+ */
+async function a2aFollowToEnd(A, conn, endpoint, events, flags, stop) {
+  /** A dropped connection or a stream that broke: not the agent's answer.
+   *  Only these are tried again; a refusal or a bad answer ends the command. */
+  const transport = (err) => err instanceof A.A2AError && err.code === null && !err.refused;
+  /** @type {any} */
+  let got;
+  let backoff = 1000;
+  let broke = 0; // breaks in a row: past five the remote is not coming back
+  try {
+    got = await a2aFollowStream(A, events, flags, stop);
+  } catch (err) {
+    if (!transport(err) || !/** @type {any} */ (err).lastTask) throw err;
+    got = { task: /** @type {any} */ (err).lastTask };
+    if (flags.json !== true) console.error(`  ${c.dim("the stream broke — following again")}`);
+  }
+  const open = (t) => t && !A.TERMINAL_STATES.has(t.status.state) && !A.INTERRUPTED_STATES?.has?.(t.status.state);
+  for (let again = 0; open(got.task) && !stop.signal.aborted && again < 1000; again++) {
+    try {
+      const more = await a2aFollowStream(A, A.subscribeTask(conn, endpoint, got.task.id, { signal: stop.signal }), flags, stop, got.task);
+      if (more.task) got = more;
+      backoff = 1000;
+      broke = 0;
+    } catch (err) {
+      const e = /** @type {any} */ (err);
+      if (transport(e) && ++broke <= 5) {
+        if (e.lastTask) got = { task: e.lastTask };
+        if (flags.json !== true) console.error(`  ${c.dim(`the stream broke — following again in ${Math.round(backoff / 1000)}s`)}`);
+        if ((await a2aUntilStopped(new Promise((r) => setTimeout(() => r(true), backoff)), stop)) === null) break;
+        backoff = Math.min(backoff * 2, 30_000);
+        continue;
+      }
+      if (e?.code !== -32004) throw err;
+      const read = await a2aUntilStopped(A.getTask(conn, endpoint, got.task.id), stop);
+      if (read === null) break; // the deadline or Ctrl-C: the task as last seen
+      got = { task: read };
+      if (flags.json === true) console.log(JSON.stringify({ task: got.task }));
+    }
+  }
+  return got;
+}
+
+/** A read that gives way to the follow's own deadline and Ctrl-C: its
+ *  answer, or null when `stop` fired first. */
+function a2aUntilStopped(promise, stop) {
+  if (stop.signal.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const off = () => resolve(null);
+    stop.signal.addEventListener("abort", off, { once: true });
+    promise.then(
+      (v) => {
+        stop.signal.removeEventListener("abort", off);
+        resolve(v);
+      },
+      (e) => {
+        stop.signal.removeEventListener("abort", off);
+        if (stop.signal.aborted) resolve(null);
+        else reject(e);
+      },
+    );
+  });
+}
+
+/** An AbortController that fires after `seconds` (none for 0) and on Ctrl-C. */
+function a2aStreamStop(seconds) {
+  const stop = new AbortController();
+  const timer = seconds > 0 ? setTimeout(() => stop.abort(), seconds * 1000) : null;
+  const onInt = () => stop.abort();
+  process.once("SIGINT", onInt);
+  return { stop, done: () => { if (timer) clearTimeout(timer); process.off("SIGINT", onInt); } };
+}
+
 async function a2aCallCmd(cardArg, text, flags) {
   const u = a2aCardUrl(cardArg, "call <card-url> \"<text>\"");
   if (!text.trim()) throw new Error("what should it do? `foldrun a2a call <card-url> \"<text>\"` — the text is the message");
@@ -34417,9 +34550,39 @@ async function a2aCallCmd(cardArg, text, flags) {
   const maxWait = flags["max-wait"] === undefined ? 300 : Number(flags["max-wait"]);
   if (!Number.isFinite(maxWait) || maxWait < 0) throw new Error("--max-wait takes seconds, 0 or more");
   const wait = flags["no-wait"] !== true && flags["return-immediately"] !== true && maxWait > 0;
+  const stream = flags.stream === true;
+  if (stream) a2aStreaming(A, "call");
   let task;
   try {
     const endpoint = await A.fetchCard(conn);
+    // --no-wait, --return-immediately and --max-wait 0 mean the same with
+    // --stream as without: send, answer the task as it is, follow nothing.
+    if (stream && wait && endpoint.streaming) {
+      const { stop, done } = a2aStreamStop(maxWait);
+      let got;
+      try {
+        got = await a2aFollowToEnd(
+          A,
+          conn,
+          endpoint,
+          A.streamMessage(conn, endpoint, {
+            messageId: crypto.randomUUID(),
+            text,
+            ...(data !== undefined ? { data } : {}),
+            ...(typeof flags.context === "string" ? { contextId: flags.context } : {}),
+          }, { signal: stop.signal }),
+          flags,
+          stop,
+        );
+      } finally {
+        done();
+      }
+      if (got.message) return 0;
+      if (!got.task) throw new Error(`${u.host} closed the stream before it named a task`);
+      if (flags.json !== true) a2aPrintTask(got.task, A, u.href);
+      return a2aExitCode("call", got.task, A.TERMINAL_STATES);
+    }
+    if (stream && wait && flags.json !== true) console.error(`  ${c.dim(`${u.host} does not stream (its card says no capabilities.streaming) — polling instead`)}`);
     const sent = await A.sendMessage(conn, endpoint, {
       messageId: crypto.randomUUID(),
       text,
@@ -34457,9 +34620,34 @@ async function a2aTaskCmd(verb, taskId, flags) {
     console.log(`\n  ${c.dim("nothing cancelled")}\n`);
     return 1;
   }
+  const stream = flags.stream === true;
+  if (stream && verb !== "status") throw new Error("--stream follows a task: `foldrun a2a status <task-id> --card <url> --stream`");
+  if (stream) a2aStreaming(A, "status");
   let task;
   try {
     const endpoint = await A.fetchCard(conn);
+    const maxWait = flags["max-wait"] === undefined ? 300 : Number(flags["max-wait"]);
+    if (!Number.isFinite(maxWait) || maxWait < 0) throw new Error("--max-wait takes seconds, 0 or more");
+    // --max-wait 0: read it once, as without --stream.
+    if (stream && maxWait > 0 && endpoint.streaming) {
+      const { stop, done } = a2aStreamStop(maxWait);
+      try {
+        task = (await a2aFollowToEnd(A, conn, endpoint, A.subscribeTask(conn, endpoint, taskId, { signal: stop.signal }), flags, stop)).task;
+      } catch (err) {
+        // A task that has already ended cannot be subscribed to (A2A 1.0,
+        // -32004): read it instead.
+        if (/** @type {any} */ (err)?.code !== -32004) throw err;
+        task = await a2aUntilStopped(A.getTask(conn, endpoint, taskId), stop);
+        if (task === null) throw new Error("stopped before the task could be read — `foldrun a2a status` asks again");
+        if (flags.json === true) console.log(JSON.stringify({ task }));
+      } finally {
+        done();
+      }
+      if (!task) throw new Error(`${u.host} closed the stream before it named the task`);
+      if (flags.json !== true) a2aPrintTask(task, A, u.href);
+      return a2aExitCode(verb, task, A.TERMINAL_STATES);
+    }
+    if (stream && maxWait > 0 && flags.json !== true) console.error(`  ${c.dim(`${u.host} does not stream (its card says no capabilities.streaming) — read once instead`)}`);
     task = verb === "cancel" ? await A.cancelTask(conn, endpoint, taskId) : await A.getTask(conn, endpoint, taskId);
   } catch (err) {
     throw a2aExplain(err, key);
