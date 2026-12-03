@@ -795,9 +795,14 @@ header (`idempotency: x-github-delivery`) or a top-level field of a JSON
 body (`idempotency: body:message_id`, case-sensitive, a scalar). The same identifier twice inside
 twenty-four hours starts one run; the second delivery is answered `200`
 with `started: false` and a reason, because a sender that retries must not
-be told to try again. It is a **name**, never an expression: nothing is
-computed, combined or nested. Only `trigger: webhook` and `trigger: email`
-carry a delivery to read one from.
+be told to try again. Two exceptions keep a delivery from being lost: while
+the first copy is still being started, a second is answered `503` with
+`Retry-After` (reason `in-progress`) — if that start dies before making a
+run, the retry starts it; and a start that fails after its run was made
+keeps the delivery handled, so a retry never makes a second run. It is a
+**name**, never an expression: nothing is computed, combined or nested.
+`trigger: webhook`, `trigger: email` and `trigger: websocket` carry a
+delivery to read one from (an event stream's `last-event-id`).
 
 `throttle: 15m` is a floor between runs. A trigger arriving inside the
 window is dropped and logged. Every run resets the window, including one a
