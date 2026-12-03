@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [48.1.3] — 2026-12-03
+
+### deps
+
+- @foldrun/core 42.1.0 ([5bb70b9](https://github.com/foldrun-io/foldrun-cli/commit/5bb70b9))
+
 ## [48.1.2] — 2026-12-03
 
 - test(billing): the dashboard-parity plan requests carry from (FOL-713) ([bdd28be](https://github.com/foldrun-io/foldrun-cli/commit/bdd28be))
