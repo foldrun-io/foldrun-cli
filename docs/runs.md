@@ -882,7 +882,8 @@ the first answer as it was, so its body has no `replayed: true`. The
 ## Held to its own hosts
 
 A run started with `allowedHosts` (`foldrun invoke <flow> --allowed-hosts
-a,b`, or **Run with…** in the dashboard) holds every step to those hosts, on
+a,b` or `foldrun agent run <agent> --allowed-hosts a,b`, or **Run with…** in
+the dashboard) holds every step to those hosts, on
 top of each agent's `network:`. The run's page shows the list under **Held
 to**, and a rerun keeps it. The full rules are in
 [narrowing a run](network#narrowing-a-run).
