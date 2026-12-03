@@ -12,6 +12,20 @@ edited by a person.
 
 <!-- releases -->
 
+## [49.0.0] — 2026-12-03
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 43.0.0, a new major. (3c8dd4e)
+
+### deps
+
+- @foldrun/core 43.0.0 ([3c8dd4e](https://github.com/foldrun-io/foldrun-cli/commit/3c8dd4e))
+
+### docs
+
+- sync extract.md from foldrun-docs (FOL-570 zip limits) ([1878913](https://github.com/foldrun-io/foldrun-cli/commit/1878913))
+
 ## [48.2.0] — 2026-12-03
 
 - feat(cli): foldrun report <run-id> live --follow (FOL-659) ([d791b17](https://github.com/foldrun-io/foldrun-cli/commit/d791b17))
