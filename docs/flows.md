@@ -816,6 +816,9 @@ Three answers:
   (`over budget — $x spent of the run's $y budget; stopped at the budget
   gate …`). No `on-fail:` runs and nothing is retried.
 
+A gate takes one answer: the first to land holds, and any other (a second
+person, the deadline below) is refused with `409`.
+
 `approve_within:` applies to a budget gate too: past it the gate is a stop.
 `approvers:` decides who may answer; the person who started the run may
 answer its budget gate (it is their own cap). A budget gate opens before an

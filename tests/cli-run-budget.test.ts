@@ -20,8 +20,14 @@ test("budgetFlag: USD to whole cents; none is null; out of range or bare is refu
   assert.throws(() => budgetFlag("lots"), /not an amount/);
 });
 
+// The platform's OpenAPI document, as one that holds a run's budget (or not) lists a flow start.
+const openapi = (withBudget: boolean) => () => ({
+  paths: { "/v1/workspaces/{workspace}/flows/{flow}/run": { post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { task: { type: "string" }, ...(withBudget ? { budget: { type: ["number", "null"] } } : {}) } } } } } } } },
+});
+
 test("invoke --budget sends budget; --budget none sends null; without it nothing", async () => {
   const s = await serve({
+    "/v1/openapi.json": openapi(true),
     "POST /v1/workspaces/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-2", steps: 1, test: false }),
   });
   try {
@@ -33,6 +39,25 @@ test("invoke --budget sends budget; --budget none sends null; without it nothing
     assert.equal("budget" in JSON.parse(s.seen.at(-1)!.body), false);
   } finally {
     s.close();
+  }
+});
+
+test("invoke --budget on a platform that does not hold a run's budget starts nothing (Codex FOL-669 r4)", async () => {
+  for (const doc of [openapi(false), () => ({})]) {
+    const s = await serve({
+      "/v1/openapi.json": doc,
+      "POST /v1/workspaces/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-3", steps: 1, test: false }),
+    });
+    try {
+      const r = await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x", "--budget", "2");
+      assert.notEqual(r.code, 0);
+      assert.match(r.out, /does not hold a run's own budget yet .* nothing was started/);
+      assert.ok(!s.seen.some((x) => x.method === "POST"), "no start was sent");
+      // Without --budget it starts as it always did.
+      assert.equal((await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x")).code, 0);
+    } finally {
+      s.close();
+    }
   }
 });
 

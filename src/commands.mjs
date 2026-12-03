@@ -6230,6 +6230,9 @@ async function invoke(target, flags, layout) {
   const files = await runInputs(url, flags, ws);
   const allowedHosts = allowedHostsFlag(flags["allowed-hosts"]);
   const budget = budgetFlag(flags.budget);
+  // An older platform ignores a body field it does not know: the run would
+  // start with no budget at all. Ask first, and start nothing if it cannot.
+  if (budget !== undefined) await assertPlatformHoldsBudget(url, flags);
   let body;
   try {
     body = await remoteCall(url, flags, `/v1/workspaces/${ws}/flows/${target}/run${wait}`, {
@@ -12455,6 +12458,24 @@ const eventSteps = (run) =>
 
 /** `--budget <usd>` or `--budget none` (FOL-669): a number of USD, null for
  *  none, undefined when not given. */
+/** Does this platform hold a run's own budget (FOL-669)? Its OpenAPI
+ *  document (open, no sign-in) lists `budget` on a flow start. Refuses
+ *  before anything starts when it does not, or cannot be asked. */
+async function assertPlatformHoldsBudget(url, flags) {
+  let doc = null;
+  try {
+    const res = await remoteFetch(url, "/v1/openapi.json", {}, { seconds: timeoutSeconds(flags) });
+    if (res.ok) doc = JSON.parse(await res.text());
+  } catch {
+    doc = null;
+  }
+  const start = doc?.paths?.["/v1/workspaces/{workspace}/flows/{flow}/run"]?.post;
+  const props = start?.requestBody?.content?.["application/json"]?.schema?.properties;
+  if (!props || !("budget" in props)) {
+    throw new Error(`${new URL(url).host} does not hold a run's own budget yet (its API lists no budget on a flow start) — nothing was started. Run it without --budget, or set budget: in the flow`);
+  }
+}
+
 export function budgetFlag(v) {
   if (v === undefined) return undefined;
   if (v === true) throw new Error("--budget needs an amount in USD, or none — `--budget 2`");
@@ -12473,7 +12494,11 @@ async function answerBudgetGate(run, flags) {
   console.log(`\n  ${c.amber("⏸")} the run has spent ${gateMoney(gate.spentUsd, gate)} of its ${gateMoney(gate.ceilingUsd, gate)} budget — it asks before it starts ${what}`);
   const decide = async (decision, extra = {}) => {
     try {
-      await decideApproval("default", "workspace", run.id, { decision, gate: gate.id, who: "you, at the terminal", by: "at the terminal", ...extra });
+      // A continue goes as a person nobody has named: core reads the flow's
+      // approvers: when it decides, so a list added while the prompt waited
+      // still holds. A stop needs no one named.
+      const actor = decision === "approve" ? { actor: { email: null, role: null } } : {};
+      await decideApproval("default", "workspace", run.id, { decision, gate: gate.id, who: "you, at the terminal", by: "at the terminal", ...actor, ...extra });
       return true;
     } catch (err) {
       console.log(`  ${c.red(err instanceof Error ? err.message : String(err))}`);
