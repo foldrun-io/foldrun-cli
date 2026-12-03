@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [46.0.0] — 2026-12-03
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 40.0.0, a new major. (916a995)
+
+### deps
+
+- @foldrun/core 40.0.0 ([916a995](https://github.com/foldrun-io/foldrun-cli/commit/916a995))
+
 ## [45.2.0] — 2026-12-03
 
 - feat(mcp): mcp connections shows REST API apps' scopes; mcp connections <id> inspects one (FOL-682) (#520) ([64b2577](https://github.com/foldrun-io/foldrun-cli/commit/64b2577))
