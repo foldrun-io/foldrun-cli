@@ -165,6 +165,39 @@ The first ten read. The other nine act, and are marked so for the app
 `destructiveHint: true`), which is what an app uses to ask you before
 calling one.
 
+### A tool for every flow and agent
+
+Beside these, `tools/list` offers each flow and each agent the key may run as
+a tool of its own, so an app sees what your account does by name:
+
+| tool | takes | does |
+|---|---|---|
+| `flow__<project>__<flow>` | `task`; `input`, an object matching the flow's `a2a: input:` schema when it has one (then required); `test`, `context`, `inputs`, `customer` | `run_flow` on that flow; `input` reaches the first step as JSON |
+| `agent__<project>__<agent>` | `task` (required); `test`, `context`, `inputs`, `customer` | `run_agent` on that agent |
+
+The description is the flow's or agent's own. An `input` that does not match
+the schema is refused (`-32602`, naming each field), and starts nothing. Each
+answers a run id at once: read the run with `get_run`, stop it with
+`stop_run`. A key scoped to some projects lists only theirs; a viewer's key,
+and `?readonly=1`, list none (they cannot start runs). A flow with no steps,
+a name too long for a tool name (64 characters) or with characters a tool
+name cannot hold, and anything past the first 2,000 in the account are left
+out; `run_flow` and `run_agent` still reach them.
+
+They follow the fixed tools, 100 to a page: when there are more,
+`tools/list` answers a `nextCursor` to pass back as `cursor`. `?targets=0` on
+the URL lists the fixed tools only, for an app that would rather pick by
+name. The first page is read when it is asked for, so a deploy shows in the app's
+next `tools/list`; the pages after it reuse that read for a minute (shared
+between the platform's servers), so another listing in between moves nothing;
+after that a cursor's page is cut from the account as it is then. A project or
+role the key lost since the first page drops from the later ones.
+
+MCP over foldrun answers each request with one JSON reply and keeps no
+session, so a tool call does not stream the run's progress: follow it with
+`get_run`, or with the [REST stream](runs). Every door and what it does:
+[ways in](doors).
+
 ## Building with it
 
 The last three tools let an app with no shell, such as Claude Desktop,

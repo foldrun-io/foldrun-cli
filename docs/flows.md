@@ -321,10 +321,13 @@ command, and the step passes when it exits 0:
 - **Inputs arrive as files, never pasted into the command.** What the earlier
   steps returned (the same text a model step reads as its previous results)
   is in the file `$FOLDRUN_PREVIOUS_FILE`, an `each:`
-  instance's item in `$FOLDRUN_ITEM_FILE`, what a `wait: event` received in
-  `$FOLDRUN_EVENT_FILE`, and the previous step's `output: json` value comes
-  in on stdin. Nothing a model or a sender wrote is ever spliced into the
-  command's text.
+  instance's item in `$FOLDRUN_ITEM_FILE` (for `each: items` also as JSON in
+  `$FOLDRUN_ITEM_JSON_FILE`, so the string `"42"` and the number `42` stay
+  apart), what a `wait: event` received in `$FOLDRUN_EVENT_FILE`, the step's
+  own words in `$FOLDRUN_TASK_FILE` (the first step's has the run's task
+  after them; the file is there only when that text is not empty), and the previous
+  step's `output: json` value comes in on stdin. Nothing a model or a sender
+  wrote is ever spliced into the command's text.
 - **`output: json`** reads the whole of stdout as one JSON value (`false` and
   `42` count), checked against `schema:` when the step has one.
 - **`verify:`, `timeout:`, `retry:`, `when:`, `case:`, `each:`, `approve:`,
@@ -342,11 +345,18 @@ command, and the step passes when it exits 0:
   and stderr first, then its stdout.
 - **Only in a sandbox.** A step on your own machine (`foldrun run` with no
   isolation) has no sandbox, so a command step there is refused; set
-  `FOLDRUN_RUN_ISOLATION=container` to run it in Docker.
+  `FOLDRUN_RUN_ISOLATION=container` to run it in Docker. A flow made only of
+  command steps needs no model key to run there.
 - **What cannot go with it**: `model:`, `effort:`, `max_output_tokens:`,
   `max_turns:`, `delegate:`, `ask:`, `limits:` and `verify: judge:` (each is
   about a model or its tool calls), and a `[[flow:…]]` step. `foldrun check`
-  names each one.
+  names each one. A `[[flow:…]]` step is refused when the flow is loaded,
+  before any step runs; the others refuse the step when it starts (except
+  `max_output_tokens:`, which a run just ignores, as it does the flow's and
+  the agent's) — a step refused that way is not retried, and one with `ask:`
+  is never stopped to wait for an answer first, nor handed to its `on-fail:`
+  agent without the approval it needed. A flow of command steps whose steps
+  name an `on-fail:` agent still needs a model key: the rescuer is a model step.
 
 On the canvas it is the **Command** block; from a terminal, `foldrun flow add
 <flow> command --step <n> --run "<command>"` (`--off` takes it off).

@@ -1784,6 +1784,12 @@ function bundleDirs(workspace, kind) {
 // Agent SDK to offer claude.ai login unless it has approved them.
 const MODEL_CREDENTIALS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
 
+/** A --token given with no value is a mistake on every path, the command-only one included (FOL-708, Codex). */
+function checkTokenFlag(flags = {}) {
+  if (flags.token !== undefined && typeof flags.token !== "string") throw new Error("--token needs a value — pass the key, or --own-key to run on this shell's model key");
+  if (typeof flags.token === "string" && !flags.token.trim()) throw new Error("--token is empty — pass the key, or --own-key to run on this shell's model key");
+}
+
 /**
  * One door (owner, 23 Nov 2026): a signed-in account's model calls go
  * through its platform's model API wherever the agent runs — a local
@@ -1808,7 +1814,7 @@ async function useAccountDoor(flags = {}) {
   /** @type {string} */
   let token;
   const explicit = typeof flags.token === "string" ? flags.token : env("FOLDRUN_TOKEN");
-  if (flags.token !== undefined && typeof flags.token !== "string") throw new Error("--token needs a value — pass the key, or --own-key to run on this shell's model key");
+  checkTokenFlag(flags);
   if (typeof flags.token === "string" || explicit) {
     // --token / FOLDRUN_TOKEN: no stored profile is read for it, and an empty
     // or address-less one is refused rather than quietly read as "not signed
@@ -1943,14 +1949,22 @@ function assertCredentials() {
 
 async function runTarget(target, flags) {
   if (!target) throw new Error("what should I run? try `foldrun run <agent>` or `foldrun run <flow>`");
-  await useAccountDoor(flags);
-  assertCredentials();
-  await useGallery(flags);
   const { startFlowRun, loadFlow, listAgents, readRun } = await core();
   const T = "default";
   const P = "workspace";
   const name = target.replace(/^flow:/, "");
   const asFlow = target.startsWith("flow:") || !listAgents(T, P).some((a) => a.name === name);
+  // A flow whose every step is a command (`run:`) and names no rescuer (an `on-fail:` agent is a model step)
+  // calls no model: it needs no model key and no models door (FOL-708). The flow read here is the one run.
+  const loaded = asFlow ? loadFlow(T, P, name) : undefined;
+  const flowSteps = loaded?.steps;
+  const commandOnly =
+    Array.isArray(flowSteps) && flowSteps.length > 0 && flowSteps.every((s) => typeof s.run === "string" && !s.onFail);
+  if (!commandOnly) {
+    await useAccountDoor(flags);
+    assertCredentials();
+  } else checkTokenFlag(flags);
+  await useGallery(flags);
 
   // --test: a test run. Locally there is no egress proxy, so what holds is
   // the runner's own half of it — send-capable secrets are withheld from
@@ -1960,7 +1974,7 @@ async function runTarget(target, flags) {
   const opts = { ...(flags.test === true ? { test: true } : {}), ...(flags.fresh === true ? { fresh: true } : {}) };
   let run;
   if (asFlow) {
-    const flow = loadFlow(T, P, name);
+    const flow = loaded;
     if (!flow) throw new Error(`no agent or flow called "${name}"`);
     const steps = flags.task
       ? flow.steps.map((s, i) =>

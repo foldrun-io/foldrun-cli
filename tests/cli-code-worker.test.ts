@@ -285,16 +285,39 @@ test("a stop reaps the tree: a process in a group of its own, left by a worker k
   // The worker stand-in starts a child in a new process group (as the engine's Bash does), then is killed with KILL.
   const leader = spawn(process.execPath, ["-e", `require("child_process").spawn("sh", ["-c", "trap '' TERM; sleep 60"], { detached: true, stdio: "ignore" }); setInterval(() => {}, 1000);`], { detached: true, stdio: "ignore" });
   const root = leader.pid!;
-  await new Promise((r) => setTimeout(r, 400));
-  const seen = treeOf(root);
-  assert.ok(seen.size >= 2, "the child was seen while the worker ran");
-  const groups = new Set([...seen.values()].map((v) => v.pgid));
-  assert.ok(groups.size >= 2, "the child is in a group of its own");
-  process.kill(root, "SIGKILL");
-  await new Promise((r) => setTimeout(r, 200));
-  const left = await reapTree(root, seen, { graceMs: 300 });
-  assert.deepEqual(left, []);
-  for (const pid of seen.keys()) assert.ok(gone(pid), "nothing of it is left");
+  let seen: ReturnType<typeof treeOf> = new Map();
+  let done = false;
+  const pgids = () => new Set([...seen.values()].map((v) => v.pgid));
+  try {
+    // Until the child is up in a group of its own, not a fixed 400 ms: on a busy laptop node starts slower, the
+    // assert failed, the leader was never killed, and its handle held the whole test file open for hours (3 Dec 2026).
+    for (const until = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 100))) {
+      // Its own handle says whether the stand-in still runs: a pid it left could be someone else's (Codex).
+      if (leader.exitCode !== null || leader.signalCode !== null) assert.fail("the stand-in worker exited before its child was seen");
+      seen = treeOf(root);
+      if ((seen.size >= 2 && pgids().size >= 2) || Date.now() > until) break;
+    }
+    assert.ok(seen.size >= 2, "the child was seen while the worker ran");
+    assert.ok(pgids().size >= 2, "the child is in a group of its own");
+    process.kill(root, "SIGKILL");
+    await new Promise((r) => setTimeout(r, 200));
+    const left = await reapTree(root, seen, { graceMs: 300 });
+    assert.deepEqual(left, []);
+    for (const pid of seen.keys()) assert.ok(gone(pid), "nothing of it is left");
+    done = true;
+  } finally {
+    if (!done) {
+      // Only on a failure, and only what is still ours: the leader while its handle says it runs, and a group a
+      // recorded member is still alive in (Codex: nothing reused is signalled).
+      if (leader.exitCode === null && leader.signalCode === null) try { process.kill(-root, "SIGKILL"); } catch { /* gone */ }
+      // The child by its own pid, and only while its start time is the one recorded: never a group by number.
+      for (const [pid, v] of seen) {
+        if (pid === root || gone(pid) || W.processStart(pid) !== v.start) continue;
+        try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+      }
+    }
+    leader.unref();
+  }
 });
 
 test("a member of a group seen earlier, vouched for by no live process, is held and never signalled", async () => {
