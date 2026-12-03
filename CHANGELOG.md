@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [45.2.0] — 2026-12-03
+
+- feat(mcp): mcp connections shows REST API apps' scopes; mcp connections <id> inspects one (FOL-682) (#520) ([64b2577](https://github.com/foldrun-io/foldrun-cli/commit/64b2577))
+
 ## [45.1.1] — 2026-12-03
 
 ### deps
