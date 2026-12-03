@@ -324,7 +324,8 @@ command, and the step passes when it exits 0:
   instance's item in `$FOLDRUN_ITEM_FILE` (for `each: items` also as JSON in
   `$FOLDRUN_ITEM_JSON_FILE`, so the string `"42"` and the number `42` stay
   apart), what a `wait: event` received in `$FOLDRUN_EVENT_FILE`, the step's
-  own words (and a run's task) in `$FOLDRUN_TASK_FILE`, and the previous
+  own words in `$FOLDRUN_TASK_FILE` (the first step's has the run's task
+  after them; the file is not there when the step has no words), and the previous
   step's `output: json` value comes in on stdin. Nothing a model or a sender
   wrote is ever spliced into the command's text.
 - **`output: json`** reads the whole of stdout as one JSON value (`false` and
@@ -348,7 +349,8 @@ command, and the step passes when it exits 0:
   command steps needs no model key to run there.
 - **What cannot go with it**: `model:`, `effort:`, `max_output_tokens:`,
   `max_turns:`, `delegate:`, `ask:`, `limits:` and `verify: judge:` (each is
-  about a model or its tool calls), and a `[[flow:…]]` step. `foldrun check`
+  about a model or its tool calls), and a `[[flow:…]]` step (refused when the
+  flow is loaded, before any step runs). `foldrun check`
   names each one, and a run refuses the step when it starts (except
   `max_output_tokens:`, which a run just ignores, as it does the flow's and
   the agent's) — a step refused that way is not retried, and one with `ask:`
