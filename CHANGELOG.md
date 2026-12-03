@@ -12,6 +12,19 @@ edited by a person.
 
 <!-- releases -->
 
+## [49.1.0] — 2026-12-03
+
+- fix(code): side-by-side report --apply checks exact state per file; repository identity at the last write (FOL-566) ([4680613](https://github.com/foldrun-io/foldrun-cli/commit/4680613))
+- feat(code): cloud jobs name their own repository and take siblings side by side (FOL-566) ([06aa6f5](https://github.com/foldrun-io/foldrun-cli/commit/06aa6f5))
+
+### deps
+
+- @foldrun/core 43.1.0 ([1295bcb](https://github.com/foldrun-io/foldrun-cli/commit/1295bcb))
+
+### docs
+
+- sync security page (FOL-574) ([6d34415](https://github.com/foldrun-io/foldrun-cli/commit/6d34415))
+
 ## [49.0.0] — 2026-12-03
 
 ### Breaking changes
