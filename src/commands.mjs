@@ -33494,7 +33494,9 @@ async function billingPlansCmd(verb, arg, flags) {
       // And to the price confirmed (maxUsd): a price raised meanwhile is
       // refused, never charged.
       const same = arg === "resume" || mine?.plan === want;
-      const body = { plan: want, ...(same ? { resume: true } : { maxUsd: Number(price) }), ...(mine ? { period: mine.periodEnd } : {}) };
+      // And to the tier shown (from), or to none shown: an operator's change
+      // in between is refused (409), never made as a charge up (FOL-713).
+      const body = { plan: want, ...(same ? { resume: true } : { maxUsd: Number(price) }), ...(mine ? { period: mine.periodEnd, from: mine.plan } : { from: "none" }) };
       r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "POST", body: JSON.stringify(body) }), "choosing a plan");
     } catch (err) {
       if (err instanceof HttpError && err.status === 402 && /costs more than this purchase may charge/.test(err.message)) throw new Error("the price changed since it was shown — nothing was charged; `foldrun billing plans` shows it now");
