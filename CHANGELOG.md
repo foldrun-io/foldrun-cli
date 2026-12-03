@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [48.2.0] — 2026-12-03
+
+- feat(cli): foldrun report <run-id> live --follow (FOL-659) ([d791b17](https://github.com/foldrun-io/foldrun-cli/commit/d791b17))
+
 ## [48.1.5] — 2026-12-03
 
 - fix(browser): one Chrome for every session on this computer (FOL-580) ([a2437c5](https://github.com/foldrun-io/foldrun-cli/commit/a2437c5))
