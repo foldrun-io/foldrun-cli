@@ -35,7 +35,13 @@ proof instead of a key: a token or signature (`/s/<token>`, `/v1/hooks`,
 x-api-key: <api-key>                 # machines, as Anthropic's API takes it
 Authorization: Bearer <api-key>      # the same key, the other way
 Cookie: foldrun_session=...          # the dashboard, same-origin
+Authorization: Bearer fapp_at_...    # an app a person connected over OAuth (below)
 ```
+
+**An app a person connected** (FOL-682) calls the API with an OAuth access
+token instead of a key: the person's consent, scoped and revocable, never a
+second kind of key a person makes. It opens only the routes its scopes name
+([OAuth apps for the REST API](#oauth-apps-for-the-rest-api)).
 
 **One API, one key** (22 Nov 2026). The same key — the one `foldrun login`
 makes, or one from Settings → API keys — calls the platform here and the
@@ -701,12 +707,12 @@ with `HTTP <status>: <the route's error>`.
 |---|---|---|
 | `/v1/mcp` | POST | one JSON-RPC message: `initialize` (revisions `2025-11-25`, `2025-06-18`, `2025-03-26`; an unknown one is answered with the newest), `ping`, `tools/list`, `tools/call`; a notification is `202` with no body. `?readonly=1` offers only the tools that read and refuses the rest (`-32602`). The tools: `whoami`, `list_workspaces`, `inbox`, `list_approvals`, `list_flows`, `list_agents`, `list_runs`, `get_run`, `read_file`, `check_workspace`, `run_flow`, `run_agent`, `decide_approval`, `answer_question`, `message_run`, `stop_run`, `create_workspace`, `write_file`, `delete_file` — see [MCP](mcp#the-tools). `foldrun mcp` serves the same over stdio |
 | `/v1/mcp/oauth/register` | POST | an AI app registers itself (RFC 7591), before anyone signs it in. Open, as the protocol needs — no key. `{ redirect_uris, client_name?, token_endpoint_auth_method?, grant_types?, response_types?, client_uri? }`: one to ten redirect URIs, each `https` or `http` to localhost, no fragment; `token_endpoint_auth_method` `none` (PKCE alone), `client_secret_post` or `client_secret_basic` (the default). Answers `201 { client_id, client_id_issued_at, client_name, redirect_uris, grant_types, response_types, token_endpoint_auth_method, client_secret?, client_secret_expires_at? }` — the secret only for the two secret methods, shown once. Errors are OAuth's `{ error, error_description }` (`invalid_redirect_uri`, `invalid_client_metadata`); `503` past 5,000 apps on the install  An app may register `token_endpoint_auth_method: private_key_jwt` with `jwks` (`{ keys: [...] }`, public keys only) or an https `jwks_uri`; it gets no secret and signs a client assertion at the token and revocation endpoints (RFC 7523: `iss` = `sub` = its client id, `aud` the issuer or the endpoint, at most five minutes, each `jti` once).|
-| `/v1/mcp/oauth/authorize` | GET, POST | the person's half of the sign-in, for the page at `/mcp/authorize` — a signed-in person only, never a key or a support view. GET `?request=<the app's query>` checks it and answers `{ client: { name, id, kind, uri }, redirectHost, loopback, scopes, account, person: { email, role }, workspaces, allWorkspaces }`; POST `{ request, decision: approve\|deny, access?: read\|write, workspaces?: [names] \| null }` answers `{ ok, redirect }` — the app's redirect URI with a one-time `code` (ten minutes), `state` and `iss`, or with `error=access_denied`. A request that names an unknown app or a redirect URI it did not register is `400` and never redirected; the rest of its faults (no PKCE `S256` challenge, a `resource` that is not this `/v1/mcp`, an unknown scope) come back as `{ redirect }` with OAuth's error. `access: write` needs the app to have asked for `mcp:write`; `workspaces` must be ones the person may open (`403` otherwise). It answers `403` with `code: "email_unconfirmed"` while the caller's email address is not confirmed ([why](security#people)) |
-| `/v1/mcp/oauth/token` | POST | OAuth 2.1's token endpoint, form-encoded (JSON is read too), no key: `grant_type=authorization_code` with `code`, `redirect_uri`, `code_verifier` (PKCE S256) and `client_id` — or the app's secret, Basic or in the form —, or `grant_type=refresh_token` with `refresh_token`. `resource`, when sent, must be this `/v1/mcp`. Answers `{ access_token, token_type: "Bearer", expires_in: 3600, refresh_token, scope }` with `Cache-Control: no-store`. A code is good once, right or wrong. A refresh token is rotated on use; one used twice revokes the whole connection. Errors: `400 invalid_grant` / `invalid_target` / `unsupported_grant_type`, `401 invalid_client` |
-| `/v1/mcp/oauth/revoke` | POST | RFC 7009's revocation endpoint, form-encoded (JSON is read too), no key: `token` (an `fmcp_at_` or `fmcp_rt_` this app holds), optional `token_type_hint` (`access_token`, `refresh_token`), and the app's `client_id` or its secret as at the token endpoint. Either token ends the connection, and every token it issued. `200` with an empty body, also for a token already unknown, expired or revoked (§2.2); `400 unauthorized_client` for another app's token, `401 invalid_client` for a wrong secret. Audited as `mcp.revoked`. Advertised as `revocation_endpoint` |
+| `/v1/mcp/oauth/authorize` | GET, POST | the person's half of the sign-in, for the page at `/mcp/authorize` — a signed-in person only, never a key or a support view. GET `?request=<the app's query>` checks it and answers `{ client: { name, id, kind, uri }, redirectHost, loopback, scopes, account, person: { email, role }, workspaces, allWorkspaces, projectStamps, resource: mcp\|api, withheld? }` (`withheld`: the REST API scopes asked that the person's role cannot give; `projectStamps`: per project, how many times one of that name was renamed or deleted — sent back in `shown`, and a project replaced since the page was drawn is `412 account_moved`); POST `{ request, decision: approve\|deny, access?: read\|write, scopes?: [the REST API scopes approved, a subset of those asked], workspaces?: [names] \| null }` answers `{ ok, redirect }` — the app's redirect URI with a one-time `code` (ten minutes), `state` and `iss`, or with `error=access_denied`. A request that names an unknown app or a redirect URI it did not register is `400` and never redirected; the rest of its faults (no PKCE `S256` challenge, a `resource` that is not this `/v1/mcp` or `/v1`, an unknown scope, `/v1/mcp`'s and the API's scopes mixed) come back as `{ redirect }` with OAuth's error. `access: write` needs the app to have asked for `mcp:write`; `workspaces` must be ones the person may open (`403` otherwise). It answers `403` with `code: "email_unconfirmed"` while the caller's email address is not confirmed ([why](security#people)) |
+| `/v1/mcp/oauth/token` | POST | OAuth 2.1's token endpoint, form-encoded (JSON is read too), no key: `grant_type=authorization_code` with `code`, `redirect_uri`, `code_verifier` (PKCE S256) and `client_id` — or the app's secret, Basic or in the form —, or `grant_type=refresh_token` with `refresh_token`. `resource`, when sent, must be the one the code or connection is for (`/v1/mcp`, or `/v1` for a REST API app). Answers `{ access_token, token_type: "Bearer", expires_in: 3600, refresh_token, scope }` with `Cache-Control: no-store` (`fapp_at_`/`fapp_rt_` for a REST API app); a refresh may ask for a narrower `scope`, never a wider one. A code is good once, right or wrong; a code used again after it was exchanged revokes what it issued. A refresh token is rotated on use; one used twice revokes the whole connection. Errors: `400 invalid_grant` / `invalid_target` / `unsupported_grant_type`, `401 invalid_client` |
+| `/v1/mcp/oauth/revoke` | POST | RFC 7009's revocation endpoint, form-encoded (JSON is read too), no key: `token` (an `fmcp_at_`, `fmcp_rt_`, `fapp_at_` or `fapp_rt_` this app holds), optional `token_type_hint` (`access_token`, `refresh_token`), and the app's `client_id` or its secret as at the token endpoint. Either token ends the connection, and every token it issued. `200` with an empty body, also for a token already unknown, expired or revoked (§2.2); `400 unauthorized_client` for another app's token, `401 invalid_client` for a wrong secret. Audited as `mcp.revoked`, or `app.revoked` for a REST API app. Advertised as `revocation_endpoint` |
 | `/v1/mcp/clients` | POST | register a machine client for `/v1/mcp` (client credentials): `{ name, role?, workspaces?, access?: read\|write, token_auth?: client_secret_basic\|client_secret_post\|private_key_jwt, jwks?, jwks_uri? }` → `201 { client_id, client_secret?, grant, token_endpoint, token_endpoint_auth_method }`. The secret is shown once. Role and projects are never above the caller's, and are capped by the registering admin's again at every use. `keys:manage`, and a person (a session, or a key minted by one). It gets access tokens at the token endpoint with `grant_type=client_credentials`, no refresh token. It is listed by `GET /v1/mcp/connections` with `machine: true` and ended by `DELETE /v1/mcp/connections/<id>`, after which it is `invalid_client`. Audited as `mcp.connected`. It answers `403` with `code: "email_unconfirmed"` while the caller's email address is not confirmed ([why](security#people)) |
-| `/v1/mcp/connections` | GET | the AI apps connected over OAuth: `{ connections: [{ id, client, clientId, redirectHost, person, role, workspaces, access: read\|write, createdAt, lastUsedAt, revokedAt }], everyone }` — every one for `keys:manage` (`everyone: true`), else your own. `?all=1` adds the revoked |
-| `/v1/mcp/connections/<id>` | DELETE | disconnect one: the grant is revoked and every token it issued stops at once. Your own, or anyone's with `keys:manage` (`403` otherwise); `404` when there is none or it is already revoked. Audited as `mcp.revoked` |
+| `/v1/mcp/connections` | GET | the apps connected over OAuth (AI apps on /v1/mcp, apps on the REST API): `{ connections: [{ id, client, clientId, redirectHost, person, role, workspaces, access: read\|write, resource: mcp\|api, scopes, createdAt, lastUsedAt, revokedAt }], everyone }` — every one for `keys:manage` (`everyone: true`), else your own (by the person, not the address). `?all=1` adds the revoked. Settings → API keys → Connected apps |
+| `/v1/mcp/connections/<id>` | GET, DELETE | GET inspects one connection: `{ connection: { …the list's fields, machine, revokedBy } }` (`role`: the most it acts as, the lower of the approver's role and what its scopes need); another person's is `404` without `keys:manage`. DELETE disconnects one: the grant is revoked and every token it issued stops at once. Your own, or anyone's with `keys:manage` (`403` otherwise); `404` when there is none or it is already revoked. Audited as `mcp.revoked`, or `app.revoked` for a REST API app |
 
 **OAuth for AI apps.** claude.ai — and any MCP client that signs in rather
 than taking a pasted key — finds this from the `401` of `/v1/mcp`:
@@ -721,3 +727,66 @@ are `mcp:read` and `mcp:write`. The access token (`fmcp_at_…`, an hour) opens
 acts as the person who approved it, at the lower of the role they chose then
 and the one they hold now, in the projects both allow; a read-only
 connection is refused every write.
+
+### OAuth apps for the REST API
+
+A third-party app (a reporting tool, a CI service, a customer's own
+integration) may call the REST API as a person who approved it, with the
+scopes they approved, instead of asking them to paste a key (FOL-682). It is
+the same authorization server as `/v1/mcp`'s, with a second resource:
+
+- **Discovery.** `/.well-known/oauth-protected-resource/v1` (RFC 9728) names
+  the resource `<this install>/v1` (the API's own address, `api.foldrun.io/v1`,
+  names the same one) and its scopes; `/.well-known/oauth-authorization-server`
+  (RFC 8414) lists them beside `mcp:read` and `mcp:write`.
+- **Registration**: `POST /v1/mcp/oauth/register` (RFC 7591) or a client id
+  metadata document, as above. A machine client (client credentials) stays
+  `/v1/mcp`'s only.
+- **Authorize**: the code flow with PKCE S256 (required), an exact
+  `redirect_uri` (a loopback one may differ only in its port) and `state`,
+  `resource=<this install>/v1` (RFC 8707; one value; left out, it follows from
+  the scopes) and `scope` from: `account:read`, `workspaces:read`,
+  `runs:read`, `storage:read` (each needs a viewer) and `workspaces:write`,
+  `flows:run`, `storage:write` (each needs an editor). An API request names its
+  scopes; `/v1/mcp`'s and the API's in one request are `invalid_scope`.
+- **Consent** at `/mcp/authorize`: the person sees each scope, may untick any
+  (never add one) and picks the projects. A scope above their role is
+  withheld and shown as such; nothing left is refused. The connection's role
+  is the lower of theirs and the scopes' (a read-only grant is a viewer).
+- **Tokens**: `fapp_at_…` (an hour) and `fapp_rt_…` (30 days, rotated at every
+  use). Stored hashed (SHA-256), never readable again. The token answer's
+  `scope` says what was granted (RFC 6749 §3.3); a refresh may ask for less,
+  never more (§6). A refresh token or a code used twice ends the whole
+  connection (§4.1.2, §10.4). Revoke one with `POST /v1/mcp/oauth/revoke`
+  (RFC 7009); the person ends it in Settings → API keys → Connected apps,
+  `DELETE /v1/mcp/connections/<id>` or `foldrun mcp disconnect <id>`.
+- **Every call** reads the token and its connection again (no cache), so a
+  revocation, the person's removal or a lowered role takes effect on the next
+  request; the app acts as the person by their id, under the address they
+  have now, read with their role and projects in one go. A code approved for
+  a project that is renamed or deleted after the consent page showed it
+  (before or during the exchange) is refused; another project's rename is
+  not. A project check with `online=1` needs `workspaces:write` as well. A token a refresh narrowed acts with the role its own scopes need.
+  One thing outlives a disconnection: a signed storage link the app already
+  holds (a download link lasts five minutes, an upload link ten). And what
+  is written in a project's files is the project's to read: `workspaces:read`
+  reads them as a viewer's key does, so a credential belongs in the vault
+  (`foldrun secrets`), never in a file (`foldrun check` flags one). A route opens only if its method and path are in the scope table
+  (`server/oauth-app-scopes.ts`) and the token holds that scope, in a project
+  the connection names. Otherwise `403` with `code`: `not_open_to_apps` (no
+  app may call it: API keys, the team, sign-in, MFA, profile, sessions,
+  secrets, connected apps, billing, the console, audit, webhooks, share links,
+  creating or deleting projects, storage extract, importing an agent from
+  another project, `GET /v1/account` and `/v1/account/jobs` (they carry
+  notification URLs), `/v1/mcp`; promoting a run into an eval needs
+  `workspaces:write`, since it edits the eval file), `insufficient_scope` (with
+  `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`) or
+  `out_of_scope` (a project it was not given); an ended token is `401
+  invalid_token`. A session-only route refuses a request that carries an app's
+  token even with a cookie beside it, and `/v1` takes the cookie off such a
+  request before any route reads it.
+- **Limits and records**: each connection has its own rate-limit bucket
+  beside the account's; the token endpoint allows 120 calls a minute per
+  address, registration 30 an hour. Audited as `app.connected` and
+  `app.revoked`. What it uses is billed to the account's wallet, as any
+  key's is.

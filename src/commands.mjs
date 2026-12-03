@@ -12376,17 +12376,20 @@ function issueDoctor(issue) {
  */
 async function mcpCmd(positional, flags) {
   const [verb, arg, ...extra] = positional;
-  if (verb === "connections" || verb === "ls") return mcpConnectionsCmd(flags);
+  if (verb === "connections" || verb === "ls") {
+    if (extra.length) throw new Error("`foldrun mcp connections [<id>]` — one connection at most");
+    return arg ? mcpConnectionCmd(arg, flags) : mcpConnectionsCmd(flags);
+  }
   if (verb === "clients") return mcpMachineClientsCmd(arg, extra, flags);
   if (verb === "disconnect" || verb === "revoke") {
     if (!arg || extra.length) throw new Error("which connection? `foldrun mcp disconnect <id>` — ids are in `foldrun mcp connections`");
     const url = platformFor(flags, "mcp disconnect");
-    if (!(await sureToDelete(flags, "mcp disconnect", `the AI app connection ${arg} on ${url} (every token it holds stops working)`))) return 1;
+    if (!(await sureToDelete(flags, "mcp disconnect", `the app connection ${arg} on ${url} (every token it holds stops working)`))) return 1;
     await remoteCall(url, flags, `/v1/mcp/connections/${encodeURIComponent(arg)}`, { method: "DELETE" });
     console.log(`\n  ${c.green("✓")} disconnected ${arg}\n`);
     return 0;
   }
-  if (positional.length) throw new Error("`foldrun mcp` serves the tools to an AI app (`claude mcp add foldrun -- foldrun mcp`); its verbs are connections, disconnect <id> and clients add <name> — not " + verb);
+  if (positional.length) throw new Error("`foldrun mcp` serves the tools to an AI app (`claude mcp add foldrun -- foldrun mcp`); its verbs are connections [<id>], disconnect <id> and clients add <name> — not " + verb);
   if (process.stdin.isTTY && flags.yes !== true) {
     console.error(`\n  ${c.bold("foldrun mcp")} is an MCP server on stdin/stdout, for an AI app to start — not to type into.\n\n    claude mcp add foldrun -- foldrun mcp${flags["read-only"] === true ? " --read-only" : ""}\n    codex mcp add foldrun -- foldrun mcp\n\n  ${c.dim("Claude Desktop, Cursor: { \"mcpServers\": { \"foldrun\": { \"command\": \"foldrun\", \"args\": [\"mcp\"] } } } — `foldrun docs mcp`")}\n`);
     return 2;
@@ -12525,8 +12528,9 @@ async function mcpMachineClientsCmd(sub, rest, flags) {
   return 0;
 }
 
-/** `foldrun mcp connections` — the AI apps connected to the account over OAuth
- *  (claude.ai and the like): which app, whose approval, what access. Every
+/** `foldrun mcp connections` — the apps connected to the account over OAuth:
+ *  AI apps on /v1/mcp (claude.ai and the like) and apps on the REST API
+ *  (FOL-682) with their scopes. Which app, whose approval, what access. Every
  *  one for an admin; your own otherwise. */
 async function mcpConnectionsCmd(flags) {
   const url = platformFor(flags, "mcp connections");
@@ -12536,14 +12540,50 @@ async function mcpConnectionsCmd(flags) {
     return 0;
   }
   const rows = view.connections ?? [];
-  console.log(`\n  ${c.bold("AI apps connected over OAuth")} ${c.dim(view.everyone ? "· everyone's" : "· yours")}`);
+  console.log(`\n  ${c.bold("Apps connected over OAuth")} ${c.dim(view.everyone ? "· everyone's" : "· yours")}`);
   if (!rows.length) console.log(`\n  ${c.dim("none — claude.ai connects itself when you add this platform's /v1/mcp as a custom connector")}`);
   for (const r of rows) {
     const used = r.lastUsedAt ? `last used ${String(r.lastUsedAt).slice(0, 16).replace("T", " ")}` : "not used yet";
-    console.log(`\n  ${c.bold(r.client)} ${c.dim(`· ${r.machine ? "machine client" : r.redirectHost} · ${r.access === "read" ? "read only" : "read and act"} · ${r.workspaces ? r.workspaces.join(", ") : "all projects"}`)}${r.revokedAt ? c.red(" · disconnected") : ""}`);
+    console.log(`\n  ${c.bold(r.client)} ${c.dim(`· ${r.machine ? "machine client" : r.redirectHost} · ${connectionWhat(r)} · ${r.workspaces ? r.workspaces.join(", ") : "all projects"}`)}${r.revokedAt ? c.red(" · disconnected") : ""}`);
     console.log(`    ${c.dim(`${r.id} · ${r.person} · connected ${String(r.createdAt).slice(0, 16).replace("T", " ")} · ${used}`)}`);
   }
   console.log("");
+  return 0;
+}
+
+/** What a connection may do, as one phrase: a REST API app's scopes as
+ *  written, an AI app's read only / read and act. */
+function connectionWhat(r) {
+  if (r.resource === "api") return `REST API: ${(r.scopes ?? []).join(" ") || "no scope"}`;
+  return r.access === "read" ? "read only" : "read and act";
+}
+
+/** `foldrun mcp connections <id>` — one connection inspected
+ *  (GET /v1/mcp/connections/<id>): what it signed in to, its scopes and
+ *  projects, who approved it, the role it acts with. */
+async function mcpConnectionCmd(id, flags) {
+  const url = platformFor(flags, "mcp connections");
+  const { connection: r } = await remoteCall(url, flags, `/v1/mcp/connections/${encodeURIComponent(id)}`);
+  if (flags.json) {
+    console.log(JSON.stringify(r, null, 2));
+    return 0;
+  }
+  const when = (t) => (t ? String(t).slice(0, 16).replace("T", " ") : "never");
+  const rows = [
+    ["signed in to", r.resource === "api" ? "the REST API (/v1)" : "/v1/mcp"],
+    ["scopes", (r.scopes ?? []).join(" ") || "none"],
+    ["projects", r.workspaces ? r.workspaces.join(", ") || "none" : "all projects"],
+    ["approved by", r.person],
+    ["acts as", `${r.role} at most — the lower of the approver's role and what its scopes need`],
+    ["answers go to", r.machine ? "machine client" : r.redirectHost],
+    ["client id", r.clientId],
+    ["connected", when(r.createdAt)],
+    ["last used", when(r.lastUsedAt)],
+    ...(r.revokedAt ? [["disconnected", `${when(r.revokedAt)}${r.revokedBy ? ` — ${r.revokedBy}` : ""}`]] : []),
+  ];
+  console.log(`\n  ${c.bold(r.client)} ${c.dim(`· ${r.id}`)}${r.revokedAt ? c.red(" · disconnected") : ""}\n`);
+  for (const [k, v] of rows) console.log(`    ${c.dim(k.padEnd(14))}${v}`);
+  console.log(r.revokedAt ? "" : `\n  ${c.dim(`\`foldrun mcp disconnect ${r.id}\` ends it.`)}\n`);
   return 0;
 }
 
