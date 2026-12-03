@@ -273,7 +273,11 @@ file, numbered by line, and does not prune it.
 
 Closing the account (Settings → General → Close this account) suspends it at once and tells the
 platform team, who settle the last invoice and delete the account's data:
-its records, files, keys and sessions. The ledger and the audit entry that
+its records, files, keys and sessions. Nothing is charged after the close:
+a plan stops renewing at once, and a renewal charge already on its way to
+the card when you close finishes first, then the close takes effect. When
+the account is deleted its plan ends before anything else goes, so a
+deleted account never renews or accrues. The ledger and the audit entry that
 says it was deleted are kept. Backups are their own matter:
 [what they hold](backups-and-restore).
 
