@@ -812,6 +812,31 @@ there. That is the cloud as compute for a local session.
    and run id, and whether its changes went in. It reads changed files
    again before it edits them. `/diff` and `/undo` cover applied patches.
 
+**Which repository a job gets** (FOL-351, FOL-566). In a folder that is a
+git repository, a job gets a copy of it. In a folder that holds several
+(`~/work/app/`, `~/work/lib/`), the agent names the one with `path`
+(relative to the folder), for the whole call or for each task on its own
+(`{ task, path }`), so one call can send one job to `app` and another to
+`lib`: each gets a copy of its own repository, and its changes come back
+into it. A job that needs other repositories beside its own (its tests
+import a sibling by relative path) names them with `with` (on the call or
+on a task): its copy then holds each repository side by side under its
+path in the folder (`app/`, `lib/`), as on your computer, and the job is
+told which one is its own. Its one patch comes back as one patch for each
+repository: every part is checked with `git apply --check` against its
+repository before any is asked about (one that does not apply keeps them
+all out), then each is asked about and put in on its own, and `/undo`
+takes back one repository's part at a time, naming it. A change outside
+every repository, or a patch that cannot be cut cleanly, is kept whole in
+a file and nothing is put in. Each copy is shown and agreed to before any
+of them leaves. The repositories must be inside the folder you started in
+(never `..` or a link out), not one inside another, with paths of letters,
+digits, `.`, `_`, `-` and `/`; the folder itself, when it is a repository,
+cannot take others beside it. For a detached job, `foldrun report <run>
+patch --apply --dir <folder>` splits the patch the same way, by what this
+computer sent (kept in foldrun's state folder for 30 days), and only into
+that folder.
+
 Ctrl-C tells every cloud run of the turn to stop, and nothing more is applied; so does a turn that fails. A stop
 the platform does not confirm is named with its run id, and so is a start
 whose answer never arrived. `foldrun runs --to <project>` shows what is

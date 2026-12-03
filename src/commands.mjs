@@ -17,7 +17,7 @@ import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } 
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
-import { patchSections, joinSections, partNote, patchText, patchBytes } from "./code-patch.mjs";
+import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
@@ -45,7 +45,7 @@ import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE, credentialPlaces, overlapOf, wallsDownNote } from "./code-sandbox.mjs";
 import { loginServer, logoutServer, loginProblem } from "./code-mcp-oauth.mjs";
 import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
-import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
+import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
@@ -16912,6 +16912,51 @@ async function snapshotCmd(positional, flags, layout) {
  * send exactly the same thing.
  */
 export async function packFolder(dir) {
+  const got = await collectFolder(dir);
+  return packEntries(got.entries, got);
+}
+
+/**
+ * Several repositories packed as one snapshot, side by side (FOL-566): each one's files as packFolder takes them
+ * (its own git listing, links, size and secret checks), under its path in the session's folder; what was left
+ * out, not scanned and not yet tracked is named with that path too, so the preview is of the bytes that go.
+ * @param {Array<{ dir: string, rel: string }>} repos
+ */
+export async function packRepos(repos) {
+  // One budget over the set (Codex): reading stops at the snapshot's limit, not at each repository's.
+  const { SNAPSHOT_LIMITS } = await import("@foldrun/core/snapshot-archive");
+  const budget = { bytes: SNAPSHOT_LIMITS.maxTotalBytes, files: SNAPSHOT_LIMITS.maxFiles };
+  const entries = [];
+  /** @type {{ left: string[], unscanned: string[], untracked: string[] }} */
+  const named = { left: [], unscanned: [], untracked: [] };
+  for (const r of repos) {
+    const got = await collectFolder(r.dir, budget);
+    const under = (/** @type {string} */ x) => `${r.rel}/${x}`;
+    for (const e of got.entries) entries.push({ ...e, path: under(e.path) });
+    named.left.push(...got.left.map(under));
+    named.unscanned.push(...got.unscanned.map(under));
+    named.untracked.push(...got.untracked.map(under));
+  }
+  return packEntries(entries, named);
+}
+
+/** The files collectFolder found, packed: the archive, and what the preview names. @param {any[]} entries @param {{ left: string[], unscanned: string[], untracked: string[] }} named */
+async function packEntries(entries, named) {
+  const { packSnapshot, SnapshotRefused } = await import("@foldrun/core/snapshot-archive");
+  let packed;
+  try {
+    packed = packSnapshot(entries);
+  } catch (err) {
+    if (err instanceof SnapshotRefused) throw new Error(`not sent: ${err.message}`);
+    throw err;
+  }
+  const summary = `${packed.files} file${packed.files === 1 ? "" : "s"}, ${packed.bytes} bytes (${packed.archive.length} compressed)`;
+  const paths = entries.map((e) => e.path);
+  return { packed, left: named.left, unscanned: named.unscanned, summary, paths, untracked: named.untracked };
+}
+
+/** What packFolder sends of a git folder, before it is packed: the files, what was left out, what was not scanned, what git does not track yet. */
+async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: number, files: number } | null} */ budget = null) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`${dir} is not a folder`);
   // git and the reads are waited for, not run in one block: `foldrun code` draws its getting-ready row while the
   // folder is packed, and a large repository held the event loop long enough that the counter stood still.
@@ -16921,7 +16966,7 @@ export async function packFolder(dir) {
   if (git.status !== 0) {
     throw new Error(`${dir} is not in a git repository — a snapshot sends what git would commit, so \`git init\` it first (${gitWhy(git)})`);
   }
-  const { packSnapshot, SnapshotRefused, SNAPSHOT_LIMITS } = await import("@foldrun/core/snapshot-archive");
+  const { SNAPSHOT_LIMITS } = await import("@foldrun/core/snapshot-archive");
   const { uploadSecretFindings } = await import("@foldrun/core/scan");
   const names = [...new Set(git.stdout.toString("utf8").split("\0").filter(Boolean))].sort();
   // Of those, the ones git does not track yet: sent because .gitignore does
@@ -17012,6 +17057,11 @@ export async function packFolder(dir) {
     if (content.length > SNAPSHOT_LIMITS.maxFileBytes) throw new Error(`${rel} is ${content.length} bytes — the most for one file is ${SNAPSHOT_LIMITS.maxFileBytes}; add it to .gitignore or remove it`);
     total += content.length;
     if (total > SNAPSHOT_LIMITS.maxTotalBytes) throw new Error(`the folder is past ${SNAPSHOT_LIMITS.maxTotalBytes} bytes — leave out build output and dependencies (.gitignore)`);
+    if (budget) {
+      budget.bytes -= content.length;
+      budget.files -= 1;
+      if (budget.bytes < 0 || budget.files < 0) throw new Error(`the repositories together are past ${SNAPSHOT_LIMITS.maxTotalBytes} bytes or ${SNAPSHOT_LIMITS.maxFiles} files — send fewer side by side, or leave out build output and dependencies (.gitignore)`);
+    }
     entries.push({ path: rel, mode: Number(st.mode) & 0o111 ? 0o755 : 0o644, content });
   }
   if (!entries.length) throw new Error(`nothing to send — git sees no files in ${dir}`);
@@ -17027,17 +17077,8 @@ export async function packFolder(dir) {
   // Files the scanner cannot read as text (a NUL early on): sent, but named,
   // so nobody takes "checked for secrets" to cover them.
   const unscanned = scan.unscanned;
-  let packed;
-  try {
-    packed = packSnapshot(entries);
-  } catch (err) {
-    if (err instanceof SnapshotRefused) throw new Error(`not sent: ${err.message}`);
-    throw err;
-  }
-  const summary = `${packed.files} file${packed.files === 1 ? "" : "s"}, ${packed.bytes} bytes (${packed.archive.length} compressed)`;
-  const paths = entries.map((e) => e.path);
-  const untracked = paths.filter((x) => notTracked.has(x));
-  return { packed, left, unscanned, summary, paths, untracked };
+  const untracked = entries.map((e) => e.path).filter((x) => notTracked.has(x));
+  return { entries, left, unscanned, untracked };
 }
 
 /** The first line of why git did not answer: its own words, else the error, else its exit status. @param {{ status: number | null, stderr?: Buffer, error?: Error }} r */
@@ -17428,6 +17469,145 @@ export function sameCloudRepo(dir, id) {
   }
 }
 
+/**
+ * @typedef {{ dir: string, rel: string, id?: string }} CloudRepo a repository a job is sent: its real path, its path in
+ * the session's folder ("" for the folder itself), its dev:ino
+ * @typedef {{ key: string, repos: CloudRepo[], multi: boolean }} CloudSet what one snapshot holds: one place (the folder,
+ * or one repository in it, as before), or (FOL-566) several repositories side by side, each under its path in the folder
+ */
+
+/**
+ * Where each task of a folder cloud_jobs call works (FOL-351, FOL-566): its repository (`path`, by cloudJobRepo) and
+ * the repositories it takes beside it (`with`). Tasks that take the same repositories share one snapshot (`sets`);
+ * `of[k]` is task k's set, `primary[k]` the repository it works in. Side by side, every repository is inside the
+ * folder and is not the folder itself, none is inside another, and each path is one a patch header can be split by.
+ * @param {string} folder the session's folder
+ * @param {{ tasks: string[], path?: string, places?: Array<{ path?: string, with?: string[] }> }} job
+ * @returns {{ problem: string } | { sets: CloudSet[], of: number[], primary: string[] }}
+ */
+export function cloudJobPlaces(folder, job) {
+  /** @type {Array<{ path?: string, with?: string[] }>} */
+  const places = job.places ?? job.tasks.map(() => (job.path !== undefined ? { path: job.path } : {}));
+  /** @type {CloudSet[]} */
+  const sets = [];
+  /** @type {number[]} */
+  const of = [];
+  /** @type {string[]} */
+  const primary = [];
+  /** Asked once for each path: the same repository is the same answer for every task. @type {Map<string, ReturnType<typeof cloudJobRepo>>} */
+  const seen = new Map();
+  const repoAt = (/** @type {string | undefined} */ rel) => {
+    const k = rel ?? "\0";
+    if (!seen.has(k)) seen.set(k, cloudJobRepo(folder, rel));
+    return /** @type {ReturnType<typeof cloudJobRepo>} */ (seen.get(k));
+  };
+  for (const [k, place] of places.entries()) {
+    const n = places.length > 1 ? `task ${k + 1}: ` : "";
+    const main = repoAt(place.path);
+    if ("problem" in main) return { problem: `${n}${main.problem}` };
+    /** @type {CloudRepo[]} */
+    let repos = [main];
+    if (place.with?.length) {
+      if (!main.rel) return { problem: `${n}with puts repositories beside the job's own, inside this folder — but the job's repository is this folder itself (${plainText(folder)}), so nothing can sit beside it here. Start foldrun code in the folder that holds the repositories, and name the job's own with path.` };
+      for (const w of place.with) {
+        const r = repoAt(w);
+        if ("problem" in r) return { problem: `${n}with: ${r.problem}` };
+        if (!r.rel) return { problem: `${n}with ${JSON.stringify(plainText(w))} is this folder itself, which is in one repository with everything in it — name repositories inside it` };
+        if (!repos.some((x) => x.rel === r.rel)) repos.push(r);
+      }
+      for (const r of repos) {
+        if (!SIDE_BY_SIDE_PATH.test(r.rel)) return { problem: `${n}${JSON.stringify(plainText(r.rel))} cannot go side by side: a repository's path beside others may hold only letters, digits, ".", "_", "-" and "/", so its changes can be told apart by it` };
+        const inner = repos.find((x) => x !== r && x.rel.startsWith(`${r.rel}/`));
+        if (inner) return { problem: `${n}${JSON.stringify(plainText(inner.rel))} is inside the repository ${JSON.stringify(plainText(r.rel))}: repositories go side by side, not one inside another` };
+      }
+      repos = [...repos].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+    }
+    const multi = repos.length > 1;
+    const key = multi ? `side by side\0${repos.map((r) => `${r.rel}\0${r.dir}`).join("\0")}` : `one\0${main.dir}`;
+    let at = sets.findIndex((x) => x.key === key);
+    if (at < 0) at = sets.push({ key, repos, multi }) - 1;
+    of.push(at);
+    primary.push(main.rel);
+  }
+  return { sets, of, primary };
+}
+
+/** How a set is named to the person: "" for the session's folder, the repository, or the repositories side by side. @param {CloudSet} set */
+export function cloudSetLabel(set) {
+  if (set.multi) return `the repositories ${set.repos.map((r) => plainText(r.rel)).join(", ")}, side by side`;
+  const one = set.repos[0];
+  return one?.rel ? `the repository ${plainText(one.rel)}` : "";
+}
+
+/** Where the layouts of side-by-side jobs are kept on this computer (FOL-566), one file a run. */
+const cloudLayoutDir = () => path.join(foldrunDirs().state, "cloud-layouts");
+/** A run id as a file name: the platform's ids are plain, anything else is never a file. */
+const layoutFile = (/** @type {string} */ id) => (/^[A-Za-z0-9._-]{1,200}$/.test(id) && !id.startsWith(".") ? path.join(cloudLayoutDir(), `${id}.json`) : null);
+/** How long a layout is kept: a detached job's patch is put in within days, not months. */
+const CLOUD_LAYOUT_DAYS = 30;
+
+/**
+ * Keep, for run `id`, what a side-by-side job was sent (FOL-566): the session's folder and each repository's path in
+ * it, real path and dev:ino. `foldrun report <run> patch --apply` reads it to split the patch by what was sent, never
+ * by guessing from the patch's own paths (Codex). Best effort: a layout that could not be kept only means the patch
+ * is kept whole later. Older layouts go as a new one is written.
+ * @param {string} id @param {string} ws @param {string} root @param {CloudRepo[]} repos
+ */
+export function keepCloudLayout(id, ws, root, repos) {
+  const file = layoutFile(id);
+  if (!file) return;
+  try {
+    fs.mkdirSync(cloudLayoutDir(), { recursive: true, mode: 0o700 });
+    const old = Date.now() - CLOUD_LAYOUT_DAYS * 86_400_000;
+    for (const f of fs.readdirSync(cloudLayoutDir())) {
+      const at = path.join(cloudLayoutDir(), f);
+      try {
+        if (f.endsWith(".json") && fs.lstatSync(at).mtimeMs < old) fs.unlinkSync(at);
+      } catch {
+        /* another process took it */
+      }
+    }
+    let real = root;
+    try {
+      real = fs.realpathSync(root);
+    } catch {
+      /* kept as given */
+    }
+    fs.writeFileSync(file, JSON.stringify({ run: id, ws, root: real, repos: repos.map((r) => ({ rel: r.rel, dir: r.dir, ...(r.id ? { id: r.id } : {}) })) }), { mode: 0o600 });
+  } catch {
+    /* not kept: the patch is then kept whole, with how to split it by hand */
+  }
+}
+
+/** The layout kept for run `id`, or null. @param {string} id @returns {{ run: string, ws: string, root: string, repos: CloudRepo[] } | null} */
+export function readCloudLayout(id) {
+  const file = layoutFile(id);
+  if (!file) return null;
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile()) return null;
+    const got = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!got || got.run !== id || typeof got.root !== "string" || !Array.isArray(got.repos) || got.repos.length < 2) return null;
+    // Each repository is where its path in the folder says, with the identity it had when sent (Codex): a record
+    // never names a place outside the folder it came from.
+    const repos = got.repos.filter((/** @type {any} */ r) => r && typeof r.rel === "string" && SIDE_BY_SIDE_PATH.test(r.rel) && r.dir === path.join(got.root, r.rel) && typeof r.id === "string" && /^\d+:\d+$/.test(r.id)).map((/** @type {any} */ r) => ({ rel: r.rel, dir: r.dir, id: r.id }));
+    return path.isAbsolute(got.root) && repos.length === got.repos.length ? { run: id, ws: String(got.ws ?? ""), root: got.root, repos } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a job on repositories side by side is told before its task (FOL-566), as withParent tells it who started it:
+ * where each repository is in its copy, which one is its own. Paths are SIDE_BY_SIDE_PATH, so plain in a sentence.
+ * @param {string} task @param {CloudSet} set @param {string} primary
+ */
+export function withSideBySide(task, set, primary) {
+  if (!set.multi) return task;
+  const others = set.repos.filter((r) => r.rel !== primary).map((r) => `${r.rel}/`);
+  return `[Your folder holds ${set.repos.length} git repositories side by side, each in its own folder, as they sit on the person's computer: ${primary}/ is the one this task is about; ${others.join(", ")} ${others.length === 1 ? "is" : "are"} beside it (its code, tests and imports by relative path work as they do there). Changes in any of them come back to that repository. Put nothing at the top of the folder, outside every repository: such a change cannot be put back, and the whole patch is then kept unapplied.]\n\n${task}`;
+}
+
 /** The files a patch names, as git reads it and as the folder names them; none when git cannot read it. @returns {string[]} */
 function patchFileNames(/** @type {string} */ dir, /** @type {Buffer | string} */ patch, /** @type {{ root: string, prefix: string } | null} */ place = gitPlace(dir)) {
   const r = gitReadPatch(dir, patch, ["--numstat", "-z"], place);
@@ -17513,7 +17693,7 @@ async function choosePatchFiles(dir, patch, ask, pad = "  ") {
  * files were taken and refused.
  */
 /** @param {{ asked: boolean, onAsk?: Set<() => void>, beforeAsk?: () => Promise<void> } | null} [cancel] a turn's Ctrl-C state: pressed means "do not apply" */
-export async function applyPatch(dir, patch, flags, label, cancel = null, /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] } | null} */ part = null) {
+export async function applyPatch(dir, patch, flags, label, cancel = null, /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] } | null} */ part = null, /** @type {string | undefined} */ repoId = undefined) {
   const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
   const pre = spawnSync("git", ["-C", dir, "rev-parse", "--show-prefix"], { encoding: "utf8" });
   if (top.status !== 0 || pre.status !== 0) throw new Error(`${dir} is not in a git repository — the patch is applied with git`);
@@ -17623,6 +17803,11 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
   if (cancel?.asked) {
     console.log(`  ${c.dim(`not applied — you pressed Ctrl-C. The patch is at ${keepPatch(patch, label)}`)}`);
     return false;
+  }
+  // The repository it was checked as is still the one there, after the question and the wait (Codex, FOL-566).
+  if (repoId && !sameCloudRepo(dir, repoId)) {
+    const kept = keepPatch(patch, label);
+    throw Object.assign(new Error(`${plainText(dir)} was moved or replaced while you were asked — not applied. The patch is kept at ${kept}`), { patchPath: kept });
   }
   const done = git();
   if (done.status !== 0 || done.error) {
@@ -17760,10 +17945,117 @@ async function reportPatchCmd(runId, flags, layout) {
     return 0;
   }
   const dir = path.resolve(typeof flags.dir === "string" ? flags.dir : ".");
+  // A job on repositories side by side (FOL-566): split by what this computer sent, never guessed from the patch.
+  const sideBySide = readCloudLayout(String(runId));
+  if (sideBySide && sideBySide.ws === String(ws)) return applySideBySide(dir, p.patch ?? "", flags, String(runId), sideBySide);
+  // A run that was sent repositories side by side says so in its own task (withSideBySide): without the layout this
+  // computer kept, its patch is never applied as one repository's (Codex, FOL-566).
+  if (sentSideBySide(run)) throw new Error(`run ${runId} was sent several repositories side by side, and this computer has no record of where each one is (it is kept 30 days, on the computer that sent them) — nothing was put in. Leave --apply out to get the whole patch: each file's path starts with its repository's folder`);
   console.log(`\n  ${c.bold(`patch from ${runId}`)} ${c.dim(`· ${p.agent} · into ${dir}`)}\n`);
   const applied = await applyPatch(dir, p.patch, flags, runId);
   console.log();
   return applied ? 0 : 1;
+}
+
+/**
+ * One repository's part, less the files already in it (a session took some or all of it). A file is in only when it
+ * is exactly what the change makes: its bytes hash to the change's own index line (the platform's patch carries full
+ * hashes), or it is gone for a deletion, and its owner executable bit is what a mode line asks for. A clean reverse
+ * check is not proof: git may match a hunk at other lines, or only warn about a mode (Codex).
+ * @param {string} dir @param {Buffer} patch @returns {{ patch: Buffer, inAlready: number }}
+ */
+function partStillToGo(dir, patch) {
+  const pieces = patchSections(patchText(patch));
+  const left = [];
+  for (const piece of pieces) {
+    const name = spawnSync("git", ["-C", dir, "apply", "--numstat", "-z"], { input: patchBytes(piece), encoding: "utf8" });
+    const file = numstatPaths(String(name.stdout ?? ""))[0];
+    const index = /^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: \d+)?$/m.exec(piece);
+    const mode = /^(?:new mode|new file mode) (100644|100755)$/m.exec(piece);
+    let isIn = !!file && (!!index || !!mode);
+    if (isIn && file) {
+      const at = path.join(dir, file);
+      /** @type {fs.Stats | null} */
+      let st = null;
+      try {
+        st = fs.lstatSync(at);
+      } catch {
+        st = null;
+      }
+      if (index) {
+        const gone = /^0+$/.test(index[2] ?? "");
+        if (gone) isIn = !st;
+        else if (!st || !st.isFile()) isIn = false;
+        else {
+          const h = spawnSync("git", ["-C", dir, "hash-object", "--no-filters", "--", at], { encoding: "utf8" });
+          const got = String(h.stdout ?? "").trim();
+          const want = index[2] ?? "";
+          isIn = h.status === 0 && !!got && (got.startsWith(want) || want.startsWith(got));
+        }
+      }
+      if (isIn && mode) isIn = !!st && st.isFile() && ((st.mode & 0o100) !== 0) === (mode[1] === "100755");
+    }
+    if (!isIn) left.push(piece);
+  }
+  return { patch: patchBytes(joinSections(left)), inAlready: pieces.length - left.length };
+}
+
+/** Whether a run's own task says it was sent repositories side by side (withSideBySide's words, after withParent's). @param {any} run */
+export function sentSideBySide(run) {
+  // As the platform keeps a run: the task in each step's instruction, the conversation's copy in input.text (Codex).
+  const said = [run?.task, run?.input, run?.input?.text, run?.instruction, ...(Array.isArray(run?.steps) ? run.steps.flatMap((/** @type {any} */ x) => [x?.task, x?.input, x?.input?.text, x?.instruction]) : [])].filter((x) => typeof x === "string");
+  return said.some((t) => /^(\[You were started by [^\]\n]*\]\n\n)?\[Your folder holds \d+ git repositories side by side/.test(t));
+}
+
+/**
+ * `report <run> patch --apply` for a job sent repositories side by side (FOL-566): the patch cut into one patch for
+ * each, by the layout kept when it was sent, only into the folder they were sent from. Every part is checked against
+ * its repository before any goes in; then each goes in as its own patch (asked, unless --yes).
+ * @param {string} dir @param {Buffer | string} patch @param {any} flags @param {string} runId
+ * @param {{ root: string, repos: CloudRepo[] }} layout
+ */
+export async function applySideBySide(dir, patch, flags, runId, layout) {
+  let real = dir;
+  try {
+    real = fs.realpathSync(dir);
+  } catch {
+    /* compared as given */
+  }
+  const named = layout.repos.map((r) => plainText(r.rel)).join(", ");
+  if (real !== layout.root) throw new Error(`run ${runId} was sent the repositories ${named} side by side from ${plainText(layout.root)}; its patch goes back only there — pass --dir ${JSON.stringify(plainText(layout.root))}, or leave --apply out to get the whole patch`);
+  const split = splitCloudPatch(patch, layout.repos);
+  if ("problem" in split) {
+    const kept = keepPatch(patch, runId);
+    throw Object.assign(new Error(`run ${runId}'s patch could not be cut into one patch for each repository (${plainText(split.problem)}); nothing was put in. The whole patch is kept at ${kept}`), { patchPath: kept });
+  }
+  /** What is still to go into each repository: its part, less the files a session already put in (Codex). */
+  /** @type {Map<object, { patch: Buffer, inAlready: number }>} */
+  const todo = new Map();
+  for (const part of split.parts) {
+    if (!sameCloudRepo(part.repo.dir, part.repo.id)) throw new Error(`the repository ${plainText(part.repo.rel)} was moved or replaced since run ${runId} was sent it — nothing was put in`);
+    const left = partStillToGo(part.repo.dir, part.patch);
+    if (left.patch.length) {
+      const check = patchPreview(part.repo.dir, left.patch);
+      if ("error" in check) {
+        const kept = keepPatch(patch, runId);
+        throw Object.assign(new Error(`run ${runId}'s part for ${plainText(part.repo.rel)} does not apply to it as it is now — nothing was put in. git said:\n${check.error}\nThe whole patch is kept at ${kept}`), { patchPath: kept });
+      }
+    }
+    todo.set(part, left);
+  }
+  let all = true;
+  for (const part of split.parts) {
+    const left = /** @type {{ patch: Buffer, inAlready: number }} */ (todo.get(part));
+    console.log(`\n  ${c.bold(`patch from ${runId}`)} ${c.dim(`· the repository ${plainText(part.repo.rel)} · into ${plainText(part.repo.dir)}`)}\n`);
+    if (!left.patch.length) {
+      console.log(`  ${c.dim("already in this repository — left as it is")}`);
+      continue;
+    }
+    if (left.inAlready) console.log(`  ${c.dim(`${left.inAlready} of its files already in this repository — left as they are`)}`);
+    if (!(await applyPatch(part.repo.dir, left.patch, flags, `${runId}-${part.repo.rel.replace(/\//g, "_")}`, null, null, part.repo.id))) all = false;
+  }
+  console.log();
+  return all ? 0 : 1;
 }
 
 /** The agent `foldrun code` makes in a project that has none. Plain
@@ -22642,7 +22934,7 @@ export function cloudJobsTool(cloud, asks = false) {
     description: [
       "Start work on the foldrun platform as cloud jobs, each in its own cloud sandbox, side by side. The call answers at once with each job's run id; you go on working, and each job's result comes to you as it finishes (between your tool calls), or when you call cloud_jobs with wait: true. Before you end your reply, call it with wait: true to collect what is still running.",
       `Several jobs: put them all in one call, one task each (up to ${CLOUD_JOBS_CEILING} a call; another call starts more). The platform runs as many as the account's compute has room for and lines up the rest — it does not refuse them. When the person asks for work in parallel, for many agents, or to see how the cloud acts under load, split the work into independent, self-contained tasks and start them together in one call; do not run them one by one.`,
-      "With the folder (folder: true, the default): each job gets a copy of this folder as it is now (what git would commit; ignored files never go, and a folder holding a secret is refused). For long or heavy work that can be done on its own: a refactor across many files, a dependency upgrade, running and fixing a slow test suite, two approaches side by side. Each job's report and the files it changed come back; its changes are put into the folder only if the person says yes — read changed files again before you edit them. When this folder is not itself a git repository but holds some (e.g. repo-a/ and repo-b/), pass path: the repository the work is in, relative to this folder — each job gets a copy of that repository alone, and its changes come back into it.",
+      "With the folder (folder: true, the default): each job gets a copy of this folder as it is now (what git would commit; ignored files never go, and a folder holding a secret is refused). For long or heavy work that can be done on its own: a refactor across many files, a dependency upgrade, running and fixing a slow test suite, two approaches side by side. Each job's report and the files it changed come back; its changes are put into the folder only if the person says yes — read changed files again before you edit them. When this folder is not itself a git repository but holds some (e.g. repo-a/ and repo-b/), pass path: the repository the work is in, relative to this folder — each job gets a copy of that repository alone, and its changes come back into it. Tasks in different repositories: give each task as { task, path } (a task's own path wins over the call's). A job that needs other repositories beside its own (its tests import a sibling, say): add with: [those repositories] (on the call, or on one task) — the job's copy then holds each of them side by side under its path in this folder (e.g. foldrun-platform/ and foldrun-core/), and the changes in each come back to that repository as a patch of its own.",
       cloud
         ? `Without the folder (folder: false): each task runs as one of the project ${cloud.project}'s agents (agent: ${cloud.agents.join(", ")}; default ${cloud.own}), with that agent's own tools — the web, the MCP servers and APIs its definition names. Nothing of this folder is sent, only the tasks; only their answers come back.`
         : "Without the folder (folder: false) is not available: the project has no agents yet.",
@@ -22651,9 +22943,30 @@ export function cloudJobsTool(cloud, asks = false) {
     schema: {
       type: "object",
       properties: {
-        tasks: { type: "array", minItems: 1, maxItems: CLOUD_JOBS_CEILING, items: { type: "string", description: "One complete, self-contained instruction" } },
+        tasks: {
+          type: "array",
+          minItems: 1,
+          maxItems: CLOUD_JOBS_CEILING,
+          items: {
+            anyOf: [
+              { type: "string", description: "One complete, self-contained instruction" },
+              {
+                type: "object",
+                description: "One instruction and where it works, for folder: true (FOL-566)",
+                properties: {
+                  task: { type: "string", description: "One complete, self-contained instruction" },
+                  path: { type: "string", description: "The git repository inside this folder this task works in, relative to it; over the call's path" },
+                  with: { type: "array", maxItems: CLOUD_WITH_CEILING, items: { type: "string" }, description: "Repositories inside this folder copied beside this task's own, side by side; over the call's with" },
+                },
+                required: ["task"],
+                additionalProperties: false,
+              },
+            ],
+          },
+        },
         folder: { type: "boolean", description: "true (default): each job works on a copy of this folder and its changes come back as a patch. false: each task runs as a project agent, no folder sent." },
         path: { type: "string", description: "For folder: true — a git repository inside this folder, relative to it (e.g. \"repo-b\"; a folder inside a repository means that repository). Each job gets a copy of that repository instead of the whole folder, and its changes come back into it. Needed when this folder is not a git repository but holds several; never .., an absolute path, or a link out of the folder." },
+        with: { type: "array", maxItems: CLOUD_WITH_CEILING, items: { type: "string" }, description: "For folder: true — further git repositories inside this folder, relative to it (e.g. [\"foldrun-core\"]), copied beside each job's own repository (path), side by side as they sit here, so the job can build and test across them. Each one's changes come back to it as a patch of its own. Not with the folder itself as the job's repository: start in the folder that holds them." },
         ...(cloud ? { agent: { type: "string", enum: cloud.agents, description: `For folder: false — which agent of the project runs every task of the call. Default: ${cloud.own}.` } } : {}),
         description: { type: "string", description: "The jobs in three to six words, shown to the person." },
         detach: { type: "boolean", description: "true: the jobs are NOT stopped when this turn ends (a plain job is) — they keep running while the person's session is open, are not waited for, and each result comes with the person's next message once it finishes; a folder job's patch is not asked about, it is kept unapplied for the person to put in. Ctrl-C or leaving foldrun code still stops them. In a script's turn (-p) they keep running on the platform after the process exits. For work that outlives this turn; default false." },
@@ -23065,7 +23378,7 @@ const RUN_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
  * cloud_jobs calls, watched while the turn goes on, their results handed to
  * the agent as each finishes. Every run is off the job rows once it is done
  * or stopped (FOL-343), and stopped when the turn is (Ctrl-C, a failure).
- * @typedef {{ n: number, id: string, task: string, folder: boolean, agent: string, detached?: boolean, stopSent?: boolean, ctl?: AbortController, dir?: string, at?: string, repoId?: string, done: boolean, settled: boolean, counted: boolean, run: any, finished: Promise<void> }} CloudJob
+ * @typedef {{ n: number, id: string, task: string, folder: boolean, agent: string, detached?: boolean, stopSent?: boolean, ctl?: AbortController, dir?: string, at?: string, repoId?: string, repos?: CloudRepo[], root?: string, done: boolean, settled: boolean, counted: boolean, run: any, finished: Promise<void> }} CloudJob
  * @typedef {{ jobs: CloudJob[], results: import("./code-cloud-jobs.mjs").CloudResult[], closed?: boolean, next: number, nudged: boolean, wake: Set<() => void>, stopped: Set<string>, unsure: boolean, unsureSaid: boolean }} CloudPool
  * @returns {CloudPool}
  */
@@ -23301,11 +23614,14 @@ export async function startCloudJobs(s, job, signal, h) {
   // Counted against the turn that started them, however late a record comes (Codex).
   void h.at.turn;
   if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
-  // Where a folder job's copy comes from and its patch goes (FOL-351): the folder, or the repository path names in it.
-  const where = job.folder ? cloudJobRepo(dir, job.path) : { dir, rel: "" };
-  if ("problem" in where) return { text: `No cloud job was started: ${where.problem}`, isError: true };
-  /** @type {string | undefined} */
-  let snapshot;
+  // Where each folder job's copy comes from and its patch goes (FOL-351): the folder, or the repository path names in
+  // it — and (FOL-566) each task's own, with the repositories it takes beside it. Tasks that take the same share one copy.
+  const placed = job.folder ? cloudJobPlaces(dir, job) : { sets: [{ key: "", repos: [{ dir, rel: "" }], multi: false }], of: job.tasks.map(() => 0), primary: job.tasks.map(() => "") };
+  if ("problem" in placed) return { text: `No cloud job was started: ${placed.problem}`, isError: true };
+  /** @type {string[]} each set's snapshot id, in the order of placed.sets */
+  const snapshots = [];
+  /** What already left this computer when a later send failed: said, so nobody thinks nothing went (Codex, FOL-566). */
+  const sentSoFar = () => (snapshots.length ? ` Already sent before that (a copy on the platform that no job runs on; it expires by itself): ${snapshots.map((_, i) => cloudSetLabel(/** @type {CloudSet} */ (placed.sets[i])) || "the folder").join("; ")}.` : "");
   try {
     if (job.folder) {
       if (h.asked) {
@@ -23324,25 +23640,40 @@ export async function startCloudJobs(s, job, signal, h) {
         }
         if (!names.includes(agent)) return { text: `The project ${ws} has no agent ${agent}, so no cloud job was started (one started without asking makes nothing there). Tell the person: /permissions cloud ask lets the next call offer to add it, or \`foldrun agent new\` adds one.`, isError: true };
       }
-      if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
-      const moved = { text: `No cloud job was started: the repository ${plainText("rel" in where ? where.rel : "")} changed on disk while it was being sent (moved, or replaced by a link). Nothing was sent; call again if it is the one you mean.`, isError: true };
-      if ("id" in where && where.id && !sameCloudRepo(where.dir, where.id)) return moved;
-      const pack = await packFolder(where.dir);
-      if ("id" in where && where.id && !sameCloudRepo(where.dir, where.id)) return moved;
-      if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
-      // Asked before anything leaves (FOL-212), with the bytes that go — once a session for the same files.
-      if (!(await h.approveUpload(where.rel ? { ...pack, dir: where.dir } : pack, `${ws} on ${url.replace(/^https?:\/\//, "")}${where.rel ? ` (the repository ${plainText(where.rel)} in this folder)` : ""}`))) {
+      // Every copy is packed and agreed to before any of them leaves (Codex, FOL-566): a no to one sends nothing.
+      const packs = [];
+      for (const set of placed.sets) {
         if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
-        return { text: "The person said no to sending the folder: nothing was sent and nothing was started. Do not try another way to send it; do the work here, or say what you wanted to send and why.", isError: true };
+        const changedRepo = set.repos.find((r) => r.id && !sameCloudRepo(r.dir, r.id));
+        const moved = (/** @type {CloudRepo} */ r) => ({ text: `No cloud job was started: the repository ${plainText(r.rel)} changed on disk while it was being sent (moved, or replaced by a link). Nothing was sent; call again if it is the one you mean.`, isError: true });
+        if (changedRepo) return moved(changedRepo);
+        const one = /** @type {CloudRepo} */ (set.repos[0]);
+        const pack = set.multi ? await packRepos(set.repos) : await packFolder(one.dir);
+        const changedNow = set.repos.find((r) => r.id && !sameCloudRepo(r.dir, r.id));
+        if (changedNow) return moved(changedNow);
+        if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
+        const label = cloudSetLabel(set);
+        // Asked before anything leaves (FOL-212), with the bytes that go — once a session for the same files. Side by
+        // side, the yes is kept for that set of repositories, apart from each one's own (FOL-566).
+        const agreedAs = set.multi ? set.key : one.rel ? one.dir : undefined;
+        if (!(await h.approveUpload(agreedAs ? { ...pack, dir: agreedAs } : pack, `${ws} on ${url.replace(/^https?:\/\//, "")}${label ? ` (${label} in this folder)` : ""}`))) {
+          if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
+          return { text: "The person said no to sending the folder: nothing was sent and nothing was started. Do not try another way to send it; do the work here, or say what you wanted to send and why.", isError: true };
+        }
+        packs.push(pack);
       }
-      if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
-      const snap = await pushPacked(url, flags, ws, pack.packed, signal);
-      snapshot = String(snap.snapshotId);
-      h.say(() => console.log(`  ${c.grey("↑")} ${c.grey(`sent ${where.rel ? `the repository ${plainText(where.rel)}` : "the folder"} to ${plainText(ws)} · ${pack.packed.files} file${pack.packed.files === 1 ? "" : "s"} · ${formatBytes(pack.packed.bytes)}`)}`));
+      for (const [i, set] of placed.sets.entries()) {
+        if (signal.aborted) return { text: `Stopped by the person. Nothing was started.${sentSoFar()}`, isError: true };
+        const pack = packs[i];
+        const snap = await pushPacked(url, flags, ws, pack.packed, signal);
+        snapshots.push(String(snap.snapshotId));
+        const label = cloudSetLabel(set);
+        h.say(() => console.log(`  ${c.grey("↑")} ${c.grey(`sent ${label || "the folder"} to ${plainText(ws)} · ${pack.packed.files} file${pack.packed.files === 1 ? "" : "s"} · ${formatBytes(pack.packed.bytes)}`)}`));
+      }
     }
   } catch (err) {
-    if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
-    return { text: `cloud_jobs failed before any job started: ${plainText(explain(err))}`, isError: true };
+    if (signal.aborted) return { text: `Stopped by the person. Nothing was started.${sentSoFar()}`, isError: true };
+    return { text: `cloud_jobs failed before any job started: ${plainText(explain(err))}${sentSoFar()}`, isError: true };
   }
   const room = await cloudRoom(s);
   if (signal.aborted) return { text: "Stopped by the person. Nothing was started.", isError: true };
@@ -23364,15 +23695,21 @@ export async function startCloudJobs(s, job, signal, h) {
         // The job is a conversation of its own, named after this session: it is listed by `foldrun sessions`, and a message
         // to it waits for its next turn (a run id is not a conversation, and a message to one went nowhere).
         const jobContext = cloudJobContext(String(s.context), n, request);
-        const got = await startRun(url, flags, ws, agent, { task: withParent(task, s.context, ws, { watched: !(detach && headless) }), context: jobContext, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
+        const set = /** @type {CloudSet} */ (placed.sets[/** @type {number} */ (placed.of[k])]);
+        const snapshot = snapshots[/** @type {number} */ (placed.of[k])];
+        const got = await startRun(url, flags, ws, agent, { task: withParent(withSideBySide(task, set, /** @type {string} */ (placed.primary[k])), s.context, ws, { watched: !(detach && headless) }), context: jobContext, ...(snapshot ? { snapshot } : {}), ...(flags.test === true ? { test: true } : {}) }, { request, stopBefore: signal, keep: { dir: s.dir, context: s.context }, onRetry: ({ attempt }) => h.say(() => console.log(`  ${c.dim(`↻ cloud run #${n} · retrying (network) · attempt ${attempt}`)}`)) });
         const id = got?.runId;
         if (typeof id !== "string" || !RUN_ID_SHAPE.test(id)) {
           pool.unsure = unsureHere = true;
           refused.push({ n, task, why: `the platform started no run it could name (${plainText(JSON.stringify(got ?? null).slice(0, 120))})` });
           return;
         }
+        const where = /** @type {CloudRepo} */ (set.repos[0]);
+        // Side by side (FOL-566): the repositories and the folder they sit in, kept on disk at once (a detached job's
+        // patch is put in later, from another process), so the patch goes back to each one by what was sent.
+        if (set.multi) keepCloudLayout(id, String(ws), dir, set.repos);
         /** @type {CloudJob} */
-        const j = { n, id, task, folder: job.folder, agent, ...(where.rel ? { dir: where.dir, at: where.rel } : {}), ...("id" in where && where.id ? { dir: where.dir, repoId: where.id } : {}), done: false, settled: false, counted: false, run: null, finished: Promise.resolve(), ...(detach ? { detached: true, ctl: new AbortController() } : {}) };
+        const j = { n, id, task, folder: job.folder, agent, ...(set.multi ? { repos: set.repos, root: dir } : { ...(where.rel ? { dir: where.dir, at: where.rel } : {}), ...(where.id ? { dir: where.dir, repoId: where.id } : {}) }), done: false, settled: false, counted: false, run: null, finished: Promise.resolve(), ...(detach ? { detached: true, ctl: new AbortController() } : {}) };
         pool.jobs.push(j);
         if (detach) {
           // Kept in the session's own list too, which outlives the turn: Ctrl-C and /exit stop what is in it.
@@ -23651,8 +23988,97 @@ async function cloudJobChanges(s, r, signal, h) {
     const file = kept(p.patch);
     return { outcome: "its patch was kept, not put in (detached job)", changes: `It changed ${named}. It was a detached job, so no one was asked about its patch and nothing was put into the folder. The patch is kept at ${file}; the person can put it in with \`${cloudReapplyCommand(r.id, String(ws), dir)}\`.` };
   }
-  const preview = patchPreview(dir, p.patch);
-  const yes = "stat" in preview && !signal.aborted && (await h.approveApply(r.n, preview.stat, p.patch, dir, r.at ?? ""));
+  // Repositories side by side (FOL-566): one patch for each, each asked about and put into its own repository.
+  if (r.repos) return cloudSideBySideChanges(s, r, p, named, signal, h, kept);
+  return cloudApplyPart(s, r, { dir, at: r.at ?? "", repoId: r.repoId, check: !!r.dir, patch: p.patch, files, named, kept, preview: patchPreview(dir, p.patch) }, signal, h);
+}
+
+/**
+ * The patch of a job on repositories side by side, as one patch for each (FOL-566), or why not. Cut by
+ * splitPatchByRepo, then read back by git: every part must name, in its own repository, exactly the files git reads
+ * in the whole patch under that repository's path — no file dropped, added, moved or read another way.
+ * @param {Buffer | string} patch @param {CloudRepo[]} repos
+ * @returns {{ parts: Array<{ repo: CloudRepo, patch: Buffer, files: string[] }> } | { problem: string }}
+ */
+export function splitCloudPatch(patch, repos) {
+  const text = patchText(patch);
+  const got = splitPatchByRepo(text, repos.map((r) => r.rel));
+  if ("problem" in got) return got;
+  // Read in a repository the patch touches, checked to be the one sent: never one it leaves alone (Codex).
+  const first = /** @type {CloudRepo} */ (repos.find((r) => r.rel === got.parts[0]?.rel) ?? repos[0]);
+  if (!sameCloudRepo(first.dir, first.id)) return { problem: `the repository ${first.rel} was moved or replaced` };
+  const whole = spawnSync("git", ["-C", first.dir, "apply", "--numstat", "-z"], { input: patchBytes(text), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (whole.status !== 0 || whole.error) return { problem: "git could not read it" };
+  const said = numstatPaths(String(whole.stdout)).sort();
+  /** @type {string[]} */
+  const fromParts = [];
+  const parts = [];
+  for (const part of got.parts) {
+    const repo = /** @type {CloudRepo} */ (repos.find((r) => r.rel === part.rel));
+    const bytes = patchBytes(part.text);
+    const read = spawnSync("git", ["-C", repo.dir, "apply", "--numstat", "-z"], { input: bytes, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    if (read.status !== 0 || read.error) return { problem: `git could not read its part for ${part.rel}` };
+    const files = numstatPaths(String(read.stdout));
+    if (files.length !== part.files.length) return { problem: `git reads ${files.length} files in its part for ${part.rel}, not ${part.files.length}` };
+    fromParts.push(...files.map((f) => `${part.rel}/${f}`));
+    parts.push({ repo, patch: bytes, files });
+  }
+  fromParts.sort();
+  if (said.length !== fromParts.length || said.some((f, i) => f !== fromParts[i])) return { problem: "its parts do not name the files git reads in it" };
+  return { parts };
+}
+
+/**
+ * What became of a side-by-side job's changes (FOL-566): its patch cut into one patch for each repository, every part
+ * checked against its repository before any is asked about (one that does not apply keeps them all out), then each
+ * asked about and put in as a job on that repository alone is. The whole patch is kept in a file either way.
+ * @param {any} s @param {CloudJob} r @param {any} p the run's patch @param {string} named @param {AbortSignal} signal
+ * @param {Parameters<typeof startCloudJobs>[3]} h @param {(patch: Buffer | string) => string} kept
+ * @returns {Promise<{ outcome: string, changes: string }>}
+ */
+async function cloudSideBySideChanges(s, r, p, named, signal, h, kept) {
+  const repos = /** @type {CloudRepo[]} */ (r.repos);
+  const split = splitCloudPatch(p.patch, repos);
+  if ("problem" in split) return { outcome: "its patch was kept whole: it could not be told apart by repository", changes: `It changed ${named}. Its patch could not be cut into one patch for each repository (${plainText(split.problem)}), so nothing was put in. The patch is kept at ${kept(p.patch)} — read it and make the changes yourself if they are still wanted.` };
+  /** @type {Array<{ repo: CloudRepo, patch: Buffer, files: string[], preview: ReturnType<typeof patchPreview> }>} */
+  const ready = [];
+  for (const part of split.parts) {
+    if (!sameCloudRepo(part.repo.dir, part.repo.id)) return { outcome: "not put in: a repository changed", changes: `It changed ${named}. Nothing was put in: the repository ${plainText(part.repo.rel)} was moved or replaced on disk since the job started. The patch is kept at ${kept(p.patch)}.` };
+    const preview = patchPreview(part.repo.dir, part.patch);
+    if ("error" in preview) return { outcome: "its patch does not apply — kept in a file", changes: `It changed ${named}, but its part for ${plainText(part.repo.rel)} does not apply to that repository as it is now (it was made on the copy sent at the start; another change may touch the same lines): ${preview.error}. Nothing was put into any repository. The patch is kept at ${kept(p.patch)} — read it and make the changes yourself if they are still wanted.` };
+    ready.push({ ...part, preview });
+  }
+  const outcomes = [];
+  const changes = [];
+  let left = false;
+  for (const part of ready) {
+    const rel = part.repo.rel;
+    const files = part.files.map((f) => plainText(`${rel}/${f}`));
+    const its = files.length ? files.slice(0, 30).map(oneLine).join(", ") + (files.length > 30 ? ` and ${files.length - 30} more` : "") : "some files";
+    // Each part kept apart for the person when it is not put in; the whole patch goes in the session's record below.
+    const res = await cloudApplyPart(s, r, { dir: part.repo.dir, at: rel, repoId: part.repo.id, check: true, patch: part.patch, files, named: its, kept: (x) => keepPatch(x, `${r.id}-${rel.replace(/\//g, "_")}`), preview: part.preview }, signal, h);
+    outcomes.push(`${plainText(rel)}: ${res.outcome}`);
+    changes.push(`In ${plainText(rel)}: ${res.changes}`);
+    if (res.outcome !== "put into the folder") left = true;
+  }
+  // Kept, with how to put it in, only when a part is not in: putting it in later leaves the parts already in alone.
+  return { outcome: outcomes.join("; "), changes: `${changes.join("\n")}${left ? `\nThe whole patch, every repository's part, is kept at ${kept(p.patch)}; putting it in later leaves the parts already in as they are.` : ""}` };
+}
+
+/**
+ * One patch asked about and put into one place (the folder, or a repository in it): git's stat, the question (taken
+ * whole or file by file), the repository checked again, `git apply`, an /undo entry. What became of it, in words.
+ * @param {any} s @param {CloudJob} r
+ * @param {{ dir: string, at: string, repoId?: string, check: boolean, patch: Buffer | string, files: string[], named: string, kept: (patch: Buffer | string) => string, preview: ReturnType<typeof patchPreview> }} part
+ * @param {AbortSignal} signal @param {Parameters<typeof startCloudJobs>[3]} h
+ * @returns {Promise<{ outcome: string, changes: string }>}
+ */
+async function cloudApplyPart(s, r, part, signal, h) {
+  const { dir, named, kept, preview, files } = part;
+  const { flags } = s;
+  const p = { patch: part.patch };
+  const fromFolder = (/** @type {string} */ f) => (part.at ? `${part.at}/${f}` : f);
+  const yes = "stat" in preview && !signal.aborted && (await h.approveApply(r.n, preview.stat, p.patch, dir, part.at));
   if ("error" in preview) return { outcome: "its patch does not apply — kept in a file", changes: `It changed ${named}, but its patch does not apply to the folder as it is now (it was made on the copy sent at the start; another job's patch or another change may touch the same lines): ${preview.error}. The patch is kept at ${kept(p.patch)} — read it and make the changes yourself if they are still wanted.` };
   if (signal.aborted) return { outcome: "not put in: the turn was stopped", changes: `It changed ${named}. Not put into the folder: the person stopped the turn. The patch is kept at ${kept(p.patch)}.` };
   if (!yes) return { outcome: "not put in: the person said no", changes: `It changed ${named}. Not put into the folder: the person said no. The patch is kept at ${kept(p.patch)}.` };
@@ -23663,16 +24089,16 @@ async function cloudJobChanges(s, r, signal, h) {
     const wholeAt = picked ? kept(p.patch) : "";
     // The turn's stop reaches the last check before git writes (Codex).
     // The repository it goes into is still the one checked at the start (Codex): else nothing is written.
-    if (r.dir && !sameCloudRepo(r.dir, r.repoId)) return { outcome: "not put in: the repository changed", changes: `It changed ${named}. Not put in: the repository ${plainText(r.at ?? "")} was moved or replaced on disk since the job started. The patch is kept at ${kept(p.patch)}.` };
-    const applied = await applyPatch(dir, picked ? picked.patch : p.patch, { ...flags, yes: true }, r.id, { get asked() { return signal.aborted; }, onAsk: new Set() });
+    if (part.check && !sameCloudRepo(dir, part.repoId)) return { outcome: "not put in: the repository changed", changes: `It changed ${named}. Not put in: the repository ${plainText(part.at)} was moved or replaced on disk since the job started. The patch is kept at ${kept(p.patch)}.` };
+    const applied = await applyPatch(dir, picked ? picked.patch : p.patch, { ...flags, yes: true }, r.id, { get asked() { return signal.aborted; }, onAsk: new Set() }, null, part.check ? part.repoId : undefined);
     if (!applied) return { outcome: "not put in: the turn was stopped", changes: `It changed ${named}. Not put into the folder: the person stopped the turn.` };
     // Where it went, so /undo takes it back there.
     // The bytes as they came, not decoded (Codex: a non-UTF-8 patch must reverse too); the repository's identity for /undo.
-    (s.applied ??= []).push({ patch: picked ? picked.patch : p.patch, runId: r.id, ...(r.dir ? { dir: r.dir, repoId: r.repoId } : {}) });
+    (s.applied ??= []).push({ patch: picked ? picked.patch : p.patch, runId: r.id, ...(part.check ? { dir, repoId: part.repoId, ...(part.at ? { at: part.at } : {}) } : {}) });
     h.changed((picked ? picked.taken.map(fromFolder) : files).map(oneLine));
     return picked ? { outcome: `partly put into the folder (${picked.taken.length} of ${picked.taken.length + picked.refused.length} files)`, changes: `It changed ${named}. ${partNote(picked.taken.map(fromFolder).map(oneLine), picked.refused.map(fromFolder).map(oneLine))} Read the files that went in again before you edit them. The whole patch is kept at ${wholeAt}.` } : { outcome: "put into the folder", changes: `It changed ${named}. Put into the folder — read these files again before you edit them.` };
   } catch (err) {
-    if (typeof /** @type {any} */ (err)?.patchPath === "string") cloudLogSet(s, r.id, { patchPath: /** @type {any} */ (err).patchPath, dir });
+    if (typeof /** @type {any} */ (err)?.patchPath === "string" && !r.repos) cloudLogSet(s, r.id, { patchPath: /** @type {any} */ (err).patchPath, dir });
     return { outcome: "its patch did not apply", changes: `It changed ${named}, but its patch does not apply to the folder as it is now (it was made on the copy sent at the start; another job's patch or another change may touch the same lines). ${plainText(explain(err))}` };
   }
 }
@@ -24005,7 +24431,12 @@ async function codeLocalTurn(s, text) {
    *  were given for: the tool runs only on a yes to exactly its tasks (Codex). */
   /** @type {Map<string, Set<object>>} */
   const cloudTickets = new Map();
-  const ticketKey = (/** @type {unknown} */ input) => JSON.stringify([cloudTasks(input).tasks ?? null, /** @type {any} */ (input)?.folder !== false, /** @type {any} */ (input)?.agent ?? null]);
+  // Everything that decides what goes and where (FOL-566, Codex): the tasks, each one's repositories, the call's, detach.
+  const ticketKey = (/** @type {unknown} */ input) => {
+    const t = cloudTasks(input);
+    const i = /** @type {any} */ (input);
+    return JSON.stringify([t.tasks ?? null, t.places ?? null, i?.folder !== false, i?.agent ?? null, i?.path ?? null, i?.with ?? null, i?.detach === true]);
+  };
   /** A yes for these tasks; withdrawn with the request it answered (Codex). */
   const grantTicket = (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ signal, asked = false) => {
     const key = ticketKey(input);
@@ -24153,8 +24584,11 @@ async function codeLocalTurn(s, text) {
       // One view of the whole call (FOL-382): how many, where, what goes, what it may cost.
       const list = cloudTasks(input).tasks ?? [];
       const folderGoes = /** @type {any} */ (input).folder !== false;
+      // Where each task works (FOL-566): shown with the task when the tasks name their own repositories.
+      const read = folderGoes ? cloudJobsInput(input, turnCloud) : null;
+      const placed = read && "folder" in read && read.folder && read.places ? cloudJobPlaces(s.dir, read) : null;
       const who = folderGoes ? String(s.agent) : String(/** @type {any} */ (input).agent ?? turnCloud?.own ?? "");
-      console.log(`      ${c.grey(cloudAskLine({ n: list.length, folder: folderGoes, ws: plainText(s.ws), host: plainText(s.url.replace(/^https?:\/\//, "")), agent: plainText(who), estimate: cloudEstimate(Array.isArray(s.cloudJobCosts) ? s.cloudJobCosts : [], list.length), ...(folderGoes && typeof input.path === "string" ? (() => { const r = cloudJobRepo(s.dir, input.path.trim()); return "rel" in r ? (r.rel ? { repo: plainText(r.rel) } : {}) : { repo: plainText(input.path.trim()) }; })() : {}) }))}`);
+      console.log(`      ${c.grey(cloudAskLine({ n: list.length, folder: folderGoes, ws: plainText(s.ws), host: plainText(s.url.replace(/^https?:\/\//, "")), agent: plainText(who), estimate: cloudEstimate(Array.isArray(s.cloudJobCosts) ? s.cloudJobCosts : [], list.length), ...(placed && "sets" in placed ? (placed.sets.length === 1 && !placed.sets[0]?.multi ? (placed.sets[0]?.repos[0]?.rel ? { repo: plainText(/** @type {string} */ (placed.sets[0]?.repos[0]?.rel)) } : {}) : { copies: placed.sets.map((x) => cloudSetLabel(x) || "this folder") }) : folderGoes && typeof input.path === "string" ? (() => { const r = cloudJobRepo(s.dir, input.path.trim()); return "rel" in r ? (r.rel ? { repo: plainText(r.rel) } : {}) : { repo: plainText(input.path.trim()) }; })() : {}) }))}`);
       // What leaves this computer is shown whole when nothing else goes with it (Codex, FOL-258); a folder job's task, its start.
       // Counted as the rows it takes on this screen, wrapped as it is printed below (Codex).
       // Cut by the cells a character takes (a wide one two), so what is counted is what is printed.
@@ -24182,6 +24616,11 @@ async function codeLocalTurn(s, text) {
         if (folderGoes) shown.forEach((l, k) => console.log(`      ${c.white(`${k === 0 ? `${i + 1}.` : "  "} ${clipCells(l, width - 3)}`)}`));
         else shown.forEach((l, k) => wrap(l).forEach((part, j) => console.log(`      ${c.white(`${k === 0 && j === 0 ? `${i + 1}.` : "  "} ${part}`)}`)));
         if (lines.length > shown.length) console.log(`         ${c.grey(`… ${lines.length - shown.length} more line${lines.length - shown.length === 1 ? "" : "s"}`)}`);
+        if (placed && "sets" in placed) {
+          const set = placed.sets[/** @type {number} */ (placed.of[i])];
+          const own = placed.primary[i];
+          if (set) console.log(`         ${c.grey(`in ${own ? plainText(own) : "this folder"}${set.multi ? `, with ${set.repos.filter((x) => x.rel !== own).map((x) => plainText(x.rel)).join(", ")} beside it` : ""}`)}`);
+        }
       });
       return null;
     };
@@ -24756,7 +25195,8 @@ async function codeLocalTurn(s, text) {
         // No sandbox this turn (FOL-616, Codex): a job that takes the folder would run git here and send the folder; refused.
         if (s.wallsDown && "folder" in job && job.folder) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `The sandbox on this computer did not start this turn, so no job takes the folder. A cloud job with folder: false still works.` });
         // A path that leads out of the folder or to no repository (FOL-351): refused before any question.
-        const repo = "folder" in job && job.folder ? cloudJobRepo(s.dir, job.path) : null;
+        // FOL-566: each task's own repository and the ones beside it, checked the same way.
+        const repo = "folder" in job && job.folder ? cloudJobPlaces(s.dir, job) : null;
         if (repo && "problem" in repo) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: repo.problem });
         // Collecting the jobs already started starts nothing and sends nothing: never asked.
         if ("wait" in job) return Promise.resolve({ behavior: /** @type {const} */ ("allow"), updatedInput: input });
@@ -25520,9 +25960,10 @@ async function codeLocalTurn(s, text) {
                 if ("problem" in job) return Promise.resolve({ text: job.problem, isError: true });
                 // The folder goes by git (a copy out, the changes back): none here, and the job is refused with how to go on (FOL-274).
                 // FOL-351: a repository inside it, named by path, goes instead; without path, the ones right below are named.
-                const repo = !("wait" in job) && job.folder ? cloudJobRepo(s.dir, job.path) : null;
+                const repo = !("wait" in job) && job.folder ? cloudJobPlaces(s.dir, job) : null;
                 if (repo && "problem" in repo) return Promise.resolve({ text: repo.problem, isError: true });
-                if (!("wait" in job) && job.folder && job.path === undefined && !inGitRepo(s.dir)) return Promise.resolve({ text: "This folder has no git, which an agent in the cloud needs to take a copy of it and bring the changes back. Send the jobs without the folder (folder: false), or tell the person: /where cloud offers to set git up.", isError: true });
+                // A task that names no repository takes the folder itself (FOL-566: each task may name its own).
+                if (!("wait" in job) && job.folder && (job.places ? job.places.some((x) => x.path === undefined) : job.path === undefined) && !inGitRepo(s.dir)) return Promise.resolve({ text: "This folder has no git, which an agent in the cloud needs to take a copy of it and bring the changes back. Send the jobs without the folder (folder: false), or tell the person: /where cloud offers to set git up.", isError: true });
                 // Both ways, and a wait, go through one door (FOL-382): it answers once the jobs have started.
                 return cloudCall(input, ctx.signal);
               } }]),
@@ -27922,10 +28363,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           // The exchange whose patch it was, by its run: a cloud agent a local
           // turn delegated to has patches of its own (Codex).
           const its = s.transcript.findLast((/** @type {any} */ e) => e.where === "cloud" && e.run && e.run === undone?.runId);
-          if (its) its.applied = false;
+          // A job on repositories side by side put in one part for each (FOL-566): it is undone only once every part is.
+          if (its && !(s.applied ?? []).some((/** @type {any} */ a) => a.runId === undone?.runId)) its.applied = false;
           remember();
         }
-        if ((s.applied?.length ?? 0) < had) s.notes.push("The person took back the last changes the cloud agent made (with /undo): they are no longer in the folder. Do not assume they are there.");
+        if ((s.applied?.length ?? 0) < had) s.notes.push(typeof undone?.at === "string" && undone.at ? `The person took back the last changes a cloud job made in the repository ${plainText(undone.at)} (with /undo): they are no longer there. Do not assume they are there.` : "The person took back the last changes the cloud agent made (with /undo): they are no longer in the folder. Do not assume they are there.");
       }
       else if (s.mode === "local") console.log(`  ${c.dim("on this computer the changes are already in your folder — /diff shows them; git checkout -- <file> puts a file back")}\n`);
       else await undoLastPatch(s);
@@ -30465,6 +30907,8 @@ async function undoLastPatch(s) {
     console.log(`  ${c.red("✗")} the folder has changed since that change was applied, so it cannot be taken back as a whole. git said:\n  ${plainText(String(check.stderr)).trim()}\n  ${c.dim(`the patch is at ${keepPatch(last.patch, last.runId)} — git apply -R takes back what still matches`)}\n`);
     return;
   }
+  // Which repository it is, when a job put one part into each of several (FOL-566): two parts can touch alike-named files.
+  if (typeof last.at === "string" && last.at) console.log(`  ${c.grey(`in the repository ${plainText(last.at)}:`)}`);
   for (const l of String(git("--stat").stdout).trimEnd().split("\n")) if (l.trim()) console.log(`  ${l.trim()}`);
   if (!bypassYes(s, "take back the last change you applied?") && !/^y(es)?$/i.test((await promptVisible(`  take back the last change you applied? [y/N] `)).trim())) {
     console.log(`  ${c.dim("left as it is")}\n`);

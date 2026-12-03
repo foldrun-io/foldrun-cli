@@ -49,3 +49,65 @@ export function partNote(taken, refused) {
   const list = (/** @type {string[]} */ l) => l.slice(0, 40).join(", ") + (l.length > 40 ? ` and ${l.length - 40} more` : "");
   return `The person put only part of that change into the folder. Changes applied, to: ${list(taken)}. Changes declined by the person, to: ${list(refused)} — for these the folder is as it was before (a new file was not made, an edit was not made, a deletion did not happen). Do not assume a declined change is there; do not make it again unless they ask, and say so if what went in depends on it.`;
 }
+
+/** A repository's path inside the session's folder that a job may carry beside others (FOL-566): only characters
+ *  git never quotes or escapes in a patch header, so its prefix reads one way in every header; never a "." or ".." step. */
+export const SIDE_BY_SIDE_PATH = /^(?!\.\.?(\/|$))[A-Za-z0-9._-]+(\/(?!\.\.?(\/|$))[A-Za-z0-9._-]+)*$/;
+
+/**
+ * A patch made of a folder that held several repositories side by side (FOL-566) as one patch per repository:
+ * each file's piece goes to the repository whose path (`rels`, relative to the folder) its header names, and loses
+ * that prefix, so each part reads from its own repository's top as any other patch does. It is split only when
+ * every piece reads exactly as git writes it under `--no-renames` (the platform's patch: snapshot-patch.ts) and
+ * belongs to exactly one repository; anything else is a `problem`, and the patch is then not split at all.
+ * Text in and out is patchText's (one character per byte).
+ * @param {string} patch
+ * @param {string[]} rels
+ * @returns {{ parts: Array<{ rel: string, text: string, files: string[] }> } | { problem: string }}
+ */
+export function splitPatchByRepo(patch, rels) {
+  const whole = String(patch ?? "");
+  if (!rels.length || rels.some((r) => !SIDE_BY_SIDE_PATH.test(r))) return { problem: "the repositories' paths are not ones a patch can be split by" };
+  const pieces = patchSections(whole);
+  if (!pieces.length) return { problem: "it holds no file's change" };
+  // Every byte belongs to a piece: no preamble, nothing cut off.
+  if (joinSections(pieces) !== (whole.endsWith("\n") ? whole : `${whole}\n`)) return { problem: "it holds text before its first file" };
+  /** @type {Map<string, { text: string[], files: string[] }>} */
+  const by = new Map();
+  for (const piece of pieces) {
+    const lines = piece.split("\n");
+    const first = lines[0] ?? "";
+    const hits = rels.filter((r) => first.startsWith(`diff --git a/${r}/`) || first.startsWith(`diff --git "a/${r}/`));
+    if (hits.length !== 1) return { problem: `a file in it is in ${hits.length ? "more than one" : "none"} of the job's repositories: ${first.slice(0, 200)}` };
+    const rel = /** @type {string} */ (hits[0]);
+    const quoted = first.startsWith(`diff --git "a/`);
+    const head = quoted ? `diff --git "a/${rel}/` : `diff --git a/${rel}/`;
+    const mid = quoted ? `" "b/${rel}/` : ` b/${rel}/`;
+    const rest = first.slice(head.length);
+    const tail = quoted ? `"` : "";
+    // a/<rel>/P and b/<rel>/P name the same P (no renames): its length is fixed by the line's.
+    const n = (rest.length - mid.length - tail.length) / 2;
+    const name = Number.isInteger(n) && n > 0 ? rest.slice(0, n) : "";
+    if (!name || rest !== `${name}${mid}${name}${tail}`) return { problem: `a file's header does not read as git writes one: ${first.slice(0, 200)}` };
+    const out = [quoted ? `diff --git "a/${name}" "b/${name}"` : `diff --git a/${name} b/${name}`];
+    let i = 1;
+    for (; i < lines.length; i++) {
+      const l = /** @type {string} */ (lines[i]);
+      if (l.startsWith("@@ ") || l === "GIT binary patch" || (i === lines.length - 1 && l === "")) break;
+      if (/^(old mode|new mode|deleted file mode|new file mode) 100(644|755)$/.test(l) || /^index [0-9a-f]+\.\.[0-9a-f]+( 100(644|755))?$/.test(l) || l === "--- /dev/null" || l === "+++ /dev/null") {
+        out.push(l);
+        continue;
+      }
+      // "--- a/<rel>/P", "+++ b/<rel>/P" (git adds a tab when P holds a space), or quoted as the first line is.
+      const side = l.startsWith("--- ") ? "a" : l.startsWith("+++ ") ? "b" : "";
+      const was = quoted ? `${l.slice(0, 4)}"${side}/${rel}/${name}"` : `${l.slice(0, 4)}${side}/${rel}/${name}`;
+      if (!side || (l !== was && l !== `${was}\t`)) return { problem: `a file's header holds a line a split cannot read: ${l.slice(0, 200)}` };
+      out.push(`${l.slice(0, 4)}${quoted ? `"${side}/${name}"` : `${side}/${name}`}${l.endsWith("\t") ? "\t" : ""}`);
+    }
+    const part = by.get(rel) ?? { text: [], files: [] };
+    part.text.push([...out, ...lines.slice(i)].join("\n"));
+    part.files.push(name);
+    by.set(rel, part);
+  }
+  return { parts: rels.filter((r) => by.has(r)).map((rel) => ({ rel, text: joinSections(/** @type {any} */ (by.get(rel)).text), files: /** @type {any} */ (by.get(rel)).files })) };
+}
