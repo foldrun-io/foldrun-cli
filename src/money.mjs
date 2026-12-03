@@ -21,8 +21,13 @@ export function usd(n, dp = 2) {
 /** An amount at a rate of credits per USD (the console's
  *  billing.credits_per_usd, as a budget gate carries it — FOL-669):
  *  "1,240 credits"; with no rate, "$12.40". The rate is never written here. */
-export function moneyAt(usd, rate) {
-  if (!(typeof rate === "number" && Number.isFinite(rate) && rate > 0)) return `$${usd.toFixed(2)}`;
-  const n = Math.round(usd * rate);
+export function moneyAt(usd, rate, opts = {}) {
+  // opts (FOL-660, a step's share of a run): `dp`, the dollar decimals with
+  // no rate (default 2); `tenths`, under ten credits keep a tenth so a small
+  // amount does not read as nothing. Defaults unchanged for other callers.
+  if (!(typeof rate === "number" && Number.isFinite(rate) && rate > 0)) return opts.dp === undefined ? `$${usd.toFixed(2)}` : usdAt(usd, opts.dp);
+  const n = opts.tenths && Math.abs(usd * rate) < 10 ? Math.round(usd * rate * 10) / 10 : Math.round(usd * rate);
   return `${n.toLocaleString("en-US")} ${n === 1 ? "credit" : "credits"}`;
 }
+
+const usdAt = (n, dp) => usd(n, dp);

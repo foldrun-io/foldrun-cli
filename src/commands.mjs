@@ -13871,6 +13871,18 @@ export function stepFailureLines(step) {
   return out;
 }
 
+
+/** A step's money in `foldrun report` (FOL-658): what it was charged once
+ *  the run settled, else its estimate so far, with the providers' price of
+ *  its tokens beside it; a platform from before sends neither, and the
+ *  token price shows alone as it did. */
+function stepMoneyLabel(step, perUsd) {
+  const tokens = step.costUsd ? `${fmtUsd(step.costUsd, 4)} in tokens` : null;
+  if (typeof step.chargedUsd === "number") return [`charged ${moneyAt(step.chargedUsd, perUsd, { dp: 4, tenths: true })}`, tokens].filter(Boolean).join(", ");
+  if (typeof step.estimatedUsd === "number" && (step.estimatedUsd > 0 || step.costUsd)) return [`≈${moneyAt(step.estimatedUsd, perUsd, { dp: 4, tenths: true })} estimated`, tokens].filter(Boolean).join(", ");
+  return step.costUsd ? fmtUsd(step.costUsd, 4) : null;
+}
+
 async function reportCmd(runId, flags, layout) {
   const url = platformFor(flags, "report");
   if (!runId) throw new Error("which run? `foldrun report <run-id>` — `foldrun runs` lists them");
@@ -13893,7 +13905,7 @@ async function reportCmd(runId, flags, layout) {
   // The run's money as the platform answers it (FOL-157): what was charged
   // once it settles, the list-price estimate until then; a local run (or an
   // older platform) has neither, and shows the token cost as before.
-  const money = typeof run.chargedUsd === "number" ? `charged ${fmtUsd(run.chargedUsd, 4)}` : typeof run.estimatedUsd === "number" ? `${fmtUsd(run.estimatedUsd, 4)} estimated, not settled yet` : fmtUsd(cost, 4);
+  const money = typeof run.chargedUsd === "number" ? `charged ${moneyAt(run.chargedUsd, run.creditsPerUsd, { dp: 4, tenths: true })}` : typeof run.estimatedUsd === "number" ? `${moneyAt(run.estimatedUsd, run.creditsPerUsd, { dp: 4, tenths: true })} estimated, not settled yet` : fmtUsd(cost, 4);
   console.log(`  ${c.dim(`started ${when(run.startedAt)} (${ago(run.startedAt)} ago) · ${runDuration(run)} · ${money}`)}`);
   if (tokens.input || tokens.output) {
     const cached = cachedLabel(measuredShare((run.steps ?? []).map((s) => s.tokens)));
@@ -13923,7 +13935,7 @@ async function reportCmd(runId, flags, layout) {
       step.attempts > 1 ? `${step.attempts} attempts` : null,
       imageLabel(step),
       startupLabel(step),
-      step.costUsd ? fmtUsd(step.costUsd, 4) : null,
+      stepMoneyLabel(step, run.creditsPerUsd),
       cachedLabel(cachedShare(step.tokens)),
       typeof step.turns === "number" ? `${step.turns} turn${step.turns === 1 ? "" : "s"}` : null,
       step.startedAt && step.finishedAt
