@@ -792,17 +792,18 @@ decides on your behalf.
 
 `idempotency:` names where the delivery's own identifier lives — a request
 header (`idempotency: x-github-delivery`) or a top-level field of a JSON
-body (`idempotency: body:message_id`, case-sensitive, a scalar). The same identifier twice inside
-twenty-four hours starts one run; the second delivery is answered `200`
-with `started: false` and a reason, because a sender that retries must not
-be told to try again. Two exceptions keep a delivery from being lost: while
-the first copy is still being started, a second is answered `503` with
-`Retry-After` (reason `in-progress`) — if that start dies before making a
-run, the retry starts it; and a start that fails after its run was made
-keeps the delivery handled, so a retry never makes a second run. It is a
-**name**, never an expression: nothing is computed, combined or nested.
-`trigger: webhook`, `trigger: email` and `trigger: websocket` carry a
-delivery to read one from (an event stream's `last-event-id`).
+body (`idempotency: body:message_id`, case-sensitive, a scalar). One
+identifier starts one run, however many times and however many copies at
+once the sender sends it: the run itself is the claim, made under an id
+derived from the identifier, so a second copy finds it and is answered
+`200` with `started: false`, reason `duplicate` and the run it made —
+for as long as that run is kept (a run you delete is not started again).
+A start that fails makes no run, so the sender's retry starts it. A
+delivery folded into a `debounce:` burst is remembered for twenty-four
+hours. It is a **name**, never an expression: nothing is computed,
+combined or nested. `trigger: webhook`, `trigger: email` and `trigger:
+websocket` carry a delivery to read one from (an event stream's
+`last-event-id`).
 
 `throttle: 15m` is a floor between runs. A trigger arriving inside the
 window is dropped and logged. Every run resets the window, including one a
