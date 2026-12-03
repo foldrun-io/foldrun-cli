@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cloudTasks, cloudJobsInput, cloudAskLine } from "../src/code-cloud-jobs.mjs";
-import { splitPatchByRepo, patchText, patchBytes } from "../src/code-patch.mjs";
+import { splitPatchByRepo, patchText, patchBytes, patchSections } from "../src/code-patch.mjs";
 
 const cloud = { agents: ["coder"], own: "coder" };
 const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
@@ -211,6 +211,9 @@ test("the layout of a side-by-side run is kept on this computer and read back on
     assert.ok(sentSideBySide({ task: "[Your folder holds 3 git repositories side by side, ...]\n\nt" }));
     assert.ok(!sentSideBySide({ task: "please: [Your folder holds 2 git repositories side by side]" }));
     assert.ok(!sentSideBySide({ task: "plain" }));
+    // As the platform keeps a run: the task in a step's instruction, the conversation's copy in input.text (Codex).
+    assert.ok(sentSideBySide({ steps: [{ agent: "coder", instruction: "[Your folder holds 2 git repositories side by side, ...]\n\nt" }] }));
+    assert.ok(sentSideBySide({ input: { text: "[Your folder holds 2 git repositories side by side, ...]\n\nt" } }));
     assert.equal(fs.statSync(path.join(home, "cloud-layouts", "run-1.json")).mode & 0o777, 0o600);
     assert.equal(readCloudLayout("run-2"), null);
     assert.equal(readCloudLayout("../run-1"), null, "a run id is never a path");
@@ -228,7 +231,9 @@ test("the layout of a side-by-side run is kept on this computer and read back on
 // A whole start, against a fake platform on a local port (tests/fake-platform.ts): what is sent, and where each
 // repository's part goes.
 test("startCloudJobs: tasks in different repositories send a copy each; a side-by-side job's patch goes into each repository, asked once each", async () => {
-  process.env.FOLDRUN_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-sbs-home-"));
+  // Its own FOLDRUN_HOME always: the layout it keeps (and the old ones it prunes) never touch a real one (Codex).
+  const wasHome = process.env.FOLDRUN_HOME;
+  process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-sbs-home-"));
   process.env.FOLDRUN_START_BACKOFF_MS = "0";
   const { serve, raw } = await import("./fake-platform.ts");
   const { startCloudJobs, readCloudLayout } = await import("../src/commands.mjs");
@@ -284,6 +289,8 @@ test("startCloudJobs: tasks in different repositories send a copy each; a side-b
     assert.equal(readCloudLayout("run-sbs-2"), null);
   } finally {
     p.close();
+    if (wasHome === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = wasHome;
   }
 });
 
@@ -305,4 +312,46 @@ test("report --apply on a side-by-side run: only into the folder it was sent fro
   }
   assert.match(fs.readFileSync(path.join(root, "foldrun-platform", "src", "x.ts"), "utf8"), /export const y = 1;/);
   assert.ok(fs.existsSync(path.join(root, "foldrun-core", "latin.txt")));
+});
+
+test("report --apply on a side-by-side run: files a session took one by one are left, the rest go in; a mode change git only warns about is put in, not skipped", async () => {
+  const { applySideBySide, cloudJobPlaces, splitCloudPatch } = await import("../src/commands.mjs");
+  const { root, whole } = changedPair();
+  const repos = (cloudJobPlaces(root, cloudJobsInput({ tasks: ["a"], path: "foldrun-platform", with: ["foldrun-core"] }, cloud) as any) as any).sets[0].repos;
+  const layout = { root: fs.realpathSync(root), repos };
+  const log = console.log;
+  console.log = () => {};
+  try {
+    // Only latin.txt of core's three files was taken in the session.
+    const core = (splitCloudPatch(whole, repos) as any).parts[0];
+    const latin = patchSections(patchText(core.patch)).find((x) => x.startsWith("diff --git a/latin.txt"));
+    execFileSync("git", ["-C", core.repo.dir, "apply"], { input: patchBytes(latin as string) });
+    assert.equal(await applySideBySide(root, whole, { yes: true }, "run-f", layout), 0);
+    assert.ok(!fs.existsSync(path.join(root, "foldrun-core", "src", "x.ts")) && fs.existsSync(path.join(root, "foldrun-core", "--- a.txt")));
+    assert.match(fs.readFileSync(path.join(root, "foldrun-platform", "src", "x.ts"), "utf8"), /export const y = 1;/);
+    // A mode-only change: git's reverse check passes on a 644 file with only a warning; the bit must still be set.
+    const plat = path.join(root, "foldrun-platform");
+    fs.writeFileSync(path.join(plat, "run.sh"), "echo hi\n");
+    fs.chmodSync(path.join(plat, "run.sh"), 0o644);
+    git(plat, "add", "run.sh");
+    git(plat, "commit", "-qm", "run.sh");
+    const modeOnly = Buffer.from("diff --git a/foldrun-platform/run.sh b/foldrun-platform/run.sh\nold mode 100644\nnew mode 100755\n");
+    assert.equal(await applySideBySide(root, modeOnly, { yes: true }, "run-m", layout), 0);
+    assert.ok((fs.statSync(path.join(plat, "run.sh")).mode & 0o111) !== 0, "the executable bit was put in");
+    // Run again: now it is in, and left as it is; git reads only the owner's bit, so group and other bits do not count.
+    fs.chmodSync(path.join(plat, "run.sh"), 0o744);
+    assert.equal(await applySideBySide(root, modeOnly, { yes: true }, "run-m", layout), 0);
+    assert.equal(fs.statSync(path.join(plat, "run.sh")).mode & 0o777, 0o744, "left as it is");
+    // A file whose change could be read back at other lines is still put in: only its exact bytes count as in.
+    fs.writeFileSync(path.join(plat, "twice.txt"), "z\na\nb\nc\nq\nz\na\nB\nc\nq\n");
+    git(plat, "add", "twice.txt");
+    git(plat, "commit", "-qm", "twice");
+    const oldId = execFileSync("git", ["-C", plat, "hash-object", "twice.txt"], { encoding: "utf8" }).trim();
+    const newId = execFileSync("git", ["-C", plat, "hash-object", "--stdin"], { input: "z\na\nB\nc\nq\nz\na\nB\nc\nq\n", encoding: "utf8" }).trim();
+    const twice = Buffer.from(`diff --git a/foldrun-platform/twice.txt b/foldrun-platform/twice.txt\nindex ${oldId}..${newId} 100644\n--- a/foldrun-platform/twice.txt\n+++ b/foldrun-platform/twice.txt\n@@ -2,3 +2,3 @@\n a\n-b\n+B\n c\n`);
+    assert.equal(await applySideBySide(root, twice, { yes: true }, "run-t", layout), 0);
+    assert.equal(fs.readFileSync(path.join(plat, "twice.txt"), "utf8"), "z\na\nB\nc\nq\nz\na\nB\nc\nq\n");
+  } finally {
+    console.log = log;
+  }
 });

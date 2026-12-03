@@ -17957,9 +17957,53 @@ async function reportPatchCmd(runId, flags, layout) {
   return applied ? 0 : 1;
 }
 
+/**
+ * One repository's part, less the files already in it (a session took some or all of it). A file is in only when it
+ * is exactly what the change makes: its bytes hash to the change's own index line (the platform's patch carries full
+ * hashes), or it is gone for a deletion, and its owner executable bit is what a mode line asks for. A clean reverse
+ * check is not proof: git may match a hunk at other lines, or only warn about a mode (Codex).
+ * @param {string} dir @param {Buffer} patch @returns {{ patch: Buffer, inAlready: number }}
+ */
+function partStillToGo(dir, patch) {
+  const pieces = patchSections(patchText(patch));
+  const left = [];
+  for (const piece of pieces) {
+    const name = spawnSync("git", ["-C", dir, "apply", "--numstat", "-z"], { input: patchBytes(piece), encoding: "utf8" });
+    const file = numstatPaths(String(name.stdout ?? ""))[0];
+    const index = /^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: \d+)?$/m.exec(piece);
+    const mode = /^(?:new mode|new file mode) (100644|100755)$/m.exec(piece);
+    let isIn = !!file && (!!index || !!mode);
+    if (isIn && file) {
+      const at = path.join(dir, file);
+      /** @type {fs.Stats | null} */
+      let st = null;
+      try {
+        st = fs.lstatSync(at);
+      } catch {
+        st = null;
+      }
+      if (index) {
+        const gone = /^0+$/.test(index[2] ?? "");
+        if (gone) isIn = !st;
+        else if (!st || !st.isFile()) isIn = false;
+        else {
+          const h = spawnSync("git", ["-C", dir, "hash-object", "--no-filters", "--", at], { encoding: "utf8" });
+          const got = String(h.stdout ?? "").trim();
+          const want = index[2] ?? "";
+          isIn = h.status === 0 && !!got && (got.startsWith(want) || want.startsWith(got));
+        }
+      }
+      if (isIn && mode) isIn = !!st && st.isFile() && ((st.mode & 0o100) !== 0) === (mode[1] === "100755");
+    }
+    if (!isIn) left.push(piece);
+  }
+  return { patch: patchBytes(joinSections(left)), inAlready: pieces.length - left.length };
+}
+
 /** Whether a run's own task says it was sent repositories side by side (withSideBySide's words, after withParent's). @param {any} run */
 export function sentSideBySide(run) {
-  const said = [run?.task, run?.input, ...(Array.isArray(run?.steps) ? run.steps.flatMap((/** @type {any} */ x) => [x?.task, x?.input]) : [])].filter((x) => typeof x === "string");
+  // As the platform keeps a run: the task in each step's instruction, the conversation's copy in input.text (Codex).
+  const said = [run?.task, run?.input, run?.input?.text, run?.instruction, ...(Array.isArray(run?.steps) ? run.steps.flatMap((/** @type {any} */ x) => [x?.task, x?.input, x?.input?.text, x?.instruction]) : [])].filter((x) => typeof x === "string");
   return said.some((t) => /^(\[You were started by [^\]\n]*\]\n\n)?\[Your folder holds \d+ git repositories side by side/.test(t));
 }
 
@@ -17984,29 +18028,31 @@ export async function applySideBySide(dir, patch, flags, runId, layout) {
     const kept = keepPatch(patch, runId);
     throw Object.assign(new Error(`run ${runId}'s patch could not be cut into one patch for each repository (${plainText(split.problem)}); nothing was put in. The whole patch is kept at ${kept}`), { patchPath: kept });
   }
-  /** Parts already in the repository (a session put them in, and the rest was declined): left as they are (Codex). */
-  const already = new Set();
+  /** What is still to go into each repository: its part, less the files a session already put in (Codex). */
+  /** @type {Map<object, { patch: Buffer, inAlready: number }>} */
+  const todo = new Map();
   for (const part of split.parts) {
     if (!sameCloudRepo(part.repo.dir, part.repo.id)) throw new Error(`the repository ${plainText(part.repo.rel)} was moved or replaced since run ${runId} was sent it — nothing was put in`);
-    const back = spawnSync("git", ["-C", part.repo.dir, "apply", "-R", "--check"], { input: part.patch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    if (back.status === 0 && !back.error) {
-      already.add(part);
-      continue;
+    const left = partStillToGo(part.repo.dir, part.patch);
+    if (left.patch.length) {
+      const check = patchPreview(part.repo.dir, left.patch);
+      if ("error" in check) {
+        const kept = keepPatch(patch, runId);
+        throw Object.assign(new Error(`run ${runId}'s part for ${plainText(part.repo.rel)} does not apply to it as it is now — nothing was put in. git said:\n${check.error}\nThe whole patch is kept at ${kept}`), { patchPath: kept });
+      }
     }
-    const check = patchPreview(part.repo.dir, part.patch);
-    if ("error" in check) {
-      const kept = keepPatch(patch, runId);
-      throw Object.assign(new Error(`run ${runId}'s part for ${plainText(part.repo.rel)} does not apply to it as it is now — nothing was put in. git said:\n${check.error}\nThe whole patch is kept at ${kept}`), { patchPath: kept });
-    }
+    todo.set(part, left);
   }
   let all = true;
   for (const part of split.parts) {
+    const left = /** @type {{ patch: Buffer, inAlready: number }} */ (todo.get(part));
     console.log(`\n  ${c.bold(`patch from ${runId}`)} ${c.dim(`· the repository ${plainText(part.repo.rel)} · into ${plainText(part.repo.dir)}`)}\n`);
-    if (already.has(part)) {
+    if (!left.patch.length) {
       console.log(`  ${c.dim("already in this repository — left as it is")}`);
       continue;
     }
-    if (!(await applyPatch(part.repo.dir, part.patch, flags, `${runId}-${part.repo.rel.replace(/\//g, "_")}`, null, null, part.repo.id))) all = false;
+    if (left.inAlready) console.log(`  ${c.dim(`${left.inAlready} of its files already in this repository — left as they are`)}`);
+    if (!(await applyPatch(part.repo.dir, left.patch, flags, `${runId}-${part.repo.rel.replace(/\//g, "_")}`, null, null, part.repo.id))) all = false;
   }
   console.log();
   return all ? 0 : 1;
@@ -23958,7 +24004,9 @@ export function splitCloudPatch(patch, repos) {
   const text = patchText(patch);
   const got = splitPatchByRepo(text, repos.map((r) => r.rel));
   if ("problem" in got) return got;
-  const first = /** @type {CloudRepo} */ (repos[0]);
+  // Read in a repository the patch touches, checked to be the one sent: never one it leaves alone (Codex).
+  const first = /** @type {CloudRepo} */ (repos.find((r) => r.rel === got.parts[0]?.rel) ?? repos[0]);
+  if (!sameCloudRepo(first.dir, first.id)) return { problem: `the repository ${first.rel} was moved or replaced` };
   const whole = spawnSync("git", ["-C", first.dir, "apply", "--numstat", "-z"], { input: patchBytes(text), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (whole.status !== 0 || whole.error) return { problem: "git could not read it" };
   const said = numstatPaths(String(whole.stdout)).sort();
@@ -24042,7 +24090,7 @@ async function cloudApplyPart(s, r, part, signal, h) {
     // The turn's stop reaches the last check before git writes (Codex).
     // The repository it goes into is still the one checked at the start (Codex): else nothing is written.
     if (part.check && !sameCloudRepo(dir, part.repoId)) return { outcome: "not put in: the repository changed", changes: `It changed ${named}. Not put in: the repository ${plainText(part.at)} was moved or replaced on disk since the job started. The patch is kept at ${kept(p.patch)}.` };
-    const applied = await applyPatch(dir, picked ? picked.patch : p.patch, { ...flags, yes: true }, r.id, { get asked() { return signal.aborted; }, onAsk: new Set() });
+    const applied = await applyPatch(dir, picked ? picked.patch : p.patch, { ...flags, yes: true }, r.id, { get asked() { return signal.aborted; }, onAsk: new Set() }, null, part.check ? part.repoId : undefined);
     if (!applied) return { outcome: "not put in: the turn was stopped", changes: `It changed ${named}. Not put into the folder: the person stopped the turn.` };
     // Where it went, so /undo takes it back there.
     // The bytes as they came, not decoded (Codex: a non-UTF-8 patch must reverse too); the repository's identity for /undo.
