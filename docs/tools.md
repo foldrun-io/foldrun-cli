@@ -109,7 +109,7 @@ headers:
 | `rate` | calls per second from one step — `5/s`, `100/m`; a call over the limit waits, it does not fail |
 | `openapi` | a URL or file; turns one generic tool into typed ones, one per operation |
 | `operations` | only these operations, by `operationId` or `METHOD /path`; the generic tool is withheld. It fails closed: if the document does not load or none of them resolve, the API has no tools that run, never the generic one. Keep an allowlisted document in the project, so a vendor renaming an operation cannot empty it |
-| `transport` | `graphql` makes the tool a GraphQL API: one `url`, named queries as its tools (see [GraphQL](#graphql--a-graphql-api-as-a-tool) below); `websocket` a socket the step keeps open (see [WebSocket](#websocket--a-live-connection-as-a-tool)); left out, it is the HTTP API described here |
+| `transport` | `graphql` makes the tool a GraphQL API: one `url`, named queries as its tools (see [GraphQL](#graphql--a-graphql-api-as-a-tool) below); `websocket` a socket the step keeps open (see [WebSocket](#websocket--a-live-connection-as-a-tool)); `grpc` a gRPC service: one `target`, each method a tool (see [gRPC](#grpc--a-grpc-service-as-a-tool)); left out, it is the HTTP API described here |
 
 **The body is the manual.** Everything under a `tool.md`'s frontmatter goes
 to the model with the tool, after `description:` — how to call it, what it
@@ -291,6 +291,89 @@ the dashboard) writes one to start from. Its Test button opens the socket
 and shows what the server sends in a few seconds; type a message and it is
 sent once, with its first reply shown (`foldrun tool test <name>
 --message '…'`).
+
+## gRPC — a gRPC service as a tool
+
+```yaml
+---
+transport: grpc
+name: billing
+description: Invoices in the billing service. Read them; void one when asked.
+target: billing.example.com:443
+proto: [billing.proto]
+headers:
+  authorization: Bearer ${BILLING_TOKEN}
+methods: [Invoices/GetInvoice, Invoices/ListInvoices, Invoices/VoidInvoice]
+---
+```
+
+`tools/billing/billing.proto`, beside the tool file:
+
+```protobuf
+syntax = "proto3";
+package billing.v1;
+
+service Invoices {
+  // One invoice by its id.
+  rpc GetInvoice(GetInvoiceRequest) returns (Invoice) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Every invoice of a customer, one message each.
+  rpc ListInvoices(ListInvoicesRequest) returns (stream Invoice) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc VoidInvoice(VoidInvoiceRequest) returns (Invoice);
+}
+```
+
+Each method becomes **one typed tool**, its request message the tool's
+arguments in the protobuf JSON form (`billing_GetInvoice` takes the fields
+of `GetInvoiceRequest`; a method name two services share gets its service in
+front, `billing_Invoices_GetInvoice`; an `int64` is a string, an enum its
+name, a nested message an object). The comment above a method is the tool's
+description. A method marked `idempotency_level = NO_SIDE_EFFECTS` is a
+read; any other may change something. A **unary** method answers one
+message as JSON; a **server-streaming** one is read to the end or until
+`max_messages`, and the answer says when more were left unread. Client
+streaming and bidirectional methods are not offered (they need a
+conversation the tool call cannot hold) and `foldrun check` says so.
+
+| field | |
+|---|---|
+| `target` | `host:port` of the server (443 when left out). TLS unless `plaintext: true` |
+| `proto` | `.proto` files beside the tool file (in its folder), never a path outside it; imports between them are followed (a file reached only by Edition 2024's `import option` is read and checked, never offered), and the well-known `google/protobuf/*` types are built in. A file that cannot be read or does not parse, or two methods whose tool names would be the same, and the tool offers nothing until it is fixed; so does a tool name another tool of the step already has |
+| `reflection` | `true` instead of `proto:` — the server describes itself (gRPC server reflection, v1 then v1alpha): the agent gets `<tool>_methods`, which lists what the server offers, and `<tool>_call`, which calls one of them by name |
+| `services` · `methods` | only these: `services:` by name, `methods:` as `Method`, `Service/Method` or `pkg.Service/Method`. The key written at all — even empty — means only these, and a list that resolves nothing leaves the tool with no tools, never every method |
+| `headers` | the call's metadata: `${SECRET}` resolved host-side, and a secret bound to the target's host never enters the sandbox — the egress proxy fills it. Lower-case names; `grpc-*`, `content-type`, `te` and the HTTP/2 pseudo-headers are refused |
+| `plaintext` | `true` for a server without TLS (a sidecar, a test server). A secret bound to sites is never sent over it |
+| `max_messages` | how many messages a server-streaming call reads (default 100, at most 1000). One message may be up to 4 MiB, a whole answer 16 MiB |
+| `rate`, `timeout` | as an HTTP tool's; `timeout` is the call's gRPC deadline (60 seconds when left out) |
+
+A run's call goes out through the egress proxy as HTTP/2 over the CONNECT
+tunnel: the proxy checks the host against the step's `network:`, fills a
+bound secret only over TLS, and records each call (`gRPC host/path → grpc N`)
+on the run's trail. What comes back is passed through unread: a server that
+repeats a bound secret says it to the agent, as an HTTP answer would, so give
+the tool a key no wider than what it may do. Every gRPC status is
+returned to the agent by name (`NOT_FOUND: no such invoice`), never thrown.
+A unary method waits for the server's final status, and an answer that does
+not decode as its message type is an error. A **test run** calls only the
+methods marked a read; any other is answered "not called" and nothing is
+sent. A method name two packages share is given in full
+(`billing.v1.Invoices/GetInvoice`).
+
+Calls count under the tool's name in [`limits:`](#limits--how-many-calls-a-step-may-make)
+— `billing: 30` caps every method of it together. `foldrun check` reads the
+`.proto` files as a run will and names what will not become a tool
+([config/grpc-proto](checks#config-grpc-proto)).
+`foldrun tool new <name> --transport grpc` (or **New → gRPC service** in the
+dashboard) writes a folder with `tool.md` and a `.proto` to start from. Its
+Test button calls one method the `.proto` marks a read, with the fields you
+type (never one that might change something); with no method it runs the
+server's standard health check (`grpc.health.v1.Health/Check`), or for a
+reflection tool lists the methods the server offers. A server without a
+health service still passes (it answered gRPC); an answer that is not gRPC
+fails it.
 
 ## Script — code as a tool
 
@@ -2148,6 +2231,7 @@ limits:
 | `a2a.<tool>` | one of `a2a.send`, `a2a.reply`, `a2a.status`, `a2a.cancel` — `a2a.status` caps polling apart from sending |
 | an HTTP tool's name | every call to it — each operation of an `openapi:` tool, and its generic `call_`, all under the one name |
 | a GraphQL tool's name | every call to it — each named operation, and its generic `_query` and `_schema`, under the one name |
+| a gRPC tool's name | every call to it — each method, and a reflection tool's `_methods` and `_call`, under the one name |
 | a script tool's name | every run of it (`desk-email` and `desk_email` are the same key) |
 | an MCP server's name | every tool the server exposes |
 | `read` · `write` · `code` | Read/Glob/Grep · Write/Edit · Bash. An exact SDK name (`Bash`) works too |
@@ -2286,7 +2370,7 @@ it, shows the raw result, and costs no model call. On an install that
 isolates runs (the hosted platform, a Docker or Kubernetes self-host) a
 script tool or an MCP server started by `command:` is your own code, which
 runs only inside a step's sandbox — the button says so and points to
-`foldrun tool test` on your machine, or a test run. An HTTP or GraphQL tool is tested
+`foldrun tool test` on your machine, or a test run. An HTTP, GraphQL or gRPC tool is tested
 as before, except that a secret bound to sites
 (`foldrun secrets sites`) is never sent to a host outside them, nor over plain
 `http://` (a run's proxy fills one only over https), and a secret the
