@@ -16,7 +16,8 @@ Production moves to this with `api.foldrun.io`. See [One address](api-usage.md#o
 The same routes as an OpenAPI 3.1 document: `GET /v1/openapi.json` (no key
 needed; `foldrun api spec --out openapi.json` saves it). Every webhook foldrun
 sends — `notify:` and the account's subscriptions (`/v1/webhooks`) — is an
-AsyncAPI 3.0 document: `GET /v1/asyncapi.json` (`foldrun api spec --asyncapi`). What every route has
+AsyncAPI 3.0 document: `GET /v1/asyncapi.json` (`foldrun api spec --asyncapi`), with the
+[run socket](#the-run-socket)'s frames beside them. What every route has
 in common — versions (`Foldrun-Version`), rate limits (`X-RateLimit-*`, `429`),
 `Idempotency-Key`, errors and pagination — is in [Using the API](api-usage.md).
 
@@ -303,6 +304,7 @@ paying for the steps around it.
 | `/v1/workspaces/<ws>/runs/<id>/compare?with=` | GET | this run beside another of the same flow (see [Runs](runs#compare-with-the-last-good-run)): `{ comparison: { base, run, revisionChanged, changedFiles, steps }, chosen }`. Each step is `{ step, agent, base, run, changes }`: both sides' status, instruction, model, seconds, tokens, model calls, tool counts, tool errors, first errors and first line said, and `changes` in words (`status: completed → failed`, `new error: …`, `instruction changed`, `tools: +web ×3`, `took 12s → 48s`, …). `changedFiles` lists the files changed between the revisions the two ran (null when one is unknown). `with` names the other run; unasked it is the newest earlier run of the flow that finished well, else the run this one re-ran (`chosen` says which) |
 | `/v1/workspaces/<ws>/runs/<id>` | GET, DELETE | the whole run: every step, its output, cost, timing, its money — `chargedUsd` (what the account was charged, the ledger's line; `null` until the run settles: the worker settles it as it ends, and an hourly pass retries one that failed to), `estimatedUsd` (its list price, the figure until then) and `settled` — `failure` (why it failed, the same object the runs list gives — see [Runs](runs#why-it-failed); null when it did not); each failed step's `failure` and each failed attempt's `tries[].failure`, in the same kinds (see [Runs](runs#why-it-failed)), the runner `image` it ran on and — for a step that browsed through the account's pod from slim — its `browserPod` reconnects and fallback ([runs](runs#the-record)). `?wait=true&timeout=<s>` instead blocks until the run stops (or `timeout`, default 300, max 900) and answers the verdict the run routes give — `200` once the run has ended, however it ended: `ok: true` when it completed, `ok: false` with its `status` and `failure` when it failed or was stopped (and `failure` on each of its `steps`, null for a step that did not fail, with its `tries`: each attempt's `n`, `status` and `failure`) (a run that fails is the answer, not a fault in the call — it was a `500` before 29 Oct 2026); `202` still going (`timedOut`) or parked on a person (`awaitingApproval`). A start refused before any run exists — a paused account or project (`423`), an agent or flow that is not there (`404`), `overlap: skip` (`409`) — is answered as such and waits for nothing. Ask in short pieces: whatever sits in front of the platform cuts a request that stays silent too long (Cloudflare at 100 s, an AWS ALB at 60 s), and a flow can run for many minutes — the CLI's `--wait` asks 25 s at a time and comes back here on every `202`. DELETE erases the run's record and archived outputs (a run still going is stopped first; the ledger line stays) and needs `workspace:manage` — an admin — since 30 Oct 2026 (it was `run:start`) |
 | `/v1/workspaces/<ws>/runs/<id>/stream` | GET | server-sent events, live: `run` (the whole record, each time it changes), every event has an `id:` — the cursor, each step's event count (`v1.3-0`). With `?delta=1` the first `run` event is the whole record and after it each `delta` event carries only what changed: the run's own fields, and `steps` as `{ <index>: the step without its events, plus events (the new ones) and from (the first new one's index) }`; a reconnect that sends `Last-Event-ID` gets a delta from that cursor, not the record again (a cursor that no longer fits gets the whole record). `done` (`{ status, chargedUsd, estimatedUsd, settled }` — usually not settled yet; the run's GET has the charge once it is) at the end. A stream that cannot start is refused like every other route — `401`/`403`/`404` with `{ error }` JSON (before 5 Nov 2026 it was plain text). The dashboard's run page and `foldrun logs --follow` (and `invoke --watch`, `agent run --wait`) read it |
+| `/v1/workspaces/<ws>/socket` | GET | the run socket: a WebSocket (subprotocol `foldrun.runs.v1`, JSON text frames) where a program starts a run, follows its events, answers its questions and approves its gates over one connection — see [The run socket](#the-run-socket). An API key at the handshake (`Authorization: Bearer`, `x-api-key`, or the subprotocol `foldrun.bearer.<base64url of it>`), never a cookie and never in the URL — and an OAuth app's access token where the REST API takes one, each frame then needing its route's scope; any role may open it, and each frame needs what its route needs. A plain GET (no upgrade) answers `426` to a caller who may, its error body carrying how to open it (`protocol`, `credential`, `ops`, `limits`, `asyncapi`), and `401`/`403`/`404` as the other run routes do. `foldrun logs <run> --follow --ws` reads a run through it |
 | `/v1/workspaces/<ws>/runs/<id>/stop` | POST | destroys the sandbox, not just the record. `404` for no such run, `409` for one already finished |
 | `/v1/workspaces/<ws>/runs/<id>/rerun` | POST | again — `step` to start partway, or `agent` to start at the first step that agent runs (one of the two is required). `instruction` tells that step something else this once, in place of the flow's (the flow file is not changed); the new run's `rerunOf` says `{ run, step, instruction }`. Takes `?wait=true&timeout=` like a flow start. `404` for no such run, `409` for one not finished, `400` for a `step` that is not a whole number |
 | `/v1/workspaces/<ws>/runs/bulk` | POST | one action on many runs at once. `action` is `stop`, `rerun` or `delete`; the runs are named by any of `runIds`, `status`, `flow`, `since`, `until`, AND-ed together (`status: ["stopped"]` names a run a person stopped, whose record says `failed`; `failed` names it too), and a call naming none of them is refused rather than treated as "everything". `from` picks the step a rerun starts at (a delete is refused one). `delete` is what DELETE `…/runs/<id>` does, run by run — a run still going is stopped first, its record and archived outputs go, the ledger line stays — and needs the same admin permission (`workspace:manage`); the runs list's selection bar and `foldrun runs rm <id> <id>…` use it. `dryRun: true` answers with what would be touched and touches nothing. At most 100 runs per call — past that it answers `422` with the count, because a filter matching more than that is almost certainly the wrong filter. Each run is its own outcome: the reply carries `matched`, `succeeded`, `failed` and a `runs` array, so one run that finished a second ago does not abort the other thirty. With a filter instead of ids (`until`, `since`, `status`, `flow`), `delete` (5 Nov 2026) erases finished runs — record, captured calls, archived outputs; the ledger lines stay — for "everything that started before" a date (`until`): it needs `workspace:manage` (an admin), dry runs too; a live run is never in it (stop it, or delete it alone, which stops it first); each run's status is read again right before it goes; and more than 100 matches is not a `422`: the call deletes 100 and answers `remaining`, so the caller asks again (`foldrun runs rm --until 30d` does) |
@@ -329,6 +331,90 @@ paying for the steps around it.
 | `/v1/workspaces/<ws>/observe?days=` | GET | the observability report the Observe page renders — `tally` (the shared outcome counts) and `chargedUsd` beside `costUsd` on the report, each flow, day and agent (what was charged, the ledger's line or list price until settled, versus the provider's token cost); per-agent failures, retries, tokens, `cacheHitRate`, `turns` and `systemPromptChars` (each `{ n, p50, p95, max }`), per-tool calls/errors/latency and `resultSize` (characters per result, same shape), `resultChars` (their sum) and `heavyCalls` (results over 10,000 characters), per-flow duration, day series, recent failures, and `startup` — one row per start-up phase in order, `{ phase, took, from, at, parallel, waited }`, the four spreads each `{ n, p50, p95, max }` in seconds (`took` is the phase's own share, from when it could begin to when it ended; `from` when it began and `at` when it ended, counted from the step's start; percentiles need five samples). The search and browser pods boot beside the step pod, so on a cold run `services` ends after `ready` and `files`: it is then a parallel lane from 0 — `parallel` counts the steps where it was — the step pod's phases keep their own shares, and `go` starts once services is up, `waited` being how long it was held (0 on every other phase). `days` 1–365, default 30 (`since=`, its older name, still works — deprecated) |
 | `/v1/workspaces/<ws>/history?path=&id=&limit=` | GET | every change to the project, newest first — `path` narrows to one file, `id` returns one revision with its before/after and a line diff, `limit` 1–500, default 100. A deploy's revision id is its commit |
 | `/v1/workspaces/<ws>/restore` | POST | put the project's source back as it was at a point in its history. `to`: a revision id (`r-…`), the commit a deploy named (or its prefix), an ISO date/time (the last revision at or before it) or an age (`90m`, `12h`, `3d`, `2w`) — every revision since 17 Oct 2026 holds a snapshot of the whole source. `{ to, dryRun: true }` answers `{ to: { id, sha, at, by, message }, from, added, updated, removed, files: [{ path, change, diff }], blockedBy, noop, issues, warnings }` and writes nothing; `issues` are the deploy checks that would refuse that tree, `warnings` the ones it would deploy with. The restore needs `confirm` set to the project's name (400 without) and takes the dry run's `expectRemoved`; it deploys that revision's snapshot as a new revision (undo: restore to `from`; `to.sha` is the same id as `to.id`, kept from when revisions were git commits), keeps runs, `state/`, storage, secrets and agent-written memory, and is refused 409 while runs are in flight or when it would remove something not in `expectRemoved`. `workspace:write`, and `workspace:manage` when the restored `AGENTS.md` has different policy keys (`403` naming them; a dry run is not refused); audited as `workspace.restored` |
+
+### The run socket
+
+`GET /v1/workspaces/<ws>/socket` upgraded to a WebSocket (FOL-687), for a
+program that wants one live channel — a chat front end, a voice app —
+instead of an HTTP call per action and an SSE stream per run. The protocol
+is `foldrun.runs.v1`, and the whole of it, frame by frame, is the `socket`
+channel of `GET /v1/asyncapi.json`.
+
+It adds no second implementation: every request frame is the REST route it
+names, called with your credential, so that route's role check, rate limit,
+`Idempotency-Key`, audit and answer apply exactly as they do over HTTP.
+
+- **Opening it.** Ask for the subprotocol `foldrun.runs.v1`. The credential
+  goes in the handshake: `Authorization: Bearer <key>` (or
+  `x-api-key`), or — from a browser, which cannot set headers — a second
+  subprotocol `foldrun.bearer.<the key or token in base64url, no padding>`.
+  The server answers with `foldrun.runs.v1` alone, never the credential.
+  A cookie never opens it, and a key in the URL is not read. A refusal is
+  plain HTTP before any socket: `401`, `403`, `404` as the run routes say,
+  `400` for a missing subprotocol, `429` when one credential already holds 20
+  sockets on one server, `503` while a server restarts. `Foldrun-Version` on
+  the handshake sets the shape of every reply's body, as on any call.
+- **First frame**: `{ "type": "hello", "protocol", "workspace", "ops", "limits" }`.
+- **Requests**, each `{ "type", "id"?, … }`; `id` (yours, 1–128 characters)
+  comes back on the answer. `body` is the route's body, unchanged;
+  `idempotencyKey` is sent as its `Idempotency-Key`.
+
+  | `type` | Other fields | The route |
+  |---|---|---|
+  | `start` | `flow` or `agent`, `body`, `idempotencyKey`, `follow` (default true), `delta` | `POST …/flows/<flow>/run` or `…/agents/<agent>/run`; the run is then followed |
+  | `get` | `run` | `GET …/runs/<run>` |
+  | `follow` | `run`, `after` (the last cursor you had), `delta` | `GET …/runs/<run>/stream` |
+  | `unfollow` | `run` | — |
+  | `answer` | `run`, `body` `{question, answer}`, `idempotencyKey` | `POST …/runs/<run>/answer` |
+  | `approve` | `run`, `body` `{decision, note?, reason?, step?, payload?}`, `idempotencyKey` | `POST …/runs/<run>/approve` |
+  | `message` | `run`, `body` `{text, step?}`, `idempotencyKey` | `POST …/runs/<run>/message` |
+  | `stop` | `run`, `idempotencyKey` | `POST …/runs/<run>/stop` |
+  | `ping` | — | answered `{ "type": "pong" }` |
+
+- **Answers.** `{ "type": "reply", "id", "op", "status", "body", "headers"? }`:
+  the route's HTTP status and body, and the headers that matter
+  (`retry-after`, the `x-ratelimit-*` ones, a replayed idempotency key). A
+  refused route is a reply with its 4xx, not an error: the socket stays open.
+  `{ "type": "error", "id"?, "error": { type, message } }` is a frame the
+  protocol refused before calling anything (not JSON, an unknown `type`, a
+  bad name, a limit).
+- **Following.** One `{ "type": "event", "run", "event", "cursor", "data" }`
+  per server-sent event of the run's stream (`run`, `delta`, `done`; `data`
+  parsed), then `{ "type": "end", "run", "reason" }` — `done`, `unfollowed`,
+  `refused` (with `status` and `body`: the stream route's refusal, or `413`
+  for one event over 16 MiB, which the socket will not carry — read that run
+  over REST or its stream) or `lost`. A stream that closes without `done`
+  (its 30-minute cap, a restart) or sends nothing for a minute is reopened
+  from the last cursor by itself; after five failures in a row the follow
+  ends `lost` — follow again with `after`. A `follow` sent again while the
+  first is still opening is answered with it. Every answer to a follow
+  names its `run`; a `start`'s own follow answers under the start's `id`
+  with `op: "follow"`. A frame dropped for the rate is answered under its
+  `id` too.
+- **Limits** (in `hello`): frames up to 1 MiB; 20 a second after a burst of
+  40 (more are dropped with an error, a flood closes `1008`); 16 runs followed
+  and 8 requests waiting at once; at most 32 MiB waiting for the client, a
+  reply included (more closes `4009` at once); a ping every 30 s, and a socket that does
+  not answer the last one is cut; the credential is asked again every
+  5 minutes.
+- **Close codes**: `1000` normal; `1001` the server is restarting —
+  reconnect and follow again with `after`; `1003` a binary frame; `1008` too
+  many frames; `1009` a frame over 1 MiB; `1011` a server fault; `4001` the
+  key or token is no longer good; `4003` it no longer reaches the project;
+  `4008` nothing sent and nothing followed for 15 minutes; `4009` the client
+  did not read what it follows for a minute (the server stops reading the
+  run for it as soon as 1 MiB waits).
+
+```js
+const ws = new WebSocket("wss://api.foldrun.io/v1/workspaces/desk/socket",
+  ["foldrun.runs.v1", "foldrun.bearer." + base64url(key)]);
+ws.onopen = () => ws.send(JSON.stringify({ type: "start", id: "1", flow: "publish", body: { task: "the Sydney batch" } }));
+ws.onmessage = (m) => {
+  const f = JSON.parse(m.data);
+  if (f.type === "event" && f.event === "run" && f.data.status === "awaiting-approval")
+    ws.send(JSON.stringify({ type: "approve", id: "2", run: f.run, body: { decision: "approve" } }));
+};
+```
 
 `status` is one of `queued`, `running`, `awaiting-approval`, `completed`,
 `failed`.
@@ -512,7 +598,7 @@ Reads return which secrets exist, never their values.
 | `/v1/account/beta` | GET PUT | the account's beta: `GET` → `{ beta, flags: [{ name, description, on, source }] }` (the beta flags as they stand for it); `PUT { beta: true \| false }` joins or leaves it (an admin of every project; `403` for a key or person given only some) and answers the same plus `changed`. Audited as `account.beta_joined` / `account.beta_left`. See [Beta features](feature-flags#beta-features) |
 | `/v1/account/flags` | GET | the feature flags as they stand for this account — `{ flags: [{ name, description, owner, default, beta, on, source, rollout }] }`, `source` being what decided it: `account` (an override for this account), `global` (the install-wide setting), `beta` (a flag marked beta, the account being in the beta), `rollout` (a percentage of accounts, by a stable hash of account and flag; `rollout` is the percentage) or `default`. Read-only, every role; only the platform's operator changes a flag (a self-hosted install runs every flag at its default). See [Feature flags](feature-flags.md) |
 | `/v1/openapi.json` | GET | this API as an OpenAPI 3.1 document — every route and method, bearer auth, the rate-limit, version and Idempotency-Key headers, and request/response schemas for runs, flow runs, deploy, source, secrets, keys and billing. No key needed. Generated from the route files by `scripts/gen-openapi.mjs`; the dashboard renders it at Docs → API reference, `foldrun api spec` saves it |
-| `/v1/asyncapi.json` | GET | every webhook foldrun sends as an AsyncAPI 3.0 document — the `notify:` channel and the account-subscription channel, one message per event, each with its headers (the Standard Webhooks signature, `X-Foldrun-Delivery`, `X-Foldrun-Event`, …) and body. No key needed; `foldrun api spec --asyncapi` saves it |
+| `/v1/asyncapi.json` | GET | every webhook foldrun sends, and the run socket, as an AsyncAPI 3.0 document — the `notify:` channel and the account-subscription channel, one message per event, each with its headers (the Standard Webhooks signature, `X-Foldrun-Delivery`, `X-Foldrun-Event`, …) and body, and the `socket` channel, every frame of [the run socket](#the-run-socket). No key needed; `foldrun api spec --asyncapi` saves it |
 | `/v1/account` | GET, PATCH | the account's defaults from its AGENTS.md frontmatter — `timezone`, `budget` (a USD cap — a number for a month, `"60/day"`, `"60/week"`, or `{ usd, period }`; null is no limit), `notify` (`{ url?, email?, events }`), `concurrency`, `compute` (`{ vcpu, memGiB, diskGiB }` — the account's own cap on what its running steps hold together, lower than the plan's; PATCH writes it as `compute: { vcpu, memory, disk }`, merged over what is set: a figure not sent is kept, `null` drops one, `compute: null` drops all), `deploy_block` (`none`, `secrets` or `security` — answered as `deployBlock`), `network_enforce` (answered as `networkEnforce`), `owner`, `alerts` (as written), `judge` (`{ model?, effort? }`), `telemetry` (`{ otlp, headers }` — header values are `${SECRET}` names; answered as `{ endpoint, headers }`); PATCH sets the keys sent, null clears one, and edits the file in place. To a caller scoped to some projects GET says these are set, never where they go: `notify` loses its `url` and carries `hidden: true` when one is set, and `telemetry` is `{ endpoint: "", headers: {}, hidden: true }`. PATCH needs every project |
 | `/v1/customers` | GET, PATCH | your own users' limits and block list ([end customers](runs#end-customers)): GET `{ limits: { startsPerMinute, maxOpenRuns, gatewayRpm, gatewayConcurrency, dailyModelUsd }, defaults, blocked: [{ customer, by, reason, at }] }` — a caller with every project (the list is the whole account's; a member or key limited to some projects is refused `403`); PATCH changes the limits (whole numbers 1–100,000; `dailyModelUsd` dollars a day, kept to the cent; `null` puts one back to the default) — an admin over every project (`403` otherwise), audited as `customer.limits` |
 | `/v1/customers/usage?days=` | GET | what each end customer's calls on foldrun's models were charged over the last `days` UTC days (1–90, default 7): `{ days, customers: [{ customer, chargedUsd, todayUsd, calls }] }`, newest-spending first, at most 500, open estimates included — a caller with every project (the list is the whole account's; a member or key limited to some projects is refused `403`) |
