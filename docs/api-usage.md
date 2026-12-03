@@ -234,8 +234,10 @@ says so.
 
 The models are called on the gateway, in Anthropic's Messages format, with a
 **gateway key** (made on Settings → API keys as the *Gateway* kind, or
-`foldrun keys create <label> --gateway`). It opens the model routes alone,
-never a platform route. The gateway's address is shown when the key is made
+`foldrun keys create <label> --gateway`). It works only at the gateway (the
+models and the gateway's own tools: browsing and, where on, running code),
+never a platform route. A key from `foldrun login` is billed the same but also
+keeps your role and projects, so give an app a gateway key. The gateway's address is shown when the key is made
 (`gatewayUrl` on `GET /v1/keys`).
 
 There is one kind of key, whatever made it (2 Dec 2026): a key from the
