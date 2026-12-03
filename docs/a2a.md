@@ -194,7 +194,7 @@ the flow's page and `foldrun a2a card` show them whole.
 
 | | |
 |---|---|
-| `GET /a2a/<account>/<ws>/flows/<flow>/.well-known/agent-card.json` | the agent card: name, description, examples, the endpoint, `streaming: false`, `pushNotifications: false`, and the bearer scheme. With a key that names the flow, or without one when `public_card: true` |
+| `GET /a2a/<account>/<ws>/flows/<flow>/.well-known/agent-card.json` | the agent card: name, description, examples, the endpoint, `streaming: true`, `pushNotifications: false`, and the bearer scheme. With a key that names the flow, or without one when `public_card: true` |
 | `POST /a2a/<account>/<ws>/flows/<flow>` | the JSON-RPC endpoint |
 | `GET /a2a/<account>/<ws>` | the flows this key may call here, each with its card and endpoint — a convenience index, not an A2A operation |
 
@@ -236,7 +236,7 @@ The answer is the task:
 } } }
 ```
 
-Then poll it until it ends:
+Then poll it until it ends, or follow it live ([streaming](#streaming)):
 
 ```sh
 curl -sS https://foldrun.example.com/a2a/acme/sales/flows/lead-finder \
@@ -245,21 +245,23 @@ curl -sS https://foldrun.example.com/a2a/acme/sales/flows/lead-finder \
 ```
 
 From the terminal, `foldrun a2a call <card-url> "<text>" [--data '{"city":"Perth"}'] [--key-env A2A_KEY]`
-does the same against any A2A 1.0 agent, and `foldrun a2a status|cancel <task-id> --card <url>`
-follows one.
+does the same against any A2A 1.0 agent (`--stream` follows it live when the
+agent streams), and `foldrun a2a status|cancel <task-id> --card <url>`
+follows one (`status --stream` subscribes to it).
 
 ### What is served
 
 | method | |
 |---|---|
 | `SendMessage` | starts the flow. **Blocking by default**: it waits up to 25 seconds (`FOLDRUN_A2A_WAIT_MS`, at most 120) for the run to end, then answers the task as it stands — the caller polls `GetTask` from there. `configuration.returnImmediately: true` answers at once. `configuration.historyLength` trims the history. `acceptedOutputModes` must include `text/plain` or `application/json` (or a wildcard) |
+| `SendStreamingMessage` | starts the flow as `SendMessage` does, and answers as server-sent events that follow the task to its end ([streaming](#streaming)) |
 | `GetTask` | the task by `id`, with `historyLength` |
+| `SubscribeToTask` | follows a task still going, by `id`, as server-sent events. A task that has already ended is `UnsupportedOperationError` (`-32004`): read it with `GetTask` |
 | `ListTasks` | this key's tasks on this flow, newest state change first: `pageSize` (1–100, default 50), `pageToken`, `status` (a `TASK_STATE_*`), `contextId`, `statusTimestampAfter`, `includeArtifacts`, `historyLength`. Answers `tasks`, `nextPageToken` (empty on the last page), `pageSize`, `totalSize` |
 | `CancelTask` | stops the run; its trail says "cancelled by A2A caller <key label>". Idempotent: a canceled task canceled again is answered as it is. A task that already ended otherwise is `TaskNotCancelableError` (`-32002`), and so is one still starting (try again in a moment) |
 
-Not served, each answered with the error the spec names: `SendStreamingMessage`
-and `SubscribeToTask` (`UnsupportedOperationError`, `-32004` — poll instead),
-the four push-notification methods and a `taskPushNotificationConfig` on a
+Not served, each answered with the error the spec names: the four
+push-notification methods and a `taskPushNotificationConfig` on a
 send (`PushNotificationNotSupportedError`, `-32003`), and
 `GetExtendedAgentCard` (`-32004`). An unknown method is `-32601`. Batches are
 not taken: one request object per call.
@@ -271,6 +273,52 @@ reads the earlier tasks of that `contextId` — what you sent and what you were
 answered — before your message ([conversations](runs#conversations)). Your
 contexts are your key's own: another caller's same `contextId` is a different
 conversation, and you see only the answers you were given.
+
+### Streaming
+
+`SendStreamingMessage` and `SubscribeToTask` answer `200` with
+`Content-Type: text/event-stream`. Each event is one `data:` line holding a
+JSON-RPC response with the request's `id`; its `result` is one of:
+
+| | |
+|---|---|
+| `task` | always first: the task as it stands |
+| `statusUpdate` | `{ taskId, contextId, status }` when the state or its status message has changed ("waiting for a person" included). The stream reads the task as it moves; two changes between reads arrive as the later one, so expect the end state, not every step on the way |
+| `artifactUpdate` | `{ taskId, contextId, artifact, append: false, lastChunk: true }`: the `result` artifact, whole, just before `TASK_STATE_COMPLETED` |
+
+The stream closes after the event that reaches an end state (completed,
+failed, canceled, rejected). A comment line (`: keepalive`) every 15 seconds
+keeps proxies from cutting a quiet stream. A stream lasts at most 30 minutes;
+after that, `SubscribeToTask` again, or `GetTask`. A key holds at most 10
+streams open at once; one more is `-32000` with reason `TOO_MANY_STREAMS`,
+and nothing starts.
+
+```sh
+curl -N https://foldrun.example.com/a2a/acme/sales/flows/lead-finder \
+  -H "authorization: Bearer $A2A_KEY" -H "a2a-version: 1.0" \
+  -H "content-type: application/json" -H "accept: text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"SendStreamingMessage","params":{"message":{"messageId":"req-002","role":"ROLE_USER","parts":[{"text":"Dentists, please."}]}}}'
+```
+
+```text
+data: {"jsonrpc":"2.0","id":1,"result":{"task":{"id":"6f0c…","status":{"state":"TASK_STATE_SUBMITTED",…}}}}
+
+data: {"jsonrpc":"2.0","id":1,"result":{"statusUpdate":{"taskId":"6f0c…","status":{"state":"TASK_STATE_WORKING",…}}}}
+
+data: {"jsonrpc":"2.0","id":1,"result":{"artifactUpdate":{"taskId":"6f0c…","artifact":{"artifactId":"result",…},"append":false,"lastChunk":true}}}
+
+data: {"jsonrpc":"2.0","id":1,"result":{"statusUpdate":{"taskId":"6f0c…","status":{"state":"TASK_STATE_COMPLETED",…}}}}
+```
+
+A request that cannot start (a bad message, a busy flow, an unknown task) is
+answered as plain JSON, before any stream. An error inside a stream is one
+JSON-RPC error event, then the stream closes. Dropping the connection does
+not stop the run: the task goes on, and `SubscribeToTask` picks it up again.
+The same `messageId` sent to `SendStreamingMessage` again streams the task it
+already made. The stream shows what `GetTask` shows, nothing more, and only
+while the caller may still see it: the key is checked again on every read, so
+a key revoked or expired, a flow unpublished or dropped from the key's list
+ends the stream with one error event (`UNAUTHENTICATED`, `AGENT_NOT_FOUND`).
 
 ### Retries: `messageId`
 
@@ -316,7 +364,7 @@ On `TASK_STATE_COMPLETED` the task carries one artifact, `result`: the
 flow's final result as a text part (`text/plain`, at most 64,000 characters),
 and a data part (`application/json`, at most 256,000 bytes) when the last
 step answered `output: json`. Nothing else of the run is shown — no run id,
-steps, agents, costs, approvers or files. No files go out, no stream, no push.
+steps, agents, costs, approvers or files. No files go out, and no push.
 
 ### Errors
 
@@ -389,6 +437,7 @@ Every field and rule is in [agents](agents#calling-an-outside-agent-remotes).
 | a result | 64,000 characters of text; 256,000 bytes of JSON |
 | an A2A key | up to 50 flows; 1–100 tasks open (default 10) |
 | a blocking `SendMessage` | 25 s by default, at most 120 s (`FOLDRUN_A2A_WAIT_MS`) |
+| a stream | 30 minutes; 10 open per key |
 | `ListTasks` | 100 a page |
 | a calling step | 50 messages and 600 polls, whatever `limits:` says |
 
