@@ -711,7 +711,11 @@ test("waiting for a busy slot leaves no abort listener behind; a temp file of a 
   fs.writeFileSync(path.join(slots, `slot-0.json.held-ab.${process.pid}.0123abcd.tmp`), "{");
   fs.writeFileSync(path.join(slots, `slot-0.json.held-cd.${dead}.0123abcd.tmp`), "{");
   const p = takeSlot({ dir: slots, slots: 1, every: 20, signal: stop.signal });
-  setTimeout(() => void a0.release(), 300);
+  // Free the slot once it has polled several times, not after a fixed 300 ms: on a busy machine 20 ms timers fire
+  // fewer times in 300 ms and "it polled several times" failed while the code was right.
+  const freeing = setInterval(() => {
+    if (added > 5) clearInterval(freeing), void a0.release();
+  }, 10);
   const b0: any = await p;
   assert.equal(b0.n, 0);
   assert.ok(added > 5, "it polled several times");
