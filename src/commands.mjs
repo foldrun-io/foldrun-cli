@@ -30962,8 +30962,10 @@ async function billingVerbCmd(positional, flags) {
     } else {
       const threshold = Number(flags.threshold);
       const amount = Number(flags.amount);
-      if (!(threshold > 0) || !(amount >= 5 && amount <= 500)) {
-        throw new Error("auto top-up needs --threshold <usd> above 0 and --amount <usd> between 5 and 500 — or `set auto-top-up off`");
+      // The platform sets the least refill and any most (owner LOCK 3 Dec
+      // 2026: $5, then any amount); it refuses outside them, in its words.
+      if (!(threshold > 0) || !(amount > 0)) {
+        throw new Error("auto top-up needs --threshold <usd> above 0 and --amount <usd> (at least the platform's least top-up, $5 by default) — or `set auto-top-up off`");
       }
       body = { autoTopUp: { enabled: true, thresholdUsd: threshold, amountUsd: amount } };
     }
@@ -33133,7 +33135,7 @@ async function billingPlansCmd(verb, arg, flags) {
   }
   if (verb === "top-up") {
     const amount = Number(arg);
-    if (!(amount > 0)) throw new Error("`foldrun billing top-up <usd>` — how much to add, e.g. 50");
+    if (!(amount > 0)) throw new Error("`foldrun billing top-up <usd>` — how much to add, any amount from the platform's least ($5 by default), e.g. 25");
     const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/checkout", { method: "POST", body: JSON.stringify({ usd: amount }) }), "a top-up");
     return follow(r.url, `a ${usd(amount)} top-up`);
   }

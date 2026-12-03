@@ -282,6 +282,7 @@ claude.ai or Claude Code there, nor any MCP configuration on disk.
 | `--context <id>` | `invoke`, `agent run`, `code`: a turn of that [conversation](runs#conversations) — the first step reads the earlier runs started with the same context (any id you choose, 1–200 printable characters, no spaces); `runs`: only that conversation's runs |
 | `--request <id>` | `runs`: the run that request id started — the id koder makes before each cloud start and prints when a start's answer is lost, 8–128 of `A-Za-z0-9._-`; none if the start never reached the platform. It lists, and starts nothing |
 | `--test` | `run`, `invoke`, `agent run`, `code`: a test run — every step runs, nothing outward happens, `state/` and `storage/` are left alone, and the run page lists what would have happened. See [Test runs](runs#test-runs) |
+| `--fresh` | `run`, `invoke` (`flow run`): every `reuse: true` step runs, looking up no kept answer; what they answer is kept for the next run. See [Reusing an answer](flows#reusing-an-answer) |
 | `--follow` | `logs`: keep tailing a live run — locally, or on the platform with `--url` |
 | `--status <s>` | `runs`, and a bulk `stop` or `rerun`: only these statuses, comma-separated — `failed`, `completed`, `awaiting-approval`, `running`, `queued` |
 | `--since <span>` | `runs`, and a bulk `stop` or `rerun`: only runs started within `24h`, `7d`, `90m`, `2w`, or `today` (the dashboard's "Today": the last 24 hours). `--status stopped` names a run a person stopped (its record says failed; `--status failed` names it too). `observe` and `triggers` take a number of days instead (sent as `?days=`). `--until <span\|date>` on a bulk `stop` or `rerun`: only runs started before then |
@@ -312,7 +313,7 @@ claude.ai or Claude Code there, nor any MCP configuration on disk.
 | `--backup <id>` | `backups request`: the snapshot to restore from, by its id (optional; `--at` names the point either way) |
 | `--csv` | `billing statement`: the CSV instead of the table |
 | `--csv` (audit) | `audit`: the log as CSV, for an auditor — `--file <path>` saves it |
-| `--threshold`, `--amount` | `billing wallet set auto-top-up`: refill `--amount` (5–500 USD) when the balance falls below `--threshold` |
+| `--threshold`, `--amount` | `billing wallet set auto-top-up`: refill `--amount` (at least the platform's least top-up, $5 by default; no top limit unless the operator sets one) when the balance falls below `--threshold` |
 | `--name`, `--abn`, `--address`, `--email` | `billing details set`: the legal name, the ABN, `"line1, city, state, postcode, AU"` (the last part is the two-letter country), the receipt email |
 | `--clear-address`, `--clear-email`, `--clear-abn` | `billing details set`: drop that one from the invoice details, the rest kept |
 | `--clear-name`, `--clear-description`, `--clear-examples` | `a2a publish`, `a2a unpublish`: drop that one from the card, the rest of `a2a:` kept |
