@@ -557,6 +557,20 @@ the same name does not answer in its place. One that would send a secret in
 clear will not open. See
 [WebSocket](tools#websocket--a-live-connection-as-a-tool).
 
+### config/grpc-proto
+
+*warn.* A `transport: grpc` tool where something will not become a tool: a
+`target:` that is not `host:port`, a `.proto` file that is missing, not
+beside the tool file or does not parse, an import that cannot be found, a
+client-streaming or bidirectional method (not offered), a `services:` or
+`methods:` entry that names nothing, or a `max_messages:` that is not a
+whole number above 0. Each
+is left out and the rest are offered. When the list resolves nothing, the
+tool has no tools at all: it fails closed and never offers every method. A
+tool with neither `proto:` nor `reflection: true` has no methods and is
+reported on its `transport:` line. The check reads the files with the same
+code a run uses. See [gRPC](tools#grpc--a-grpc-service-as-a-tool).
+
 ### config/invalid-frontmatter
 
 *warn.* Frontmatter that YAML cannot read. The commonest cause is a value
