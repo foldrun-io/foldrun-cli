@@ -1784,6 +1784,12 @@ function bundleDirs(workspace, kind) {
 // Agent SDK to offer claude.ai login unless it has approved them.
 const MODEL_CREDENTIALS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
 
+/** A --token given with no value is a mistake on every path, the command-only one included (FOL-708, Codex). */
+function checkTokenFlag(flags = {}) {
+  if (flags.token !== undefined && typeof flags.token !== "string") throw new Error("--token needs a value — pass the key, or --own-key to run on this shell's model key");
+  if (typeof flags.token === "string" && !flags.token.trim()) throw new Error("--token is empty — pass the key, or --own-key to run on this shell's model key");
+}
+
 /**
  * One door (owner, 23 Nov 2026): a signed-in account's model calls go
  * through its platform's model API wherever the agent runs — a local
@@ -1808,7 +1814,7 @@ async function useAccountDoor(flags = {}) {
   /** @type {string} */
   let token;
   const explicit = typeof flags.token === "string" ? flags.token : env("FOLDRUN_TOKEN");
-  if (flags.token !== undefined && typeof flags.token !== "string") throw new Error("--token needs a value — pass the key, or --own-key to run on this shell's model key");
+  checkTokenFlag(flags);
   if (typeof flags.token === "string" || explicit) {
     // --token / FOLDRUN_TOKEN: no stored profile is read for it, and an empty
     // or address-less one is refused rather than quietly read as "not signed
@@ -1957,7 +1963,7 @@ async function runTarget(target, flags) {
   if (!commandOnly) {
     await useAccountDoor(flags);
     assertCredentials();
-  }
+  } else checkTokenFlag(flags);
   await useGallery(flags);
 
   // --test: a test run. Locally there is no egress proxy, so what holds is

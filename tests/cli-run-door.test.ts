@@ -217,3 +217,22 @@ test("FOL-708: a command flow with an on-fail: rescuer still goes through the mo
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("FOL-708: a command-only flow still refuses an empty --token before anything runs (Codex final review)", { timeout: 120_000 }, async () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-tok-"));
+  fs.mkdirSync(path.join(ws, "agents/builder"), { recursive: true });
+  fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nname: desk\n---\n");
+  fs.writeFileSync(path.join(ws, "agents/builder/agent.md"), "---\nname: builder\ndescription: builds\ntools: [code]\n---\n\nBuild.\n");
+  fs.writeFileSync(path.join(ws, "flows/build.md"), "---\ntrigger: manual\n---\n\n1. [[builder]] — Test it.\n   run: touch ran\n");
+  try {
+    const r = await cli(["run", "build", "--workspace", ws, "--token", ""], {
+      env: { ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-data-")) },
+    });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /--token is empty/);
+    assert.ok(!fs.existsSync(path.join(ws, "agents/builder/ran")), "nothing ran");
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
