@@ -292,6 +292,8 @@ test("a stop reaps the tree: a process in a group of its own, left by a worker k
     // Until the child is up in a group of its own, not a fixed 400 ms: on a busy laptop node starts slower, the
     // assert failed, the leader was never killed, and its handle held the whole test file open for hours (3 Dec 2026).
     for (const until = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 100))) {
+      // Its own handle says whether the stand-in still runs: a pid it left could be someone else's (Codex).
+      if (leader.exitCode !== null || leader.signalCode !== null) assert.fail("the stand-in worker exited before its child was seen");
       seen = treeOf(root);
       if ((seen.size >= 2 && pgids().size >= 2) || Date.now() > until) break;
     }
