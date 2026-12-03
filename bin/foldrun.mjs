@@ -287,7 +287,7 @@ const HELP = `foldrun — agents are just folders
   foldrun report <run-id> --tree  the run as one tree: step → model call → tool call, with what went wrong marked (--json)
   foldrun report <run-id> --calls  also every model call, and the tool calls whose input and output were recorded
   foldrun report <run-id> call <call-id>  one tool call's recorded input and output, secrets masked (--json)
-  foldrun report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-)
+  foldrun report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   foldrun approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   foldrun insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
   foldrun inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
