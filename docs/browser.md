@@ -53,6 +53,7 @@ What a call cannot do on this computer is refused by name, never dropped:
 | `browse`, every option below | `search`, `fetch`, `crawl`, `map`, `extract`, `answer`, `monitor` too |
 | Google Chrome (`browser: chrome`) | chromium, firefox, safari (webkit), lightpanda, obscura |
 | the page stays open between calls (`live: true`); `live: end` closes the window | `live` as you choose |
+| — | `session` (a browser and profile of its own for the run): here every call shares the one window and its sign-ins; a page of its own is a tab, `actions: [{"tab": "new", "label": "prices", "url": "…"}]`, then `[{"tab": "prices"}]` |
 | — | options that name a secret from the vault: `proxy`, `captcha` (and `captcha_solver`), `cookies`, `auth`, `state_key` |
 | — | `identity` (an agent's `web.browse` identities), `extensions`, `state`, vendor browsers |
 | — | `allowed_domains`: the window stays open between calls, so a hold to some sites cannot be kept there |
@@ -107,6 +108,20 @@ foldrun browser open https://mail.example.com
 The sign-ins stay in that profile across sessions and restarts.
 `foldrun browser reset` removes the profile and signs you out of everything
 (it asks first).
+
+## One window
+
+There is one foldrun window on your computer, whoever drives it: every call
+of every session (Claude Desktop, Claude Code, `foldrun code`) reuses the
+Chrome that is already open (a page of its own is a tab in it), never a
+second Chrome. Calls take turns on the window: one waits while another
+runs. A Chrome left on the profile from a call that was cut off, or one a `session` opened
+before this changed, is closed before the next call starts, and one that
+crashed or was closed is started again.
+
+The window closes when the last session that used it ends (the app quits or
+hangs up, or the `foldrun code` session ends); the sign-ins stay in the
+profile for the next one.
 
 ## When a page needs you
 
