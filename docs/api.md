@@ -349,7 +349,10 @@ names, called with your credential, so that route's role check, rate limit,
   `x-api-key`), or — from a browser, which cannot set headers — a second
   subprotocol `foldrun.bearer.<the key or token in base64url, no padding>`.
   The server answers with `foldrun.runs.v1` alone, never the credential.
-  A cookie never opens it, and a key in the URL is not read. A refusal is
+  A cookie never opens it, and a key in the URL is not read. An OAuth app's
+  access token opens it with `runs:read`, in the projects the app was given;
+  each frame then needs its own route's scope (`flows:run` to start, stop,
+  approve, answer or message a run). A refusal is
   plain HTTP before any socket: `401`, `403`, `404` as the run routes say,
   `400` for a missing subprotocol, `429` when one credential already holds 20
   sockets on one server, `503` while a server restarts. `Foldrun-Version` on
