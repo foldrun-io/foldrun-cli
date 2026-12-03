@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [48.1.4] — 2026-12-03
+
+### docs
+
+- sync runs.md from foldrun-docs (FOL-552) ([ed3fa09](https://github.com/foldrun-io/foldrun-cli/commit/ed3fa09))
+
 ## [48.1.3] — 2026-12-03
 
 ### deps
