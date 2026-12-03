@@ -102,8 +102,8 @@ foldrun's model door call by call (4 Dec 2026): every model and tool call
 the run has finished — each retry, each `on-fail:` rescue and `sandbox: own`
 job, and the attempt still going, a step waiting on a person's answer
 included — at what each call is charged, plus the run's compute at the
-console's prices. Each step shows its own part in its header: `charged $…`
-once the run is settled, `≈ $…` until then. The provider's token cost is
+console's prices. Each step shows its own part in its header, in credits:
+`charged …` once the run is settled, `≈ …` until then. The provider's token cost is
 not the bill; it is in each step's tooltip, and in Usage.
 
 Every page counts runs the same way. **Completed** is a run that ran to the

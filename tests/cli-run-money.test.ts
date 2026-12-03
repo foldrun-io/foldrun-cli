@@ -42,3 +42,15 @@ for (const [label, step, expect, not] of [
     if (not) assert.doesNotMatch(r.out, not);
   });
 }
+
+// Owner, 3 Dec 2026: amounts show in credits at the platform's rate (the
+// console's billing.credits_per_usd), never a rate the CLI holds; the
+// providers' token price stays in dollars.
+test("report shows the run's and each step's money in credits at the platform's rate", async () => {
+  const over = { chargedUsd: null, estimatedUsd: 19.8, settled: false, creditsPerUsd: 100, steps: [{ agent: "fixer", status: "running", events: [], result: null, chargedUsd: null, estimatedUsd: 8.76, costUsd: 5.3 }] };
+  const s = await serve({ "/v1/workspaces/desk/runs/run-m1": () => run(over), "/v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }), "/v1/workspaces/desk/runs": () => ({ runs: [run(over)] }) });
+  const r = await at(s.url, "report", "run-m1", "--to", "desk");
+  s.close();
+  assert.match(r.out, /1,980 credits estimated, not settled yet/);
+  assert.match(r.out, /fixer\s+.*≈876 credits estimated, \$5\.3000 in tokens/);
+});
