@@ -12,6 +12,29 @@ edited by a person.
 
 <!-- releases -->
 
+## [46.3.0] — 2026-12-03
+
+### New in the public API
+
+- the `--ws` flag
+
+- feat(cli): --ws follows a run over the run socket (FOL-687) (#533) ([b99f766](https://github.com/foldrun-io/foldrun-cli/commit/b99f766))
+- feat(tool): gRPC tools — tool new --transport grpc, tool test --operation Service/Method (FOL-680) (#531) ([9e7bcdb](https://github.com/foldrun-io/foldrun-cli/commit/9e7bcdb))
+
+### billing
+
+- auto top-up off reads the saved rule first (the owner's check and the message), sends only {enabled:false} ([5e2aab9](https://github.com/foldrun-io/foldrun-cli/commit/5e2aab9))
+- auto top-up off sends {enabled:false}; the platform keeps the saved rule under its lock ([5b3c109](https://github.com/foldrun-io/foldrun-cli/commit/5b3c109))
+- auto top-up off keeps any saved refill ([b2ccdd8](https://github.com/foldrun-io/foldrun-cli/commit/b2ccdd8))
+- help says the platform's least; the suggestion says how many days it covers ([21e3f5b](https://github.com/foldrun-io/foldrun-cli/commit/21e3f5b))
+- top-up and auto top-up amounts are the platform's to bound ($5 by default, then any amount); docs/cli.md synced (FOL-713 step 4) ([c0dca32](https://github.com/foldrun-io/foldrun-cli/commit/c0dca32))
+
+### deps
+
+- @foldrun/core 40.4.0 ([d673f85](https://github.com/foldrun-io/foldrun-cli/commit/d673f85))
+- @foldrun/core 40.3.0 ([07ec9de](https://github.com/foldrun-io/foldrun-cli/commit/07ec9de))
+- @foldrun/core 40.2.1 ([28ff600](https://github.com/foldrun-io/foldrun-cli/commit/28ff600))
+
 ## [46.2.0] — 2026-12-03
 
 ### New in the public API
