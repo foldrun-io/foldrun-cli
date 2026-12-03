@@ -634,9 +634,12 @@ addresses may be reached:
   WebSocket message closes the connection, which reconnects; a larger SSE
   event is dropped and shown as the last error); at most 600 messages a
   minute (past it the connection is closed and opened again after the
-  wait); at most 30 runs a minute started per flow (past it a message
-  starts nothing and the Triggers page lists it as throttled — nothing is
-  queued).
+  wait); at most 30 runs a minute started per flow, and at most 20
+  messages waiting to become runs, one at a time (past either a message
+  starts nothing and the Triggers page lists it as throttled — nothing
+  queues without bound).
+- A secret's value that the far end sends back in a message is replaced by
+  its name before the run, the filter or the log sees it.
 - Deploying a changed flow replaces the connection; removing the flow or
   changing it to another trigger closes it; a changed secret value
   reconnects with the new one.
