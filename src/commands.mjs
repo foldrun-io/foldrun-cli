@@ -374,7 +374,7 @@ const KEY_NOTES = {
     ["1. [[agent]]", "the NUMBER is the group: same number runs in parallel, and the flow waits"],
   ],
   tools: [
-    ["transport", "script | http | mcp | graphql | websocket — script is a program in this folder"],
+    ["transport", "script | http | mcp | graphql | websocket | grpc — script is a program in this folder"],
     ["name", "what an agent puts in its tools: list"],
     ["description", "the model reads this to decide when to call it"],
     ["run", "the program, relative to this folder"],
@@ -437,8 +437,8 @@ async function scaffoldCmd(kind, positional, flags, layout) {
   let files;
   if (kind === "tools") {
     const transport = typeof flags.transport === "string" ? flags.transport : "script";
-    if (!["script", "http", "mcp", "graphql", "websocket"].includes(transport)) {
-      throw new Error(`--transport takes script, http, mcp, graphql or websocket — not "${transport}"`);
+    if (!["script", "http", "mcp", "graphql", "websocket", "grpc"].includes(transport)) {
+      throw new Error(`--transport takes script, http, mcp, graphql, websocket or grpc — not "${transport}"`);
     }
     // A GraphQL tool's template is core's graphqlToolStarter (FOL-679):
     // an older core has none, and says so rather than writing a guess.
@@ -449,6 +449,11 @@ async function scaffoldCmd(kind, positional, flags, layout) {
     if (transport === "websocket" && typeof kindsModule.websocketToolStarter !== "function") {
       throw new Error("--transport websocket needs a newer @foldrun/core than this CLI carries — `npm i -g foldrun@latest`");
     }
+    // A gRPC tool's is core's grpcToolStarter (FOL-680): a folder, tool.md
+    // and the .proto it names.
+    if (transport === "grpc" && typeof kindsModule.grpcToolStarter !== "function") {
+      throw new Error("--transport grpc needs a newer @foldrun/core than this CLI carries — `npm i -g foldrun@latest`");
+    }
     const language = typeof flags.language === "string" ? flags.language : "javascript";
     if (!SCRIPT_LANGUAGES.some((l) => l.value === language)) {
       throw new Error(`--language takes ${SCRIPT_LANGUAGES.map((l) => l.value).join(", ")} — not "${language}"`);
@@ -456,6 +461,7 @@ async function scaffoldCmd(kind, positional, flags, layout) {
     files = (
       transport === "graphql" ? kindsModule.graphqlToolStarter(name)
       : transport === "websocket" ? kindsModule.websocketToolStarter(name)
+      : transport === "grpc" ? kindsModule.grpcToolStarter(name)
       : toolStarter(name, transport, language)
     ).map((f) => ({ path: f.file, content: f.content }));
   } else {
@@ -13753,7 +13759,10 @@ const TOOL_TEST_SECONDS = 300;
  * a GraphQL tool they are the operation's variables (`--operation` picks
  * which named query; a test never runs a mutation). A WebSocket tool's test
  * opens the socket and shows what the server sends; `--message` sends one
- * message first.
+ * message first. For a gRPC tool they are the request's fields
+ * (`--operation Service/Method`, only a method its .proto marks a read;
+ * without it, the server's health check or, for a reflection tool, the
+ * methods the server offers).
  */
 async function toolTestCmd(positional, flags, layout) {
   const url = platformFor(flags, "tool test");
@@ -13785,7 +13794,8 @@ async function toolTestCmd(positional, flags, layout) {
         method: "POST",
         // `path:` is the http transport's probe path, appended to `base:`;
         // `operation:` the named query a graphql tool runs; `message:` what a
-        // websocket tool's test sends once the socket is open.
+        // websocket tool's test sends once the socket is open; for a grpc tool
+        // `operation:` is the method it calls.
         body: JSON.stringify({
           args,
           ...(typeof flags.path === "string" ? { path: flags.path } : {}),
@@ -30952,6 +30962,7 @@ async function billingVerbCmd(positional, flags) {
       throw new Error("`foldrun billing wallet set auto-top-up --threshold <usd> --amount <usd>` (or `off`), `wallet set renew-from-card on|off`, or `wallet set email <address>` (`wallet clear email` for none)");
     }
     let body;
+    /** @type {{ enabled?: boolean, thresholdUsd: number, amountUsd: number } | null} */
     let kept = null;
     if (rest[0] === "renew-from-card") {
       // FOL-452: a plan renewal the wallet cannot cover is paid from the

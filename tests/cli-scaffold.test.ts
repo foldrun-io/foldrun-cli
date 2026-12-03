@@ -97,9 +97,23 @@ test("--language picks the program's language, and --transport its kind", async 
     assert.ok(!exists(root, "workspaces/main/tools/price-feed.md"));
   }
 
+  // A gRPC service is a folder: tool.md and the .proto it names, with core's
+  // template (FOL-680) — or, on a core without one, a sentence and no file.
+  const grpc = run(root, "tool", "new", "billing", "--transport", "grpc");
+  if (typeof (kinds as Record<string, unknown>).grpcToolStarter === "function") {
+    assert.equal(grpc.status, 0, grpc.stderr);
+    assert.match(read(root, "workspaces/main/tools/billing/tool.md"), /^transport: grpc$/m);
+    assert.match(read(root, "workspaces/main/tools/billing/tool.md"), /^proto: \[billing\.proto\]/m);
+    assert.match(read(root, "workspaces/main/tools/billing/billing.proto"), /^service Example/m);
+  } else {
+    assert.equal(grpc.status, 1);
+    assert.match(grpc.stderr, /--transport grpc needs a newer @foldrun\/core/);
+    assert.ok(!exists(root, "workspaces/main/tools/billing/tool.md"), "nothing was written");
+  }
+
   const bad = run(root, "tool", "new", "nope", "--transport", "carrier-pigeon");
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /--transport takes script, http, mcp, graphql or websocket/);
+  assert.match(bad.stderr, /--transport takes script, http, mcp, graphql, websocket or grpc/);
   assert.ok(!exists(root, "workspaces/main/tools/nope.md"), "nothing was written");
 });
 
