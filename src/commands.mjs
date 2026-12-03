@@ -7340,16 +7340,17 @@ function noticeLine(/** @type {any} */ n) {
  *   keys delete <id>                 revoked (if live) and gone from the list
  *   keys create <label> --expires 90d  it stops working in 90 days (30d, 365d, never)
  *   keys create <label> --a2a --to <ws> --flows a,b [--max-tasks N]  a key for an outside agent: /a2a only
- *   keys create <label> --gateway   a coding agent's key (Claude Code): the gateway only, paid by the foldrun plan, then the account's own terms
- *   keys create <label> --gateway --cap <usd> [--daily <usd>]  …held to limits of its own
- *   keys create <label> --gateway --account --wallet <usd>   …bought credits up to --wallet once the plan is used
+ *   keys create <label> --gateway   a coding agent's key (Claude Code): the gateway only, paid by the foldrun plan, then the account's own terms.
+ *                                    One kind of key, whatever made it (2 Dec 2026): the dashboard, `foldrun login` and the setup script make the same
+ *   keys create <label> --gateway --cap <usd> [--daily <usd>]  …held to limits of its own: a key that serves end customers, or an
+ *                                    account not on a plan (a subscriber's own key has no dollar limit at the gateway)
+ *   keys create <label> --gateway --wallet <usd>   …bought credits up to --wallet once the plan is used (0: the plan only)
  *   keys set <id> --wallet <usd>     an account key's wallet budget (or an API key's, with model access)
  *   keys set <id> --media text|as-is  text: images and PDFs in its model calls read into text first (FOL-268)
  *   keys create <label> --model-access [--daily <usd>] [--cap <usd>] [--wallet <usd>]  one API key for the platform AND
  *                                    foldrun's models (CI, `foldrun code` with FOLDRUN_TOKEN): the plan first, then
  *                                    bought credits up to --wallet (0, the default); admin of every project only
- *   keys create <label> --gateway --login   on the account's plan (where it has one): not billed per call
- *   keys create <label> --gateway --login --plan max   five times a pro key's usage limits (pro is the default)
+ *   (--account, --login and --plan are deprecated and change nothing: every gateway key is the one kind)
  *   keys create <label> --gateway --claude-code   …and write it into Claude Code's settings (its status line too)
  *   keys set <id> --opus|--sonnet|--haiku <provider/model>  which model each Claude Code tier runs on (a gateway key; `-` clears one, --clear all)
  *   keys rotate <id> [--grace 1h]      a new key, same label/role/scope; the old
@@ -7650,40 +7651,33 @@ function usdFlag(v, name) {
 }
 
 /**
- * `foldrun keys create <label> --gateway --cap <usd> [--daily <usd>]` — a
+ * `foldrun keys create <label> --gateway [--cap <usd>] [--daily <usd>]` — a
  * key for a CODING agent (Claude Code, or any tool that takes an Anthropic
- * base URL and key): it spends the account's credits on foldrun's Anthropic
- * models through the gateway, up to its own limits, and opens no platform route.
- * An admin of every workspace mints it.
+ * base URL and key): paid by the foldrun plan, then the account's own terms,
+ * through the gateway; it opens no platform route. One kind of key (owner,
+ * 2 Dec 2026: "one api key to every where disregarding where it was generated
+ * from"): always the account credential. An admin of every workspace mints it.
  */
 async function keysCreateGateway(url, label, flags) {
   if (flags.role !== undefined || flags.workspaces !== undefined || flags.to !== undefined || flags.flows !== undefined) {
     throw new Error("a gateway key takes --cap and --daily, not --role, --workspaces, --to or --flows — it opens the gateway only, never the API");
   }
-  // --login: the operator's own Claude login, for an account the operator
-  // allows it (its desks' accounts) — not metered, so it takes no limit.
-  if (flags.login === true && (flags.cap !== undefined || flags.daily !== undefined)) throw new Error("--login takes no --cap or --daily — a key on the account's plan is not billed per call, so a dollar limit could not hold it");
-  if (flags.login === true && flags.account === true) throw new Error("--account or --login, not both");
-  if (flags.wallet !== undefined && flags.account !== true) throw new Error("--wallet goes with --account: the most bought credits may pay for that key's calls");
-  const capUsd = flags.login === true ? undefined : usdFlag(flags.cap, "--cap");
-  const dailyUsd = flags.login === true ? undefined : usdFlag(flags.daily, "--daily");
+  // --login and --plan made a second kind of key on the account's Claude plan; --account
+  // asked for the plan-first kind. Since 2 Dec 2026 there is one kind, so all three
+  // are deprecated and change nothing (a script that passes them keeps working).
+  const oldKind = ["login", "plan"].filter((f) => flags[f] !== undefined);
+  if (flags.plan !== undefined && flags.plan !== "pro" && flags.plan !== "max") throw new Error(`--plan is pro or max — got ${JSON.stringify(flags.plan)}`);
+  const capUsd = usdFlag(flags.cap, "--cap");
+  const dailyUsd = usdFlag(flags.daily, "--daily");
   // No limit is the normal key (owner, 28 Nov 2026): the foldrun plan pays, then the account's own terms
   // (the next plan, or the wallet) — the platform's to decide. --cap and --daily stay for a tighter key.
-  const plain = flags.login !== true && capUsd === undefined && dailyUsd === undefined;
   // --claude-code: read Claude Code's settings BEFORE minting, so a file we
   // could not safely rewrite stops here with nothing made.
   const claude = flags["claude-code"] === true ? preflightClaudeSettings() : null;
-  const body = { label, purpose: "gateway" };
-  if (flags.plan !== undefined && flags.login !== true) throw new Error("--plan goes with --login: a key with --cap or --daily has those limits");
-  if (flags.plan !== undefined && flags.plan !== "pro" && flags.plan !== "max") throw new Error(`--plan is pro or max — got ${JSON.stringify(flags.plan)}`);
-  if (flags.login === true) body.credential = "login";
-  // --account (FOL-208): the foldrun plan pays first; bought credits only
-  // up to --wallet (0 when not given: the plan alone).
-  if (flags.account === true || plain) {
-    body.credential = "account";
-    if (flags.wallet !== undefined) body.walletUsd = walletFlag(flags.wallet);
-  }
-  if (flags.login === true && flags.plan !== undefined) body.plan = flags.plan;
+  // The one kind (FOL-208's account key): the foldrun plan pays first; bought
+  // credits on the account's terms, or only up to --wallet (0: the plan alone).
+  const body = { label, purpose: "gateway", credential: "account" };
+  if (flags.wallet !== undefined) body.walletUsd = walletFlag(flags.wallet);
   // --require-customer (FOL-168): every call must send x-foldrun-customer.
   if (flags["require-customer"] === true) body.requireCustomer = true;
   if (capUsd !== undefined) body.capUsd = capUsd;
@@ -7692,9 +7686,14 @@ async function keysCreateGateway(url, label, flags) {
   // As for an API key: a bare --expires is refused, never read as 90 days (Codex review).
   if (flags.expires !== undefined && typeof flags.expires !== "string") throw new Error("--expires needs a span: 30d, 90d, 365d or never");
   body.expires = flags.forever === true ? "never" : typeof flags.expires === "string" ? flags.expires : "90d";
+  // A subscriber's own key has no dollar limit at the gateway (platform 674603d): an amount
+  // asked for here binds only calls for an end customer there. Said before the key is made.
+  const amounts = capUsd !== undefined || dailyUsd !== undefined || (body.walletUsd !== undefined && body.walletUsd > 0);
+  if (amounts && flags["require-customer"] !== true) console.log(`\n  ${c.dim("On an account on its subscription, --cap, --daily and a --wallet above 0 bind only calls that name an end customer; add --require-customer for a key held to them on every call.")}`);
+  if (oldKind.length) console.log(`\n  ${c.dim(`${oldKind.map((f) => `--${f}`).join(" and ")} ${oldKind.length === 1 ? "is" : "are"} deprecated and changed nothing: every gateway key is one kind now, paid by your plan, then your account's own terms`)}`);
   const made = await remoteCall(url, flags, "/v1/keys", { method: "POST", body: JSON.stringify(body) });
   // Asked for an account key: never show or install one of another kind.
-  if (body.credential === "account" && (await checkAccountKey(url, flags, made)) === "revoked") throw new Error(OTHER_KIND);
+  if ((await checkAccountKey(url, flags, made)) === "revoked") throw new Error(OTHER_KIND);
   console.log(`\n  ${c.green("✓")} ${c.bold(label)}  ${c.dim(made.id)}  ${c.dim(gatewayLine({ capUsd: made.capUsd ?? null, dailyUsd: made.dailyUsd ?? null, spentUsd: 0, todayUsd: 0, credential: made.credential, plan: made.plan, walletUsd: made.walletUsd, walletSpentUsd: 0 }))}${made.expiresAt ? c.dim(`  expires ${made.expiresAt.slice(0, 10)}`) : ""}\n`);
   if (made.key == null) return lostSecret(made.id);
   console.log(`  ${made.key}\n`);
@@ -7728,11 +7727,7 @@ async function keysCreateGateway(url, label, flags) {
     console.log(`  ${c.dim(`The key's spend under Claude Code's input box: add to ~/.claude/settings.json`)}`);
     console.log(`    "statusLine": { "type": "command", "command": "${STATUS_LINE_COMMAND}" }\n`);
   }
-  // A login key is not metered: there is no spend for `keys ls` to show.
-  const after = made.credential === "login"
-    ? `It opens the gateway only and runs on this account's plan: not billed per call, the plan's usage limits apply. \`foldrun keys revoke ${made.id}\` ends it.`
-    : `It opens the gateway only. \`foldrun keys ls\` shows what it has spent; \`foldrun keys revoke ${made.id}\` ends it.`;
-  console.log(`  ${c.dim(after)}\n`);
+  console.log(`  ${c.dim(`It opens the gateway only. \`foldrun keys ls\` shows it; \`foldrun keys revoke ${made.id}\` ends it.`)}\n`);
   return 0;
 }
 

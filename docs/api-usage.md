@@ -234,9 +234,22 @@ says so.
 
 The models are called on the gateway, in Anthropic's Messages format, with a
 **gateway key** (made on Settings → API keys as the *Gateway* kind, or
-`foldrun keys create <label> --gateway`). It opens the model routes alone,
-never a platform route. The gateway's address is shown when the key is made
+`foldrun keys create <label> --gateway`). It works only at the gateway (the
+models and the gateway's own tools: browsing and, where on, running code),
+never a platform route. A key from `foldrun login` is billed the same but also
+keeps your role and projects, so give an app a gateway key. The gateway's address is shown when the key is made
 (`gatewayUrl` on `GET /v1/keys`).
+
+There is one kind of key, whatever made it (2 Dec 2026): a key from the
+dashboard, from `foldrun keys create`, from `foldrun login` or from the setup
+script is served the same. Your foldrun plan pays for its calls (on an
+account with its Claude subscription, the subscription first), then your
+account's own terms: the next plan, or the wallet as your account allows.
+Nothing asks a subscriber for a dollar amount. A limit of the key's own
+(`capUsd`, `dailyUsd`) binds a key that serves end customers and any key of
+an account not on a plan. So does `walletUsd`: on an account on its plan,
+`walletUsd: 0` holds the key to the plan, while a positive amount binds only
+its calls for end customers.
 
 | Route | For |
 |---|---|
