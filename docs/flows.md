@@ -321,10 +321,12 @@ command, and the step passes when it exits 0:
 - **Inputs arrive as files, never pasted into the command.** What the earlier
   steps returned (the same text a model step reads as its previous results)
   is in the file `$FOLDRUN_PREVIOUS_FILE`, an `each:`
-  instance's item in `$FOLDRUN_ITEM_FILE`, what a `wait: event` received in
-  `$FOLDRUN_EVENT_FILE`, and the previous step's `output: json` value comes
-  in on stdin. Nothing a model or a sender wrote is ever spliced into the
-  command's text.
+  instance's item in `$FOLDRUN_ITEM_FILE` (for `each: items` also as JSON in
+  `$FOLDRUN_ITEM_JSON_FILE`, so the string `"42"` and the number `42` stay
+  apart), what a `wait: event` received in `$FOLDRUN_EVENT_FILE`, the step's
+  own words (and a run's task) in `$FOLDRUN_TASK_FILE`, and the previous
+  step's `output: json` value comes in on stdin. Nothing a model or a sender
+  wrote is ever spliced into the command's text.
 - **`output: json`** reads the whole of stdout as one JSON value (`false` and
   `42` count), checked against `schema:` when the step has one.
 - **`verify:`, `timeout:`, `retry:`, `when:`, `case:`, `each:`, `approve:`,
