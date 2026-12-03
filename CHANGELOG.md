@@ -12,6 +12,24 @@ edited by a person.
 
 <!-- releases -->
 
+## [46.2.0] — 2026-12-03
+
+### New in the public API
+
+- the `--fresh` flag
+
+- fix(guide): the FOL-698 sentence merged into main's paragraph; conflict markers out (Codex) ([d05eec7](https://github.com/foldrun-io/foldrun-cli/commit/d05eec7))
+- docs(guide): steer questions to the step's ask:; sync agents/flows/checks (FOL-698) ([46db95f](https://github.com/foldrun-io/foldrun-cli/commit/46db95f))
+- feat(cli): --fresh on run and invoke; check names an agent that cannot run a reuse: step (FOL-668) ([273bcba](https://github.com/foldrun-io/foldrun-cli/commit/273bcba))
+
+### deps
+
+- @foldrun/core 40.2.0 ([9b91107](https://github.com/foldrun-io/foldrun-cli/commit/9b91107))
+
+### docs
+
+- sync the bundled docs with foldrun-docs main (top-ups, pricing, Connected apps); not FOL-698's own change ([345cfb8](https://github.com/foldrun-io/foldrun-cli/commit/345cfb8))
+
 ## [46.1.2] — 2026-12-03
 
 ### docs
