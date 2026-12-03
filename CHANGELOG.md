@@ -12,6 +12,20 @@ edited by a person.
 
 <!-- releases -->
 
+## [47.0.0] — 2026-12-03
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 41.0.0, a new major. (02b6556)
+
+- fix(cli): invoke --budget asks the platform first; a terminal continue is checked against approvers (FOL-669, Codex r4) ([3352fef](https://github.com/foldrun-io/foldrun-cli/commit/3352fef))
+- feat(cli): --budget on invoke and run, approve --raise at a budget gate (FOL-669) ([5019112](https://github.com/foldrun-io/foldrun-cli/commit/5019112))
+
+### deps
+
+- @foldrun/core 41.0.0 ([02b6556](https://github.com/foldrun-io/foldrun-cli/commit/02b6556))
+- @foldrun/core 41.0.0 (FOL-669 run budget); doc typed any in assertPlatformHoldsBudget (tsc) ([307e4d6](https://github.com/foldrun-io/foldrun-cli/commit/307e4d6))
+
 ## [46.4.0] — 2026-12-03
 
 ### New in the public API
