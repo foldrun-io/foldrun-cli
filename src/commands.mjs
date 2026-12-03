@@ -1948,10 +1948,12 @@ async function runTarget(target, flags) {
   const P = "workspace";
   const name = target.replace(/^flow:/, "");
   const asFlow = target.startsWith("flow:") || !listAgents(T, P).some((a) => a.name === name);
-  // A flow whose every step is a command (`run:`) calls no model: it needs no model key and no
-  // models door (FOL-708).
-  const flowSteps = asFlow ? loadFlow(T, P, name)?.steps : undefined;
-  const commandOnly = Array.isArray(flowSteps) && flowSteps.length > 0 && flowSteps.every((s) => typeof s.run === "string");
+  // A flow whose every step is a command (`run:`) and names no rescuer (an `on-fail:` agent is a model step)
+  // calls no model: it needs no model key and no models door (FOL-708). The flow read here is the one run.
+  const loaded = asFlow ? loadFlow(T, P, name) : undefined;
+  const flowSteps = loaded?.steps;
+  const commandOnly =
+    Array.isArray(flowSteps) && flowSteps.length > 0 && flowSteps.every((s) => typeof s.run === "string" && !s.onFail);
   if (!commandOnly) {
     await useAccountDoor(flags);
     assertCredentials();
@@ -1966,7 +1968,7 @@ async function runTarget(target, flags) {
   const opts = { ...(flags.test === true ? { test: true } : {}), ...(flags.fresh === true ? { fresh: true } : {}) };
   let run;
   if (asFlow) {
-    const flow = loadFlow(T, P, name);
+    const flow = loaded;
     if (!flow) throw new Error(`no agent or flow called "${name}"`);
     const steps = flags.task
       ? flow.steps.map((s, i) =>

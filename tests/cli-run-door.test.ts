@@ -196,3 +196,24 @@ test("FOL-708: a flow of command steps only asks for no model key and no models 
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("FOL-708: a command flow with an on-fail: rescuer still goes through the models door (Codex r1)", { timeout: 120_000 }, async () => {
+  // The door refuses, so the run stops at once: what is proved is that it was asked.
+  const s = await serve({ "/v1/me": () => ({ __status: 401, body: { error: "expired" } }) });
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-cmd-"));
+  fs.mkdirSync(path.join(ws, "agents/builder"), { recursive: true });
+  fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nname: desk\n---\n");
+  fs.writeFileSync(path.join(ws, "agents/builder/agent.md"), "---\nname: builder\ndescription: builds\ntools: [code]\n---\n\nBuild.\n");
+  fs.writeFileSync(path.join(ws, "flows/build.md"), "---\ntrigger: manual\n---\n\n1. [[builder]] — Test it.\n   run: npm test\n   on-fail: [[builder]]\n");
+  try {
+    const r = await cli(["run", "build", "--workspace", ws, "--url", s.url, "--token", "k"], {
+      env: { ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-data-")) },
+    });
+    assert.ok(s.seen.some((x) => x.url.startsWith("/v1/me")), "the models door was asked:\n" + r.out);
+    assert.notEqual(r.code, 0);
+  } finally {
+    s.close();
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
