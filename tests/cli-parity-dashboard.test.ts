@@ -550,9 +550,9 @@ test("billing plans / plan / cancel / resume / pay-as-you-go / top-up / card —
   assert.equal(card.code, 1);
   assert.match(card.out, /is the account owner's, signed in to the dashboard — a key cannot change billing\. Open http.*\/dashboard\/billing\/plans/);
   assert.deepEqual(writes(s).map((w) => [w.method, w.url, w.body]), [
-    ["POST", "/v1/billing/coding-plan", { plan: "max", maxUsd: 100, period: "2026-12-20T00:00:00Z" }],
+    ["POST", "/v1/billing/coding-plan", { plan: "max", maxUsd: 100, period: "2026-12-20T00:00:00Z", from: "pro" }],
     ["DELETE", "/v1/billing/coding-plan", null],
-    ["POST", "/v1/billing/coding-plan", { plan: "max", resume: true, period: "2026-12-20T00:00:00Z" }],
+    ["POST", "/v1/billing/coding-plan", { plan: "max", resume: true, period: "2026-12-20T00:00:00Z", from: "max" }],
     ["PATCH", "/v1/billing/coding-plan", { extraUsage: true, extraUsageCapUsd: 30 }],
     ["PATCH", "/v1/billing/coding-plan", { extraUsageCapUsd: null }],
     ["PATCH", "/v1/billing/coding-plan", { extraUsage: false }],
