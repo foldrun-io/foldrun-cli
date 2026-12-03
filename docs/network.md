@@ -272,7 +272,9 @@ that does not wall it).
 
 A run can be held to fewer hosts than its agents' `network:` allows, chosen
 when it is started: `allowedHosts` on `POST …/flows/<flow>/run` (the
-dashboard's **Run with…** box, `foldrun invoke <flow> --allowed-hosts a,b`).
+dashboard's **Run with…** box, `foldrun invoke <flow> --allowed-hosts a,b`)
+or on `POST …/agents/<agent>/run` (an agent's **Run** box, `foldrun agent run
+<agent> --allowed-hosts a,b`).
 A build flow that checks the preview it just made gives the run that
 preview's host, and its check step cannot open another customer's preview on
 the same domain, whatever its script tries.
@@ -321,20 +323,46 @@ curl -X POST "$FOLDRUN_URL/v1/workspaces/$WS/flows/build/run" \
   and nothing starts. Turn it on only once every worker runs a release that
   holds such runs. Before rolling back to one that does not:
   1. turn it off;
-  2. restart the web and worker deployments (`kubectl rollout restart
-     deployment/foldrun-web deployment/foldrun-worker`) and wait until both
-     rollouts finish. A running process may still hold its old copy of the
-     setting (one whose reads fail keeps it), so only a restart is known to
-     have read the change: a new process reads settings before it takes work,
-     falling back to `FOLDRUN_HELD_RUNS`, which must not be `1`. A rollout
-     reports done while old pods may still be stopping, so also wait until
-     every web and worker pod from before the restart is gone (`kubectl get
-     pods -l 'app in (foldrun-web,foldrun-worker)'` lists none older than the
-     restart): only then has every start they had taken finished;
+  2. write down the web and worker pods by UID, then restart both
+     deployments and wait until both rollouts finish, and until **none of
+     those UIDs is left**. A running process may still hold its old copy of
+     the setting (one whose reads fail keeps it), so only a restart is known
+     to have read the change: a new process reads settings before it takes
+     work, falling back to `FOLDRUN_HELD_RUNS`, which must not be `1`. A
+     rollout reports done while old pods may still be stopping, and a pod's
+     age says nothing about a clock set wrong or a pod made in the same
+     second, so the check is by UID: only when every pod from before the
+     restart is gone has every start they had taken finished.
+
+     ```sh
+     # bash, run as a script: it stops at the first command that fails
+     set -euo pipefail
+     ns=foldrun   # the namespace your install runs in
+     uids='{range .items[*]}{.metadata.uid}{"\n"}{end}'
+     : > before.txt
+     for app in foldrun-web foldrun-worker; do
+       kubectl -n "$ns" get pods -l "app=$app" -o jsonpath="$uids" > part.txt
+       test -s part.txt || { echo "no $app pods listed: check the namespace"; exit 1; }
+       cat part.txt >> before.txt
+     done
+     kubectl -n "$ns" rollout restart deployment/foldrun-web deployment/foldrun-worker
+     kubectl -n "$ns" rollout status deployment/foldrun-web
+     kubectl -n "$ns" rollout status deployment/foldrun-worker
+     # repeat this part until it says "all gone"; a failed listing stops it
+     kubectl -n "$ns" get pods -l 'app in (foldrun-web,foldrun-worker)' -o jsonpath="$uids" > now.txt
+     rc=0; grep -Fxf before.txt now.txt || rc=$?
+     case $rc in 0) echo "still there (above)" ;; 1) echo "all gone" ;; *) echo "the comparison failed"; exit 1 ;; esac
+     ```
+
   3. then wait for, or stop, **every held run that has not ended**: queued,
      running, waiting on a `wait:` or an approval, or asking a question (the
      run list shows `allowedHosts`). An approved or resumed one goes back on
      the queue, and an older worker would run it unheld.
+- **A worker that does not know a held run refuses it.** A held run's
+  record says it needs `run-hosts` (`needs` on the run). A worker from a
+  release that does not hold a feature a run needs fails the run before any
+  step starts, saying which, rather than run it wider. Workers from before
+  this check read no `needs`, so the switch and the steps above stay.
 - **It needs the hosted sandbox** (the k8s tier with the egress proxy's
   forward door and the DNS wall). Anywhere else, the run's steps are refused
   before they run, never run wider than asked. The run's page, `GET

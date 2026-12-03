@@ -287,7 +287,7 @@ const HELP = `foldrun — agents are just folders
   foldrun report <run-id> --tree  the run as one tree: step → model call → tool call, with what went wrong marked (--json)
   foldrun report <run-id> --calls  also every model call, and the tool calls whose input and output were recorded
   foldrun report <run-id> call <call-id>  one tool call's recorded input and output, secrets masked (--json)
-  foldrun report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-)
+  foldrun report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   foldrun approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   foldrun insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
   foldrun inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
@@ -347,7 +347,7 @@ const HELP = `foldrun — agents are just folders
   foldrun billing pay-as-you-go on|off  past the allowance, carry on from your balance (--limit <usd> a period, --no-limit)
   foldrun billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   foldrun billing card      Stripe's page for saving a card for auto top-up (owner only)
-  foldrun browser           a real Google Chrome on this computer for an AI app (Claude Code, Cursor, Codex), driven by the gallery's own browser program: setup (checks Chrome, installs Playwright once), open [url] (sign in to sites yourself — logins stay in its own profile), close, reset (signs out of everything, asks), doctor, mcp (the MCP server: \`claude mcp add --scope user foldrun-browser -- foldrun browser mcp\`)
+  foldrun browser           a real Google Chrome on this computer for an AI app (Claude Code, Cursor, Codex), driven by the gallery's own browser program: setup (checks Chrome, installs Playwright once), open [url] (sign in to sites yourself — logins stay in its own profile), close, reset (signs out of everything, asks), doctor, mcp (the MCP server: \`claude mcp add --scope user foldrun-browser -- foldrun browser mcp\`). One window for every session: later calls reuse the open Chrome (a page of its own is a tab of it); it closes when the last session that used it ends
   foldrun gallery           the platform's built-in tools (web, docs, video) and skills (modern-website, motion-video, xlsx, docx, pptx, pdf, data-analysis and more), and whether you keep your own copy — also pull (a copy for offline runs), upgrade <name>, --json
   foldrun identity          what your cloud must trust for keyless identities: the issuer and each agent's subject (--to <workspace>, --json)
   foldrun jobs              the four jobs — governance, guardrail, observability, evaluation — and what each has set (--to <workspace>, --json)

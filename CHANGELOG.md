@@ -12,6 +12,55 @@ edited by a person.
 
 <!-- releases -->
 
+## [48.2.0] — 2026-12-03
+
+- feat(cli): foldrun report <run-id> live --follow (FOL-659) ([d791b17](https://github.com/foldrun-io/foldrun-cli/commit/d791b17))
+
+## [48.1.5] — 2026-12-03
+
+- fix(browser): one Chrome for every session on this computer (FOL-580) ([a2437c5](https://github.com/foldrun-io/foldrun-cli/commit/a2437c5))
+
+## [48.1.4] — 2026-12-03
+
+### docs
+
+- sync runs.md from foldrun-docs (FOL-552) ([ed3fa09](https://github.com/foldrun-io/foldrun-cli/commit/ed3fa09))
+
+## [48.1.3] — 2026-12-03
+
+### deps
+
+- @foldrun/core 42.1.0 ([5bb70b9](https://github.com/foldrun-io/foldrun-cli/commit/5bb70b9))
+
+## [48.1.2] — 2026-12-03
+
+- test(billing): the dashboard-parity plan requests carry from (FOL-713) ([bdd28be](https://github.com/foldrun-io/foldrun-cli/commit/bdd28be))
+- fix(billing): a plan change sends the tier it was confirmed from (from, or "none"), so an operator's change in between is refused, never charged as an upgrade (FOL-713) ([c578543](https://github.com/foldrun-io/foldrun-cli/commit/c578543))
+
+## [48.1.1] — 2026-12-03
+
+### docs
+
+- sync flows.md — model: [a, b] per attempt (FOL-661) ([afaefc0](https://github.com/foldrun-io/foldrun-cli/commit/afaefc0))
+
+## [48.1.0] — 2026-12-03
+
+- feat(agent run): --allowed-hosts, and every held start is checked held (FOL-703) ([e811c3d](https://github.com/foldrun-io/foldrun-cli/commit/e811c3d))
+
+## [48.0.0] — 2026-12-03
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 42.0.0, a new major. (03d83aa)
+
+### deps
+
+- @foldrun/core 42.0.0 ([03d83aa](https://github.com/foldrun-io/foldrun-cli/commit/03d83aa))
+
+### docs
+
+- sync api-usage (browse start wait, FOL-718) ([734e485](https://github.com/foldrun-io/foldrun-cli/commit/734e485))
+
 ## [47.2.0] — 2026-12-03
 
 - refactor(report): step and run money through FOL-669's moneyAt, with { dp, tenths } (FOL-660) ([599ed30](https://github.com/foldrun-io/foldrun-cli/commit/599ed30))

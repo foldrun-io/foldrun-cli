@@ -22,7 +22,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { updateFlowStep, updateFlowStepInstruction, setFlowTrigger, reorderFlowSteps } from "@foldrun/core";
 import { stepSource, pasteSteps } from "@foldrun/core/flow-patterns";
-import { serve, at, cli, raw, failing } from "./fake-platform.ts";
+import { serve, at, cli, raw, failing, stream } from "./fake-platform.ts";
 
 const sha = (t: string) => createHash("sha256").update(t, "utf8").digest("hex");
 const ROOT = path.join(import.meta.dirname, "..");
@@ -550,9 +550,9 @@ test("billing plans / plan / cancel / resume / pay-as-you-go / top-up / card —
   assert.equal(card.code, 1);
   assert.match(card.out, /is the account owner's, signed in to the dashboard — a key cannot change billing\. Open http.*\/dashboard\/billing\/plans/);
   assert.deepEqual(writes(s).map((w) => [w.method, w.url, w.body]), [
-    ["POST", "/v1/billing/coding-plan", { plan: "max", maxUsd: 100, period: "2026-12-20T00:00:00Z" }],
+    ["POST", "/v1/billing/coding-plan", { plan: "max", maxUsd: 100, period: "2026-12-20T00:00:00Z", from: "pro" }],
     ["DELETE", "/v1/billing/coding-plan", null],
-    ["POST", "/v1/billing/coding-plan", { plan: "max", resume: true, period: "2026-12-20T00:00:00Z" }],
+    ["POST", "/v1/billing/coding-plan", { plan: "max", resume: true, period: "2026-12-20T00:00:00Z", from: "max" }],
     ["PATCH", "/v1/billing/coding-plan", { extraUsage: true, extraUsageCapUsd: 30 }],
     ["PATCH", "/v1/billing/coding-plan", { extraUsageCapUsd: null }],
     ["PATCH", "/v1/billing/coding-plan", { extraUsage: false }],
@@ -713,6 +713,73 @@ test("report live lists the agents with frames and saves the newest one", async 
   assert.match(got.out, /https:\/\/example\.com\/a b · chromium · .* · browser closed/);
 });
 
+test("report live --follow saves each new frame over the file, resumes after a cut with Last-Event-ID, and ends with the run (FOL-659)", async () => {
+  const jpeg = (n: number) => Buffer.from([0xff, 0xd8, n, 0xff, 0xd9]);
+  const ev = (event: string, data: unknown, id?: string) => `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  const frame = (n: number) => ev("frame", { agent: "scout", at: `2026-12-04T00:00:0${n}Z`, url: `https://example.com/p${n}`, engine: "chromium", ended: false, digest: `${n}`.repeat(16), size: 5, jpeg: jpeg(n).toString("base64") }, `f~scout~${`${n}`.repeat(16)}~2026-12-04T00:00:0${n}Z`);
+  const resumes: (string | undefined)[] = [];
+  const s = await serve({
+    "/v1/workspaces/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
+    "/v1/workspaces/blog-desk/runs/run-1/live/stream": () =>
+      stream((write, end, headers, cut) => {
+        const last = headers["last-event-id"] as string | undefined;
+        resumes.push(last);
+        if (!last) {
+          write(frame(1));
+          write(frame(2));
+          setTimeout(cut, 50);
+          return;
+        }
+        write(frame(3));
+        write(ev("end", { agent: "scout", at: "2026-12-04T00:00:04Z", url: "https://example.com/p3" }, "e~scout~3333333333333333~2026-12-04T00:00:04Z"));
+        write(ev("done", { status: "completed" }));
+        end();
+      }),
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-live-follow-"));
+  const file = path.join(dir, "f.jpg");
+  const got = await at(s.url, "report", "run-1", "live", "--to", "blog-desk", "--agent", "scout", "--file", file, "--follow");
+  const asked = s.seen.filter((x) => x.url.endsWith("/live/stream"));
+  s.close();
+  assert.equal(got.code, 0, got.out);
+  assert.deepEqual(resumes, [undefined, "f~scout~2222222222222222~2026-12-04T00:00:02Z"], "the reconnect names the last frame it had");
+  assert.equal(asked[0]!.query.get("agent"), "scout");
+  assert.deepEqual(fs.readFileSync(file), jpeg(3), "the newest frame is the file");
+  assert.match(got.out, /p1[\s\S]*p2[\s\S]*following again[\s\S]*p3[\s\S]*browser closed[\s\S]*completed/);
+  const dash = await at(s.url, "report", "run-1", "live", "--to", "blog-desk", "--follow", "--file", "-");
+  assert.notEqual(dash.code, 0);
+  assert.match(dash.out, /--file - is for one frame/);
+});
+
+test("report live --follow reads CRLF events split at the CR, keeps a private file private, and skips a name that is not one (Codex r2)", async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 7, 0xff, 0xd9]);
+  const data = JSON.stringify({ agent: "scout", at: "2026-12-04T00:00:07Z", url: "https://example.com/p7", engine: "chromium", ended: false, digest: "7".repeat(16), size: 5, jpeg: jpeg.toString("base64") });
+  const evil = JSON.stringify({ agent: "../evil", at: "2026-12-04T00:00:08Z", url: "x", engine: "chromium", ended: false, digest: "8".repeat(16), size: 5, jpeg: jpeg.toString("base64") });
+  const s = await serve({
+    "/v1/workspaces/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
+    "/v1/workspaces/blog-desk/runs/run-1/live/stream": () =>
+      stream((write, end) => {
+        write(`id: f~scout~${"7".repeat(16)}~2026-12-04T00:00:07Z\r\nevent: frame\r`);
+        setTimeout(() => {
+          write(`\ndata: ${data}\r\n\r\nevent: frame\r\ndata: ${evil}\r\n\r\nevent: done\r\ndata: {"status":"completed"}\r\n\r\n`);
+          end();
+        }, 30);
+      }),
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-live-crlf-"));
+  const file = path.join(dir, "f.jpg");
+  fs.writeFileSync(file, "old", { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
+  const got = await at(s.url, "report", "run-1", "live", "--to", "blog-desk", "--file", file, "--agent", "scout", "--force", "--follow");
+  s.close();
+  assert.equal(got.code, 0, got.out);
+  assert.deepEqual(fs.readFileSync(file), jpeg);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600, "the file's own mode is kept");
+  assert.deepEqual(fs.readdirSync(dir), ["f.jpg"], "no part file left");
+  assert.doesNotMatch(got.out, /evil/);
+  assert.match(got.out, /p7[\s\S]*completed/);
+});
+
 test("workspace vocabulary prints each list the editor completes", async () => {
   const s = await serve({ "/v1/workspaces/blog-desk/vocabulary": () => ({ agents: ["writer"], flows: ["publish"], skills: [], tools: ["web"], secrets: ["CRM"], scripts: [], types: [], docs: [] }) });
   const r = await at(s.url, "workspace", "vocabulary", "--to", "blog-desk");
@@ -722,7 +789,7 @@ test("workspace vocabulary prints each list the editor completes", async () => {
 });
 
 test("help names every new verb, and never runs one", async () => {
-  for (const [cmd, want] of [["flow", /flow set[\s\S]*flow trigger[\s\S]*flow move-step[\s\S]*flow copy-step[\s\S]*flow paste[\s\S]*flow draft/], ["library", /foldrun library/], ["find", /foldrun find/], ["changelog", /foldrun changelog/], ["preferences", /foldrun preferences/], ["api", /api version/], ["billing", /billing plans[\s\S]*top-up[\s\S]*billing card/], ["history", /history restore/], ["secrets", /--kind file\|ssh\|api\|service-account\|m2m[\s\S]*secrets clients/], ["schedule", /schedule tick/], ["workspaces", /workspaces demo/], ["report", /report <run-id> live/]] as const) {
+  for (const [cmd, want] of [["flow", /flow set[\s\S]*flow trigger[\s\S]*flow move-step[\s\S]*flow copy-step[\s\S]*flow paste[\s\S]*flow draft/], ["library", /foldrun library/], ["find", /foldrun find/], ["changelog", /foldrun changelog/], ["preferences", /foldrun preferences/], ["api", /api version/], ["billing", /billing plans[\s\S]*top-up[\s\S]*billing card/], ["history", /history restore/], ["secrets", /--kind file\|ssh\|api\|service-account\|m2m[\s\S]*secrets clients/], ["schedule", /schedule tick/], ["workspaces", /workspaces demo/], ["report", /report <run-id> live[\s\S]*--follow/]] as const) {
     const r = await cli([cmd, "--help"]);
     assert.equal(r.code, 0);
     assert.match(r.out, want, cmd);

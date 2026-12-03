@@ -104,7 +104,7 @@ begins.
 | `until:` | the marker that ends the loop |
 | `output:` | `json` — the reply must end with one ```json block, parsed and passed on losslessly |
 | `schema:` | with `output: json` — the JSON Schema the value must satisfy: one-line JSON, a YAML block under the key, or a file under the project |
-| `model:` | override the tier for this step |
+| `model:` | override the tier for this step. A list is one model per attempt, the last repeating: `model: [fast, default]` with `retry: 1` tries the cheap model first and moves up only after a failed try; `[max, default]` makes the retry cheaper. A retry's wait names the model it moves to, when it changes |
 | `effort:` | override how hard it thinks for this step |
 | `max_output_tokens:` | the longest one model reply may be for this step, in tokens — over the flow's and the agent's |
 | `retry:` | attempts after the first, clamped to 5. Each retry waits — 15 s, 30 s, 1 m, 2 m, 4 m, jittered — holding no sandbox while it waits; a stop ends the wait. An attempt the cluster ended for want of memory or disk (OOMKilled, Evicted) is retried one `size:` class up. A step refused because the model usage cap is reached is not retried: the window resets in hours, not within the waits. An `outward` step whose check failed after its tools ran is not retried — the retry would send again; `check` and `deploy` warn on `retry:` on an outward step, because a failure mid-send is still retried |

@@ -1757,6 +1757,16 @@ lets the platform put a frame on that run and no other. Frames are held five
 minutes after the last. Nothing to switch on; `web: {browse: live_view: false}`
 turns it off for an agent. Lightpanda draws nothing, so it shows nothing.
 
+Your own app can show the same view without polling: `GET
+/v1/workspaces/<ws>/runs/<id>/live/stream` (server-sent events, any key that
+may read the run) sends a `frame` event with each new picture inline (the
+JPEG as base64, with the page's address), an `end` when that browser closes,
+and `done` when the run is over. `?agent=<name>` follows one agent. A
+reconnect sends `Last-Event-ID`, as `EventSource` does by itself, and gets no
+frame of that agent it already has; only the newest frame is held, so a client that missed
+some gets the newest. `foldrun report <run-id> live --follow` follows it from
+a terminal. See [the API](api#runs--the-debug-loop).
+
 **The recording** is `video=true` on a call, or `web: {browse: video: true}` in
 the block to record every call. Once the run finishes, the run page plays it
 inline under the step, beside any screenshots the step took, and a video

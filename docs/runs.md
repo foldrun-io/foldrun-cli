@@ -71,7 +71,9 @@ runner wrote it.
 
 When a run finishes, whatever its agents left in `outputs/` is archived with
 it, under `runs/<id>/outputs/<agent>/`, so the next run's reset does not erase
-it. A step's **Out** column lists that agent's files, each opening inline (a
+it. Any name an agent's folder may have is kept this way (`_reviewer`,
+`code reviewer`, `résumé`): the archive, the list and the download take the
+same names `agents/` does. A step's **Out** column lists that agent's files, each opening inline (a
 recording plays, a picture shows). `foldrun runs outputs <run-id>` lists the
 same files with their sizes (`--json`), `foldrun report <run-id> get
 <agent>/<path>` downloads one, and `GET …/runs/<id>/files` answers the list
@@ -882,7 +884,8 @@ the first answer as it was, so its body has no `replayed: true`. The
 ## Held to its own hosts
 
 A run started with `allowedHosts` (`foldrun invoke <flow> --allowed-hosts
-a,b`, or **Run with…** in the dashboard) holds every step to those hosts, on
+a,b` or `foldrun agent run <agent> --allowed-hosts a,b`, or **Run with…** in
+the dashboard) holds every step to those hosts, on
 top of each agent's `network:`. The run's page shows the list under **Held
 to**, and a rerun keeps it. The full rules are in
 [narrowing a run](network#narrowing-a-run).

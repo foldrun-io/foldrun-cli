@@ -189,7 +189,7 @@ test("Starter is the third size (27 Nov 2026): listed with its price, bought, an
   const post = s.seen.find((x) => x.method === "POST");
   s.close();
   assert.equal(b.code, 0, b.out);
-  assert.deepEqual(JSON.parse(post!.body), { plan: "starter", maxUsd: 10 });
+  assert.deepEqual(JSON.parse(post!.body), { plan: "starter", maxUsd: 10, from: "none" });
   // On Pro, Starter is a move down at the renewal, bound to the period shown.
   const d = await serve({
     "GET /v1/billing/coding-plan": () => ({ ...base, plan, entitlement }),
@@ -199,7 +199,7 @@ test("Starter is the third size (27 Nov 2026): listed with its price, bought, an
   const down = d.seen.find((x) => x.method === "POST");
   d.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(down!.body), { plan: "starter", maxUsd: 10, period: plan.periodEnd });
+  assert.deepEqual(JSON.parse(down!.body), { plan: "starter", maxUsd: 10, period: plan.periodEnd, from: plan.plan });
   assert.match(r.out, /Pro until 2026-12-01, then Starter/);
   // A platform from before Starter reports no price for it: not listed.
   const old = await serve({ "GET /v1/billing/coding-plan": () => ({ prices: { pro: 20, max: 100 }, available: { pro: true, max: true }, balanceUsd: 1, plan: null, entitlement: { kind: "none" } }) });
