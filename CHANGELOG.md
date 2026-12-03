@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [46.1.2] — 2026-12-03
+
+### docs
+
+- sync budgets-and-billing (no run fee, no minimum charge, no busy-CPU charge) ([3364b88](https://github.com/foldrun-io/foldrun-cli/commit/3364b88))
+
 ## [46.1.1] — 2026-12-03
 
 ### deps
