@@ -12,6 +12,23 @@ edited by a person.
 
 <!-- releases -->
 
+## [46.3.2] — 2026-12-03
+
+- test(worker): stop waiting once the stand-in's own handle says it exited (Codex) ([1afb3ee](https://github.com/foldrun-io/foldrun-cli/commit/1afb3ee))
+- test(worker): on failure kill the child by pid and start time, never a group by number (Codex) ([31ec0cc](https://github.com/foldrun-io/foldrun-cli/commit/31ec0cc))
+- test(worker): first snapshot inside try, wait for two groups, signal only on failure and only what is still ours (Codex) ([31281f5](https://github.com/foldrun-io/foldrun-cli/commit/31281f5))
+- test(worker): wait for the child instead of 400 ms, and always kill the stand-in — a failed check held the test file open for hours ([611424c](https://github.com/foldrun-io/foldrun-cli/commit/611424c))
+- fix(run): a command-only flow still refuses an empty or bare --token; the watchdog test touches every 4 KiB page (FOL-708, Codex final review) ([0628f3e](https://github.com/foldrun-io/foldrun-cli/commit/0628f3e))
+- fix(run): a command flow with an on-fail: rescuer keeps the models door; dispatch runs the flow it classified (FOL-708, Codex r1) ([f6e19fa](https://github.com/foldrun-io/foldrun-cli/commit/f6e19fa))
+- fix(run): a flow of command steps only needs no model key or models door (FOL-708) ([df7545a](https://github.com/foldrun-io/foldrun-cli/commit/df7545a))
+
+### docs
+
+- sync from foldrun-docs main ([b72e664](https://github.com/foldrun-io/foldrun-cli/commit/b72e664))
+- sync flows.md from foldrun-docs (FOL-708) ([e90f273](https://github.com/foldrun-io/foldrun-cli/commit/e90f273))
+- sync from foldrun-docs (FOL-708 command-step docs, and docs main since the last sync) ([2b6867d](https://github.com/foldrun-io/foldrun-cli/commit/2b6867d))
+- sync flows (FOL-708) ([e03d799](https://github.com/foldrun-io/foldrun-cli/commit/e03d799))
+
 ## [46.3.1] — 2026-12-03
 
 ### deps
