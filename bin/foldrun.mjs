@@ -547,7 +547,7 @@ Options
   --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
-  --threshold / --amount    billing wallet set: auto top-up refills --amount (5-500 USD) when the balance falls below --threshold
+  --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
   --name / --abn / --address / --email  billing details set: the invoice's legal name, ABN, "line1, city, state, postcode, AU", receipt email
   --clear-address / --clear-email / --clear-abn  billing details set: drop that one from the invoice details, the rest kept
   --clear-name / --clear-description / --clear-examples  a2a publish, a2a unpublish: drop that one from the card, the rest of a2a: kept
