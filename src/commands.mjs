@@ -6233,9 +6233,13 @@ async function invoke(target, flags, layout) {
   // An older platform ignores a body field it does not know: the run would
   // start with no budget at all. Ask first, and start nothing if it cannot.
   if (budget !== undefined) await assertPlatformHoldsBudget(url, flags);
+  // Likewise a host list (FOL-703): a platform from before FOL-695 would start the run unheld.
+  if (allowedHosts !== undefined) await assertPlatformTakesAllowedHosts(url, flags, "/v1/workspaces/{workspace}/flows/{flow}/run");
   let body;
   try {
-    body = await remoteCall(url, flags, `/v1/workspaces/${ws}/flows/${target}/run${wait}`, {
+    // A held start is never waited on in the start itself (FOL-703, Codex r2):
+    // its answer is read for the held list first, then the run is followed.
+    body = await remoteCall(url, flags, `/v1/workspaces/${ws}/flows/${target}/run${allowedHosts !== undefined ? "" : wait}`, {
       method: "POST",
       // The route reads the Idempotency-Key header before the body's key, and
       // every write carries a fresh one — so --once must BE that header.
@@ -6278,6 +6282,8 @@ async function invoke(target, flags, layout) {
     }
     throw err;
   }
+  await assertHeldAnswer(url, flags, ws, body, allowedHosts);
+  if (allowedHosts !== undefined && flags.wait === true) body = { ...body, timedOut: true };
   while (flags.wait === true && body?.timedOut === true && body.runId) {
     try {
       body = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${body.runId}${wait}`);
@@ -12472,6 +12478,47 @@ async function assertPlatformHoldsBudget(url, flags) {
   }
 }
 
+/** Does this platform hold a run to its own hosts on `route` (FOL-703)? Its
+ *  OpenAPI document (open, no sign-in) lists `allowedHosts` on that start.
+ *  An older platform ignores a body field it does not know and would start
+ *  the run unheld: refuses before anything starts when it does not, or
+ *  cannot be asked. */
+async function assertPlatformTakesAllowedHosts(url, flags, route) {
+  /** @type {any} */
+  let doc = null;
+  try {
+    const res = await remoteFetch(url, "/v1/openapi.json", {}, { seconds: timeoutSeconds(flags) });
+    if (res.ok) doc = JSON.parse(await res.text());
+  } catch {
+    doc = null;
+  }
+  const props = doc?.paths?.[route]?.post?.requestBody?.content?.["application/json"]?.schema?.properties;
+  if (!props || !("allowedHosts" in props)) {
+    throw new Error(`${new URL(url).host} does not hold this run to its own hosts (its API lists no allowedHosts on this start) — nothing was started. Run it without --allowed-hosts`);
+  }
+}
+
+/** The answer to a start sent with allowedHosts must say the run is held
+ *  (FOL-703, Codex r1): the OpenAPI read and the start are two requests, and
+ *  in a rollout an older copy of the API may take the start and ignore the
+ *  list. A run started unheld is stopped at once and the command fails. */
+async function assertHeldAnswer(url, flags, ws, body, allowedHosts) {
+  if (allowedHosts === undefined) return;
+  if (!body?.runId) throw new Error(`${new URL(url).host} answered a held start with no run id — ${JSON.stringify(body ?? null).slice(0, 200)}`);
+  // The same list as asked, compared as the platform keeps it (lowercase,
+  // no trailing dot, each once): never a wider one (Codex r2).
+  const norm = (l) => JSON.stringify([...new Set(l.map((h) => String(h).trim().toLowerCase().replace(/\.$/, "")))].sort());
+  if (Array.isArray(body.allowedHosts) && norm(body.allowedHosts) === norm(allowedHosts)) return;
+  let stopped = false;
+  try {
+    await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${encodeURIComponent(body.runId)}/stop`, { method: "POST" });
+    stopped = true;
+  } catch {
+    stopped = false;
+  }
+  throw new Error(`${new URL(url).host} started ${body.runId} without holding it to the hosts asked for (its answer names ${Array.isArray(body.allowedHosts) ? `[${body.allowedHosts.join(", ")}]` : "no allowedHosts"}) — ${stopped ? "it was stopped" : `it could NOT be stopped: stop it now with \`foldrun stop ${body.runId} --to ${decodeURIComponent(ws)}\``}`);
+}
+
 export function budgetFlag(v) {
   if (v === undefined) return undefined;
   if (v === true) throw new Error("--budget needs an amount in USD, or none — `--budget 2`");
@@ -14205,10 +14252,11 @@ async function toolTestCmd(positional, flags, layout) {
  * question that does not deserve a schedule.
  */
 async function agentRunCmd(positional, flags, layout) {
-  // FOL-695 (Codex r1): never dropped silently — the agent run route does
-  // not take a host list yet, so the flag refuses here, before anything starts.
-  if (flags["allowed-hosts"] !== undefined) throw new Error("--allowed-hosts is for flow runs (`foldrun invoke <flow> --allowed-hosts …`) only, for now — nothing was started");
   const url = platformFor(flags, "agent run");
+  // --allowed-hosts a,b (FOL-703): the run held to these hosts, as on a flow
+  // run. Never dropped silently: a platform that does not list it on this
+  // route would start the run unheld, so it is asked first.
+  const allowedHosts = allowedHostsFlag(flags["allowed-hosts"]);
   const name = positional[1];
   if (!name) throw new Error('which agent? `foldrun agent run <name> --to <workspace> --task "…"`');
   const ws = platformWorkspace(flags, layout, `agent run ${name}`);
@@ -14233,6 +14281,7 @@ async function agentRunCmd(positional, flags, layout) {
   // finds it in snapshot/; the patch of what it changed is on the run when
   // it ends (`foldrun report <run-id> patch`).
   const snapshot = flags.snapshot === undefined ? null : await snapshotFor(url, flags, ws, flags.snapshot);
+  if (allowedHosts !== undefined) await assertPlatformTakesAllowedHosts(url, flags, "/v1/workspaces/{workspace}/agents/{agent}/run");
 
   // A waited run that FAILS is the answer to the question, not a fault in
   // the call: 200 with its status since FOL-106, 500 with the same record
@@ -14248,17 +14297,20 @@ async function agentRunCmd(positional, flags, layout) {
   };
 
   let body = await waited(() =>
-    remoteCall(url, flags, `${base}/run${wait}`, {
+    remoteCall(url, flags, `${base}/run${allowedHosts !== undefined ? "" : wait}`, {
       method: "POST",
       // --test: the platform marks the run a test run — sends refused or sunk
       // at the proxy, send-capable secrets withheld, state/ kept.
       // --context <id> (FOL-162): a turn of that conversation — the agent
       // reads the earlier runs started with the same context first.
-      body: JSON.stringify({ ...(task ? { task } : {}), ...(flags.test === true ? { test: true } : {}), ...(typeof flags.context === "string" ? { context: flags.context } : {}), ...(files.length ? { inputs: files } : {}), ...(typeof flags.customer === "string" ? { customer: flags.customer } : {}), ...(snapshot ? { snapshot } : {}) }),
+      body: JSON.stringify({ ...(task ? { task } : {}), ...(flags.test === true ? { test: true } : {}), ...(typeof flags.context === "string" ? { context: flags.context } : {}), ...(files.length ? { inputs: files } : {}), ...(typeof flags.customer === "string" ? { customer: flags.customer } : {}), ...(snapshot ? { snapshot } : {}), ...(allowedHosts !== undefined ? { allowedHosts } : {}) }),
     }),
   );
   const runId = body?.runId;
   if (!runId) throw new Error(`${url} started no run for ${name} — ${JSON.stringify(body).slice(0, 200)}`);
+  await assertHeldAnswer(url, flags, encodeURIComponent(ws), body, allowedHosts);
+  // Held: the start was not waited on (above); followed from here as --wait does.
+  if (allowedHosts !== undefined && flags.wait === true) body = { ...body, timedOut: true };
 
   if (flags.wait !== true) {
     console.log(
