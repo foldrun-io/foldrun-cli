@@ -12462,6 +12462,7 @@ const eventSteps = (run) =>
  *  document (open, no sign-in) lists `budget` on a flow start. Refuses
  *  before anything starts when it does not, or cannot be asked. */
 async function assertPlatformHoldsBudget(url, flags) {
+  /** @type {any} */
   let doc = null;
   try {
     const res = await remoteFetch(url, "/v1/openapi.json", {}, { seconds: timeoutSeconds(flags) });
