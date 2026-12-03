@@ -134,6 +134,25 @@ test("usage rates: each meter in dollars and credits, the plan, the subscription
   assert.match(r.out, /coming: zai/);
 });
 
+test("usage rates: the platform tools at the console's prices, extract by page, scanned page and media minute; a unit unpriced is not for sale (FOL-569)", async () => {
+  const tools = [
+    { tool: "web_search", title: "Search the web", unit: "call", usd: 0.01 },
+    { tool: "web_browse", title: "Browse", unit: "browser-minute", usd: 0.002, minimum: "1 minute" },
+    { tool: "extract", title: "Extract", unit: "page", usd: 0.001 },
+    { tool: "extract", title: "Extract", unit: "scanned page", usd: 0.003 },
+    { tool: "extract", title: "Transcribe", unit: "minute of audio or video", usd: 0, forSale: false },
+  ];
+  const s = await serve({ "/v1/account/usage/rates": () => ({ rates: RATES, plan: null, catalogue: { ...CATALOGUE, tools } }) });
+  const r = await at(s.url, "usage", "rates");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /platform tools +a failed call is free/);
+  assert.match(r.out, /Extract +\$0\.001 per page +0\.1 credits/);
+  assert.match(r.out, /Extract +\$0\.003 per scanned page +0\.3 credits/);
+  assert.match(r.out, /Transcribe +per minute of audio or video +not for sale/);
+  assert.match(r.out, /Browse +\$0\.002 per browser-minute +0\.2 credits, at least 1 minute/);
+});
+
 test("usage rates --json is the API's answer whole; nothing billed is said, not failed", async () => {
   const doc = { rates: RATES, plan: null, catalogue: CATALOGUE };
   let s = await serve({ "/v1/account/usage/rates": () => doc });
