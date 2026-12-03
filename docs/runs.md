@@ -71,7 +71,9 @@ runner wrote it.
 
 When a run finishes, whatever its agents left in `outputs/` is archived with
 it, under `runs/<id>/outputs/<agent>/`, so the next run's reset does not erase
-it. A step's **Out** column lists that agent's files, each opening inline (a
+it. Any name an agent's folder may have is kept this way (`_reviewer`,
+`code reviewer`, `résumé`): the archive, the list and the download take the
+same names `agents/` does. A step's **Out** column lists that agent's files, each opening inline (a
 recording plays, a picture shows). `foldrun runs outputs <run-id>` lists the
 same files with their sizes (`--json`), `foldrun report <run-id> get
 <agent>/<path>` downloads one, and `GET …/runs/<id>/files` answers the list
