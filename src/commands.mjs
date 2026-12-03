@@ -34188,7 +34188,7 @@ async function workspacesDemoCmd(flags) {
 }
 
 /**
- * `foldrun report <run-id> live [--agent <a>] [--file <path>]` — the run page's
+ * `foldrun report <run-id> live [--agent <a>] [--file <path>] [--follow]` — the run page's
  * live browser view: which agents have a frame, and the newest frame as a JPEG,
  * with the page's address and whether the browser has closed.
  */
@@ -34197,6 +34197,7 @@ async function reportLiveCmd(runId, flags, layout) {
   if (!runId) throw new Error("`foldrun report <run-id> live [--agent <name>]`");
   const ws = await workspaceOfRun(url, flags, layout, runId);
   const base = `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}/live`;
+  if (flags.follow === true) return reportLiveFollow(url, flags, ws, runId, typeof flags.agent === "string" ? flags.agent : null);
   const { agents = {} } = await remoteCall(url, flags, base);
   const names = Object.keys(agents);
   let agent = typeof flags.agent === "string" ? flags.agent : names.length === 1 ? names[0] : null;
@@ -34234,6 +34235,204 @@ async function reportLiveCmd(runId, flags, layout) {
   const code = writeDownload(bytes, `${runId}-${agent}.jpg`, flags, `${runId} · ${agent} live`);
   if (flags.file !== "-") console.log(`  ${c.dim(`${page || "(no address)"} · ${res.headers.get("x-live-engine") ?? "?"} · ${when(res.headers.get("x-live-at"))}${res.headers.get("x-live-ended") === "1" ? " · browser closed" : ""}`)}\n`);
   return code;
+}
+
+/**
+ * `foldrun report <run-id> live --follow [--agent <a>] [--file <path>]` — the
+ * live view as it happens (GET …/live/stream, FOL-659): a line per new frame,
+ * the newest saved over the file, until the run ends. A dropped connection is
+ * followed again from the last event (Last-Event-ID), 1 s to 30 s apart, at
+ * most five breaks in a row; a refusal ends the command.
+ * @param {string} url @param {Record<string, any>} flags @param {string} ws @param {string} runId @param {string | null} agent
+ */
+async function reportLiveFollow(url, flags, ws, runId, agent) {
+  if (flags.file === "-") throw new Error("--follow saves each new frame over a file: --file - is for one frame (drop --follow)");
+  if (typeof flags.file === "string" && !agent) throw new Error("--file names one file: add --agent <name> (without it, each agent's frames go to <run>-<agent>.jpg)");
+  const target = new URL(`/v1/workspaces/${enc(ws)}/runs/${enc(runId)}/live/stream`, url);
+  if (agent) target.searchParams.set("agent", agent);
+  const IDLE_MS = 45_000; // three missed keepalives
+  /** Files this follow made: the first write of each makes it (refusing what is there, unless --force), and every
+   *  frame after goes to a new file renamed over it, so a path swapped for a link meanwhile is replaced, never
+   *  written through. */
+  /** Each file's mode: what it had (--force over an existing file), else what a new file gets here. */
+  const mine = new Map();
+  const save = (/** @type {string} */ name, /** @type {Buffer} */ bytes) => {
+    const to = typeof flags.file === "string" ? flags.file : `${runId}-${name}.jpg`;
+    const first = !mine.has(to);
+    if (first) {
+      fs.mkdirSync(path.dirname(path.resolve(to)), { recursive: true });
+      let mode = 0o666 & ~process.umask();
+      if (flags.force !== true) {
+        try {
+          fs.closeSync(fs.openSync(to, "wx"));
+        } catch (err) {
+          if (/** @type {any} */ (err)?.code === "EEXIST") throw new Error(`${to} already exists — --file <path> puts it somewhere else, --force overwrites`);
+          throw err;
+        }
+        mine.set(to, mode);
+      } else {
+        try {
+          const st = fs.lstatSync(to);
+          if (st.isFile()) mode = st.mode & 0o777;
+        } catch {}
+        mine.set(to, mode);
+      }
+    }
+    // Written private, given the file's mode as it is now (a person may have narrowed it meanwhile), then renamed
+    // over it: never readable by more than the file was.
+    let mode = mine.get(to);
+    try {
+      const st = fs.lstatSync(to);
+      if (st.isFile()) mode = st.mode & 0o777;
+    } catch {}
+    const tmp = `${to}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.part`;
+    try {
+      fs.writeFileSync(tmp, bytes, { flag: "wx", mode: 0o600 });
+      fs.chmodSync(tmp, mode);
+      fs.renameSync(tmp, to);
+    } catch (err) {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {}
+      // The empty file the first write reserved is not left behind to refuse the next try.
+      if (first && flags.force !== true) {
+        try {
+          if (fs.statSync(to).size === 0) fs.unlinkSync(to);
+        } catch {}
+        mine.delete(to);
+      }
+      throw err;
+    }
+    return to;
+  };
+  /** @type {string | null} */
+  let lastId = null;
+  let breaks = 0;
+  /** A connection that stayed up this long was healthy (heartbeats, a server's 30-minute rollover): its end is not a break in a row. */
+  const HEALTHY_MS = 60_000;
+  const PENDING_MAX = 4 * 1024 * 1024; // one event: a frame is at most 1.5 MB, 2 MB as base64
+  console.log(`\n  ${c.bold(runId)}  ${c.dim(`live browser${agent ? ` of ${agent}` : ""} — Ctrl-C to stop`)}\n`);
+  for (;;) {
+    const ctrl = new AbortController();
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => ctrl.abort(new Error(`the live stream said nothing for ${IDLE_MS / 1000}s`)), IDLE_MS);
+    };
+    /** Why this connection ended without `done`, when it was the network's doing. */
+    let lost = "";
+    let waitMs = 0;
+    const opened = Date.now();
+    try {
+      arm();
+      let res;
+      try {
+        res = await fetch(target, {
+          headers: { authorization: `Bearer ${await renewedToken(url, flags)}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": API_VERSION, ...(lastId ? { "last-event-id": lastId } : {}) },
+          signal: ctrl.signal,
+        });
+      } catch (err) {
+        throw Object.assign(new Error(ctrl.signal.aborted ? String(ctrl.signal.reason?.message ?? ctrl.signal.reason) : `could not reach ${target.origin}`, { cause: err }), { dropped: true });
+      }
+      if (res.status === 204) {
+        console.log(`  ${c.dim(`${runId} is over and its browser left nothing to show`)}\n`);
+        return 0;
+      }
+      if (!res.ok || !res.body) {
+        const retry = res.status === 408 || res.status === 429 || res.status >= 500;
+        if (!retry) {
+          let why = `HTTP ${res.status}`;
+          try {
+            why = (await res.json()).error ?? why;
+          } catch {}
+          const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : "";
+          throw new HttpError(`live stream of ${runId}: ${why}${hint}`, res.status, {});
+        }
+        lost = `the live stream answered ${res.status}`;
+        if (res.headers.get("retry-after")) waitMs = retryAfterMs(res, 60);
+      } else if (!/^text\/event-stream\b/i.test(res.headers.get("content-type") ?? "")) {
+        throw new HttpError(`live stream of ${runId}: the platform answered ${res.headers.get("content-type") || "no content type"}, not a stream`, res.status, {});
+      } else {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let raw = "";
+        for (;;) {
+          let chunk;
+          try {
+            chunk = await reader.read();
+          } catch (err) {
+            lost = ctrl.signal.aborted ? String(ctrl.signal.reason?.message ?? ctrl.signal.reason) : String(/** @type {any} */ (err)?.message ?? err);
+            break;
+          }
+          arm();
+          // CR LF and CR end a line too; a CR at the end of a chunk waits for the next one (it may be half of CR LF),
+          // and at the end of the stream it is a line end.
+          raw += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+          const keep = !chunk.done && raw.endsWith("\r") ? 1 : 0;
+          buffer += raw.slice(0, raw.length - keep).replace(/\r\n?/g, "\n");
+          raw = raw.slice(raw.length - keep);
+          if (buffer.length > PENDING_MAX && buffer.indexOf("\n\n") === -1) throw new HttpError(`live stream of ${runId}: an event past ${PENDING_MAX} bytes — not this stream`, 502, {});
+          let cut;
+          while ((cut = buffer.indexOf("\n\n")) !== -1) {
+            const frame = buffer.slice(0, cut);
+            buffer = buffer.slice(cut + 2);
+            if (frame.length > PENDING_MAX) throw new HttpError(`live stream of ${runId}: an event past ${PENDING_MAX} bytes — not this stream`, 502, {});
+            const { event, data } = sseFields(frame);
+            const id = /^id: ?(.*)$/m.exec(frame)?.[1];
+            if (!event || !data) continue;
+            /** @type {any} */
+            let d;
+            try {
+              d = JSON.parse(data);
+            } catch {
+              continue;
+            }
+            if (id) lastId = id;
+            const who = String(d.agent ?? "");
+            // A name the platform would never send is never part of a path here.
+            if (event !== "done" && !/^[A-Za-z0-9._-]{1,64}$/.test(who)) continue;
+            if (event === "frame") {
+              const page = plainText(String(d.url ?? "")) || "(no address)";
+              const stamp = c.dim(String(d.at ?? "").slice(11, 19));
+              if (typeof d.jpeg !== "string") {
+                console.log(`  ${stamp}  ${c.bold(who)}  ${page}  ${c.dim(`frame too large to send here — foldrun report ${runId} live --agent ${who} saves it`)}`);
+                continue;
+              }
+              const bytes = Buffer.from(d.jpeg, "base64");
+              const to = save(who, bytes);
+              console.log(`  ${stamp}  ${c.bold(who)}  ${page}  ${c.dim(`${plainText(String(d.engine ?? ""))} · ${humanBytes(bytes.length)} → ${to}`)}`);
+            } else if (event === "end") {
+              console.log(`  ${c.dim(String(d.at ?? "").slice(11, 19))}  ${c.bold(who)}  ${c.dim("browser closed")}`);
+            } else if (event === "done") {
+              ctrl.abort();
+              clearTimeout(timer);
+              if (d.reason === "access") throw new HttpError(`live stream of ${runId}: this sign-in may no longer read it${refusedHint(url, flags)}`, 403, {});
+              if (d.reason === "gone") throw new HttpError(`live stream of ${runId}: the run was deleted`, 404, {});
+              console.log(`\n  ${c.dim(`${runId} ${plainText(String(d.status ?? "ended"))} — the live view is over`)}\n`);
+              return 0;
+            }
+          }
+          if (chunk.done) {
+            lost = "the live stream closed";
+            break;
+          }
+        }
+      }
+    } catch (err) {
+      if (!(/** @type {any} */ (err)?.dropped)) throw err;
+      lost = String(/** @type {any} */ (err).message);
+    } finally {
+      clearTimeout(timer);
+      ctrl.abort();
+    }
+    breaks = Date.now() - opened >= HEALTHY_MS ? 1 : breaks + 1;
+    if (breaks > 5) throw new Error(`${lost} — gave up after five tries in a row (the run was not touched): foldrun report ${runId} live --follow picks it up again`);
+    const delay = Math.max(waitMs, Math.min(30_000, 1000 * 2 ** (breaks - 1)));
+    console.error(`  ${c.dim(`… ${plainText(lost).slice(0, 160)}; following again in ${Math.round(delay / 1000)}s · attempt ${breaks}`)}`);
+    await sleep(delay);
+  }
 }
 
 /**
