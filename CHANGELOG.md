@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [47.2.0] — 2026-12-03
+
+- refactor(report): step and run money through FOL-669's moneyAt, with { dp, tenths } (FOL-660) ([599ed30](https://github.com/foldrun-io/foldrun-cli/commit/599ed30))
+- feat(report): run and step money in credits at the platform's rate (FOL-660) ([2ace8e3](https://github.com/foldrun-io/foldrun-cli/commit/2ace8e3))
+- feat(report): each step's money, charged or estimated, its token price beside (FOL-658) ([06a1d7e](https://github.com/foldrun-io/foldrun-cli/commit/06a1d7e))
+
 ## [47.1.1] — 2026-12-03
 
 ### deps
