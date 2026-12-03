@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [48.1.0] — 2026-12-03
+
+- feat(agent run): --allowed-hosts, and every held start is checked held (FOL-703) ([e811c3d](https://github.com/foldrun-io/foldrun-cli/commit/e811c3d))
+
 ## [48.0.0] — 2026-12-03
 
 ### Breaking changes
