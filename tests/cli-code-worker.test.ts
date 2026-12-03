@@ -306,12 +306,12 @@ test("a stop reaps the tree: a process in a group of its own, left by a worker k
   } finally {
     if (!done) {
       // Only on a failure, and only what is still ours: the leader while its handle says it runs, and a group a
-      // recorded member is still alive in (Codex: a reused group id is never signalled).
+      // recorded member is still alive in (Codex: nothing reused is signalled).
       if (leader.exitCode === null && leader.signalCode === null) try { process.kill(-root, "SIGKILL"); } catch { /* gone */ }
+      // The child by its own pid, and only while its start time is the one recorded: never a group by number.
       for (const [pid, v] of seen) {
-        if (pid === root || gone(pid)) continue;
-        const now = spawnSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
-        if (Number(now) === v.pgid) try { process.kill(-v.pgid, "SIGKILL"); } catch { /* gone */ }
+        if (pid === root || gone(pid) || W.processStart(pid) !== v.start) continue;
+        try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
       }
     }
     leader.unref();
