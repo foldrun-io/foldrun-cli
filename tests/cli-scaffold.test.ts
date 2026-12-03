@@ -70,7 +70,7 @@ test("tool new makes a folder with the program beside the definition", () => {
   assert.equal(run(root, "check").status, 0);
 });
 
-test("--language picks the program's language, and --transport its kind", () => {
+test("--language picks the program's language, and --transport its kind", async () => {
   const root = account("main");
   assert.equal(run(root, "tool", "new", "py-thing", "--language", "python").status, 0);
   assert.ok(exists(root, "workspaces/main/tools/py-thing/run.py"));
@@ -83,9 +83,23 @@ test("--language picks the program's language, and --transport its kind", () => 
   assert.match(read(root, "workspaces/main/tools/gh-api.md"), /^transport: graphql$/m);
   assert.match(read(root, "workspaces/main/tools/gh-api.md"), /^url: https:\/\//m);
 
+  // A WebSocket tool too (FOL-681) — with a core that has its template;
+  // an older one says so and writes nothing rather than a guess.
+  const ws = run(root, "tool", "new", "price-feed", "--transport", "websocket");
+  const kinds = await import("@foldrun/core/kinds");
+  if (typeof (kinds as Record<string, unknown>).websocketToolStarter === "function") {
+    assert.equal(ws.status, 0, ws.stderr);
+    assert.match(read(root, "workspaces/main/tools/price-feed.md"), /^transport: websocket$/m);
+    assert.match(read(root, "workspaces/main/tools/price-feed.md"), /^url: wss:\/\//m);
+  } else {
+    assert.equal(ws.status, 1);
+    assert.match(ws.stderr, /--transport websocket needs a newer @foldrun\/core/);
+    assert.ok(!exists(root, "workspaces/main/tools/price-feed.md"));
+  }
+
   const bad = run(root, "tool", "new", "nope", "--transport", "carrier-pigeon");
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /--transport takes script, http, mcp or graphql/);
+  assert.match(bad.stderr, /--transport takes script, http, mcp, graphql or websocket/);
   assert.ok(!exists(root, "workspaces/main/tools/nope.md"), "nothing was written");
 });
 
