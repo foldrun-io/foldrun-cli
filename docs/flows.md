@@ -800,8 +800,9 @@ derived from the identifier, so a second copy finds it and is answered
 for as long as that run is kept (with a database, a run you delete is
 not started again; a single machine without one starts it again).
 A start that fails makes no run, so the sender's retry starts it. A
-delivery folded into a `debounce:` burst is remembered for twenty-four
-hours. It is a **name**, never an expression: nothing is computed,
+delivery folded into a `debounce:` burst is a duplicate while the burst is
+held, and afterwards for as long as the burst's run is kept (a single
+machine without a database: twenty-four hours). It is a **name**, never an expression: nothing is computed,
 combined or nested. `trigger: webhook`, `trigger: email` and `trigger:
 websocket` carry a delivery to read one from (an event stream's
 `last-event-id`).
@@ -814,6 +815,11 @@ person started, because the window is about how often the work happens.
 out; when the events stop for the whole window, one run starts with the
 **last** event as its task and a note saying how many collapsed. A deploy
 that writes forty files under a watched prefix is one run, not forty.
+A burst's run is started once even if the platform stops part way, and
+a start that fails for a reason that may pass is tried again on the
+next tick; a refusal (no funds, a paused project) drops the burst and
+says so. An event that arrives while a burst is being started is kept
+for a burst of its own.
 
 `catchup:` is what a schedule does about a fire that happened while nothing
 was running. `last` — the default, and the behaviour that always applied —
