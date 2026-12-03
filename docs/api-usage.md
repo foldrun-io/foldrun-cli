@@ -245,7 +245,9 @@ account with its Claude subscription, the subscription first), then your
 account's own terms: the next plan, or the wallet as your account allows.
 Nothing asks a subscriber for a dollar amount. A limit of the key's own
 (`capUsd`, `dailyUsd`) binds a key that serves end customers and any key of
-an account not on a plan.
+an account not on a plan. So does `walletUsd`: on an account on its plan,
+`walletUsd: 0` holds the key to the plan, while a positive amount binds only
+its calls for end customers.
 
 | Route | For |
 |---|---|
