@@ -12,6 +12,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [48.1.2] — 2026-12-03
+
+- test(billing): the dashboard-parity plan requests carry from (FOL-713) ([bdd28be](https://github.com/foldrun-io/foldrun-cli/commit/bdd28be))
+- fix(billing): a plan change sends the tier it was confirmed from (from, or "none"), so an operator's change in between is refused, never charged as an upgrade (FOL-713) ([c578543](https://github.com/foldrun-io/foldrun-cli/commit/c578543))
+
 ## [48.1.1] — 2026-12-03
 
 ### docs
