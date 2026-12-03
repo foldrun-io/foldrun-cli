@@ -12,6 +12,23 @@ edited by a person.
 
 <!-- releases -->
 
+## [47.1.0] — 2026-12-03
+
+### New in the public API
+
+- `foldrun keys create partner`
+- the `--plan` flag
+
+- test(code): free the busy slot after several polls, not after 300 ms (failed under load) ([68af715](https://github.com/foldrun-io/foldrun-cli/commit/68af715))
+- feat(keys): one kind of gateway key; --login and --plan deprecated (owner, 2 Dec 2026) ([95c6365](https://github.com/foldrun-io/foldrun-cli/commit/95c6365))
+
+### docs
+
+- sync from foldrun-docs (gateway key reach, walletUsd on a plan) ([3cb4ccf](https://github.com/foldrun-io/foldrun-cli/commit/3cb4ccf))
+- sync from foldrun-docs (walletUsd on a plan; a login key keeps its reach) ([495f5ab](https://github.com/foldrun-io/foldrun-cli/commit/495f5ab))
+- sync from foldrun-docs ([1ee4648](https://github.com/foldrun-io/foldrun-cli/commit/1ee4648))
+- sync from foldrun-docs (a login request's answer keeps its plan field) ([b3d4057](https://github.com/foldrun-io/foldrun-cli/commit/b3d4057))
+
 ## [47.0.0] — 2026-12-03
 
 ### Breaking changes
