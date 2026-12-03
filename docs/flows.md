@@ -639,7 +639,8 @@ addresses may be reached:
   starts nothing and the Triggers page lists it as throttled — nothing
   queues without bound).
 - A secret's value that the far end sends back in a message is replaced by
-  its name before the run, the filter or the log sees it.
+  its name before the run, the filter or the log sees it. A secret shorter
+  than 4 characters is refused for this trigger: too short to tell apart.
 - Deploying a changed flow replaces the connection; removing the flow or
   changing it to another trigger closes it; a changed secret value
   reconnects with the new one.
