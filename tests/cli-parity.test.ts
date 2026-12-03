@@ -376,7 +376,7 @@ test("billing wallet shows the runway, and set auto-top-up sends the settings", 
   assert.match(show.out, /in Toman\s+https:\/\/foldrun\.ir\/charge\?account=acme/, "the foldrun.ir link when it sells");
   assert.equal(set.code, 0, set.out);
   assert.equal(off.code, 0, off.out);
-  assert.deepEqual(posts(s, "PUT").map((p) => p.body), [{ autoTopUp: { enabled: true, thresholdUsd: 10, amountUsd: 50 } }, { autoTopUp: null }]);
+  assert.deepEqual(posts(s, "PUT").map((p) => p.body), [{ autoTopUp: { enabled: true, thresholdUsd: 10, amountUsd: 50 } }, { autoTopUp: { enabled: false } }]);
   assert.equal(bad.code, 1);
   // The least and any most are the platform's (it refuses in its own words);
   // the CLI refuses only what is no amount at all.
