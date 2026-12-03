@@ -520,7 +520,7 @@ normal outcome, recorded as one.
 | `filter` | for a `webhook`, `email`, `flow` or `storage` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
 | `model` / `effort` | defaults for every step |
 | `max_output_tokens` | every step's longest reply, in tokens, unless the step says (over the agent's) |
-| `budget` | the most one run may spend, in USD — a number, or `unlimited`; unset is no limit |
+| `budget` | USD per run — a number, or `unlimited`; unset is none. Once a run has spent it, the run asks a person before it starts its next step: continue once, continue with more, or stop ([a run's budget](#a-runs-budget)). A step already started finishes |
 | `compute` | what one run's steps may hold together at once — `{ vcpu: 2, memory: 4Gi, disk: 20Gi }`, any of them. Each run has its own; it only narrows the project's and account's. A step past it waits for one of its run's steps to finish; one bigger than it fails at once ([four levels](budgets-and-billing#compute-at-four-levels)) |
 | `overlap` | `skip` or `queue` when a run is already live |
 | `issues` | `stay-open` (the default: a person resolves this flow's [issues](runs#issues)) or `auto-close` (a run that goes fine closes them) |
@@ -779,23 +779,64 @@ Unset, a gate waits indefinitely, which remains the default.
 
 ### Cost and overlap
 
-`budget: 5` is a hard cap. Between groups, a run that has reached it does
-not start the next group — the rest are skipped as "over budget" and the
-run fails saying so. What counts as spent is the whole bill — the tokens
-**and** the sandbox seconds behind them — so a step that calls no model is
-capped too. Within a group, each step launched together is given
-an equal share of what is left and **stops itself mid-turn** when its
-share is spent — the step's usage is priced as each turn arrives, from the
-catalogue's rate for the model (a conservative Opus-class rate when the
-catalogue has none) — so a fan-out of twenty steps cannot end the run
-twenty steps over: the shares sum to the remainder. The stopped step fails
-with `over budget — this step reached $x of its $y ceiling mid-turn`. It is
-a literal, never an expression, so the cap is readable off the file. An
-agent's own `budget:` — the most it may spend in one run — applies to its
-steps too, and the tighter of the two wins. It is shared the same way: the
-agent's steps running at once split what is left of it, so a fan-out of
-twenty copies cannot spend the agent's cap twenty times. The project's and the
-account's caps over time still apply on top.
+#### A run's budget
+
+`budget: 5` is a checkpoint, not a kill switch. Before each group starts,
+the run compares what it has spent with its budget; once it has spent it,
+the run **pauses and asks** a person before that group's steps start,
+instead of failing. A step already started always finishes: the run's
+budget never stops a step mid-turn and is never split between steps.
+
+What counts as spent: every step's model tokens at the list price, whoever
+pays for them (the plan, the wallet or the account's own key), the second
+model's, and on the platform the sandbox seconds and traffic behind them.
+Tools the gateway charges on their own (`web_browse`, `docs_read`) and a
+step cut off before it reported its cost are not in it yet. Because it is
+checked between groups, a run can end above its budget: a fan-out started
+together, or a last group that crosses it (the run's last line says so).
+
+Where the platform shows money in credits (`billing.credits_per_usd`, 100
+when 1 credit is $0.01), the gate, the run page, `foldrun approvals`, the
+inbox and the mail show the budget and what was spent in credits, and a
+raise is typed in credits. The amount is kept in dollars: `budget:` in the
+file, `budget` and `raise` on the API, and `--budget` are USD.
+
+The pause is a **budget gate**: one question for the whole group it holds
+(twenty `each:` items are one answer), shown on the run page, in
+`foldrun approvals`, the inbox and a `notify:` mail (`reason: "budget"`,
+with no approve link: the gate is answered on the run page or the CLI).
+Three answers:
+
+- **Continue once** — the held steps run; the budget stays, so the next
+  group asks again if the run is still over it.
+- **Continue with more** — the budget becomes what has been spent (or the
+  budget, if higher) plus the amount (in credits where they are shown), kept
+  in whole cents.
+- **Stop** — the held steps are skipped and the run fails, kind `budget`
+  (`over budget — $x spent of the run's $y budget; stopped at the budget
+  gate …`). No `on-fail:` runs and nothing is retried.
+
+`approve_within:` applies to a budget gate too: past it the gate is a stop.
+`approvers:` decides who may answer; the person who started the run may
+answer its budget gate (it is their own cap). A budget gate opens before an
+`approve:`, `ask:` or `wait: event` gate in the same group; that gate opens
+once the money is answered.
+
+Set it per run, over the flow's: `budget` on `POST …/flows/<flow>/run`,
+`foldrun invoke <flow> --budget 3` (`--budget none` for no budget this
+run), `foldrun run <flow> --budget 3` here, or the **Run with…** dialog's
+budget box. A local `foldrun run` asks at the terminal; with no terminal
+(CI, a pipe) it stops at the gate, "nobody to ask". Inside a
+`[[flow:…]]` step the parent run's budget is the one that counts.
+
+The budget is your own cap, beside the money path: a plan's credit, then
+the wallet, still pay for every call, and an empty wallet still offers an
+upgrade or a top-up. The project's and the account's caps over time still
+apply on top.
+
+An agent's own `budget:` — the most it may spend in one run — still stops
+its step mid-turn when that step's turns cross it, shared among the agent's
+steps running at once.
 
 `overlap:` decides what a new fire does while a run of the same flow is live.
 `skip` consumes the occurrence — a cron refiring over yesterday's long run
@@ -1006,7 +1047,8 @@ one written in a markdown file. The run's events say which it is (`timeout:
 3000s` or `no timeout`) at every step start.
 
 Three bounds a step can carry, one each for money, time and turns:
-`budget:` (on the flow or the agent) stops it mid-turn at its share;
+an agent's `budget:` stops it mid-turn (a flow's `budget:` never does: it
+asks before the next group);
 `timeout: 15m` stops it at the clock, whether or not a message has arrived
 — a step waiting on one long tool call is cut at the limit, with the files
 it wrote so far kept; `max_turns: 20` stops it after that many model turns
