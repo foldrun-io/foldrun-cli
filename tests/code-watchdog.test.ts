@@ -47,7 +47,10 @@ test("startWatchdog: over the limit, the largest group gets TERM then KILL, once
 });
 
 test("startWatchdog on this computer: a real command holding 200 MB under a 100 MiB limit is stopped", { skip: process.platform === "win32" ? "no ps" : false }, async () => {
-  const child = spawn(process.execPath, ["-e", "globalThis.k = Buffer.alloc(200 * 1024 * 1024, 1); setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+  // The command keeps touching every page it holds: an idle buffer is swapped
+  // out on a laptop short of memory, its resident size falls under the limit
+  // and the watchdog rightly leaves it alone (3 Dec 2026, swap full).
+  const child = spawn(process.execPath, ["-e", "const k = Buffer.alloc(200 * 1024 * 1024, 1); let n = 0; setInterval(() => { n++; for (let i = 0; i < k.length; i += 4096) k[i] = n; }, 50)"], { detached: true, stdio: "ignore" });
   const gone = new Promise<string | null>((r) => child.on("exit", (_c, sig) => r(sig)));
   await new Promise((r) => setTimeout(r, 800));
   const stops: any[] = [];
