@@ -30946,6 +30946,7 @@ async function billingVerbCmd(positional, flags) {
       throw new Error("`foldrun billing wallet set auto-top-up --threshold <usd> --amount <usd>` (or `off`), `wallet set renew-from-card on|off`, or `wallet set email <address>` (`wallet clear email` for none)");
     }
     let body;
+    let kept = null;
     if (rest[0] === "renew-from-card") {
       // FOL-452: a plan renewal the wallet cannot cover is paid from the
       // saved card for what is missing; off, a short wallet pauses the plan.
@@ -30958,7 +30959,10 @@ async function billingVerbCmd(positional, flags) {
       // Off keeps the threshold and the refill for next time, as the
       // wallet page's switch does; null would forget them.
       // The platform keeps the saved threshold and refill itself, inside its
-      // own lock (no read here that a save made meanwhile could make stale).
+      // own lock: only {enabled:false} goes up. The read first is the
+      // owner's check and what the message says was kept; it never goes
+      // back up, so a save made meanwhile is not undone.
+      kept = (await ownerOnly(() => remoteCall(url, flags, "/v1/billing/wallet"), "changing the wallet")).autoTopUp ?? null;
       body = { autoTopUp: { enabled: false } };
     } else {
       const threshold = Number(flags.threshold);
@@ -30979,7 +30983,7 @@ async function billingVerbCmd(positional, flags) {
       ? `receipts go to ${body.email}`
       : body.autoTopUp?.enabled
         ? `auto top-up on: ${usd(body.autoTopUp.amountUsd)} whenever the balance falls below ${usd(body.autoTopUp.thresholdUsd)}`
-        : `auto top-up off${body.autoTopUp ? c.dim(` — ${usd(body.autoTopUp.amountUsd)} below ${usd(body.autoTopUp.thresholdUsd)} kept for next time`) : ""}`;
+        : `auto top-up off${kept && kept.thresholdUsd > 0 && kept.amountUsd > 0 ? c.dim(` — ${usd(kept.amountUsd)} below ${usd(kept.thresholdUsd)} kept for next time`) : ""}`;
     console.log(`\n  ${c.green("✓")} ${said}\n`);
     return 0;
   }
