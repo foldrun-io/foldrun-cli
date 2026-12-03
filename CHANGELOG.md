@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [48.1.1] — 2026-12-03
+
+### docs
+
+- sync flows.md — model: [a, b] per attempt (FOL-661) ([afaefc0](https://github.com/foldrun-io/foldrun-cli/commit/afaefc0))
+
 ## [48.1.0] — 2026-12-03
 
 - feat(agent run): --allowed-hosts, and every held start is checked held (FOL-703) ([e811c3d](https://github.com/foldrun-io/foldrun-cli/commit/e811c3d))
