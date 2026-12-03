@@ -23,6 +23,7 @@ const PUBLISH_MODULE: string = "@foldrun/core/a2a-publish";
 const CLIENT_MODULE: string = "@foldrun/core/a2a-client";
 const hasPublish = await import(PUBLISH_MODULE).then((m: any) => typeof m.a2aPublishProblems === "function", () => false);
 const hasClient = await import(CLIENT_MODULE).then((m: any) => typeof m.fetchCard === "function" && typeof m.sendMessage === "function", () => false);
+const hasStream = await import(CLIENT_MODULE).then((m: any) => typeof m.streamMessage === "function" && typeof m.subscribeTask === "function", () => false);
 
 const sha = (t: string) => crypto.createHash("sha256").update(t, "utf8").digest("hex");
 const writes = (s: { seen: { method: string; url: string; body: string }[] }) => s.seen.filter((x) => x.method !== "GET");
@@ -538,6 +539,170 @@ test("a2a call on a core without the A2A client refuses clearly", { skip: hasCli
   assert.equal(r.code, 1);
   assert.match(r.out, /needs an @foldrun\/core with the A2A client/);
   assert.equal(s.seen.length, 0);
+});
+
+// ------------------------------------------------------------------ --stream (FOL-225)
+
+/** A fake A2A agent whose card says it streams: the two streaming methods
+ *  answer server-sent events, the rest JSON as `agent` does. */
+async function streamingAgent(events: (method: string, params: any) => unknown[] | { error: { code: number; message: string } }, answer: (method: string, params: any) => unknown = () => ({ result: DONE })) {
+  let base = "";
+  const calls: { method: string; params: any }[] = [];
+  const s = await serve({
+    "/a2a/acme/blog-desk/flows/publish/.well-known/agent-card.json": () => ({
+      name: "Lead finder",
+      supportedInterfaces: [{ url: `${base}/a2a/acme/blog-desk/flows/publish`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
+      capabilities: { streaming: true, pushNotifications: false },
+    }),
+    "POST /a2a/acme/blog-desk/flows/publish": (body) => {
+      const req = JSON.parse(body);
+      calls.push({ method: req.method, params: req.params });
+      if (req.method !== "SendStreamingMessage" && req.method !== "SubscribeToTask") return { jsonrpc: "2.0", id: req.id, ...(answer(req.method, req.params) as object) };
+      const got = events(req.method, req.params);
+      if (!Array.isArray(got)) return { jsonrpc: "2.0", id: req.id, ...got };
+      return {
+        __stream: (write: (c: string) => void, end: () => void, _h: unknown, cut: () => void) => {
+          write(": keepalive\n\n");
+          for (const result of got) {
+            // "CUT": the connection drops here, mid-stream — a network that breaks.
+            if (result === "CUT") return setTimeout(cut, 50);
+            write(`data: ${JSON.stringify({ jsonrpc: "2.0", id: req.id, result })}\n\n`);
+          }
+          end();
+        },
+      };
+    },
+  });
+  base = s.url;
+  return { ...s, calls, card: `${s.url}/a2a/acme/blog-desk/flows/publish/.well-known/agent-card.json` };
+}
+
+const STREAMED = [
+  { task: task("TASK_STATE_SUBMITTED") },
+  { statusUpdate: { taskId: "t1", contextId: "c1", status: task("TASK_STATE_WORKING").status } },
+  { artifactUpdate: { taskId: "t1", contextId: "c1", artifact: { artifactId: "a1", name: "result", parts: [{ text: "Three leads: A, B, C" }] }, append: false, lastChunk: true } },
+  { statusUpdate: { taskId: "t1", contextId: "c1", status: { state: "TASK_STATE_COMPLETED" } } },
+];
+
+test("a2a call --stream follows the task over SendStreamingMessage: each state as it comes, the answer, no polling", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  const a = await streamingAgent(() => STREAMED);
+  const r = await cli(["a2a", "call", a.card, "Leads", "--stream", "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(a.calls.map((c) => c.method), ["SendStreamingMessage"], "no GetTask: the stream carries it");
+  assert.deepEqual(a.calls[0].params.message.parts, [{ text: "Leads" }]);
+  assert.match(r.out, /task t1 — following it live/, "the id is said before the stream can break");
+  assert.ok(r.out.indexOf("task t1 — following") < r.out.indexOf("working — waiting"));
+  assert.match(r.out, /working — waiting for a person/);
+  assert.match(r.out, /✓ completed\s+task t1/);
+  assert.match(r.out, /Three leads: A, B, C/);
+  for (const x of a.seen) assert.equal(x.headers.authorization, "Bearer fr_a2a_a2asecret");
+  const posted = a.seen.find((x) => x.method === "POST")!;
+  assert.match(String(posted.headers.accept), /text\/event-stream/);
+});
+
+test("a2a call --stream says a new sentence even when the state stays working: the gate a person must answer (Codex review)", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  const a = await streamingAgent(() => [
+    { task: task("TASK_STATE_SUBMITTED") },
+    { statusUpdate: { taskId: "t1", contextId: "c1", status: { state: "TASK_STATE_WORKING" } } },
+    { statusUpdate: { taskId: "t1", contextId: "c1", status: task("TASK_STATE_WORKING").status } },
+    STREAMED[3],
+  ]);
+  const r = await cli(["a2a", "call", a.card, "Leads", "--stream", "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /working\n[\s\S]*working — waiting for a person/, "the plain working line, then the gate's");
+});
+
+test("a2a call --stream picks the task up again when the server closes the stream early, until it ends (Codex review)", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  const a = await streamingAgent((method) => (method === "SendStreamingMessage" ? [STREAMED[0], STREAMED[1]] : [{ task: task("TASK_STATE_WORKING") }, STREAMED[2], STREAMED[3]]));
+  const r = await cli(["a2a", "call", a.card, "Leads", "--stream", "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(a.calls.map((c) => c.method), ["SendStreamingMessage", "SubscribeToTask"]);
+  assert.equal(a.calls[1].params.id, "t1");
+  assert.match(r.out, /✓ completed/);
+  assert.match(r.out, /Three leads/);
+  assert.equal((r.out.match(/following it live/g) ?? []).length, 1, "the id is said once");
+});
+
+test("a2a call --stream follows again when the connection drops mid-stream, from the task as last seen (Codex review)", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  const a = await streamingAgent((method) => (method === "SendStreamingMessage" ? [STREAMED[0], STREAMED[1], "CUT"] : [{ task: task("TASK_STATE_WORKING") }, STREAMED[2], STREAMED[3]]));
+  const r = await cli(["a2a", "call", a.card, "Leads", "--stream", "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(a.calls.map((c) => c.method), ["SendStreamingMessage", "SubscribeToTask"]);
+  assert.equal(a.calls[1].params.id, "t1");
+  assert.match(r.out, /the stream broke — following again/);
+  assert.match(r.out, /✓ completed/);
+  assert.match(r.out, /Three leads/);
+});
+
+test("a2a call --stream answers at once when the task waits on the caller (input required), as polling does (Codex review)", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  const a = await streamingAgent(() => [STREAMED[0], { statusUpdate: { taskId: "t1", contextId: "c1", status: { state: "TASK_STATE_INPUT_REQUIRED" } } }]);
+  const r = await cli(["a2a", "call", a.card, "Leads", "--stream", "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(a.calls.map((c) => c.method), ["SendStreamingMessage"], "no resubscribe for a task waiting on its caller");
+});
+
+test("a2a call --stream --json prints one event per line; a failed task exits 1", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  const a = await streamingAgent(() => [STREAMED[0], { statusUpdate: { taskId: "t1", contextId: "c1", status: { state: "TASK_STATE_FAILED" } } }]);
+  const r = await cli(["a2a", "call", a.card, "Leads", "--stream", "--json", "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 1, r.out);
+  const lines = r.out.split("\n").filter((l) => l.startsWith("{"));
+  assert.equal(lines.length, 2);
+  assert.equal(JSON.parse(lines[1]).statusUpdate.status.state, "TASK_STATE_FAILED");
+});
+
+test("a2a call --stream to an agent whose card does not stream polls instead, and says so", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  const a = await agent((method) => ({ result: method === "SendMessage" ? { task: task("TASK_STATE_WORKING") } : DONE }));
+  const r = await cli(["a2a", "call", a.card, "Leads", "--stream", "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /does not stream .* polling instead/);
+  assert.match(r.out, /Three leads/);
+});
+
+test("a2a call --stream --no-wait (and --max-wait 0) sends and answers at once, following nothing — as without --stream (Codex review)", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  for (const flag of [["--no-wait"], ["--max-wait", "0"], ["--return-immediately"]]) {
+    const a = await streamingAgent(() => STREAMED, (method) => ({ result: method === "SendMessage" ? { task: task("TASK_STATE_WORKING") } : DONE }));
+    const r = await cli(["a2a", "call", a.card, "Leads", "--stream", ...flag, "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+    a.close();
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(a.calls.map((c) => c.method), ["SendMessage"], flag.join(" "));
+  }
+});
+
+test("a2a status --stream subscribes until the task ends; an ended task is read with GetTask; cancel refuses --stream", { skip: !hasStream && "this @foldrun/core has no A2A streaming client" }, async () => {
+  const a = await streamingAgent(() => [{ task: task("TASK_STATE_WORKING") }, STREAMED[2], STREAMED[3]]);
+  const r = await cli(["a2a", "status", "t1", "--card", "", "--stream", "--url", "", "--token", "k"].map((x, i, all) => (all[i - 1] === "--card" ? a.card : all[i - 1] === "--url" ? a.url : x)), { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(a.calls.map((c) => c.method), ["SubscribeToTask"]);
+  assert.equal(a.calls[0].params.id, "t1");
+  assert.match(r.out, /Three leads: A, B, C/);
+
+  const ended = await streamingAgent(() => ({ error: { code: -32004, message: "the task has ended" } }));
+  const r2 = await cli(["a2a", "status", "t1", "--card", ended.card, "--stream", "--url", ended.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  ended.close();
+  assert.equal(r2.code, 0, r2.out);
+  assert.deepEqual(ended.calls.map((c) => c.method), ["SubscribeToTask", "GetTask"]);
+  assert.match(r2.out, /✓ completed/);
+
+  const c = await cli(["a2a", "cancel", "t1", "--card", "https://agent.example.test/card.json", "--stream", "--yes"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  assert.equal(c.code, 1);
+  assert.match(c.out, /--stream follows a task/);
+});
+
+test("a2a call --stream on a core without the streaming client refuses clearly, before sending anything", { skip: (hasStream || !hasClient) && "this @foldrun/core has the A2A streaming client (or no client)" }, async () => {
+  const a = await streamingAgent(() => STREAMED);
+  const r = await cli(["a2a", "call", a.card, "Leads", "--stream", "--url", a.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
+  a.close();
+  assert.equal(r.code, 1);
+  assert.match(r.out, /needs an @foldrun\/core with the A2A streaming client/);
+  assert.equal(a.seen.length, 0);
 });
 
 test("a2a --help lists every verb, and never runs one", async () => {

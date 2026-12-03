@@ -82,6 +82,17 @@ test("--read-only asks the platform for the read tools only", async () => {
   }
 });
 
+test("--fixed-tools asks for the fixed tools only, beside --read-only (FOL-684)", async () => {
+  const s = await platform();
+  try {
+    await mcp(s.url, [JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })], ["--fixed-tools", "--read-only"]);
+    assert.equal(s.seen[0].query.get("targets"), "0");
+    assert.equal(s.seen[0].query.get("readonly"), "1");
+  } finally {
+    s.close();
+  }
+});
+
 test("a line that is not JSON is answered -32700 and never sent", async () => {
   const s = await platform();
   try {

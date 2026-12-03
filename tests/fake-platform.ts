@@ -20,8 +20,9 @@ export type Seen = { method: string; url: string; query: URLSearchParams; body: 
 export const failing = (status: number, body: unknown) => ({ __status: status, body });
 
 /** An answer that stays open and is written as it goes — server-sent events. `fn` gets a writer, an end and the
- *  request's headers (Last-Event-ID); the answer ends when `end()` is called or the client goes. */
-export const stream = (fn: (write: (chunk: string) => void, end: () => void, headers: http.IncomingHttpHeaders) => void) => ({ __stream: fn });
+ *  request's headers (Last-Event-ID); the answer ends when `end()` is called or the client goes. `cut()` drops the
+ *  connection mid-answer, as a network that breaks does. */
+export const stream = (fn: (write: (chunk: string) => void, end: () => void, headers: http.IncomingHttpHeaders, cut: () => void) => void) => ({ __stream: fn });
 
 /** An answer that is a file, not JSON — a download, a CSV, an export. */
 export const raw = (body: string | Buffer, type: string, headers: Record<string, string> = {}, status = 200) => ({ __raw: body, type, headers, status });
@@ -63,7 +64,7 @@ export function serve(
         if (answer && typeof answer === "object" && "__stream" in answer) {
           res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
           res.flushHeaders();
-          answer.__stream((chunk: string) => { if (!res.writableEnded) res.write(chunk); }, () => res.end(), req.headers);
+          answer.__stream((chunk: string) => { if (!res.writableEnded) res.write(chunk); }, () => res.end(), req.headers, () => res.destroy());
           return;
         }
         if (answer && typeof answer === "object" && "__raw" in answer) {
