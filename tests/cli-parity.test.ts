@@ -369,16 +369,18 @@ test("billing wallet shows the runway, and set auto-top-up sends the settings", 
   const show = await at(s.url, "billing", "wallet");
   const set = await at(s.url, "billing", "wallet", "set", "auto-top-up", "--threshold", "10", "--amount", "50");
   const off = await at(s.url, "billing", "wallet", "set", "auto-top-up", "off");
-  const bad = await at(s.url, "billing", "wallet", "set", "auto-top-up", "--threshold", "10", "--amount", "900");
+  const bad = await at(s.url, "billing", "wallet", "set", "auto-top-up", "--threshold", "10", "--amount", "0");
   s.close();
   assert.match(show.out, /about 5 days left at this burn — empty on 2026-10-05/);
   assert.match(show.out, /auto top-up\s+off/);
   assert.match(show.out, /in Toman\s+https:\/\/foldrun\.ir\/charge\?account=acme/, "the foldrun.ir link when it sells");
   assert.equal(set.code, 0, set.out);
   assert.equal(off.code, 0, off.out);
-  assert.deepEqual(posts(s, "PUT").map((p) => p.body), [{ autoTopUp: { enabled: true, thresholdUsd: 10, amountUsd: 50 } }, { autoTopUp: null }]);
+  assert.deepEqual(posts(s, "PUT").map((p) => p.body), [{ autoTopUp: { enabled: true, thresholdUsd: 10, amountUsd: 50 } }, { autoTopUp: { enabled: false } }]);
   assert.equal(bad.code, 1);
-  assert.match(bad.out, /between 5 and 500/);
+  // The least and any most are the platform's (it refuses in its own words);
+  // the CLI refuses only what is no amount at all.
+  assert.match(bad.out, /at least the platform's least top-up/);
 });
 
 test("billing details set merges with what is there, and a 403 says it is the owner's", async () => {

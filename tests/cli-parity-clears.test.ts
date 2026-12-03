@@ -158,7 +158,7 @@ test("wallet set auto-top-up off keeps the threshold and refill; wallet clear em
   assert.equal(off.code, 0, off.out);
   assert.match(off.out, /auto top-up off.*\$50\.00 below \$10\.00 kept/);
   assert.equal(clear.code, 0, clear.out);
-  assert.deepEqual(bodies(s, "PUT"), [{ autoTopUp: { enabled: false, thresholdUsd: 10, amountUsd: 50 } }, { email: null }]);
+  assert.deepEqual(bodies(s, "PUT"), [{ autoTopUp: { enabled: false } }, { email: null }]);
   assert.notEqual(bad.code, 0);
   assert.match(bad.out, /wallet clear email/);
 });

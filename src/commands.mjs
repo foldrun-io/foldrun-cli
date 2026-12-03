@@ -30929,7 +30929,7 @@ async function billingVerbCmd(positional, flags) {
         console.log(`  topped up    ${usd(s.balanceUsd)} ${c.dim("· spent after the plan credit, with pay as you go on")}`);
       }
       console.log(`  ${c.dim(`burn ${usd(s.burnPerDayUsd)}/day · 7d ${usd(s.spend7dUsd)} · 30d ${usd(s.spend30dUsd)} · month to date ${usd(s.monthToDateUsd)}`)}`);
-      if (s.daysLeft != null) console.log(`  ${s.daysLeft < 7 ? c.amber("!") : c.dim("·")} ${c.dim(`about ${Math.round(s.daysLeft)} days left at this burn${s.emptyOn ? ` — empty on ${s.emptyOn.slice(0, 10)}` : ""}${s.suggestedTopUpUsd ? `; ${usd(s.suggestedTopUpUsd)} covers about a month` : ""}`)}`);
+      if (s.daysLeft != null) console.log(`  ${s.daysLeft < 7 ? c.amber("!") : c.dim("·")} ${c.dim(`about ${Math.round(s.daysLeft)} days left at this burn${s.emptyOn ? ` — empty on ${s.emptyOn.slice(0, 10)}` : ""}${s.suggestedTopUpUsd && s.burnPerDayUsd > 0 ? `; ${usd(s.suggestedTopUpUsd)} covers about ${Math.floor(s.suggestedTopUpUsd / s.burnPerDayUsd)} days` : ""}`)}`);
       const a = w.autoTopUp;
       console.log(`  auto top-up  ${a?.enabled ? `${usd(a.amountUsd)} when the balance falls below ${usd(a.thresholdUsd)}` : c.dim(`off${a ? ` (${usd(a.amountUsd)} below ${usd(a.thresholdUsd)} kept)` : ""}`)}${w.cardSaved ? "" : c.dim(" · no card saved")}`);
       // FOL-452: a renewal the wallet cannot cover takes the rest from the card.
@@ -30952,6 +30952,7 @@ async function billingVerbCmd(positional, flags) {
       throw new Error("`foldrun billing wallet set auto-top-up --threshold <usd> --amount <usd>` (or `off`), `wallet set renew-from-card on|off`, or `wallet set email <address>` (`wallet clear email` for none)");
     }
     let body;
+    let kept = null;
     if (rest[0] === "renew-from-card") {
       // FOL-452: a plan renewal the wallet cannot cover is paid from the
       // saved card for what is missing; off, a short wallet pauses the plan.
@@ -30963,13 +30964,19 @@ async function billingVerbCmd(positional, flags) {
     } else if (rest[1] === "off") {
       // Off keeps the threshold and the refill for next time, as the
       // wallet page's switch does; null would forget them.
-      const a = (await ownerOnly(() => remoteCall(url, flags, "/v1/billing/wallet"), "changing the wallet")).autoTopUp;
-      body = { autoTopUp: a && a.thresholdUsd > 0 && a.amountUsd >= 5 ? { enabled: false, thresholdUsd: a.thresholdUsd, amountUsd: a.amountUsd } : null };
+      // The platform keeps the saved threshold and refill itself, inside its
+      // own lock: only {enabled:false} goes up. The read first is the
+      // owner's check and what the message says was kept; it never goes
+      // back up, so a save made meanwhile is not undone.
+      kept = (await ownerOnly(() => remoteCall(url, flags, "/v1/billing/wallet"), "changing the wallet")).autoTopUp ?? null;
+      body = { autoTopUp: { enabled: false } };
     } else {
       const threshold = Number(flags.threshold);
       const amount = Number(flags.amount);
-      if (!(threshold > 0) || !(amount >= 5 && amount <= 500)) {
-        throw new Error("auto top-up needs --threshold <usd> above 0 and --amount <usd> between 5 and 500 — or `set auto-top-up off`");
+      // The platform sets the least refill and any most (owner LOCK 3 Dec
+      // 2026: $5, then any amount); it refuses outside them, in its words.
+      if (!(threshold > 0) || !(amount > 0)) {
+        throw new Error("auto top-up needs --threshold <usd> above 0 and --amount <usd> (at least the platform's least top-up, $5 by default) — or `set auto-top-up off`");
       }
       body = { autoTopUp: { enabled: true, thresholdUsd: threshold, amountUsd: amount } };
     }
@@ -30982,7 +30989,7 @@ async function billingVerbCmd(positional, flags) {
       ? `receipts go to ${body.email}`
       : body.autoTopUp?.enabled
         ? `auto top-up on: ${usd(body.autoTopUp.amountUsd)} whenever the balance falls below ${usd(body.autoTopUp.thresholdUsd)}`
-        : `auto top-up off${body.autoTopUp ? c.dim(` — ${usd(body.autoTopUp.amountUsd)} below ${usd(body.autoTopUp.thresholdUsd)} kept for next time`) : ""}`;
+        : `auto top-up off${kept && kept.thresholdUsd > 0 && kept.amountUsd > 0 ? c.dim(` — ${usd(kept.amountUsd)} below ${usd(kept.thresholdUsd)} kept for next time`) : ""}`;
     console.log(`\n  ${c.green("✓")} ${said}\n`);
     return 0;
   }
@@ -33139,7 +33146,7 @@ async function billingPlansCmd(verb, arg, flags) {
   }
   if (verb === "top-up") {
     const amount = Number(arg);
-    if (!(amount > 0)) throw new Error("`foldrun billing top-up <usd>` — how much to add, e.g. 50");
+    if (!(amount > 0)) throw new Error("`foldrun billing top-up <usd>` — how much to add, any amount from the platform's least ($5 by default), e.g. 25");
     const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/checkout", { method: "POST", body: JSON.stringify({ usd: amount }) }), "a top-up");
     return follow(r.url, `a ${usd(amount)} top-up`);
   }
