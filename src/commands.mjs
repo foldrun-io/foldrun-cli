@@ -30962,6 +30962,7 @@ async function billingVerbCmd(positional, flags) {
       throw new Error("`foldrun billing wallet set auto-top-up --threshold <usd> --amount <usd>` (or `off`), `wallet set renew-from-card on|off`, or `wallet set email <address>` (`wallet clear email` for none)");
     }
     let body;
+    /** @type {{ enabled?: boolean, thresholdUsd: number, amountUsd: number } | null} */
     let kept = null;
     if (rest[0] === "renew-from-card") {
       // FOL-452: a plan renewal the wallet cannot cover is paid from the
