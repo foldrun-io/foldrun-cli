@@ -520,6 +520,16 @@ job block (`limits:` and `guardrail: {limits: …}`). Only the top one would be
 read, so the file is refused until one is removed. See
 [The four jobs](four-jobs).
 
+### config/idempotency-with-debounce
+
+*error.* A flow with both `idempotency:` (or a GitHub-signed webhook, which
+dedupes on `x-github-delivery` by default) and `debounce:`. A delivery
+folded into a burst has no run of its own to be found by, so the platform
+cannot promise "one run per delivery" and "one run per burst" at once. Drop
+`debounce:`, or set `idempotency: none` to debounce. The deploy refuses
+the flow, and the trigger gate refuses its deliveries. See
+[Flows](flows).
+
 ### config/misplaced
 
 *error.* A setting inside the wrong job's block — `network:` under

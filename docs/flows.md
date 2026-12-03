@@ -800,13 +800,15 @@ derived from the identifier, so a second copy finds it and is answered
 for as long as that run is kept (with a database, a run you delete is
 not started again; a single machine without one starts it again once
 twenty-four hours have passed).
-A start that fails makes no run, so the sender's retry starts it. A
-delivery folded into a `debounce:` burst is a duplicate while the burst is
-held, and afterwards for as long as the burst's run is kept (a single
-machine without a database: twenty-four hours). It is a **name**, never an expression: nothing is computed,
-combined or nested. `trigger: webhook`, `trigger: email` and `trigger:
-websocket` carry a delivery to read one from (an event stream's
-`last-event-id`).
+A start that fails makes no run, so the sender's retry starts it. It
+is a **name**, never an expression: nothing is computed, combined or
+nested. `trigger: webhook`, `trigger: email` and `trigger: websocket`
+carry a delivery to read one from (an event stream's `last-event-id`).
+`idempotency:` cannot be combined with `debounce:` (`foldrun check`
+says so as `config/idempotency-with-debounce`, and the deploy refuses
+the flow): a delivery folded into a burst has no run of its own to be
+found by. A GitHub-signed webhook dedupes by default, so it needs
+`idempotency: none` to debounce.
 
 `throttle: 15m` is a floor between runs. A trigger arriving inside the
 window is dropped and logged. Every run resets the window, including one a
@@ -823,8 +825,7 @@ says so. An event that arrives while a burst is being started is kept
 for a burst of its own, and an event that arrives just as a burst was
 due moves its deadline as any event does. A flow with `overlap: skip`
 drops a burst that comes due while one of its runs is live, as it drops
-any other start then. With `idempotency:`, one burst holds at most
-1,000 deliveries; the next is answered `503` (try again) until it fires.
+any other start then.
 
 `catchup:` is what a schedule does about a fire that happened while nothing
 was running. `last` — the default, and the behaviour that always applied —
