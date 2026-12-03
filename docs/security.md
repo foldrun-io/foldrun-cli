@@ -277,6 +277,12 @@ its records, files, keys and sessions. The ledger and the audit entry that
 says it was deleted are kept. Backups are their own matter:
 [what they hold](backups-and-restore).
 
+On a self-hosted install without a database the same delete also removes the account's keys, people,
+links, invites and sign-in codes from the install's own files, and retires its name: no new account is
+given that name again on the install, so a link, key or sign-in asked for before the delete can never
+land in a later account of the same name. An install that has deleted an account stays set up even with no
+person left: its first-sign-up page and setup key do not open again (start over with a new data folder).
+
 When a run fails because a platform security control stopped it, the run
 says only that — *This step was stopped by a platform security control* —
 never what was seen or how. What the control recorded is security evidence
