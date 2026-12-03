@@ -30958,7 +30958,9 @@ async function billingVerbCmd(positional, flags) {
       // Off keeps the threshold and the refill for next time, as the
       // wallet page's switch does; null would forget them.
       const a = (await ownerOnly(() => remoteCall(url, flags, "/v1/billing/wallet"), "changing the wallet")).autoTopUp;
-      body = { autoTopUp: a && a.thresholdUsd > 0 && a.amountUsd >= 5 ? { enabled: false, thresholdUsd: a.thresholdUsd, amountUsd: a.amountUsd } : null };
+      // Any saved refill is kept, whatever the least is now (Codex: a $2 rule
+      // under a $1 least was forgotten by the old `>= 5`).
+      body = { autoTopUp: a && a.thresholdUsd > 0 && a.amountUsd > 0 ? { enabled: false, thresholdUsd: a.thresholdUsd, amountUsd: a.amountUsd } : null };
     } else {
       const threshold = Number(flags.threshold);
       const amount = Number(flags.amount);
