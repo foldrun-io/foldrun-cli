@@ -12,6 +12,20 @@ edited by a person.
 
 <!-- releases -->
 
+## [48.0.0] — 2026-12-03
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 42.0.0, a new major. (03d83aa)
+
+### deps
+
+- @foldrun/core 42.0.0 ([03d83aa](https://github.com/foldrun-io/foldrun-cli/commit/03d83aa))
+
+### docs
+
+- sync api-usage (browse start wait, FOL-718) ([734e485](https://github.com/foldrun-io/foldrun-cli/commit/734e485))
+
 ## [47.2.0] — 2026-12-03
 
 - refactor(report): step and run money through FOL-669's moneyAt, with { dp, tenths } (FOL-660) ([599ed30](https://github.com/foldrun-io/foldrun-cli/commit/599ed30))
