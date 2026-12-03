@@ -1,0 +1,86 @@
+#!/bin/sh
+# Installer for koder: saves the person's site, then installs the CLI with npm.
+# Usage: sh install.sh [--site foldrun.io|cloudagent.ir] [--no-install]
+set -eu
+
+usage() {
+  echo "usage: sh install.sh [--site foldrun.io|cloudagent.ir] [--no-install]"
+  echo "  --site        the site you belong to (default: \$KODER_SITE, else foldrun.io)"
+  echo "  --no-install  only save the site, do not run npm"
+}
+
+site=""
+install=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --site)
+      [ $# -ge 2 ] || { echo "install.sh: --site needs a value (foldrun.io or cloudagent.ir)" >&2; exit 2; }
+      site=$2; shift 2 ;;
+    --site=*) site=${1#--site=}; shift ;;
+    --no-install) install=0; shift ;;
+    --help|-h) usage; exit 0 ;;
+    *) echo "install.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+# The flag wins over the environment; the default keeps a bare run working.
+[ -n "$site" ] || site=${KODER_SITE:-foldrun.io}
+case "$site" in
+  foldrun.io|cloudagent.ir) ;;
+  *) echo "install.sh: unknown site '$site': allowed values are foldrun.io and cloudagent.ir" >&2; exit 2 ;;
+esac
+
+# Pick the config folder by the same rules as src/dirs.mjs (foldrunDirs), so
+# koder finds the file where it looks for it.
+home=${HOME:-}
+[ -n "$home" ] || { echo "install.sh: HOME is not set" >&2; exit 1; }
+# A relative XDG path is ignored, as the XDG spec says.
+abs() { case "${1:-}" in /*) return 0 ;; *) return 1 ;; esac; }
+if [ -n "${FOLDRUN_HOME:-}" ]; then
+  dir=$FOLDRUN_HOME
+elif [ -e "$home/.foldrun" ]; then
+  dir=$home/.foldrun
+elif abs "${XDG_CONFIG_HOME:-}" || abs "${XDG_STATE_HOME:-}" || abs "${XDG_CACHE_HOME:-}"; then
+  if abs "${XDG_CONFIG_HOME:-}"; then base=$XDG_CONFIG_HOME; else base=$home/.config; fi
+  dir=$base/foldrun
+else
+  dir=$home/.foldrun
+fi
+
+# Private folder and file: the config folder may later hold sign-in details.
+# A folder that is already there keeps its mode: FOLDRUN_HOME may name a shared one. The private
+# umask is for these files only; npm below gets the caller's own.
+old_umask=$(umask)
+umask 077
+if [ ! -d "$dir" ]; then
+  mkdir -p "$dir"
+  chmod 700 "$dir" 2>/dev/null || true
+fi
+
+# Write to a temp file beside the target, then rename, so a reader never sees
+# half a file.
+at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+tmp=$(mktemp "$dir/.site.json.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+printf '{"site":"%s","by":"installer","at":"%s"}\n' "$site" "$at" > "$tmp"
+chmod 600 "$tmp"
+mv -f "$tmp" "$dir/site.json"
+trap - EXIT
+umask "$old_umask"
+
+if [ "$install" -eq 1 ]; then
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "install.sh: Node 22+ and npm are needed (https://nodejs.org)" >&2
+    exit 1
+  fi
+  # The npm package keeps the name foldrun; it provides the koder command.
+  # Capture the status ourselves: under set -e a failure would exit anyway,
+  # but this keeps npm's own code explicit.
+  rc=0
+  npm install -g foldrun@latest || rc=$?
+  [ "$rc" -eq 0 ] || exit "$rc"
+fi
+
+echo "saved site $site to $dir/site.json"
+[ "$install" -eq 1 ] && echo "run: koder login"
+exit 0

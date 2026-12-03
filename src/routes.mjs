@@ -29,6 +29,20 @@ export const FRONTS = Object.freeze({
   "https://api.foldrun.io": Object.freeze(["https://d3c69doqudkyqv.cloudfront.net"]),
 });
 
+/** Each brand's API addresses, main first (owner, 4 Dec 2026: one `koder` for foldrun and CloudAgent,
+ *  foldrun-infra/docs/cloudagent-koder-plan.md §3). Which site a computer belongs to is decided in
+ *  src/site.mjs; a credential still goes only to an address written in this file.
+ *
+ *  PLACEHOLDER — cloudagent.ir's API host names are NOT decided (4 Dec 2026). The list stays EMPTY until
+ *  the owner names them: while it is empty nothing is sent anywhere new, and every way koder picks a site
+ *  (KODER_SITE, the saved site, the guess, the server's word) lands on foldrun.io. When they are named,
+ *  their fronts go into FRONTS above and the order in foldrun/CLAUDE.md "Changing the Iran front"
+ *  applies to them as to foldrun's. */
+export const BRAND_APIS = Object.freeze({
+  foldrun: Object.freeze(["https://api.foldrun.io"]),
+  cloudagent: Object.freeze(/** @type {string[]} */ ([])),
+});
+
 /** A dashboard's own origin → the API it belongs to. A profile signed in at
  *  the dashboard (as the foldrun.ir setup does) has the API's fronts too, and
  *  is never itself handed to Claude Code as a gateway: the dashboard answers

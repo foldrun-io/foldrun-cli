@@ -29,10 +29,10 @@ test("package.json installs koder beside foldrun", () => {
   assert.ok(fs.statSync(path.join(ROOT, "bin/koder.mjs")).mode & 0o111, "koder.mjs is executable");
 });
 
-test("koder --version names foldrun code and the version", () => {
+test("koder --version names foldrun and the version", () => {
   const r = run("koder.mjs", ["--version"]);
   assert.equal(r.status, 0);
-  assert.equal(r.stdout.trim(), `koder (foldrun code) ${pkg.version}`);
+  assert.equal(r.stdout.trim(), `koder (foldrun) ${pkg.version}`);
 });
 
 test("koder --version names the staged version that runs, not the installed files (26 Nov 2026)", () => {
@@ -58,21 +58,21 @@ test("koder --version names the staged version that runs, not the installed file
     delete env.FOLDRUN_NO_AUTO_UPDATE;
     const r = spawnSync(process.execPath, [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout.trim(), "koder (foldrun code) 2.0.0");
+    assert.equal(r.stdout.trim(), "koder (foldrun) 2.0.0");
     // Turned off, the installed files are what runs, and what it says.
     const off = spawnSync(process.execPath, [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
-    assert.equal(off.stdout.trim(), "koder (foldrun code) 1.0.0");
+    assert.equal(off.stdout.trim(), "koder (foldrun) 1.0.0");
   } finally {
     fs.rmSync(d, { recursive: true, force: true });
   }
 });
 
-test("koder --help is foldrun code --help", () => {
-  const a = run("koder.mjs", ["--help"]);
+test("koder code --help is foldrun code --help, spelled koder", () => {
+  const a = run("koder.mjs", ["code", "--help"]);
   const b = run("foldrun.mjs", ["code", "--help"]);
   assert.equal(a.status, b.status);
-  assert.equal(a.stdout, b.stdout);
-  assert.match(a.stdout, /foldrun code/);
+  assert.equal(a.stdout, b.stdout.replace(/foldrun code ?/g, (m) => (m.endsWith(" ") ? "koder " : "koder")).replaceAll("`foldrun --help`", "`koder --help`"));
+  assert.match(a.stdout, /koder \[dir\]/);
 });
 
 test("koder on a missing folder fails as foldrun code does", () => {

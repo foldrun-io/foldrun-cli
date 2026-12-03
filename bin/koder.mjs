@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// koder — the short name for `foldrun code` (owner, 24 Nov 2026, FOL-266).
+// koder — the one program for foldrun and CloudAgent (owner, 4 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §2).
 //
-// `koder [args]` is exactly `foldrun code [args]`: the same flags, the same
-// session, the same auto-update. It puts "code" in front of the arguments and
-// hands over to foldrun's own entry point in this process, so nothing here
-// can drift from what `foldrun code` does.
+// `koder` alone opens the coding agent (what `foldrun code` did); `koder <verb>` is every platform verb
+// `foldrun <verb>` had: deploy, check, run, eval, login, keys, team, secrets… Which words go where is
+// src/koder-args.mjs, applied by bin/foldrun.mjs. The work itself is done by bin/foldrun.mjs, in this process, so the two can never
+// drift; it is told it runs as koder (no rename notice, help spelled `koder`).
 //
-// Only `--version` is answered here, and it names foldrun, so this koder is
-// easy to tell apart from another program of the same name on PATH.
+// Only `--version` is answered here, and it names foldrun, so this koder is easy to tell apart from
+// another program of the same name on PATH.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -24,10 +24,9 @@ if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
   } catch {
     /* printed without a number */
   }
-  // The version that runs, not the files here: after `foldrun update` to a new
-  // major, or an auto-update, a newer copy is staged and every start hands over
-  // to it (bin/foldrun.mjs). This said the old number while koder ran the new
-  // one (26 Nov 2026).
+  // The version that runs, not the files here: after `koder update` to a new major, or an auto-update, a
+  // newer copy is staged and every start hands over to it (bin/foldrun.mjs). This said the old number
+  // while koder ran the new one (26 Nov 2026).
   try {
     const { activeBin } = await import("../src/self-update.mjs");
     const staged = activeBin(v);
@@ -35,9 +34,14 @@ if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
   } catch {
     /* the installed number */
   }
-  console.log(`koder (foldrun code) ${v}`.trim());
+  console.log(`koder (foldrun) ${v}`.trim());
   process.exit(0);
 }
 
-process.argv = [process.argv[0], path.join(HERE, "foldrun.mjs"), "code", ...args];
+// The words go over as typed: bin/foldrun.mjs — this copy's, or a newer staged one it hands over to in
+// this same process — splits them with its own verb list (src/koder-args.mjs), so an older installed
+// koder never decides for a newer release (Codex). It reads both marks from globalThis.
+/** @type {any} */ (globalThis)[Symbol.for("foldrun.entry")] = "koder";
+/** @type {any} */ (globalThis)[Symbol.for("foldrun.koderRaw")] = true;
+process.argv = [process.argv[0], path.join(HERE, "foldrun.mjs"), ...args];
 await import(pathToFileURL(path.join(HERE, "foldrun.mjs")).href);
