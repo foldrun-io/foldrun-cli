@@ -557,6 +557,16 @@ the same name does not answer in its place. One that would send a secret in
 clear will not open. See
 [WebSocket](tools#websocket--a-live-connection-as-a-tool).
 
+### config/socket-not-priced
+
+*warn.* A `trigger: websocket` flow on a platform that has not set a price
+for a held connection (`pricing.trigger_socket_hour` in the operator
+console). The trigger is not for sale there: the flow deploys, but the
+platform opens no connection and its trigger card says *refused — not
+priced*. Nothing to fix in the file; ask the platform's operator, or use a
+`webhook` trigger the sender posts to. See [Held
+connections](flows#held-connections).
+
 ### config/grpc-proto
 
 *warn.* A `transport: grpc` tool where something will not become a tool: a

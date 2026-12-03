@@ -40,3 +40,20 @@ test("--since widens the window, and a quiet workspace says so", async () => {
   assert.equal(s.seen[0].query.get("days"), "30");
   assert.match(r.out, /no trigger fired in rank-desk in the last 30 days/);
 });
+
+test("trigger: websocket — each held connection's state, the next try, a refusal and why (FOL-686)", async () => {
+  const sockets = [
+    { flow: "feed", protocol: "websocket", url: "wss://stream.example.com/ws", state: "connected", since: "2026-12-03T01:00:00.000Z", messages: 12, started: 3 },
+    { flow: "events", protocol: "sse", url: "https://example.com/events", state: "reconnecting", since: "2026-12-03T01:00:00.000Z", nextTryAt: "2026-12-03T01:02:03.000Z", lastError: "HTTP 503 from the event stream" },
+    { flow: "ticks", protocol: "websocket", url: "wss://x.example/", state: "refused", reason: "not-priced", since: "2026-12-03T01:00:00.000Z" },
+  ];
+  const s = await serve({ "/v1/workspaces/rank-desk/triggers": () => ({ days: 7, flows: [], events: [], deliveries: [], sockets }) });
+  const r = await at(s.url, "triggers", "--to", "rank-desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /held connections/);
+  assert.match(r.out, /feed\s+connected.*websocket wss:\/\/stream\.example\.com\/ws.*12 messages, 3 runs/);
+  assert.match(r.out, /events\s+reconnecting.*next try 2026-12-03 01:02:03Z/);
+  assert.match(r.out, /HTTP 503 from the event stream/);
+  assert.match(r.out, /ticks\s+refused — not for sale on this platform yet/);
+});

@@ -9973,10 +9973,11 @@ async function triggersCmd(flags, layout) {
     return rows.some((r) => (r.dropped ?? []).some((d) => d.outcome === "quarantined")) ? 1 : 0;
   }
   if (!rows.length) {
-    console.log(`\n  ${c.dim(`no trigger fired in ${ws} in the last ${body.days ?? days} day${(body.days ?? days) === 1 ? "" : "s"} — a flow fires when its frontmatter says trigger: schedule, webhook, watch, storage or email`)}`);
+    console.log(`\n  ${c.dim(`no trigger fired in ${ws} in the last ${body.days ?? days} day${(body.days ?? days) === 1 ? "" : "s"} — a flow fires when its frontmatter says trigger: schedule, webhook, watch, storage, email or websocket`)}`);
     // A refused delivery never becomes a trigger event, so it can be the
     // whole answer to "why did nothing run".
     printTriggerDeliveries(body.deliveries ?? [], triggerLimit(flags));
+    printTriggerSockets(body.sockets ?? []);
     console.log();
     return 0;
   }
@@ -9994,8 +9995,33 @@ async function triggersCmd(flags, layout) {
   }
   printTriggerEvents(body.events ?? [], triggerLimit(flags));
   printTriggerDeliveries(body.deliveries ?? [], triggerLimit(flags));
+  printTriggerSockets(body.sockets ?? []);
   console.log(`\n  ${c.dim(`${rows.length} flow${rows.length === 1 ? "" : "s"} fired in the last ${body.days ?? days} day${(body.days ?? days) === 1 ? "" : "s"}${held ? ` · ${held} switched off by disable_after — one successful run clears it` : ""} · --since <days>, --limit <n>, --json`)}\n`);
   return held ? 1 : 0;
+}
+
+/** Why a held connection was refused, in the dashboard's words (FOL-686). */
+const SOCKET_REFUSAL = {
+  "not-priced": "not for sale on this platform yet",
+  "no-funds": "the account cannot pay for it now",
+  config: "the flow's fields cannot be opened",
+  secret: "a secret cannot be filled",
+  "held-elsewhere": "another server copy holds it",
+};
+
+/** trigger: websocket flows: each held connection as the platform last saw it. */
+function printTriggerSockets(sockets) {
+  if (!sockets.length) return;
+  console.log(`\n  ${c.bold("held connections")}`);
+  const w = Math.max(...sockets.map((s) => String(s.flow ?? "").length));
+  for (const s of sockets) {
+    const mark = s.stale ? c.dim("?") : s.state === "connected" ? c.green("●") : s.state === "refused" ? c.red("⏹") : c.amber("·");
+    const when = s.state === "reconnecting" && s.nextTryAt ? `next try ${triggerStamp(s.nextTryAt)}` : `since ${triggerStamp(s.since)}`;
+    const why = s.reason ? ` — ${SOCKET_REFUSAL[s.reason] ?? s.reason}` : "";
+    const counts = s.messages ? ` · ${s.messages} message${s.messages === 1 ? "" : "s"}, ${s.started ?? 0} run${s.started === 1 ? "" : "s"}` : "";
+    console.log(`  ${mark} ${c.bold(pad(String(s.flow ?? ""), w))}  ${s.state}${why}  ${c.dim(`${s.protocol} ${s.url} · ${when}${counts}${s.stale ? " · not updated for minutes" : ""}`)}`);
+    if (s.lastError) console.log(`      ${c.dim(firstLine(s.lastError, 110))}`);
+  }
 }
 
 /** How many decisions and deliveries `triggers` prints: --limit, else 10. */
