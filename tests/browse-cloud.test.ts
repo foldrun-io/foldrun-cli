@@ -73,3 +73,22 @@ test("cloudBrowse on a platform from before FOL-518: a 404 at /v1/browse opened 
   await cloudBrowse({ gatewayUrl: "https://gw.example", key: "k1", shotsDir: os.tmpdir(), fetchImpl: newer as any }, { url: "https://a.example/" });
   assert.equal(calls, 1, "only a 404 is asked again");
 });
+
+test("cloudBrowse (FOL-719): asks for a kept-alive reply; a page after whitespace is read; an error object in a 200 is a refusal, never a page", async () => {
+  const shots = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-shots-"));
+  const seen: any[] = [];
+  const raw = (text: string) => new Response(text, { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const kept = async (_u: any, init: any) => (seen.push(init.headers), raw(`     ${JSON.stringify({ url: "https://a.example/", text: "# Hi" })}`));
+    assert.deepEqual(await cloudBrowse({ gatewayUrl: "https://gw.example", key: "k1", shotsDir: shots, fetchImpl: kept as any }, { url: "https://a.example/" }), { text: "https://a.example/\n\n# Hi", isError: false });
+    assert.equal(seen[0]["foldrun-keepalive"], "json");
+    const late = async () => raw(`   ${JSON.stringify({ type: "error", error: { type: "api_error", message: "the browser did not start in time", code: "timeout" } })}`);
+    const r = await cloudBrowse({ gatewayUrl: "https://gw.example", key: "k1", shotsDir: shots, fetchImpl: late as any }, { url: "https://a.example/" });
+    assert.equal(r.isError, true);
+    assert.match(r.text, /refused \(timeout\): the browser did not start in time/);
+    const lost = async () => raw(`  ${JSON.stringify({ type: "error", error: { type: "api_error", message: "lost the pod", code: "outcome_unknown" } })}`);
+    assert.match((await cloudBrowse({ gatewayUrl: "https://gw.example", key: "k1", shotsDir: shots, fetchImpl: lost as any }, { url: "https://a.example/" })).text, /outcome_unknown[\s\S]*not repeated/);
+  } finally {
+    fs.rmSync(shots, { recursive: true, force: true });
+  }
+});

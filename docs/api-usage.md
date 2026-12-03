@@ -387,12 +387,16 @@ branches. The page opened is held to the same rule as fetch (a URL already in
 the conversation), and `allowed_domains` / `blocked_domains` (a domain covers
 its sub-domains) hold on every connection the browser makes, redirects and a
 page's own requests included, on ports 80 and 443 only. One call takes at
-most 45 seconds once its browser is up. On a streaming request it first
-waits up to two minutes for a browser to start (the first browse after a
-quiet spell may need a machine started), and that wait is not charged. A
-request that does not stream keeps one 45-second limit for the start and the
-call together, because a connection that carries nothing for 100 seconds is
-closed on the way: stream when a page may take longer.
+most 45 seconds once its browser is up. It first waits up to two minutes
+for a browser to start (the first browse after a quiet spell may need a
+machine started), and that wait is not charged. A request that does not
+stream and has not been answered after 60 seconds is answered `200` at once
+and kept open with spaces until the message is ready, because a connection
+that carries nothing for 100 seconds is closed on the way. JSON allows
+spaces before the value, so the body reads as usual; but from then on a
+failure comes as the error object (`{"type": "error", ...}`) in that `200`
+body, not as an error status. Check `type` when a request may run that long,
+or stream.
 
 The result block is `foldrun_web_browse_tool_result`, with content
 `{type: "foldrun_web_browse_result", url, text}` (or `screenshot: {media_type,
@@ -604,7 +608,17 @@ Errors are the same codes, as `400` (`invalid_tool_input`), `429`, `502`
 `Idempotency-Key` header to make a retry safe: the same key (from the same
 API key and end customer) answers the first call's result with
 `idempotent-replayed: true`, never a second browser and never a second
-charge; the same key with a different input is a `400`.
+charge; the same key with a different input is a `400`. Without
+`Foldrun-Keepalive: json` a call keeps one 45-second limit for the browser's
+start and the page together. With that header it may wait up to two minutes
+for a browser to start; a call not answered after 60 seconds is answered
+`200` at once and kept open with spaces, and from then on a failure is the
+error object (`{"type": "error", "error": {"code", ...}}`) in that `200`
+body, so read `type` before the page. Such a late answer carries no
+`idempotent-replayed` header: its headers went out before the outcome was
+known. A call without the header waits for a browser up to 55 seconds; one that
+repeats an Idempotency-Key still running then answers `504` (`timeout`),
+and the same key answers it once that call is done.
 
 Any other server tool (`code_execution`, an MCP toolset, `mcp_servers`, a
 tool added mid-conversation) is refused with a `400`
