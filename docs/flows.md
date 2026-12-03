@@ -513,11 +513,12 @@ normal outcome, recorded as one.
 | `at` | ISO 8601 instant, for `trigger: once` |
 | `after` / `on` | the flow to chain on, and whether on `completed` (default), `failed`, `blocked` or `any` |
 | `path` | the `storage/` prefix to watch, for `trigger: storage` |
-| `url` / `every` | what to poll and how often (default 15m), for `trigger: watch` |
+| `url` / `every` | what to poll and how often (default 15m), for `trigger: watch`; for `trigger: websocket`, the address to hold open (`wss://…`, or `https://…` with `protocol: sse`) |
+| `protocol` / `headers` / `query` / `protocols` / `send` | `trigger: websocket` — `websocket` (the default) or `sse`; headers and query values sent when it connects (a secret as `${NAME}`); WebSocket subprotocols; messages written once each time it opens — see [Held connections](#held-connections) |
 | `signature` / `signing_secret` | `standard` ([Standard Webhooks](https://www.standardwebhooks.com)) \| `github` \| `stripe` \| `slack` \| `hmac`, and the NAME of the vault entry to check it against — never the value (`foldrun check` warns: [secret/signing-secret-value](checks#secret-signing-secret-value)) |
 | `hooks` | `trigger: webhook` — delivery hooks (`on: delivery`) that answer at the door before any run: refuse, reply as the sender expects (a URL check, a signature, XML), or start — see [Delivery hooks](hooks#delivery-hooks) |
 | `delivery` | `trigger: webhook` — `body` (the default) hands the first step the body; `file` also hands it the whole request (method, URL, headers, exact bytes) at `inputs/webhook.json`, for a signature check of your own — see [Checking any sender's signature](#checking-any-senders-signature) |
-| `filter` | for a `webhook`, `email`, `flow` or `storage` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
+| `filter` | for a `webhook`, `email`, `flow`, `storage` or `websocket` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
 | `model` / `effort` | defaults for every step |
 | `max_output_tokens` | every step's longest reply, in tokens, unless the step says (over the agent's) |
 | `budget` | USD per run — a number, or `unlimited`; unset is none. Once a run has spent it, the run asks a person before it starts its next step: continue once, continue with more, or stop ([a run's budget](#a-runs-budget)). A step already started finishes |
@@ -579,6 +580,7 @@ trace, what it could not read and what it used instead.
 | `flow` | the flow in `after:` settles the way `on:` says — `completed` (the default), `failed`, `blocked` or `any` | that run's id, status, verdict, summary, result |
 | `storage` | a file lands under `path:` | the paths and who wrote them |
 | `watch` | the content at `url:` changes | the new content |
+| `websocket` | a message arrives on the connection the platform holds to `url:` | the message |
 | *(composed)* | another flow reaches a `[[flow:name]]` step | the previous step's results |
 
 `on: completed` does **not** fire after a run whose verdict is `BLOCKED`: a
@@ -589,6 +591,73 @@ that, or `on: any` for both.
 A flow may not chain on itself. First sightings for `watch` record without
 firing, and a `once` instant more than six hours gone at first sighting is
 recorded and never fired.
+
+### Held connections
+
+`trigger: websocket` turns a stream someone else serves into runs: the
+platform opens the connection when the flow is deployed, holds it, and each
+message that arrives starts a run with the message as its body.
+
+```yaml
+trigger: websocket
+url: wss://stream.example.com/ws
+headers: {authorization: "Bearer ${FEED_TOKEN}"}
+query: {channel: trades}
+protocols: [v1.feed]
+send:
+  - {op: subscribe, args: [trades]}
+filter: {type: [trade]}
+overlap: queue
+```
+
+`protocol: sse` reads a server-sent event stream (`text/event-stream`) at an
+`https://` address instead; `protocols:` and `send:` are a WebSocket's and
+are refused there. The fields are the [WebSocket tool's](tools#websocket--a-live-connection-as-a-tool)
+and are opened by the same client, with the same rules about which
+addresses may be reached:
+
+- A secret goes in `headers:` or `query:` as `${NAME}`, never in `url:`,
+  and only over `wss://` (or `https://` for SSE). Plain `ws://` and `http://`
+  are allowed with no secret, as the tool allows them. A secret bound to
+  sites (`foldrun secrets sites`) is sent only to those.
+- `send:` is a message or a list (a map is sent as JSON), written each time
+  the connection opens — a subscribe, a hello. At most 10, 16 KiB each.
+- One server copy holds each flow's connection, whatever the number of
+  copies. Lost, it reconnects with a growing wait (from 1 s to 5 min, with
+  jitter, back to the start once it has stayed up a minute); an SSE stream
+  resumes with `Last-Event-ID` and honours the server's `retry:`.
+- Each message goes through `filter:` exactly as a webhook body does (an
+  SSE event is `{event, id, data}`, with `data` read as JSON when it is),
+  then `idempotency:`, `throttle:`, `debounce:`, `disable_after:` and
+  `overlap:` as usual.
+- Bounds, the same on every platform: a message at most 256 KiB (a larger
+  WebSocket message closes the connection, which reconnects; a larger SSE
+  event is dropped and shown as the last error); at most 600 messages a
+  minute (past it the connection is closed and opened again after the
+  wait); at most 30 runs a minute started per flow, and at most 20
+  messages waiting to become runs, one at a time (past either a message
+  starts nothing and the Triggers page lists it as throttled — nothing
+  queues without bound).
+- A secret's value that the far end sends back in a message is replaced by
+  its name before the run, the filter or the log sees it. A secret shorter
+  than 4 characters is refused for this trigger: too short to tell apart.
+- Deploying a changed flow replaces the connection; removing the flow or
+  changing it to another trigger closes it; a changed secret value
+  reconnects with the new one.
+
+The connection is charged for the time it is open, at the platform's price
+per connection-hour (`pricing.trigger_socket_hour` in the operator console),
+from the plan credit, then the wallet. **A platform with no price set does
+not sell it**: `foldrun check` and `foldrun deploy` warn
+[config/socket-not-priced](checks#config-socket-not-priced), and no
+connection is opened. An account that cannot pay is refused the same way
+until it can.
+
+The flow's trigger card and the Triggers page show each connection as the
+platform last saw it: connected, reconnecting and when it tries next,
+refused and why (not priced, no funds, a field or a secret it cannot fill),
+messages and runs, and the last error with secrets masked. `foldrun
+triggers` prints the same, and `GET …/triggers` returns it as `sockets`.
 
 ### Checking any sender's signature
 
@@ -723,12 +792,23 @@ decides on your behalf.
 
 `idempotency:` names where the delivery's own identifier lives — a request
 header (`idempotency: x-github-delivery`) or a top-level field of a JSON
-body (`idempotency: body:message_id`, case-sensitive, a scalar). The same identifier twice inside
-twenty-four hours starts one run; the second delivery is answered `200`
-with `started: false` and a reason, because a sender that retries must not
-be told to try again. It is a **name**, never an expression: nothing is
-computed, combined or nested. Only `trigger: webhook` and `trigger: email`
-carry a delivery to read one from.
+body (`idempotency: body:message_id`, case-sensitive, a scalar). One
+identifier starts one run, however many times and however many copies at
+once the sender sends it: the run itself is the claim, made under an id
+derived from the identifier, so a second copy finds it and is answered
+`200` with `started: false`, reason `duplicate` and the run it made —
+for as long as that run is kept (with a database, a run you delete is
+not started again; a single machine without one starts it again once
+twenty-four hours have passed).
+A start that fails makes no run, so the sender's retry starts it. It
+is a **name**, never an expression: nothing is computed, combined or
+nested. `trigger: webhook`, `trigger: email` and `trigger: websocket`
+carry a delivery to read one from (an event stream's `last-event-id`).
+`idempotency:` cannot be combined with `debounce:` (`foldrun check`
+says so as `config/idempotency-with-debounce`, and the deploy refuses
+the flow): a delivery folded into a burst has no run of its own to be
+found by. A GitHub-signed webhook dedupes by default, so it needs
+`idempotency: none` to debounce.
 
 `throttle: 15m` is a floor between runs. A trigger arriving inside the
 window is dropped and logged. Every run resets the window, including one a
@@ -738,6 +818,14 @@ person started, because the window is about how often the work happens.
 out; when the events stop for the whole window, one run starts with the
 **last** event as its task and a note saying how many collapsed. A deploy
 that writes forty files under a watched prefix is one run, not forty.
+A burst's run is started once even if the platform stops part way, and
+a start that fails for a reason that may pass is tried again on the
+next tick; a refusal (no funds, a paused project) drops the burst and
+says so. An event that arrives while a burst is being started is kept
+for a burst of its own, and an event that arrives just as a burst was
+due moves its deadline as any event does. A flow with `overlap: skip`
+drops a burst that comes due while one of its runs is live, as it drops
+any other start then.
 
 `catchup:` is what a schedule does about a fire that happened while nothing
 was running. `last` — the default, and the behaviour that always applied —

@@ -520,6 +520,16 @@ job block (`limits:` and `guardrail: {limits: …}`). Only the top one would be
 read, so the file is refused until one is removed. See
 [The four jobs](four-jobs).
 
+### config/idempotency-with-debounce
+
+*error.* A flow with both `idempotency:` (or a GitHub-signed webhook, which
+dedupes on `x-github-delivery` by default) and `debounce:`. A delivery
+folded into a burst has no run of its own to be found by, so the platform
+cannot promise "one run per delivery" and "one run per burst" at once. Drop
+`debounce:`, or set `idempotency: none` to debounce. The deploy refuses
+the flow, and the trigger gate refuses its deliveries. See
+[Flows](flows).
+
 ### config/misplaced
 
 *error.* A setting inside the wrong job's block — `network:` under
@@ -556,6 +566,16 @@ does not make it read-only); its name still stands, so an account tool of
 the same name does not answer in its place. One that would send a secret in
 clear will not open. See
 [WebSocket](tools#websocket--a-live-connection-as-a-tool).
+
+### config/socket-not-priced
+
+*warn.* A `trigger: websocket` flow on a platform that has not set a price
+for a held connection (`pricing.trigger_socket_hour` in the operator
+console). The trigger is not for sale there: the flow deploys, but the
+platform opens no connection and its trigger card says *refused — not
+priced*. Nothing to fix in the file; ask the platform's operator, or use a
+`webhook` trigger the sender posts to. See [Held
+connections](flows#held-connections).
 
 ### config/grpc-proto
 

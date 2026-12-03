@@ -135,7 +135,7 @@ steps run in parallel, and the flow waits for all of them before the next.
 
 ```markdown
 ---
-trigger: manual          # manual | schedule | webhook | email | flow | once | watch | storage
+trigger: manual          # manual | schedule | webhook | email | flow | once | watch | storage | websocket
 schedule: "0 9 * * 1"    # cron, when trigger: schedule
 timezone: Australia/Sydney
 owner: ana@example.com   # who answers for it; else the workspace's, else the account's
