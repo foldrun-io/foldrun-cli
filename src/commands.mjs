@@ -13871,13 +13871,6 @@ export function stepFailureLines(step) {
   return out;
 }
 
-/** A charge in credits at the platform's rate (a run's `creditsPerUsd`, the
- *  console's billing.credits_per_usd; owner 3 Dec 2026: 1 credit = $0.01),
- *  never a rate of our own; a platform that sends none, in dollars. The
- *  providers' token price stays in dollars: it is not what is charged. */
-function fmtCharge(usd, perUsd) {
-  return typeof perUsd === "number" && perUsd > 0 ? `${creditsText(usd * perUsd)} credits` : fmtUsd(usd, 4);
-}
 
 /** A step's money in `foldrun report` (FOL-658): what it was charged once
  *  the run settled, else its estimate so far, with the providers' price of
@@ -13885,8 +13878,8 @@ function fmtCharge(usd, perUsd) {
  *  token price shows alone as it did. */
 function stepMoneyLabel(step, perUsd) {
   const tokens = step.costUsd ? `${fmtUsd(step.costUsd, 4)} in tokens` : null;
-  if (typeof step.chargedUsd === "number") return [`charged ${fmtCharge(step.chargedUsd, perUsd)}`, tokens].filter(Boolean).join(", ");
-  if (typeof step.estimatedUsd === "number" && (step.estimatedUsd > 0 || step.costUsd)) return [`≈${fmtCharge(step.estimatedUsd, perUsd)} estimated`, tokens].filter(Boolean).join(", ");
+  if (typeof step.chargedUsd === "number") return [`charged ${moneyAt(step.chargedUsd, perUsd, { dp: 4, tenths: true })}`, tokens].filter(Boolean).join(", ");
+  if (typeof step.estimatedUsd === "number" && (step.estimatedUsd > 0 || step.costUsd)) return [`≈${moneyAt(step.estimatedUsd, perUsd, { dp: 4, tenths: true })} estimated`, tokens].filter(Boolean).join(", ");
   return step.costUsd ? fmtUsd(step.costUsd, 4) : null;
 }
 
@@ -13912,7 +13905,7 @@ async function reportCmd(runId, flags, layout) {
   // The run's money as the platform answers it (FOL-157): what was charged
   // once it settles, the list-price estimate until then; a local run (or an
   // older platform) has neither, and shows the token cost as before.
-  const money = typeof run.chargedUsd === "number" ? `charged ${fmtCharge(run.chargedUsd, run.creditsPerUsd)}` : typeof run.estimatedUsd === "number" ? `${fmtCharge(run.estimatedUsd, run.creditsPerUsd)} estimated, not settled yet` : fmtUsd(cost, 4);
+  const money = typeof run.chargedUsd === "number" ? `charged ${moneyAt(run.chargedUsd, run.creditsPerUsd, { dp: 4, tenths: true })}` : typeof run.estimatedUsd === "number" ? `${moneyAt(run.estimatedUsd, run.creditsPerUsd, { dp: 4, tenths: true })} estimated, not settled yet` : fmtUsd(cost, 4);
   console.log(`  ${c.dim(`started ${when(run.startedAt)} (${ago(run.startedAt)} ago) · ${runDuration(run)} · ${money}`)}`);
   if (tokens.input || tokens.output) {
     const cached = cachedLabel(measuredShare((run.steps ?? []).map((s) => s.tokens)));

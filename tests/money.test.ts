@@ -1,7 +1,7 @@
 // The one dollar format the CLI writes: $1,234.56 and −$1.20.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { usd } from "../src/money.mjs";
+import { usd, moneyAt } from "../src/money.mjs";
 
 test("an amount has two decimals and thousands commas", () => {
   assert.equal(usd(0), "$0.00");
@@ -34,4 +34,11 @@ test("what is not a number is a dash, not $NaN", () => {
   assert.equal(usd(undefined), "—");
   assert.equal(usd("abc"), "—");
   assert.equal(usd(Infinity), "—");
+});
+
+test("moneyAt with { dp, tenths }: a step's small share keeps a tenth of a credit, or four places in dollars (FOL-660)", () => {
+  assert.equal(moneyAt(0.004, 100, { dp: 4, tenths: true }), "0.4 credits");
+  assert.equal(moneyAt(11.56, 100, { dp: 4, tenths: true }), "1,156 credits");
+  assert.equal(moneyAt(8.76, null, { dp: 4, tenths: true }), "$8.7600");
+  assert.equal(moneyAt(0.004, 100), "0 credits", "callers without opts unchanged");
 });
