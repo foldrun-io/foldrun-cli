@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [46.1.0] — 2026-12-03
+
+### deps
+
+- @foldrun/core 40.1.0 ([ad5f3fa](https://github.com/foldrun-io/foldrun-cli/commit/ad5f3fa))
+
+### feat
+
+- tool new --transport websocket, tool test --message (FOL-681) (#523) ([b3f492f](https://github.com/foldrun-io/foldrun-cli/commit/b3f492f))
+
 ## [46.0.0] — 2026-12-03
 
 ### Breaking changes
