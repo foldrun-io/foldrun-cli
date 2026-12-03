@@ -387,7 +387,12 @@ branches. The page opened is held to the same rule as fetch (a URL already in
 the conversation), and `allowed_domains` / `blocked_domains` (a domain covers
 its sub-domains) hold on every connection the browser makes, redirects and a
 page's own requests included, on ports 80 and 443 only. One call takes at
-most 45 seconds.
+most 45 seconds once its browser is up. On a streaming request it first
+waits up to two minutes for a browser to start (the first browse after a
+quiet spell may need a machine started), and that wait is not charged. A
+request that does not stream keeps one 45-second limit for the start and the
+call together, because a connection that carries nothing for 100 seconds is
+closed on the way: stream when a page may take longer.
 
 The result block is `foldrun_web_browse_tool_result`, with content
 `{type: "foldrun_web_browse_result", url, text}` (or `screenshot: {media_type,
