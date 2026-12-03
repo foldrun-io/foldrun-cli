@@ -394,7 +394,10 @@ foldrun's models, compute, storage and network.
 - **Granted credits** (a goodwill credit from the operator, or what an
   older grant left) are spent **first**, on anything.
 - **Bought credits** (a top-up by card, or in Toman on foldrun.ir) pay for
-  the rest. A coding subscription's own fee is paid from bought credits
+  the rest. A card top-up is any amount from $5 (500 credits) up, in whole
+  cents; the billing page offers $10, $25, $50 and $100 beside a box for any
+  other amount (the operator sets the least, and may set a most). Topped-up
+  credit never expires. A coding subscription's own fee is paid from bought credits
   only, so a plan's grant never pays for the next plan.
 
 The Usage page and `GET /v1/account/usage` still show the two parts

@@ -85,7 +85,7 @@ address and the same lines.
 
 ## Connected apps
 
-Every app connected over OAuth is listed in Settings → API keys → **Connected AI
+Every app connected over OAuth is listed in Settings → API keys → **Connected
 apps**: AI apps on `/v1/mcp`, and apps that call the REST API with the scopes
 a person approved ([OAuth apps for the REST API](api#oauth-apps-for-the-rest-api)).
 Each shows the app, where its answers went, whose approval, what access (an
@@ -108,7 +108,7 @@ them. The access token lasts an hour and opens `/v1/mcp` only — sent to any
 other route it is refused. Refresh tokens rotate on every use, and one used
 twice disconnects the app: someone else has a copy. **Machine clients.** A program with no person to approve it, such as a
 nightly job, a CI step or another service, can sign in with client
-credentials. An admin registers it in Settings → API keys → Connected AI apps
+credentials. An admin registers it in Settings → API keys → Connected apps
 (**Add a machine client**), or with `foldrun mcp clients add <name>`, choosing
 its role, its projects, and whether it may act or only read. It gets a
 client id and a secret, shown once, or it registers public keys and signs
