@@ -4738,6 +4738,155 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
   }
 }
 
+/** The run socket's subprotocol and the credential's place beside it (FOL-687; web server/run-socket-spec.ts). */
+export const SOCKET_PROTOCOL = "foldrun.runs.v1";
+export const BEARER_PROTOCOL_PREFIX = "foldrun.bearer.";
+
+/** Handshakes in a row that failed although the route would let the key in, per follow (its `seen` map). */
+const socketMisses = new WeakMap();
+/** After this many, --ws stops trying: a proxy that never passes the upgrade must not be retried for as long as the run reads. */
+const SOCKET_MISSES_MAX = 3;
+
+/** The socket's own close codes, as the HTTP status a stream refusal would have been. */
+const SOCKET_CLOSE_STATUS = { 4001: 401, 4003: 403 };
+
+/**
+ * One connection to the run socket (`--ws`), following one run: the same
+ * contract as streamOnce, so followRemote reconnects, reads the run and gives
+ * up the same way. The socket carries the run's server-sent events as JSON
+ * frames (`event`), and ends a follow with `end`. The key rides in the
+ * subprotocol list (`foldrun.bearer.<base64url>`), never the URL: Node's
+ * WebSocket, as a browser's, cannot set headers. A handshake refused shows no
+ * status to the client, so the plain GET of the same URL is asked why: 426 is
+ * "you may open it", meaning something on the way did not pass the upgrade.
+ */
+export async function socketOnce(url, flags, ws, runId, seen, open = new Map(), print = {}) {
+  if (typeof globalThis.WebSocket !== "function") throw new Error("--ws needs Node 22.4 or newer (its WebSocket); follow without --ws");
+  const token = await renewedToken(url, flags);
+  const idle = streamIdleSeconds();
+  // The address remoteFetch and remoteStream use, worked out on every attempt: a route group's front is followed,
+  // and a front the API no longer names is never sent the key (routes.mjs).
+  const routes = groupOf(url) ? credentialsDir() : null;
+  const target = new URL(`/v1/workspaces/${enc(ws)}/socket`, routes ? routeFor(routes, url) : url);
+  const wsUrl = new URL(target);
+  wsUrl.protocol = target.protocol === "https:" ? "wss:" : "ws:";
+  /** @type {(() => number) | undefined} */
+  const until = /** @type {any} */ (print).until;
+  return await new Promise((resolve, reject) => {
+    /** @type {any} */
+    let last = null;
+    let opened = false;
+    let settled = false;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const sock = new globalThis.WebSocket(wsUrl.href, [SOCKET_PROTOCOL, BEARER_PROTOCOL_PREFIX + Buffer.from(token).toString("base64url")]);
+    /** @param {any} err @param {any} [value] */
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        sock.close(1000);
+      } catch {
+        // already closing
+      }
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      const wait = Math.min(idle * 1000, until ? until() - Date.now() : Infinity);
+      const said = wait === idle * 1000 ? idle : Math.max(1, Math.round(wait / 1000));
+      // A handshake that has not finished by then is a socket that did not open: asked why, and counted.
+      timer = setTimeout(() => (opened ? finish(new StreamIdle(said)) : notOpened()), Math.max(0, wait));
+    };
+    let diagnosed = false;
+    /** The socket did not open (it closed, or the handshake ran out of time): once per attempt. */
+    const notOpened = () => {
+      if (diagnosed || settled) return;
+      diagnosed = true;
+      try {
+        sock.close();
+      } catch {
+        // already closed
+      }
+      // Never opened: ask the route itself why (a refusal is plain HTTP, which a WebSocket client does not show).
+      // The question owns what is left of the watch's clock (the idle timer stops), and is decided on the
+      // status and headers alone: no body, no race that could turn a known refusal into a retry.
+      clearTimeout(timer);
+      const left = Math.max(1, Math.min(idle * 1000, until ? until() - Date.now() : Infinity));
+      // Counted now: a question that never answers counts toward the limit too.
+      const misses = (socketMisses.get(seen) ?? 0) + 1;
+      socketMisses.set(seen, misses);
+      const why = `the platform did not open a WebSocket at ${target.origin} (too many sockets for this key, a restart, or a proxy on the way that does not pass the upgrade) — follow without --ws`;
+      /** Not a refusal: retried as a 503 inside the watch's budget, at most SOCKET_MISSES_MAX times, then given up on. */
+      const miss = (/** @type {string} */ detail) =>
+        finish(misses >= SOCKET_MISSES_MAX ? new Error(`${why}; ${misses} tries`) : new HttpError(`${why}${detail}`, 503, {}));
+      void fetch(target, { headers: { authorization: `Bearer ${token}`, "user-agent": USER_AGENT, "foldrun-version": API_VERSION }, signal: AbortSignal.timeout(left) })
+        .then((res) => {
+          void res.body?.cancel().catch(() => {});
+          // 426: the route would let this key in, so the handshake failed for a reason the client cannot see.
+          if (res.status === 426) return miss("");
+          // A retryable answer (busy, restarting) is retried by the follow like any; past the limit it ends the
+          // watch with its status, so run reads that keep succeeding cannot keep it going.
+          const retryable = res.status === 408 || res.status === 429 || res.status >= 500;
+          if (retryable && misses >= SOCKET_MISSES_MAX) return finish(new Error(`socket → HTTP ${res.status}, ${misses} tries — follow without --ws`));
+          finish(refusal(res.status, {}, res.headers.get("retry-after")));
+        })
+        .catch(() => miss(` (and ${target.origin} did not answer why)`));
+    };
+    arm();
+    /** @param {number} status @param {any} body @param {string | null} [retryAfter] the refusal's Retry-After, in seconds or a date */
+    const refusal = (status, body, retryAfter = null) => {
+      const hint = status === 401 || status === 403 ? refusedHint(url, flags) : "";
+      const err = new HttpError(`socket → HTTP ${status}${hint}`, status, body ?? {});
+      if (retryAfter) /** @type {any} */ (err).retryAfterMs = retryAfterMs(new Response(null, { headers: { "retry-after": retryAfter } }), RETRY_AFTER_KEPT_S);
+      return err;
+    };
+    sock.addEventListener("open", () => {
+      opened = true;
+      socketMisses.delete(seen);
+      sock.send(JSON.stringify({ type: "follow", id: "follow", run: runId }));
+    });
+    sock.addEventListener("message", (/** @type {any} */ m) => {
+      /** @type {any} */
+      let f;
+      try {
+        f = JSON.parse(String(m.data));
+      } catch {
+        return;
+      }
+      if (f?.type === "reply" && f.id === "follow" && f.status !== 200) return finish(refusal(Number(f.status), f.body, f.headers?.["retry-after"]));
+      if (f?.type === "end" && f.run === runId) {
+        if (f.reason === "refused") return finish(refusal(Number(f.status), f.body, f.headers?.["retry-after"]));
+        if (f.reason === "done") return finish(null, last);
+        return finish(last && !isLive(last) ? null : new StreamEnded(), last);
+      }
+      if (f?.type !== "event" || f.run !== runId) return;
+      if (f.event === "run") {
+        // As on the stream: only a record of this run with one of the platform's statuses is a frame (FOL-563).
+        if (!isCloudRunRecord(f.data, runId)) return;
+        last = f.data;
+        try {
+          printNew(last, seen, open, print);
+          /** @type {any} */ (print).onContact?.();
+          /** @type {any} */ (print).onRun?.(last);
+        } catch {
+          // a frame that cannot be printed does not end the watch
+        }
+        arm();
+      } else if (f.event === "done") finish(null, last);
+    });
+    sock.addEventListener("close", (/** @type {any} */ e) => {
+      if (settled) return;
+      const status = /** @type {Record<number, number>} */ (SOCKET_CLOSE_STATUS)[e.code];
+      if (status) return finish(refusal(status, { error: String(e.reason ?? "") }));
+      if (opened) return finish(last && !isLive(last) ? null : new StreamEnded(), last);
+      notOpened();
+    });
+  });
+}
+
 /**
  * Follow a run on a platform: the same server-sent events the dashboard's
  * run page reads, printed as they land. Resolves with the finished run.
@@ -4800,7 +4949,8 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
     if (lastWhy && lostFor()) throw giveUp(lastWhy, lastStatus);
     try {
       note("cloud_stream_open", { attempt });
-      const run = await streamOnce(url, flags, ws, runId, seen, open, { skipResult, quiet, onRun, onContact: contact, until: () => lastGood + budget });
+      // --ws (FOL-687): the same follow over the run socket instead of the SSE stream.
+      const run = await (flags.ws === true ? socketOnce : streamOnce)(url, flags, ws, runId, seen, open, { skipResult, quiet, onRun, onContact: contact, until: () => lastGood + budget });
       // holdOpen: the caller reads the run once more when the stream ended
       // with it still live, and flushes after — a start flushed here would
       // print a second time when that read brings its completion (Codex).
