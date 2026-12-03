@@ -49,7 +49,7 @@ import { CLOUD_JOBS_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoo
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
-import { usd as fmtUsd } from "./money.mjs";
+import { usd as fmtUsd, moneyAt } from "./money.mjs";
 
 // NO_COLOR (no-color.org) turns the escapes off — for a log file, a CI
 // job, or a test that wants to match what a person reads. The tests had
@@ -1949,7 +1949,8 @@ function assertCredentials() {
 
 async function runTarget(target, flags) {
   if (!target) throw new Error("what should I run? try `foldrun run <agent>` or `foldrun run <flow>`");
-  const { startFlowRun, loadFlow, listAgents, readRun } = await core();
+  const coreApi = await core();
+  const { startFlowRun, loadFlow, listAgents, readRun } = coreApi;
   const T = "default";
   const P = "workspace";
   const name = target.replace(/^flow:/, "");
@@ -1972,6 +1973,14 @@ async function runTarget(target, flags) {
   // are moved under runs/<id>/test-writes/ after each step.
   // --fresh (FOL-668): every reuse: step runs, looking up no kept answer; its answers are still kept.
   const opts = { ...(flags.test === true ? { test: true } : {}), ...(flags.fresh === true ? { fresh: true } : {}) };
+  // --budget <usd> | none (FOL-669): this run's own budget, over the flow's.
+  const budget = budgetFlag(flags.budget);
+  if (budget !== undefined && !asFlow) throw new Error("--budget is for flows: a run's budget asks between its steps, and an agent run is one step");
+  // The runner that holds a run's budget ships in @foldrun/core with FOL-669;
+  // an older one would drop the argument and run with no budget at all.
+  if (budget !== undefined && typeof coreApi.effectiveBudget !== "function") {
+    throw new Error("--budget on a run here needs a newer @foldrun/core than this CLI carries — `foldrun invoke <flow> --budget …` holds it on the platform; nothing was started");
+  }
   let run;
   if (asFlow) {
     const flow = loaded;
@@ -1981,7 +1990,7 @@ async function runTarget(target, flags) {
           i === 0 ? { ...s, instruction: `${s.instruction}\n\n<run_task>\n${flags.task}\n</run_task>` } : s,
         )
       : flow.steps;
-    run = startFlowRun(T, P, steps, flow.name, flow.model, [], null, null, opts);
+    run = startFlowRun(T, P, steps, flow.name, flow.model, [], null, null, opts, budget);
   } else {
     run = startFlowRun(T, P, [{ agent: name, instruction: flags.task ?? "", group: 1, optional: false }], `cli:${name}`, null, [], null, null, opts);
   }
@@ -2002,7 +2011,18 @@ async function runTarget(target, flags) {
       );
       return ok ? 0 : 1;
     }
-    if (current.status === "awaiting-approval") {
+    if (current.status === "awaiting-approval" && current.steps.some(budgetHeld)) {
+      flushCalls(open);
+      // FOL-669: the run has spent its budget and asks before its next
+      // group. In-process, nobody else can answer: ask here on a terminal,
+      // and without one stop it — never continue unasked.
+      // A stop: the runner ends the run and the loop prints it.
+      if ((await answerBudgetGate(current, flags)) === "stuck") return 2;
+      continue;
+    }
+    // Only a step waiting on a person ends this: a budget gate just answered
+    // leaves the run awaiting-approval until the driver takes the answer.
+    if (current.status === "awaiting-approval" && current.steps.some((s) => s.status === "awaiting-approval")) {
       flushCalls(open);
       console.log(`\n  ${c.amber("paused")} — this flow needs a human. Approve it in the dashboard.\n`);
       return 2;
@@ -6209,6 +6229,10 @@ async function invoke(target, flags, layout) {
   if (flags.context !== undefined && typeof flags.context !== "string") throw new Error("which conversation? `--context <id>`");
   const files = await runInputs(url, flags, ws);
   const allowedHosts = allowedHostsFlag(flags["allowed-hosts"]);
+  const budget = budgetFlag(flags.budget);
+  // An older platform ignores a body field it does not know: the run would
+  // start with no budget at all. Ask first, and start nothing if it cannot.
+  if (budget !== undefined) await assertPlatformHoldsBudget(url, flags);
   let body;
   try {
     body = await remoteCall(url, flags, `/v1/workspaces/${ws}/flows/${target}/run${wait}`, {
@@ -6239,6 +6263,9 @@ async function invoke(target, flags, layout) {
         // --allowed-hosts a,b (FOL-695): every step held to these hosts;
         // `none` (or "") holds it to no host.
         ...(allowedHosts !== undefined ? { allowedHosts } : {}),
+        // --budget <usd> | none (FOL-669): this run's own budget, over the
+        // flow's; once spent, the run asks before its next step.
+        ...(budget !== undefined ? { budget } : {}),
       }),
     });
   } catch (err) {
@@ -12413,17 +12440,127 @@ async function confirmed(flags, verb, question, expect) {
   return expect === undefined ? /^y(es)?$/i.test(answer) : answer === expect;
 }
 
-/** The steps of a run that are parked on a PERSON — not on a `wait: event`. */
+/** A step held by a run's budget gate nobody has answered (FOL-669). */
+const budgetHeld = (step) => step.status === "awaiting-approval" && !!step.budgetGate && !step.budgetGate.answeredAt;
+
+/** The steps of a run that are parked on a PERSON — not on a `wait: event`
+ *  (a budget gate is a person's, whatever the step also says). */
 const waitingSteps = (run) =>
   (run.steps ?? [])
     .map((s, i) => ({ step: s, index: i }))
-    .filter(({ step }) => step.status === "awaiting-approval" && step.waitFor !== "event");
+    .filter(({ step }) => step.status === "awaiting-approval" && (step.waitFor !== "event" || budgetHeld(step)));
 
 /** The steps of a run parked on `wait: event` — what `approve --payload` releases. */
 const eventSteps = (run) =>
   (run.steps ?? [])
     .map((s, i) => ({ step: s, index: i }))
-    .filter(({ step }) => step.status === "awaiting-approval" && step.waitFor === "event");
+    .filter(({ step }) => step.status === "awaiting-approval" && step.waitFor === "event" && !budgetHeld(step));
+
+/** `--budget <usd>` or `--budget none` (FOL-669): a number of USD, null for
+ *  none, undefined when not given. */
+/** Does this platform hold a run's own budget (FOL-669)? Its OpenAPI
+ *  document (open, no sign-in) lists `budget` on a flow start. Refuses
+ *  before anything starts when it does not, or cannot be asked. */
+async function assertPlatformHoldsBudget(url, flags) {
+  /** @type {any} */
+  let doc = null;
+  try {
+    const res = await remoteFetch(url, "/v1/openapi.json", {}, { seconds: timeoutSeconds(flags) });
+    if (res.ok) doc = JSON.parse(await res.text());
+  } catch {
+    doc = null;
+  }
+  const start = doc?.paths?.["/v1/workspaces/{workspace}/flows/{flow}/run"]?.post;
+  const props = start?.requestBody?.content?.["application/json"]?.schema?.properties;
+  if (!props || !("budget" in props)) {
+    throw new Error(`${new URL(url).host} does not hold a run's own budget yet (its API lists no budget on a flow start) — nothing was started. Run it without --budget, or set budget: in the flow`);
+  }
+}
+
+export function budgetFlag(v) {
+  if (v === undefined) return undefined;
+  if (v === true) throw new Error("--budget needs an amount in USD, or none — `--budget 2`");
+  if (/^(none|unlimited|off)$/i.test(String(v))) return null;
+  const n = Number(String(v).replace(/^\$/, ""));
+  if (!Number.isFinite(n) || n < 0.01 || n > 100000) throw new Error(`--budget: "${v}" is not an amount in USD from 0.01 to 100000, or none`);
+  return Math.round(n * 100) / 100;
+}
+
+/** A local run at its budget gate (FOL-669): on a terminal, ask more / once
+ *  / stop and decide through core; with no terminal, stop ("nobody to ask"). */
+async function answerBudgetGate(run, flags) {
+  const { decideApproval } = await core();
+  const gate = run.steps.find(budgetHeld).budgetGate;
+  const what = gate.steps === 1 ? "its next step" : `its next ${gate.steps} steps`;
+  console.log(`\n  ${c.amber("⏸")} the run has spent ${gateMoney(gate.spentUsd, gate)} of its ${gateMoney(gate.ceilingUsd, gate)} budget — it asks before it starts ${what}`);
+  const decide = async (decision, extra = {}) => {
+    try {
+      // A continue goes as a person nobody has named: core reads the flow's
+      // approvers: when it decides, so a list added while the prompt waited
+      // still holds. A stop needs no one named.
+      const actor = decision === "approve" ? { actor: { email: null, role: null } } : {};
+      await decideApproval("default", "workspace", run.id, { decision, gate: gate.id, who: "you, at the terminal", by: "at the terminal", ...actor, ...extra });
+      return true;
+    } catch (err) {
+      console.log(`  ${c.red(err instanceof Error ? err.message : String(err))}`);
+      return false;
+    }
+  };
+  // A flow that names approvers: wants a known person; a terminal is not one,
+  // so here it can only stop (on the platform an approver answers it).
+  const { loadFlow } = await core();
+  const approvers = loadFlow("default", "workspace", run.flow)?.approvers ?? [];
+  if (approvers.length) {
+    console.log(`  ${c.dim(`this flow names approvers: (${approvers.join(", ")}) — a terminal cannot continue it; stopping it here`)}`);
+    return (await decide("reject", { reason: "approvers: named, nobody here may continue it" })) ? "stopped" : "stuck";
+  }
+  if (!(process.stdin.isTTY && process.stdout.isTTY)) {
+    console.log(`  ${c.dim("nobody to ask (no terminal) — stopping it here; raise the flow's budget: or pass --budget")}`);
+    return (await decide("reject", { reason: "nobody to ask" })) ? "stopped" : "stuck";
+  }
+  for (;;) {
+    const answer = (await promptVisible(`  continue with more (an amount in ${gate.creditsPerUsd > 0 ? "credits" : "USD"}), once (o), or stop (s)? `)).trim().toLowerCase();
+    if (/^s(top)?$/.test(answer)) {
+      if (await decide("reject")) return "stopped";
+      continue;
+    }
+    if (/^o(nce)?$/.test(answer)) {
+      if (await decide("approve")) return "once";
+      continue;
+    }
+    const n = raiseToUsd(answer, gate);
+    if (n !== null) {
+      if (await decide("approve", { raise: n })) return "raised";
+      continue;
+    }
+    console.log(`  ${c.dim("an amount such as 2, o for once, or s to stop")}`);
+  }
+}
+
+/** An amount typed for a raise, in USD for the API: credits at the gate's
+ *  rate when it shows credits (the console's billing.credits_per_usd), "$3"
+ *  always dollars; dollars when the gate has no rate. Null: not an amount. */
+export function raiseToUsd(v, gate) {
+  const text = String(v).trim();
+  const dollars = text.startsWith("$");
+  const n = Number(text.replace(/^\$/, "").replace(/,/g, "").replace(/\s*credits?$/i, ""));
+  if (!text || !Number.isFinite(n) || n <= 0) return null;
+  const rate = gate?.creditsPerUsd > 0 ? gate.creditsPerUsd : null;
+  const amount = rate !== null && !dollars ? n / rate : n;
+  return amount >= 0.01 ? amount : null;
+}
+
+/** How an amount reads at a gate's rate: "240 credits", else "$2.40". */
+const gateMoney = (usd, gate) => moneyAt(usd, gate?.creditsPerUsd);
+
+/** `--raise <amount>` on approve (FOL-669): continue a budget gate with more. */
+function raiseFlag(v, gate) {
+  if (v === undefined) return undefined;
+  const n = v === true ? null : raiseToUsd(v, gate);
+  const credits = gate?.creditsPerUsd > 0;
+  if (n === null) throw new Error(`--raise needs an amount in ${credits ? "credits (or $ for dollars)" : "USD"}, worth at least $0.01 — \`foldrun approve <run-id> --raise ${credits ? "300" : "3"}\``);
+  return n;
+}
 
 // ------------------------------------------------------------- approvals
 
@@ -12941,6 +13078,13 @@ async function approvalsCmd(flags) {
     console.log(
       `  ${c.amber("⏸")} ${c.bold(a.runId)}  ${a.workspace} · ${a.flow}  ${c.dim(`waiting ${ago(a.waitingSince)}`)}`,
     );
+    if (a.budget) {
+      // FOL-669: a budget gate — one line for the group it holds.
+      console.log(`      ${c.dim(`budget gate · spent ${gateMoney(a.budget.spentUsd, a.budget)} of ${gateMoney(a.budget.ceilingUsd, a.budget)} · holds ${a.budget.steps} step${a.budget.steps === 1 ? "" : "s"}`)}`);
+      console.log(`      ${c.dim(`\`foldrun approve ${a.runId} --raise <${a.budget.creditsPerUsd > 0 ? "credits" : "usd"}>\` continues with more, \`foldrun approve ${a.runId}\` once, \`foldrun reject ${a.runId}\` stops`)}`);
+      console.log();
+      continue;
+    }
     console.log(`      ${c.dim(`step ${a.step + 1} · ${a.agent}${a.asked ? "" : " · no ask:, so its instruction"}`)}`);
     for (const line of wrap(a.question, 84)) console.log(`      ${line}`);
     const preview = step?.previewFiles ?? step?.preview ?? [];
@@ -12999,6 +13143,39 @@ async function decideCmd(decision, runId, flags, layout) {
   }
   const chosen = only === null ? waiting : waiting.filter(({ index }) => index === only);
   const note = typeof flags.note === "string" ? flags.note : undefined;
+  // FOL-669: a budget gate is answered by naming it — the whole group it
+  // holds, once (no --raise), with more (--raise), or stopped (reject).
+  const gate = chosen.find(({ step }) => budgetHeld(step))?.step.budgetGate;
+  const raise = raiseFlag(flags.raise, gate);
+  if (raise !== undefined && (!gate || decision !== "approve")) {
+    throw new Error(decision !== "approve" ? "--raise goes with approve — `foldrun reject` stops the run" : `${runId} is not waiting at a budget gate — --raise answers one`);
+  }
+  if (gate && payload === undefined && !onEvent) {
+    const next = raise !== undefined ? Math.round((Math.max(gate.spentUsd, gate.ceilingUsd) + raise) * 100) / 100 : null;
+    console.log(`\n  ${c.bold(run.flow)}  ${c.dim(`${ws} · ${runId}`)}`);
+    console.log(`  ${c.amber("⏸")} the run has spent ${gateMoney(gate.spentUsd, gate)} of its ${gateMoney(gate.ceilingUsd, gate)} budget — it asks before it starts ${gate.steps === 1 ? "its next step" : `its next ${gate.steps} steps`}`);
+    console.log(
+      decision === "reject"
+        ? `\n  ${c.dim("stopping ends the run here: the held steps are skipped and the run fails (over budget).")}`
+        : next !== null
+          ? `\n  ${c.yellow("!")} continuing with ${gateMoney(raise, gate)} more: the budget becomes ${gateMoney(next, gate)}.`
+          : `\n  ${c.yellow("!")} continuing once: ${gate.steps === 1 ? "this step runs" : "these steps run"}; the budget stays ${gateMoney(gate.ceilingUsd, gate)}, so the run asks again before its next group if it is still over.`,
+    );
+    if (decision === "approve" && !(await confirmed(flags, "continuing", `type the run id to continue (${runId}): `, runId))) {
+      console.log(`\n  ${c.dim("nothing answered")}\n`);
+      return 1;
+    }
+    const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ decision, gate: gate.id, ...(raise !== undefined ? { raise } : {}), ...(note && decision === "reject" ? { reason: note } : {}) }),
+    });
+    const count = Array.isArray(answer.steps) ? answer.steps.length : gate.steps;
+    console.log(
+      `\n  ${decision === "approve" ? c.green("✓") : c.red("✗")} ${decision === "approve" ? (next !== null ? `continued with more — budget ${gateMoney(next, gate)}` : "continued once") : "stopped at the budget gate"} (${count} step${count === 1 ? "" : "s"}) · ${runId}` +
+        `\n  ${c.dim(`foldrun report ${runId} --to ${ws} — or logs ${runId} --to ${ws} --follow`)}\n`,
+    );
+    return 0;
+  }
 
   console.log(`\n  ${c.bold(run.flow)}  ${c.dim(`${ws} · ${runId}`)}`);
   for (const { step, index } of chosen) {

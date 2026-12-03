@@ -17,3 +17,12 @@ export function usd(n, dp = 2) {
   const zero = !/[1-9]/.test(fixed);
   return `${v < 0 && !zero ? "−" : ""}$${grouped}${frac === undefined ? "" : `.${frac}`}`;
 }
+
+/** An amount at a rate of credits per USD (the console's
+ *  billing.credits_per_usd, as a budget gate carries it — FOL-669):
+ *  "1,240 credits"; with no rate, "$12.40". The rate is never written here. */
+export function moneyAt(usd, rate) {
+  if (!(typeof rate === "number" && Number.isFinite(rate) && rate > 0)) return `$${usd.toFixed(2)}`;
+  const n = Math.round(usd * rate);
+  return `${n.toLocaleString("en-US")} ${n === 1 ? "credit" : "credits"}`;
+}
