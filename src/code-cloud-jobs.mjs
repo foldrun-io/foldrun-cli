@@ -88,22 +88,64 @@ export function cloudUnseenNote(id, ws, why) {
   return `Lost sight of this run (${why}). That says nothing about the run: it may still be running, and it was NOT stopped. \`foldrun runs ${id} --to ${ws}\` shows what it is doing; \`foldrun stop ${id} --to ${ws}\` stops it if the person wants that. Do not start it again unless the person asks.`;
 }
 
-/** The tasks a cloud_jobs call names, or why they cannot be run. */
-export function cloudTasks(/** @type {unknown} */ input) {
+/** The most repositories one job takes beside its own (FOL-566). */
+export const CLOUD_WITH_CEILING = 8;
+
+/** A path as cloud_jobs takes one: plain text, not empty; "" when it is not one. @param {unknown} p */
+const pathOf = (p) => (typeof p === "string" && p.trim() && !/[\x00-\x1f\x7f-\x9f]/.test(p) ? p.trim() : "");
+
+/**
+ * A `with` list as cloud_jobs takes one (FOL-566): the repositories inside this folder a job gets beside its own.
+ * @param {unknown} w @returns {{ with: string[] } | { problem: string }}
+ */
+function withOf(w) {
+  if (!Array.isArray(w) || !w.length) return { problem: "with is a list of repositories inside this folder, relative to it (e.g. [\"foldrun-core\"]), each copied beside the job's own" };
+  if (w.length > CLOUD_WITH_CEILING) return { problem: `with names at most ${CLOUD_WITH_CEILING} repositories` };
+  const list = w.map(pathOf);
+  if (list.some((x) => !x)) return { problem: "each entry of with is a folder inside this one, relative to it, plain text (e.g. \"foldrun-core\")" };
+  return { with: list };
+}
+
+/**
+ * The tasks a cloud_jobs call names, or why they cannot be run. A task is its instruction, or (FOL-566)
+ * `{ task, path?, with? }`: the instruction with the repository it works in and the ones it takes beside it.
+ * `places` is each task's own path and with, as written (not yet the call's defaults).
+ * @param {unknown} input
+ * @returns {{ tasks: string[], places: Array<{ path?: unknown, with?: unknown }>, error?: undefined } | { error: string, tasks?: undefined, places?: undefined }}
+ */
+export function cloudTasks(input) {
   const raw = /** @type {{ tasks?: unknown }} */ (input ?? {}).tasks;
-  const tasks = Array.isArray(raw) ? raw.map((t) => (typeof t === "string" ? t.trim() : "")).filter(Boolean) : [];
-  if (!tasks.length || (Array.isArray(raw) && tasks.length !== raw.length)) return { error: "cloud_jobs needs tasks: a list of instructions, none empty" };
+  const items = Array.isArray(raw) ? raw : [];
+  /** @type {Array<{ path?: unknown, with?: unknown }>} */
+  const places = [];
+  const tasks = [];
+  for (const t of items) {
+    if (t && typeof t === "object" && !Array.isArray(t)) {
+      const o = /** @type {Record<string, unknown>} */ (t);
+      const odd = Object.keys(o).filter((k) => k !== "task" && k !== "path" && k !== "with");
+      if (odd.length) return { error: `a task is its instruction, or { task, path, with } — not ${odd.map((k) => JSON.stringify(k)).join(", ")}` };
+      tasks.push(typeof o.task === "string" ? o.task.trim() : "");
+      places.push({ ...(o.path !== undefined ? { path: o.path } : {}), ...(o.with !== undefined ? { with: o.with } : {}) });
+    } else {
+      tasks.push(typeof t === "string" ? t.trim() : "");
+      places.push({});
+    }
+  }
+  if (!tasks.length || tasks.some((t) => !t)) return { error: "cloud_jobs needs tasks: a list of instructions, none empty" };
   if (tasks.length > CLOUD_JOBS_CEILING) return { error: `one cloud_jobs call starts at most ${CLOUD_JOBS_CEILING} jobs (a guard against a runaway loop, not the platform's limit): start these ${CLOUD_JOBS_CEILING} now and the rest with another call` };
   if (tasks.some((t) => t.length > CLOUD_TASK_CHARS)) return { error: `each task must be under ${CLOUD_TASK_CHARS} characters` };
-  return { tasks };
+  return { tasks, places };
 }
 
 /**
  * A cloud_jobs call, read strictly: a batch to start (with the folder, or as
  * one of the project's agents without it), or a wait for the ones running.
+ * `places` (FOL-566): each task's repository and the ones beside it, the call's
+ * path and with filled in where the task names none; there only when a task
+ * names its own or the call has with, else `path` is every task's as before.
  * @param {unknown} input
  * @param {{ agents: string[], own: string } | null} cloud the project's agents, for a job without the folder
- * @returns {{ problem: string } | { wait: true } | { folder: boolean, tasks: string[], agent: string | null, description: string, path?: string, detach?: true }}
+ * @returns {{ problem: string } | { wait: true } | { folder: boolean, tasks: string[], agent: string | null, description: string, path?: string, places?: Array<{ path?: string, with?: string[] }>, detach?: true }}
  */
 export function cloudJobsInput(input, cloud) {
   const i = /** @type {any} */ (input && typeof input === "object" ? input : {});
@@ -124,10 +166,44 @@ export function cloudJobsInput(input, cloud) {
     if (typeof i.path !== "string" || !i.path.trim()) return { problem: "path is a folder inside this one, relative to it, e.g. \"repo-b\"" };
     if (/[\x00-\x1f\x7f-\x9f]/.test(i.path)) return { problem: "path holds a control character" };
   }
+  // FOL-566: repositories a job gets beside its own, for every task of the call that does not name its own.
+  /** @type {string[] | undefined} */
+  let callWith;
+  if (i.with !== undefined) {
+    if (i.folder === false) return { problem: "with goes with folder: true — it names repositories inside this folder copied beside the job's own" };
+    const w = withOf(i.with);
+    if ("problem" in w) return { problem: w.problem };
+    callWith = w.with;
+  }
   const t = cloudTasks(i);
   if (!t.tasks) return { problem: t.error ?? "no tasks" };
   const description = String(i.description ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-  if (i.folder !== false) return { folder: true, tasks: t.tasks, agent: null, description, ...(i.path !== undefined ? { path: String(i.path).trim() } : {}), ...detach };
+  const own = t.places.some((p) => p.path !== undefined || p.with !== undefined);
+  if (i.folder !== false) {
+    if (!own && !callWith) return { folder: true, tasks: t.tasks, agent: null, description, ...(i.path !== undefined ? { path: String(i.path).trim() } : {}), ...detach };
+    /** @type {Array<{ path?: string, with?: string[] }>} */
+    const places = [];
+    for (const [k, p] of t.places.entries()) {
+      /** @type {{ path?: string, with?: string[] }} */
+      const place = {};
+      if (p.path !== undefined) {
+        const got = pathOf(p.path);
+        if (!got) return { problem: `task ${k + 1}: path is a folder inside this one, relative to it, plain text (e.g. "repo-b")` };
+        place.path = got;
+      } else if (i.path !== undefined) place.path = String(i.path).trim();
+      // An empty list on a task: none beside it, whatever the call says (Codex).
+      if (Array.isArray(p.with) && !p.with.length) {
+        /* none */
+      } else if (p.with !== undefined) {
+        const w = withOf(p.with);
+        if ("problem" in w) return { problem: `task ${k + 1}: ${w.problem}` };
+        place.with = w.with;
+      } else if (callWith) place.with = callWith;
+      places.push(place);
+    }
+    return { folder: true, tasks: t.tasks, agent: null, description, ...(i.path !== undefined ? { path: String(i.path).trim() } : {}), places, ...detach };
+  }
+  if (own) return { problem: "a task's own path or with goes with folder: true — a job without the folder is sent no repository" };
   if (!cloud) return { problem: "folder: false runs the job as one of the project's agents, and the project has none yet" };
   // Shown whole before it leaves, so plain text only (Codex, FOL-258).
   if (t.tasks.some((x) => /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(x))) return { problem: "each task is plain text only (one holds a control character)" };
@@ -178,12 +254,13 @@ export function cloudEstimate(costs, n) {
 
 /**
  * The question's head line: how many jobs, where, what goes, what it costs.
- * @param {{ n: number, folder: boolean, ws: string, host: string, agent: string, estimate: string, repo?: string }} o `repo`: cloud_jobs' path, the repository inside the folder that goes instead of it (FOL-351)
+ * @param {{ n: number, folder: boolean, ws: string, host: string, agent: string, estimate: string, repo?: string, copies?: string[] }} o `repo`: cloud_jobs' path, the repository inside the folder that goes instead of it (FOL-351); `copies`: what goes when the tasks name their own repositories (FOL-566), one entry for each copy sent
  */
 export function cloudAskLine(o) {
   const many = o.n === 1 ? "1 cloud job" : `${o.n} cloud jobs, side by side`;
+  const what = o.copies?.length ? `${o.copies.length === 1 ? "a copy of " : `${o.copies.length} copies — `}${o.copies.join("; ")} — in this folder` : `a copy of ${o.repo ? `the repository ${o.repo} in this folder` : "this folder"}`;
   return o.folder
-    ? `${many}: sends a copy of ${o.repo ? `the repository ${o.repo} in this folder` : "this folder"} to ${o.ws} on ${o.host} and runs ${o.agent} there — ${o.estimate}`
+    ? `${many}: sends ${what} to ${o.ws} on ${o.host} and runs ${o.agent} there — ${o.estimate}`
     : `${many} in ${o.ws} on ${o.host} as its agent ${o.agent}, with that agent's own tools — only the text below is sent, no file of this folder — ${o.estimate}`;
 }
 
