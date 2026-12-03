@@ -24,3 +24,21 @@ for (const [label, over, expect] of [
     assert.match(r.out, expect);
   });
 }
+
+// FOL-658: each step's own money — charged once settled, its estimate until
+// then (the fixer's retries and the try still going in it), its token price
+// beside; an older platform sends neither and the token price shows alone.
+for (const [label, step, expect, not] of [
+  ["a settled step", { chargedUsd: 11.56, estimatedUsd: 11.56, costUsd: 11.56 }, /fixer\s+.*charged \$11\.5600, \$11\.5600 in tokens/, null],
+  ["a step still going", { chargedUsd: null, estimatedUsd: 8.76, costUsd: 5.3 }, /fixer\s+.*≈\$8\.7600 estimated, \$5\.3000 in tokens/, null],
+  ["an older platform", { costUsd: 5.3 }, /fixer\s+.*\$5\.3000/, /estimated ·|charged \$5/],
+] as const) {
+  test(`report shows each step's money — ${label}`, async () => {
+    const over = { chargedUsd: null, estimatedUsd: 9, settled: false, steps: [{ agent: "fixer", status: "running", events: [], result: null, ...step }] };
+    const s = await serve({ "/v1/workspaces/desk/runs/run-m1": () => run(over), "/v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }), "/v1/workspaces/desk/runs": () => ({ runs: [run(over)] }) });
+    const r = await at(s.url, "report", "run-m1", "--to", "desk");
+    s.close();
+    assert.match(r.out, expect);
+    if (not) assert.doesNotMatch(r.out, not);
+  });
+}

@@ -13871,6 +13871,17 @@ export function stepFailureLines(step) {
   return out;
 }
 
+/** A step's money in `foldrun report` (FOL-658): what it was charged once
+ *  the run settled, else its estimate so far, with the providers' price of
+ *  its tokens beside it; a platform from before sends neither, and the
+ *  token price shows alone as it did. */
+function stepMoneyLabel(step) {
+  const tokens = step.costUsd ? `${fmtUsd(step.costUsd, 4)} in tokens` : null;
+  if (typeof step.chargedUsd === "number") return [`charged ${fmtUsd(step.chargedUsd, 4)}`, tokens].filter(Boolean).join(", ");
+  if (typeof step.estimatedUsd === "number" && (step.estimatedUsd > 0 || step.costUsd)) return [`≈${fmtUsd(step.estimatedUsd, 4)} estimated`, tokens].filter(Boolean).join(", ");
+  return step.costUsd ? fmtUsd(step.costUsd, 4) : null;
+}
+
 async function reportCmd(runId, flags, layout) {
   const url = platformFor(flags, "report");
   if (!runId) throw new Error("which run? `foldrun report <run-id>` — `foldrun runs` lists them");
@@ -13923,7 +13934,7 @@ async function reportCmd(runId, flags, layout) {
       step.attempts > 1 ? `${step.attempts} attempts` : null,
       imageLabel(step),
       startupLabel(step),
-      step.costUsd ? fmtUsd(step.costUsd, 4) : null,
+      stepMoneyLabel(step),
       cachedLabel(cachedShare(step.tokens)),
       typeof step.turns === "number" ? `${step.turns} turn${step.turns === 1 ? "" : "s"}` : null,
       step.startedAt && step.finishedAt

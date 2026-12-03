@@ -628,6 +628,17 @@ quietly dropped: a breakdown that does not add up is worse than one that
 admits what it cannot place. `GET /v1/account/usage/history?days=` is the same
 thing as JSON.
 
+Inside one run, each step has its own money too (4 Dec 2026): on the run's
+page, in `foldrun report <run-id>`, and as `estimatedUsd` and `chargedUsd` on
+each step of `GET /v1/workspaces/<ws>/runs/<id>`. A step's estimate is its own
+calls to foldrun's models and tools as the door metered them (every retry,
+and the attempt still going) plus its share of the run's compute; once the
+run is settled, its charge is its calls' share of each "foldrun's models"
+line (wallet and plan credit apart; a waived line gives nothing) and its
+share of the run's own line. So "where did this run's money go" — the
+fixer's fourth try, the checkers it started — is read off the steps, not
+guessed from token counts.
+
 ## The Billing section
 
 Money is one subject, and the dashboard treats it as one section under the

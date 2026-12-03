@@ -97,8 +97,14 @@ Money on the overviews — Home, the desks list, a project's flows and
 agents, Observe, the runs list and a run's own page — is **credits charged**:
 the ledger's line for the run, one credit to a cent. A run the ledger has not
 settled yet shows its list price, marked estimated (`~` in the runs list,
-"est. charge" on its page). The provider's token cost is not the bill; it is
-on a run's page under the figure, and in Usage.
+"est. charge" on its page). On a run's own page that estimate is read from
+foldrun's model door call by call (4 Dec 2026): every model and tool call
+the run has finished — each retry, each `on-fail:` rescue and `sandbox: own`
+job, and the attempt still going, a step waiting on a person's answer
+included — at what each call is charged, plus the run's compute at the
+console's prices. Each step shows its own part in its header: `charged $…`
+once the run is settled, `≈ $…` until then. The provider's token cost is
+not the bill; it is in each step's tooltip, and in Usage.
 
 Every page counts runs the same way. **Completed** is a run that ran to the
 end without failing, whatever it found; the rate is completed out of
