@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [46.4.0] — 2026-12-03
+
+### New in the public API
+
+- the `--fixed-tools` flag
+- the `--stream` flag
+
+- feat(a2a): call/status --stream follow a task live; mcp --fixed-tools (FOL-684, FOL-225) (#537) ([08d98d7](https://github.com/foldrun-io/foldrun-cli/commit/08d98d7))
+
 ## [46.3.2] — 2026-12-03
 
 - test(worker): stop waiting once the stand-in's own handle says it exited (Codex) ([1afb3ee](https://github.com/foldrun-io/foldrun-cli/commit/1afb3ee))
