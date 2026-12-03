@@ -797,7 +797,8 @@ identifier starts one run, however many times and however many copies at
 once the sender sends it: the run itself is the claim, made under an id
 derived from the identifier, so a second copy finds it and is answered
 `200` with `started: false`, reason `duplicate` and the run it made —
-for as long as that run is kept (a run you delete is not started again).
+for as long as that run is kept (with a database, a run you delete is
+not started again; a single machine without one starts it again).
 A start that fails makes no run, so the sender's retry starts it. A
 delivery folded into a `debounce:` burst is remembered for twenty-four
 hours. It is a **name**, never an expression: nothing is computed,
