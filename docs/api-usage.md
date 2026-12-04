@@ -262,6 +262,9 @@ its calls for end customers.
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
 | `POST /v1/docs` | a library's current documentation, no model: [below](#server-tool-a-librarys-current-docs) |
 | `POST /v1/code`, `GET /v1/code/{id}` | a command in a fresh cloud sandbox, no model: [below](#server-tool-code-in-a-cloud-sandbox) |
+| `POST /v1/search`, `GET /v1/search/{id}` | a web search, no model: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
+| `POST /v1/fetch`, `GET /v1/fetch/{id}` | one web page's text, no model: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
+| `POST /v1/debate`, `GET /v1/debate/{id}` | a second opinion from another provider's model, no conversation: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
 
 Every tool is a short name under `/v1`, never the platform's name (29 Nov 2026):
 the older `/v1/foldrun/transcribe`, `/v1/foldrun/browse` and
@@ -342,6 +345,8 @@ earlier search or fetch), never one the model made up, and a URL carrying a
 credential only when a person wrote that credential. Search, fetch and the
 model all run on foldrun's own accounts; to use your own search or scraping
 service, give an agent its API (`apis:`, `mcpServers:`, `tools/`).
+The same search and fetch without a model are `POST /v1/search` and `POST
+/v1/fetch` ([tool routes](#tool-routes-search-fetch-and-debate-without-a-model)).
 
 The same search asked again by your account within ten minutes (same words,
 domain lists and location) may be answered from foldrun's short cache rather
@@ -363,6 +368,75 @@ with the call as a plain `tool_use` block, and no tool is charged. Every
 answer to such a request carries `foldrun-server-tools: none`, so a client can
 tell the gateway honoured it. `foldrun code` sends it when it summarises a
 conversation on its own.
+
+### Tool routes: search, fetch and debate without a model
+
+The web search, the web fetch and the debate are also routes of their own on
+the gateway, for an app or a script that wants the tool and no model: `POST
+$GATEWAY/v1/search`, `POST $GATEWAY/v1/fetch` and `POST $GATEWAY/v1/debate`,
+with the same key as `/v1/messages`. They run the same engines as the server
+tools above and below, and every one takes and answers one shape:
+
+```sh
+curl "$GATEWAY/v1/search" -H "x-api-key: $KEY" -H "content-type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"input": {"query": "What changed in Node 24?"}, "options": {"blocked_domains": ["example.com"]}}'
+```
+
+| Route | `input` | `options` | `result` |
+|---|---|---|---|
+| `POST /v1/search` | `query` (at most 400 characters) | `allowed_domains` or `blocked_domains` (a path narrows, with one `*` at most, in 200 characters), `user_location` | `{query, results: [{url, title, snippet, page_age}]}` |
+| `POST /v1/fetch` | `url`: any public `http(s)` address | `allowed_domains` or `blocked_domains` (the domain only), `max_chars` (1 to 100,000) | `{url, title, media_type, text, truncated, retrieved_at}` |
+| `POST /v1/debate` | `topic`, and optionally `position` and `context` (60,000 characters together) | `model` (`provider/model`) or `against` (your own model's provider, for the platform's choice of another), `max_tokens` (1024 to 16000) | `{model, text}` |
+
+The answer is `{id, tool, status, result | error, usage, expires_at}`.
+`status` is `succeeded` or `failed` once the call has ended: a search the
+engine refused, a page that could not be read or an empty debate answer is a
+`200` with `status: "failed"` and `error: {type, message}` (the server tools'
+own codes: `too_many_requests`, `url_not_accessible`, `unavailable`, …).
+`usage` is what was metered: `{requests}` for search and fetch,
+`{input_tokens, output_tokens}` for a debate.
+
+**Waiting.** A call waits up to `?wait=` seconds for its end (0 to 60,
+default 5). Ended in time: `200`. Not yet: `202` with `status: "running"`,
+`Location: /v1/<tool>/{id}` and `Retry-After`; read it with `GET` on that
+address (`?wait=` up to 60 there too, default 0) until it answers `200`. Only
+the key that started the call, under the same `x-foldrun-customer`, reads it;
+anyone else, and a call that answered `200` at once, gets `404`. An answer is
+kept a day. `wait=0` asks for the `202` at once. A caller that leaves only
+stops waiting: the call runs to its end and is charged as it ran. A call the
+gateway lost track of (the server running it stopped) ends `failed` with
+`outcome_unknown`: it is not run again, and it is not charged.
+
+**Refused before it runs** — a body that is not `{input, options}`, an unknown
+field, the key's rate (60 searches or fetches, 30 debates a minute; `429` with
+`Retry-After`), an account the plan and wallet cannot cover (`402`,
+`tool_refused`; a debate's own `payment_required`), a debate the gateway
+refuses before sending it (`too_many_requests`, `model_not_allowed`) — is the
+API's error body, with no `id`, and nothing is held; an `Idempotency-Key` sent
+with it is free again.
+
+**Retrying.** Send an `Idempotency-Key`: the same key (from the same API key,
+end customer and tool) answers the first call's answer again, with
+`idempotent-replayed: true` — the `200`, or the same `202` to poll — never a
+second search and never a second charge. The same key with another input is
+a `422` (`idempotency_conflict`); one still running before its first answer
+is a `409` (`in_progress`). Without a key, a call that ended inside its wait
+leaves nothing behind, and sending it again is a new call.
+
+**What it costs.** A search or a fetch is charged at the price of the server
+tool ([platform tools](budgets-and-billing#platform-tools)) when it worked,
+from your plan's allowance first, then the balance; one that failed costs
+nothing. A debate costs the second model's tokens at its own listed price,
+paid the same way, as [the debate tool](#server-tool-a-second-opinion-from-another-providers-model)
+does; it runs on foldrun's key for that provider, never on a Claude login.
+Polling is free.
+
+A fetch here has no conversation to take its URL from, so it reads any
+public address you name; a redirect is followed only inside your domain
+lists, and only to a URL whose credentials (a `user:password`, a
+`token=`-like query value) are the ones you wrote. To read a file (a PDF, an
+image, a recording) as text, use `POST /v1/workspaces/{ws}/storage/extract`.
 
 ### Server tool: a page in a cloud browser
 
@@ -674,6 +748,10 @@ adds `foldrun_debate_requests`. The request's top-level `usage` counts the
 first model's tokens only; the second model's are in its result block and on
 your usage page under its own model. Not offered to a run's own model calls
 yet (an agent's step): from an app, a script or the API.
+
+The same debate without a model to call it: `POST /v1/debate` with `{"input":
+{"topic", "position"?, "context"?}, "options": {"model" | "against",
+"max_tokens"?}}` ([tool routes](#tool-routes-search-fetch-and-debate-without-a-model)).
 
 ### Server tool: a code review from another provider's model
 

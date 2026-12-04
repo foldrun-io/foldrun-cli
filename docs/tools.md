@@ -616,6 +616,11 @@ account ([Using the API](api-usage#server-tool-a-librarys-current-docs)).
 There `library: "foldrun"` reads foldrun's own docs instead, free;
 `foldrun code` offers it to the model on turns on this computer.
 
+Web search and fetch, and a debate with another provider's model, are the
+same outside a run: `POST /v1/search`, `POST /v1/fetch` and `POST
+/v1/debate` on the gateway, no model needed, at the server tools' prices
+([Using the API](api-usage#tool-routes-search-fetch-and-debate-without-a-model)).
+
 Cloud code execution is the same idea for code: outside a run, the
 `code_run` server tool on `/v1/messages` and `POST /v1/code` run a bash
 command in a fresh foldrun sandbox with no network, charged at the compute

@@ -315,8 +315,9 @@ month's limit is reached).
 foldrun's own tools are priced per use, set by the operator and listed at
 `/v1/pricing` (`tools`). The prices below are charged per call on the API's
 server tools (`web_search`, `web_fetch`, `web_browse`, `docs_read` on
-`/v1/messages`), the cloud browser for a laptop (`/v1/browse`) and a
-library's docs (`/v1/docs`); a step's own web or docs tool in a run is paid
+`/v1/messages`), the same search and fetch as routes of their own
+(`/v1/search`, `/v1/fetch`), the cloud browser for a laptop (`/v1/browse`)
+and a library's docs (`/v1/docs`); a step's own web or docs tool in a run is paid
 as the run's compute instead. Extract is charged by what it read, wherever
 it runs: `/v1/extract`, a stored file's text, `foldrun_extract` on
 `/v1/messages`, an agent's `extract_text` and a run's inputs. Each call is paid from the
