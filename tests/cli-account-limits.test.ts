@@ -29,10 +29,10 @@ test("one GET; each limit, what is in use, every plan's figure, the account's ma
   assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/account/limits"]);
   assert.match(r.out, /plan\s+Starter/);
   assert.match(r.out, /Starter \*/);
-  assert.match(r.out, /API keys\s+2\s+2\s+5\s+20\s+100/);
-  assert.match(r.out, /projects\s+4\s+1\s+3\s+10\s+unlimited/);
-  assert.match(r.out, /shortest schedule\s+—\s+every 60 min\s+every 60 min\s+every 5 min\s+every 1 min/);
-  assert.match(r.out, /publish over A2A\s+0\s+no\s+no\s+yes\s+yes/);
+  assert.match(r.out, /API keys\s+2\s+5\s+2\s+5\s+20\s+100/);
+  assert.match(r.out, /projects\s+4\s+3\s+1\s+3\s+10\s+unlimited/);
+  assert.match(r.out, /shortest schedule\s+—\s+every 60 min\s+every 60 min\s+every 60 min\s+every 5 min\s+every 1 min/);
+  assert.match(r.out, /publish over A2A\s+0\s+no\s+no\s+no\s+yes\s+yes/);
   assert.match(r.out, /over the plan in projects/);
   assert.match(r.out, /foldrun billing plans/);
 });

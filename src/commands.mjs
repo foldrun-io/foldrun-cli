@@ -32666,16 +32666,19 @@ async function accountLimitsCmd(url, rest, flags) {
     return {
       name: LIMIT_TITLES[l.name] ?? l.name,
       used: l.used === null || l.used === undefined ? "—" : String(l.used),
+      yours: limitFigure(l.kind, l.allowed),
       over,
       cells: tiers.map((t) => limitFigure(l.kind, r.plans?.[t]?.[l.name])),
     };
   });
   const w = Math.max(5, ...rows.map((x) => x.name.length));
   const cw = tiers.map((t, i) => Math.max((TIER_TITLES[t] + (r.plan === t ? " *" : "")).length, ...rows.map((x) => x.cells[i].length)));
+  // "yours" is what holds the account: its plan's, or the operator's own figure.
+  const yw = Math.max(5, ...rows.map((x) => x.yours.length));
   console.log("");
-  console.log(`  ${pad("limit", w)}  ${pad("in use", 6)}  ${tiers.map((t, i) => pad(TIER_TITLES[t] + (r.plan === t ? " *" : ""), cw[i])).join("  ")}`);
+  console.log(`  ${pad("limit", w)}  ${pad("in use", 6)}  ${pad("yours", yw)}  ${tiers.map((t, i) => pad(TIER_TITLES[t] + (r.plan === t ? " *" : ""), cw[i])).join("  ")}`);
   for (const x of rows) {
-    console.log(`  ${pad(x.name, w)}  ${x.over ? c.amber(pad(x.used, 6)) : pad(x.used, 6)}  ${x.cells.map((v, i) => pad(v, cw[i])).join("  ")}`);
+    console.log(`  ${pad(x.name, w)}  ${x.over ? c.amber(pad(x.used, 6)) : pad(x.used, 6)}  ${c.bold(pad(x.yours, yw))}  ${x.cells.map((v, i) => pad(v, cw[i])).join("  ")}`);
   }
   const over = rows.filter((x) => x.over).map((x) => x.name);
   if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
