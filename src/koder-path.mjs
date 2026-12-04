@@ -71,7 +71,7 @@ function launcherOf(/** @type {string} */ p) {
     const text = fs.readFileSync(p, "utf8");
     if (!text.startsWith("#!")) return false;
     // The target quoted (spaces allowed) or bare (Codex: a path with a space in it).
-    const m = /exec\s+\S+\s+(?:"([^"]+[\\/]bin[\\/]koder\.mjs)"|'([^']+[\\/]bin[\\/]koder\.mjs)'|([^"'\s]+[\\/]bin[\\/]koder\.mjs))/.exec(text);
+    const m = /exec\s+(?:"[^"]+"|'[^']+'|\S+)\s+(?:"([^"]+[\\/]bin[\\/]koder\.mjs)"|'([^']+[\\/]bin[\\/]koder\.mjs)'|([^"'\s]+[\\/]bin[\\/]koder\.mjs))/.exec(text);
     const target = m ? m[1] ?? m[2] ?? m[3] : undefined;
     return target ? isFoldrunKoder(real(target)) : false;
   } catch {

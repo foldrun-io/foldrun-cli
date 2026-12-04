@@ -26022,12 +26022,23 @@ async function codeLocalTurn(s, text) {
     /** Cloud-overflow jobs wait on the turn's one result list: one at a time, so none takes another's answer (Codex). */
     let overflowChain = Promise.resolve();
     /** One `agent` call: a second conversation, here or in the cloud; its last answer is the result. */
+    /** Called when held turns come back, so a sub-agent waiting for some goes on. @type {Array<() => void>} */
+    let turnsFreed = [];
     const agentCall = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig) => {
       const hold = { n: 0 };
+      let ok = false;
       try {
-        return await agentCallBody(input, sig, hold);
+        const r = await agentCallBody(input, sig, hold);
+        ok = !r?.isError;
+        return r;
       } finally {
+        // One that failed or was stopped may have spent turns it never reported: its whole share counts as spent
+        // (Codex r2), so the cap holds; one that finished gave its own count and returns the rest.
+        if (!ok) agentTurns += hold.n;
         agentTurnsHeld -= hold.n;
+        const wake = turnsFreed;
+        turnsFreed = [];
+        for (const f of wake) f();
       }
     };
     const agentCallBody = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig, /** @type {{ n: number }} */ hold) => {
@@ -26044,6 +26055,9 @@ async function codeLocalTurn(s, text) {
         overflowChain = new Promise((r) => (done = () => r(undefined)));
         try {
           await before;
+          // Its answer is read from the turn's one result list: only while no other cloud job of the turn runs is
+          // the one it waits for its own (Codex r2).
+          if (cloudRunning(cloudJobs)) return { text: "Not started: this computer's memory is full, so this sub-agent would run as a cloud job, and another cloud job of this turn is still running. Wait for it (cloud_jobs with wait: true), then ask again, or do this part yourself.", isError: true };
           return await overflowJob(job, signal);
         } finally {
           done();
@@ -26056,6 +26070,8 @@ async function codeLocalTurn(s, text) {
           say: (line) => (questionOpen ? heldNotices.push(() => console.log(line)) : console.log(line)),
         });
       }
+      // Started beside others that hold the rest: wait for theirs to come back, never refused while some may (Codex r2).
+      while (AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld <= 0 && agentTurnsHeld > 0 && !signal.aborted) await new Promise((r) => turnsFreed.push(() => r(undefined)));
       const left = Math.min(AGENT_TURNS_EACH, AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld);
       hold.n = Math.max(0, left);
       agentTurnsHeld += hold.n;
