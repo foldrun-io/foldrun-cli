@@ -4086,7 +4086,9 @@ function codeToolLine(start, done, agent) {
 /** Where a call ran, at the end of its line: " · sandbox" green, " · outside sandbox" amber, " · cloud" cyan, the dot grey, normal weight; the words alone without colour. */
 function placeTag(/** @type {string} */ place) {
   if (!place) return "";
-  const hue = place === "outside sandbox" ? c.amber : c.grey;
+  // Each place its own colour, so where work runs is clear at a glance (owner, 4 Dec 2026: "clearly see if its
+  // runing in sanbox or out or in cloaud").
+  const hue = place === "outside sandbox" || place === "sandbox down" ? c.amber : place === "cloud" ? c.cyan : place === "sandbox" ? c.green : c.grey;
   return ` ${c.grey("·")} ${hue(place)}`;
 }
 
@@ -18427,7 +18429,13 @@ async function codeTurn(s, task, include = []) {
       },
     );
   };
-  const onInt = () => {
+  // soft: a typed exit — a stop already asked for is left to finish, never turned into "leave now" (Codex).
+  const onInt = (/** @type {unknown} */ soft = false) => {
+    // A stop that failed is sent again (stop() skips one on its way or taken) (Codex).
+    if (soft === true && cancel.asked) {
+      if (cancel.phase === "run") stop();
+      return;
+    }
     if (cancel.phase === "patch") {
       if (!cancel.asked) console.log(`\n  ${c.amber("not applying")} ${c.dim("— this turn's patch will be kept, not applied")}`);
       cancel.asked = true;
@@ -20486,7 +20494,7 @@ const QUEUE_HINT = "Enter or Tab: queue it for after the turn (/queue)";
  * Tab puts what is typed in the session's queue — sent as a message of its
  * own once this turn has finished (24 Nov 2026); on an empty line it takes
  * the last queued one back to edit.
- * @param {() => void} onInt
+ * @param {(soft?: boolean) => void} onInt
  * @param {(text: string) => void} [onSend]
  * @param {{ add: (text: string) => boolean | string, back: () => string | null }} [queue] add: false when it was not taken (it stays on the line)
  * @param {string} [initial] what is on the line already
@@ -20687,6 +20695,16 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
       // /update now|restart with Enter during any turn, here or in the cloud: queued for after it, never words for the agent (FOL-261).
       else if ((k === "\r" || k === "\n") && queue && alone && isRestartLine(text)) {
         if (queue.add(text.trim().replace(/\s+/g, " ").toLowerCase())) set("");
+      } else if ((k === "\r" || k === "\n") && alone && !pasted && leaveOnEnter && isLeave(text)) {
+        // exit, quit or /quit with Enter while a turn runs: stop the turn as Ctrl-C does, then leave — never words
+        // for the agent (owner, 4 Dec 2026: "when job is running exit dosnt stop and dosnt work").
+        const said = text.trim();
+        set("");
+        leaveAsked = leaveFor;
+        console.log(`  ${c.grey("›")} ${c.grey(clipLine(said))} ${c.dim("· stopping the turn, then leaving")}`);
+        // A soft stop: one already under way (Ctrl-C, SIGINT) is left to finish; never "leave now", which skips
+        // /quit's clean-up (Codex).
+        onInt(true);
       } else if ((k === "\r" || k === "\n") && alone && commandLine(text)) {
         // A /command with Enter is never words for the agent (FOL-380): it runs beside the turn, or is held for
         // after it — commandDuringTurn decides which. With no session to run it (none set), it is held. The
@@ -20800,7 +20818,7 @@ function keepDraft(s, text, reader) {
  * hid the draft for the whole turn: Enter there could not send it, and it came back joined to whatever was typed
  * since, on the prompt after. Left where it was when no keyboard is read here, or when it is too long for the line.
  * @param {any} s
- * @param {() => void} onInt
+ * @param {(soft?: boolean) => void} onInt
  * @param {((text: string) => void) | undefined} onSend
  * @param {(() => string | null) | undefined} [takeBack] the up arrow on an empty line takes back what Enter sent and was not read
  */
@@ -20881,6 +20899,14 @@ const commandLine = (/** @type {string} */ t) => commandDuringTurn(t, () => true
  * @type {((line: string) => "beside" | "after") | null}
  */
 let turnCommand = null;
+/** exit typed while a turn ran: the session (its object) that leaves once the turn has stopped. @type {object | null} */
+let leaveAsked = null;
+/** The open session, whose request a typed exit is. @type {object | null} */
+let leaveFor = null;
+/** Whether Enter on exit/quit leaves (a turn of an open session); off in other readers. */
+let leaveOnEnter = false;
+/** Where the open session works now, for the working row's right end: "sandbox", "outside sandbox", "cloud", or "". */
+let sessionPlace = () => "";
 /** The open session's queued messages, drawn as rows under the working row (owner, 4 Dec 2026: "be clearer"). @type {string[]} */
 let queuedItems = [];
 /** At most this many queued rows; the rest are counted on one more. */
@@ -21241,7 +21267,13 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     const secs = `${tickerSecs((Date.now() - since) / 1000)}${steps > 1 ? ` · ${steps} model steps` : ""}`;
     // Everything on one row, measured (Codex): spinner, word, time first;
     // then the rail, what it is doing, and the next message, as room allows.
-    let left = cols - displayWidth(`  ⠋ working ${secs}`);
+    // Where this session works, at the row's right end: sandbox, outside sandbox or cloud (owner, 4 Dec 2026).
+    // Shown only when it fits beside the spinner, word and time; a narrow screen keeps one row (Codex).
+    const whereAll = sessionPlace();
+    const whereFits = whereAll !== "" && cols - displayWidth(`  ⠋ working ${secs}`) - displayWidth(` · ${whereAll}`) - TAG_MARGIN >= 2;
+    const where = whereFits ? whereAll : "";
+    const whereW = where ? displayWidth(` · ${where}`) + TAG_MARGIN : 0;
+    let left = cols - displayWidth(`  ⠋ working ${secs}`) - whereW;
     const doingFull = tickerDoing(bareRow);
     const doing = doingFull && left > 12 ? clipCells(doingFull, Math.min(displayWidth(doingFull), left - 12)) : "";
     left -= displayWidth(doing);
@@ -21253,7 +21285,9 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // The rail in greys alone: the scanner a shade lighter than the track (owner, 2 Dec 2026: less colour).
     const bar = colour && left >= rail + 1 + 12 ? [...Array(rail)].map((_, k) => (Math.abs(k - pos) <= 1 ? c.white("━") : c.grey("─"))).join("") : "";
     if (bar) left -= rail + 1;
-    const head = `  ${c.grey(frames[frame % frames.length])} ${c.white("working")} ${bar ? `${bar} ` : ""}${c.grey(`${secs}${doing}`)}`;
+    const headText = `  ${c.grey(frames[frame % frames.length])} ${c.white("working")} ${bar ? `${bar} ` : ""}${c.grey(`${secs}${doing}`)}`;
+    const headW = displayWidth(`  ⠋ working ${bar ? `${"─".repeat(rail)} ` : ""}${secs}${doing}`);
+    const head = where ? `${headText}${" ".repeat(Math.max(1, cols - headW - whereW))}${placeTag(where)}` : headText;
     const t = typed();
     lastTyped = t;
     const caret = caretIn(t);
@@ -21346,8 +21380,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     left -= displayWidth(waiting);
     const room = left - displayWidth(" · next: ");
     const shownText = t && room > 8 ? clipCellsEnd(t, room) : "";
-    const row = `${head}${waiting ? c.grey(waiting) : ""}${shownText ? `${c.dim(" · next: ")}${shownText}` : ""}`;
-    const rowText = plainText(`${head}${waiting}${shownText ? ` · next: ${shownText}` : ""}`);
+    const row = `${headText}${waiting ? c.grey(waiting) : ""}${shownText ? `${c.dim(" · next: ")}${shownText}` : ""}`;
+    const rowText = plainText(`${headText}${waiting}${shownText ? ` · next: ${shownText}` : ""}`);
     lastList = listKey();
     paint(roomy ? ["", row, ...jobLines] : [row]);
     drawn = roomy ? ["", rowText, ...jobTexts] : [rowText];
@@ -24463,7 +24497,9 @@ async function codeLocalTurn(s, text) {
   const abort = new AbortController();
   const cancel = { asked: false, onAsk: new Set() };
   let stopTicker = () => {};
-  const onInt = () => {
+  // soft: a typed exit — a stop already asked for (Ctrl-C, SIGINT) is left to finish, never "leave now" (Codex).
+  const onInt = (/** @type {unknown} */ soft = false) => {
+    if (soft === true && cancel.asked) return;
     if (cancel.asked) {
       stopTicker();
       // The terminal as it was: paste marks off (type-ahead turned them on).
@@ -28512,7 +28548,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         console.log(`  ${c.grey("↑")} ${c.grey(!up.ready ? `foldrun ${up.version} is out — a major version, which may change what worked: /update now takes it (this conversation continues)` : `foldrun ${up.version} is ready — /update restart to use it (this conversation continues)`)}\n`);
       }
     }
-    let line = fromQueue ?? (await readCodeMessage(prompt, completer, s));
+    // Only this session's own request: one left by another session in this process is never taken (Codex).
+    let line = leaveAsked !== null && leaveAsked === s ? "/quit" : fromQueue ?? (await readCodeMessage(prompt, completer, s));
+    leaveAsked = null;
     if (/** @type {any} */ (line) === IDLE_COMPACT) {
       await idleCompactNow(s, remember);
       continue;
@@ -30398,6 +30436,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // The / list and @files under the input line while a turn runs: the prompt's own (FOL-434).
     turnSlash = () => prompt.slash;
     turnFiles = () => prompt.files;
+    leaveOnEnter = true;
+    // The sandbox refused to start this turn (FOL-616): never green (Codex).
+    sessionPlace = () => (s.mode === "cloud" ? "cloud" : s.sandboxOff === true ? "outside sandbox" : s.wallsDown ? "sandbox down" : "sandbox");
+    leaveAsked = null;
+    leaveFor = s;
     turnCommand = (t) => {
       const how = commandDuringTurn(t, (n) => prompt.slash.some((x) => x.name === n)) === "beside" ? "beside" : "after";
       if (how === "beside") {

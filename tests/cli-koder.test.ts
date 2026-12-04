@@ -146,7 +146,10 @@ test("the check: none, ours, or another program first on PATH", (t) => {
 test("a launcher script that runs foldrun's bin/koder.mjs (install-local.sh's Bun one) is ours; a big file or another script is not", { skip: process.platform === "win32" }, () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "koder-shim-"));
   const shim = path.join(d, "koder");
-  fs.writeFileSync(shim, '#!/bin/sh\nexec /opt/homebrew/bin/bun "/opt/homebrew/lib/node_modules/foldrun/bin/koder.mjs" "$@"\n', { mode: 0o755 });
+  // The target must really be foldrun's bin/koder.mjs (a package named foldrun): this checkout's, wherever the test
+  // runs (the Linux build machine has no /opt/homebrew).
+  const real = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "bin", "koder.mjs");
+  fs.writeFileSync(shim, `#!/bin/sh\nexec /usr/local/bin/bun "${real}" "$@"\n`, { mode: 0o755 });
   assert.equal(koderLine({ PATH: d }).ok, true);
   fs.writeFileSync(shim, "#!/bin/sh\nexec python3 -m koder \"$@\"\n", { mode: 0o755 });
   assert.equal(koderLine({ PATH: d }).ok, false);
