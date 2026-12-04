@@ -34575,7 +34575,7 @@ async function libraryCmd(positional, flags) {
     return 0;
   }
   if (verb === "new") {
-    // The Library page's New (POST /v1/library/<kind>): the platform writes
+    // A shared page's New (POST /v1/library/<kind>): the platform writes
     // the template — a blank one, a tool of a transport, or a gallery entry
     // under this name (--template).
     const { kind, rel: name } = split(spec);
