@@ -30,3 +30,14 @@ test("the accent is kept in koder's preferences; mono is the absence of one", as
     else process.env.FOLDRUN_HOME = was;
   }
 });
+
+test("the band's mark takes the accent; in black and white, the band's own text colour", async () => {
+  const { bandRows, allowAccent, rgbSgr } = await import("../src/terminal.mjs");
+  try {
+    allowAccent([255, 136, 0]);
+    assert.ok(bandRows([{ mark: "❯", text: "hi" }], 80)[0]!.includes(`\x1b[${rgbSgr([255, 136, 0], false)}m❯`));
+  } finally {
+    allowAccent(null);
+  }
+  assert.ok(bandRows([{ mark: "❯", text: "hi" }], 80)[0]!.includes("\x1b[38;5;255m❯"));
+});

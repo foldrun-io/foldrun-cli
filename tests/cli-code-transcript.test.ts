@@ -32,7 +32,8 @@ test("a band row prints no padding: its text, then EL paints the rest, at 80 and
       assert.ok(r.endsWith(`${ESC}[K${ESC}[0m`), "erase to the end of the row, in the band's colour");
     }
     assert.equal(strip(rows[0]!), "  ❯ hello there");
-    assert.match(rows[0]!, new RegExp(`${ESC}\\[${rgbSgr(HUE.violet, false).replace(/;/g, ";")}m❯`), "the mark keeps its violet");
+    // Black and white by default (owner, 4 Dec 2026): the mark in the band's own text colour.
+    assert.match(rows[0]!, new RegExp(`${ESC}\\[38;5;255m❯`), "the mark in the band's text colour, no accent");
   }
 });
 
