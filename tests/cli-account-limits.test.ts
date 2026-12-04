@@ -124,3 +124,19 @@ test("run length and lane (slice 4): minutes as min or h, the lane as a switch, 
   assert.match(r.out, /time it is parked \(an approval, a wait:, room to start\) is not counted/);
   assert.doesNotMatch(r.out, /over the plan/);
 });
+
+test("API rate (slice 5): a multiple of the base", async () => {
+  const r5 = (x: number) => ({ api_rate: x });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      plan: "pro",
+      limits: [{ name: "api_rate", kind: "amount", unit: "×", per: "account", allowed: 3, used: null }],
+      plans: { wallet: r5(1), starter: r5(1), pro: r5(3), max: r5(10) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /API rate\s+—\s+3×\s+1×\s+1×\s+3×\s+10×/);
+});
