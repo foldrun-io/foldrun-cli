@@ -33255,7 +33255,7 @@ async function accountLimitsCmd(url, rest, flags) {
     const over = (l.kind === "count" || l.kind === "amount") && typeof l.used === "number" && typeof l.allowed === "number" && l.used > l.allowed;
     return {
       name: LIMIT_TITLES[l.name] ?? l.name,
-      used: l.used === null || l.used === undefined ? "—" : l.kind === "amount" ? limitFigure(l.kind, l.used, l.unit) : String(l.used),
+      used: l.used === null || l.used === undefined ? "—" : l.kind === "amount" ? limitFigure(l.kind, l.usedAmount ?? l.used, l.unit) : String(l.used),
       yours: limitFigure(l.kind, l.allowed, l.unit),
       over,
       cells: tiers.map((t) => limitFigure(l.kind, r.plans?.[t]?.[l.name], l.unit)),
