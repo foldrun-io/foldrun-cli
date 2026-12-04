@@ -156,3 +156,20 @@ test("storage included (slice 8): GB, 0 on the wallet", async () => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /storage included\s+—\s+2 GB\s+0 GB\s+2 GB\s+5 GB\s+25 GB/);
 });
+
+test("Fable models (slice 7): a switch, Max only", async () => {
+  const f = (x: boolean) => ({ fable_models: x });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      plan: "pro",
+      limits: [{ name: "fable_models", kind: "switch", per: "account", allowed: false, used: null }],
+      plans: { wallet: f(false), starter: f(false), pro: f(false), max: f(true) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Fable models\s+—\s+no\s+no\s+no\s+no\s+yes/);
+  assert.doesNotMatch(r.out, /over the plan/);
+});
