@@ -2323,13 +2323,17 @@ test("a ticker started while another is drawn takes it down: stopped in any orde
 const visible = (s: string) => s.replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, "");
 const ident = (x: string) => x;
 
-test("FOL-636: every place tag ends in one column; a long summary wraps under its first word; a narrow screen puts the tag on its own row; no terminal keeps the plain end", async () => {
+test("FOL-636: every place tag starts in one column (owner, 4 Dec 2026: 'all in one column clean'); a long summary wraps under its first word; a narrow screen puts the tag on its own row; no terminal keeps the plain end", async () => {
   const { taggedLine, wrapWords } = await import("../src/commands.mjs");
   // Short and long lines at 60 columns: the tag ends one cell from the edge on both.
   const a = visible(taggedLine("  ● Run", "npm test", ident, "  2.4s", "sandbox", 60));
   const b = visible(taggedLine("  ● Read docs", "react", ident, "", "outside sandbox", 60));
-  assert.equal(a, `  ● Run npm test  2.4s${" ".repeat(59 - "  ● Run npm test  2.4s".length - " · sandbox".length)} · sandbox`);
-  assert.equal(a.length, 59);
+  // The column is as wide as the widest place (" · outside sandbox", 18): every tag starts at 59 - 18 = 41.
+  const col = 59 - " · outside sandbox".length;
+  assert.equal(a, `  ● Run npm test  2.4s${" ".repeat(col - "  ● Run npm test  2.4s".length)} · sandbox`);
+  assert.equal(a.indexOf(" · sandbox"), col);
+  assert.equal(b.indexOf(" · outside sandbox"), col);
+  assert.equal(visible(taggedLine("  ● Run", "x", ident, "", "cloud", 60)).indexOf(" · cloud"), col);
   assert.equal(b.length, 59);
   assert.ok(b.endsWith(" · outside sandbox"));
   // Too long for the room before the tag: the first row keeps the tag at the edge, the rest goes on under the summary's start.
@@ -2347,7 +2351,7 @@ test("FOL-636: every place tag ends in one column; a long summary wraps under it
   assert.deepEqual(words, "git log --oneline --decorate --graph --all and a lot more words to wrap here 12s".split(" "));
   // Too narrow for a short summary beside the tag: the tag on a row of its own, right-aligned.
   const narrow = visible(taggedLine("  ● Run", "npm test", ident, "", "cloud", 20)).split("\n");
-  assert.deepEqual(narrow, ["  ● Run npm test", `${" ".repeat(19 - " · cloud".length)} · cloud`]);
+  assert.deepEqual(narrow, ["  ● Run npm test", `${" ".repeat(19 - " · outside sandbox".length)} · cloud`]);
   // No terminal (cols 0): the plain end, no padding.
   assert.equal(visible(taggedLine("  ● Run", "npm test", ident, "  2.4s", "sandbox", 0)), "  ● Run npm test  2.4s · sandbox");
   // No place: no tag, no padding.
@@ -2469,12 +2473,13 @@ test("FOL-636 on a terminal: tool tags in one column at the screen's width, a lo
     const rows = screen.split("\n").map((l) => l.replace(/\r$/, "").split("\r").at(-1) ?? "");
     const short = rows.find((l) => /● Search the web node /.test(l));
     assert.ok(short, screen);
+    // The tag column is as wide as " · outside sandbox": "cloud" starts there, spaces after it (owner, 4 Dec 2026).
     assert.match(short, /^ {2}● Search the web node {2,}· cloud$/, JSON.stringify(short));
-    assert.equal(short.length, 59, "the tag ends one cell from the edge of a 60-column screen");
+    assert.equal(short.indexOf(" · cloud"), 59 - " · outside sandbox".length);
     const i = rows.findIndex((l) => /● Search the web how /.test(l));
     assert.ok(i >= 0, screen);
-    assert.equal(rows[i].length, 59, `the long one's tag in the same column: ${JSON.stringify(rows[i])}`);
-    assert.ok(rows[i].endsWith(" · cloud"));
+    assert.ok(rows[i].trimEnd().endsWith(" · cloud"));
+    assert.equal(rows[i].indexOf(" · cloud"), short.indexOf(" · cloud"), "both tags start in one column");
     // The rest of the query on the rows under it, indented under its first word, no word cut.
     const indent = "  ● Search the web ".length;
     const more: string[] = [];

@@ -4092,6 +4092,16 @@ function placeTag(/** @type {string} */ place) {
   return ` ${c.grey("·")} ${hue(place)}`;
 }
 
+/** The tag column's width: every tag as wide as the widest place, so all start in one column (owner, 4 Dec 2026: "all
+ *  in one column clean"). @param {string} place */
+function tagCellW(place) {
+  return Math.max(displayWidth(" · outside sandbox"), displayWidth(` · ${place}`));
+}
+/** A place tag in the tag column: placed at the column's start; nothing after it, so a line ends with its tag. @param {string} place */
+function placeCell(place) {
+  return placeTag(place);
+}
+
 /** Set for a script's turn (-p, stream-json in): its lines stay plain text, with no padding, even at a terminal (FOL-636). */
 let scriptedScreen = false;
 
@@ -4166,9 +4176,9 @@ export function wrapWords(words, first, rest) {
 export function taggedLine(head, words, paint, tail, place, cols = tagColumns()) {
   const said = words ? ` ${paint(words)}` : "";
   if (!place || !cols) return `${head}${said}${tail}${placeTag(place)}`;
-  const tag = placeTag(place);
+  const tag = placeCell(place);
   const right = Math.max(1, cols - TAG_MARGIN);
-  const tagW = displayWidth(` · ${place}`);
+  const tagW = tagCellW(place);
   const headW = displayWidth(plainText(head));
   const tailW = displayWidth(plainText(tail));
   const indent = " ".repeat(headW + 1);
@@ -4269,8 +4279,8 @@ function subWhy(res) {
 function padToTag(line, place, cols) {
   if (!place) return line;
   const used = displayWidth(plainText(line));
-  const tagW = displayWidth(` · ${place}`);
-  return `${line}${" ".repeat(Math.max(0, cols - used - tagW))}${placeTag(place)}`;
+  // `cols` is the screen's full width: the same column as the tool lines' and the working row's (Codex).
+  return `${line}${" ".repeat(Math.max(1, cols - TAG_MARGIN - tagCellW(place) - used))}${placeCell(place)}`;
 }
 
 /**
@@ -21262,7 +21272,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     writeFrame(parts);
   };
   const draw = (advance = true) => {
-    const cols = (process.stdout.columns || 80) - 1;
+    // The same width the tool lines use (a pty that reports 0 falls back on COLUMNS, then 80; Codex).
+    const cols = (tagColumns() || process.stdout.columns || 80) - 1;
     const steps = workingSteps?.() ?? 0;
     const secs = `${tickerSecs((Date.now() - since) / 1000)}${steps > 1 ? ` · ${steps} model steps` : ""}`;
     // Everything on one row, measured (Codex): spinner, word, time first;
@@ -21270,9 +21281,12 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // Where this session works, at the row's right end: sandbox, outside sandbox or cloud (owner, 4 Dec 2026).
     // Shown only when it fits beside the spinner, word and time; a narrow screen keeps one row (Codex).
     const whereAll = sessionPlace();
-    const whereFits = whereAll !== "" && cols - displayWidth(`  ⠋ working ${secs}`) - displayWidth(` · ${whereAll}`) - TAG_MARGIN >= 2;
+    // The tag column is counted on the full width, as the tool lines count it (Codex): cols is one less.
+    const full = cols + 1;
+    const whereFits = whereAll !== "" && full - TAG_MARGIN - tagCellW(whereAll) - displayWidth(`  ⠋ working ${secs}`) >= 2;
     const where = whereFits ? whereAll : "";
-    const whereW = where ? displayWidth(` · ${where}`) + TAG_MARGIN : 0;
+    // Cells from the tag's start to cols' end: the tag starts at full - TAG_MARGIN - its cell.
+    const whereW = where ? tagCellW(where) + TAG_MARGIN - (full - cols) : 0;
     let left = cols - displayWidth(`  ⠋ working ${secs}`) - whereW;
     const doingFull = tickerDoing(bareRow);
     const doing = doingFull && left > 12 ? clipCells(doingFull, Math.min(displayWidth(doingFull), left - 12)) : "";
@@ -21287,7 +21301,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     if (bar) left -= rail + 1;
     const headText = `  ${c.grey(frames[frame % frames.length])} ${c.white("working")} ${bar ? `${bar} ` : ""}${c.grey(`${secs}${doing}`)}`;
     const headW = displayWidth(`  ⠋ working ${bar ? `${"─".repeat(rail)} ` : ""}${secs}${doing}`);
-    const head = where ? `${headText}${" ".repeat(Math.max(1, cols - headW - whereW))}${placeTag(where)}` : headText;
+    const head = where ? `${headText}${" ".repeat(Math.max(1, cols - headW - whereW))}${placeCell(where)}` : headText;
     const t = typed();
     lastTyped = t;
     const caret = caretIn(t);
@@ -21304,13 +21318,19 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     const jobLines = jobs.slice(0, JOB_ROWS_MAX).map((j, k) => {
       const spin = c.grey(frames[(frame + k * 3) % frames.length]);
       const when = tickerSecs((Date.now() - j.startedAt) / 1000);
-      const tail = ` · ${when}${j.id ? ` · ${j.id}` : ""}`;
       const jw = jobWord(j);
-      const tag = placeTag(jw.place);
-      const room = cols - displayWidth(`    ⠋ ${jw.word}${jw.rest} · `) - displayWidth(tail) - displayWidth(plainText(tag));
+      // Everything before the tag fits before the tag column, one cell kept before it (Codex): the label is clipped
+      // first, then the run id dropped, then the rest clipped — a drawn row is one row, never wrapped.
+      const before = (jw.place ? cols - tagCellW(jw.place) : cols) - 1;
+      const lead = `    ⠋ ${jw.word}${jw.rest}`;
+      let tail = ` · ${when}${j.id ? ` · ${j.id}` : ""}`;
+      if (displayWidth(lead) + displayWidth(tail) > before) tail = ` · ${when}`;
+      const room = before - displayWidth(lead) - displayWidth(" · ") - displayWidth(tail);
       const label = room > 8 ? clipCells(oneLine(j.label), room) : "";
-      // The tag in the tag column, as the tool lines have it (FOL-636): padded, never wrapped (a drawn row is one row).
-      return padToTag(`    ${spin} ${jw.hue(`${jw.word}${jw.rest}`)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}`, jw.place, cols);
+      const row = `    ${spin} ${jw.hue(`${jw.word}${jw.rest}`)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}`;
+      const fits = displayWidth(plainText(row)) <= before;
+      // The tag in the tag column, as the tool lines have it (FOL-636): counted on the full width (cols + 1).
+      return fits ? padToTag(row, jw.place, cols + 1) : c.grey(clipCells(plainText(row), cols));
     });
     if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides the commands`)}`);
     // What is queued for after the turn, a row each (newest last), so it is never only a count.
