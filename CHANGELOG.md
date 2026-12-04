@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [49.2.0] — 2026-12-04
+
+- feat(browse): ask the gateway for a kept-alive reply so a cloud browse can wait for a cold machine (FOL-719) ([18fa391](https://github.com/foldrun-io/foldrun-cli/commit/18fa391))
+- test(cli): a turn's module ceiling 80 → 82 for koder's site module (CI counted 81) ([79de055](https://github.com/foldrun-io/foldrun-cli/commit/79de055))
+- feat(cli): koder is the one program for foldrun and CloudAgent; foldrun a one-release shim ([2e1f569](https://github.com/foldrun-io/foldrun-cli/commit/2e1f569))
+
+### docs
+
+- sync api.md (GET /v1/me brand, CloudAgent teams) ([0ec8c29](https://github.com/foldrun-io/foldrun-cli/commit/0ec8c29))
+
 ## [49.1.0] — 2026-12-03
 
 - fix(code): side-by-side report --apply checks exact state per file; repository identity at the last write (FOL-566) ([4680613](https://github.com/foldrun-io/foldrun-cli/commit/4680613))
