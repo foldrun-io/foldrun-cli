@@ -2755,3 +2755,37 @@ test("↑ on an empty line takes back a message sent with Enter that the agent h
     s.close();
   }
 });
+
+test("exit typed with Enter while a turn runs stops the turn and leaves; never a message to the agent (owner, 4 Dec 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-exit/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return asked.length === 1 ? sse([{ type: "tool_use", id: "u1", name: "Bash", input: { command: "sleep 30; echo slept" } }]) : sse([{ type: "text", text: "Finished." }]);
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-exit", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "180" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("one\r");
+    at = await t.until(/sleep 30; echo slept[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    await new Promise((r) => setTimeout(r, 1_000));
+    t.send("exit");
+    at = await t.until(/❯ exit/, at, 5_000);
+    t.send("\r");
+    at = await t.until(/exit · stopping the turn, then leaving/, at, 5_000);
+    assert.equal(await Promise.race([t.done, new Promise((r) => setTimeout(() => r("still running"), 20_000))]), 0);
+    assert.doesNotMatch(JSON.stringify(asked), /"exit"/, "exit never reached the agent");
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
