@@ -164,7 +164,7 @@ the project, for one project and the flows it names.
 foldrun keys create "Partner CRM" --a2a --to sales --flows lead-finder,quote --max-tasks 5
 ```
 
-or **Settings → API keys**, kind **A2A key**: the project, the published
+or **API keys**, kind **A2A key**: the project, the published
 flows it may call, and how many tasks it may have open at once. The key is
 shown once.
 

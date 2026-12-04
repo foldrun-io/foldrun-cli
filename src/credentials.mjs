@@ -17,7 +17,7 @@
 // each URL, so a machine that moves between CLI versions keeps working.
 //
 // The value stored is an ordinary API key, minted at approval and listed on
-// Settings → API keys with the machine's name. Nothing here is a second
+// API keys with the machine's name. Nothing here is a second
 // kind of credential; `--token` and FOLDRUN_TOKEN still win over it, so a
 // CI job with a key in the environment never reads a file.
 

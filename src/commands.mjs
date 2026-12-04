@@ -3957,7 +3957,7 @@ export function billingRefusalHint(body) {
 function rateLimitHint(res, body) {
   const after = body?.retry_after ?? res.headers.get("retry-after");
   const limit = res.headers.get("x-ratelimit-limit");
-  return ` — rate limited${limit ? ` (${limit} a minute)` : ""}; already waited once${after ? `, try again in ${after}s` : ""}. Settings → API keys → API shows this account's limits`;
+  return ` — rate limited${limit ? ` (${limit} a minute)` : ""}; already waited once${after ? `, try again in ${after}s` : ""}. API keys → API shows this account's limits`;
 }
 
 /** The glyph an event leads with: a fault, a tool, or a plain line. */
@@ -6981,7 +6981,7 @@ async function logout(flags) {
     }
   }
   removeCredential(entry.name ?? url);
-  const note = revoked ? "" : entry.minted ? "  (the key is forgotten here; revoke it on Settings → API keys to be sure)" : "  (the key is forgotten here, not revoked — it was not made by `foldrun login`)";
+  const note = revoked ? "" : entry.minted ? "  (the key is forgotten here; revoke it on the API keys page to be sure)" : "  (the key is forgotten here, not revoked — it was not made by `foldrun login`)";
   console.log(`\n  ${c.green("✓")} signed out of ${c.bold(entry.name ?? url)} ${c.dim(`(${entry.account} · ${url})`)}${c.dim(note)}`);
   const left = listProfiles();
   console.log(left.length ? `  ${c.dim(`still signed in as: ${left.map((p) => p.name).join(", ")}`)}\n` : "");
@@ -8461,7 +8461,7 @@ async function sourceShare(url, flags, ws, spec) {
     // The route's own 404 says "no <path> in <ws>"; any other 404 is a
     // platform from before the route.
     if (err instanceof HttpError && err.status === 404 && !/^no /.test(err.message)) {
-      throw new Error(`${url} has no "Move to shared" route yet — it is newer than this platform; move it on the dashboard (the project's Files or Tools & hooks page → Move to shared), or update the platform`);
+      throw new Error(`${url} has no "Move to shared" route yet — it is newer than this platform; move it on the dashboard (the project's Files, Tools, Skills, Knowledge or Memory page → Move to shared), or update the platform`);
     }
     throw err;
   }
@@ -34575,7 +34575,7 @@ async function libraryCmd(positional, flags) {
     return 0;
   }
   if (verb === "new") {
-    // The Library page's New (POST /v1/library/<kind>): the platform writes
+    // A shared page's New (POST /v1/library/<kind>): the platform writes
     // the template — a blank one, a tool of a transport, or a gallery entry
     // under this name (--template).
     const { kind, rel: name } = split(spec);
@@ -35126,7 +35126,7 @@ async function billingPlansCmd(verb, arg, flags) {
 }
 
 /**
- * `foldrun api version [pin <YYYY-MM-DD> | unpin]` — Settings → API keys → API: the API
+ * `foldrun api version [pin <YYYY-MM-DD> | unpin]` — API keys → API: the API
  * version this account's requests get when they send no Foldrun-Version, the
  * versions still served, and the rate limits.
  */

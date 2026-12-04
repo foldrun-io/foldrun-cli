@@ -134,8 +134,7 @@ and yours now, in the projects both allow; a key is never an owner, so an
 owner's sign-in here is an admin, and inviting, changing or removing an admin
 stays in Settings → Team. The audit log marks each such act `via: foldrun
 login`. Transferring the account, your password, email, two-step sign-in and
-sessions stay in the browser. Any other key — one made in Settings → API keys → API
-keys, a CI key — is refused all of these.
+sessions stay in the browser. Any other key — one made on the API keys page, a CI key — is refused all of these.
 A scoped admin sees and revokes only keys inside its own scope; a key wider
 than that, the owner's included, is not in its list.
 
@@ -147,7 +146,7 @@ stops; they mint a new one at their new standing. Each such revocation is
 in the audit log (`apikey.revoked`, and `keysRevoked` on `member.removed`).
 
 A CI job or a contractor should hold a key that opens one project —
-`foldrun keys create ci --workspaces leads`, or Settings → API keys. (Deploy
+`foldrun keys create ci --workspaces leads`, or the API keys page. (Deploy
 keys, for the platform's own git, went with it on 17 October 2026; one
 minted before opens nothing.)
 
@@ -160,7 +159,7 @@ switches between them; the CLI stores each as a named profile. See
 An **A2A key** is a key of its own kind, for an outside agent calling your
 published flows over [A2A](a2a): one project, the flows it names, and how
 many tasks it may have open (`foldrun keys create partner --a2a --to leads
---flows lead-finder`, or Settings → API keys). It opens only `/a2a/…` — every `/v1`
+--flows lead-finder`, or the API keys page). It opens only `/a2a/…` — every `/v1`
 route refuses it — so it can never read runs, change files, approve a step or
 answer a question. It expires, is revoked and rotated like any key, and a
 rotated one keeps the tasks its predecessor made.
@@ -168,7 +167,7 @@ rotated one keeps the tasks its predecessor made.
 ### Expiry, last use and rotation
 
 A key can be given an end when it is minted — 30, 90 or 365 days, or never
-(Settings → API keys offers 90 days first; `foldrun keys create ci --expires
+(API keys offers 90 days first; `foldrun keys create ci --expires
 90d`; the API's `expires`). After it, the key is refused with a 401 that
 says it expired and on which day. The owner is emailed seven days before any
 key ends, once per key.

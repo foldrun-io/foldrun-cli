@@ -73,19 +73,19 @@ how to connect and exits: it is for an app to start.
 
 ### With a key
 
-Over HTTP, with a key from Settings → API keys:
+Over HTTP, with a key from the API keys page:
 
 ```sh
 claude mcp add --transport http foldrun https://<your platform>/v1/mcp \
   --header "Authorization: Bearer fr_api_..."
 ```
 
-Settings → API keys → **Connect an AI app (MCP)** shows this install's
+**MCP** shows this install's
 address and the same lines.
 
 ## Connected apps
 
-Every app connected over OAuth is listed in Settings → API keys → **Connected
+Every app connected over OAuth is listed in **Connected
 apps**: AI apps on `/v1/mcp`, and apps that call the REST API with the scopes
 a person approved ([OAuth apps for the REST API](api#oauth-apps-for-the-rest-api)).
 Each shows the app, where its answers went, whose approval, what access (an
@@ -108,7 +108,7 @@ them. The access token lasts an hour and opens `/v1/mcp` only — sent to any
 other route it is refused. Refresh tokens rotate on every use, and one used
 twice disconnects the app: someone else has a copy. **Machine clients.** A program with no person to approve it, such as a
 nightly job, a CI step or another service, can sign in with client
-credentials. An admin registers it in Settings → API keys → Connected apps
+credentials. An admin registers it in Connected apps
 (**Add a machine client**), or with `foldrun mcp clients add <name>`, choosing
 its role, its projects, and whether it may act or only read. It gets a
 client id and a secret, shown once, or it registers public keys and signs

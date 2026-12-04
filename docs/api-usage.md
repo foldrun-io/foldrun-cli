@@ -12,7 +12,7 @@ renders it at **Docs → API reference**.
 curl -H "Authorization: Bearer $FOLDRUN_TOKEN" "$FOLDRUN_URL/v1/workspaces"
 ```
 
-A key comes from **Settings → API keys** and carries a role (viewer, editor,
+A key comes from **API keys** and carries a role (viewer, editor,
 admin) and a project scope no wider than the person who minted it. The
 dashboard uses the session cookie instead; both go through the same funnel. A
 handful of routes are a person's alone and refuse a key — see
@@ -29,7 +29,7 @@ Foldrun-Version: 2026-10-01
 
 Every response says which version answered it, in `Foldrun-Version`.
 
-- **No header**: for an API key, your account's pin (**Settings → API keys → API**, or
+- **No header**: for an API key, your account's pin (**API keys → API**, or
   `PATCH /v1/account/api {"version": "2026-10-01"}`), and with no pin, the
   current version. The dashboard always uses the current version: it ships
   with the platform, so a pin never applies to it.
@@ -78,7 +78,7 @@ shows the platform, and warns when its commands would be refused.
   can only be removed once its deprecation has passed its sunset date.
 - **You are told if it affects you.** Every request is counted by the
   version that answered it, and a call to a deprecated route by the key or
-  person that made it. **Settings → API keys → API** and `foldrun api version` show the
+  person that made it. **API keys → API** and `foldrun api version` show the
   last 30 days. An account that called a deprecated route in the last 30
   days is emailed when it is first seen doing so, and again 90, 30 and 7
   days before the sunset — one email per step, naming the keys that still
@@ -109,8 +109,7 @@ support view are never counted or refused; neither is the public `GET /v1/pricin
 Once the platform operator switches [plan limits](budgets-and-billing#plan-limits)
 on, the plan's **API rate** replaces this table: the first row (300 reads,
 60 writes a key) times the plan's figure — 1× with no plan or on Starter,
-3× on Pro (900 / 180 a key), 10× on Max (3,000 / 600). Settings → API keys →
-API and `foldrun api version` show the numbers that hold your account.
+3× on Pro (900 / 180 a key), 10× on Max (3,000 / 600). API keys → API and `foldrun api version` show the numbers that hold your account.
 
 Every response carries the bucket closest to its limit:
 
@@ -126,7 +125,7 @@ Over the limit the answer is `429`, with `Retry-After` in seconds and
 { "error": "rate limit: this API key may make 120 writes a minute — retry in 41s", "retry_after": 41 }
 ```
 
-Your account's limits are on **Settings → API keys → API** and at `GET /v1/account/api`.
+Your account's limits are on **API keys → API** and at `GET /v1/account/api`.
 The counters are shared by every server in the deployment. A self-hosted
 install can switch them off with `FOLDRUN_API_RATE_LIMIT=off` (for example
 behind its own gateway).
@@ -229,7 +228,7 @@ Anthropic's do. Every platform route is named as in the
 `/v1/usage` is a key's own spend. There is no other spelling: `/api` is gone
 (23 Nov 2026), and a self-hosted install with no API address of its own
 serves the same `/v1` paths on its one address. Dev is `https://api.foldrun.dev`;
-production gets `https://api.foldrun.io`. Settings → API keys → API shows it, and `GET /v1/version`
+production gets `https://api.foldrun.io`. API keys → API shows it, and `GET /v1/version`
 names it as `urls.api` (with the dashboard's own address as `urls.app`).
 `foldrun login` moves a machine's calls there by itself. Signing in,
 invitations, approvals and the other pages a person opens stay on the
@@ -239,7 +238,7 @@ says so.
 ## Calling models
 
 The models are called on the gateway, in Anthropic's Messages format, with a
-**gateway key** (made on Settings → API keys as the *Gateway* kind, or
+**gateway key** (made on the API keys page as the *Gateway* kind, or
 `foldrun keys create <label> --gateway`). It works only at the gateway (the
 models and the gateway's own tools: browsing and, where on, running code),
 never a platform route. A key from `foldrun login` is billed the same but also

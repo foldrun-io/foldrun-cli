@@ -511,7 +511,7 @@ the account library. So a shared integration is defined once for the whole
 account and rotating its credential is a single edit — and a project can
 still shadow it by defining the same name locally.
 
-The Library page lists, for every shared file, which agents granted it and
+The team sidebar's shared pages (Tools, Hooks, Skills, Knowledge, Memory) list, for every shared file, which agents granted it and
 where a nearer copy overrides it. That list is the blast radius of changing it.
 
 ## The gallery — platform-maintained tools and skills
@@ -528,10 +528,10 @@ copies the tool or skill into your account library (or one project), and
 your copy shadows the platform's by name. A copy you have **not edited**
 follows the gallery: every platform deploy brings it to the current
 version. A copy you **have** edited is yours and is never changed under
-you. The Library page marks each copy **gallery · current** or
+you. The team's Tools and Skills pages mark each copy **gallery · current** or
 **gallery · differs**, with a one-click *update to gallery version* for an
 edited copy — it writes the current files through the revision log, so
-your version is one revision back. **New** on the Library page offers each
+your version is one revision back. **New** on the team's Tools or Skills page offers each
 gallery entry as a template to start your own from. Nothing from the
 gallery reaches an agent until its `agent.md` names it — a gallery skill is
 not one of the skills an agent with no `skills:` list inherits.
@@ -544,7 +544,7 @@ project's copy, then the account library's, then the shelf. Offline, the
 last copy is used and the run says so. `foldrun gallery` lists the shelf and
 marks which entries your account keeps its own copy of, `foldrun gallery pull`
 refreshes the copy by hand, and `foldrun gallery upgrade <name>` is the
-Library page's *update to gallery version*. A browser tool also needs
+team page's *update to gallery version*. A browser tool also needs
 Playwright on the laptop (`npm i -g playwright@1.63.0`, then `npx playwright
 install chromium`); `web action=browse` finds it globally, Homebrew's included, or
 in the project, and says how to install it when it is missing.

@@ -201,7 +201,7 @@ export function causeOfStatus(status, body, platform = process.platform) {
     case status === 402:
       return { cause: "your plan's allowance is used up and the wallet cannot pay (402)", fix: "move up to the next plan, or top up your wallet: dash.foldrun.io → Billing" };
     case status === 403:
-      return { cause: "this key may not do that (403) — its limits or role do not allow it", fix: "see the key in dash.foldrun.io → Settings → API keys, or make a new one with the setup" };
+      return { cause: "this key may not do that (403) — its limits or role do not allow it", fix: "see the key on dash.foldrun.io's API keys page, or make a new one with the setup" };
     case status === 404:
       return { cause: "that address has no such route (404) — Claude Code is pointed at the wrong foldrun address (a dashboard instead of the API), or the model name is unknown", fix: `run the setup again, which writes the right address: ${setup}` };
     case status === 407:

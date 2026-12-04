@@ -15,7 +15,7 @@ foldrun deploy --to leads --commit $(git rev-parse HEAD)
 ```
 
 In CI there is no browser: set `FOLDRUN_URL` and `FOLDRUN_TOKEN` (a key from
-Settings → API keys, or `foldrun keys create`) and the same commands run. A
+the API keys page, or `foldrun keys create`) and the same commands run. A
 key for CI should open the one project it deploys:
 `foldrun keys create ci --workspaces leads`.
 
