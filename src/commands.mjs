@@ -26069,7 +26069,13 @@ async function codeLocalTurn(s, text) {
           await before;
           // Its answer is read from the turn's one result list: only while no other cloud job of the turn runs is
           // the one it waits for its own (Codex r2).
-          if (cloudJobs.jobs.some((/** @type {any} */ j) => !j.settled) || cloudJobs.results.length) return { text: "Not started: this computer's memory is full, so this sub-agent would run as a cloud job, and another cloud job of this turn is still running or has a result not read yet. Wait for it (cloud_jobs with wait: true), then ask again, or do this part yourself.", isError: true };
+          if (cloudJobs.jobs.some((/** @type {any} */ j) => !j.settled) || cloudJobs.results.length) {
+            // A detached job is not waited for by cloud_jobs (FOL-648): the way on is to do the part here (Codex r5).
+            const detachedOnly = !cloudRunning(cloudJobs) && !cloudJobs.results.length;
+            return { text: detachedOnly
+              ? "Not started: this computer's memory is full, so this sub-agent would run as a cloud job, and a detached cloud job of this session is still running (its answer could be taken for this one's). Do this part yourself, here, or tell the person."
+              : "Not started: this computer's memory is full, so this sub-agent would run as a cloud job, and another cloud job of this turn is still running or has a result not read yet. Wait for it (cloud_jobs with wait: true), then ask again, or do this part yourself.", isError: true };
+          }
           return await overflowJob(job, signal);
         } finally {
           done();
