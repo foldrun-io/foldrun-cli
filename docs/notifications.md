@@ -365,8 +365,7 @@ sent the delivery again.
 `notify:` is written in files (a project's `AGENTS.md`, or the account's,
 which every project inherits) and deployed. A **webhook subscription** belongs to
 the account: one URL that hears the events it lists from every project, or
-from the ones it names, made through the API, the CLI or Settings → API keys →
-Webhook subscriptions, with no file to deploy. An admin with access to every
+from the ones it names, made through the API, the CLI or the team's **Webhooks** page (*Out* in the team sidebar), with no file to deploy. An admin with access to every
 project makes and reads them (a key scoped to some projects is refused).
 
 ```sh
@@ -433,7 +432,7 @@ is attempted once, never retried) and
 redelivered exactly as [`notify:` ones](#webhook-deliveries-retries-and-redelivery),
 in a log of their own: `foldrun webhooks deliveries --subscription <id>` and
 `foldrun webhooks redeliver <dlv> --subscription <id>`, or the subscription's
-Deliveries in Settings. The same address checks apply: on foldrun's
+**Deliveries** on the team's Webhooks page. The same address checks apply: on foldrun's
 platform, https only and no private or internal address (a self-hosted
 install that sets `FOLDRUN_EGRESS_ALLOW_PRIVATE=1` allows both). No redirect
 is followed: a 3xx answer is a failed attempt. A delivery is sent only while

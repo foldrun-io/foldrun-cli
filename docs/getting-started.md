@@ -96,7 +96,7 @@ foldrun invoke publish --to main --wait  # runs it there (main: the project init
 
 `foldrun login` signs in to the hosted platform; `foldrun login --url
 https://your-server` to your own. In CI, set `FOLDRUN_URL` and
-`FOLDRUN_TOKEN` (Settings → API keys) instead — see [Deploying](/deploying/).
+`FOLDRUN_TOKEN` (the API keys page) instead — see [Deploying](/deploying/).
 
 A deploy is checked before any of it goes live, and it refuses while a run is
 in flight — swapping files under a running flow means step 3 reads agents that

@@ -588,7 +588,7 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
   input, or a reply in another format cut off before its usage, is charged
   at the call's estimate.
 - **What a key shows as spent** (the status line, `GET /v1/usage`,
-  Settings → API keys, `foldrun keys ls`) counts calls that have ended. A
+  the API keys page, `foldrun keys ls`) counts calls that have ended. A
   call still running holds an amount against the key's limits; it appears
   in spend once its charge is final, so a call ending never makes the
   number fall.

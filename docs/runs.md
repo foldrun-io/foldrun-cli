@@ -954,7 +954,7 @@ What follows from it:
   and `foldrun customers usage` show what each customer was charged, to a
   caller with every project: the list is the whole account's.
 - **Blocked.** An admin with every project can block a customer
-  (Settings → API keys → Customers, `foldrun customers block <id>`, or
+  (API keys → Customers, `foldrun customers block <id>`, or
   `PUT /v1/customers/<id>/block`). Its runs are refused at start (`403`,
   code `customer_blocked`), and a run of it already going stops at its next
   model call. Unblocking lets it through again.
@@ -966,13 +966,13 @@ What follows from it:
   to it; `foldrun runs --customer c-8812` and `GET …/runs?customer=c-8812` list
   them.
 
-The limits are the account's to change, in Settings → API keys → Customers,
+The limits are the account's to change, in API keys → Customers,
 with `PATCH /v1/customers`, or `foldrun customers limits --max-open-runs 20
 --daily-model-usd 5` (`default`, or `none` for the spend, puts one back).
 A customer is a grouping and a limit, not an access boundary: anyone who may
 start runs in the account may name any customer. To make sure nothing slips
 past the limits by leaving the id out, mark the key your product uses
-**Require a customer id** (Settings → API keys, `foldrun keys create <label>
+**Require a customer id** (API keys, `foldrun keys create <label>
 --require-customer`, or `foldrun keys set <id> --customer required`): every
 run it starts must then name one, and one that does not is refused (`400`,
 code `customer_required`).

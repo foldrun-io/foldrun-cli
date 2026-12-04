@@ -245,7 +245,7 @@ a project that needs a different version shadows it by defining the same
 name locally.
 
 From inside a run the library is read-only, reached as `account/…`
-(`account/knowledge/prices.md`). The Library page in the dashboard lists,
+(`account/knowledge/prices.md`). The team's shared pages in the dashboard (Knowledge, Memory and the rest, in the team sidebar) list,
 for every shared file, which agents use it and where a nearer copy overrides
 it — that list is the blast radius of changing it.
 
