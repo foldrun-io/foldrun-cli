@@ -32993,6 +32993,9 @@ const LIMIT_TITLES = {
   scheduled_flows: "scheduled flows",
   schedule_min_minutes: "shortest schedule",
   a2a_publish: "publish over A2A",
+  runs_at_once: "runs at once",
+  koder_sessions_at_once: "cloud koder sessions at once",
+  browsers_at_once: "cloud browsers at once",
 };
 const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max" };
 
@@ -33049,6 +33052,7 @@ async function accountLimitsCmd(url, rest, flags) {
   }
   const over = rows.filter((x) => x.over).map((x) => x.name);
   if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
+  if ((r.limits ?? []).some((l) => l.waits === true)) console.log(`\n  ${c.dim("past an “at once” limit new work waits for one of yours to finish; it never fails")}`);
   console.log(`\n  ${c.dim("* your plan · more room: foldrun billing plans")}\n`);
   return 0;
 }
