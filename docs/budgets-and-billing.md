@@ -26,7 +26,7 @@ When an agent's cap and the flow's both apply to one step, the tighter one
 wins, and the step's error says which line set it: `budget: in the flow
 file` or `budget: on the writer agent`.
 | **runs at once** | `concurrency: 3` in the account's `AGENTS.md`, or Settings → Policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
-| **the queue lane** | the plan's lane (`high` \| `normal` \| `low`); `priority: low` in the account's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, accounts take turns, weighted by lane — high 3, normal 2, low 1: every account's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an account with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
+| **the queue lane** | the plan's lane (`high` \| `normal` \| `low`; with [plan limits](#plan-limits) on, the plan's fast lane is `high` and every other plan's `normal`); `priority: low` in the account's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, accounts take turns, weighted by lane — high 3, normal 2, low 1: every account's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an account with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
 | **compute at once** | the plan's cores, GiB and disk (below); `compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }` in the account's `AGENTS.md`, or Settings → Policies → Governance, lowers it — and a project's and a flow's `compute:` narrow it further ([four levels](#compute-at-four-levels)) | what all the account's running steps may hold together — each step's cores, memory and disk, its `size:` class's or its own `resources:` ([agents](agents#resources--your-own-numbers)). A step that would pass it waits to start, like a full node — `room: waiting to start — 6 of this account's 8 GiB is held by its running steps…` — and starts in turn when one of the account's steps ends ([waiting for room](#waiting-for-room)). A step that **alone** is bigger than the pool, or than the plan's most for one step, fails at once with that message: no step finishing would make room. Without a plan, the install's `FOLDRUN_ACCOUNT_VCPU` / `FOLDRUN_ACCOUNT_MEMORY_GIB` / `FOLDRUN_ACCOUNT_DISK_GIB`, or no cap. Your own number can lower it, never raise it. `foldrun usage compute` shows the pool and what is held now. Enforced on the hosted platform and any k8s install; a self-hosted Docker install caps each step at its class but not the pool |
 | **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | a step whose sandbox would not fit, or whose account already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
 
@@ -375,9 +375,9 @@ are written the same way everywhere: `$1,234.56`, and `−$1.20` below zero.
 Each subscription size also sets how much an account may run at once. An
 account with no subscription has Starter's limits. Once the platform's
 operator switches [plan limits](#plan-limits) on, the plan's compute at once
-and one sandbox's most are those figures instead (`foldrun account limits`);
-disk, projects waiting and the lane stay as below until their own limits
-are built:
+and one sandbox's most are those figures instead, and so is the queue lane
+(`foldrun account limits`); disk and projects waiting stay as below until
+their own limits are built:
 
 | size | compute at once | one step, at most | projects | runs waiting | queue lane |
 |---|---|---|---|---|---|
@@ -485,6 +485,10 @@ limited and every figure reads "not set".
 | **cloud browsers at once** | cloud browser calls with no run behind them (`web_browse` on `/v1/messages`, `POST /v1/browse`, koder's cloud browser) running together; one past it waits for a browser inside its start allowance, and up to two more may wait in line behind them. A browser a run opens is that run's |
 | **vCPU and memory at once** | what all the account's running steps (and code jobs) hold together, by the size each was given; a step past it [waits for room](#waiting-for-room), never fails |
 | **vCPU and memory in one sandbox** | the most one sandbox may hold; a step asking for more fails at once, naming the plan, since waiting could never make room |
+| **one run, active at most** | how long one run may be active, from when a worker first picks it up; time it spends parked — waiting for an approval, a `wait:`, or room to start once it has given its place back — is not counted; a step that waits with its sandbox open (an agent asking you mid-step) is. Past it the run is stopped as if you had stopped it: its running step's sandbox ends, nothing after it starts, and it is settled like any stopped run. The figure is fixed when the run first starts |
+| **API rate** | how many times the base rate the account's keys and people may call the API: the base is 300 reads and 60 writes a minute for one key or person, and three times that for the whole account; a Pro account at 3× has 900 and 180 per key. Past it, `429` with `Retry-After`, never a refusal of the work itself. Settings → API keys → API and `foldrun api version` show the minute's numbers |
+| **storage included** | the GB of stored files the plan includes (none with no plan); what is stored past it is charged by the GB-month, as [storage](#what-a-credit-buys) says, and nothing is refused |
+| **fast queue lane** | whether the account's runs take the fast lane (`high`) when slots are short, three turns to a normal lane's two ([the queue lane](#four-caps)); nothing is refused either way |
 
 An account with no plan (wallet only) has the smallest figures. A plan
 whose renewal is being retried (up to three days past its period) keeps its
@@ -509,7 +513,8 @@ flow, order keep firing and the rest wait (their trigger log says why);
 fires closer than the shortest schedule are skipped, never made up later.
 A flow published over A2A on a plan without it takes no new task; tasks
 running finish and its card stays readable. Runs already going always
-finish.
+finish: a run keeps the active time it started with, and a run queued
+before the move takes the new plan's when it starts.
 
 **The "at once" limits make work wait, never fail.** Past runs, cloud
 koder sessions or browsers at once, nothing is refused: the new one keeps
@@ -538,7 +543,7 @@ given, for as long as it held it.
 | **vCPU** | per second, the cores a step reserves while it runs |
 | **RAM** | per second, the GiB a step reserves while it runs |
 | **step disk** | per second, the GiB of disk the step may write; deleted when the step ends |
-| **storage** | per GB-month, the files you keep between runs **over your plan's allowance**, accrued daily. Only the GB above what your plan includes are charged (the subscription: what `/v1/pricing` lists for your size — planned Starter 2 GB, Pro 5, Max 25; the old platform plans: Free 2 GB, Starter 10, Pro 100, Scale 1 TB). It counts your projects' files and your run history, as they are now; a GB is 2^30 bytes |
+| **storage** | per GB-month, the files you keep between runs **over your plan's allowance**, accrued daily. Only the GB above what your plan includes are charged (the subscription: what `/v1/pricing` lists for your size — Starter 2 GB, Pro 5, Max 25, and with [plan limits](#plan-limits) on, none with no plan; the old platform plans: Free 2 GB, Starter 10, Pro 100, Scale 1 TB). It counts your projects' files and your run history, as they are now; a GB is 2^30 bytes |
 | **traffic in** | per GB (10^9 bytes) a sandbox receives from the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
 | **traffic out** | per GB (10^9 bytes) a sandbox sends to the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
 | **search and browser pods** | an account's search engine and its browser run as pods of their own. Each is charged like a step: the vCPU and GiB it holds, for the seconds it lives (idle time included, until it is let go), at the same vCPU and RAM rates; the traffic it moves is not charged. A search pod holds 0.25 vCPU and 0.75 GiB and a browser pod 1 vCPU, 3 GiB and 4 GiB of disk by default; the platform's operator sets these sizes, so the size shown is the one in force. Each pod's requests equal its limits, so you are charged for exactly what is reserved for it, at the size the pod was made with. |

@@ -233,14 +233,15 @@ async function oneTurn(env: Record<string, string>, print = false) {
   }
 }
 
-test("on a 256-colour terminal: the message on a band, the thinking teal and italic, the answer neither", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+test("on a 256-colour terminal: the message on a band, the thinking grey and italic (black and white by default), the answer neither", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const out = await oneTurn({ TERM: "xterm-256color", NO_COLOR: "", COLORTERM: "", COLORFGBG: "15;0" });
   const rows = out.split(/\r?\n/);
   const sent = rows.filter((r) => strip(r).includes("hello there") && r.includes(`${ESC}[48;5;236;`));
   assert.equal(sent.length, 1, `the message is drawn once as a band: ${JSON.stringify(rows.filter((r) => r.includes("hello there")))}`);
   assert.ok(sent[0]!.startsWith(`${ESC}[48;5;236;38;5;255m`));
   assert.equal(strip(sent[0]!), "  ❯ hello there");
-  const thought = rgbSgr(HUE.thought, false);
+  // Black and white is the default (owner, 4 Dec 2026, #587): the thinking is grey; teal only with an accent.
+  const thought = rgbSgr(HUE.grey, false);
   const thinking = rows.filter((r) => /Weighing two ways|The second is shorter|✻ thinking/.test(r));
   assert.equal(thinking.length, 3);
   for (const r of thinking) {

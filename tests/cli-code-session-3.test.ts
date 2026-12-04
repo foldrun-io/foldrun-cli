@@ -2921,3 +2921,43 @@ test("memory full in a folder not in git: the sub-agent runs here, never as a cl
     s.close();
   }
 });
+
+test("/help feedback and /help bug send to the foldrun team: the words, koder's client, and for a bug koder's own record — never the conversation (owner, 4 Dec 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const got: any[] = [];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-fb/messages`]: () => ({ messages: [] }),
+    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => sse([{ type: "text", text: "The secret plan is ready." }]),
+    "POST /v1/feedback": (b) => (got.push(typeof b === "string" ? JSON.parse(b) : b), { id: `fb_${got.length}`, receivedAt: "2026-12-04T00:00:00Z" }),
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-fb", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "180", XDG_STATE_HOME: home });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("tell me the plan\r");
+    at = await t.until(/The secret plan is ready\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 10_000);
+    t.send("/help feedback the colours are nice\r");
+    at = await t.until(/feedback sent — thank you \(fb_1\)/, at, 15_000);
+    t.send("/help bug the start was slow\r");
+    at = await t.until(/bug report sent — thank you \(fb_2\)/, at, 15_000);
+    assert.equal(got[0].kind, "feedback");
+    assert.equal(got[0].text, "the colours are nice");
+    assert.equal(got[0].client.name, "koder");
+    assert.equal(got[0].context, undefined, "feedback carries no record");
+    assert.equal(got[1].kind, "bug");
+    assert.equal(got[1].text, "the start was slow");
+    assert.ok(Array.isArray(got[1].context.trace) && got[1].context.trace.length > 0, JSON.stringify(got[1].context));
+    assert.doesNotMatch(JSON.stringify(got), /secret plan|tell me the plan/, "nothing of the conversation");
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
-import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
+import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
@@ -23,6 +23,7 @@ import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { trace, traceProcess, turnTrace, plainUrl } from "./code-trace.mjs";
+import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
@@ -21008,6 +21009,16 @@ let forcedLeave = false;
 const EXIT_GRACE_MS = Number(process.env.KODER_EXIT_GRACE_MS) > 0 ? Number(process.env.KODER_EXIT_GRACE_MS) : 2_000;
 /** exit typed while a turn ran: the session (its object) that leaves once the turn has stopped. @type {object | null} */
 let leaveAsked = null;
+/** The crash hook: set once, at a koder session's start, before anything can crash; writes synchronously (Codex). */
+let crashHook = false;
+function hookCrashes() {
+  if (crashHook) return;
+  crashHook = true;
+  process.on("uncaughtExceptionMonitor", (err, origin) => {
+    if (!crashReportsOn()) return;
+    feedback.keepCrash(err, origin, CLI_VERSION);
+  });
+}
 /** The open session, whose request a typed exit is. @type {object | null} */
 let leaveFor = null;
 /** Whether Enter on exit/quit leaves (a turn of an open session); off in other readers. */
@@ -27341,7 +27352,8 @@ async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<str
   shownSite = null;
   koderFrom(flags);
   const fmt = flags["output-format"];
-  if (fmt !== "json" && fmt !== "stream-json") return codeCmdInner(positional, flags, layout, null);
+  // A session's crash binding ends with it (Codex).
+  if (fmt !== "json" && fmt !== "stream-json") return codeCmdInner(positional, flags, layout, null).finally(() => feedback.crashOwner(null));
   // stdout is JSON only: no working line, whose controls would go past the redirect (Codex).
   process.env.FOLDRUN_NO_TICKER = "1";
   const realWrite = process.stdout.write.bind(process.stdout);
@@ -27360,7 +27372,7 @@ async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<str
   console.log = (...a) => console.error(...a);
   process.stdout.write = /** @type {any} */ ((/** @type {any} */ chunk, /** @type {any[]} */ ...rest) => process.stderr.write(chunk, ...rest));
   try {
-    return await codeCmdInner(positional, flags, layout, io);
+    return await codeCmdInner(positional, flags, layout, io).finally(() => feedback.crashOwner(null));
   } catch (err) {
     if (!resulted) io.emit({ type: "result", schema: 1, status: "failed", is_error: true, error: plainText(explain(err)) });
     console.error(`  ${c.red("✗")} ${plainText(explain(err))}`);
@@ -27373,6 +27385,8 @@ async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<str
 }
 
 async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Record<string, any>} */ flags, /** @type {any} */ layout, /** @type {{ emit: (o: any) => Promise<void> } | null} */ io) {
+  // Crashes are written down from here on (owner, 4 Dec 2026: bug reports sent to us); sent once signed in.
+  hookCrashes();
   // What earlier sessions left (kept patches over 14 days, dead sessions' worker copies): cleared in the background, once.
   void import("./code-sweep.mjs").then((m) => m.sweepAtStart()).catch(() => {});
   // One session, one sign-in: a session reads its token on every call, so
@@ -27542,6 +27556,29 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   if (flags.continue === true && !resumed && typeof flags.context !== "string") console.log(`  ${c.dim("no earlier conversation of this folder to continue — starting a fresh one")}`);
   const s = { url, flags, ws, agent, dir, mode, context: typeof flags.context === "string" ? flags.context : resumed?.context ?? newContext(), notes: /** @type {string[]} */ ([]), engine: mode === "local" ? engine : undefined };
   void registerSessionOwner(s);
+  // Crash reports (owner, 4 Dec 2026): this session's crashes belong to the platform and the account it is signed in
+  // to, as the platform names it (/v1/me) — never a label, two API keys share one (Codex). Bound and the waiting ones
+  // sent at once, before the first prompt; unbound when the process ends.
+  // A session before it is no one's: unbound until this one's answer comes, and a late answer for an ended session is
+  // dropped (Codex).
+  feedback.bindCrashes(null);
+  const crashSession = {};
+  feedback.crashOwner(crashSession);
+  void (async () => {
+    // The exact key /v1/me answered for is the one the reports go with: a sign-in elsewhere meanwhile cannot move
+    // them to another account (Codex).
+    const sent = { token: "" };
+    const me = /** @type {any} */ (await remoteCall(url, { ...flags, quiet: true }, "/v1/me", {}, { seconds: 10, retry: false, sent }).catch(() => null));
+    if (typeof me?.account !== "string" || !me.account || !sent.token || !feedback.crashOwner(null, crashSession)) return;
+    const to = { url: String(url), account: me.account };
+    feedback.bindCrashes(to);
+    if (!crashReportsOn()) return;
+    await feedback.sendPendingCrashes(
+      to,
+      (body, id) => remoteCall(url, { quiet: true, token: sent.token }, "/v1/feedback", { method: "POST", body: JSON.stringify(body), headers: { "idempotency-key": id }, redirect: "error" }, { seconds: 10, retry: false }),
+      () => crashReportsOn() && Boolean(feedback.crashOwner(null, crashSession)),
+    );
+  })().catch(() => {});
   // This computer's budget (FOL-240), and this session's record of what it holds, so every open session draws on one.
   /** @type {any} */ (s).resources = resources;
   const holdNow = () => {
@@ -28906,6 +28943,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/status" && w0 === "tips" && /^(on|off)?$/i.test(after)) name = "#cost";
       else if (name === "/status" && w0 === "usage" && !after) [name, rest] = ["#usage", ""];
       else if (name === "/status" && w0 === "context" && !after) [name, rest] = ["#context", ""];
+      // Feedback and bug reports to the foldrun team (owner, 4 Dec 2026): options of /help and /status, no new command.
+      else if (name === "/help" && (w0 === "feedback" || w0 === "bug")) [name, rest] = ["#feedback", `${w0} ${after}`.trim()];
+      else if (name === "/status" && w0 === "reports" && /^(on|off)?$/i.test(after)) [name, rest] = ["#reports", after.toLowerCase()];
       else if (name === "/sessions" && w0 === "send") [name, rest] = ["#send", after];
       else if (name === "/sessions" && w0 === "read" && !after) [name, rest] = ["#messages", ""];
       else if (name === "/sessions" && w0 === "list" && !after) rest = "";
@@ -29791,6 +29831,35 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     // The colours of the person's message band (FOL-568): one of /model's choices, kept with the other display prefs.
+    if (name === "#feedback") {
+      const [kind = "feedback", ...words] = rest.split(/\s+/);
+      const text = words.join(" ").trim();
+      if (!text) {
+        say(`/help ${kind} <what to tell us> — ${kind === "bug" ? "your words, with koder's own record of this session's last turns (times, steps, errors; never your messages, files or commands)" : "your words go to the foldrun team"}`);
+        continue;
+      }
+      const fb = await import("./code-feedback.mjs");
+      const body = {
+        kind,
+        text: text.slice(0, fb.TEXT_CHARS),
+        client: fb.clientOf(CLI_VERSION),
+        ...(kind === "bug" ? { context: fb.fitContext({ mode: s.mode, where: sessionPlace(), turns: Number(s.turns ?? 0) }, fb.recentTrace()) } : {}),
+      };
+      try {
+        const got = /** @type {any} */ (await remoteCall(url, flags, "/v1/feedback", { method: "POST", body: JSON.stringify(body), redirect: "error" }, { seconds: 15 }));
+        say(`${kind === "bug" ? "bug report" : "feedback"} sent — thank you${typeof got?.id === "string" ? ` (${plainText(got.id)})` : ""}`);
+      } catch (err) {
+        say(`not sent: ${plainText(explain(err))}`);
+      }
+      continue;
+    }
+    if (name === "#reports") {
+      if (rest === "on" || rest === "off") {
+        const saved = setCrashReports(rest === "on");
+        say(saved ? `crash reports ${rest === "on" ? "on: a crash is sent to the foldrun team at the next start (its kind and where in koder it happened, with koder's own timings — never your messages, files, commands or the error's text)" : "off: nothing is sent unless you send it (/help bug)"}` : "could not keep that choice");
+      } else say(`crash reports: ${crashReportsOn() ? "on" : "off"} · /status reports on|off`);
+      continue;
+    }
     if (name === "#theme") {
       const prefs = readCodePrefs();
       const word = rest.trim().toLowerCase();
@@ -30652,6 +30721,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     turnSlash = () => prompt.slash;
     turnFiles = () => prompt.files;
     leaveOnEnter = true;
+    // Crashes (owner, 4 Dec 2026: "auto send us feedback and bug reports"): written down as they happen, sent at the
+    // next signed-in start, unless /status reports off. Once per process.
     // The sandbox refused to start this turn (FOL-616): never green (Codex).
     sessionPlace = () => (s.mode === "cloud" ? "cloud" : s.sandboxOff === true ? "outside sandbox" : s.wallsDown ? "sandbox down" : "sandbox");
     leaveAsked = null;

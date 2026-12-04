@@ -48,11 +48,11 @@ export const CODE_GROUPS = [
     ["/queue [rm <n>|clear]", "messages waiting for the turn to end — while a turn runs, type one and press Tab; they are sent in order, each after the turn before it finished"],
   ] },
   { group: "Status", commands: [
-    ["/status [cost|explain|usage|context|tips on|off|compact on|off|line on|off|jobs on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the account — cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
+    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|line on|off|jobs on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the account — reports: whether a crash is sent to the foldrun team at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
     ["/sessions [list|jobs [stop <n>]|send <id> <text>|read|trust <id>|untrust <id>]", "jobs: what runs now, numbered — each sub-agent (here or in the cloud), cloud job and background command, where it runs and for how long; jobs stop <n> stops one agent or cloud job while the turn goes on; then this session's cloud jobs, each with its run id, state, age and last event, and where a patch that did not apply was kept; this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
-    ["/help", "these commands"],
+    ["/help [feedback <text>|bug <text>]", "these commands — feedback: your words to the foldrun team; bug: your words with koder's own record of this session's last turns (times, steps, errors — never your messages, files or commands)"],
     ["/update [now|check|auto on|off|restart]", "foldrun itself: now takes the latest release (a new major too) and starts again on this conversation; check only asks; auto on|off is whether it updates itself once a day; restart starts again on this folder, place, account, agent and conversation (typed during a turn, now and restart wait for it to end)"],
     ["/quit", "leave — exit or quit typed alone too (Ctrl-D too)"],
   ] },
@@ -1691,6 +1691,43 @@ export function commandLimitsFor(s) {
   const background = typeof s.background === "boolean" ? s.background : prefs.background !== false;
   const out = { ...(Number.isInteger(maxMs) ? { maxMs: /** @type {number} */ (maxMs) } : {}), ...(background ? {} : { background: /** @type {false} */ (false) }) };
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Where turning crash reports off is kept: a file of its own, so no other preference written meanwhile undoes it (Codex). */
+export function reportsOffFile() {
+  return path.join(path.dirname(prefsFile()), "crash-reports-off");
+}
+
+/**
+ * Whether crash reports may be sent by themselves: on unless the person turned them off (the file above is there).
+ * Nothing is read, so a crash never waits on it; anything but "not there" counts as off.
+ */
+export function crashReportsOn() {
+  try {
+    fs.lstatSync(reportsOffFile());
+    return false;
+  } catch (err) {
+    return /** @type {any} */ (err)?.code === "ENOENT";
+  }
+}
+
+/** Turns crash reports on or off; false when the choice could not be kept. @param {boolean} on */
+export function setCrashReports(on) {
+  try {
+    if (on) fs.rmSync(reportsOffFile(), { force: true });
+    else {
+      fs.mkdirSync(path.dirname(reportsOffFile()), { recursive: true });
+      // Created new only: whatever is already there (a link, a pipe) is never opened (Codex); being there is off.
+      try {
+        fs.writeFileSync(reportsOffFile(), "", { mode: 0o600, flag: "wx" });
+      } catch (err) {
+        if (/** @type {any} */ (err)?.code !== "EEXIST") throw err;
+      }
+    }
+    return crashReportsOn() === on;
+  } catch {
+    return false;
+  }
 }
 
 export function readCodePrefs() {
