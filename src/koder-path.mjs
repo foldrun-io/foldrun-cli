@@ -55,6 +55,8 @@ function isOurs(/** @type {string} */ p, /** @type {string} */ platform, /** @ty
   if (real(p) === real(own)) return true;
   if (platform !== "win32") return isFoldrunKoder(real(p)) || launcherOf(p);
   try {
+    // A wrapper is small: a 4 KB cap keeps a large file that merely names the path from counting (foldrun-bc).
+    if (fs.statSync(p).size > 4096) return false;
     return /[\\/]foldrun[\\/]bin[\\/]koder\.mjs/.test(fs.readFileSync(p, "utf8"));
   } catch {
     return false;

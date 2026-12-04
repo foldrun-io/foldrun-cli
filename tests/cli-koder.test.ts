@@ -143,6 +143,19 @@ test("the check: none, ours, or another program first on PATH", (t) => {
   fs.rmSync(d, { recursive: true, force: true });
 });
 
+test("a launcher script that runs foldrun's bin/koder.mjs (install-local.sh's Bun one) is ours; a big file or another script is not", { skip: process.platform === "win32" }, () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "koder-shim-"));
+  const shim = path.join(d, "koder");
+  fs.writeFileSync(shim, '#!/bin/sh\nexec /opt/homebrew/bin/bun "/opt/homebrew/lib/node_modules/foldrun/bin/koder.mjs" "$@"\n', { mode: 0o755 });
+  assert.equal(koderLine({ PATH: d }).ok, true);
+  fs.writeFileSync(shim, "#!/bin/sh\nexec python3 -m koder \"$@\"\n", { mode: 0o755 });
+  assert.equal(koderLine({ PATH: d }).ok, false);
+  // A large program that merely contains the path is not read as a launcher.
+  fs.writeFileSync(shim, "#!/bin/sh\n# /x/foldrun/bin/koder.mjs\n" + "#".repeat(8192) + "\n", { mode: 0o755 });
+  assert.equal(koderLine({ PATH: d }).ok, false);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
 test("a koder on PATH that cannot be run is skipped, as the shell skips it (Codex)", { skip: process.platform === "win32" }, () => {
   const a = fs.mkdtempSync(path.join(os.tmpdir(), "koder-a-"));
   const b = fs.mkdtempSync(path.join(os.tmpdir(), "koder-b-"));

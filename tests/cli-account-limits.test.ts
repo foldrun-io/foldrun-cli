@@ -1,0 +1,62 @@
+// `foldrun account limits`: what the plan lets the account hold (FOL-713
+// step 6, GET /v1/account/limits).
+//
+//   node --test tests/cli-account-limits.test.ts
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { serve, at } from "./fake-platform.ts";
+
+const col = (keys: number | string, projects: number | string, minutes: number, a2a: boolean) => ({ teams_owned: 1, members: 1, projects, api_keys: keys, scheduled_flows: 2, schedule_min_minutes: minutes, a2a_publish: a2a });
+const body = {
+  on: true,
+  plan: "starter",
+  limits: [
+    { name: "projects", kind: "count", per: "account", allowed: 3, used: 4 },
+    { name: "api_keys", kind: "count", per: "account", allowed: 5, used: 2 },
+    { name: "schedule_min_minutes", kind: "minutes", per: "account", allowed: 60, used: null },
+    { name: "a2a_publish", kind: "switch", per: "account", allowed: false, used: 0 },
+  ],
+  plans: { wallet: col(2, 1, 60, false), starter: col(5, 3, 60, false), pro: col(20, 10, 5, true), max: col(100, "unlimited", 1, true) },
+  forSale: ["starter", "pro", "max"],
+};
+
+test("one GET; each limit, what is in use, every plan's figure, the account's marked, an overage said", async () => {
+  const s = await serve({ "/v1/account/limits": () => body });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/account/limits"]);
+  assert.match(r.out, /plan\s+Starter/);
+  assert.match(r.out, /Starter \*/);
+  assert.match(r.out, /API keys\s+2\s+5\s+2\s+5\s+20\s+100/);
+  assert.match(r.out, /projects\s+4\s+3\s+1\s+3\s+10\s+unlimited/);
+  assert.match(r.out, /shortest schedule\s+—\s+every 60 min\s+every 60 min\s+every 60 min\s+every 5 min\s+every 1 min/);
+  assert.match(r.out, /publish over A2A\s+0\s+no\s+no\s+no\s+yes\s+yes/);
+  assert.match(r.out, /over the plan in projects/);
+  assert.match(r.out, /foldrun billing plans/);
+});
+
+test("--json is the document; limits not switched on and no plans sold are said", async () => {
+  const s = await serve({ "/v1/account/limits": () => body });
+  const j = await at(s.url, "account", "limits", "--json");
+  s.close();
+  assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))), body);
+  const off = await serve({ "/v1/account/limits": () => ({ ...body, on: false, plans: { wallet: col(0, 0, 0, false) } }) });
+  const o = await at(off.url, "account", "limits");
+  off.close();
+  assert.match(o.out, /not switched on yet/);
+  const none = await serve({ "/v1/account/limits": () => ({ on: false, plan: null, limits: [], plans: null, forSale: [] }) });
+  const n = await at(none.url, "account", "limits");
+  none.close();
+  assert.match(n.out, /sells no plans/);
+});
+
+test("anything after limits is refused before any request", async () => {
+  const s = await serve({});
+  const r = await at(s.url, "account", "limits", "set");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /foldrun billing plans/);
+  assert.equal(s.seen.length, 0);
+});
