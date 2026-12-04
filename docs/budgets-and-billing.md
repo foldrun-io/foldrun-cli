@@ -477,7 +477,7 @@ limited and every figure reads "not set".
 | **shortest schedule** | the closest two fires of one schedule may be, in minutes |
 | **publish over A2A** | whether flows may be published to outside agents |
 | **runs at once** | runs of the account that hold a slot together; one past it waits in the queue for one of the account's own to finish, never refused |
-| **cloud koder sessions at once** | cloud koder turns running together (a turn on a snapshot of your folder, or a session's own turn); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
+| **cloud koder sessions at once** | cloud koder turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
 | **cloud browsers at once** | cloud browser calls with no run behind them (`web_browse` on `/v1/messages`, `POST /v1/browse`, koder's cloud browser) running together; one past it waits for a browser inside its start allowance, and up to two more may wait in line behind them. A browser a run opens is that run's |
 
 An account with no plan (wallet only) has the smallest figures. A plan
@@ -511,7 +511,9 @@ its place in line and starts when one of the account's own finishes (a
 browser call still ends `timeout` if none frees inside its start
 allowance). After a move down, everything already running finishes. A
 figure the platform operator placed on one account by hand holds it
-instead of the plan's.
+instead of the plan's, and the account's own `concurrency:` may lower its
+runs at once, never raise them. Moving up lets runs already waiting start
+within about half a minute.
 
 ## What a credit buys
 
