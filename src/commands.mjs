@@ -27809,6 +27809,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const startMode = keptMode();
   if (startMode === "bypass" && /** @type {any} */ (s).strict !== true) /** @type {any} */ (s).bypass = true;
   else if (startMode === "strict") /** @type {any} */ (s).strict = true;
+  // A script's turn (-p) has no typing time to open the sandbox in (the line further down does that at a terminal):
+  // it starts now, beside the rest of the start, and the turn's own open waits for it (FOL-619: 7.5 s of a 12 s run in
+  // a folder of 55 repositories, measured 5 Dec 2026).
+  if (mode === "local" && typeof flags.task === "string" && /** @type {any} */ (s).sandboxOff !== true) void wallsOf(s).catch(() => undefined);
   // One session, two places (24 Nov 2026): what was said on one side goes
   // ahead of the next message on the other, once.
   // Restored before anything is kept: the first save must not wipe what a
