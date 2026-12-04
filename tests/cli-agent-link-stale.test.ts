@@ -26,7 +26,7 @@ const edited = (text: string) => text.replace(/\n\nYou are/, "\n\nEdited meanwhi
 
 function desk() {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-link-stale-")), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   const file = (a: string) => path.join(ws, "agents", a, "agent.md");
@@ -42,7 +42,7 @@ function desk() {
 function atPrompt(cwd: string, args: string[], meanwhile: () => void, answer = "does the work\n"): Promise<{ code: number | null; out: string }> {
   const preload = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-tty-")), "tty.mjs");
   fs.writeFileSync(preload, "Object.defineProperty(process.stdin, 'isTTY', { value: true });\n");
-  const child = spawn(process.execPath, ["--import", preload, CLI, ...args], { cwd, env: ENV });
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), ["--import", preload, CLI, ...args], { cwd, env: ENV });
   let out = "";
   let answered = false;
   const onData = (d: Buffer) => {
@@ -107,7 +107,7 @@ for (const args of [
 ]) {
   test(`${args.slice(1).join(" ")}: the file changed after it was read — refused, the other edit kept`, () => {
     const { root, file } = desk();
-    const r = spawnSync(process.execPath, ["--import", editedAfterRead(file("lead")), CLI, ...args], { encoding: "utf8", cwd: root, env: ENV });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["--import", editedAfterRead(file("lead")), CLI, ...args], { encoding: "utf8", cwd: root, env: ENV });
     assert.notEqual(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stderr, /agents\/lead\/agent\.md changed since it was read/);
     assert.equal(fs.readFileSync(file("lead"), "utf8"), edited(LEAD));

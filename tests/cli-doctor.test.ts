@@ -31,7 +31,7 @@ function serve(handler: http.RequestListener) {
 
 function run(args: string[], extraEnv: Record<string, string> = {}): Promise<{ out: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
       env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...QUIET_ENV, ...extraEnv },
     });
     let out = "";

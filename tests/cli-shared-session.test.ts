@@ -186,7 +186,7 @@ test("inside koder's sandbox, a foldrun command with no sign-in says the sandbox
   const { spawnSync } = await import("node:child_process");
   const os = await import("node:os");
   const home = (await import("node:fs")).mkdtempSync((await import("node:path")).join(os.tmpdir(), "fr-sbx-"));
-  const run = (extra: Record<string, string>) => spawnSync(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "--to", "w"], { env: { PATH: process.env.PATH ?? "", HOME: home, FOLDRUN_CONFIG_DIR: home, ...extra }, encoding: "utf8" });
+  const run = (extra: Record<string, string>) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "--to", "w"], { env: { PATH: process.env.PATH ?? "", HOME: home, FOLDRUN_CONFIG_DIR: home, ...extra }, encoding: "utf8" });
   const inside = run({ FOLDRUN_IN_SANDBOX: "1" });
   assert.match(inside.stderr + inside.stdout, /koder's sandbox hides[\s\S]*outside the sandbox/);
   const plain = run({});
@@ -348,7 +348,7 @@ test("shared watch: the history, then live lines, until the person stops it", as
       write(ev("live", { turn: "t2", seq: 1, kind: "tool", tool: "Edit", title: "Edit app.css" }, "t2:1"));
     }),
   });
-  const child = spawn(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
@@ -444,7 +444,7 @@ test("shared watch: the reconnect sends the id of the last whole frame (a frame 
       }
     }),
   });
-  const child = spawn(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
@@ -460,7 +460,7 @@ test("shared watch: the reconnect sends the id of the last whole frame (a frame 
 test("shared watch: Ctrl-C while the stream has not answered yet ends at once (the fetch is aborted)", async () => {
   const { spawn } = await import("node:child_process");
   const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => new Promise(() => {}) });
-  const child = spawn(process.execPath, [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
@@ -683,7 +683,7 @@ test("shared watch (standalone, no --profile): `current` switched to another pro
   });
   const creds = (current: string) => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current, profiles: { a: { url: s.url, token: "fr_api_aaa", account: "acme", email: "ana@example.com" }, b: { url: s.url, token: "fr_api_bbb", account: "other-co", email: "bo@example.com" } } }), { mode: 0o600 });
   creds("a");
-  const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bin", "foldrun.mjs"), "sessions", "shared", "watch", "--to", "desk"], { env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "..", "bin", "foldrun.mjs"), "sessions", "shared", "watch", "--to", "desk"], { env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));

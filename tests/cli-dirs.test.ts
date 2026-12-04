@@ -16,7 +16,7 @@ const mode = (p: string) => fs.lstatSync(p).mode & 0o777;
 /** The CLI as a person on that machine would run it: their HOME, their XDG variables, nothing of this one's. */
 function cli(home: string, env: Record<string, string>, args: string[], input?: string) {
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(FOLDRUN_|XDG_)/.test(k)));
-  return spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", input, env: { ...clean, HOME: home, USERPROFILE: home, FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1", ...env }, timeout: 60_000 });
+  return spawnSync((process.env.KODER_RUNTIME || process.execPath), [BIN, ...args], { encoding: "utf8", input, env: { ...clean, HOME: home, USERPROFILE: home, FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1", ...env }, timeout: 60_000 });
 }
 
 test("which folders: FOLDRUN_HOME first, an existing ~/.foldrun next, XDG when set and there is none, else ~/.foldrun", () => {
@@ -48,7 +48,7 @@ test("a fresh machine with XDG set writes nothing to ~/.foldrun: the sign-in goe
   assert.deepEqual(JSON.parse(shown.stdout), { layout: "xdg", config: path.join(xdg.XDG_CONFIG_HOME, "foldrun"), state: path.join(xdg.XDG_STATE_HOME, "foldrun"), cache: path.join(xdg.XDG_CACHE_HOME, "foldrun") });
   // Something that writes: a sign-in kept on this computer, by the CLI's own writer, as that person.
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(FOLDRUN_|XDG_)/.test(k)));
-  const wrote = spawnSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(new URL("../src/credentials.mjs", import.meta.url).href)}); m.saveCredential("https://api.example.test", { token: "fr_test_key", email: "a@example.test" }, { name: "work" });`], { encoding: "utf8", env: { ...clean, HOME: home, USERPROFILE: home, ...xdg } });
+  const wrote = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `const m = await import(${JSON.stringify(new URL("../src/credentials.mjs", import.meta.url).href)}); m.saveCredential("https://api.example.test", { token: "fr_test_key", email: "a@example.test" }, { name: "work" });`], { encoding: "utf8", env: { ...clean, HOME: home, USERPROFILE: home, ...xdg } });
   assert.equal(wrote.status, 0, wrote.stderr);
   const state = path.join(xdg.XDG_STATE_HOME, "foldrun");
   assert.match(fs.readFileSync(path.join(state, "credentials.json"), "utf8"), /fr_test_key/);

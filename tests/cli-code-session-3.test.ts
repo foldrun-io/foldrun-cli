@@ -52,7 +52,7 @@ async function alone(t: { send: (x: string) => unknown, until: (re: RegExp, from
 function onTerminal(args: string[], home: string, extraEnv: Record<string, string> = {}) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   const size = extraEnv.PTY_SIZE?.split("x");
-  const argv = size ? ["/bin/sh", "-c", `stty rows ${size[1]} cols ${size[0]}; exec "$@"`, "sh", process.execPath, cli, ...args] : [process.execPath, cli, ...args];
+  const argv = size ? ["/bin/sh", "-c", `stty rows ${size[1]} cols ${size[0]}; exec "$@"`, "sh", (process.env.KODER_RUNTIME || process.execPath), cli, ...args] : [(process.env.KODER_RUNTIME || process.execPath), cli, ...args];
   const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", ...argv], {
     env: { ...outerEnv(), FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: process.env.FOLDRUN_TEST_RESOURCES ?? "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", ...extraEnv },
   });
@@ -108,7 +108,7 @@ const canSandbox = (() => {
   const probe = `const m = await import("@foldrun/core/local-sandbox"); const w = await m.openLocalSandbox({ cwd: process.env.PROBE_DIR, sites: [] }); if (m.isRefusal(w)) process.exit(3); await w.close(); process.exit(0);`;
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-probe-")));
   try {
-    execFileSync(process.execPath, ["--input-type=module", "-e", probe], { cwd: path.join(import.meta.dirname, ".."), env: { ...process.env, PROBE_DIR: dir }, stdio: "ignore", timeout: 60_000 });
+    execFileSync((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", probe], { cwd: path.join(import.meta.dirname, ".."), env: { ...process.env, PROBE_DIR: dir }, stdio: "ignore", timeout: 60_000 });
     return true;
   } catch {
     return false;
@@ -169,7 +169,7 @@ const later = (ms: number, v: unknown) => new Promise((r) => setTimeout(() => r(
 test("--local-only with --local or --cloud is refused before anything is asked", () => {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   for (const pair of [["--local-only", "--cloud"], ["--local-only", "--local"]]) {
-    const r = spawnSync(process.execPath, [cli, "code", ".", ...pair, "--task", "x", "--url", "http://127.0.0.1:9", "--token", "k"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-")) } });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [cli, "code", ".", ...pair, "--task", "x", "--url", "http://127.0.0.1:9", "--token", "k"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-")) } });
     assert.notEqual(r.status, 0);
     assert.match(r.stdout + r.stderr, /--local-only, --local or --cloud — one of them/);
   }
@@ -1737,7 +1737,7 @@ test("a cloud agent's question in a script's cloud turn (FOL-298): said on stder
   try {
     const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
     const r = await new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
-      const child = spawn(process.execPath, [cli, "code", d, "--cloud", "--to", "desk", "--context", "code-me", "-p", "pick a database", "--yes", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: home, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn((process.env.KODER_RUNTIME || process.execPath), [cli, "code", d, "--cloud", "--to", "desk", "--context", "code-me", "-p", "pick a database", "--yes", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: home, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "pipe"] });
       let out = "";
       let err = "";
       child.stdout.on("data", (b) => (out += b));
@@ -2270,7 +2270,7 @@ test("a ticker stopped while its console.log wrapper makes the line draws no fro
     "await wait(400);",
     "process.exit(0);",
   ].join("\n");
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, "--input-type=module", "-e", script], { env: { ...outerEnv(), TERM: "xterm-256color", COLUMNS: "100", NO_COLOR: "1" } });
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), "--input-type=module", "-e", script], { env: { ...outerEnv(), TERM: "xterm-256color", COLUMNS: "100", NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (x) => (out += x));
   child.stderr.on("data", (x) => (out += x));
@@ -2303,7 +2303,7 @@ test("a ticker started while another is drawn takes it down: stopped in any orde
     "await wait(400);",
     "process.exit(0);",
   ].join("\n");
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, "--input-type=module", "-e", script], { env: { ...outerEnv(), TERM: "xterm-256color", COLUMNS: "100", NO_COLOR: "1" } });
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), "--input-type=module", "-e", script], { env: { ...outerEnv(), TERM: "xterm-256color", COLUMNS: "100", NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (x) => (out += x));
   child.stderr.on("data", (x) => (out += x));

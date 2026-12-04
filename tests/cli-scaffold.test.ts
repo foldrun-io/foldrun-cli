@@ -20,7 +20,7 @@ const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
 const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" };
 
-const run = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd, env: ENV });
+const run = (cwd: string, ...args: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd, env: ENV });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-scaffold-"));
 const read = (...p: string[]) => fs.readFileSync(path.join(...p), "utf8");
 const exists = (...p: string[]) => fs.existsSync(path.join(...p));
@@ -28,7 +28,7 @@ const exists = (...p: string[]) => fs.existsSync(path.join(...p));
 /** An account with one workspace, and one with two. */
 function account(...workspaces: string[]): string {
   const root = path.join(tmp(), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", workspaces[0]], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", workspaces[0]], { encoding: "utf8", env: ENV });
   for (const w of workspaces.slice(1)) run(root, "new", w);
   return root;
 }
@@ -143,7 +143,7 @@ test("standing inside a workspace of an account needs no --to", () => {
 
 test("a flat workspace works the same, with no account around it", () => {
   const dir = path.join(tmp(), "my-desk");
-  spawnSync(process.execPath, [CLI, "init", dir, "--flat"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", dir, "--flat"], { encoding: "utf8", env: ENV });
   const r = run(dir, "agent", "new", "checker");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(exists(dir, "agents/checker/agent.md"));

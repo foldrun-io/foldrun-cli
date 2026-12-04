@@ -125,7 +125,7 @@ function fakePlatform(mode: Mode) {
 
 function run(args: string[]): Promise<{ out: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
       env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_TIMEOUT: "0.25", FOLDRUN_FOLLOW_BACKOFF_MS: "0", FOLDRUN_FOLLOW_BUDGET_MS: "1500" },
     });
     let out = "";

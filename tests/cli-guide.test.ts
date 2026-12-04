@@ -84,7 +84,7 @@ test("`foldrun check` re-adds the block when a coding agent runs it, as `next de
   await cli(["init", path.join(dir, "acct")]);
   fs.writeFileSync(path.join(dir, "acct", "AGENTS.md"), "---\nname: acct\n---\n");
   const out = await new Promise<string>((resolve) => {
-    const child = spawn(process.execPath, [CLI, "check"], { cwd: path.join(dir, "acct"), env: { ...process.env, CLAUDECODE: "1", FOLDRUN_HOME: "/nonexistent", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "check"], { cwd: path.join(dir, "acct"), env: { ...process.env, CLAUDECODE: "1", FOLDRUN_HOME: "/nonexistent", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
     let o = "";
     child.stdout.on("data", (d) => (o += d));
     child.stderr.on("data", (d) => (o += d));
@@ -135,7 +135,7 @@ test("the CLI's own words name the platform's operator, never a super admin", ()
 test("the bundled docs match ../foldrun-docs when it is beside this checkout", async () => {
   if (!fs.existsSync(path.join(import.meta.dirname, "..", "..", "foldrun-docs"))) return;
   const out = await new Promise<{ code: number; o: string }>((resolve) => {
-    const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "scripts/sync-docs.mjs"), "--check"]);
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "..", "scripts/sync-docs.mjs"), "--check"]);
     let o = "";
     child.stdout.on("data", (d) => (o += d));
     child.stderr.on("data", (d) => (o += d));

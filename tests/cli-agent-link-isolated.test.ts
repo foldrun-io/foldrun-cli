@@ -20,7 +20,7 @@ const READER = `---\nname: reader\nmodel: fast\ntools: [code]\n---\n\nYou read.\
 
 function desk() {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-link-iso-")), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   const file = (a: string) => path.join(ws, "agents", a, "agent.md");
@@ -31,7 +31,7 @@ function desk() {
   return { root, file };
 }
 
-const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: ENV });
+const cli = (cwd: string, args: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { cwd, encoding: "utf8", env: ENV });
 
 test("--isolated links the worker and writes sandbox: own on it, description first", () => {
   const { root, file } = desk();

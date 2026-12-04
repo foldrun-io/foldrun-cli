@@ -74,7 +74,7 @@ test("foldrun check accepts an inputs file: no assertions, no warning about it",
       path.join(ws, "evals/publish-inputs.md"),
       "---\nname: publish-inputs\nflow: publish\ninputs: true\ntrigger: manual\n---\n\n## rain gauges\ntask: Write about cleaning a rain gauge.\n",
     );
-    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "../bin/foldrun.mjs"), "check", ws, "--local"], {
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "../bin/foldrun.mjs"), "check", ws, "--local"], {
       encoding: "utf8",
       env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" },
     });
@@ -82,7 +82,7 @@ test("foldrun check accepts an inputs file: no assertions, no warning about it",
     assert.doesNotMatch(r.stdout, /publish-inputs/);
     // A typo in the flow it names is still caught.
     fs.writeFileSync(path.join(ws, "evals/publish-inputs.md"), "---\nflow: pubish\ninputs: true\n---\n\n## a\ntask: b\n");
-    const bad = spawnSync(process.execPath, [path.join(import.meta.dirname, "../bin/foldrun.mjs"), "check", ws, "--local"], {
+    const bad = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "../bin/foldrun.mjs"), "check", ws, "--local"], {
       encoding: "utf8",
       env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" },
     });

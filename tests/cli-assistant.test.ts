@@ -174,7 +174,7 @@ test("on a terminal: Ctrl-D at a later prompt leaves with 0 (Node 26 leaves ques
   }
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   // No message: straight to the prompt, no request made (nothing listens here).
-  const child = spawn("python3", ["-c", "import pty, sys; pty.spawn(sys.argv[1:])", process.execPath, cli, "assistant", "--to", "desk", "--url", "http://127.0.0.1:9", "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", TERM: "dumb" } });
+  const child = spawn("python3", ["-c", "import pty, sys; pty.spawn(sys.argv[1:])", (process.env.KODER_RUNTIME || process.execPath), cli, "assistant", "--to", "desk", "--url", "http://127.0.0.1:9", "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", TERM: "dumb" } });
   t.after(() => child.kill("SIGKILL"));
   let out = "";
   child.stdout.on("data", (x) => (out += x));

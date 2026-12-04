@@ -332,7 +332,7 @@ test("agent run --snapshot: a folder is sent first and the run takes its id; an 
  *  patch alone on stdout, byte for byte. */
 function split(args: string[]): Promise<{ stdout: Buffer; stderr: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), ...args], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), ...args], {
       env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
     });
     const out: Buffer[] = [];
@@ -613,7 +613,7 @@ function liveRun(patch: string, opts: LiveOpts = {}): Promise<{ url: string; see
 }
 
 function codeChild(url: string, d: string) {
-  const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", d, "--to", "desk", "--task", "greet", "--yes", "--url", url, "--token", "k"], {
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", d, "--to", "desk", "--task", "greet", "--yes", "--url", url, "--token", "k"], {
     env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
   });
   let out = "";
@@ -709,7 +709,7 @@ test("--help runs nothing", async () => {
 function onTerminal(args: string[]) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   if (!hasPty) return null;
-  const child = spawn("python3", ["-c", "import pty, sys; pty.spawn(sys.argv[1:])", process.execPath, cli, ...args], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", TERM: "dumb" } });
+  const child = spawn("python3", ["-c", "import pty, sys; pty.spawn(sys.argv[1:])", (process.env.KODER_RUNTIME || process.execPath), cli, ...args], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", TERM: "dumb" } });
   let out = "";
   child.stdout.on("data", (x) => (out += x));
   child.stderr.on("data", (x) => (out += x));
@@ -778,7 +778,7 @@ test("Ctrl-C while git checks the patch, with --yes: the apply never starts (Cod
   const marker = path.join(bin, "preflight-started");
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase " $* " in *" --numstat "*) touch '${marker}'; sleep 1;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
-  const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", d, "--to", "desk", "--task", "greet", "--yes", "--url", s.url, "--token", "k"], {
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", d, "--to", "desk", "--task", "greet", "--yes", "--url", s.url, "--token", "k"], {
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
   });
   let out = "";
@@ -853,7 +853,7 @@ test("code's live view with --verbose keeps the notes; a held text that is not t
 test("code to <name> (the dashes left off) says --to", async () => {
   const d = repo(BASE);
   const r = await new Promise<{ out: string; code: number }>((resolve) => {
-    const c = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", "to", "my-project"], { cwd: d, env: { ...process.env, NO_COLOR: "1", FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "fh-")) } });
+    const c = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", "to", "my-project"], { cwd: d, env: { ...process.env, NO_COLOR: "1", FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "fh-")) } });
     let out = "";
     c.stdout.on("data", (x) => (out += x));
     c.stderr.on("data", (x) => (out += x));

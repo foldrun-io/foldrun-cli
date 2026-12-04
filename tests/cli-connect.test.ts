@@ -66,7 +66,7 @@ async function runConnect(args: string[], env: Record<string, string | undefined
 }
 
 async function runConnectOnce(args: string[], env: Record<string, string | undefined>) {
-  const child = spawn(process.execPath, [CLI, "connect", ...args], {
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", ...args], {
     cwd: ROOT,
     env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1", ...env },
   });
@@ -180,7 +180,7 @@ test("connect: a secret with a saved client reconnects through the platform — 
     } else { res.statusCode = 404; res.end("{}"); }
   });
   try {
-    const child = spawn(process.execPath, [CLI, "connect", "LINKEDIN_OAUTH", "--provider", "linkedin", "--workspace", "linkedin-desk", "--url", platform.url, "--token", "ptok", "--no-browser"], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", "LINKEDIN_OAUTH", "--provider", "linkedin", "--workspace", "linkedin-desk", "--url", platform.url, "--token", "ptok", "--no-browser"], {
       cwd: ROOT,
       env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, OAUTH_CLIENT_ID: undefined, OAUTH_CLIENT_SECRET: undefined, NO_COLOR: "1" },
       stdio: ["ignore", "pipe", "pipe"],
@@ -287,7 +287,7 @@ test("connect --token-auth: a bad value, or basic with no secret, is refused bef
     [["--token-auth", "mtls-later", "--client-secret", "s"], /--token-auth is basic/],
     [["--token-auth", "basic", "--client-secret", ""], /needs a client_secret/],
   ] as const) {
-    const child = spawn(process.execPath, [CLI, "connect", "X_TOKEN", "--authorize-url", "https://p.example/authorize", "--token-url", "https://p.example/token",
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", "X_TOKEN", "--authorize-url", "https://p.example/authorize", "--token-url", "https://p.example/token",
       "--client-id", "cid", ...args, "--local", "--no-browser"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "fr-ta-")), NO_COLOR: "1" } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
@@ -354,7 +354,7 @@ test("connect --issuer: the metadata fills the URLs, picks Basic, and the recipe
 test("connect --issuer: a callback whose iss is another server is refused and nothing is exchanged (RFC 9207)", async () => {
   const port = await freePort();
   const p = await discoverableProvider({ issParameter: true });
-  const child = spawn(process.execPath, [CLI, "connect", "KC_TOKEN", "--issuer", p.url, "--port", String(port), "--client-id", "cid", "--client-secret", "shh", "--local", "--no-browser"],
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", "KC_TOKEN", "--issuer", p.url, "--port", String(port), "--client-id", "cid", "--client-secret", "shh", "--local", "--no-browser"],
     { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "fr-iss-")), NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
@@ -390,7 +390,7 @@ test("secrets rm says what revoking the grant at the provider came to, and a fai
       if (req.url === "/v1/secrets" && req.method === "DELETE") { await readBody(req); res.end(JSON.stringify({ ok: true, revoked })); }
       else { res.statusCode = 404; res.end("{}"); }
     });
-    const child = spawn(process.execPath, [CLI, "secrets", "rm", "CRM", "--account", "--yes", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "rm", "CRM", "--account", "--yes", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -405,7 +405,7 @@ test("secrets rm says what revoking the grant at the provider came to, and a fai
 test("connect --issuer with a PAR endpoint: the parameters are pushed and the browser carries only client_id and request_uri", async () => {
   const port = await freePort();
   const p = await discoverableProvider({ par: true });
-  const child = spawn(process.execPath, [CLI, "connect", "PAR_TOKEN", "--issuer", p.url, "--port", String(port), "--client-id", "cid", "--client-secret", "shh", "--local", "--no-browser"],
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", "PAR_TOKEN", "--issuer", p.url, "--port", String(port), "--client-id", "cid", "--client-secret", "shh", "--local", "--no-browser"],
     { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "fr-par-")), NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
@@ -475,7 +475,7 @@ test("secrets clients add --token-auth jwt --generate-key: the platform makes th
     if (req.url === "/v1/oauth/clients" && req.method === "POST") { sent = JSON.parse(await readBody(req)); res.end(JSON.stringify({ ok: true, name: "okta", public_jwk: jwk })); }
     else { res.statusCode = 404; res.end("{}"); }
   });
-  const child = spawn(process.execPath, [CLI, "secrets", "clients", "add", "okta", "--authorize-url", "https://okta.example/authorize", "--token-url", "https://okta.example/token",
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "clients", "add", "okta", "--authorize-url", "https://okta.example/authorize", "--token-url", "https://okta.example/token",
     "--client-id", "cid", "--token-auth", "jwt", "--generate-key", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
@@ -512,7 +512,7 @@ test("connect --device (RFC 8628): shows the code, polls through pending, stores
     else { res.statusCode = 404; res.end("{}"); }
   });
   try {
-    const child = spawn(process.execPath, [CLI, "connect", "TV_TOKEN", "--device", "--device-url", `${provider.url}/device`, "--token-url", `${provider.url}/token`,
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", "TV_TOKEN", "--device", "--device-url", `${provider.url}/device`, "--token-url", `${provider.url}/token`,
       "--client-id", "cid", "--client-secret", "", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
@@ -540,7 +540,7 @@ test("connect --client <saved> --device: the platform starts it and stores the g
     if (req.url === "/v1/oauth/connections") { res.end(JSON.stringify({ connections: [] })); return; }
     res.statusCode = 404; res.end("{}");
   });
-  const child = spawn(process.execPath, [CLI, "connect", "TV", "--client", "kc", "--device", "--scopes", "openid", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1", FOLDRUN_DEVICE_POLL_S: "0.05" } });
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", "TV", "--client", "kc", "--device", "--scopes", "openid", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1", FOLDRUN_DEVICE_POLL_S: "0.05" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
@@ -597,7 +597,7 @@ test("secrets set --kind m2m --token-auth mtls stores the certificate and key; c
     else { res.statusCode = 404; res.end("{}"); }
   });
   const run = (args: string[]) => new Promise<{ code: number; out: string }>((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -624,7 +624,7 @@ test("secrets set --kind token-exchange: the recipe names the subject secret and
     if (req.url === "/v1/secrets" && req.method === "PUT") { sent.push(JSON.parse(await readBody(req))); res.end(JSON.stringify({ ok: true })); }
     else { res.statusCode = 404; res.end("{}"); }
   });
-  const child = spawn(process.execPath, [CLI, "secrets", "set", "BILLING", "--kind", "token-exchange", "--account", "--token-url", "https://auth.example/token", "--client-id", "tx", "--client-secret", "shh",
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "set", "BILLING", "--kind", "token-exchange", "--account", "--token-url", "https://auth.example/token", "--client-id", "tx", "--client-secret", "shh",
     "--subject-secret", "UPSTREAM", "--audience", "billing-api", "--scopes", "invoices:read", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));

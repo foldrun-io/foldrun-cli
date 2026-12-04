@@ -15,7 +15,7 @@ const MOD = path.join(import.meta.dirname, "..", "src/credentials.mjs");
 
 function child(home: string, code: string): Promise<number> {
   return new Promise((resolve) => {
-    const c = spawn(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, FOLDRUN_HOME: home } });
+    const c = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", code], { env: { ...process.env, FOLDRUN_HOME: home } });
     c.stderr.on("data", (d) => process.stderr.write(d));
     c.on("close", (n) => resolve(n ?? 1));
   });

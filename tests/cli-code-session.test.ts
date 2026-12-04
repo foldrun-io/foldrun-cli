@@ -76,7 +76,7 @@ async function alone(t: { send: (x: string) => unknown, until: (re: RegExp, from
 
 function onTerminal(args: string[], home: string, extraEnv: Record<string, string> = {}) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, cli, ...args], {
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), cli, ...args], {
     env: { ...outerEnv(), FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: process.env.FOLDRUN_TEST_RESOURCES ?? "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", ...extraEnv },
   });
   let out = "";
@@ -1666,7 +1666,7 @@ test("/status explain ranks what used the model, its figures add up, and foldrun
     // Not execFileSync: the fake platform answers from this process's own loop.
     const run = (a: string[]) =>
       new Promise<{ code: number; out: string }>((done) => {
-        const ch = spawn(process.execPath, [cli, ...a], { env });
+        const ch = spawn((process.env.KODER_RUNTIME || process.execPath), [cli, ...a], { env });
         let out = "";
         let err = "";
         ch.stdout.on("data", (x) => (out += x));
@@ -1829,11 +1829,11 @@ test("/resume find finds a conversation by a line only a tool printed and goes b
     assert.equal(await t.done, 0);
     const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
     const env = { ...outerEnv(), FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" };
-    const j = JSON.parse(execFileSync(process.execPath, [cli, "sessions", "search", "ERR-ZX81", "--json"], { env, encoding: "utf8", cwd: os.tmpdir() }));
+    const j = JSON.parse(execFileSync((process.env.KODER_RUNTIME || process.execPath), [cli, "sessions", "search", "ERR-ZX81", "--json"], { env, encoding: "utf8", cwd: os.tmpdir() }));
     assert.deepEqual(j.hits.map((h: any) => [h.session, h.name, h.workspace, h.turn, h.who, h.line]), [["code-se", "the printing one", "desk", 1, "tool output", "ERR-ZX81"]]);
-    const shown = execFileSync(process.execPath, [cli, "sessions", "search", "err-zx81"], { env, encoding: "utf8", cwd: os.tmpdir() });
+    const shown = execFileSync((process.env.KODER_RUNTIME || process.execPath), [cli, "sessions", "search", "err-zx81"], { env, encoding: "utf8", cwd: os.tmpdir() });
     assert.match(shown, /the printing one · desk \(acme\) · [\s\S]*foldrun code \S+ --local --url \S+ --to desk --agent coder --context code-se --continue[\s\S]*local turn 1 tool output: ERR-ZX81[\s\S]*only conversations worked on this computer are searched/);
-    assert.match(execFileSync(process.execPath, [cli, "sessions", "search", "err-zx81", "--here"], { env, encoding: "utf8", cwd: os.tmpdir() }), /nothing found in the 0 conversations kept on this computer for this folder/);
+    assert.match(execFileSync((process.env.KODER_RUNTIME || process.execPath), [cli, "sessions", "search", "err-zx81", "--here"], { env, encoding: "utf8", cwd: os.tmpdir() }), /nothing found in the 0 conversations kept on this computer for this folder/);
   } finally {
     t.child.kill();
     s.close();
@@ -1973,14 +1973,14 @@ test("a folder that works on this computer is never sent to the cloud by a scrip
   try {
     rememberSession(path.join(home, "code-sessions.json"), d, { context: "code-x", ws: "desk", agent: "coder", mode: "local" });
     const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-    const r = spawnSync(process.execPath, [cli, "code", d, "--task", "do it", "--url", s.url, "--token", "k"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, NO_COLOR: "1" } });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [cli, "code", d, "--task", "do it", "--url", s.url, "--token", "k"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, NO_COLOR: "1" } });
     assert.notEqual(r.status, 0);
     assert.match(r.stderr + r.stdout, /works on this computer — say where this script's turn runs: --local -p[\s\S]*--cloud -p/);
     assert.equal(s.seen.length, 0, "nothing reached the platform");
     // --cloud --task is one turn: the folder still works on this computer after.
     // The stub has no cloud turn to give, so the call waits out its timeout:
     // 2 s, not the default 30 s that put this file over its 180 s cap on CI.
-    spawnSync(process.execPath, [cli, "code", d, "--cloud", "--task", "do it", "--url", s.url, "--token", "k"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, NO_COLOR: "1", FOLDRUN_TIMEOUT: "2" } });
+    spawnSync((process.env.KODER_RUNTIME || process.execPath), [cli, "code", d, "--cloud", "--task", "do it", "--url", s.url, "--token", "k"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, NO_COLOR: "1", FOLDRUN_TIMEOUT: "2" } });
     assert.equal(Object.values(JSON.parse(fs.readFileSync(path.join(home, "code-sessions.json"), "utf8")) as any[])[0].mode, "local");
   } finally {
     s.close();

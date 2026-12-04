@@ -17,7 +17,7 @@ const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 /** The binary as an AI app runs it: lines in on stdin, then stdin closed. */
 function mcp(url: string, lines: string[], extra: string[] = []): Promise<{ stdout: string; stderr: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, "mcp", "--url", url, "--token", "k", ...extra], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "mcp", "--url", url, "--token", "k", ...extra], {
       env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
     });
     let stdout = "";
@@ -160,7 +160,7 @@ test("a sign-in renewed while the app keeps the server running is used from the 
     fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "acme", profiles: { acme: { url: s.url, token, account: "acme" } } }));
   write("old-key");
   try {
-    const child = spawn(process.execPath, [CLI, "mcp"], { env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "mcp"], { env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
     let stdout = "";
     const answered = (n: number) =>
       new Promise<void>((resolve) => {
@@ -195,7 +195,7 @@ test("the account is pinned at start: switching profiles elsewhere does not move
     );
   write("acme");
   try {
-    const child = spawn(process.execPath, [CLI, "mcp"], { env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "mcp"], { env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
     let stdout = "";
     const answered = (n: number) =>
       new Promise<void>((resolve) => {

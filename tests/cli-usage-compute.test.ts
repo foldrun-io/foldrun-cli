@@ -111,12 +111,12 @@ test("flow compute on a local folder writes the flow's compute:, merged over wha
   const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-flowcompute-")), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   fs.writeFileSync(path.join(ws, "flows/daily.md"), "---\nname: daily\ncompute: { memory: 4Gi }\n---\n\n1. [[writer]] — write\n");
   try {
-    const r = spawnSync(process.execPath, [CLI, "flow", "compute", "daily", "vcpu", "2", "disk", "20"], { encoding: "utf8", cwd: ws, env: ENV });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "flow", "compute", "daily", "vcpu", "2", "disk", "20"], { encoding: "utf8", cwd: ws, env: ENV });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const text = fs.readFileSync(path.join(ws, "flows/daily.md"), "utf8");
     assert.match(text, /compute:/);
@@ -124,7 +124,7 @@ test("flow compute on a local folder writes the flow's compute:, merged over wha
     assert.match(text, /vcpu: 2/);
     assert.match(text, /disk: 20Gi/);
     assert.match(text, /1\. \[\[writer\]\] — write/, "the steps untouched");
-    const c = spawnSync(process.execPath, [CLI, "flow", "compute", "daily", "--clear"], { encoding: "utf8", cwd: ws, env: ENV });
+    const c = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "flow", "compute", "daily", "--clear"], { encoding: "utf8", cwd: ws, env: ENV });
     assert.equal(c.status, 0, c.stdout + c.stderr);
     assert.doesNotMatch(fs.readFileSync(path.join(ws, "flows/daily.md"), "utf8"), /compute:/);
   } finally {
@@ -164,13 +164,13 @@ test("flow compute --dry-run sends nothing to the platform and writes nothing he
   const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-flowdry-")), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   const before = "---\nname: daily\n---\n\n1. [[writer]] — write\n";
   fs.writeFileSync(path.join(ws, "flows/daily.md"), before);
   try {
-    const l = spawnSync(process.execPath, [CLI, "flow", "compute", "daily", "vcpu", "2", "--dry-run"], { encoding: "utf8", cwd: ws, env: ENV });
+    const l = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "flow", "compute", "daily", "vcpu", "2", "--dry-run"], { encoding: "utf8", cwd: ws, env: ENV });
     assert.equal(l.status, 0, l.stdout + l.stderr);
     assert.match(l.stdout, /\+ compute:/, "the diff is shown");
     assert.match(l.stdout, /--dry-run: nothing written/);

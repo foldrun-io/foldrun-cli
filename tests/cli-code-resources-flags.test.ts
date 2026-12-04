@@ -35,7 +35,7 @@ function outerEnv() {
 
 function onTerminal(args: string[], home: string, extraEnv: Record<string, string> = {}) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, cli, ...args], {
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), cli, ...args], {
     env: { ...outerEnv(), FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: process.env.FOLDRUN_TEST_RESOURCES ?? "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", ...extraEnv },
   });
   let out = "";
@@ -121,7 +121,7 @@ test("a --resources that cannot be read, or contradicts --no-resources, is refus
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await platform();
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  const run = (...flags: string[]) => spawnSync(process.execPath, [cli, "code", d, "--local", "--to", "desk", ...flags, "--task", "hi", "--url", s.url, "--token", "k"], { encoding: "utf8", env: { ...outerEnv(), FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", FOLDRUN_CODE_RESOURCES: "", NO_COLOR: "1" }, timeout: 30_000 });
+  const run = (...flags: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [cli, "code", d, "--local", "--to", "desk", ...flags, "--task", "hi", "--url", s.url, "--token", "k"], { encoding: "utf8", env: { ...outerEnv(), FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", FOLDRUN_CODE_RESOURCES: "", NO_COLOR: "1" }, timeout: 30_000 });
   try {
     for (const [flags, want] of [
       [["--resources", "banana"], /--resources: "banana" — write cpu=2,memory=4Gi, or off/],

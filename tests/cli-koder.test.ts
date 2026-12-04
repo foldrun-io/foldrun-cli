@@ -18,7 +18,7 @@ import { koderOnPath, koderLine, OWN_KODER } from "../src/koder-path.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 const run = (bin: string, args: string[]) =>
-  spawnSync(process.execPath, [path.join(ROOT, "bin", bin), ...args], {
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(ROOT, "bin", bin), ...args], {
     encoding: "utf8",
     env: { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1" },
   });
@@ -56,11 +56,11 @@ test("koder --version names the staged version that runs, not the installed file
     fs.writeFileSync(path.join(versions, "active.json"), JSON.stringify({ for: real, version: "2.0.0" }));
     const env: NodeJS.ProcessEnv = { ...process.env, FOLDRUN_HOME: home, NO_COLOR: "1" };
     delete env.FOLDRUN_NO_AUTO_UPDATE;
-    const r = spawnSync(process.execPath, [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout.trim(), "koder (foldrun) 2.0.0");
     // Turned off, the installed files are what runs, and what it says.
-    const off = spawnSync(process.execPath, [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
+    const off = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
     assert.equal(off.stdout.trim(), "koder (foldrun) 1.0.0");
   } finally {
     fs.rmSync(d, { recursive: true, force: true });

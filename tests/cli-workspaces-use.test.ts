@@ -28,7 +28,7 @@ const saved = (h: string) => JSON.parse(fs.readFileSync(path.join(h, "credential
 function run(h: string, args: string[], env: Record<string, string> = {}): Promise<{ out: string; err: string; code: number }> {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-use-cwd-"));
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd, env: { ...process.env, FOLDRUN_HOME: h, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...env } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { cwd, env: { ...process.env, FOLDRUN_HOME: h, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...env } });
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d));
@@ -134,7 +134,7 @@ test("commands that guess from the folder take the default from a folder that is
 /** The CLI from a given folder. */
 function runIn(cwd: string, h: string, args: string[]): Promise<{ out: string; err: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd, env: { ...process.env, FOLDRUN_HOME: h, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { cwd, env: { ...process.env, FOLDRUN_HOME: h, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d));

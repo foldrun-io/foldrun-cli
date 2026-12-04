@@ -137,7 +137,7 @@ test("messages from several writers at once are none lost while the hook takes t
   const dir = tmp();
   const mod = new URL("../src/code-peers.mjs", import.meta.url).href;
   const script = `import { deliverToPeer } from ${JSON.stringify(mod)}; for (let i = 0; i < 200; i++) deliverToPeer("claude", ${JSON.stringify(CID)}, "m" + process.pid + "-" + i + "-" + "z".repeat(200), "w", { dir: ${JSON.stringify(dir)} });`;
-  const kids = Array.from({ length: 6 }, () => new Promise<void>((res) => spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore" }).on("exit", () => res())));
+  const kids = Array.from({ length: 6 }, () => new Promise<void>((res) => spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", script], { stdio: "ignore" }).on("exit", () => res())));
   let finished = false;
   Promise.all(kids).then(() => (finished = true));
   const seen = new Set<string>();

@@ -23,7 +23,7 @@ test("report --json past 64 KiB, into a shell pipe whose reader starts late, arr
     const got = await new Promise<{ out: string; code: number | null }>((resolve) => {
       const child = spawn("/bin/sh", ["-c", `"$NODE" "$CLI" report run-big --to blog-desk --json --url "$URL" --token k 2>/dev/null | (sleep 2; cat)`], {
         cwd: os.tmpdir(),
-        env: { ...process.env, NODE: process.execPath, CLI, URL: s.url, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
+        env: { ...process.env, NODE: (process.env.KODER_RUNTIME || process.execPath), CLI, URL: s.url, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
         stdio: ["ignore", "pipe", "ignore"],
       });
       const chunks: Buffer[] = [];
@@ -46,7 +46,7 @@ const writer = (limitMs: number) => `import(${JSON.stringify(TERMINAL)}).then(({
 test("exitDrained waits for a slow reader that keeps reading, past its limit in all", { skip: process.platform === "win32" ? "a POSIX shell pipe" : false }, async () => {
   // About 1 MB through a reader that takes 64 KiB every 100 ms: ~1.6 s in all, against a 400 ms limit.
   const got = await new Promise<{ n: number; code: number | null }>((resolve) => {
-    const child = spawn("/bin/sh", ["-c", `"$NODE" -e "$JS"; echo "exit=$?" >&2`], { env: { ...process.env, NODE: process.execPath, JS: writer(400) }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("/bin/sh", ["-c", `"$NODE" -e "$JS"; echo "exit=$?" >&2`], { env: { ...process.env, NODE: (process.env.KODER_RUNTIME || process.execPath), JS: writer(400) }, stdio: ["ignore", "pipe", "pipe"] });
     let n = 0;
     let err = "";
     child.stdout.pause();
@@ -71,7 +71,7 @@ test("exitDrained gives up on a reader that stops reading, and the exit is 1, no
   const started = Date.now();
   const code = await new Promise<number>((resolve) => {
     // Its stdout is never read: the pipe fills and stays full.
-    const child = spawn(process.execPath, ["-e", writer(300)], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", writer(300)], { stdio: ["ignore", "pipe", "ignore"] });
     child.stdout.pause();
     child.on("exit", (c) => resolve(c ?? -1));
   });

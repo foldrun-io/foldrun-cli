@@ -43,7 +43,7 @@ const me = JSON.stringify({ account: "acme", role: "admin", workspaces: null, ac
 // Awaited, never spawnSync — the fake server answers from this process.
 function run(args: string[], extraEnv: Record<string, string> = {}): Promise<{ out: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
       env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...extraEnv },
     });
     let out = "";

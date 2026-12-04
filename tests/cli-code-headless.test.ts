@@ -79,7 +79,7 @@ async function platform() {
 /** stdout and stderr apart: stdout must be JSON only. */
 function run(url: string, args: string[], input = "", bin = CLI): Promise<{ out: string; err: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [bin, ...args, "--url", url, "--token", "k"], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [bin, ...args, "--url", url, "--token", "k"], {
       env: { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-")), FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1" },
     });
     let out = "";
@@ -226,7 +226,7 @@ test("a failure before any turn is JSON on stdout too, and stdout holds nothing 
 test("--input-format stream-json takes each message as it comes: a client may wait for a result before sending the next (Codex)", async () => {
   const d = repo();
   const { s, tasks } = await platform();
-  const child = spawn(process.execPath, [CLI, "code", d, "--to", "desk", "--input-format", "stream-json", "--output-format", "json", "--url", s.url, "--token", "k"], {
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "code", d, "--to", "desk", "--input-format", "stream-json", "--output-format", "json", "--url", s.url, "--token", "k"], {
     env: { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-")), FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1" },
   });
   let out = "";
@@ -296,7 +296,7 @@ async function localPlatform(d: string, actor: Record<string, unknown> = {}) {
 
 function runIn(home: string, url: string, args: string[], input = ""): Promise<{ out: string; err: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args, "--url", url, "--token", "k"], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args, "--url", url, "--token", "k"], {
       env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1" },
     });
     let out = "";
@@ -480,7 +480,7 @@ test("koder in a script, started in the home folder that holds foldrun's sign-in
   });
   try {
     const r = await new Promise<{ out: string; err: string; code: number }>((resolve) => {
-      const child = spawn(process.execPath, [CLI, "code", "--local", "--to", "desk", "-p", "hi", "--output-format", "json", "--url", s.url, "--token", "k"], {
+      const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "code", "--local", "--to", "desk", "-p", "hi", "--output-format", "json", "--url", s.url, "--token", "k"], {
         cwd: d,
         env: { ...process.env, HOME: d, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1" },
       });

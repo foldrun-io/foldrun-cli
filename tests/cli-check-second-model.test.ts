@@ -21,7 +21,7 @@ test("check warns on a second opinion with no second_model:, one of the same pro
   agent("same", "model: moonshot/kimi-k1\ntools: [read, debate]\nsecond_model: kimi/kimi-k2\n");
   agent("idle", "tools: [read]\nsecond_model: openai/gpt-x\n");
   agent("fine", "model: anthropic/claude-x\ntools: [read, review]\nsecond_model: openai/gpt-x\n");
-  const r = spawnSync(process.execPath, [CLI, "check", ws, "--local"], { encoding: "utf8", env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" } });
+  const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "check", ws, "--local"], { encoding: "utf8", env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" } });
   assert.match(r.stdout, /warn\s+agents\/asks\s+tools: \[review\] needs second_model:/, r.stdout + r.stderr);
   assert.match(r.stdout, /warn\s+agents\/same\s+second_model: kimi\/kimi-k2 is the same provider as model:/);
   assert.match(r.stdout, /warn\s+agents\/idle\s+second_model: is set but tools: has neither debate nor review/);

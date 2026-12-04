@@ -138,7 +138,7 @@ test("on a terminal: a chain whose last part fails silently shows ✗ exit 1 on 
   delete env.BASH_ENV;
   delete env.ENV;
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, cli, "code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-fc", "--url", s.url, "--token", "k"], {
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), cli, "code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-fc", "--url", s.url, "--token", "k"], {
     env: { ...env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", COLUMNS: "160" },
   });
   let out = "";

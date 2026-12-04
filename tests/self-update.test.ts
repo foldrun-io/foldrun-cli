@@ -215,13 +215,13 @@ test("the CLI: the global copy hands over to the version staged for it, in the s
   fs.mkdirSync(staged, { recursive: true });
   fs.writeFileSync(path.join(staged, "foldrun.mjs"), `console.log("staged 99.0.0 ran: " + process.argv.slice(2).join(" ")); process.exit(0);\n`);
   fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "99.0.0", for: fs.realpathSync(installed) }));
-  const run = (bin: string, extra: Record<string, string> = {}) => spawnSync(process.execPath, [bin, "--version"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, CI: "1", ...extra } }).stdout.trim();
+  const run = (bin: string, extra: Record<string, string> = {}) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [bin, "--version"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, CI: "1", ...extra } }).stdout.trim();
   assert.equal(run(path.join(installed, "bin", "foldrun.mjs")), "staged 99.0.0 ran: --version");
   // A staged copy that is the real CLI's code acts as the global copy (so it
   // updates itself later), and the identity never reaches what it runs.
   fs.cpSync(path.join(repo, "src"), path.join(staged, "..", "src"), { recursive: true });
   fs.writeFileSync(path.join(staged, "foldrun.mjs"), `const m = await import("../src/self-update.mjs"); console.log(m.actingFor() + "|" + (process.env[${JSON.stringify(HANDED_OVER)}] ?? "gone")); process.exitCode = 3;\n`);
-  const r = spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), "--version"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, CI: "1" } });
+  const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "foldrun.mjs"), "--version"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, CI: "1" } });
   assert.equal(r.stdout.trim(), `${fs.realpathSync(installed)}|gone`);
   assert.equal(r.status, 3, "the staged command's exit code is the process's");
   assert.equal(run(path.join(installed, "bin", "foldrun.mjs"), { FOLDRUN_NO_AUTO_UPDATE: "1" }), `foldrun ${own}`);
@@ -235,7 +235,7 @@ test("the CLI: the global copy hands over to the version staged for it, in the s
 test("the CLI: a command in a git checkout starts no background update", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  spawnSync(process.execPath, [cli, "accounts"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_FORCE_TTY: "1" } });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [cli, "accounts"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_FORCE_TTY: "1" } });
   assert.equal(fs.existsSync(path.join(home, "updates")), false, "nothing checked, nothing written");
 });
 
@@ -281,7 +281,7 @@ function retiredHome(retired: Record<string, number>, { folders = 3, registers =
   const active = () => JSON.parse(fs.readFileSync(activeJson, "utf8"));
   return { home, env, pkgRoot, root, activeJson, list, trash, running, sweeps, prune, active, ago };
 }
-const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid!;
+const deadPid = () => spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", ""]).pid!;
 
 test("pruneAtStart: 20 versions replaced 2 h ago with nothing on them go; the active one and the one before stay", () => {
   const h = retiredHome(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`27.${i}.0`, 2 * HOUR])));
@@ -494,7 +494,7 @@ test("the CLI: the version handed over to is registered by the start, before it 
   }
   const ago = new Date(Date.now() - 2 * HOUR).toISOString();
   fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "99.0.0", before: "98.0.0", for: fs.realpathSync(installed), retired: { "98.0.0": ago, "97.0.0": ago } }));
-  const run = (extra: Record<string, string> = {}) => spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), "--version"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, CI: "1", ...extra } });
+  const run = (extra: Record<string, string> = {}) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "foldrun.mjs"), "--version"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, CI: "1", ...extra } });
   const [held, pid] = run().stdout.trim().split("|");
   assert.equal(held, pid, "the start wrote the staged version's pid file before loading it");
   assert.deepEqual(fs.readdirSync(running), [], "and took it out when it exited");
@@ -515,7 +515,7 @@ test("the code worker: a detached worker loaded from a staged version registers 
   fs.mkdirSync(pkg, { recursive: true });
   for (const f of ["src", "package.json"]) fs.cpSync(path.join(repo, f), path.join(pkg, f), { recursive: true });
   fs.symlinkSync(path.join(repo, "node_modules"), path.join(pkg, "node_modules"));
-  const child = spawn(process.execPath, [path.join(pkg, "src", "code-worker.mjs"), "--worker"], { stdio: ["pipe", "ignore", "ignore"], env: { ...process.env, FOLDRUN_HOME: home } });
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(pkg, "src", "code-worker.mjs"), "--worker"], { stdio: ["pipe", "ignore", "ignore"], env: { ...process.env, FOLDRUN_HOME: home } });
   const file = path.join(vdir, "99.0.0", ".running", String(child.pid));
   try {
     for (let i = 0; i < 100 && !fs.existsSync(file); i++) await new Promise((res) => setTimeout(res, 100));

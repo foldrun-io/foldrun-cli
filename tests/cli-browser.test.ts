@@ -163,7 +163,7 @@ test("browser reset stops the window's Chrome first, and never a process that is
   const chrome = path.join(dir, "browser", "chrome");
   const live = path.join(chrome, "live-live");
   fs.mkdirSync(path.join(live, "profile"), { recursive: true });
-  const hold = (...args: string[]) => spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "--", ...args], { stdio: "ignore" });
+  const hold = (...args: string[]) => spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", "setTimeout(() => {}, 30000)", "--", ...args], { stdio: "ignore" });
   const alive = (p: ReturnType<typeof hold>) => p.exitCode === null && p.signalCode === null;
 
   // An old live.json whose pid now belongs to another program: our Chrome is
@@ -461,7 +461,7 @@ test("FOL-580: calls on the window take turns across processes, and one that can
   const paths = homePaths();
   const url = new URL("../src/browser.mjs", import.meta.url).href;
   const one = () => new Promise<number>((resolve) => {
-    const p = spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); const r = await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)} }, ["--action", "browse"]); process.exit(r.code);`], { stdio: "ignore", env: process.env });
+    const p = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); const r = await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)} }, ["--action", "browse"]); process.exit(r.code);`], { stdio: "ignore", env: process.env });
     p.on("close", (code) => resolve(code ?? 1));
   });
   assert.deepEqual(await Promise.all([one(), one(), one()]), [0, 0, 0]);
@@ -558,7 +558,7 @@ test("FOL-580: the window closes when the last session that used it ends, not wh
     await done;
   };
   await new Promise((r) => setTimeout(r, 300));
-  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  const other = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
   await session([other.pid!]);
   assert.deepEqual(g.calls().map((c: any) => c.argv.slice(-2)), [["--mode", "aria"]], "another session still uses the window: it stays");
   assert.ok(alive(chrome));
@@ -570,7 +570,7 @@ test("FOL-580: the window closes when the last session that used it ends, not wh
   assert.deepEqual(fs.readdirSync(path.join(paths.home, "holders")), [], "a dead session's hold is cleared");
   await letGoWindow();
   // A record whose pid is now another program's: the program is never told to close what its endpoint names.
-  const stranger = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  const stranger = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
   fs.writeFileSync(path.join(live, "live.json"), JSON.stringify({ pid: stranger.pid, endpoint: "http://127.0.0.1:9" }));
   const before = g.calls().length;
   await session([]);
@@ -583,7 +583,7 @@ test("FOL-580: the window closes when the last session that used it ends, not wh
   await new Promise((r) => setTimeout(r, 300));
   const url = new URL("../src/browser.mjs", import.meta.url).href;
   await new Promise<void>((resolve) => {
-    const p = spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)}, hold: true }, ["--action", "browse"]); process.exit(0);`], { stdio: "ignore", env: process.env });
+    const p = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)}, hold: true }, ["--action", "browse"]); process.exit(0);`], { stdio: "ignore", env: process.env });
     p.on("close", () => resolve());
   });
   assert.ok(await until(() => g.calls().filter((c: any) => c.argv.includes("end")).length === 2, 30_000), `the closer ran: ${JSON.stringify(g.calls())}`);
@@ -592,7 +592,7 @@ test("FOL-580: the window closes when the last session that used it ends, not wh
   chrome = open();
   await new Promise((r) => setTimeout(r, 300));
   await new Promise<void>((resolve) => {
-    const p = spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)}, hold: true }, ["--action", "browse"]); console.log("held"); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"], env: process.env });
+    const p = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)}, hold: true }, ["--action", "browse"]); console.log("held"); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"], env: process.env });
     p.stdout!.on("data", () => p.kill("SIGHUP"));
     p.on("close", (_code, sig) => { assert.equal(sig, "SIGHUP", "it still ends as the signal would"); resolve(); });
   });
@@ -624,9 +624,9 @@ test("FOL-580: when the app hangs up, a wait for the person ends, and what is le
   // A holder that died mid-call leaves its call's group running: the next holder of the lock stops it first.
   const g = loggingGallery();
   fs.writeFileSync(path.join(g.dir, "left.mjs"), "setTimeout(() => {}, 30000);\n");
-  const leftover = spawn(process.execPath, [path.join(g.dir, "left.mjs")], { stdio: "ignore", detached: true });
+  const leftover = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(g.dir, "left.mjs")], { stdio: "ignore", detached: true });
   fs.writeFileSync(path.join(paths.home, "window.call"), JSON.stringify({ pid: leftover.pid, dir: g.dir }));
-  const bystander = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  const bystander = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 300));
   const r: any = await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"]);
   assert.equal(r.code, 0, r.stderr);
