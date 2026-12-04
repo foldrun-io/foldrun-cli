@@ -272,10 +272,11 @@ function modelStream(content: Array<{ type: "text"; text: string } | { type: "to
   return raw(out, "text/event-stream");
 }
 
-async function localPlatform(d: string, actor: Record<string, unknown> = {}) {
+async function localPlatform(d: string, actor: Record<string, unknown> = {}, projects: string[] = ["desk"]) {
   const said: string[] = [];
   let calls = 0;
   const s = await serve({
+    "GET /v1/workspaces": () => ({ workspaces: projects.map((name) => ({ name })) }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
@@ -657,5 +658,30 @@ test("-p on this computer: a turn stops after 25 tool steps in a row, no call af
     assert.match(r.err, /why: it used the 25 model steps/);
   } finally {
     s.close();
+  }
+});
+
+test("-p in a folder koder has not seen, no --to: the account's only project, said on stderr; with several, their names and how to choose", { timeout: 60_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const one = await localPlatform(d);
+  try {
+    const r = await runIn(home, one.s.url, ["code", d, "--local", "--no-sandbox", "-p", "change hello", "--yes", "--output-format", "json"]);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.err, /project desk \(this account's only one/);
+    const blank = await runIn(home, one.s.url, ["code", d, "--local", "--no-sandbox", "--to", "", "-p", "change hello", "--yes", "--output-format", "json"]);
+    assert.equal(blank.code, 1, "an empty --to is refused, not taken as none");
+    assert.match(blank.out + blank.err, /--to needs a project name/);
+  } finally {
+    one.s.close();
+  }
+  const many = await localPlatform(d, {}, ["desk", "web", "ops"]);
+  try {
+    const r = await runIn(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-")), many.s.url, ["code", d, "--local", "--no-sandbox", "-p", "hi", "--output-format", "json"]);
+    assert.equal(r.code, 1, r.out + r.err);
+    assert.match(r.out + r.err, /this account has desk, web, ops — add --to <project>, or set a default with `foldrun workspaces use <project>`/);
+    assert.equal(many.s.seen.filter((x: any) => x.url === "/v1/messages").length, 0, "no model called");
+  } finally {
+    many.s.close();
   }
 });

@@ -27534,6 +27534,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       return null;
     }
   })();
+  // A --to given empty (a script's unset variable) is a mistake said, never "no --to" (Codex).
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to needs a project name, e.g. --to my-project");
   let ws = typeof flags.to === "string" ? flags.to : chosen?.ws ?? null;
   let picked = false;
   if (!ws && asking) {
@@ -27542,6 +27544,23 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     ws = p.ws;
     picked = p.isNew;
     console.log(`  ${c.dim("project")}  ${c.bold(plainText(ws))}${p.isNew ? c.grey(" · new") : ""}\n`);
+  }
+  // A script in a folder koder has not seen (no --to, no saved default, nothing here to guess from): the account's
+  // one project when it has exactly one, said on stderr; otherwise the names, and how to choose — never a bare
+  // "which project?" (found 4 Dec 2026, koder -p in a new folder).
+  if (!ws && !guess && flags.to === undefined) {
+    const got = /** @type {any} */ (await remoteCall(url, flags, "/v1/workspaces"));
+    const names = (Array.isArray(got?.workspaces) ? got.workspaces : []).map((/** @type {any} */ w) => (typeof w === "string" ? w : w?.name)).filter((/** @type {unknown} */ n) => typeof n === "string");
+    if (names.length === 1) {
+      ws = /** @type {string} */ (names[0]);
+      console.error(`  ${c.dim(`project ${plainText(ws)} (this account's only one; --to <project> picks another)`)}`);
+    } else {
+      throw new Error(
+        names.length
+          ? `which project? this account has ${names.slice(0, 10).map((n) => plainText(n)).join(", ")}${names.length > 10 ? ` and ${names.length - 10} more` : ""} — add --to <project>, or set a default with \`foldrun workspaces use <project>\``
+          : "this account has no project yet — start koder once in a terminal to make one, or `foldrun code --to <new-name>`",
+      );
+    }
   }
   ws ??= platformWorkspace(flags, layout, "code");
   await ensureCodeAgent(url, flags, ws, agent, await ensureCodeProject(url, flags, ws, agent, picked, bypassAtStart() ? { bypass: true } : null), bypassAtStart() ? { bypass: true } : null);
