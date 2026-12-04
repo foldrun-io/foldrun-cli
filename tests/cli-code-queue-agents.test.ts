@@ -75,6 +75,7 @@ test("sub-agents started together share the turn's model turns: each holds its p
   const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
   assert.match(src, /const left = Math\.min\(AGENT_TURNS_EACH, AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld\);/);
   assert.match(src, /agentTurnsHeld -= hold\.n;/, "given back when it ends");
-  assert.match(src, /await before;[\s\S]{0,400}?cloudRunning\(cloudJobs\) \|\| cloudJobs\.results\.length[\s\S]{0,400}?return await overflowJob\(job, signal\);/, "cloud-overflow jobs one at a time, and only alone");
-  assert.match(src, /if \(!ok\) agentTurns \+= Math\.max\(0, hold\.n - hold\.counted\);/, "a failed one is never charged twice");
+  assert.match(src, /await before;[\s\S]{0,400}?cloudJobs\.jobs\.some\(\(\/\*\* @type \{any\} \*\/ j\) => !j\.settled\) \|\| cloudJobs\.results\.length[\s\S]{0,400}?return await overflowJob\(job, signal\);/, "cloud-overflow jobs one at a time, and only alone");
+  assert.match(src, /if \(!ok\) agentTurns \+= hold\.n;/, "a failed one is charged what is left of its share");
+  assert.match(src, /const out = Math\.min\(k, hold\.n\);\s*hold\.n -= out;\s*agentTurnsHeld -= out;/, "what it used leaves its share at once: never charged twice");
 });

@@ -25928,7 +25928,7 @@ async function codeLocalTurn(s, text) {
           childCalls.clear();
           for (const row of meteredRows(used, { kind: "sub-agent", turn: costTurn(s), label: String(def.name), paidBy: localPayer(s) })) costNote(s, row);
         }
-        { const k = Number(res?.num_turns ?? 0) || 1; agentTurns += k; hold.counted += k; }
+        chargeTurns(hold, Number(res?.num_turns ?? 0) || 1);
         // Something it started would not die: the slot stays held while it lives, and nothing of its copy is taken.
         if (ran.left.length || ran.unchecked) {
           held = true;
@@ -26025,6 +26025,17 @@ async function codeLocalTurn(s, text) {
     /** One `agent` call: a second conversation, here or in the cloud; its last answer is the result. */
     /** Called when held turns come back, so a sub-agent waiting for some goes on. @type {Array<() => void>} */
     let turnsFreed = [];
+    /** A sub-agent's used turns: counted, and taken out of its share at once, so a waiting one sees the rest free (Codex r4). */
+    const chargeTurns = (/** @type {{ n: number, counted: number }} */ hold, /** @type {number} */ k) => {
+      agentTurns += k;
+      hold.counted += k;
+      const out = Math.min(k, hold.n);
+      hold.n -= out;
+      agentTurnsHeld -= out;
+      const wake = turnsFreed;
+      turnsFreed = [];
+      for (const f of wake) f();
+    };
     const agentCall = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig) => {
       const hold = { n: 0, counted: 0 };
       let ok = false;
@@ -26035,7 +26046,7 @@ async function codeLocalTurn(s, text) {
       } finally {
         // One that failed or was stopped may have spent turns it never reported: its whole share counts as spent
         // (Codex r2), so the cap holds; one that finished gave its own count and returns the rest.
-        if (!ok) agentTurns += Math.max(0, hold.n - hold.counted);
+        if (!ok) agentTurns += hold.n;
         agentTurnsHeld -= hold.n;
         const wake = turnsFreed;
         turnsFreed = [];
@@ -26058,7 +26069,7 @@ async function codeLocalTurn(s, text) {
           await before;
           // Its answer is read from the turn's one result list: only while no other cloud job of the turn runs is
           // the one it waits for its own (Codex r2).
-          if (cloudRunning(cloudJobs) || cloudJobs.results.length) return { text: "Not started: this computer's memory is full, so this sub-agent would run as a cloud job, and another cloud job of this turn is still running or has a result not read yet. Wait for it (cloud_jobs with wait: true), then ask again, or do this part yourself.", isError: true };
+          if (cloudJobs.jobs.some((/** @type {any} */ j) => !j.settled) || cloudJobs.results.length) return { text: "Not started: this computer's memory is full, so this sub-agent would run as a cloud job, and another cloud job of this turn is still running or has a result not read yet. Wait for it (cloud_jobs with wait: true), then ask again, or do this part yourself.", isError: true };
           return await overflowJob(job, signal);
         } finally {
           done();
@@ -26288,7 +26299,7 @@ async function codeLocalTurn(s, text) {
         // What its finished calls used, whether or not it reached a result.
         for (const row of meteredRows(used, { kind: "sub-agent", turn: costTurn(s), label: String(def.name), paidBy: localPayer(s) })) costNote(s, row);
       }
-      { const k = Number(res?.num_turns ?? 0) || 1; agentTurns += k; hold.counted += k; }
+      chargeTurns(hold, Number(res?.num_turns ?? 0) || 1);
       if (signal.aborted) return { text: "Stopped by the person.", isError: true };
       const ok = res?.subtype === "success" && !res?.is_error;
       const answer = plainText(String(res?.result ?? "")).trim();
