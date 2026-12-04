@@ -12,6 +12,19 @@ edited by a person.
 
 <!-- releases -->
 
+## [50.2.0] — 2026-12-04
+
+- feat(code): a cloud turn is the session's own; /sessions trust kept on the platform; koder reports outside (FOL-466) ([bd72985](https://github.com/foldrun-io/foldrun-cli/commit/bd72985))
+
+### deps
+
+- @foldrun/core 44.1.0 ([5f2ebab](https://github.com/foldrun-io/foldrun-cli/commit/5f2ebab))
+- @foldrun/core 44.0.1 ([b728ecf](https://github.com/foldrun-io/foldrun-cli/commit/b728ecf))
+
+### docs
+
+- sync api-usage, billing and tools pages from foldrun-docs (FOL-520) ([20a9db9](https://github.com/foldrun-io/foldrun-cli/commit/20a9db9))
+
 ## [50.1.0] — 2026-12-04
 
 - feat(usage): `foldrun usage rates` lists the platform tools, extract by page, scanned page and media minute (FOL-569) ([1e3f761](https://github.com/foldrun-io/foldrun-cli/commit/1e3f761))
