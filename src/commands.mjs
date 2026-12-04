@@ -10878,8 +10878,9 @@ async function accountCmd(positional, flags) {
   if (verb === "model") return accountModelCmd(url, positional.slice(1), flags);
   if (verb === "export") return accountExportCmd(url, flags);
   if (verb === "beta") return accountBetaCmd(url, positional.slice(1), flags);
+  if (verb === "limits") return accountLimitsCmd(url, positional.slice(1), flags);
   if (verb !== "set" && verb !== "clear") {
-    throw new Error(`unknown account verb "${verb}" — \`foldrun account\` shows them, \`set\` and \`clear\` change one, \`model\` is the account's own model key, \`providers\` checks the model keys, \`export\` downloads everything, \`pause\`/\`resume\` the kill switch, \`beta on|off\` beta features first`);
+    throw new Error(`unknown account verb "${verb}" — \`foldrun account\` shows them, \`set\` and \`clear\` change one, \`model\` is the account's own model key, \`providers\` checks the model keys, \`export\` downloads everything, \`pause\`/\`resume\` the kill switch, \`beta on|off\` beta features first, \`limits\` what the plan lets the account hold`);
   }
 
   // `governance.deploy_block` names the job; checked, then sent as the field.
@@ -32613,6 +32614,72 @@ async function accountBetaCmd(url, rest, flags) {
     for (const f of list) console.log(`  ${pad(f.name, w)}  ${f.on ? c.green("on ") : c.dim("off")}  ${f.description}`);
   }
   console.log(`\n  ${c.dim(r.beta ? "foldrun account beta off — leave it" : "foldrun account beta on — get new features before everyone")}\n`);
+  return 0;
+}
+
+/** What each plan limit is called on the screen (FOL-713 step 6). */
+const LIMIT_TITLES = {
+  teams_owned: "accounts you own",
+  members: "members",
+  projects: "projects",
+  api_keys: "API keys",
+  scheduled_flows: "scheduled flows",
+  schedule_min_minutes: "shortest schedule",
+  a2a_publish: "publish over A2A",
+};
+const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max" };
+
+/** A limit's figure as a person reads it. */
+function limitFigure(kind, v) {
+  if (v === null || v === undefined) return "not set";
+  if (v === "unlimited") return "unlimited";
+  if (v === true) return "yes";
+  if (v === false) return "no";
+  return kind === "minutes" ? `every ${v} min` : String(v);
+}
+
+/**
+ * `foldrun account limits` — what the account's plan lets it hold (FOL-713
+ * step 6; GET /v1/account/limits): each limit's figure, what the account
+ * holds now, and every plan's figure beside it. Read-only: the figures are
+ * the platform operator's, the plan is changed with `foldrun billing plans`.
+ * @param {string} url
+ * @param {string[]} rest
+ * @param {Record<string, any>} flags
+ */
+async function accountLimitsCmd(url, rest, flags) {
+  if (rest.length) throw new Error("`foldrun account limits` shows the plan's limits (--json for the figures) — they change with the plan: `foldrun billing plans`");
+  const r = await remoteCall(url, flags, "/v1/account/limits");
+  if (flags.json === true) {
+    console.log(JSON.stringify(r, null, 2));
+    return 0;
+  }
+  if (!r.plans) {
+    console.log(`\n  ${c.dim("this platform sells no plans, so nothing here is limited by one")}\n`);
+    return 0;
+  }
+  const tiers = ["wallet", "starter", "pro", "max"];
+  console.log(`\n  plan  ${r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : c.dim("none")}${r.on ? "" : c.dim(r.exempt ? " · this account is not held to plan limits" : " · plan limits are not switched on yet: nothing is limited")}`);
+  if (r.problem) console.log(`  ${c.amber("!")} ${r.problem}`);
+  const rows = (r.limits ?? []).map((l) => {
+    const over = l.kind === "count" && typeof l.used === "number" && typeof l.allowed === "number" && l.used > l.allowed;
+    return {
+      name: LIMIT_TITLES[l.name] ?? l.name,
+      used: l.used === null || l.used === undefined ? "—" : String(l.used),
+      over,
+      cells: tiers.map((t) => limitFigure(l.kind, r.plans?.[t]?.[l.name])),
+    };
+  });
+  const w = Math.max(5, ...rows.map((x) => x.name.length));
+  const cw = tiers.map((t, i) => Math.max((TIER_TITLES[t] + (r.plan === t ? " *" : "")).length, ...rows.map((x) => x.cells[i].length)));
+  console.log("");
+  console.log(`  ${pad("limit", w)}  ${pad("in use", 6)}  ${tiers.map((t, i) => pad(TIER_TITLES[t] + (r.plan === t ? " *" : ""), cw[i])).join("  ")}`);
+  for (const x of rows) {
+    console.log(`  ${pad(x.name, w)}  ${x.over ? c.amber(pad(x.used, 6)) : pad(x.used, 6)}  ${x.cells.map((v, i) => pad(v, cw[i])).join("  ")}`);
+  }
+  const over = rows.filter((x) => x.over).map((x) => x.name);
+  if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
+  console.log(`\n  ${c.dim("* your plan · more room: foldrun billing plans")}\n`);
   return 0;
 }
 

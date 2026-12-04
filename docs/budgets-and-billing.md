@@ -458,6 +458,50 @@ totals nothing has a reason printed on it rather than looking like a fault.
 It is for the accounts the platform runs itself, and for pilots and
 partners whose compute is absorbed by arrangement.
 
+## Plan limits
+
+Each plan also sets how much an account may hold. The figures are the
+platform operator's, set in the console, and every surface reads the same
+ones: `foldrun account limits`, Billing → Plan, `GET /v1/account/limits`,
+and the public price list (`GET /v1/pricing`, each subscription's
+`limits`). Until the operator switches plan limits on, nothing here is
+limited and every figure reads "not set".
+
+| limit | what counts |
+|---|---|
+| **accounts you own** | accounts one person owns; counted when an account is handed to them (the largest plan among their accounts decides) |
+| **members** | people in the account, with invites still waiting counted when a new one is sent |
+| **projects** | projects in the account |
+| **API keys** | live keys made on purpose (dashboard, `foldrun keys create`, gateway and A2A keys); a `foldrun login` key is your sign-in on one computer and is never counted, and rotating a key is never refused |
+| **scheduled flows** | flows with `trigger: schedule` across the account's projects |
+| **shortest schedule** | the closest two fires of one schedule may be, in minutes |
+| **publish over A2A** | whether flows may be published to outside agents |
+
+An account with no plan (wallet only) has the smallest figures. A plan
+whose renewal is being retried (up to three days past its period) keeps its
+figures until the retry ends.
+
+When something would go past a limit it is refused with `402` and
+`code: "plan_limit"`, saying the limit, the plan's figure, how many the
+account holds and the smallest plan for sale that would allow it:
+
+```json
+{ "error": { "type": "billing_error", "message": "Move up to a larger plan, or remove one you no longer use (run `foldrun account limits`): the Starter plan includes 5 API keys and the account has 5 — Pro includes 20: https://…",
+  "code": "plan_limit",
+  "planLimit": { "limit": "api_keys", "plan": "starter", "allowed": 5, "current": 5,
+                 "upgrade": { "plan": "pro", "allowed": 20, "url": "https://…/dashboard/billing/plans" } } } }
+```
+
+**Moving down past a limit takes nothing away.** Everything stays readable
+and keeps working: keys, members, projects. Only something new past the
+limit is refused until the account is under it. Scheduled flows past the
+count are the exception that must choose: the first ones in project, then
+flow, order keep firing and the rest wait (their trigger log says why);
+fires closer than the shortest schedule are skipped, never made up later.
+A flow published over A2A on a plan without it takes no new task; tasks
+running finish and its card stays readable. Runs already going always
+finish.
+
 ## What a credit buys
 
 Six meters, at the platform's rates. Every charge is recorded in **two
@@ -820,7 +864,8 @@ that was handled changes nothing.
 ## Plan gates
 
 Two more limits come with the subscription size rather than the wallet: how many
-projects an account may create (beyond it, creation refuses with `402`),
+projects an account may create (beyond it, creation refuses with `402`;
+with plan limits switched on, the [plan's project count](#plan-limits)),
 and how many runs may execute in parallel (beyond it, runs **wait** — they
 are never refused, because a queued run is work that will happen and a
 refused one is work that will not).
