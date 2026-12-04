@@ -2,7 +2,7 @@
 // core is imported — single-workspace mode is read at module load.
 
 import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, stripQuotes } from "./shared-session.mjs";
-import { writeExact, writeControl, writeFrame, writeBand, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade } from "./terminal.mjs";
+import { writeExact, writeControl, writeFrame, writeBand, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
 import http from "node:http";
@@ -78,6 +78,22 @@ const sweep = (/** @type {string} */ text, from = HUE.violet, to = HUE.cyan, pha
     })
     .join("")}\x1b[0m`;
 };
+/**
+ * The accent: koder's one colour beside the meaning colours (green done, amber warn, red danger). Black and white by
+ * default (owner, 4 Dec 2026: "dont like the blue like color … default to black and white … customize to any color"):
+ * the accent's words are then the terminal's own text, the brand sweep bold. `/model theme accent <colour>` or
+ * KODER_ACCENT sets it; NO_COLOR keeps every colour off.
+ * @type {[number, number, number] | "mono"}
+ */
+let accentNow = "mono";
+/** @param {[number, number, number] | "mono"} a */
+function setAccent(a) {
+  accentNow = a;
+  allowAccent(a === "mono" ? null : a);
+}
+setAccent(accentColour(process.env.KODER_ACCENT ?? readCodePrefs().accent) ?? "mono");
+/** Paints in the accent, or leaves the words as the terminal's own (mono). @param {unknown} x */
+const accent = (x) => (accentNow === "mono" ? String(x) : paint(rgbSgr(accentNow, trueColour))(x));
 const c = {
   dim: paint(2),
   bold: paint(1),
@@ -85,16 +101,18 @@ const c = {
   red: hue("red"),
   yellow: hue("amber"),
   amber: hue("amber"),
-  cyan: hue("cyan"),
-  violet: hue("violet"),
-  blue: hue("blue"),
-  pink: hue("pink"),
+  // The accent's words: what was cyan, violet, blue and pink.
+  cyan: accent,
+  violet: accent,
+  blue: accent,
+  pink: accent,
   grey: hue("grey"),
-  thought: hue("thought"),
+  thought: (/** @type {unknown} */ x) => (accentNow === "mono" ? hue("grey")(x) : hue("thought")(x)),
   italic: paint(3),
   // The terminal's own text colour: always readable, dark or light.
   white: (/** @type {unknown} */ x) => String(x),
-  sweep,
+  // The brand sweep: bold in black and white, the accent's shades otherwise.
+  sweep: (/** @type {string} */ text, /** @type {any[]} */ ...more) => (accentNow === "mono" ? paint(1)(text) : sweep(text, accentNow, accentNow, ...more.slice(2))),
 };
 
 // The published runtime, not a relative reach into a sibling directory. It was
@@ -29682,6 +29700,26 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (name === "#theme") {
       const prefs = readCodePrefs();
       const word = rest.trim().toLowerCase();
+      // The accent (owner, 4 Dec 2026): black and white by default, any colour by choice; kept, and used at once.
+      const ac = /^accent(?:\s+(.+))?$/.exec(word);
+      if (ac) {
+        const pick = ac[1]?.trim() ?? "";
+        if (!pick) {
+          const now = accentNow === "mono" ? "mono" : `#${accentNow.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+          say(`accent now: ${now} · kept: ${prefs.accent ?? "mono"}${process.env.KODER_ACCENT !== undefined ? ` · KODER_ACCENT="${plainText(process.env.KODER_ACCENT)}" is used at each start instead` : ""} · /model theme accent mono|violet|cyan|blue|teal|green|amber|orange|yellow|pink|red|#rrggbb`);
+          continue;
+        }
+        const rgb = accentColour(pick);
+        if (!rgb) {
+          say(`not a colour: ${plainText(pick)} — a name (violet, cyan, blue, teal, green, amber, orange, yellow, pink, red), #rrggbb, or mono`);
+          continue;
+        }
+        const { accent: _a, ...others } = prefs;
+        const saved = writeCodePrefs(rgb === "mono" ? others : { ...others, accent: pick.replace(/^([0-9a-f]{3}|[0-9a-f]{6})$/, "#$1") });
+        setAccent(rgb);
+        say(saved ? `accent: ${rgb === "mono" ? "black and white" : c.cyan(pick)} — kept for every session on this computer${process.env.NO_COLOR ? " (NO_COLOR is set: no colour is shown)" : ""}` : "could not keep that choice");
+        continue;
+      }
       if (word === "auto" || word === "dark" || word === "light") {
         const { theme: _was, ...others } = prefs;
         const saved = writeCodePrefs(word === "auto" ? others : { ...others, theme: word });

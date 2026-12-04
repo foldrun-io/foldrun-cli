@@ -60,17 +60,48 @@ const PALETTE_SGR = new Set(
   [...Object.values(HUE), ...[...Array(SWEEP_STEPS + 1)].map((_, k) => sweepShade(HUE.violet, HUE.cyan, k))].flatMap((rgb) => [rgbSgr(rgb, true), rgbSgr(rgb, false)]),
 );
 
+/** Colours a person may name for koder's accent (owner, 4 Dec 2026: "default to black and white … customize to any
+ *  color"); any #rrggbb too. "mono" (the default) is no accent colour at all. */
+export const ACCENT_NAMES = {
+  violet: [167, 139, 250], purple: [167, 139, 250], cyan: [34, 211, 238], blue: [96, 165, 250], teal: [94, 196, 180],
+  green: [74, 222, 128], amber: [251, 191, 36], orange: [251, 146, 60], yellow: [250, 204, 21], pink: [244, 114, 182],
+  red: [248, 113, 113],
+};
+/**
+ * A person's accent as a colour: a name above or #rrggbb (#rgb too), "mono"/"" for none; null when it is not one.
+ * @param {unknown} word @returns {[number, number, number] | "mono" | null}
+ */
+export function accentColour(word) {
+  const w = typeof word === "string" ? word.trim().toLowerCase() : "";
+  if (w === "" || w === "mono" || w === "none" || w === "off" || w === "white" || w === "black") return "mono";
+  if (Object.hasOwn(ACCENT_NAMES, w)) return /** @type {[number, number, number]} */ (ACCENT_NAMES[/** @type {keyof typeof ACCENT_NAMES} */ (w)]);
+  const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/.exec(w)?.[1];
+  if (!hex) return null;
+  const full = hex.length === 3 ? [...hex].map((ch) => ch + ch).join("") : hex;
+  return /** @type {[number, number, number]} */ ([0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)));
+}
+/** The person's accent as the guard lets it through: only the one chosen now, replaced on every change (Codex). */
+let ACCENT_SGR = new Set();
+/** The accent in use, for the sent-message band's mark; null in black and white. @type {[number, number, number] | null} */
+let accentRgb = null;
+/** Lets the person's own accent through the guard, and only it: their choice, never a platform's text (Codex, 19 Nov
+ *  2026). null (mono) lets none through. @param {[number, number, number] | null} rgb */
+export function allowAccent(rgb) {
+  accentRgb = rgb;
+  ACCENT_SGR = new Set(rgb ? [rgbSgr(rgb, true), rgbSgr(rgb, false)] : []);
+}
+
 /** Whether every parameter of one SGR sequence is one of ours. */
 function ourSgr(/** @type {string} */ params) {
   const ps = params.split(";");
   for (let i = 0; i < ps.length; i++) {
     const p = /** @type {string} */ (ps[i]);
     if (OUR_SGR.has(p)) continue;
-    if (p === "38" && ps[i + 1] === "5" && PALETTE_SGR.has(ps.slice(i, i + 3).join(";"))) {
+    if (p === "38" && ps[i + 1] === "5" && (PALETTE_SGR.has(ps.slice(i, i + 3).join(";")) || ACCENT_SGR.has(ps.slice(i, i + 3).join(";")))) {
       i += 2;
       continue;
     }
-    if (p === "38" && ps[i + 1] === "2" && PALETTE_SGR.has(ps.slice(i, i + 5).join(";"))) {
+    if (p === "38" && ps[i + 1] === "2" && (PALETTE_SGR.has(ps.slice(i, i + 5).join(";")) || ACCENT_SGR.has(ps.slice(i, i + 5).join(";")))) {
       i += 4;
       continue;
     }
@@ -359,7 +390,8 @@ export function bandRows(rows, columns, look = {}) {
   const b = BAND[look.light ? "light" : "dark"];
   const k = look.trueColour ? "true" : "cube";
   const width = Math.max(1, Math.floor(columns) || 80);
-  const violet = rgbSgr(HUE.violet, look.trueColour === true);
+  // The mark in the accent, or the band's own text colour in black and white (Codex).
+  const violet = accentRgb ? rgbSgr(accentRgb, look.trueColour === true) : b.text[k];
   return rows.map(({ mark, text }) => {
     const m = mark ? bare(mark) : "";
     // The mark's cells come from the same budget sentRows wraps by (bandLead): "  ❯ ", a compact "❯ ", or none.
