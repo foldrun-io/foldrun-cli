@@ -31764,6 +31764,18 @@ async function usageRatesCmd(flags) {
       console.log(`  ${d.plan?.id === p.id ? c.green("●") : c.dim("○")} ${pad(p.name, 8)} ${pad(`$${p.priceUsd}/mo`, 9)} ${typeof p.storageGb === "number" ? pad(`${p.storageGb} GB`, 8) : ""}`);
     }
     if (cat.example) console.log(`\n  ${c.dim(`a default step (${cat.example.vcpu} vCPU, ${cat.example.memGiB} GiB) costs about ${creditsText(cat.example.creditsPerHour)} credits an hour`)}`);
+    // The platform tools at the console's prices (FOL-569: extract per page,
+    // scanned page and minute it read; a unit the operator has not priced is
+    // not for sale).
+    const tools = Array.isArray(cat.tools) ? cat.tools : [];
+    if (tools.length) {
+      console.log(`\n  ${c.bold("platform tools")}  ${c.dim("a failed call is free; a file read again is too")}`);
+      for (const t of tools) {
+        const name = pad(String(t.title ?? t.tool), 18);
+        if (t.forSale === false) console.log(`  ${name} ${pad(`per ${t.unit}`, 30)} ${c.dim("not for sale")}`);
+        else console.log(`  ${name} $${t.usd} ${pad(`per ${t.unit}`, 30)} ${c.dim(`${credits(t.usd)} credits${t.minimum ? `, at least ${t.minimum}` : ""}`)}`);
+      }
+    }
     const prices = cat.models?.prices ?? [];
     if (prices.length) {
       console.log(`\n  ${c.bold("foldrun's models")}  ${c.dim(`per million tokens, provider price × ${cat.models.margin}`)}`);

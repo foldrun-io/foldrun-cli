@@ -444,8 +444,10 @@ error_code}`: `url_not_in_prior_context`, `url_not_allowed`,
 `unavailable`. `usage.server_tool_use` adds `foldrun_extract_requests`.
 A file is at most 24 MB. Extractions share your account's limits with
 [`POST /v1/extract`](api#files-to-text): calls a minute per key, and how many
-run at once per account (`too_many_requests` past either). Like `/v1/extract`
-it is not charged yet.
+run at once per account (`too_many_requests` past either). Charged like
+`/v1/extract`, by the pages, pages read by OCR and minutes it read, to the
+key's job ([Files to text](extract#what-it-costs)); a call that cannot be
+held or charged answers `unavailable`.
 
 ### Server tool: a library's current docs
 

@@ -73,6 +73,35 @@ another person, another run — comes back at once with `cached: true`, and no
 work is done. Different options (`lang`, `ocr`, `engine`) are a separate
 reading. One account's texts are never shared with, or visible to, another.
 
+## What it costs
+
+Extraction is charged for what it read, at the prices on the Usage page's
+**Rates** tab (`/v1/pricing`, `tools`), from the plan's credit first, then
+the wallet:
+
+| What was read | Price |
+|---|---|
+| a page read without OCR — a PDF page with a text layer, a slide, a worksheet; a Word, HTML or text file is one page; an EPUB, one page a chapter | 0.1 credit ($0.001) |
+| a page read by OCR — a scanned PDF page, an image | 0.3 credit ($0.003), in place of the page price |
+| a minute of audio or video, counted by the second | 0.6 credit ($0.006) |
+
+The counts are the extraction service's own, never a guess: before the work
+it says the most a file can come to (its pages, how many may need OCR, its
+length), that much is held, and once the text is made the charge is what it
+actually read — never more than was held. A scanned 12-page PDF with two
+pages that needed OCR is 10 × 0.1 + 2 × 0.3 = 1.6 credits. The answer's
+`charge` says what this call cost: `{ pages, scannedPages, seconds, usd }`.
+
+Free: a read that fails, one cut off before it finished, and the same file
+again (`cached: true`, nothing is read). An agent's `extract_text`, a run's
+inputs and `foldrun_extract` on `/v1/messages` are charged the same way, to
+the run or the key that asked. Images and PDFs sent inside a `/v1/messages`
+call and read for the model on the way in are not charged as extraction.
+
+When a price is not set on the platform, extraction of what needs it is not
+for sale: `503` with code `not_priced`. With no plan credit left and pay as
+you go off, it is refused like any other work (`402`).
+
 ## In the dashboard
 
 **Storage → a file → Extract text** reads the file and writes its text to
@@ -145,7 +174,8 @@ The answer:
   "text": "[audio · 0:42 · transcript, fa]\nسلام، جلسه فردا ساعت ده است.",
   "seconds": 42, "language": "fa",
   "engine": { "parser": "ffmpeg", "speech": "whisper-large-fa-v1" },
-  "truncated": false, "warnings": [], "cached": false, "ms": 6120
+  "truncated": false, "warnings": [], "cached": false, "ms": 6120,
+  "charge": { "pages": 0, "scannedPages": 0, "seconds": 42, "usd": 0.0042 }
 }
 ```
 

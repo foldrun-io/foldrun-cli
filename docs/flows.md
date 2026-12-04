@@ -539,7 +539,8 @@ normal outcome, recorded as one.
 | `a2a` | serve this flow to outside agents over A2A 1.0 — `{ publish: true, name?, description?, examples?, public_card?, input?, accept_risk? }`: the agent card's name, description and example requests (else the flow's own), `public_card: true` to let the card be read without a key, `input` a JSON Schema the request's data part must match, and `accept_risk` the agents an admin accepts holding a secret while they can run code (without it such a flow is not published — [A2A](a2a#secret-and-code-accept_risk)). A caller still needs an A2A key that names the flow; a block `foldrun check` cannot read publishes nothing. Changing it needs `workspace:manage`. See [A2A](a2a) |
 
 Every duration here is written the way `wait:` is — `45s`, `10m`, `2h`, `3d`,
-or bare seconds — and capped at thirty days.
+or bare seconds — and capped at thirty days. A duration under a second
+counts as one second.
 
 ### `timezone:` — the clock the steps work to
 
@@ -625,7 +626,11 @@ addresses may be reached:
 - One server copy holds each flow's connection, whatever the number of
   copies. Lost, it reconnects with a growing wait (from 1 s to 5 min, with
   jitter, back to the start once it has stayed up a minute); an SSE stream
-  resumes with `Last-Event-ID` and honours the server's `retry:`.
+  resumes with `Last-Event-ID` from the last event handled, also when
+  another copy takes the connection over (a deploy), and honours the
+  server's `retry:`. The stream is its `url:`, `query:` and `headers:` as
+  written: a changed secret value keeps the place, while a changed address,
+  query or header is another stream and starts from its live edge.
 - Each message goes through `filter:` exactly as a webhook body does (an
   SSE event is `{event, id, data}`, with `data` read as JSON when it is),
   then `idempotency:`, `throttle:`, `debounce:`, `disable_after:` and
@@ -799,7 +804,7 @@ derived from the identifier, so a second copy finds it and is answered
 `200` with `started: false`, reason `duplicate` and the run it made —
 for as long as that run is kept (with a database, a run you delete is
 not started again; a single machine without one starts it again once
-twenty-four hours have passed).
+thirty days have passed).
 A start that fails makes no run, so the sender's retry starts it. It
 is a **name**, never an expression: nothing is computed, combined or
 nested. `trigger: webhook`, `trigger: email` and `trigger: websocket`
@@ -813,6 +818,10 @@ found by. A GitHub-signed webhook dedupes by default, so it needs
 `throttle: 15m` is a floor between runs. A trigger arriving inside the
 window is dropped and logged. Every run resets the window, including one a
 person started, because the window is about how often the work happens.
+The window starts with the run: a trigger whose start fails gives the
+window back, and one that arrives while another is being started waits
+for that start's answer rather than being dropped for a run that may not
+happen.
 
 `debounce: 2m` waits for the burst to stop. Each event pushes the moment
 out; when the events stop for the whole window, one run starts with the

@@ -503,11 +503,15 @@ limits (pages, length), `415` a type it does not read, `422` a file it cannot
 read, `429` with `Retry-After` past 20 extractions a minute per key or person
 or 3 running at once per account, `503` when the server has no extraction set
 up. Each refusal carries a `code` (`unsupported`, `too_large`, `unreadable`,
-`rate_limited`, `too_many_running`, `not_configured`, …).
+`rate_limited`, `too_many_running`, `not_configured`, …). Charged per page,
+page read by OCR and minute of audio or video read (FOL-569), from the plan's
+credit, then the wallet; a failed or cached read is free. Refused before any
+work: `503 not_priced` when a price it needs is not set, `402` when nothing
+can pay (`payment_required`), `429` past a key's limit.
 
 | Route | Methods | |
 |---|---|---|
-| `/v1/extract?name&lang&ocr&engine&wait` | POST | a file to text, sent whole as the raw request body with a `Content-Length` (at most 10 MB, the API's per-request limit — a larger file goes to storage first and through `storage/extract`). `name` the file's name (a hint; the bytes decide), `lang` `fa`, `en` or `auto` (OCR `fas+eng` or `eng`; speech in that language or the one heard), `ocr` `auto` (only pages with no text layer), `always` or `never`, `engine` `docling` for a PDF read by Docling. Answers `{ sha256, kind, format, text, pages?, ocrPages?, seconds?, confidence?, language?, engine: { parser, speech? }, truncated, warnings, cached, ms }`; speech comes under `[audio · m:ss · transcript, fa]`, a video's as `[video · m:ss · speech]` then its on-screen text. The file is not stored. What starting a run needs (`run:start`). Idempotent |
+| `/v1/extract?name&lang&ocr&engine&wait` | POST | a file to text, sent whole as the raw request body with a `Content-Length` (at most 10 MB, the API's per-request limit — a larger file goes to storage first and through `storage/extract`). `name` the file's name (a hint; the bytes decide), `lang` `fa`, `en` or `auto` (OCR `fas+eng` or `eng`; speech in that language or the one heard), `ocr` `auto` (only pages with no text layer), `always` or `never`, `engine` `docling` for a PDF read by Docling. Answers `{ sha256, kind, format, text, pages?, ocrPages?, seconds?, confidence?, language?, engine: { parser, speech? }, truncated, warnings, cached, ms, charge? }` — `charge` `{ pages, scannedPages, seconds, usd }` is what this call was charged, absent when nothing was (a cached read, an install that does not charge); speech comes under `[audio · m:ss · transcript, fa]`, a video's as `[video · m:ss · speech]` then its on-screen text. The file is not stored. What starting a run needs (`run:start`). Idempotent |
 | `/v1/extract/<id>` | GET | one extraction that answered `202`: `{ id, status, result?, error?, wrote?, createdAt, finishedAt }` — `status` `running`, `done` (with `result`) or `failed` (with `error: { status, code, message }`; `worker_stopped` when the server working on it stopped). The account's own; a member or key scoped to some projects reads the jobs of those and the account-level ones it started. Kept a day |
 | `/v1/workspaces/<ws>/storage/extract` | POST | a stored file to text: `{ path, lang?, ocr?, engine?, write?, wait? }`. With `write` (the default, `workspace:write`) the text is written to `<path>.txt` beside the file once it is done — also when the caller stopped waiting — and the answer says `wrote: "<path>.txt"`; a `.txt` is refused. `write: false` only reads (`workspace:read`). Same answers as `/v1/extract`, plus `wrote`. Idempotent |
 
