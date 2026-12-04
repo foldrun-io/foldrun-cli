@@ -28,7 +28,7 @@ const sha = (t: string) => createHash("sha256").update(t, "utf8").digest("hex");
 const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
 const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
-const run = (cwd: string, args: string[], input?: string) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd, env: ENV, input });
+const run = (cwd: string, args: string[], input?: string) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd, env: ENV, input });
 const writes = (s: { seen: { method: string; url: string; body: string }[] }) =>
   s.seen.filter((x) => x.method !== "GET").map((x) => ({ method: x.method, url: x.url, body: x.body ? JSON.parse(x.body) : null }));
 
@@ -46,7 +46,7 @@ const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\n
 
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-parity2-")), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });

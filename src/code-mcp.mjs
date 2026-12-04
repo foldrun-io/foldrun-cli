@@ -218,7 +218,7 @@ export function resolveServer(server, dir, env) {
       for (const [k, v] of Object.entries(rawEnv)) {
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`env name ${JSON.stringify(k)} is not a variable name`);
         // What decides which code the program loads is not for an entry to set unseen.
-        if (/^(LD_|DYLD_)|^(NODE_OPTIONS|BASH_ENV|ENV|PYTHONSTARTUP|PERL5OPT|RUBYOPT)$/.test(k)) throw new Error(`env may not set ${k}`);
+        if (/^(LD_|DYLD_)|^(NODE_OPTIONS|BUN_OPTIONS|BASH_ENV|ENV|PYTHONSTARTUP|PERL5OPT|RUBYOPT)$/.test(k)) throw new Error(`env may not set ${k}`);
         const h = handed(v, `env.${k}`);
         given[k] = h.value;
         envShown.push({ name: k, from: h.from.length ? h.from.join(", ") : null });

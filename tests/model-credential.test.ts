@@ -62,7 +62,7 @@ function workspace() {
 function run(ws: string, env: Record<string, string>): Promise<{ status: number | null; out: string }> {
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"].includes(k)));
   return new Promise((ok) => {
-    const child = spawn(process.execPath, [CLI, "run", "a", "--workspace", ws], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "run", "a", "--workspace", ws], {
       // No sign-in of the machine's: signed in, a local run goes through the
       // platform's model door instead of the key under test (cli-run-door.test.ts).
       env: { ...base, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cred-data-")), FOLDRUN_EXECUTOR: "sandbox", ...env },

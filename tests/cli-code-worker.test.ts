@@ -59,7 +59,7 @@ test("separate processes racing for two slots: never more than two holders at on
       fs.appendFileSync(${JSON.stringify(log)}, "out " + s.n + "\\n");
       await s.release();
     });`;
-  const kids = Array.from({ length: 6 }, () => spawn(process.execPath, ["--input-type=module", "-e", prog], { stdio: "inherit" }));
+  const kids = Array.from({ length: 6 }, () => spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", prog], { stdio: "inherit" }));
   await Promise.all(kids.map((k) => new Promise((r) => k.on("close", r))));
   const lines = fs.readFileSync(log, "utf8").trim().split("\n");
   assert.equal(lines.length, 12, lines.join("|"));
@@ -76,7 +76,7 @@ test("separate processes racing for two slots: never more than two holders at on
 
 test("a dead holder's slot is taken over; a reused process id with another start time is not alive; a held slot waits for what is left", async () => {
   const dir = tmp("fw-stale-");
-  const dead = Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
+  const dead = Number(spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
   fs.writeFileSync(path.join(dir, "slot-0.json"), JSON.stringify({ pid: dead, token: "x" }));
   // This process's id, with a start time it never had: a different process given the same id.
   fs.writeFileSync(path.join(dir, "slot-1.json"), JSON.stringify({ pid: process.pid, start: "Thu Jan  1 00:00:00 1970", token: "y" }));
@@ -283,7 +283,7 @@ test("nothing changed: an empty patch — after the copy is looked through for h
 
 test("a stop reaps the tree: a process in a group of its own, left by a worker killed outright, is gone", async () => {
   // The worker stand-in starts a child in a new process group (as the engine's Bash does), then is killed with KILL.
-  const leader = spawn(process.execPath, ["-e", `require("child_process").spawn("sh", ["-c", "trap '' TERM; sleep 60"], { detached: true, stdio: "ignore" }); setInterval(() => {}, 1000);`], { detached: true, stdio: "ignore" });
+  const leader = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", `require("child_process").spawn("sh", ["-c", "trap '' TERM; sleep 60"], { detached: true, stdio: "ignore" }); setInterval(() => {}, 1000);`], { detached: true, stdio: "ignore" });
   const root = leader.pid!;
   let seen: ReturnType<typeof treeOf> = new Map();
   let done = false;
@@ -411,7 +411,7 @@ test("a holder behind a folder the worker made unreadable is still found; an unc
   await new Promise((r) => setTimeout(r, 300));
   fs.chmodSync(path.join(copy, "a"), 0o000);
   assert.ok(W.holdersOf(copy).has(child.pid!), "the copy is made readable before it is looked through");
-  const dead = Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
+  const dead = Number(spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
   const rec = { pid: dead, held: true, left: [], unchecked: true, copy };
   assert.equal(W.holderAlive(rec), true, "held while something holds the copy");
   child.kill("SIGKILL");
@@ -421,7 +421,7 @@ test("a holder behind a folder the worker made unreadable is still found; an unc
 
 test("the sweep removes a crashed session's read-only copy, and one that will not go blocks no other", () => {
   const w = where();
-  const dead = Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
+  const dead = Number(spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
   for (const id of ["0123456789abcdef", "fedcba9876543210"]) {
     fs.mkdirSync(path.join(w.copies, id, "ro"), { recursive: true });
     fs.writeFileSync(path.join(w.copies, id, "ro", "f"), "x");
@@ -486,13 +486,13 @@ test("the reap works with PATH narrowed as the session's walls narrow it (no ps 
   const prog = `
     import("${SRC}").then(async (W) => {
       const { spawn } = await import("node:child_process");
-      const leader = spawn(process.execPath, ["-e", "require('child_process').spawn('/bin/sh', ['-c', '/bin/sleep 63'], { detached: true, stdio: 'ignore' }); setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+      const leader = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", "require('child_process').spawn('/bin/sh', ['-c', '/bin/sleep 63'], { detached: true, stdio: 'ignore' }); setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
       await new Promise((r) => setTimeout(r, 400));
       const seen = W.treeOf(leader.pid);
       const left = await W.reapTree(leader.pid, seen, { graceMs: 300 });
       process.stdout.write(JSON.stringify({ seen: seen.size, left }));
     });`;
-  const r = spawnSync(process.execPath, ["--input-type=module", "-e", prog], { encoding: "utf8", env: { ...process.env, PATH: "/nonexistent" } });
+  const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", prog], { encoding: "utf8", env: { ...process.env, PATH: "/nonexistent" } });
   const got = JSON.parse(r.stdout || "{}");
   assert.ok(got.seen >= 2, r.stderr);
   assert.deepEqual(got.left, []);
@@ -520,7 +520,7 @@ test("a session that died between holding its slot and its note: the sweep keeps
   const copy = path.join(w.copies, id);
   fs.mkdirSync(copy);
   fs.mkdirSync(path.join(w.baselines, id));
-  const dead = Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
+  const dead = Number(spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
   const other = spawn("/bin/sleep", ["30"], { cwd: copy, stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 300));
   // The slot was written (held, with the copy); the note still names only the dead session.
@@ -550,7 +550,7 @@ test("a session that died before it could record a hold: its slot (as slot.worke
   await new Promise((r) => setTimeout(r, 300));
   // The session and its worker are gone; only the record slot.worker made is left.
   const rec = JSON.parse(fs.readFileSync(path.join(slots, "slot-0.json"), "utf8"));
-  const dead = Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
+  const dead = Number(spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
   fs.writeFileSync(path.join(slots, "slot-0.json"), JSON.stringify({ ...rec, pid: dead, start: "gone" }));
   w.kill("SIGKILL");
   await new Promise((r) => w.on("close", r));
@@ -581,16 +581,17 @@ test("a slot's record is replaced whole: an update cut off before its rename lea
 test("the slots' lock is the operating system's: a paused holder keeps it however long, a killed one lets go at once; a slot taken over refuses its worker", async () => {
   const slots = tmp("fw-mutex-");
   // A holder that takes the lock and then stops (SIGSTOP: paused, not dead).
-  const holder = spawn(process.execPath, ["--input-type=module", "-e", `
+  const holder = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path.join(slots, "slots.lock.db"))});
     db.exec("BEGIN EXCLUSIVE");
+    globalThis.held = db; // kept reachable: Bun (JSC) collects an unreferenced database and its finalizer lets go of the lock
     process.stdout.write("held");
     setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => holder.stdout.once("data", r));
   process.kill(holder.pid!, "SIGSTOP");
   const helper = `import("${SRC}").then(async (W) => { const s = await W.takeSlot({ dir: ${JSON.stringify(slots)}, slots: 1 }); process.stdout.write(String(s.n)); await s.release(); })`;
-  const waiting = spawn(process.execPath, ["--input-type=module", "-e", helper], { stdio: ["ignore", "pipe", "pipe"] });
+  const waiting = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", helper], { stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
   waiting.stdout.on("data", (d) => (out += d));
   await new Promise((r) => setTimeout(r, 1500));
@@ -607,10 +608,11 @@ test("the slots' lock is the operating system's: a paused holder keeps it howeve
 test("while a paused process holds the slots' lock: a stop ends the wait at once, and a slot given back is free once the lock is", async () => {
   const slots = tmp("fw-pause-");
   const s0: any = await takeSlot({ dir: slots, slots: 1 });
-  const holder = spawn(process.execPath, ["--input-type=module", "-e", `
+  const holder = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path.join(slots, "slots.lock.db"))});
     db.exec("BEGIN EXCLUSIVE");
+    globalThis.held = db; // kept reachable: Bun (JSC) collects an unreferenced database and its finalizer lets go of the lock
     process.stdout.write("held");
     setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => holder.stdout.once("data", r));
@@ -644,10 +646,11 @@ test("a hold is written even while a paused process holds the lock, and frees th
   const slots = tmp("fw-hold-");
   const copy = tmp("fw-hold-copy-");
   const s0: any = await takeSlot({ dir: slots, slots: 1 });
-  const holder = spawn(process.execPath, ["--input-type=module", "-e", `
+  const holder = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path.join(slots, "slots.lock.db"))});
     db.exec("BEGIN EXCLUSIVE");
+    globalThis.held = db; // kept reachable: Bun (JSC) collects an unreferenced database and its finalizer lets go of the lock
     process.stdout.write("held");
     setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => holder.stdout.once("data", r));
@@ -676,10 +679,11 @@ test("a hold is written even while a paused process holds the lock, and frees th
 
 test("waiting for the lock leaves no abort listener behind", async () => {
   const slots = tmp("fw-listen-");
-  const holder = spawn(process.execPath, ["--input-type=module", "-e", `
+  const holder = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path.join(slots, "slots.lock.db"))});
     db.exec("BEGIN EXCLUSIVE");
+    globalThis.held = db; // kept reachable: Bun (JSC) collects an unreferenced database and its finalizer lets go of the lock
     process.stdout.write("held");
     setTimeout(() => process.exit(0), 600);`], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => holder.stdout.once("data", r));
@@ -707,7 +711,7 @@ test("waiting for a busy slot leaves no abort listener behind; a temp file of a 
   const rm = stop.signal.removeEventListener.bind(stop.signal);
   stop.signal.addEventListener = ((...x: any[]) => (added++, (add as any)(...x))) as any;
   stop.signal.removeEventListener = ((...x: any[]) => (removed++, (rm as any)(...x))) as any;
-  const dead = Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
+  const dead = Number(spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
   fs.writeFileSync(path.join(slots, `slot-0.json.held-ab.${process.pid}.0123abcd.tmp`), "{");
   fs.writeFileSync(path.join(slots, `slot-0.json.held-cd.${dead}.0123abcd.tmp`), "{");
   const p = takeSlot({ dir: slots, slots: 1, every: 20, signal: stop.signal });
@@ -729,7 +733,7 @@ test("a crashed session's copy and baseline are swept by the next capture; a liv
   const w = where();
   const proj = project();
   const live: any = W.captureFolder(proj, w);
-  const dead = Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
+  const dead = Number(spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
   const old = "0123456789abcdef";
   fs.mkdirSync(path.join(w.copies, old));
   fs.mkdirSync(path.join(w.baselines, old));

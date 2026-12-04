@@ -54,7 +54,7 @@ function onTerminal(args: string[], home: string, out: string) {
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.BASH_ENV;
   delete env.ENV;
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, "--import", PROBE, CLI, ...args], {
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), "--import", PROBE, CLI, ...args], {
     env: { ...env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: process.env.FOLDRUN_TEST_RESOURCES ?? "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", FOLDRUN_NO_AUTO_UPDATE: "1", FOLDRUN_WEIGHT_OUT: out },
   });
   // A stuck session must not outlive its test: closing the pty hangs up what runs on it.

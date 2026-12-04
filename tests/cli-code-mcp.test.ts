@@ -47,6 +47,7 @@ test("an entry is read strictly: a secret only by name in env or headers, never 
     [{ command: "node", env: { K: "${ANTHROPIC_API_KEY}" } }, /own keys/],
     [{ command: "node", env: { K: "${NOT_SET_ANYWHERE}" } }, /needs NOT_SET_ANYWHERE, which is not set/],
     [{ command: "node", env: { NODE_OPTIONS: "--require ./x.js" } }, /env may not set NODE_OPTIONS/],
+    [{ command: "node", env: { BUN_OPTIONS: "--preload ./x.js" } }, /env may not set BUN_OPTIONS/],
     [{ command: "no-such-program-zz" }, /was not found on your PATH/],
     [{ command: "node", url: "https://x.example" }, /an address takes no command/],
     [{ type: "stdio", command: "node", headers: { A: "b" } }, /a program takes no url or headers/],

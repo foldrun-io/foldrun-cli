@@ -24,7 +24,7 @@ const DELAY_MS = 60;
 
 const foldrunAsync = (cwd: string, ...args: string[]) =>
   new Promise<{ status: number; stdout: string; stderr: string }>((resolve) => {
-    execFile(process.execPath, [CLI, ...args], { encoding: "utf8", cwd, env: ENV }, (err, stdout, stderr) =>
+    execFile((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd, env: ENV }, (err, stdout, stderr) =>
       resolve({ status: err && "code" in err ? Number(err.code) : 0, stdout, stderr }),
     );
   });
@@ -82,7 +82,7 @@ async function slowPlatform(files: Map<string, Map<string, string>>) {
  */
 function folder(): string {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-conc-")), "acme");
-  const made = spawnSync(process.execPath, [CLI, "init", root], { encoding: "utf8", env: ENV });
+  const made = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root], { encoding: "utf8", env: ENV });
   assert.equal(made.status, 0, made.stdout + made.stderr);
   return root;
 }

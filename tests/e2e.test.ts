@@ -45,7 +45,7 @@ const opts = {
 };
 
 const foldrun = (...args: string[]) =>
-  spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: ROOT });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd: ROOT });
 
 test("a template runs, and leaves a conformant workspace behind", opts, () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-e2e-"));

@@ -121,7 +121,7 @@ function repo() {
     g("commit", "-qm", message);
   };
   const release = () => {
-    const r = spawnSync(process.execPath, ["scripts/release.mjs"], { cwd: dir, encoding: "utf8" });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["scripts/release.mjs"], { cwd: dir, encoding: "utf8" });
     return { out: r.stdout + r.stderr, next: (r.stdout.match(/→ (\S+)/) ?? [])[1] };
   };
   return { commit, release };

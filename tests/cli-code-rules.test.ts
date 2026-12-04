@@ -167,7 +167,7 @@ test("two sessions changing the rules at once: neither loses the other's change"
   const run = (n: number) =>
     new Promise<number>((resolve) => {
       const code = `const { addFolderRule } = await import(${JSON.stringify(mod)}); for (let i = 0; i < 15; i++) { const r = addFolderRule(${JSON.stringify(d)}, { kind: "exact", text: "cmd ${n}-" + i }); if (!r.ok) { console.error(r.why); process.exit(1); } }`;
-      spawn(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, FOLDRUN_HOME: home }, stdio: "inherit" }).on("close", (c) => resolve(c ?? 1));
+      spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", code], { env: { ...process.env, FOLDRUN_HOME: home }, stdio: "inherit" }).on("close", (c) => resolve(c ?? 1));
     });
   assert.deepEqual(await Promise.all([run(1), run(2), run(3), run(4)]), [0, 0, 0, 0]);
   assert.equal(folderRules(d).length, 60);

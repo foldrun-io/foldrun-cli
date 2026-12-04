@@ -106,7 +106,7 @@ test("show is an ordered diff: a reorder or a removed duplicate shows, and --jso
     const child = await new Promise<{ out: string; code: number }>((resolve) => {
       import("node:child_process").then(({ spawn }) => {
         // Spawned here rather than through cli(): stdout alone, without stderr mixed in.
-        const p = spawn(process.execPath, ["bin/foldrun.mjs", "proposals", "apply", P, "--to", "blog-desk", "--yes", "--json", "--url", fake.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" } });
+        const p = spawn((process.env.KODER_RUNTIME || process.execPath), ["bin/foldrun.mjs", "proposals", "apply", P, "--to", "blog-desk", "--yes", "--json", "--url", fake.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" } });
         let out = "";
         p.stdout.on("data", (d) => (out += d));
         p.on("close", (code) => resolve({ out, code: code ?? 1 }));

@@ -171,9 +171,85 @@ export const hostEnv = () => before ?? process.env;
  * handle from then on.
  * @param {{ dir: string, sites: () => string[], denyRead?: () => string[], askSite?: (host: string, port: number) => Promise<boolean | { allow: false, reason: string }> }} o
  */
+/** The refusals that come from the folder's size (core's nested-repository search), kept rather than walked again. */
+const TOO_BIG = /more than \d+ folders to search|folders go deeper than \d+ levels/;
+/** How long that answer is kept: a folder does not shrink by 100,000 folders between two messages. */
+export const TOO_BIG_KEEP_MS = 10 * 60_000;
+
+/** The most folders core's nested-repository search reads (local-sandbox.ts GIT_SEARCH_DIRS). */
+export const SEARCH_DIRS_MAX = 100_000;
+
+/**
+ * Whether a folder has more than `max` folders below it, counted without stopping the process: core's search is
+ * synchronous, and in a folder of 100,000+ folders it froze the keyboard for ~10 s right after the prompt (owner's
+ * screenshot, 4 Dec 2026: "when i enter koder it hangs"). Links are not followed; a folder that cannot be read is
+ * left to core to judge. Several reads at a time, so it is quick too.
+ * @param {string} dir @param {number} [max] @param {number} [width] @returns {Promise<boolean>}
+ */
+export async function foldersOver(dir, max = SEARCH_DIRS_MAX, width = 32) {
+  const fsp = (await import("node:fs/promises")).default;
+  const path = (await import("node:path")).default;
+  /** @type {string[]} */
+  const todo = [dir];
+  // Counted as found, so one folder of a million sub-folders stops at the limit too (Codex).
+  let seen = 1;
+  let over = false;
+  let busy = 0;
+  /** Readers with nothing to do, woken when there is more or all is done (no busy waiting: Codex). @type {Array<() => void>} */
+  let idle = [];
+  const wake = () => {
+    const w = idle;
+    idle = [];
+    for (const f of w) f();
+  };
+  const reader = async () => {
+    for (;;) {
+      if (over) return;
+      const d = todo.pop();
+      if (d === undefined) {
+        if (busy === 0) return wake();
+        await new Promise((r) => idle.push(() => r(undefined)));
+        continue;
+      }
+      busy++;
+      try {
+        let entries;
+        try {
+          // Read as it goes (opendir): never a whole huge listing at once.
+          entries = await fsp.opendir(d);
+        } catch {
+          continue;
+        }
+        try {
+          for await (const e of entries) {
+            if (over) break;
+            // A repository's own .git is not searched by core (Codex: counting it could refuse a sandbox core opens).
+            if (!e.isDirectory() || e.name === ".git") continue;
+            if (++seen > max) {
+              over = true;
+              break;
+            }
+            todo.push(path.join(d, e.name));
+            wake();
+          }
+        } catch {
+          // A folder that stopped reading part way (a mount gone): core judges it, as any it cannot read.
+        }
+      } finally {
+        busy--;
+        if (over || (busy === 0 && !todo.length)) wake();
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: width }, reader));
+  return over;
+}
+
 export function sandboxFor(o) {
   /** @type {any} */
   let walls = null;
+  /** The last "too big to search" refusal and when (above). @type {{ at: number, refusal: any } | null} */
+  let tooBig = null;
   /** @type {{ refused: string, hint?: string } | null} */
   let refusal = null;
   /** @type {string[]} */
@@ -192,11 +268,41 @@ export function sandboxFor(o) {
     // Only when no walls are left is the saved environment the live one again.
     before = null;
   };
-  return {
-    /** The walls, or null with `refusal()` saying why. Reopened when the sites changed. */
+  /** @type {Promise<any> | null} */
+  let opening = null;
+  const api = {
+    /** The walls, or null with `refusal()` saying why. Reopened when the sites changed. One at a time: an open
+     *  started early (when the session opens, so the first message does not wait on it) is waited for, then asked
+     *  again, which answers at once from what it found. */
     async open() {
+      while (opening) await opening.catch(() => undefined);
+      const p = api.openNow();
+      opening = p;
+      try {
+        return await p;
+      } finally {
+        if (opening === p) opening = null;
+      }
+    },
+    async openNow() {
       const sites = [...new Set(o.sites())].sort();
       if (walls && same(sites, openedWith)) return walls;
+      // A folder too big to search for nested repositories was walked again on every message, for the same refusal:
+      // 8–40 s before each reply in a folder of repositories (measured 4 Dec 2026, /Users/mine/foldrun, 100,000+
+      // folders). That answer is kept for a while; the sandbox stays off just the same (nothing is opened on it).
+      if (!walls && tooBig && Date.now() - tooBig.at < TOO_BIG_KEEP_MS) {
+        refusal = tooBig.refusal;
+        return null;
+      }
+      // Too big to search, found without freezing: the same refusal core gives, never its blocking walk.
+      if (!walls && (await foldersOver(o.dir))) {
+        refusal = {
+          refused: `the sandbox did not start: the project has more than ${SEARCH_DIRS_MAX} folders to search for nested git repositories`,
+          hint: `This folder is too big to search on each message: start koder inside one repository in it (cd into it first), or /where cloud. Asked again in ${Math.round(TOO_BIG_KEEP_MS / 60_000)} minutes.`,
+        };
+        tooBig = { at: Date.now(), refusal };
+        return null;
+      }
       if (walls) await close();
       /** @type {any} */
       let core;
@@ -218,8 +324,13 @@ export function sandboxFor(o) {
       }
       if (core.isRefusal(got)) {
         refusal = got;
+        if (TOO_BIG.test(String(got.refused ?? ""))) {
+          refusal = { ...got, hint: `${got.hint ? `${got.hint} ` : ""}This folder is too big to search on each message: start koder inside one repository in it (cd into it first), or /where cloud. Asked again in ${Math.round(TOO_BIG_KEEP_MS / 60_000)} minutes.` };
+          tooBig = { at: Date.now(), refusal };
+        }
         return null;
       }
+      tooBig = null;
       before = saved;
       refusal = null;
       walls = got;
@@ -237,6 +348,7 @@ export function sandboxFor(o) {
     },
     close,
   };
+  return api;
 }
 
 /**

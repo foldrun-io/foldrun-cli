@@ -23,7 +23,7 @@ const sha = (t: string) => createHash("sha256").update(t, "utf8").digest("hex");
 const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
 const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
-const run = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd, env: ENV });
+const run = (cwd: string, ...args: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd, env: ENV });
 
 const FLOW = `---
 name: publish
@@ -46,7 +46,7 @@ const agent = (name: string, extra = "", description = `The ${name}.`) =>
 /** An account with one workspace holding the flow above and its agents. */
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-patterns-")), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   fs.rmSync(path.join(ws, "flows"), { recursive: true, force: true });
   fs.rmSync(path.join(ws, "agents"), { recursive: true, force: true });
@@ -218,7 +218,7 @@ test("flow show draws the groups, the chips and each agent's team — plain text
   fs.appendFileSync(path.join(ws, "flows/publish.md"), "4. [[ghost]] — nobody\n");
 
   // No NO_COLOR here: not a terminal is enough to drop the escapes.
-  const r = spawnSync(process.execPath, [CLI, "flow", "show", "publish"], { encoding: "utf8", cwd: root, env: { ...ENV, NO_COLOR: undefined } });
+  const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "flow", "show", "publish"], { encoding: "utf8", cwd: root, env: { ...ENV, NO_COLOR: undefined } });
   assert.doesNotMatch(r.stdout, /\x1b\[/, "no colour when not a terminal");
   assert.match(r.stdout, /trigger\s+schedule 0 9 \* \* 1 · Australia\/Sydney/);
   assert.match(r.stdout, /1\.\s+researcher\s+\[on-fail → fixer\]/);

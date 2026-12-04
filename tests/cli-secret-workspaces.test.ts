@@ -18,7 +18,7 @@ const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-secret-ws-"));
 
 const run = (...args: string[]) =>
   new Promise<{ status: number; stdout: string; stderr: string }>((resolve) => {
-    execFile(process.execPath, [CLI, ...args], { encoding: "utf8", cwd, env: ENV }, (err, stdout, stderr) =>
+    execFile((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd, env: ENV }, (err, stdout, stderr) =>
       resolve({ status: err && "code" in err ? Number(err.code) : 0, stdout, stderr }),
     );
   });
@@ -114,7 +114,7 @@ test("secrets set --account --workspaces sends the limit with the value, in one 
 });
 
 test("--help shows the verb and its flag", () => {
-  const r = spawnSync(process.execPath, [CLI, "secrets", "--help"], { encoding: "utf8", cwd, env: ENV });
+  const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "--help"], { encoding: "utf8", cwd, env: ENV });
   assert.equal(r.status, 0);
   assert.match(r.stdout, /foldrun secrets workspaces NAME \[workspace…\]/);
   assert.match(r.stdout, /--all\s+[^\n]*secrets workspaces: every project/);

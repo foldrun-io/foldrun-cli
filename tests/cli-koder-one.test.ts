@@ -28,7 +28,7 @@ const baseEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
   return { ...e, ...extra };
 };
 const bin = (name: string, args: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) =>
-  spawnSync(process.execPath, [path.join(ROOT, "bin", name), ...args], { encoding: "utf8", cwd: o.cwd, env: o.env ?? baseEnv() });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(ROOT, "bin", name), ...args], { encoding: "utf8", cwd: o.cwd, env: o.env ?? baseEnv() });
 
 // ------------------------------------------------------------- the verbs
 
@@ -187,23 +187,23 @@ test("an older install's koder, updated to this release: a verb is never run fro
     for (const _ of ["/usr/local/bin/koder", "/usr/local/bin/foldrun", undefined]) {
       const e: NodeJS.ProcessEnv = { ...env, _ };
       if (_ === undefined) delete e._;
-      const old = spawnSync(process.execPath, [path.join(installed, "bin", "koder.mjs"), "check", "--json"], { encoding: "utf8", cwd: work, env: e });
+      const old = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "koder.mjs"), "check", "--json"], { encoding: "utf8", cwd: work, env: e });
       assert.equal(old.status, 2, old.stderr);
       assert.equal(old.stdout, "");
       assert.match(old.stderr, /npm i -g foldrun@latest — then koder check …, or now foldrun check …/);
       assert.doesNotMatch(old.stderr, /--json/, "what followed the verb is never echoed");
     }
     // Its foldrun reaches the same release, and that release names itself.
-    const v = spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), "--version"], { encoding: "utf8", env });
+    const v = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "foldrun.mjs"), "--version"], { encoding: "utf8", env });
     assert.equal(v.stdout.trim(), "foldrun 2.0.0");
     // Its foldrun's verbs run as ever.
-    const f = spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), "check"], { encoding: "utf8", cwd: work, env });
+    const f = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "foldrun.mjs"), "check"], { encoding: "utf8", cwd: work, env });
     const now = bin("foldrun.mjs", ["check"], { cwd: work });
     assert.equal(f.status, now.status, f.stderr);
     assert.equal(f.stdout, now.stdout);
     // A folder of that name here is still the folder (the old koder's meaning).
     fs.mkdirSync(path.join(work, "check"));
-    const folder = spawnSync(process.execPath, [path.join(installed, "bin", "koder.mjs"), "check", "--help"], { encoding: "utf8", cwd: work, env: { ...env, _: "/usr/local/bin/koder" } });
+    const folder = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "koder.mjs"), "check", "--help"], { encoding: "utf8", cwd: work, env: { ...env, _: "/usr/local/bin/koder" } });
     assert.match(folder.stdout, /^\s*koder \[dir\]/m);
   } finally {
     fs.rmSync(d, { recursive: true, force: true });
@@ -213,7 +213,7 @@ test("an older install's koder, updated to this release: a verb is never run fro
 test("an older install's koder: `koder --help` is still everything, `koder code <dir>` still the agent (Codex)", () => {
   const { d, installed, env } = legacyInstallWithThisStaged();
   try {
-    const h = spawnSync(process.execPath, [path.join(installed, "bin", "koder.mjs"), "--help"], { encoding: "utf8", cwd: d, env: { ...env, _: "/usr/local/bin/koder" } });
+    const h = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "koder.mjs"), "--help"], { encoding: "utf8", cwd: d, env: { ...env, _: "/usr/local/bin/koder" } });
     assert.match(h.stdout, /^koder — the coding agent/);
     assert.match(h.stdout, /^\s*koder init \[dir\]/m);
     // `foldrun code logout` and `koder logout` arrive as the same words: never a sign-out, whatever `$_` says
@@ -221,7 +221,7 @@ test("an older install's koder: `koder --help` is still everything, `koder code 
     for (const _ of ["/usr/local/bin/foldrun", "/usr/local/bin/koder", undefined]) {
       const e: NodeJS.ProcessEnv = { ...env, _ };
       if (_ === undefined) delete e._;
-      const g = spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), "code", "logout", "--help"], { encoding: "utf8", cwd: d, env: e });
+      const g = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "foldrun.mjs"), "code", "logout", "--help"], { encoding: "utf8", cwd: d, env: e });
       assert.equal(g.status, 2, g.stderr);
       assert.doesNotMatch(g.stdout, /logout/);
       assert.match(g.stderr, /logout is not a folder here/);
@@ -234,7 +234,7 @@ test("an older install's koder: `koder --help` is still everything, `koder code 
 test("this release's foldrun, handing over to a newer one, keeps `foldrun code <word>` a folder (Codex)", () => {
   const { d, installed, env } = legacyInstallWithThisStaged({ oldKoder: false });
   try {
-    const r = spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), "code", "logout", "--help"], { encoding: "utf8", cwd: d, env });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "foldrun.mjs"), "code", "logout", "--help"], { encoding: "utf8", cwd: d, env });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /foldrun code \[dir\]/);
     assert.doesNotMatch(r.stdout, /foldrun logout/);
@@ -249,7 +249,7 @@ test("an installed koder whose verb list is older still runs a verb the newer st
     const work = path.join(d, "work");
     fs.mkdirSync(work);
     fs.writeFileSync(path.join(work, "AGENTS.md"), "# account\n");
-    const k = spawnSync(process.execPath, [path.join(installed, "bin", "koder.mjs"), "check"], { encoding: "utf8", cwd: work, env });
+    const k = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "koder.mjs"), "check"], { encoding: "utf8", cwd: work, env });
     const now = bin("foldrun.mjs", ["check"], { cwd: work });
     assert.equal(k.status, now.status, k.stderr);
     assert.equal(k.stdout, now.stdout);
@@ -395,9 +395,9 @@ function fakePlatform(brand: string | undefined) {
   });
 }
 
-const spawnCli = (args: string[], env: NodeJS.ProcessEnv) =>
+const spawnCli = (args: string[], env: NodeJS.ProcessEnv, runtimeArgs: string[] = []) =>
   new Promise<{ code: number; out: string }>((resolve) => {
-    const child = spawn(process.execPath, [path.join(ROOT, "bin", "koder.mjs"), ...args], { env });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [...runtimeArgs, path.join(ROOT, "bin", "koder.mjs"), ...args], { env });
     let out = "";
     child.stdout.on("data", (b) => (out += b));
     child.stderr.on("data", (b) => (out += b));
@@ -466,7 +466,9 @@ test("a key from outside with KODER_SITE goes to that site, never the saved prof
   const home = tmp("koder-site-key-");
   try {
     assert.equal((await spawnCli(["login", "--url", p.url, "--token", "key_ca"], baseEnv({ FOLDRUN_HOME: home }))).code, 0);
-    // The child's fetch is replaced: every request is written down and answered here, nothing leaves.
+    // The child's fetch is replaced: every request is written down and answered here, nothing leaves. Node preloads it
+    // from NODE_OPTIONS; another runtime (KODER_RUNTIME: Bun reads no --import from NODE_OPTIONS) is given it as
+    // `--import <path>` on its command line, which a path with a space survives.
     const log = path.join(home, "fetches.jsonl");
     const pre = path.join(home, "no-network.mjs");
     fs.writeFileSync(pre, `import fs from "node:fs";
@@ -477,7 +479,7 @@ globalThis.fetch = async (input, init = {}) => {
   return new Response(JSON.stringify({ error: "no" }), { status: 401, headers: { "content-type": "application/json" } });
 };
 `);
-    const r = await spawnCli(["whoami"], baseEnv({ FOLDRUN_HOME: home, KODER_SITE: "foldrun.io", FOLDRUN_TOKEN: "key_other", FOLDRUN_TIMEOUT: "2", NODE_OPTIONS: `--import=${pathToFileURL(pre).href}` }));
+    const r = await spawnCli(["whoami"], baseEnv({ FOLDRUN_HOME: home, KODER_SITE: "foldrun.io", FOLDRUN_TOKEN: "key_other", FOLDRUN_TIMEOUT: "2", NODE_OPTIONS: `--import=${pathToFileURL(pre).href}` }), process.env.KODER_RUNTIME ? ["--import", pre] : []);
     assert.notEqual(r.code, 0);
     const calls = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     const sent = calls.filter((c) => c.auth === "Bearer key_other");

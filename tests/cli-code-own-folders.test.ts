@@ -566,7 +566,7 @@ test("P2 --continue: started in the home folder, the newest conversation that ca
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.BASH_ENV;
   delete env.ENV;
-  const child = spawn("python3", ["-c", "import pty,sys,os,select\npid,fd=pty.fork()\nif pid==0: os.execvp(sys.argv[1],sys.argv[1:])\nwhile True:\n  r,_,_=select.select([fd,0],[],[])\n  try:\n    if fd in r:\n      d=os.read(fd,65536)\n      if not d: break\n      os.write(1,d)\n    if 0 in r:\n      d=os.read(0,65536)\n      if not d: break\n      os.write(fd,d)\n  except OSError: break\n_,st=os.waitpid(pid,0)\nsys.exit(st>>8)", process.execPath, path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", h, "--continue", "--url", s.url, "--token", "k"], {
+  const child = spawn("python3", ["-c", "import pty,sys,os,select\npid,fd=pty.fork()\nif pid==0: os.execvp(sys.argv[1],sys.argv[1:])\nwhile True:\n  r,_,_=select.select([fd,0],[],[])\n  try:\n    if fd in r:\n      d=os.read(fd,65536)\n      if not d: break\n      os.write(1,d)\n    if 0 in r:\n      d=os.read(0,65536)\n      if not d: break\n      os.write(fd,d)\n  except OSError: break\n_,st=os.waitpid(pid,0)\nsys.exit(st>>8)", (process.env.KODER_RUNTIME || process.execPath), path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", h, "--continue", "--url", s.url, "--token", "k"], {
     env: { ...env, HOME: h, FOLDRUN_HOME: own, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: "off", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb" },
   });
   let out = "";

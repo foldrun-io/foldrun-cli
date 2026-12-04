@@ -37,7 +37,7 @@ const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\n
 
 function desk(): { root: string; ws: string; file: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-stale-")), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
@@ -54,7 +54,7 @@ function desk(): { root: string; ws: string; file: string } {
 function atPrompt(cwd: string, args: string[], meanwhile: () => void, answer = "y\n"): Promise<{ code: number | null; out: string }> {
   const preload = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-tty-")), "tty.mjs");
   fs.writeFileSync(preload, "Object.defineProperty(process.stdin, 'isTTY', { value: true });\n");
-  const child = spawn(process.execPath, ["--import", preload, CLI, ...args], { cwd, env: ENV });
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), ["--import", preload, CLI, ...args], { cwd, env: ENV });
   let out = "";
   let answered = false;
   const onData = (d: Buffer) => {
@@ -112,7 +112,7 @@ for (const args of [
 ]) {
   test(`${args[1]}: the file changed after it was read — refused, the other edit kept`, () => {
     const { root, file } = desk();
-    const r = spawnSync(process.execPath, ["--import", editedAfterRead(file), CLI, ...args], { encoding: "utf8", cwd: root, env: ENV });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["--import", editedAfterRead(file), CLI, ...args], { encoding: "utf8", cwd: root, env: ENV });
     assert.notEqual(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stderr, /flows\/morning\.md changed since it was read/);
     assert.equal(fs.readFileSync(file, "utf8"), MOVED);

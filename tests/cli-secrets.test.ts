@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
 const foldrun = (...args: string[]) =>
-  spawnSync(process.execPath, [CLI, ...args], {
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
     encoding: "utf8",
     cwd: ROOT,
     // A clean store: no inherited data root or master key from the shell.

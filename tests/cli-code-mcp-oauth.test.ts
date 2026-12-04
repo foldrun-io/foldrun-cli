@@ -131,7 +131,7 @@ test("two koder processes renewing at once spend the refresh token once", async 
     process.stdout.write(await bearerFor("id1", "linear", null, core)({ rejected: "OLD" }));
   `;
   const run = () => new Promise<string>((resolve, reject) => {
-    const p = spawn(process.execPath, ["--input-type=module", "-e", child], { env: { ...process.env, FOLDRUN_HOME: home } });
+    const p = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", child], { env: { ...process.env, FOLDRUN_HOME: home } });
     let out = "";
     let err = "";
     p.stdout.on("data", (d) => (out += d));
@@ -255,7 +255,7 @@ test("the sign-in fetcher: the server's own origin goes its way; another host mu
 
 test("the lock: a holder that died is taken over; a live one is waited for, never taken; a lost lock writes nothing", async () => {
   const lock = path.join(home, "code-mcp-oauth.json.lock");
-  const dead = spawn(process.execPath, ["-e", ""]);
+  const dead = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", ""]);
   const pid = await new Promise<number>((r) => dead.on("close", () => r(dead.pid!)));
   fs.writeFileSync(lock, `${pid}:old`);
   assert.equal(await withLock(async () => "got it"), "got it");
@@ -277,7 +277,7 @@ test("the lock: a holder that died is taken over; a live one is waited for, neve
 
 test("two koder processes recovering one dead lock hold it one at a time", async () => {
   const lock = path.join(home, "code-mcp-oauth.json.lock");
-  const dead = spawn(process.execPath, ["-e", ""]);
+  const dead = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", ""]);
   const pid = await new Promise<number>((r) => dead.on("close", () => r(dead.pid!)));
   fs.writeFileSync(lock, `${pid}:crashed`);
   const log = path.join(home, "holds.log");
@@ -293,7 +293,7 @@ test("two koder processes recovering one dead lock hold it one at a time", async
     });
   `;
   const run = () => new Promise<void>((resolve, reject) => {
-    const p = spawn(process.execPath, ["--input-type=module", "-e", child], { env: { ...process.env, FOLDRUN_HOME: home } });
+    const p = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", child], { env: { ...process.env, FOLDRUN_HOME: home } });
     let err = "";
     p.stderr.on("data", (d) => (err += d));
     p.on("close", (code) => (code === 0 ? resolve() : reject(new Error(err))));

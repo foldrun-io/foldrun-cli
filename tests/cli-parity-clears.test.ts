@@ -51,19 +51,19 @@ test("flow compute --clear disk drops one figure on the platform and in the file
   const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-clears-")), "acme");
-  spawnSync(process.execPath, [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   fs.writeFileSync(path.join(ws, "flows/daily.md"), "---\nname: daily\ncompute: { vcpu: 2, memory: 4Gi, disk: 20Gi }\n---\n\n1. [[writer]] — write\n");
   try {
-    const one = spawnSync(process.execPath, [CLI, "flow", "compute", "daily", "--clear", "disk"], { encoding: "utf8", cwd: ws, env: ENV });
+    const one = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "flow", "compute", "daily", "--clear", "disk"], { encoding: "utf8", cwd: ws, env: ENV });
     assert.equal(one.status, 0, one.stdout + one.stderr);
     let text = fs.readFileSync(path.join(ws, "flows/daily.md"), "utf8");
     assert.doesNotMatch(text, /disk/);
     assert.match(text, /vcpu: 2/);
     assert.match(text, /memory: 4Gi/);
     // The last two go: no compute: block is left behind empty.
-    const rest = spawnSync(process.execPath, [CLI, "flow", "compute", "daily", "--clear", "vcpu", "memory"], { encoding: "utf8", cwd: ws, env: ENV });
+    const rest = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "flow", "compute", "daily", "--clear", "vcpu", "memory"], { encoding: "utf8", cwd: ws, env: ENV });
     assert.equal(rest.status, 0, rest.stdout + rest.stderr);
     text = fs.readFileSync(path.join(ws, "flows/daily.md"), "utf8");
     assert.doesNotMatch(text, /compute:/);

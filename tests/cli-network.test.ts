@@ -23,7 +23,7 @@ function desk(agents: Record<string, string>, agentsMd?: string) {
   if (agentsMd) fs.writeFileSync(path.join(ws, "AGENTS.md"), agentsMd);
   const data = path.join(root, "data");
   const foldrun = (...args: string[]) =>
-    spawnSync(process.execPath, [CLI, ...args], {
+    spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
       encoding: "utf8",
       cwd: ws,
       env: { ...process.env, FOLDRUN_DATA: data, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" },

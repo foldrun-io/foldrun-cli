@@ -18,7 +18,7 @@ import { koderOnPath, koderLine, OWN_KODER } from "../src/koder-path.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 const run = (bin: string, args: string[]) =>
-  spawnSync(process.execPath, [path.join(ROOT, "bin", bin), ...args], {
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(ROOT, "bin", bin), ...args], {
     encoding: "utf8",
     env: { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1" },
   });
@@ -56,11 +56,18 @@ test("koder --version names the staged version that runs, not the installed file
     fs.writeFileSync(path.join(versions, "active.json"), JSON.stringify({ for: real, version: "2.0.0" }));
     const env: NodeJS.ProcessEnv = { ...process.env, FOLDRUN_HOME: home, NO_COLOR: "1" };
     delete env.FOLDRUN_NO_AUTO_UPDATE;
-    const r = spawnSync(process.execPath, [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
+    const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout.trim(), "koder (foldrun) 2.0.0");
+    // A staged release that does not say it runs on Bun is not handed over to there (self-update.mjs startsHere):
+    // on Bun the installed copy runs, and says its own number; elsewhere the staged one's.
+    const onBun = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "console.log(Boolean(process.versions.bun))"], { encoding: "utf8" }).stdout.trim() === "true";
+    assert.equal(r.stdout.trim(), onBun ? "koder (foldrun) 1.0.0" : "koder (foldrun) 2.0.0");
+    // Once it says so, it is what runs on every runtime.
+    fs.writeFileSync(path.join(staged, "package.json"), JSON.stringify({ name: "foldrun", version: "2.0.0", foldrun: { runsOnBun: true } }));
+    const marked = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
+    assert.equal(marked.stdout.trim(), "koder (foldrun) 2.0.0");
     // Turned off, the installed files are what runs, and what it says.
-    const off = spawnSync(process.execPath, [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
+    const off = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
     assert.equal(off.stdout.trim(), "koder (foldrun) 1.0.0");
   } finally {
     fs.rmSync(d, { recursive: true, force: true });
@@ -115,9 +122,24 @@ test("the check: none, ours, or another program first on PATH", (t) => {
   fs.mkdirSync(glob);
   fs.symlinkSync(path.join(pkg, "bin", "koder.mjs"), path.join(glob, "koder"));
   assert.equal(koderLine({ PATH: glob }).ok, true);
+  // A launcher that starts it under another runtime (a Bun install, 4 Dec 2026) is foldrun's too.
+  const launch = path.join(d, "launch");
+  fs.mkdirSync(launch);
+  fs.writeFileSync(path.join(launch, "koder"), `#!/bin/sh\nexec /opt/homebrew/bin/bun "${path.join(pkg, "bin", "koder.mjs")}" "$@"\n`, { mode: 0o755 });
+  assert.equal(koderLine({ PATH: launch }).ok, true);
+  // A target with a space in its path, quoted (Codex).
+  const spaced = path.join(d, "Dev Tools", "lib", "node_modules", "foldrun");
+  fs.mkdirSync(path.join(spaced, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(spaced, "package.json"), JSON.stringify({ name: "foldrun" }));
+  fs.writeFileSync(path.join(spaced, "bin", "koder.mjs"), "#!/usr/bin/env node\n", { mode: 0o755 });
+  const launch2 = path.join(d, "launch2");
+  fs.mkdirSync(launch2);
+  fs.writeFileSync(path.join(launch2, "koder"), `#!/bin/sh\nexec /opt/homebrew/bin/bun "${path.join(spaced, "bin", "koder.mjs")}" "$@"\n`, { mode: 0o755 });
+  assert.equal(koderLine({ PATH: launch2 }).ok, true);
   // The same layout under another package's name is not.
   fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "koder" }));
   assert.equal(koderLine({ PATH: glob }).ok, false);
+  assert.equal(koderLine({ PATH: launch }).ok, false, "a launcher of another package's koder.mjs is not");
   fs.rmSync(d, { recursive: true, force: true });
 });
 

@@ -115,25 +115,31 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
 // this copy would and keeps this copy's place as the global install, so it
 // updates itself later. When it is done, the process ends with its exit
 // code; nothing below runs. FOLDRUN_NO_AUTO_UPDATE=1 skips it — the way
-// back if a release misbehaves.
+// back if a release misbehaves. (The one hook before it: on Bun, terminal.mjs
+// paces stdout and stderr when imported, so exitDrained can tell what is still
+// to go; a staged copy finds them paced and writes through that as it is.)
 // The staged version is registered as running here (its
 // versions/<v>/.running/<pid>) BEFORE anything is imported from it, and
 // looked at again after: gone, this copy runs (FOL-542). The copy that runs
 // the command registers itself when it is staged, and hands the replaced
 // versions nothing runs on to trash — renamed, never deleted here; a
 // detached child deletes them. Neither ever stops a start.
-{
-  const { selectStaged, HANDED_OVER, holdOwnVersion, pruneAtStart } = await import("../src/self-update.mjs");
-  const staged = selectStaged(ownVersion());
-  if (staged) {
-    process.env[HANDED_OVER] = path.resolve(HERE, "..");
-    process.once("beforeExit", (code) => process.exit(code));
-    await import(pathToFileURL(staged).href);
-    await new Promise(() => {});
-  }
-  holdOwnVersion();
-  pruneAtStart();
-}
+// Everything below is in the `else` of the hand-over, not behind a top-level await that never settles: Node ends
+// such a process when nothing else is left (beforeExit, then this copy's exit), but Bun keeps it alive for ever
+// and never says beforeExit — a staged command that ended without process.exit() hung there.
+const { selectStaged, HANDED_OVER, holdOwnVersion, pruneAtStart } = await import("../src/self-update.mjs");
+// On Bun a copy that was handed over to never hands over again (Codex): an active record that moved on meanwhile is
+// for the next start, and an old launcher on Bun would wait for ever behind a third copy that returned. Node goes on
+// to the newest, as before.
+const staged = handedOverFrom && process.versions.bun ? null : selectStaged(ownVersion());
+if (staged) {
+  process.env[HANDED_OVER] = path.resolve(HERE, "..");
+  process.once("beforeExit", (code) => process.exit(code));
+  await import(pathToFileURL(staged).href);
+} else {
+// Not indented: the help texts below are template literals, and an indent would change what they print.
+holdOwnVersion();
+pruneAtStart();
 
 // Before anything prints: a platform's text never writes escape sequences to
 // a person's terminal (src/terminal.mjs). Pipes and files are untouched.
@@ -198,7 +204,7 @@ const [, , command, ...rest] = process.argv;
 // not for `update --help`, which the help below answers without running it
 // (the customer bench, 20 Nov 2026: `--help` installed the update).
 if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
-  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate } = await import("../src/self-update.mjs");
+  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate, notOnBun, failedFix } = await import("../src/self-update.mjs");
   const current = ownVersion();
   // `--auto on|off`: whether foldrun keeps itself current (owner, 26 Nov 2026, FOL-335). Only the setting.
   const autoAt = rest.findIndex((a) => a === "--auto" || a.startsWith("--auto="));
@@ -235,9 +241,9 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   const say = {
     busy: "an update is already running — try again in a minute",
     unreachable: `npm could not be asked for the latest foldrun: ${r.error ?? ""}`,
-    current: r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; npm's latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
+    current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; npm's latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
     available: `foldrun ${r.latest} is out (this is ${current})${r.major ? " — a major version" : ""}: foldrun update takes it`,
-    failed: `updating to ${r.latest} failed: ${r.error ?? ""} — npm i -g foldrun@latest installs it by hand`,
+    failed: `updating to ${r.latest} failed: ${r.error ?? ""} — ${failedFix(String(r.error ?? ""), current)}`,
     updated: `foldrun updated ${current} → ${r.latest} — your next command runs it`,
     major: `foldrun ${r.latest} is out`,
   }[r.did];
@@ -412,7 +418,7 @@ const HELP = `foldrun — agents are just folders
   foldrun billing pay-as-you-go on|off  past the allowance, carry on from your balance (--limit <usd> a period, --no-limit)
   foldrun billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   foldrun billing card      Stripe's page for saving a card for auto top-up (owner only)
-  foldrun browser           a real Google Chrome on this computer for an AI app (Claude Code, Cursor, Codex), driven by the gallery's own browser program: setup (checks Chrome, installs Playwright once), open [url] (sign in to sites yourself — logins stay in its own profile), close, reset (signs out of everything, asks), doctor, mcp (the MCP server: \`claude mcp add --scope user foldrun-browser -- foldrun browser mcp\`). One window for every session: later calls reuse the open Chrome (a page of its own is a tab of it); it closes when the last session that used it ends
+  foldrun browser           a real Google Chrome on this computer for an AI app (Claude Code, Cursor, Codex), driven by the gallery's own browser program: setup (checks Chrome, installs Playwright once), open [url] (sign in to sites yourself — logins stay in its own profile), close, reset (signs out of everything, asks), window shown | hidden (a window you see, the default, or in the background), doctor, mcp (the MCP server: \`claude mcp add --scope user foldrun-browser -- foldrun browser mcp\`). One window for every session: later calls reuse the open Chrome (a page of its own is a tab of it); it closes when the last session that used it ends
   foldrun gallery           the platform's built-in tools (web, docs, video) and skills (modern-website, motion-video, xlsx, docx, pptx, pdf, data-analysis and more), and whether you keep your own copy — also pull (a copy for offline runs), upgrade <name>, --json
   foldrun identity          what your cloud must trust for keyless identities: the issuer and each agent's subject (--to <workspace>, --json)
   foldrun jobs              the four jobs — governance, guardrail, observability, evaluation — and what each has set (--to <workspace>, --json)
@@ -966,3 +972,4 @@ try {
   console.error(`\n  ${explain(err)}\n`);
   await exitDrained(1);
 }
+} // else: no staged copy runs the command (the hand-over above)

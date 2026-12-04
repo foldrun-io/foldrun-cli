@@ -178,11 +178,11 @@ test("/resume into the shared session with a line queued is refused; the queued 
     at = await t.until(/Enter: tell the agent now/, at, 5_000);
     await new Promise((r) => setTimeout(r, 300));
     await t.enter("/resume 1");
-    at = await t.until(/runs after this turn/, at, 5_000);
+    at = await t.until(/runs when this turn ends/, at, 5_000);
     t.send("private follow-up");
     await new Promise((r) => setTimeout(r, 80));
     t.send("\t");
-    at = await t.until(/queued for after this turn/, at, 5_000);
+    at = await t.until(/queued: goes to the agent when this turn ends/, at, 5_000);
     at = await t.until(/finish or stop the turn first/, at, 30_000);
     at = await t.until(/Follow-up done\./, at, 30_000);
     assert.equal(p.sharedPosts.length, 0);

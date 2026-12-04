@@ -16,6 +16,7 @@ export const CLOUD_WEB_DEFINITION = {
     "Open one web page in a browser in foldrun's cloud and read it (action=browse). Each call is a fresh browser: nothing stays open between calls, and no sign-in is kept.",
     `Up to ${STEPS_MAX} steps run on the page first, in order — each one of: ${STEP_KINDS.join(", ")} — with a CSS selector or visible text as its value, and text/value/key where it needs one (fill: {"fill": "#email", "text": "a@b.c"}; press: {"press": "Enter"}; wait: {"wait": 1000} or {"wait": "#done"}).`,
     "mode: markdown (default), text, or screenshot (a PNG saved on this computer; its path is given).",
+    "A page on this computer (localhost, 127.0.0.1, [::1] — a dev server you started) opens in the browser on this computer instead: the cloud cannot reach it.",
     "Each call is paid for. A call that failed with 'outcome unknown' may have run: do not repeat it unless the person agrees.",
   ].join("\n"),
   input_schema: {
@@ -176,4 +177,17 @@ export async function cloudBrowse(o, body, signal) {
     }
   }
   return { text: `${at}\n\n${typeof j.text === "string" ? j.text : ""}`, isError: false };
+}
+
+/**
+ * Whether a browse address is a page on this computer — localhost, *.localhost, 127.0.0.0/8, [::1], 0.0.0.0 — which a
+ * browser in foldrun's cloud cannot reach (owner, 4 Dec 2026: koder started a dev server, opened 127.0.0.1:8765 in the
+ * cloud browser and was refused). Such a call goes to the browser on this computer.
+ */
+export function isThisComputer(/** @type {unknown} */ url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  return h === "localhost" || h.endsWith(".localhost") || /^127(\.\d{1,3}){3}$/.test(h) || h === "::1" || h === "0.0.0.0";
 }

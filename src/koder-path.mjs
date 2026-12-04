@@ -53,17 +53,29 @@ export function koderOnPath(env = process.env, platform = process.platform, own 
 /** npm links the bin straight to bin/koder.mjs on macOS and Linux; on Windows it writes a small wrapper that names it. */
 function isOurs(/** @type {string} */ p, /** @type {string} */ platform, /** @type {string} */ own) {
   if (real(p) === real(own)) return true;
-  if (platform !== "win32" && isFoldrunKoder(real(p))) return true;
-  // A small wrapper that names foldrun's bin/koder.mjs is ours too: npm's on Windows, and on
-  // macOS/Linux the Bun launcher install-local.sh writes (`exec bun …/foldrun/bin/koder.mjs`).
-  return namesOurKoder(p);
-}
-
-/** A short script (not a program) whose text runs foldrun's bin/koder.mjs. */
-function namesOurKoder(/** @type {string} */ p) {
+  if (platform !== "win32") return isFoldrunKoder(real(p)) || launcherOf(p);
   try {
+    // A wrapper is small: a 4 KB cap keeps a large file that merely names the path from counting (foldrun-bc).
     if (fs.statSync(p).size > 4096) return false;
     return /[\\/]foldrun[\\/]bin[\\/]koder\.mjs/.test(fs.readFileSync(p, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A small launcher script that starts foldrun's koder under another runtime (`exec /…/bun "/…/foldrun/bin/koder.mjs"`,
+ * as a Bun install writes it, 4 Dec 2026): ours when the file it starts is.
+ */
+function launcherOf(/** @type {string} */ p) {
+  try {
+    if (fs.statSync(p).size > 4096) return false;
+    const text = fs.readFileSync(p, "utf8");
+    if (!text.startsWith("#!")) return false;
+    // The target quoted (spaces allowed) or bare (Codex: a path with a space in it).
+    const m = /exec\s+(?:"[^"]+"|'[^']+'|\S+)\s+(?:"([^"]+[\\/]bin[\\/]koder\.mjs)"|'([^']+[\\/]bin[\\/]koder\.mjs)'|([^"'\s]+[\\/]bin[\\/]koder\.mjs))/.exec(text);
+    const target = m ? m[1] ?? m[2] ?? m[3] : undefined;
+    return target ? isFoldrunKoder(real(target)) : false;
   } catch {
     return false;
   }

@@ -69,7 +69,7 @@ test("/compact and the idle path share one helper; the setting round-trips", asy
   assert.match(src, /name === "\/status" && \/\^compact/);
   // the saved choice: off is kept, on is the default (no entry)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "idle-compact-"));
-  const run = (prefs: object) => spawnSync(process.execPath, ["--input-type=module", "-e", `
+  const run = (prefs: object) => spawnSync((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `
     import { readCodePrefs, writeCodePrefs } from ${JSON.stringify(new URL("../src/code-session.mjs", import.meta.url).href)};
     writeCodePrefs(${JSON.stringify(prefs)});
     console.log(JSON.stringify(readCodePrefs()));`], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, FOLDRUN_CONFIG_DIR: home, FOLDRUN_HOME: home } });
@@ -196,7 +196,7 @@ test("engine lock: a second writer waits for the first; a stale lock is taken; a
   const lock = path.join(dir, "c.json.lock");
   const mod = new URL("../src/code-idle-compact.mjs", import.meta.url).href;
   // Another process holds it for 500 ms.
-  const child = spawn(process.execPath, ["-e", `import(${JSON.stringify(mod)}).then(({ withEngineLock }) => withEngineLock(${JSON.stringify(lock)}, () => { process.stdout.write("held\\n"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); }))`]);
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", `import(${JSON.stringify(mod)}).then(({ withEngineLock }) => withEngineLock(${JSON.stringify(lock)}, () => { process.stdout.write("held\\n"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); }))`]);
   await new Promise<void>((res, rej) => { child.stdout.on("data", (d) => String(d).includes("held") && res()); child.on("error", rej); child.on("close", () => res()); });
   const t0 = Date.now();
   const r = withEngineLock(lock, () => "mine");
@@ -214,7 +214,7 @@ test("engine lock: a second writer waits for the first; a stale lock is taken; a
 });
 
 const deadPid = () => {
-  const r = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"]);
+  const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "process.stdout.write(String(process.pid))"]);
   return Number(String(r.stdout));
 };
 
@@ -244,7 +244,7 @@ test("lock (2): two contenders for a dead holder's lock — never both inside, b
   fs.writeFileSync(lock, JSON.stringify({ pid: deadPid(), host: os.hostname(), at: Date.now(), token: "x" }));
   const mod = new URL("../src/code-idle-compact.mjs", import.meta.url).href;
   const code = `import(${JSON.stringify(mod)}).then(({ withEngineLock }) => { const r = withEngineLock(${JSON.stringify(lock)}, () => { const fs = require("node:fs"); fs.appendFileSync(${JSON.stringify(log)}, "in\\n"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150); fs.appendFileSync(${JSON.stringify(log)}, "out\\n"); }); process.exit(r.locked ? 0 : 3); })`;
-  const run = () => new Promise<number>((res) => spawn(process.execPath, ["-e", code.replace('require("node:fs")', 'process.getBuiltinModule("node:fs")')]).on("close", (c) => res(c ?? -1)));
+  const run = () => new Promise<number>((res) => spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", code.replace('require("node:fs")', 'process.getBuiltinModule("node:fs")')]).on("close", (c) => res(c ?? -1)));
   const codes = await Promise.all([run(), run()]);
   assert.deepEqual(codes, [0, 0]);
   assert.equal(fs.readFileSync(log, "utf8"), "in\nout\nin\nout\n", "the sections never overlapped");
@@ -333,7 +333,7 @@ test("sign-in lookup (8): idle compaction prints nothing; no credential is a sil
   const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
   const key = src.slice(src.indexOf("async function localKeyFor"), src.indexOf("/** A key made as an account key"));
   assert.match(key, /const console = s\.idleCompacting === true \? QUIET_CONSOLE : globalThis\.console;/);
-  assert.match(src, /engineKey = idle \? await localKeyFor\(s, cancel\)\.catch\(\(\) => null\) : await localKeyFor\(s, cancel\);\s*if \(idle && !engineKey\) \{\s*s\.idleNotSent = true;\s*return;/);
+  assert.match(src, /engineKey = idle \? await slowStep\("key", localKeyFor\(s, cancel\)\)\.catch\(\(\) => null\) : await slowStep\("key", localKeyFor\(s, cancel\)\);\s*if \(idle && !engineKey\) \{\s*s\.idleNotSent = true;\s*return;/);
 });
 
 // ---------------------------------------------------------------- pass 6

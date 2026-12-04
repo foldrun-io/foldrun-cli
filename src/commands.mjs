@@ -12,8 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
-import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, shapeOutput as browseOutput } from "./browser.mjs";
-import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
+import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
+import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
@@ -26,7 +26,7 @@ import { trace, traceProcess, turnTrace, plainUrl } from "./code-trace.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
-import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
+import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
@@ -2717,6 +2717,12 @@ async function restartSession(args, envNow) {
         else env[k] = v;
       }
       fs.rmSync(next, { force: true });
+      // Checked again as it starts (Codex): the installed copy may have been replaced meanwhile, or the plan came from a child.
+      const launcher = String(plan.args[0] ?? "");
+      if (!installedRunsHere(path.resolve(launcher, "..", ".."))) {
+        console.log(`  ${c.red("✗")} the installed foldrun (${plainText(launcher)}) does not run on Bun — ${bunInstall(CLI_VERSION)}\n`);
+        return 1;
+      }
       for (const end of SESSION_END) end();
       SESSION_END.clear();
       // Ctrl-C reaches the session too, which handles it: the supervisor stays for it (Codex).
@@ -12035,9 +12041,15 @@ async function serverToolsFor(s, gateway, why) {
     return docsToolFor(s, gateway, why);
   }
   // tools: [debate, review] (FOL-418) do not depend on where the web runs: asked of the gateway on their own.
-  const second = await secondToolsFor(s, gateway, why);
-  const web = await webServerToolsFor(s, gateway, why);
-  return [...web, ...(await docsToolFor(s, gateway, why)), ...second];
+  // Asked side by side (each reads the platform): the turn waits for the slowest, not their sum. Each keeps its own
+  // reasons, put in the same order as before.
+  /** @type {string[]} */ const w1 = [], w2 = [], w3 = [];
+  // What the gateway runs is asked once, before them, never three times at once on a session's first turn.
+  await askGateway(s, gateway, why);
+  for (const w of [w1, w2, w3]) gatewayAskedIn.add(w);
+  const [second, web, docs] = await Promise.all([secondToolsFor(s, gateway, w1), webServerToolsFor(s, gateway, w2), docsToolFor(s, gateway, w3)]);
+  why.push(...w1, ...w2, ...w3);
+  return [...web, ...docs, ...second];
 }
 
 /** The docs_read type that reads foldrun's own docs too (FOL-628): a gateway that says it runs one of this date or
@@ -17159,7 +17171,11 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
 
 /** The first line of why git did not answer: its own words, else the error, else its exit status. @param {{ status: number | null, stderr?: Buffer, error?: Error }} r */
 function gitWhy(r) {
-  const said = String(r.stderr?.length ? r.stderr : r.error?.message ?? "").trim().split("\n")[0];
+  // A start that failed is said with its code (ENOENT: no git): Node's message carries it ("spawnSync git ENOENT"),
+  // Bun's does not ('Executable not found in $PATH: "git"').
+  const code = /** @type {any} */ (r.error)?.code;
+  const failed = r.error?.message && typeof code === "string" && !r.error.message.includes(code) ? `${code}: ${r.error.message}` : r.error?.message;
+  const said = String(r.stderr?.length ? r.stderr : failed ?? "").trim().split("\n")[0];
   return said || `git ended with status ${r.status}`;
 }
 
@@ -19525,7 +19541,7 @@ export async function runCloudSub(s, job, signal, h) {
       unsure = true;
       throw new Error(`${url} started no run it could name`);
     }
-    liveCloudRuns.set(id, { label: `cloud sub-agent ${job.agent}: ${job.description}`, startedAt: Date.now() });
+    liveCloudRuns.set(id, { label: `${job.agent}: ${job.description}`, startedAt: Date.now(), agent: true });
     h.say(`  ${c.grey("☁")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${id} ·`)} ${c.grey(clipLine(plainText(job.description)))}`);
     const t0 = Date.now();
     const run = await cloudRunSeer(url, flags, signal).finish(base, id);
@@ -19973,6 +19989,28 @@ async function compactLocal(s, keep, o = {}) {
   return { done: false, had: had.length, from, to: from };
 }
 
+/** A step before a local turn's first request, timed: one trace line when it took 200 ms or more (4 Dec 2026: turns
+ *  sat 15–42 s before the first request and the log could not say which step). Counts and a name only, no data. */
+/** @template T @param {string} name @param {Promise<T>} p @returns {Promise<T>} */
+async function slowStep(name, p) {
+  const at = Date.now();
+  try {
+    return await p;
+  } finally {
+    const ms = Date.now() - at;
+    if (ms >= 200) trace("turn_step", { step: name, ms });
+  }
+}
+
+/** Leaving: the browser window this session used stays open unless the person says close it (owner, 4 Dec 2026:
+ *  "koder shouldnt close the browser without asking"). Asked only when no other session uses the window. */
+async function askCloseWindow() {
+  if (!windowOnlyMine()) return;
+  const said = await promptVisible(`  ${c.bold("close the browser window too?")}${c.grey(" its sign-ins stay either way [y/N] ")}`).catch(() => "");
+  if (!/^y(es)?$/i.test(String(said ?? "").trim())) return;
+  if (!(await closeMyWindow())) console.log(`  ${c.amber("!")} the browser window could not be closed — quit it yourself`);
+}
+
 /** /status context: what the agent reads before the person's words, and what the last turn read. */
 function contextBlock(/** @type {any} */ s) {
   const row = (/** @type {string} */ k, /** @type {string} */ v) => `  ${c.dim(k.padEnd(15))}${v}`;
@@ -19983,7 +20021,7 @@ function contextBlock(/** @type {any} */ s) {
     const own = folderInstructions(s.dir);
     const skills = folderSkills(s.dir, { relativeTo: s.dir });
     const history = Array.isArray(s.localHistory) ? s.localHistory : null;
-    lines.push(row("foldrun's own", chars(about.length)));
+    lines.push(row("foldrun's own", chars(about.length + selfNote({ session: s.context, ws: s.ws, account: s.account?.label }).length)));
     lines.push(row("instructions", own.files.length ? `${chars(own.text.length)} — ${own.files.map((f) => plainText(f.path)).join(", ")}` : "none in this folder (/init writes AGENTS.md)"));
     lines.push(row("skills", skills.length ? `${chars(skillsNote(skills).length)} — ${skills.length} listed by name; a skill's text is read when used` : "none"));
     // The tools' own descriptions are read with every call too. A sub-agent's own MCP servers are not among them.
@@ -20450,11 +20488,12 @@ const QUEUE_HINT = "Enter or Tab: queue it for after the turn (/queue)";
  * the last queued one back to edit.
  * @param {() => void} onInt
  * @param {(text: string) => void} [onSend]
- * @param {{ add: (text: string) => boolean, back: () => string | null }} [queue] add: false when it was not taken (it stays on the line)
+ * @param {{ add: (text: string) => boolean | string, back: () => string | null }} [queue] add: false when it was not taken (it stays on the line)
  * @param {string} [initial] what is on the line already
  * @param {boolean} [initialClosed] its list was put away (Esc) or it was pasted: no list until it changes
+ * @param {() => string | null} [takeBack] the last message sent with Enter that the agent has not read yet, taken back
  */
-function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = false) {
+function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = false, takeBack = undefined) {
   if (!codeInteractive || !process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") return { text: () => "", running: () => false, stop: async () => "", closedOn: () => null };
   const decoder = new StringDecoder("utf8");
   // A draft the keyboard was stopped on (a prompt came): drawn again as it was (FOL-306).
@@ -20599,7 +20638,16 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
       }
       // Inside a paste nothing is a key: its sequences and control characters are dropped, never moves (Codex).
       if (move === "pasted") closedFor = text;
-      else if ((move === "up" || move === "down") && !pasted) {
+      else if (move === "up" && !pasted && !text && (relist(), hits.length === 0) && (takeBack || (queue && queuedNow > 0))) {
+        // ↑ on an empty line, no list open: the last message sent with Enter that the agent has not read yet comes back
+        // to edit (owner, 4 Dec 2026: "we cant edit a q in koder … by pressing [the] arrow"), else the last queued one
+        // (as in other coding agents). Enter sends it again.
+        const back = takeBack?.() ?? null;
+        if (back !== null) {
+          set(back);
+          console.log(`  ${c.grey("↑")} ${c.grey(clipLine(back))} ${c.dim("· taken back to edit: the agent had not read it · Enter sends it again")}`);
+        } else if (queue && queuedNow > 0) set(queue.back() ?? "");
+      } else if ((move === "up" || move === "down") && !pasted) {
         // ↑/↓ choose in the list; with none open they are dropped, as before.
         relist();
         if (hits.length) listAt = (listAt + (move === "up" ? -1 : 1) + hits.length) % hits.length;
@@ -20620,7 +20668,11 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
       else if (k === "\t" && queue && !pasted && tabAlone) {
         const t = text.trim();
         if (!t) set(queue.back() ?? "");
-        else if (queue.add(t)) set("");
+        else {
+          const r = queue.add(t);
+          if (typeof r === "string") set(r);
+          else if (r) set("");
+        }
       } else if (k === "\t") {
         // A space at the cursor, never two in a row (at the end: as before).
         if (text.slice(0, at) && !text.slice(0, at).endsWith(" ")) insert(" ");
@@ -20640,7 +20692,11 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
         // after it — commandDuringTurn decides which. With no session to run it (none set), it is held. The
         // queue's own commands act here and now, in the order typed with what is queued (Codex).
         const t = text.trim();
-        if (queue && QUEUE_LINE.test(t)) queue.add(t) && set("");
+        if (queue && QUEUE_LINE.test(t)) {
+          const r = queue.add(t);
+          if (typeof r === "string") set(r);
+          else if (r) set("");
+        }
         else if (turnCommand?.(t) === "beside") set("");
         else if (queue?.add(t)) set("");
       } else if ((k === "\r" || k === "\n") && onSend && alone && text.trim()) {
@@ -20746,14 +20802,15 @@ function keepDraft(s, text, reader) {
  * @param {any} s
  * @param {() => void} onInt
  * @param {((text: string) => void) | undefined} onSend
+ * @param {(() => string | null) | undefined} [takeBack] the up arrow on an empty line takes back what Enter sent and was not read
  */
-function turnTypeAhead(s, onInt, onSend) {
+function turnTypeAhead(s, onInt, onSend, takeBack = undefined) {
   const draft = typeof s.typeAhead === "string" ? s.typeAhead : "";
   const fits = draft !== "" && [...draft].length <= TYPE_AHEAD_MAX;
   // A draft whose list was put away (Esc) or that was pasted keeps it away: an unchanged line never reopens a list
   // Enter could take a command from (Codex, FOL-494).
   const closed = fits && s.typeAheadClosed === draft;
-  const reader = startTypeAhead(onInt, onSend, queueOf(s), fits ? draft : "", closed);
+  const reader = startTypeAhead(onInt, onSend, queueOf(s), fits ? draft : "", closed, takeBack);
   if (fits && reader.running()) {
     s.typeAhead = "";
     s.typeAheadClosed = null;
@@ -20810,7 +20867,7 @@ function queueTake(s, start, count = 1) {
 
 /** The queue's own commands, which act at once during a turn: /queue, /queue clear, /queue rm <n> — in any case,
  *  as the dispatcher reads a command's name (Codex). */
-const QUEUE_LINE = /^\/queue(?:\s+(clear|rm\s+(\d+)))?\s*$/i;
+const QUEUE_LINE = /^\/queue(?:\s+(clear|rm\s+(\d+)|edit\s+(\d+)))?\s*$/i;
 
 /** A line the prompt never keeps in its history: `/setup mcp add` is where a token gets pasted by mistake. */
 const MCP_ADD_LINE = /(?:^|\s)\/(?:setup\s+)?mcp\s+add\b/i;
@@ -20824,23 +20881,41 @@ const commandLine = (/** @type {string} */ t) => commandDuringTurn(t, () => true
  * @type {((line: string) => "beside" | "after") | null}
  */
 let turnCommand = null;
+/** The open session's queued messages, drawn as rows under the working row (owner, 4 Dec 2026: "be clearer"). @type {string[]} */
+let queuedItems = [];
+/** At most this many queued rows; the rest are counted on one more. */
+const QUEUE_ROWS_MAX = 3;
 
 /**
  * The session's queue of messages for after the turn, as the keys use it.
  * The same on this computer and in the cloud.
  */
-function queueOf(/** @type {any} */ s) {
+export function queueOf(/** @type {any} */ s) {
   const list = /** @type {string[]} */ (s.queue ??= []);
+  queuedItems = list;
   return {
     add(/** @type {string} */ t) {
       // The queue's own commands act now: queued behind what they are meant to cancel, they would be too late (Codex).
       const own = QUEUE_LINE.exec(t.trim().toLowerCase());
       if (own) {
+        // /queue edit N: that message comes back to the line to change; sent again (Tab or Enter), it goes back in its place.
+        if (own[3]) {
+          const i = Number(own[3]) - 1;
+          if (i < 0 || i >= list.length) {
+            console.log(`  ${c.dim(`nothing at ${own[3]} — ${list.length} queued`)}`);
+            return true;
+          }
+          const t = queueTake(s, i)[0] ?? "";
+          s.queueEditAt = i;
+          queuedNow = list.length;
+          console.log(`  ${c.grey("✎")} ${c.dim(`editing queued message ${i + 1} — change it on your line; Tab puts it back in its place`)}`);
+          return t;
+        }
         if (own[1] === "clear") console.log(`  ${c.grey("⏮")} ${c.dim(`dropped ${queueTake(s, 0, list.length).length} queued`)}`);
         else if (own[2]) {
           const i = Number(own[2]) - 1;
           console.log(`  ${c.grey("⏮")} ${c.dim(i >= 0 && i < list.length ? `dropped: ${clipLine(plainText(queueTake(s, i)[0] ?? ""))}` : `nothing at ${own[2]} — ${list.length} queued`)}`);
-        } else console.log(list.length ? list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.grey(clipLine(plainText(x)))}`).join("\n") : `  ${c.dim("nothing is queued")}`);
+        } else console.log(list.length ? `${list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.grey(clipLine(plainText(x)))}`).join("\n")}\n  ${c.dim("/queue edit N changes one · /queue rm N drops one · /queue clear drops all · ↑ on an empty line edits the last")}` : `  ${c.dim("nothing is queued")}`);
         queuedNow = list.length;
         return true;
       }
@@ -20861,17 +20936,24 @@ function queueOf(/** @type {any} */ s) {
       // The queue's typing order beside it (FOL-390); anything that changed the queue otherwise counts as before this.
       let ord = /** @type {number[]} */ (s.queueOrder ??= []);
       if (ord.length !== list.length) s.queueOrder = ord = list.map(() => 0);
-      list.push(t);
-      ord.push(++typedCount);
+      const at = typeof s.queueEditAt === "number" && s.queueEditAt >= 0 && s.queueEditAt <= list.length ? s.queueEditAt : list.length;
+      delete s.queueEditAt;
+      list.splice(at, 0, t);
+      ord.splice(at, 0, ++typedCount);
       queuedNow = list.length;
       // A /command held for the end of the turn is said as one (FOL-380): it runs, it is not sent.
-      console.log(`  ${c.grey("⏭")} ${c.grey(clipLine(t))} ${c.dim(`· ${commandLine(t) ? "runs after this turn" : "queued for after this turn"} (${list.length}) — Tab on an empty line takes it back`)}`);
+      console.log(`  ${c.grey("⏭")} ${c.grey(clipLine(t))} ${c.dim(`· ${commandLine(t) ? "runs when this turn ends" : "queued: goes to the agent when this turn ends"} (#${at + 1} of ${list.length}) — ↑ edits the last · /queue edit ${at + 1}`)}`);
       return true;
+    },
+    /** What is queued now, for the rows under the working row. */
+    items() {
+      return list;
     },
     back() {
       const t = list.length ? (queueTake(s, list.length - 1)[0] ?? null) : null;
+      if (t !== null) s.queueEditAt = list.length;
       queuedNow = list.length;
-      if (t !== null) console.log(`  ${c.grey("⏮")} ${c.dim(`taken back from the queue${list.length ? ` (${list.length} left)` : ""} — it is on your line again`)}`);
+      if (t !== null) console.log(`  ${c.grey("✎")} ${c.dim(`editing queued message ${list.length + 1} — change it on your line; Tab puts it back${list.length ? ` (${list.length} more queued)` : ""}`)}`);
       return t;
     },
   };
@@ -20913,14 +20995,27 @@ let tickerLead = "";
  * @type {Array<{ place: string, name?: string, jobs: Map<string, any> }>}
  */
 let jobSources = [];
-/** @type {Map<string, { label: string, startedAt: number }>} */
+/** @type {Map<string, { label: string, startedAt: number, agent?: boolean }>} */
 const liveCloudRuns = new Map();
+/**
+ * Sub-agents working on this computer now (the agent tool), a row each under the working row like a background job
+ * (owner, 4 Dec 2026: "show background agents"): before, only their lines scrolled past and nothing said one was running.
+ * @type {Map<string, { label: string, startedAt: number }>}
+ */
+const liveSubAgents = new Map();
+/** While more than one sub-agent works here, each of their lines starts with whose it is (their lines mix). */
+function subTag(/** @type {unknown} */ description) {
+  if (liveSubAgents.size < 2) return "";
+  const d = plainText(String(description ?? "")).trim();
+  return d ? `${c.dim(`[${d.length > 24 ? `${d.slice(0, 23)}…` : d}]`)} ` : "";
+}
+let subAgentSeq = 0;
 
 /**
  * Command calls running in the foreground now, by tool_use id (FOL-606): a row each while the call runs. Put in when the
  * turn prints the call's line, taken out when its tool_result arrives, cleared when the turn ends. `place` is the call's
  * own place ("sandbox" or "outside sandbox"), kept as data: the row's words come from the table when it is drawn.
- * @type {Map<string, { label: string, startedAt: number, place: string }>}
+ * @type {Map<string, { label: string, startedAt: number, place: string, tail?: string, last?: string }>}
  */
 export const liveForeground = new Map();
 let childOwnerSeq = 0;
@@ -20934,6 +21029,20 @@ export function holdForeground(/** @type {unknown} */ id, /** @type {string} */ 
   liveForeground.set(`${owner}:${id}`, { label: String(input?.command ?? ""), startedAt: Date.now(), place });
 }
 
+/**
+ * What a running command just printed (FOL-625: "a foreground command that hangs shows nothing until it ends"): its
+ * last line, shown on its row in place of the command (the command is on the line above). Only the tail is kept.
+ */
+export function foregroundOutput(/** @type {string} */ owner, /** @type {unknown} */ id, /** @type {string} */ text) {
+  const f = liveForeground.get(`${owner}:${id}`);
+  if (!f) return;
+  const tail = `${f.tail ?? ""}${String(text)}`.slice(-2000);
+  f.tail = tail;
+  // The last line with something on it, without colours or control characters (a progress bar's \r redraws count).
+  const lines = tail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split(/[\r\n]+/).map((l) => l.replace(/[\u0000-\u001f\u007f]/g, "").trim()).filter(Boolean);
+  if (lines.length) f.last = lines[lines.length - 1].slice(0, 300);
+}
+
 export function releaseForeground(/** @type {unknown} */ id, /** @type {string} */ owner = "main") {
   if (typeof id === "string") liveForeground.delete(`${owner}:${id}`);
 }
@@ -20942,24 +21051,27 @@ export function releaseForeground(/** @type {unknown} */ id, /** @type {string} 
  * A job row's title, its place tag and the tag's colour (FOL-608): every job is "Run", its place a quiet tag. A job
  * source is { place: "sandbox" | "outside sandbox" | "cloud", name?: a sub-agent's name }.
  */
-export function jobWord(/** @type {{ place: string, name?: string }} */ src) {
-  const place = src.place === "outside sandbox" || src.place === "cloud" ? src.place : "sandbox";
+export function jobWord(/** @type {{ place: string, name?: string, agent?: boolean }} */ src) {
+  const place = src.place === "outside sandbox" || src.place === "cloud" || src.place === "here" ? src.place : "sandbox";
+  // A sub-agent is an Agent row, here or in the cloud, never a "Run".
+  if (src.agent) return { word: "Agent", rest: "", place, hue: c.cyan };
   return { word: toolTitle("Bash").title, rest: src.name ? ` · ${src.name}` : "", place, hue: c.violet };
 }
 
 /** The jobs to draw now: running ones only, oldest first. */
 export function liveJobs() {
-  /** @type {Array<{ place: string, name?: string, id: string, label: string, startedAt: number, key?: string }>} */
+  /** @type {Array<{ place: string, name?: string, id: string, label: string, startedAt: number, key?: string, agent?: boolean }>} */
   const out = [];
   for (const src of jobSources) for (const j of src.jobs.values()) if (j && !j.exit) out.push({ place: src.place, name: src.name, id: String(j.id ?? ""), label: String(j.command ?? ""), startedAt: Number(j.startedAt) || Date.now() });
-  for (const [id, r] of liveCloudRuns) out.push({ place: "cloud", id, label: r.label, startedAt: r.startedAt });
+  for (const [id, r] of liveCloudRuns) out.push({ place: "cloud", id, label: r.label, startedAt: r.startedAt, ...(r.agent ? { agent: true } : {}) });
+  for (const r of liveSubAgents.values()) out.push({ place: "here", id: "", label: r.label, startedAt: r.startedAt, agent: true });
   // Every foreground call has its own row, keyed by its id (the background start is never held, see holdForeground).
-  for (const [id, f] of liveForeground) out.push({ place: f.place, id: "", label: f.label, startedAt: f.startedAt, key: id });
+  for (const [id, f] of liveForeground) out.push({ place: f.place, id: "", label: f.last ? `› ${f.last}` : f.label, startedAt: f.startedAt, key: id });
   return out.sort((a, b) => a.startedAt - b.startedAt);
 }
 
 /** At most this many job rows; the rest are counted on one more. */
-const JOB_ROWS_MAX = 3;
+const JOB_ROWS_MAX = 4;
 
 /** Where the cursor is in a typed text: the keyboard's own cursor when the text is the keyboard's, its end otherwise (FOL-348). */
 const caretIn = (/** @type {string} */ t) => (typeAheadCaret.text === t ? Math.min(typeAheadCaret.at, t.length) : t.length);
@@ -21152,7 +21264,9 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // A blank row above the working row, and one between it and the input line (owner, 26 Nov 2026: "we
     // need to add some spaces above where we write").
     // One row per background job, each with its own spinner, under the working row (FOL-343).
-    const jobs = jobsOn ? liveJobs() : [];
+    // Agents always have their rows (owner, 4 Dec 2026: "show background agents"); /status jobs off hides the commands'.
+    // So is the command the turn is waiting on now (FOL-625): a foreground one, with what it last printed.
+    const jobs = liveJobs().filter((j) => jobsOn || j.agent === true || j.key !== undefined);
     const jobLines = jobs.slice(0, JOB_ROWS_MAX).map((j, k) => {
       const spin = c.grey(frames[(frame + k * 3) % frames.length]);
       const when = tickerSecs((Date.now() - j.startedAt) / 1000);
@@ -21164,7 +21278,17 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       // The tag in the tag column, as the tool lines have it (FOL-636): padded, never wrapped (a drawn row is one row).
       return padToTag(`    ${spin} ${jw.hue(`${jw.word}${jw.rest}`)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}`, jw.place, cols);
     });
-    if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides these`)}`);
+    if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides the commands`)}`);
+    // What is queued for after the turn, a row each (newest last), so it is never only a count.
+    if (queuedNow && queuedItems.length) {
+      const shown = queuedItems.slice(0, QUEUE_ROWS_MAX);
+      shown.forEach((q, k) => {
+        const lead = `    ⏭ ${k + 1} `;
+        const room = cols - displayWidth(lead) - 2;
+        jobLines.push(`    ${c.grey("⏭")} ${c.dim(String(k + 1))} ${c.grey(room > 8 ? clipCells(oneLine(plainText(q)), room) : "")}`);
+      });
+      jobLines.push(`      ${c.dim(`${queuedItems.length > QUEUE_ROWS_MAX ? `+${queuedItems.length - QUEUE_ROWS_MAX} more · ` : ""}queued for when this turn ends · ↑ edits the last · /queue lists, edits, drops`)}`);
+    }
     const jobTexts = jobLines.map((l) => plainText(l));
     // (TERM=dumb: the two rows it always had when a hint asked for them, no blank rows.)
     if (hintText || input) {
@@ -23088,7 +23212,9 @@ const SESSION_SEND_DESCRIPTION = "Send a short message to another foldrun code s
 /** The description with this session's own id in it (FOL-521): the agent can give it as the return address. */
 export function sessionSendDescription(/** @type {unknown} */ own) {
   const id = typeof own === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(own) ? own : "";
-  return id ? `${SESSION_SEND_DESCRIPTION} Your own id is ${id}: give it when you want the other session to answer you.` : SESSION_SEND_DESCRIPTION;
+  // The same text in every session (4 Dec 2026): a tool description is the front of the cached prefix, and an id here made
+  // every new session write the whole prefix again. The id itself is in the system tail (selfNote), after the cache point.
+  return id ? `${SESSION_SEND_DESCRIPTION} Your own session id, given at the end of your instructions, is what to give when you want the other session to answer you.` : SESSION_SEND_DESCRIPTION;
 }
 const SESSION_SEND_SCHEMA = { type: "object", properties: { to: { type: "string", description: "The other session's conversation id, e.g. code-1a2b3c4d5e6f7a8b" }, text: { type: "string", description: "The message: plain text, complete on its own — the other session has not seen this conversation." } }, required: ["to", "text"], additionalProperties: false };
 /**
@@ -23906,7 +24032,8 @@ export async function startCloudJobs(s, job, signal, h) {
         }
         (s.cloudLog ??= []).push({ id, n, task: plainText(task), agent: String(agent), ws: String(ws), startedAt: Date.now(), state: "queued", event: detach ? (headless ? "started, detached — running on the platform" : "started, detached") : "started", context: String(s.context), ...(detach ? { detached: true } : {}) });
         started.push({ n, id, task, context: jobContext });
-        liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now() });
+        // A cloud job is an agent working in the cloud: an Agent row, shown whatever /status jobs says (4 Dec 2026).
+        liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now(), agent: true });
         // Started after the turn's stop: stopped now (the stop already sent named only the runs known then).
         if (signal.aborted && !leftRunning()) {
           await stopCloudPool(s, pool, h.at, h.stopReason?.() ?? "turn-end");
@@ -24372,7 +24499,7 @@ async function codeLocalTurn(s, text) {
   /** What the person typed during this turn, in order: sent into it with
    *  Enter (and not yet taken by the engine), or set aside when a question
    *  took the keyboard. What is left starts the next message (FOL-213). */
-  /** @type {Array<{ t: string, sent: boolean, n: number, at?: number }>} */
+  /** @type {Array<{ t: string, sent: boolean, n: number, at?: number, taken?: boolean }>} */
   const pending = [];
   /** Each entry's place in the order typed, so one given back goes back there. */
   let typedSeq = 0;
@@ -24393,7 +24520,7 @@ async function codeLocalTurn(s, text) {
     return taken.map((e) => e.t);
   };
   /** The last messages the engine took, until the model answers them. */
-  /** @type {Array<{ t: string, sent: boolean, n: number }> | null} */
+  /** @type {Array<{ t: string, sent: boolean, n: number, taken?: boolean }> | null} */
   let lastSteer = null;
   // Enter sends only to an engine that takes messages mid-turn: an older
   // @foldrun/core would leave them queued while saying they were sent (Codex).
@@ -24415,8 +24542,18 @@ async function codeLocalTurn(s, text) {
   };
   // Not during /compact (s.noSteer): that turn takes no message, so Enter queues (Codex).
   const onSend = steers && !s.noSteer ? onSendNow : undefined;
+  /** ↑ on an empty line: the last message sent with Enter that the engine has not taken yet leaves the turn and comes
+   *  back to the line. One the engine took is the agent's already and stays. */
+  const takeBackSent = () => {
+    for (let i = pending.length - 1; i >= 0; i--) {
+      if (!pending[i].sent || pending[i].taken) continue;
+      const [e] = pending.splice(i, 1);
+      return e.t;
+    }
+    return null;
+  };
   // Idle compaction reads no keys here: idleCompactNow holds the keyboard, and a key stops it.
-  let typeAhead = idle ? { text: () => "", running: () => false, stop: async (/** @type {boolean} */ _raw = false) => "", closedOn: () => null } : turnTypeAhead(s, onInt, onSend);
+  let typeAhead = idle ? { text: () => "", running: () => false, stop: async (/** @type {boolean} */ _raw = false) => "", closedOn: () => null } : turnTypeAhead(s, onInt, onSend, onSend ? takeBackSent : undefined);
   // The input line's hint, when the keyboard is read for this turn (FOL-325).
   const inputHint = () => (typeAhead.running() ? (onSend ? STEER_HINT : QUEUE_HINT) : "");
   // What is typed shows on the working line as it is typed, on every turn on this computer (FOL-306).
@@ -24670,7 +24807,8 @@ async function codeLocalTurn(s, text) {
     } else turnSoFar.splice(unansweredAt);
     // Back where it was typed among what is waiting (Codex), still each its own message as sent: the turn's end puts
     // them in the queue one by one in the order typed, never joined into one draft (FOL-390, Codex).
-    pending.push(...lastSteer.map((e) => ({ ...e, sent: true })));
+    // Given back after the model had them: not "unread" for ↑ (Codex), which takes back only what was never taken.
+    pending.push(...lastSteer.map((e) => ({ ...e, sent: true, taken: true })));
     pending.sort((a, b) => a.n - b.n);
     unansweredAt = -1;
     lastSteer = null;
@@ -24725,7 +24863,7 @@ async function codeLocalTurn(s, text) {
     resolveTierFn ??= (await modelNames()).resolveTier;
     model = tierOf(model) ?? model;
     // Read on through the plan and key lookups: a question one of them asks is a view over the input line (FOL-434).
-    const paid = await creditsReady(s, tierOf(model));
+    const paid = await slowStep("credits", creditsReady(s, tierOf(model)));
     // Idle compaction: not ready is a quiet skip (nothing printed, nothing sent).
     if (idle && !paid) {
       s.idleNotSent = true;
@@ -24733,7 +24871,7 @@ async function codeLocalTurn(s, text) {
     }
     if (!paid || cancel.asked) return;
     // Idle compaction asks silently: no sign-in, or one refused, is a quiet unsent attempt.
-    engineKey = idle ? await localKeyFor(s, cancel).catch(() => null) : await localKeyFor(s, cancel);
+    engineKey = idle ? await slowStep("key", localKeyFor(s, cancel)).catch(() => null) : await slowStep("key", localKeyFor(s, cancel));
     if (idle && !engineKey) {
       s.idleNotSent = true;
       return;
@@ -24743,9 +24881,9 @@ async function codeLocalTurn(s, text) {
     s.engineKeyKind = engineKey.kind;
     // FOL-402: on an API with fronts this CLI approves, the address that works
     // now, and the relay that sees a stalled call (model-relay.mjs).
-    const engineAt = await engineRoute(s, engineKey);
+    const engineAt = await slowStep("route", engineRoute(s, engineKey));
     engineKey = engineAt.key;
-    await foldrunPlanLabel(s);
+    await slowStep("plan", foldrunPlanLabel(s));
     /** @type {{ kinds: Set<string>, commands: Set<string>, mcp?: Map<string, string> }} */
     const allow = (s.localAllow ??= { kinds: new Set(), commands: new Set() });
     let gate = Promise.resolve();
@@ -24753,13 +24891,34 @@ async function codeLocalTurn(s, text) {
     /** This turn's MCP tools by name, its sub-agents, and the project's agents a job may be run as in the cloud. */
     /** @type {Map<string, any>} */
     let turnMcp = new Map();
-    /** The tools of sub-agents' own MCP servers while their jobs run: "<sub-agent>\n<tool>" → the tool. */
-    /** @type {Map<string, any>} */
+    /** The tools of sub-agents' own MCP servers while their jobs run: "<sub-agent>\n<tool>" → that tool of each copy running. */
+    /** @type {Map<string, any[]>} */
     const subMcp = new Map();
     /** @type {import("./code-agents.mjs").AgentDef[]} */
     let turnAgents = [];
     /** @type {{ agents: string[], own: string, project: string } | null} */
     let turnCloud = null;
+    // Where each sub-agent call runs, decided once per call (code-memory.mjs): the line on the screen, the question
+    // and the run all read the same answer, so a call shown "here" never runs in the cloud or the other way round.
+    /** @type {WeakMap<object, any>} */
+    const routed = new WeakMap();
+    // Loaded with the turn, not at the start: an idle session stays under its module ceiling (cli-code-light).
+    const { overflowToCloud, memoryUsed, cloudAtMemory } = await import("./code-memory.mjs");
+    const routeAgent = (/** @type {any} */ input) => {
+      if (!input || typeof input !== "object") return input;
+      if (routed.has(input)) return routed.get(input);
+      const used = memoryUsed();
+      trace("memory_check", { used: used === null ? null : Math.round(used), at: cloudAtMemory(), cloud: Boolean(turnCloud) });
+      const over = overflowToCloud(input, Boolean(turnCloud), used);
+      const out = over ? over.input : input;
+      routed.set(input, out);
+      routed.set(out, out);
+      if (over) {
+        trace("memory_overflow", { to: "cloud" });
+        console.log(`  ${c.grey("↳")} ${c.amber(over.note)}`);
+      }
+      return out;
+    };
     /** @param {string} name @param {Record<string, unknown>} input @param {AbortSignal} [signal] @param {string} [child] a sub-agent's name, when it is the one asking */
     /**
      * What a cloud_jobs call sends, on the screen before it starts — asked or not (FOL-382, Codex): how many,
@@ -24812,7 +24971,7 @@ async function codeLocalTurn(s, text) {
       });
       return null;
     };
-    const decide = async (name, input, signal, child, toolUseID = /** @type {string | undefined} */ (undefined)) => {
+    const decide = async (name, input, signal, child, toolUseID = /** @type {string | undefined} */ (undefined), ownMcp = /** @type {any} */ (undefined)) => {
       if (cancel.asked || signal?.aborted || s.headless?.stopped === true) return { behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: true };
       // Idle compaction: the summary turn may call nothing and ask nobody — no tool runs, no question opens a view.
       if (s.idleCompacting === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
@@ -24852,6 +25011,9 @@ async function codeLocalTurn(s, text) {
       // A sub-agent that only reads, on this computer, reads what the agent
       // itself may read unasked; a call that does not read as one is
       // answered by the tool (its own message), not asked about.
+      // Hybrid mode with this computer's memory at the line (owner, 4 Dec 2026: 80%): a sub-agent that would run here
+      // runs in the cloud instead, and the person is told why. A sub-agent's own call never starts one.
+      if (name === AGENT_TOOL && !child) input = routeAgent(input);
       const job = name === AGENT_TOOL ? agentJob(input, turnAgents, turnCloud) : null;
       if (job && ("problem" in job || (job.where === "here" && !agentActs(job.def)))) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // sandbox: own (FOL-244): it changes only its private copy, inside walls of its own, and what it hands back is
@@ -24859,7 +25021,8 @@ async function codeLocalTurn(s, text) {
       // inside the walls is not. Without walls it is refused where it starts, never run.
       if (job && !("problem" in job) && job.where === "here" && job.def.own === true && !child && s.strict !== true && s.sandboxOff !== true && s.box?.current()) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // A sub-agent's call is to its own servers' tools; the session's are the session agent's.
-      const mcpTool = (child ? subMcp.get(`${child}\n${name}`) : turnMcp.get(name)) ?? null;
+      // Copies of one sub-agent running side by side each add their own: any live one shows the same tool (Codex r7).
+      const mcpTool = (child ? ownMcp ?? subMcp.get(`${child}\n${name}`)?.at(-1) : turnMcp.get(name)) ?? null;
       // /plan: the turn reads and proposes. Whatever would change the
       // folder, run a command or leave this computer is refused unasked —
       // an earlier "always" does not reach into a plan.
@@ -25392,7 +25555,7 @@ async function codeLocalTurn(s, text) {
       // A sub-agent that only reads never asks: what is not plainly inside is refused (Codex).
       if (readsOnly) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "That is outside the folders you may read, or a pattern that could reach outside them. Stay inside the person's folder, with a plain pattern." });
       // One question at a time, in the order they came (Codex).
-      const next = gate.then(() => decide(name, input, opts?.signal, child, /** @type {any} */ (opts)?.toolUseID)).then((r) => {
+      const next = gate.then(() => decide(name, input, opts?.signal, child, /** @type {any} */ (opts)?.toolUseID, /** @type {any} */ (opts)?.mcpTool)).then((r) => {
         // An allowed Write or Edit: the file as it is now is kept first
         // (/rewind). The engine decides each call just before it runs.
         if (r.behavior === "allow" && FILE_CHANGES.has(name) && typeof (/** @type {any} */ (opts))?.toolUseID === "string") {
@@ -25617,7 +25780,7 @@ async function codeLocalTurn(s, text) {
     // The sites of the remote MCP servers this turn will start are added
     // first, so the walls are put up once — never reopened (and the handle
     // closed) under this turn by a server starting (Codex, FOL-222).
-    if (!s.planOnly && !idle && s.sandboxOff !== true) await (await mcpOf(s))?.addRemoteSites?.().catch(() => undefined);
+    if (!s.planOnly && !idle && s.sandboxOff !== true) await slowStep("mcp-sites", (async () => (await mcpOf(s))?.addRemoteSites?.())()).catch(() => undefined);
     // The sandbox the agent's commands run in (FOL-214): up before anything
     // of this turn can start a program. One that cannot start runs no program — but the turn still answers (FOL-616,
     // owner 30 Nov 2026: a plain question got "nothing was run"): every command and change is refused in decide, with
@@ -25625,13 +25788,13 @@ async function codeLocalTurn(s, text) {
     // Said again by each turn: a turn whose sandbox starts is not held to the last one's refusal.
     delete s.wallsDown;
     /** @type {any} */
-    let walls = await wallsOf(s);
+    let walls = await slowStep("walls", wallsOf(s));
     /** The walls could not be put up this turn: why (and whether reading is held back too). @type {{ refused: string, hint?: string, readsHeld?: string | null, places?: string[] } | null} */
     let down = null;
     if (walls && "refused" in walls) {
       const no = /** @type {{ refused: string, hint?: string }} */ (walls);
       // Every folder this session may read, not only its own (Codex): any one that overlaps a credential place holds reads.
-      const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
+      const places = await slowStep("credential-places", credentialPlaces([credentialsDir(), configDir(), cacheDir()]));
       /** @type {string | null} */
       let held = places ? null : "the list of credential places (it could not be loaded)";
       for (const root of places ? [s.dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])] : []) {
@@ -25661,7 +25824,7 @@ async function codeLocalTurn(s, text) {
       if (mcp) {
         // Idle compaction starts no server: it offers the tools the last turn offered, as they are.
         // No server starts on a turn without the sandbox (FOL-616, Codex): a retry that got through would run it anyway.
-        const startedNow = idle || down ? [] : await mcp.startReady(abort.signal);
+        const startedNow = idle || down ? [] : await slowStep("mcp-start", mcp.startReady(abort.signal));
         // Still the walls this turn hands on: a site added after all (a server approved meanwhile) reopened them.
         if (walls && !down) {
           const now = await wallsOf(s);
@@ -25676,7 +25839,7 @@ async function codeLocalTurn(s, text) {
     // A held folder's own sub-agents are project text too (Codex r3): none are read, nor offered.
     turnAgents = down?.readsHeld ? [] : readAgents(s.dir).agents;
     {
-      const names = s.localOnly === true ? [] : await cloudAgentNames(s);
+      const names = s.localOnly === true ? [] : await slowStep("cloud-agents", cloudAgentNames(s));
       turnCloud = names.length && s.localOnly !== true ? { agents: names, own: names[0], project: String(s.ws) } : null;
     }
     if (cancel.asked) return;
@@ -25690,8 +25853,9 @@ async function codeLocalTurn(s, text) {
      * a private copy of the folder, one of the computer's two worker slots, its changes back as one patch the
      * person is asked about. Refused before it starts where that cannot be had — never run with less.
      * @param {any} def @param {any} job @param {AbortSignal} signal @param {number} left the turn's model turns left
+     * @param {{ n: number, counted: number }} hold its share of the turn's turns, and what it counted of it
      */
-    const ownWorker = async (def, job, signal, left) => {
+    const ownWorker = async (def, job, signal, left, hold) => {
       const notStarted = (/** @type {string} */ why) => {
         said(() => console.log(`  ${c.red("✗")} ${c.grey(`sub-agent ${plainText(def.name)} (own sandbox) not started: ${plainText(why)}`)}`));
         return { text: `The sub-agent ${def.name} was not started: ${why} Do the job another way, or tell the person.`, isError: true };
@@ -25774,7 +25938,7 @@ async function codeLocalTurn(s, text) {
                   holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place, childOwner);
                   if (typeof b.id === "string") childCalls.add(b.id);
                   const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), /** @type {string} */ (copy));
-                  said(() => console.log(taggedLine(`    ${c.grey("↳")} ${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
+                  said(() => console.log(taggedLine(`    ${c.grey("↳")} ${subTag(job.description)}${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
                 }
               }
               if (m.type === "user") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") { releaseForeground(b.tool_use_id, childOwner); childCalls.delete(b.tool_use_id); }
@@ -25786,7 +25950,7 @@ async function codeLocalTurn(s, text) {
           childCalls.clear();
           for (const row of meteredRows(used, { kind: "sub-agent", turn: costTurn(s), label: String(def.name), paidBy: localPayer(s) })) costNote(s, row);
         }
-        agentTurns += Number(res?.num_turns ?? 0) || 1;
+        chargeTurns(hold, Number(res?.num_turns ?? 0) || 1);
         // Something it started would not die: the slot stays held while it lives, and nothing of its copy is taken.
         if (ran.left.length || ran.unchecked) {
           held = true;
@@ -25804,7 +25968,7 @@ async function codeLocalTurn(s, text) {
         const ok = ran.result.ok === true;
         const answer = plainText(String(res?.result ?? "")).trim().slice(0, AGENT_ANSWER_MAX);
         // What came of it in words first, then its sandbox, time and model calls (FOL-636).
-        said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, ["own sandbox", formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
+        said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, [clipLine(plainText(job.description)), "own sandbox", formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
         // What it changed, as one patch against its copy; asked about whether or not it finished.
         // Only now, with nothing of it left running: the copy no longer changes while it is read.
         const back = worker.workerPatch(/** @type {{ copy: string, base: string, source: string }} */ (made));
@@ -25863,12 +26027,82 @@ async function codeLocalTurn(s, text) {
         }
       }
     };
+    /** One overflow job: started as a cloud job on a copy of the folder, waited for. @param {any} job @param {AbortSignal} signal */
+    const overflowJob = async (job, signal) => {
+      const started = await cloudCall({ tasks: [job.prompt], description: job.description, folder: true }, signal);
+      if (started.isError) return started;
+      /** @type {string[]} */ const texts = [started.text];
+      for (let i = 0; i < 20 && !signal.aborted; i++) {
+        const w = await cloudCall({ wait: true }, signal);
+        texts.push(w.text);
+        if (w.isError || !/still watching/i.test(w.text)) break;
+      }
+      return { text: texts.join("\n"), isError: false };
+    };
+    /** Model turns promised to sub-agents still running: several start together, so each takes its share up front
+     *  and gives back what it did not use (Codex, 4 Dec 2026: four at once could each be given 40 of the 120). */
+    let agentTurnsHeld = 0;
+    /** Cloud-overflow jobs wait on the turn's one result list: one at a time, so none takes another's answer (Codex). */
+    let overflowChain = Promise.resolve();
     /** One `agent` call: a second conversation, here or in the cloud; its last answer is the result. */
+    /** Called when held turns come back, so a sub-agent waiting for some goes on. @type {Array<() => void>} */
+    let turnsFreed = [];
+    /** A sub-agent's used turns: counted, and taken out of its share at once, so a waiting one sees the rest free (Codex r4). */
+    const chargeTurns = (/** @type {{ n: number, counted: number }} */ hold, /** @type {number} */ k) => {
+      agentTurns += k;
+      hold.counted += k;
+      const out = Math.min(k, hold.n);
+      hold.n -= out;
+      agentTurnsHeld -= out;
+      const wake = turnsFreed;
+      turnsFreed = [];
+      for (const f of wake) f();
+    };
     const agentCall = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig) => {
+      const hold = { n: 0, counted: 0 };
+      let ok = false;
+      try {
+        const r = await agentCallBody(input, sig, hold);
+        ok = !r?.isError;
+        return r;
+      } finally {
+        // One that failed or was stopped may have spent turns it never reported: its whole share counts as spent
+        // (Codex r2), so the cap holds; one that finished gave its own count and returns the rest.
+        if (!ok) agentTurns += hold.n;
+        agentTurnsHeld -= hold.n;
+        const wake = turnsFreed;
+        turnsFreed = [];
+        for (const f of wake) f();
+      }
+    };
+    const agentCallBody = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig, /** @type {{ n: number, counted: number }} */ hold) => {
       const signal = sig ? AbortSignal.any([abort.signal, sig]) : abort.signal;
       const job = agentJob(input, turnAgents, turnCloud);
       if ("problem" in job) return { text: job.problem, isError: true };
       if (++agentCalls > AGENT_CALLS_A_TURN) return { text: `No more sub-agents for this message from the person (${AGENT_CALLS_A_TURN} were run). Do the rest yourself, or tell the person what is left.`, isError: true };
+      // Moved to the cloud because this computer's memory is full (code-memory.mjs): the job it would have done here,
+      // on a copy of this folder (a cloud job, folder: true — its changes come back as a patch the person is asked
+      // about), waited for, so the agent gets its answer as from a sub-agent here.
+      if (job.where === "cloud" && /** @type {any} */ (input)?.overflow === true && inGitRepo(s.dir)) {
+        const before = overflowChain;
+        /** @type {() => void} */ let done = () => {};
+        overflowChain = new Promise((r) => (done = () => r(undefined)));
+        try {
+          await before;
+          // Its answer is read from the turn's one result list: only while no other cloud job of the turn runs is
+          // the one it waits for its own (Codex r2).
+          if (cloudJobs.jobs.some((/** @type {any} */ j) => !j.settled) || cloudJobs.results.length) {
+            // A detached job is not waited for by cloud_jobs (FOL-648): the way on is to do the part here (Codex r5).
+            const detachedOnly = !cloudRunning(cloudJobs) && !cloudJobs.results.length;
+            return { text: detachedOnly
+              ? "Not started: this computer's memory is full, so this sub-agent would run as a cloud job, and a detached cloud job of this session is still running (its answer could be taken for this one's). Do this part yourself, here, or tell the person."
+              : "Not started: this computer's memory is full, so this sub-agent would run as a cloud job, and another cloud job of this turn is still running or has a result not read yet. Wait for it (cloud_jobs with wait: true), then ask again, or do this part yourself.", isError: true };
+          }
+          return await overflowJob(job, signal);
+        } finally {
+          done();
+        }
+      }
       if (job.where === "cloud") {
         if (typeof s.turnCeilingUsd === "number") return { text: "This turn has a spend ceiling the person set, and a cloud agent's cost is not counted in it — so no cloud agent is started in this turn. Do the work here, or tell the person what is left for a cloud agent.", isError: true };
         return runCloudSub(s, { agent: job.cloudAgent, prompt: job.prompt, description: job.description }, signal, {
@@ -25876,11 +26110,15 @@ async function codeLocalTurn(s, text) {
           say: (line) => (questionOpen ? heldNotices.push(() => console.log(line)) : console.log(line)),
         });
       }
-      const left = AGENT_TURNS_A_TURN - agentTurns;
+      // Started beside others that hold the rest: wait for theirs to come back, never refused while some may (Codex r2).
+      while (AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld <= 0 && agentTurnsHeld > 0 && !signal.aborted) await new Promise((r) => turnsFreed.push(() => r(undefined)));
+      const left = Math.min(AGENT_TURNS_EACH, AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld);
+      hold.n = Math.max(0, left);
+      agentTurnsHeld += hold.n;
       if (left <= 0) return { text: "The sub-agents of this message have used all their model turns. Do the rest yourself, or tell the person what is left.", isError: true };
       const def = job.def;
       // sandbox: own (FOL-244): its own sandbox and a private copy of the folder; one patch back, asked.
-      if (def.own) return ownWorker(def, job, signal, left);
+      if (def.own) return ownWorker(def, job, signal, left, hold);
       const acts = agentActs(def);
       const childAbort = new AbortController();
       const onStop = () => childAbort.abort();
@@ -25896,7 +26134,12 @@ async function codeLocalTurn(s, text) {
       /** @type {any[]} */
       const ownTools = [];
       const closeOwn = async () => {
-        for (const t of ownTools) if (subMcp.get(`${def.name}\n${t.name}`) === t) subMcp.delete(`${def.name}\n${t.name}`);
+        for (const t of ownTools) {
+          const k = `${def.name}\n${t.name}`;
+          const rest = (subMcp.get(k) ?? []).filter((/** @type {any} */ x) => x !== t);
+          if (rest.length) subMcp.set(k, rest);
+          else subMcp.delete(k);
+        }
         for (const o of ownServers.splice(0)) {
           s.subMcpLive?.delete(o.conn);
           await bounded(o.conn.close().catch(() => undefined), hangLimits.endMs(), `sub-agent MCP server ${o.name} closing`, undefined);
@@ -25988,12 +26231,14 @@ async function codeLocalTurn(s, text) {
           await closeOwn();
           return { text: "Stopped by the person.", isError: true };
         }
-        for (const t of ownTools) subMcp.set(`${def.name}\n${t.name}`, t);
+        for (const t of ownTools) subMcp.set(`${def.name}\n${t.name}`, [...(subMcp.get(`${def.name}\n${t.name}`) ?? []), t]);
       }
       /** What this agent may do: its own tools only; one that only reads is refused, never asked, outside what may be read. */
       const childCan = (/** @type {string} */ name, /** @type {Record<string, any>} */ inp, /** @type {{ signal?: AbortSignal, toolUseID?: string } | undefined} */ opts) => {
         // A tool of its own MCP servers: asked at every call, what goes to the server shown whole.
-        if (ownTools.some((x) => x.name === name)) return canUseTool(name, inp, opts, def.name, false);
+        // Its own copy of the tool goes with the question: another copy of this agent may be connected elsewhere (Codex r8).
+        const mine = ownTools.find((x) => x.name === name);
+        if (mine) return canUseTool(name, inp, /** @type {any} */ ({ ...(opts ?? {}), mcpTool: mine }), def.name, false);
         if (!def.tools.includes(name)) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${name} is not one of your tools (${def.tools.join(", ")}).` });
         if (!acts) {
           const target = name === "Read" ? inp.file_path : (inp.path ?? s.dir);
@@ -26018,6 +26263,7 @@ async function codeLocalTurn(s, text) {
             cwd: s.dir,
             env: { ...own, ANTHROPIC_BASE_URL: engineAt.base, ANTHROPIC_AUTH_TOKEN: engineAt.token, ...(s.onPlan && isTierWord(model) ? PLAN_TIERS : {}) },
             shellEnv: shellOwn,
+            onToolOutput: (/** @type {string} */ id, /** @type {string} */ text) => foregroundOutput(childOwner, id, text),
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
@@ -26071,7 +26317,7 @@ async function codeLocalTurn(s, text) {
               holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place, childOwner);
               if (typeof b.id === "string") childCalls.add(b.id);
               const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir);
-              said(() => console.log(taggedLine(`    ${c.grey("↳")} ${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
+              said(() => console.log(taggedLine(`    ${c.grey("↳")} ${subTag(job.description)}${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
             }
           }
           if (m.type === "user") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") { releaseForeground(b.tool_use_id, childOwner); childCalls.delete(b.tool_use_id); }
@@ -26088,12 +26334,12 @@ async function codeLocalTurn(s, text) {
         // What its finished calls used, whether or not it reached a result.
         for (const row of meteredRows(used, { kind: "sub-agent", turn: costTurn(s), label: String(def.name), paidBy: localPayer(s) })) costNote(s, row);
       }
-      agentTurns += Number(res?.num_turns ?? 0) || 1;
+      chargeTurns(hold, Number(res?.num_turns ?? 0) || 1);
       if (signal.aborted) return { text: "Stopped by the person.", isError: true };
       const ok = res?.subtype === "success" && !res?.is_error;
       const answer = plainText(String(res?.result ?? "")).trim();
       // What came of it in words first, then its time and model calls (FOL-636).
-      said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, [formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
+      said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, [clipLine(plainText(job.description)), formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
       if (!ok) return { text: `The sub-agent did not finish${Array.isArray(res?.errors) && res.errors[0] ? ` (${plainText(String(res.errors[0]))})` : ""}.${answer ? ` What it had said:\n\n${answer.slice(0, AGENT_ANSWER_MAX)}` : ""}`, isError: true };
       return { text: `${(answer || "(it gave no answer)").slice(0, AGENT_ANSWER_MAX)}${answer.length > AGENT_ANSWER_MAX ? "\n[cut: the answer was longer]" : ""}`, isError: false };
     };
@@ -26102,7 +26348,7 @@ async function codeLocalTurn(s, text) {
     const only = s.turnOnlyMessages === true;
     delete s.turnOnlyMessages;
     const before = text;
-    text = await withHeldMessages(s, text);
+    text = await slowStep("held-messages", withHeldMessages(s, text));
     // Started only to take them in, and another turn took them all meanwhile: nothing to send (Codex).
     if (only && text === before) throw Object.assign(new Error("the message was taken by another turn meanwhile — nothing sent"), { code: "messages_gone" });
     /** @type {any} */ (turn[0].content[0]).text = text;
@@ -26113,15 +26359,38 @@ async function codeLocalTurn(s, text) {
     const webDef = "error" in webHere ? null : localWebDefinition(webHere.browse, (await core()).readFrontmatter);
     // The web in the cloud (FOL-383, the default; FOL-267): the web tool browses in a cloud browser instead, through the gateway's door.
     const webCloud = webPlace(s) === "cloud";
+    // The browser on this computer, when it is set up: the web tool where the web runs here, and where a cloud call
+    // names a page on this computer (isThisComputer), which a cloud browser cannot reach (4 Dec 2026).
+    const localWebRun = webDef && !("error" in webHere)
+      ? async (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
+          const call = localWebArgv(input ?? {}, webDef);
+          if ("problem" in call) return { text: call.problem, isError: true };
+          // The agent's web.browse block holds here as in the cloud, or the call says why not.
+          const block = await localBrowseDefaults(s);
+          if ("problem" in block) return { text: block.problem, isError: true };
+          // The window's badge names this session by the id foldrun made for it, as /sessions shows (FOL-451):
+          // the page can read the badge, so never a name or a --context a person wrote.
+          // One window for every session (FOL-580): it closes when the last session that used it ends.
+          const r = await runLocalWeb({ ...webHere, label: koderBadge(s.context), hold: true }, call.argv, { signal: ctx.signal, env: block.env });
+          const files = /outputs\//.test(r.stdout + r.stderr) ? `\n(files named outputs/… are in ${path.join(webHere.paths.work, "outputs")})` : "";
+          const notes = block.notes.length ? `not kept on this computer — ${block.notes.join("; ")}\n` : "";
+          return { text: `${notes}${browseOutput(r)}${files}`, isError: r.code !== 0 };
+        }
+      : null;
     // Search and fetch on this computer (FOL-383, /where web here): the same names and shapes as in the cloud.
-    const webMay = await webGrant(s);
+    // The two reads of the platform a turn makes before its first model call do not depend on each other: asked
+    // side by side, so a message waits for the slower one, not both (they were 0.2–0.4 s and 0.3–0.9 s, one after the
+    // other, on every message in a real session's trace).
+    const serverToolsAsked = slowStep("server-tools", localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key }));
+    serverToolsAsked.catch(() => undefined);
+    const webMay = await slowStep("web-grant", webGrant(s));
     // Loaded only for a turn that offers them, so a session that never uses them stays light (FOL-265).
     const here = !webCloud && (webMay?.("search") || webMay?.("fetch")) ? await import("./web-here.mjs") : null;
     // Search and fetch on foldrun's servers (FOL-304): only where the gateway said it runs them, and the agent may.
     // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked
     // (Codex) — only foldrun's own docs, held to library foldrun by the gateway (FOL-628).
     // Without the sandbox (FOL-616, Codex) only the gateway's reading tools go: server tools never pass canUseTool.
-    const serverTools = (await localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key })).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
+    const serverTools = (await serverToolsAsked).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
     const queryArgs = ({
           prompt: text,
           options: {
@@ -26133,10 +26402,14 @@ async function codeLocalTurn(s, text) {
             // An idle summary asks the gateway to run no server tool for this request (core sends these lines as request headers).
             ...(idle ? { ANTHROPIC_CUSTOM_HEADERS: [own.ANTHROPIC_CUSTOM_HEADERS, `${SERVER_TOOLS_NONE}: none`].filter(Boolean).join("\n") } : {}) },
             shellEnv: shellOwn,
+            // A foreground command's output as it prints, for its row (FOL-625).
+            onToolOutput: (/** @type {string} */ id, /** @type {string} */ text) => foregroundOutput("main", id, text),
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
             systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            // Who this session is (FOL-521), after the system prompt's cache point: it changes every session (4 Dec 2026).
+            systemTail: selfNote({ session: s.context, ws: s.ws, account: s.account?.label }),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
             tools: [...ENGINE_TOOLS_LOCAL, ...(walls && !down && /** @type {any} */ (engine).ENGINE_TOOLS?.Symbols ? ["Symbols"] : [])],
             extraTools: [
@@ -26160,45 +26433,79 @@ async function codeLocalTurn(s, text) {
               ...(here && webMay?.("search") ? [{ name: SEARCH_HERE, description: here.SEARCH_HERE_DEFINITION.description, input_schema: here.SEARCH_HERE_DEFINITION.input_schema, readOnly: true, run: (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => here.searchHere(input, { signal: ctx.signal }) }] : []),
               ...(here && webMay?.("fetch") ? [{ name: FETCH_HERE, description: here.FETCH_HERE_DEFINITION.description, input_schema: here.FETCH_HERE_DEFINITION.input_schema, readOnly: true, run: (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => here.fetchHere(input, { signal: ctx.signal, userAgent: USER_AGENT }) }] : []),
               // Browse as the agent's file allows it (on unless disallowedTools or web.actions say not, FOL-412), in either place (Codex).
-              ...(!webMay?.("browse", true) ? [] : webCloud
-                ? [{
-                    name: "web", description: CLOUD_WEB_DEFINITION.description, input_schema: CLOUD_WEB_DEFINITION.input_schema, readOnly: false,
-                    run: async (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
-                      const block = await cloudBrowseDefaults(s);
-                      if ("problem" in block) return { text: block.problem, isError: true };
-                      const call = cloudBrowseBody(input ?? {}, block);
-                      if ("problem" in call) return { text: call.problem, isError: true };
-                      const r = await cloudBrowse({ gatewayUrl: engineKey.gatewayUrl, key: engineKey.key, userAgent: USER_AGENT, shotsDir: path.join(packageCacheFor(s.dir), "browse") }, call.body, ctx.signal);
-                      const notes = block.notes.length ? `not kept by the cloud browser — ${block.notes.join("; ")}\n` : "";
-                      return { text: `${notes}${r.text}`, isError: r.isError };
-                    },
-                  }]
-                : webDef && !("error" in webHere)
-                ? [{
-                    name: "web", description: webDef.description, input_schema: webDef.input_schema, readOnly: false,
-                    run: async (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
-                      const call = localWebArgv(input ?? {}, webDef);
-                      if ("problem" in call) return { text: call.problem, isError: true };
-                      // The agent's web.browse block holds here as in the cloud, or the call says why not.
-                      const block = await localBrowseDefaults(s);
-                      if ("problem" in block) return { text: block.problem, isError: true };
-                      // The window's badge names this session by the id foldrun made for it, as /sessions shows (FOL-451):
-                      // the page can read the badge, so never a name or a --context a person wrote.
-                      // One window for every session (FOL-580): it closes when the last session that used it ends.
-                      const r = await runLocalWeb({ ...webHere, label: koderBadge(s.context), hold: true }, call.argv, { signal: ctx.signal, env: block.env });
-                      const files = /outputs\//.test(r.stdout + r.stderr) ? `\n(files named outputs/… are in ${path.join(webHere.paths.work, "outputs")})` : "";
-                      const notes = block.notes.length ? `not kept on this computer — ${block.notes.join("; ")}\n` : "";
-                      return { text: `${notes}${browseOutput(r)}${files}`, isError: r.code !== 0 };
-                    },
-                  }]
-                : []),
+              // One web tool, two places (owner, 4 Dec 2026: "its the same tool but they can choose it to be local or in
+              // cloud"): the person's /where web picks the default, the agent may pick `where` per call — here is the visible
+              // Chrome on this computer it drives (sign-ins kept, the person can step in), cloud a fresh browser on foldrun's
+              // servers. A page on this computer always opens here: the cloud cannot reach it. A session kept on this
+              // computer (/where local) has no cloud to choose.
+              ...(!webMay?.("browse", true) ? [] : (() => {
+                const canCloud = webCloud || s.localOnly !== true;
+                const base = webCloud ? CLOUD_WEB_DEFINITION : localWebRun ? /** @type {any} */ (webDef) : null;
+                if (!base) return [];
+                const choice = localWebRun && canCloud;
+                const whereProp = { type: "string", enum: ["here", "cloud"], description: `Where the browser runs. here: a real Chrome window on this computer that you drive and the person sees and can step into; its sign-ins stay, and it reaches pages on this computer (localhost). cloud: a fresh browser in foldrun's cloud each call, nothing kept, cannot reach this computer. Default: ${webCloud ? "cloud" : "here"} (the person's /where web); a localhost page always opens here.` };
+                const schema = choice ? { ...base.input_schema, properties: { ...base.input_schema.properties, where: whereProp } } : base.input_schema;
+                // With the choice, the description opens with the two places, not "a browser in foldrun's cloud" (4 Dec
+                // 2026: asked for a window it could see, the agent browsed in the cloud and said it had opened a window).
+                const description = choice
+                  ? [
+                      "Open a web page in a real browser, act on it and read it (action=browse). The browser runs in one of two places, chosen with `where`:",
+                      "- here: Google Chrome on this computer, in a window the person sees and can step into. It stays open between calls, keeps its sign-ins, and reaches pages on this computer (localhost, a dev server). Use it when the person wants to see or watch the browser, for any sign-in, and for local pages.",
+                      "- cloud: a fresh browser on foldrun's servers for each call, with no window here and nothing kept. Use it for public pages read in the background.",
+                      `Default when where is left out: ${webCloud ? "cloud" : "here"} (the person's /where web). A localhost page always opens here. Every result says where it ran: never tell the person you opened a window unless it says here.`,
+                      ...String(base.description).split("\n").slice(1),
+                    ].join("\n")
+                  : base.description;
+                return [{
+                  name: "web", description, input_schema: schema, readOnly: false,
+                  run: async (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
+                    const { where, ...rest } = input ?? {};
+                    const place = isThisComputer(rest.url) ? "here" : where === "here" || where === "cloud" ? where : webCloud ? "cloud" : "here";
+                    if (place === "here") {
+                      if (!localWebRun) return { text: `${isThisComputer(rest.url) ? `${String(rest.url)} is on this computer, and a browser in foldrun's cloud cannot reach it. ` : ""}The browser on this computer is not ready (${"error" in webHere ? webHere.error : "it could not be read"}): tell the person to run \`koder browser setup\` once.`, isError: true };
+                      // A call written in the cloud tool's words (steps) reads as the local program's (actions).
+                      const { steps, ...own } = rest;
+                      const actions = Array.isArray(steps) && steps.length && own.actions === undefined ? { actions: steps } : {};
+                      const r = await localWebRun({ action: "browse", ...own, ...actions }, ctx);
+                      return { ...r, text: `[browsed here: the Chrome window on this computer${("paths" in webHere && windowSetting(webHere.paths) === "hidden") ? ", hidden (koder browser window hidden)" : ", which the person can see"}]\n${r.text}` };
+                    }
+                    if (!canCloud) return { text: "this session keeps everything on this computer (/where local): no cloud browser — browse here (where: here)", isError: true };
+                    // A call written in the local program's words: actions are the cloud's steps; anything else it does not take is named.
+                    const { actions, action: _a, ...other } = rest;
+                    const cloudIn = { action: "browse", ...other, ...(actions !== undefined && other.steps === undefined ? { steps: typeof actions === "string" ? (() => { try { return JSON.parse(actions); } catch { return actions; } })() : actions } : {}) };
+                    const unknown = Object.keys(cloudIn).filter((k) => !(k in CLOUD_WEB_DEFINITION.input_schema.properties));
+                    if (unknown.length) return { text: `the cloud browser does not take ${unknown.join(", ")} — use where: here for those, or leave them out`, isError: true };
+                    const block = await cloudBrowseDefaults(s);
+                    if ("problem" in block) return { text: block.problem, isError: true };
+                    const call = cloudBrowseBody(cloudIn, block);
+                    if ("problem" in call) return { text: call.problem, isError: true };
+                    const r = await cloudBrowse({ gatewayUrl: engineKey.gatewayUrl, key: engineKey.key, userAgent: USER_AGENT, shotsDir: path.join(packageCacheFor(s.dir), "browse") }, call.body, ctx.signal);
+                    const notes = block.notes.length ? `not kept by the cloud browser — ${block.notes.join("; ")}\n` : "";
+                    return { text: `[browsed in foldrun's cloud: no window on this computer]\n${notes}${r.text}`, isError: r.isError };
+                  },
+                }];
+              })()),
               // A message to another session of the project: asked every time
               // (the engine asks before any tool not allowed ahead), the text shown.
               // This computer only: the agent cannot post to another session through the platform either (yours, /send, still can).
               ...(s.localOnly === true ? [] : [{ name: SESSION_SEND_TOOL, description: sessionSendDescription(s.context), input_schema: SESSION_SEND_SCHEMA, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => sessionSendCall(s, input, ctx.signal) }]),
               // A job handed to a second conversation: on this computer, or run in the project's cloud sandbox.
               // Not offered when no sub-agent may be started (a held folder's, Codex r4): an empty list is no tool.
-              ...(turnAgents.length ? [{ name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => agentCall(input, ctx.signal) }] : []),
+              ...(turnAgents.length ? [{ name: AGENT_TOOL, description: sub.description, input_schema: sub.schema,
+                // Several in one reply run at the same time, each with its row (owner, 4 Dec: "show sub agents"): the engine
+                // ran them one after another, so "Started 3 agents" showed one. Their questions still come one at a time (FOL-434).
+                sideBySide: true,
+                run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
+                // A row under the working row while it works here (a cloud one has its own, by run id).
+                const j = /** @type {any} */ (agentJob(input, turnAgents, turnCloud));
+                const key = `sub${++subAgentSeq}`;
+                if (j && j.where === "here") liveSubAgents.set(key, { label: `${j.def.name}: ${j.description}`, startedAt: Date.now() });
+                try {
+                  return await agentCall(input, ctx.signal);
+                } finally {
+                  liveSubAgents.delete(key);
+                }
+              } }] : []),
               // A question for the person at the keyboard, the platform's ask_person shape (FOL-314); asked in decide.
               {
                 name: ASK_TOOL_LOCAL, description: ASK_DESCRIPTION_LOCAL, input_schema: ASK_SCHEMA_LOCAL,
@@ -26264,7 +26571,7 @@ async function codeLocalTurn(s, text) {
         });
     // What this request offers ahead of the conversation: the tools, their descriptions and the server tools. The
     // cache of the last turn holds that prefix; the idle summary must offer exactly the same, or skip.
-    toolsOptsNow = { tools: queryArgs.options.tools, extraTools: queryArgs.options.extraTools, serverTools: queryArgs.options.serverTools, systemPrompt: queryArgs.options.systemPrompt };
+    toolsOptsNow = { tools: queryArgs.options.tools, extraTools: queryArgs.options.extraTools, serverTools: queryArgs.options.serverTools, systemPrompt: queryArgs.options.systemPrompt, systemTail: queryArgs.options.systemTail };
     if (idle) {
       // Nothing is sent when the prefix (with the model the last turn SENT) is not the last turn's, or it is too late (checked now, after the setup).
       const toolsKey = toolsKeyOf({ ...toolsOptsNow, model: s.measure?.local?.sent });
@@ -26447,7 +26754,7 @@ async function codeLocalTurn(s, text) {
             const where = {
               ...localWhere(s),
               agent: (/** @type {Record<string, unknown>} */ input) => {
-                const j = /** @type {any} */ (agentJob(input, turnAgents, turnCloud));
+                const j = /** @type {any} */ (agentJob(routeAgent(input), turnAgents, turnCloud));
                 return j && !("problem" in j) ? { where: j.where === "cloud" ? "cloud" : "here", own: j.where === "here" && j.def?.own === true } : null;
               },
             };
@@ -26465,7 +26772,7 @@ async function codeLocalTurn(s, text) {
           // The agents this reply hands work to, in words, before each one's own rows (FOL-636; owner: "i lodged x agent
           // local and x in the cloud"). The engine starts them in the order asked; one refused later says so in its row.
           const lodged = agentStarts(calls, {
-            agent: (input) => agentJob(input, turnAgents, turnCloud),
+            agent: (input) => agentJob(routeAgent(input), turnAgents, turnCloud),
             cloud: (input) => cloudJobsInput(input, turnCloud),
             left: AGENT_CALLS_A_TURN - agentCalls,
             capped: typeof s.turnCeilingUsd === "number",
@@ -26598,6 +26905,7 @@ async function codeLocalTurn(s, text) {
     // This turn's job lists are let go with it: a job its end killed is never drawn by a later ticker (Codex).
     jobSources = [];
     liveForeground.clear();
+    liveSubAgents.clear();
     // A job that finished and is being asked about (its patch) ends now the turn stopped: its result is waited
     // for, briefly, so its report and the kept patch go with the next message (Codex).
     const ending = cloudJobs.jobs.filter((j) => j.done && !j.settled).map((j) => j.finished);
@@ -27438,6 +27746,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file"}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
   if (/** @type {any} */ (s).bypass === true) console.log(`    ${c.red("BYPASS")} ${c.grey("nothing is asked, outside the sandbox and for cloud jobs too — your last /permissions choice; /permissions relaxed turns it off")}`);
   console.log(`    ${[["/help", "commands"], ["!cmd", "shell"], ["@", "+ Tab a file"], ["Ctrl-C", "stops a turn"]].map(([k, v]) => `${c.bold(String(k))} ${c.grey(String(v))}`).join(c.grey("  ·  "))}\n`);
+  // The sandbox comes up now, while the person types, not when the first message is sent: in a big folder its
+  // search for nested repositories took 8 s or more of the first reply (measured 4 Dec 2026). The turn's own open
+  // waits for this one and answers from it.
+  if (mode === "local" && /** @type {any} */ (s).sandboxOff !== true) void wallsOf(s).catch(() => undefined);
   await resolvePending(s, "ask");
   const historyFile = path.join(credentialsDir(), "code-history");
   // The folder's own commands and skills (24 Nov 2026): read at the start
@@ -28212,6 +28524,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
+      await askCloseWindow();
       console.log(`\n  ${c.dim(s.turns ? `to go on later: foldrun code --continue${dir === process.cwd() ? "" : ` ${plainText(dir)}`}` : "bye")}\n`);
       return 0;
     }
@@ -28381,6 +28694,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
+      await askCloseWindow();
       console.log(`\n  ${c.dim(s.turns ? `to go on later: foldrun code --continue${dir === process.cwd() ? "" : ` ${plainText(dir)}`}` : "bye")}\n`);
       return 0;
     }
@@ -28494,6 +28808,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         const ready = stagedUpdate(CLI_VERSION);
         // Started again only onto a version a start will run: with FOLDRUN_NO_AUTO_UPDATE set there is no hand-over (Codex).
+        if (verb === "now" && r.did === "updated" && !ready?.ready && !installedRunsHere(actingFor())) {
+          say(`foldrun updated ${CLI_VERSION} → ${plainText(String(r.latest))}, but the installed foldrun (${plainText(actingFor())}) does not run on Bun — ${bunInstall(CLI_VERSION)}, then start it again`);
+          continue;
+        }
         if (verb === "now" && r.did === "updated" && !ready?.ready) {
           say(`foldrun updated ${CLI_VERSION} → ${plainText(String(r.latest))} — FOLDRUN_NO_AUTO_UPDATE is set in this shell, so a start would run ${CLI_VERSION} again; unset it, then /update restart`);
           continue;
@@ -28502,9 +28820,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const said = {
             busy: "an update is already running — try again in a minute",
             unreachable: `npm could not be asked for the latest foldrun: ${r.error ?? ""}`,
-            current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
+            current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : r.staged ? notOnBun(r) : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
             available: `foldrun ${r.latest} is out (this is ${CLI_VERSION})${r.major ? " — a major version" : ""}: /update now takes it`,
-            failed: `updating to ${r.latest} failed: ${r.error ?? ""} — npm i -g foldrun@latest installs it by hand`,
+            failed: `updating to ${r.latest} failed: ${r.error ?? ""} — ${failedFix(String(r.error ?? ""), CLI_VERSION)}`,
             updated: `foldrun updated ${CLI_VERSION} → ${r.latest}`,
             major: `foldrun ${r.latest} is out — /update now takes it`,
           }[r.did];
@@ -28524,6 +28842,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         s.queue.push("/update restart");
         queuedNow = s.queue.length;
         say(`${s.queue.length - 1} queued message${s.queue.length === 2 ? "" : "s"} go first — foldrun starts again after them`);
+        continue;
+      }
+      // On Bun the installed copy is started again only when it says it runs there (Codex): an older launcher could
+      // hand over to a release without the Bun fixes, or wait for ever after one.
+      if (!installedRunsHere(actingFor())) {
+        say(`the installed foldrun (${plainText(actingFor())}) does not run on Bun — ${bunInstall(CLI_VERSION)}, then start it again`);
         continue;
       }
       // The installed foldrun again, on this folder, place, account, agent and conversation (FOL-261).
@@ -28736,9 +29060,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The background jobs' rows under the working line (FOL-343): a choice of /status, as line and tips are.
       const want = /^jobs\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
-      if (!want) say(`the background jobs under the working line are ${prefs.jobs === false ? "hidden" : "shown"} · /status jobs ${prefs.jobs === false ? "on" : "off"}`);
+      if (!want) say(`the background commands under the working line are ${prefs.jobs === false ? "hidden" : "shown"} (agents always show) · /status jobs ${prefs.jobs === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, jobs: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
-      else say(want === "on" ? "background jobs shown — a row each under the working line: where it runs (here, outside the sandbox, cloud), what, for how long" : "background jobs hidden — for you, in every folder; the agent still has them");
+      else say(want === "on" ? "background jobs shown — a row each under the working line: where it runs (here, outside the sandbox, cloud), what, for how long" : "background commands hidden (agents still show) — for you, in every folder; the agent still has them");
       continue;
     }
     if (name === "/status" && /^line(\s|$)/i.test(rest)) {

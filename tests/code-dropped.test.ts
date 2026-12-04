@@ -118,7 +118,7 @@ test("on a terminal: a screenshot path that macOS already removed is said when t
   delete env.BASH_ENV;
   delete env.ENV;
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, cli, "code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-dp", "--url", s.url, "--token", "k"], {
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), cli, "code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-dp", "--url", s.url, "--token", "k"], {
     env: { ...env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: "off", FOLDRUN_HOME: home, XDG_STATE_HOME: path.join(home, "state"), FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", COLUMNS: "200" },
   });
   let out = "";
@@ -237,7 +237,7 @@ test("on a terminal: a screenshot path sent into a running turn reaches the agen
   delete env.BASH_ENV;
   delete env.ENV;
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", process.execPath, cli, "code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-dm", "--url", s.url, "--token", "k"], {
+  const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), cli, "code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-dm", "--url", s.url, "--token", "k"], {
     env: { ...env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: "off", FOLDRUN_HOME: home, XDG_STATE_HOME: state, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", COLUMNS: "200" },
   });
   let out = "";
@@ -288,7 +288,7 @@ test("the copy is a path the agent may open: never inside foldrun's own folders,
     process.stdout.write(JSON.stringify({ copy, why: cmds.ownFolderCall({ dir: ${JSON.stringify(home)}, sandboxOff: true }, "Read", { file_path: copy }) }));`;
   const env: Record<string, string | undefined> = { ...process.env, HOME: home, XDG_STATE_HOME: state };
   delete env.FOLDRUN_HOME;
-  const r = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], { env: env as NodeJS.ProcessEnv, encoding: "utf8" }));
+  const r = JSON.parse(execFileSync((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", script], { env: env as NodeJS.ProcessEnv, encoding: "utf8" }));
   assert.ok(r.copy.startsWith(path.join(state, "foldrun-dropped")), r.copy);
   assert.equal(r.why, "", "Read of the copy is not refused as foldrun's own");
 });

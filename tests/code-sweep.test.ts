@@ -45,7 +45,7 @@ test("a missing temp folder is no error", () => {
 });
 
 const dead = async () => {
-  const c = spawn(process.execPath, ["-e", "0"]);
+  const c = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", "0"]);
   await new Promise((r) => c.on("exit", r));
   return c.pid!;
 };

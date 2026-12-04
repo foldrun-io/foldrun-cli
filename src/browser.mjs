@@ -96,13 +96,34 @@ export function clientBadge(/** @type {unknown} */ name) {
   return `${/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(n) ? n : "an AI app"} · foldrun browser`;
 }
 
+/** Whether the window on this computer is shown (the default: the person sees what the agent does and can step in)
+ *  or runs hidden in the background (owner, 4 Dec 2026: "default also headed but they can set it to headless").
+ *  `koder browser window shown|hidden`; kept in the browser's own settings.json. */
+export function windowSetting(/** @type {{ home: string }} */ paths) {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(paths.home, "settings.json"), "utf8"))?.window;
+    return v === "hidden" ? "hidden" : "shown";
+  } catch {
+    return "shown";
+  }
+}
+
+/** Save the window setting (throws when it could not be written). */
+export function setWindowSetting(/** @type {{ home: string }} */ paths, /** @type {"shown" | "hidden"} */ v) {
+  const f = path.join(paths.home, "settings.json");
+  let cur = {};
+  try { cur = JSON.parse(fs.readFileSync(f, "utf8")) ?? {}; } catch {}
+  fs.mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(f, JSON.stringify({ ...cur, window: v }, null, 2) + "\n", { mode: 0o600 });
+}
+
 /** The environment one call runs with; `label` names who drives it (FOL-451). */
 export function callEnv(paths, from = process.env, label = "") {
   /** @type {Record<string, string>} */
   const out = {};
   for (const k of ENV_KEEP) if (from[k] !== undefined) out[k] = String(from[k]);
   out.FOLDRUN_BROWSER_DESKTOP = "1";            // Chrome as Chrome starts: its sandbox on, no container switches
-  out.FOLDRUN_BROWSER_HEADLESS = "0";           // a window on this screen, so a person can take over
+  out.FOLDRUN_BROWSER_HEADLESS = windowSetting(paths) === "hidden" ? "1" : "0"; // a window on this screen, so a person can take over — unless they chose hidden
   out.FOLDRUN_BROWSER_LIVE_ROOT = paths.chrome; // one profile that outlives sessions and reboots
   out.FOLDRUN_BROWSER_LIVE_IDLE_MS = "0";       // never closed for idleness: the person may be away
   out.FOLDRUN_BROWSER_MODULES = paths.home;     // the Playwright setup installed, ahead of any global one
@@ -143,6 +164,16 @@ function liveRoots(paths) {
   let cwd = paths.work;
   try { cwd = fs.realpathSync(paths.work); } catch {}
   return [paths.chrome, path.join(os.tmpdir(), "foldrun-live", createHash("sha1").update(cwd).digest("hex").slice(0, 12))];
+}
+/** Whether a foldrun window runs from any of the places its record may be: its pid alive and our Chrome (or not known). */
+function windowRunning(paths) {
+  for (const root of liveRoots(paths)) {
+    let info;
+    try { info = JSON.parse(fs.readFileSync(path.join(root, "live-live", "live.json"), "utf8")); } catch { continue; }
+    if (!pidAlive(info?.pid)) continue;
+    if (ourChrome(info.pid, root) !== false) return true;
+  }
+  return false;
 }
 /** Whether a process runs: one the system will not let us signal (EPERM) runs too — only "no such process" is gone. */
 const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (err) { return /** @type {NodeJS.ErrnoException} */ (err)?.code === "EPERM"; } };
@@ -236,6 +267,9 @@ const holdersDir = (paths) => path.join(paths.home, "holders");
 const callFile = (paths) => path.join(paths.home, "window.call");
 const LOCK_POLL_MS = 100;
 const PS = { encoding: /** @type {const} */ ("utf8"), timeout: 15_000, maxBuffer: 64 * 1024 * 1024 };
+/** ps by its full path (4 Dec 2026): while koder's sandbox is up, core narrows this process's PATH to the sandbox's own
+ *  helpers, so a bare "ps" was not found and every browse call failed with "a foldrun Chrome … could not be stopped". */
+const PS_BIN = ["/bin/ps", "/usr/bin/ps"].find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) ?? "ps";
 
 /** The window's lock, waited for; null when the wait ran out or was stopped. Whoever takes it first waits for
  *  the call before it to be gone: a holder that died leaves its lock to be taken over while its call may run on.
@@ -263,7 +297,7 @@ function callProcesses(call, platform = process.platform) {
   const win = platform === "win32";
   const r = win
     ? spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)\" }"], PS)
-    : spawnSync("ps", ["-axww", "-o", "pid=,pgid=,args="], PS);
+    : spawnSync(PS_BIN, ["-axww", "-o", "pid=,pgid=,args="], PS);
   if (r.status !== 0 || r.error) return null;
   /** @type {number[]} */
   const out = [];
@@ -348,14 +382,14 @@ export function profileChromes(root, platform = process.platform, run = spawnSyn
   } else {
     // The command line of every process; what each runs: on macOS ps's comm (the program's path), on Linux the
     // link /proc gives (comm there is a name the process may set).
-    const lines = run("ps", ["-axww", "-o", "pid=,args="], PS);
+    const lines = run(PS_BIN, ["-axww", "-o", "pid=,args="], PS);
     if (lines.status !== 0 || lines.error) return null;
     for (const line of String(lines.stdout).split("\n")) {
       const m = /^\s*(\d+)\s+(.*)$/.exec(line);
       if (m) rows.push([Number(m[1]), m[2]]);
     }
     if (platform === "darwin") {
-      const names = run("ps", ["-axww", "-o", "pid=,comm="], PS);
+      const names = run(PS_BIN, ["-axww", "-o", "pid=,comm="], PS);
       if (names.status !== 0 || names.error) return null;
       for (const line of String(names.stdout).split("\n")) {
         const m = /^\s*(\d+)\s+(.*)$/.exec(line);
@@ -505,18 +539,37 @@ async function closeIfUnheld(ctx) {
   return false;
 }
 
+/** Whether this process used the window, it is still running, and no other session uses it now: then leaving may ask
+ *  to close it. */
+export function windowOnlyMine() {
+  if (!holding) return false;
+  const paths = /** @type {NonNullable<typeof holding>} */ (holding).paths;
+  // No window running (none was opened, or the person closed it): nothing to ask about. Every place a record may be,
+  // and its pid must be our Chrome on that profile, not a number since reused (Codex); unknown counts as running.
+  if (!windowRunning(paths)) return false;
+  return !othersHold(paths);
+}
+
+/** Close the window this process used, the person having said yes. True when it is closed or another session kept it. */
+export async function closeMyWindow() {
+  const ctx = holding;
+  if (!ctx) return true;
+  try { fs.rmSync(path.join(holdersDir(ctx.paths), String(process.pid)), { force: true }); } catch {}
+  holding = null;
+  process.removeListener("exit", letGoAtExit);
+  dropSignals();
+  const lock = await windowLock(ctx.paths, { timeoutMs: 30_000 });
+  if (!lock) return false;
+  try { return await closeIfUnheld(ctx); } finally { lock.release(); }
+}
+
 /** The session is over (an MCP client hung up): close the window unless another session still uses it. Until
  *  that is done, leaving (a signal, exit) still hands the close to a closer. */
 export async function letGoWindow() {
   const ctx = holding;
   if (!ctx) return;
   try { fs.rmSync(path.join(holdersDir(ctx.paths), String(process.pid)), { force: true }); } catch {}
-  const lock = await windowLock(ctx.paths, { timeoutMs: 60_000 });
-  if (lock) {
-    try { await closeIfUnheld(ctx); } finally { lock.release(); }
-  } else if (!othersHold(ctx.paths)) {
-    spawnCloser(ctx); // a call held the window all that while: the closer waits for it
-  }
+  // Kept open: nothing closes the person's window without asking them (owner, 4 Dec 2026).
   holding = null;
   process.removeListener("exit", letGoAtExit);
   dropSignals();
@@ -532,7 +585,9 @@ export async function closeWindowWhenFree(browse, pathsJson) {
   try { await closeIfUnheld({ browse, paths }); } finally { lock.release(); }
 }
 
-function spawnCloser(ctx) {
+// Kept for `closeWindowWhenFree`'s callers in older copies; nothing here starts one since 4 Dec 2026.
+// eslint-disable-next-line no-unused-vars
+export function spawnCloser(ctx) {
   const self = new URL(import.meta.url).href;
   try {
     spawn(process.execPath, ["--input-type=module", "-e", `import(${JSON.stringify(self)}).then((m) => m.closeWindowWhenFree(process.argv[1], process.argv[2]))`, ctx.browse, JSON.stringify(ctx.paths)], {
@@ -566,8 +621,8 @@ function letGoAtExit() {
   if (running) stopCall(running);
   if (!ctx) return;
   try { fs.rmSync(path.join(holdersDir(ctx.paths), String(process.pid)), { force: true }); } catch {}
-  if (othersHold(ctx.paths)) return;
-  spawnCloser(ctx);
+  // The window stays open (owner, 4 Dec 2026: "koder shouldnt close the browser without asking"): it is the
+  // person's, with their sign-ins and tabs. koder's /quit asks; `koder browser close` closes it.
 }
 
 /**
@@ -1372,6 +1427,19 @@ export async function browserCmd(positional, flags, deps) {
       return 0;
     }
 
+    case "window": {
+      const want = arg;
+      if (want === undefined) {
+        console.log(`\n  the window on this computer is ${c.bold(windowSetting(paths))} ${c.dim("— koder browser window shown | hidden")}\n`);
+        return 0;
+      }
+      if (want !== "shown" && want !== "hidden") throw new Error("`koder browser window` takes shown (a Chrome window you see and can step into, the default) or hidden (in the background)");
+      setWindowSetting(paths, want);
+      const open = await windowOpen(paths);
+      console.log(`\n  ${c.green("✓")} the browser on this computer now runs ${want === "shown" ? "in a window you see" : "hidden, in the background"}${open ? c.dim(" — from the next window: `koder browser close` closes the one open now") : ""}\n`);
+      return 0;
+    }
+
     case "doctor":
     case "status":
     case undefined: {
@@ -1387,12 +1455,13 @@ export async function browserCmd(positional, flags, deps) {
       console.log(`  ${ok(have && have === want)} browser driver     ${have ?? "not installed"}${want && have !== want ? c.amber(` (the program wants ${want} — foldrun browser setup)`) : ""}`);
       console.log(`  ${c.dim("·")} profile            ${live?.root ?? paths.chrome}${live && live.root !== paths.chrome ? c.amber("  (temp folder: this platform's browser program predates a fixed profile)") : ""}`);
       const open = await windowOpen(paths);
+      console.log(`  ${c.dim("·")} shown              ${windowSetting(paths)} ${c.dim("(koder browser window shown | hidden)")}`);
       console.log(`  ${c.dim("·")} window             ${open ? `open ${c.dim(`(pid ${live?.pid})`)}` : live?.alive ? `closed ${c.dim("(Chrome still running with no window; the next call opens one)")}` : "closed"}`);
       console.log(`\n  ${c.dim("verbs: setup, open [url], close, reset, mcp — `foldrun browser --help`")}\n`);
       return chrome && p.browse && have === want ? 0 : 1;
     }
 
     default:
-      throw new Error(`\`foldrun browser ${verb}\` — the verbs are setup, open [url], close, reset, doctor and mcp`);
+      throw new Error(`\`foldrun browser ${verb}\` — the verbs are setup, open [url], close, reset, window, doctor and mcp`);
   }
 }

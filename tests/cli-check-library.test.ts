@@ -16,7 +16,7 @@ import { spawnSync, execFile } from "node:child_process";
 const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
 const foldrun = (...args: string[]) =>
-  spawnSync(process.execPath, [CLI, ...args], {
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
     encoding: "utf8",
     cwd: ROOT,
     env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" },
@@ -27,7 +27,7 @@ const foldrun = (...args: string[]) =>
 const foldrunAsync = (...args: string[]) =>
   new Promise<{ status: number; stdout: string; stderr: string }>((resolve) => {
     execFile(
-      process.execPath,
+      (process.env.KODER_RUNTIME || process.execPath),
       [CLI, ...args],
       { encoding: "utf8", cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" } },
       (err, stdout, stderr) => resolve({ status: err && "code" in err ? Number(err.code) : 0, stdout, stderr }),
