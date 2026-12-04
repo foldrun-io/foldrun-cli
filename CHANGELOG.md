@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [50.1.0] — 2026-12-04
+
+- feat(usage): `foldrun usage rates` lists the platform tools, extract by page, scanned page and media minute (FOL-569) ([1e3f761](https://github.com/foldrun-io/foldrun-cli/commit/1e3f761))
+
 ## [50.0.0] — 2026-12-04
 
 ### Breaking changes
