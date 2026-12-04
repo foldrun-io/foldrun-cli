@@ -119,9 +119,20 @@ runs. A Chrome left on the profile from a call that was cut off, or one a `sessi
 before this changed, is closed before the next call starts, and one that
 crashed or was closed is started again.
 
-The window closes when the last session that used it ends (the app quits or
-hangs up, or the `foldrun code` session ends); the sign-ins stay in the
-profile for the next one.
+The window is never closed without asking (owner, 4 Dec 2026). When you
+leave a `foldrun code` session and no other session is using the window,
+koder asks whether to close it too (no is the default); otherwise it stays
+open, and `foldrun browser close` closes it. The sign-ins stay in the profile
+for the next one.
+
+The window is **shown** by default, so you can watch what the agent does.
+`foldrun browser window hidden` runs it headless instead (`shown` puts it
+back); the choice is kept for you.
+
+In `foldrun code` the agent's one `web` tool runs either on this computer (in
+this window) or in foldrun's cloud, and it says which with each call
+(`where: here|cloud`). A page on this computer (`localhost`, `127.0.0.1`) is
+always opened here: the cloud cannot reach it.
 
 ## When a page needs you
 
