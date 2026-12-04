@@ -20,7 +20,6 @@
 // stays exact) and still filtered when they land on a terminal. `--json` needs
 // no exception: JSON.stringify writes control characters as \u escapes.
 
-import { formatWithOptions } from "node:util";
 import { displayWidth, clipCells, bandLead } from "./cells.mjs";
 
 /** The SGR parameters paint() in commands.mjs uses: reset, bold, dim,
@@ -292,6 +291,8 @@ function consoleColours(stream) {
 function consoleThroughStreams() {
   const c = /** @type {any} */ (console);
   if (!process.versions.bun || c.__foldrunThroughStreams) return;
+  // Taken only here, on Bun: a node: import at the top is one more module for every session on Node (cli-code-light).
+  const { formatWithOptions } = /** @type {typeof import("node:util")} */ (process.getBuiltinModule("node:util"));
   /** @param {NodeJS.WriteStream} stream */
   const to = (stream) => (/** @type {unknown[]} */ ...args) => {
     stream.write(formatWithOptions({ colors: consoleColours(stream) }, ...args) + "\n");

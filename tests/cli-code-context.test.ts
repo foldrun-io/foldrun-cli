@@ -548,7 +548,7 @@ test("a cloud turn hands a pasted /re to the queued turn after it with its list 
     at = await t.until(/the agent is on it/, at);
     await t.type("second");
     await t.type("\t");
-    at = await t.until(/second · queued for after this turn \(1\)/, at);
+    at = await t.until(/second · queued: goes to the agent when this turn ends \(#\d+ of 1\)/, at);
     await t.type("\x1b[200~/re\x1b[201~");
     at = await t.until(/second · from the queue/, at, 20_000);
     const asked = /send it\? \[y\]es/.exec(t.out().slice(at));

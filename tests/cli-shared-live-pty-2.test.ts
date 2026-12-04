@@ -49,11 +49,11 @@ test("a line queued during a private turn never goes to the shared session; open
     t.send("y\r");
     at = await t.until(/Enter: tell the agent now/, at, 5_000);
     await new Promise((r) => setTimeout(r, 300));
-    // A follow-up queued for after this turn, then the shared session asked for while the turn runs.
+    // A follow-up queued: goes to the agent when this turn ends, then the shared session asked for while the turn runs.
     t.send("private follow-up");
     await new Promise((r) => setTimeout(r, 80));
     t.send("\t");
-    at = await t.until(/queued for after this turn/, at, 5_000);
+    at = await t.until(/queued: goes to the agent when this turn ends/, at, 5_000);
     await t.enter("/sessions shared");
     at = await t.until(/finish or stop the turn first/, at, 10_000);
     at = await t.until(/Follow-up done\./, at, 30_000);

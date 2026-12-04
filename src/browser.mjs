@@ -529,9 +529,14 @@ async function closeIfUnheld(ctx) {
   return false;
 }
 
-/** Whether this process used the window and no other session uses it now: then leaving may ask to close it. */
+/** Whether this process used the window, it is still running, and no other session uses it now: then leaving may ask
+ *  to close it. */
 export function windowOnlyMine() {
-  return Boolean(holding) && !othersHold(/** @type {NonNullable<typeof holding>} */ (holding).paths);
+  if (!holding) return false;
+  const paths = /** @type {NonNullable<typeof holding>} */ (holding).paths;
+  // No window running (none was opened, or the person closed it): nothing to ask about.
+  if (!liveRecord(paths)?.alive) return false;
+  return !othersHold(paths);
 }
 
 /** Close the window this process used, the person having said yes. True when it is closed or another session kept it. */

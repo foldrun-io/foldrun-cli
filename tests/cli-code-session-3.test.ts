@@ -212,17 +212,17 @@ test("a message queued with Tab while a turn runs is sent when that turn has fin
     t.send("second");
     await new Promise((r) => setTimeout(r, 60));
     t.send("\t");
-    at = await t.until(/⏭ second · queued for after this turn \(1\)/, at);
+    at = await t.until(/⏭ second · queued: goes to the agent when this turn ends \(#\d+ of 1\)/, at);
     t.send("third");
     await new Promise((r) => setTimeout(r, 60));
     t.send("\t");
-    at = await t.until(/⏭ third · queued for after this turn \(2\)/, at);
+    at = await t.until(/⏭ third · queued: goes to the agent when this turn ends \(#\d+ of 2\)/, at);
     t.send("oops");
     await new Promise((r) => setTimeout(r, 60));
     t.send("\t");
-    at = await t.until(/⏭ oops · queued for after this turn \(3\)/, at);
+    at = await t.until(/⏭ oops · queued: goes to the agent when this turn ends \(#\d+ of 3\)/, at);
     t.send("\t");
-    at = await t.until(/taken back from the queue \(2 left\)/, at);
+    at = await t.until(/editing queued message 3 — change it on your line; Tab puts it back \(2 more queued\)/, at);
     for (let i = 0; i < 4; i++) t.send("\x7f");
     await new Promise((r) => setTimeout(r, 60));
     // A tab inside pasted text is not a request to queue; the queue's own command acts at once.
@@ -233,7 +233,7 @@ test("a message queued with Tab while a turn runs is sent when that turn has fin
     t.send("drop me");
     await new Promise((r) => setTimeout(r, 60));
     t.send("\t");
-    at = await t.until(/⏭ drop me · queued for after this turn \(3\)/, at);
+    at = await t.until(/⏭ drop me · queued: goes to the agent when this turn ends \(#\d+ of 3\)/, at);
     t.send("/queue rm 3");
     await new Promise((r) => setTimeout(r, 60));
     t.send("\t");
@@ -255,7 +255,7 @@ test("a message queued with Tab while a turn runs is sent when that turn has fin
     t.send("never sent");
     await new Promise((r) => setTimeout(r, 60));
     t.send("\t");
-    at = await t.until(/⏭ never sent · queued for after this turn \(1\)/, at);
+    at = await t.until(/⏭ never sent · queued: goes to the agent when this turn ends \(#\d+ of 1\)/, at);
     t.send("\x03");
     at = await t.until(/the turn did not finish, so the queued message was not sent — it is on your line/, at, 30_000);
     at = await t.until(/\w ❯ never sent/, at);
@@ -308,7 +308,7 @@ test("a line typed and not sent when a turn ends stays on the input line through
     t.send("second");
     await new Promise((r) => setTimeout(r, 60));
     t.send("\t");
-    at = await t.until(/⏭ second · queued for after this turn \(1\)/, at);
+    at = await t.until(/⏭ second · queued: goes to the agent when this turn ends \(#\d+ of 1\)/, at);
     // Typed, never sent: the turn ends with it on the line.
     t.send("my draft");
     at = await t.until(/first done/, at, 30_000);
@@ -411,7 +411,7 @@ for (const how of ["typed", "dismissed", "pasted"] as const) {
       t.send("second");
       await new Promise((r) => setTimeout(r, 60));
       t.send("\t");
-      at = await t.until(/second · queued for after this turn \(1\)/, at);
+      at = await t.until(/second · queued: goes to the agent when this turn ends \(#\d+ of 1\)/, at);
       // Typed, never sent: "/re", the start of several commands — its list put away with Esc, or pasted.
       if (how === "pasted") t.send("\x1b[200~/re\x1b[201~");
       else t.send("/re");
@@ -432,7 +432,7 @@ for (const how of ["typed", "dismissed", "pasted"] as const) {
       else assert.equal(chosen, undefined, `no list for a line it was put away for: ${JSON.stringify(before.slice(-600))}`);
       t.send("\r");
       // Enter takes exactly what was shown: the chosen command, or the line as it is (no command by that name).
-      if (how === "typed") at = await t.until(new RegExp(`⏭ ${(chosen as string).replace("/", "\\/")} · runs after this turn`), at, 5_000);
+      if (how === "typed") at = await t.until(new RegExp(`⏭ ${(chosen as string).replace("/", "\\/")} · runs when this turn ends`), at, 5_000);
       else at = await t.until(/› \/re · runs now, beside the turn[\s\S]*\/re is not a command — did you mean/, at, 5_000);
       at = await t.until(/second done/, at, 30_000);
       // Never words for the agent.
@@ -2488,9 +2488,14 @@ test("FOL-636 on a terminal: tool tags in one column at the screen's width, a lo
     n = 0;
     t.send("agents\r");
     at = await t.until(/● Delegate explore · read a\.txt +· outside sandbox\r?\n\s+● Delegate explore · read it again +· outside sandbox\r?\n\s+◆ Started 2 agents here\r?\n/, at, 60_000);
-    at = await t.until(/◆ sub-agent explore · read a\.txt[\s\S]*?✓ The local agent explore returned · [^\n]*model call/, at, 60_000);
-    at = await t.until(/◆ sub-agent explore · read it again[\s\S]*?✓ The local agent explore returned · [^\n]*model call/, at, 60_000);
-    at = await t.until(/\w ❯ /, at, 60_000);
+    // They run side by side (4 Dec 2026): both start, then each returns, named by its job, in either order.
+    const from = at;
+    at = await t.until(/\w ❯ /, await t.until(/✓ The local agent explore returned · (?:read a\.txt|read it again) · [^\n]*model call[\s\S]*?✓ The local agent explore returned · (?:read a\.txt|read it again) · [^\n]*model call/, from, 60_000), 60_000);
+    const shown = t.out().slice(from, at);
+    for (const job of ["read a.txt", "read it again"]) {
+      assert.match(shown, new RegExp(`◆ sub-agent explore · ${job.replace(".", "\\.")}`), `${job} said started`);
+      assert.match(shown, new RegExp(`✓ The local agent explore returned · ${job.replace(".", "\\.")} · [^\\n]*model call`), `${job} said returned`);
+    }
 
     // A cloud job: "Started 1 agent in the cloud", its row, then what came of it first.
     phase = "cloud";
@@ -2697,4 +2702,56 @@ test("FOL-616: with no sandbox, only an allowlist of tools goes on — a tool no
   fs.symlinkSync(keys, path.join(project, "k"));
   assert.match(String(wallsDownRefusal(per, "Glob", { pattern: "k/*" })), /overlaps/, "a relative pattern's lead");
   assert.equal(wallsDownRefusal(per, "Grep", { pattern: keys, path: project }), null, "the text searched for is not a place");
+});
+
+test("↑ on an empty line takes back a message sent with Enter that the agent has not read, to edit; Enter sends the edit alone (owner, 4 Dec 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "u1", name: "Bash", input: { command: "sleep 4; echo slept" } }]),
+    () => sse([{ type: "text", text: "Finished." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-up/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-up", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "180" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("one\r");
+    at = await t.until(/sleep 4; echo slept[\s\S]*\[y\]es/, at, 30_000);
+    t.send("y\r");
+    at = await t.until(/desk ❯ Enter: tell the agent now/, at, 5_000);
+    await new Promise((r) => setTimeout(r, 300));
+    t.send("check the readme");
+    at = await t.until(/desk ❯ check the readme/, at, 5_000);
+    t.send("\r");
+    at = await t.until(/↳ check the readme · the agent reads it after what it is doing now/, at, 5_000);
+    await new Promise((r) => setTimeout(r, 200));
+    t.send("\x1b[A");
+    at = await t.until(/↑ check the readme · taken back to edit/, at, 5_000);
+    at = await t.until(/desk ❯ check the readme/, at, 5_000);
+    t.send(" and the license");
+    at = await t.until(/desk ❯ check the readme and the license/, at, 5_000);
+    t.send("\r");
+    at = await t.until(/↳ check the readme and the license · the agent reads it/, at, 5_000);
+    at = await t.until(/Finished\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    const sent = JSON.stringify(asked[1]?.messages ?? []);
+    assert.match(sent, /check the readme and the license/);
+    assert.equal((sent.match(/check the readme/g) ?? []).length, 1, "the taken-back message is not sent as well");
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
 });

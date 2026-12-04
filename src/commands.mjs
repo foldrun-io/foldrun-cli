@@ -23,7 +23,6 @@ import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { trace, traceProcess, turnTrace, plainUrl } from "./code-trace.mjs";
-import { overflowToCloud, memoryUsed, cloudAtMemory } from "./code-memory.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
@@ -20491,8 +20490,9 @@ const QUEUE_HINT = "Enter or Tab: queue it for after the turn (/queue)";
  * @param {{ add: (text: string) => boolean | string, back: () => string | null }} [queue] add: false when it was not taken (it stays on the line)
  * @param {string} [initial] what is on the line already
  * @param {boolean} [initialClosed] its list was put away (Esc) or it was pasted: no list until it changes
+ * @param {() => string | null} [takeBack] the last message sent with Enter that the agent has not read yet, taken back
  */
-function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = false) {
+function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = false, takeBack = undefined) {
   if (!codeInteractive || !process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") return { text: () => "", running: () => false, stop: async () => "", closedOn: () => null };
   const decoder = new StringDecoder("utf8");
   // A draft the keyboard was stopped on (a prompt came): drawn again as it was (FOL-306).
@@ -20637,9 +20637,15 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
       }
       // Inside a paste nothing is a key: its sequences and control characters are dropped, never moves (Codex).
       if (move === "pasted") closedFor = text;
-      else if (move === "up" && !pasted && queue && !text && (relist(), hits.length === 0) && queuedNow > 0) {
-        // ↑ on an empty line, no list open: the last queued message comes back to edit (as in other coding agents).
-        set(queue.back() ?? "");
+      else if (move === "up" && !pasted && !text && (relist(), hits.length === 0) && (takeBack || (queue && queuedNow > 0))) {
+        // ↑ on an empty line, no list open: the last message sent with Enter that the agent has not read yet comes back
+        // to edit (owner, 4 Dec 2026: "we cant edit a q in koder … by pressing [the] arrow"), else the last queued one
+        // (as in other coding agents). Enter sends it again.
+        const back = takeBack?.() ?? null;
+        if (back !== null) {
+          set(back);
+          console.log(`  ${c.grey("↑")} ${c.grey(clipLine(back))} ${c.dim("· taken back to edit: the agent had not read it · Enter sends it again")}`);
+        } else if (queue && queuedNow > 0) set(queue.back() ?? "");
       } else if ((move === "up" || move === "down") && !pasted) {
         // ↑/↓ choose in the list; with none open they are dropped, as before.
         relist();
@@ -20795,14 +20801,15 @@ function keepDraft(s, text, reader) {
  * @param {any} s
  * @param {() => void} onInt
  * @param {((text: string) => void) | undefined} onSend
+ * @param {(() => string | null) | undefined} [takeBack] the up arrow on an empty line takes back what Enter sent and was not read
  */
-function turnTypeAhead(s, onInt, onSend) {
+function turnTypeAhead(s, onInt, onSend, takeBack = undefined) {
   const draft = typeof s.typeAhead === "string" ? s.typeAhead : "";
   const fits = draft !== "" && [...draft].length <= TYPE_AHEAD_MAX;
   // A draft whose list was put away (Esc) or that was pasted keeps it away: an unchanged line never reopens a list
   // Enter could take a command from (Codex, FOL-494).
   const closed = fits && s.typeAheadClosed === draft;
-  const reader = startTypeAhead(onInt, onSend, queueOf(s), fits ? draft : "", closed);
+  const reader = startTypeAhead(onInt, onSend, queueOf(s), fits ? draft : "", closed, takeBack);
   if (fits && reader.running()) {
     s.typeAhead = "";
     s.typeAheadClosed = null;
@@ -24534,8 +24541,18 @@ async function codeLocalTurn(s, text) {
   };
   // Not during /compact (s.noSteer): that turn takes no message, so Enter queues (Codex).
   const onSend = steers && !s.noSteer ? onSendNow : undefined;
+  /** ↑ on an empty line: the last message sent with Enter that the engine has not taken yet leaves the turn and comes
+   *  back to the line. One the engine took is the agent's already and stays. */
+  const takeBackSent = () => {
+    for (let i = pending.length - 1; i >= 0; i--) {
+      if (!pending[i].sent) continue;
+      const [e] = pending.splice(i, 1);
+      return e.t;
+    }
+    return null;
+  };
   // Idle compaction reads no keys here: idleCompactNow holds the keyboard, and a key stops it.
-  let typeAhead = idle ? { text: () => "", running: () => false, stop: async (/** @type {boolean} */ _raw = false) => "", closedOn: () => null } : turnTypeAhead(s, onInt, onSend);
+  let typeAhead = idle ? { text: () => "", running: () => false, stop: async (/** @type {boolean} */ _raw = false) => "", closedOn: () => null } : turnTypeAhead(s, onInt, onSend, onSend ? takeBackSent : undefined);
   // The input line's hint, when the keyboard is read for this turn (FOL-325).
   const inputHint = () => (typeAhead.running() ? (onSend ? STEER_HINT : QUEUE_HINT) : "");
   // What is typed shows on the working line as it is typed, on every turn on this computer (FOL-306).
@@ -24883,6 +24900,8 @@ async function codeLocalTurn(s, text) {
     // and the run all read the same answer, so a call shown "here" never runs in the cloud or the other way round.
     /** @type {WeakMap<object, any>} */
     const routed = new WeakMap();
+    // Loaded with the turn, not at the start: an idle session stays under its module ceiling (cli-code-light).
+    const { overflowToCloud, memoryUsed, cloudAtMemory } = await import("./code-memory.mjs");
     const routeAgent = (/** @type {any} */ input) => {
       if (!input || typeof input !== "object") return input;
       if (routed.has(input)) return routed.get(input);

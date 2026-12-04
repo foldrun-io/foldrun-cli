@@ -133,7 +133,7 @@ test("a /command typed with Enter during a turn is never sent to the agent: /sta
     assert.equal(asked.length, 1, "/status ran while the turn was still on its command");
     // Changes the session: held for after the turn.
     await enter("/todos add write the tests");
-    at = await t.until(/⏭ \/todos add write the tests · runs after this turn \(1\)/, at, 5_000);
+    at = await t.until(/⏭ \/todos add write the tests · runs when this turn ends \(#\d+ of 1\)/, at, 5_000);
     // No such command: said back now, as at the prompt.
     await enter("/nosuch thing");
     at = await t.until(/\/nosuch is not a command/, at, 5_000);
@@ -158,9 +158,9 @@ test("a /command typed with Enter during a turn is never sent to the agent: /sta
     t.send("follow up");
     await new Promise((r) => setTimeout(r, 80));
     t.send("\t");
-    at = await t.until(/⏭ follow up · queued for after this turn \(1\)/, at);
+    at = await t.until(/⏭ follow up · queued: goes to the agent when this turn ends \(#\d+ of 1\)/, at);
     await enter("/todos add later");
-    at = await t.until(/⏭ \/todos add later · runs after this turn \(2\)/, at);
+    at = await t.until(/⏭ \/todos add later · runs when this turn ends \(#\d+ of 2\)/, at);
     t.send("\x03");
     at = await t.until(/the queued message was not sent — it is on your line; 1 more waits in the queue, each on its own, for after the next turn that finishes/, at, 30_000);
     at = await t.until(/\w ❯ follow up/, at);
@@ -217,7 +217,7 @@ test("FOL-390: three messages and a /command typed with Enter during a turn that
     await enter("first please");
     at = await t.until(/↳ first please/, at, 5_000);
     await enter("/todos add check it");
-    at = await t.until(/⏭ \/todos add check it · runs after this turn/, at, 5_000);
+    at = await t.until(/⏭ \/todos add check it · runs when this turn ends/, at, 5_000);
     await enter("second please");
     at = await t.until(/↳ second please/, at, 5_000);
     await enter("third please");
@@ -351,7 +351,7 @@ test("FOL-390: a queued message taken back with Tab does not move the others: wh
     t.send("queued early");
     await pause();
     t.send("\t");
-    at = await t.until(/⏭ queued early · queued for after this turn/, at, 5_000);
+    at = await t.until(/⏭ queued early · queued: goes to the agent when this turn ends/, at, 5_000);
     t.send("sent later");
     await pause();
     t.send("\r");
@@ -359,10 +359,10 @@ test("FOL-390: a queued message taken back with Tab does not move the others: wh
     t.send("taken back");
     await pause();
     t.send("\t");
-    at = await t.until(/⏭ taken back · queued for after this turn/, at, 5_000);
+    at = await t.until(/⏭ taken back · queued: goes to the agent when this turn ends/, at, 5_000);
     await pause(200);
     t.send("\t");
-    at = await t.until(/taken back from the queue/, at, 5_000);
+    at = await t.until(/editing queued message \d+ — change it on your line/, at, 5_000);
     await pause(200);
     t.send("\x03");
     at = await t.until(/did not get to your message/, at, 30_000);
@@ -421,11 +421,11 @@ test("FOL-390: a message sent with Enter during a turn started from the queue go
     t.send("ay message");
     await pause();
     t.send("\t");
-    at = await t.until(/⏭ ay message · queued for after this turn/, at, 5_000);
+    at = await t.until(/⏭ ay message · queued: goes to the agent when this turn ends/, at, 5_000);
     t.send("bee message");
     await pause();
     t.send("\t");
-    at = await t.until(/⏭ bee message · queued for after this turn/, at, 5_000);
+    at = await t.until(/⏭ bee message · queued: goes to the agent when this turn ends/, at, 5_000);
     at = await t.until(/Reply zero\./, at, 30_000);
     // A starts from the queue; while it runs, C is sent with Enter and the turn is stopped before the agent takes it.
     at = await t.until(/❯ ay message · from the queue \(1 more\)/, at, 30_000);
@@ -532,7 +532,7 @@ test("typing / during a turn opens the prompt's / list under the input line: /pe
     await key("/sta");
     at = await t.until(/❯ \/status/, at, 5_000);
     await key("\t");
-    assert.doesNotMatch(t.out().slice(at), /queued for after this turn|runs after this turn/, "Tab completed, it did not queue");
+    assert.doesNotMatch(t.out().slice(at), /queued: goes to the agent when this turn ends|runs when this turn ends/, "Tab completed, it did not queue");
     assert.ok(frameWith("/status ") || frameWith("/status"), "Tab put /status on the line");
     await key("\r");
     at = await t.until(/\/status · runs now, beside the turn/, at, 5_000);
