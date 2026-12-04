@@ -19535,7 +19535,7 @@ export async function runCloudSub(s, job, signal, h) {
       unsure = true;
       throw new Error(`${url} started no run it could name`);
     }
-    liveCloudRuns.set(id, { label: `cloud sub-agent ${job.agent}: ${job.description}`, startedAt: Date.now() });
+    liveCloudRuns.set(id, { label: `${job.agent}: ${job.description}`, startedAt: Date.now(), agent: true });
     h.say(`  ${c.grey("☁")} ${c.white(`cloud sub-agent ${plainText(job.agent)}`)} ${c.grey(`· ${id} ·`)} ${c.grey(clipLine(plainText(job.description)))}`);
     const t0 = Date.now();
     const run = await cloudRunSeer(url, flags, signal).finish(base, id);
@@ -20482,7 +20482,7 @@ const QUEUE_HINT = "Enter or Tab: queue it for after the turn (/queue)";
  * the last queued one back to edit.
  * @param {() => void} onInt
  * @param {(text: string) => void} [onSend]
- * @param {{ add: (text: string) => boolean, back: () => string | null }} [queue] add: false when it was not taken (it stays on the line)
+ * @param {{ add: (text: string) => boolean | string, back: () => string | null }} [queue] add: false when it was not taken (it stays on the line)
  * @param {string} [initial] what is on the line already
  * @param {boolean} [initialClosed] its list was put away (Esc) or it was pasted: no list until it changes
  */
@@ -20631,7 +20631,10 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
       }
       // Inside a paste nothing is a key: its sequences and control characters are dropped, never moves (Codex).
       if (move === "pasted") closedFor = text;
-      else if ((move === "up" || move === "down") && !pasted) {
+      else if (move === "up" && !pasted && queue && !text && (relist(), hits.length === 0) && queuedNow > 0) {
+        // ↑ on an empty line, no list open: the last queued message comes back to edit (as in other coding agents).
+        set(queue.back() ?? "");
+      } else if ((move === "up" || move === "down") && !pasted) {
         // ↑/↓ choose in the list; with none open they are dropped, as before.
         relist();
         if (hits.length) listAt = (listAt + (move === "up" ? -1 : 1) + hits.length) % hits.length;
@@ -20652,7 +20655,11 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
       else if (k === "\t" && queue && !pasted && tabAlone) {
         const t = text.trim();
         if (!t) set(queue.back() ?? "");
-        else if (queue.add(t)) set("");
+        else {
+          const r = queue.add(t);
+          if (typeof r === "string") set(r);
+          else if (r) set("");
+        }
       } else if (k === "\t") {
         // A space at the cursor, never two in a row (at the end: as before).
         if (text.slice(0, at) && !text.slice(0, at).endsWith(" ")) insert(" ");
@@ -20672,7 +20679,11 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
         // after it — commandDuringTurn decides which. With no session to run it (none set), it is held. The
         // queue's own commands act here and now, in the order typed with what is queued (Codex).
         const t = text.trim();
-        if (queue && QUEUE_LINE.test(t)) queue.add(t) && set("");
+        if (queue && QUEUE_LINE.test(t)) {
+          const r = queue.add(t);
+          if (typeof r === "string") set(r);
+          else if (r) set("");
+        }
         else if (turnCommand?.(t) === "beside") set("");
         else if (queue?.add(t)) set("");
       } else if ((k === "\r" || k === "\n") && onSend && alone && text.trim()) {
@@ -20842,7 +20853,7 @@ function queueTake(s, start, count = 1) {
 
 /** The queue's own commands, which act at once during a turn: /queue, /queue clear, /queue rm <n> — in any case,
  *  as the dispatcher reads a command's name (Codex). */
-const QUEUE_LINE = /^\/queue(?:\s+(clear|rm\s+(\d+)))?\s*$/i;
+const QUEUE_LINE = /^\/queue(?:\s+(clear|rm\s+(\d+)|edit\s+(\d+)))?\s*$/i;
 
 /** A line the prompt never keeps in its history: `/setup mcp add` is where a token gets pasted by mistake. */
 const MCP_ADD_LINE = /(?:^|\s)\/(?:setup\s+)?mcp\s+add\b/i;
@@ -20856,23 +20867,41 @@ const commandLine = (/** @type {string} */ t) => commandDuringTurn(t, () => true
  * @type {((line: string) => "beside" | "after") | null}
  */
 let turnCommand = null;
+/** The open session's queued messages, drawn as rows under the working row (owner, 4 Dec 2026: "be clearer"). @type {string[]} */
+let queuedItems = [];
+/** At most this many queued rows; the rest are counted on one more. */
+const QUEUE_ROWS_MAX = 3;
 
 /**
  * The session's queue of messages for after the turn, as the keys use it.
  * The same on this computer and in the cloud.
  */
-function queueOf(/** @type {any} */ s) {
+export function queueOf(/** @type {any} */ s) {
   const list = /** @type {string[]} */ (s.queue ??= []);
+  queuedItems = list;
   return {
     add(/** @type {string} */ t) {
       // The queue's own commands act now: queued behind what they are meant to cancel, they would be too late (Codex).
       const own = QUEUE_LINE.exec(t.trim().toLowerCase());
       if (own) {
+        // /queue edit N: that message comes back to the line to change; sent again (Tab or Enter), it goes back in its place.
+        if (own[3]) {
+          const i = Number(own[3]) - 1;
+          if (i < 0 || i >= list.length) {
+            console.log(`  ${c.dim(`nothing at ${own[3]} — ${list.length} queued`)}`);
+            return true;
+          }
+          const t = queueTake(s, i)[0] ?? "";
+          s.queueEditAt = i;
+          queuedNow = list.length;
+          console.log(`  ${c.grey("✎")} ${c.dim(`editing queued message ${i + 1} — change it on your line; Tab puts it back in its place`)}`);
+          return t;
+        }
         if (own[1] === "clear") console.log(`  ${c.grey("⏮")} ${c.dim(`dropped ${queueTake(s, 0, list.length).length} queued`)}`);
         else if (own[2]) {
           const i = Number(own[2]) - 1;
           console.log(`  ${c.grey("⏮")} ${c.dim(i >= 0 && i < list.length ? `dropped: ${clipLine(plainText(queueTake(s, i)[0] ?? ""))}` : `nothing at ${own[2]} — ${list.length} queued`)}`);
-        } else console.log(list.length ? list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.grey(clipLine(plainText(x)))}`).join("\n") : `  ${c.dim("nothing is queued")}`);
+        } else console.log(list.length ? `${list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.grey(clipLine(plainText(x)))}`).join("\n")}\n  ${c.dim("/queue edit N changes one · /queue rm N drops one · /queue clear drops all · ↑ on an empty line edits the last")}` : `  ${c.dim("nothing is queued")}`);
         queuedNow = list.length;
         return true;
       }
@@ -20893,17 +20922,24 @@ function queueOf(/** @type {any} */ s) {
       // The queue's typing order beside it (FOL-390); anything that changed the queue otherwise counts as before this.
       let ord = /** @type {number[]} */ (s.queueOrder ??= []);
       if (ord.length !== list.length) s.queueOrder = ord = list.map(() => 0);
-      list.push(t);
-      ord.push(++typedCount);
+      const at = typeof s.queueEditAt === "number" && s.queueEditAt >= 0 && s.queueEditAt <= list.length ? s.queueEditAt : list.length;
+      delete s.queueEditAt;
+      list.splice(at, 0, t);
+      ord.splice(at, 0, ++typedCount);
       queuedNow = list.length;
       // A /command held for the end of the turn is said as one (FOL-380): it runs, it is not sent.
-      console.log(`  ${c.grey("⏭")} ${c.grey(clipLine(t))} ${c.dim(`· ${commandLine(t) ? "runs after this turn" : "queued for after this turn"} (${list.length}) — Tab on an empty line takes it back`)}`);
+      console.log(`  ${c.grey("⏭")} ${c.grey(clipLine(t))} ${c.dim(`· ${commandLine(t) ? "runs when this turn ends" : "queued: goes to the agent when this turn ends"} (#${at + 1} of ${list.length}) — ↑ edits the last · /queue edit ${at + 1}`)}`);
       return true;
+    },
+    /** What is queued now, for the rows under the working row. */
+    items() {
+      return list;
     },
     back() {
       const t = list.length ? (queueTake(s, list.length - 1)[0] ?? null) : null;
+      if (t !== null) s.queueEditAt = list.length;
       queuedNow = list.length;
-      if (t !== null) console.log(`  ${c.grey("⏮")} ${c.dim(`taken back from the queue${list.length ? ` (${list.length} left)` : ""} — it is on your line again`)}`);
+      if (t !== null) console.log(`  ${c.grey("✎")} ${c.dim(`editing queued message ${list.length + 1} — change it on your line; Tab puts it back${list.length ? ` (${list.length} more queued)` : ""}`)}`);
       return t;
     },
   };
@@ -20945,8 +20981,15 @@ let tickerLead = "";
  * @type {Array<{ place: string, name?: string, jobs: Map<string, any> }>}
  */
 let jobSources = [];
-/** @type {Map<string, { label: string, startedAt: number }>} */
+/** @type {Map<string, { label: string, startedAt: number, agent?: boolean }>} */
 const liveCloudRuns = new Map();
+/**
+ * Sub-agents working on this computer now (the agent tool), a row each under the working row like a background job
+ * (owner, 4 Dec 2026: "show background agents"): before, only their lines scrolled past and nothing said one was running.
+ * @type {Map<string, { label: string, startedAt: number }>}
+ */
+const liveSubAgents = new Map();
+let subAgentSeq = 0;
 
 /**
  * Command calls running in the foreground now, by tool_use id (FOL-606): a row each while the call runs. Put in when the
@@ -20974,24 +21017,27 @@ export function releaseForeground(/** @type {unknown} */ id, /** @type {string} 
  * A job row's title, its place tag and the tag's colour (FOL-608): every job is "Run", its place a quiet tag. A job
  * source is { place: "sandbox" | "outside sandbox" | "cloud", name?: a sub-agent's name }.
  */
-export function jobWord(/** @type {{ place: string, name?: string }} */ src) {
-  const place = src.place === "outside sandbox" || src.place === "cloud" ? src.place : "sandbox";
+export function jobWord(/** @type {{ place: string, name?: string, agent?: boolean }} */ src) {
+  const place = src.place === "outside sandbox" || src.place === "cloud" || src.place === "here" ? src.place : "sandbox";
+  // A sub-agent is an Agent row, here or in the cloud, never a "Run".
+  if (src.agent) return { word: "Agent", rest: "", place, hue: c.cyan };
   return { word: toolTitle("Bash").title, rest: src.name ? ` · ${src.name}` : "", place, hue: c.violet };
 }
 
 /** The jobs to draw now: running ones only, oldest first. */
 export function liveJobs() {
-  /** @type {Array<{ place: string, name?: string, id: string, label: string, startedAt: number, key?: string }>} */
+  /** @type {Array<{ place: string, name?: string, id: string, label: string, startedAt: number, key?: string, agent?: boolean }>} */
   const out = [];
   for (const src of jobSources) for (const j of src.jobs.values()) if (j && !j.exit) out.push({ place: src.place, name: src.name, id: String(j.id ?? ""), label: String(j.command ?? ""), startedAt: Number(j.startedAt) || Date.now() });
-  for (const [id, r] of liveCloudRuns) out.push({ place: "cloud", id, label: r.label, startedAt: r.startedAt });
+  for (const [id, r] of liveCloudRuns) out.push({ place: "cloud", id, label: r.label, startedAt: r.startedAt, ...(r.agent ? { agent: true } : {}) });
+  for (const r of liveSubAgents.values()) out.push({ place: "here", id: "", label: r.label, startedAt: r.startedAt, agent: true });
   // Every foreground call has its own row, keyed by its id (the background start is never held, see holdForeground).
   for (const [id, f] of liveForeground) out.push({ place: f.place, id: "", label: f.label, startedAt: f.startedAt, key: id });
   return out.sort((a, b) => a.startedAt - b.startedAt);
 }
 
 /** At most this many job rows; the rest are counted on one more. */
-const JOB_ROWS_MAX = 3;
+const JOB_ROWS_MAX = 4;
 
 /** Where the cursor is in a typed text: the keyboard's own cursor when the text is the keyboard's, its end otherwise (FOL-348). */
 const caretIn = (/** @type {string} */ t) => (typeAheadCaret.text === t ? Math.min(typeAheadCaret.at, t.length) : t.length);
@@ -21184,7 +21230,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // A blank row above the working row, and one between it and the input line (owner, 26 Nov 2026: "we
     // need to add some spaces above where we write").
     // One row per background job, each with its own spinner, under the working row (FOL-343).
-    const jobs = jobsOn ? liveJobs() : [];
+    // Agents always have their rows (owner, 4 Dec 2026: "show background agents"); /status jobs off hides the commands'.
+    const jobs = liveJobs().filter((j) => jobsOn || j.agent === true);
     const jobLines = jobs.slice(0, JOB_ROWS_MAX).map((j, k) => {
       const spin = c.grey(frames[(frame + k * 3) % frames.length]);
       const when = tickerSecs((Date.now() - j.startedAt) / 1000);
@@ -21196,7 +21243,17 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       // The tag in the tag column, as the tool lines have it (FOL-636): padded, never wrapped (a drawn row is one row).
       return padToTag(`    ${spin} ${jw.hue(`${jw.word}${jw.rest}`)}${label ? `${c.grey(" · ")}${label}` : ""}${c.grey(tail)}`, jw.place, cols);
     });
-    if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides these`)}`);
+    if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides the commands`)}`);
+    // What is queued for after the turn, a row each (newest last), so it is never only a count.
+    if (queuedNow && queuedItems.length) {
+      const shown = queuedItems.slice(0, QUEUE_ROWS_MAX);
+      shown.forEach((q, k) => {
+        const lead = `    ⏭ ${k + 1} `;
+        const room = cols - displayWidth(lead) - 2;
+        jobLines.push(`    ${c.grey("⏭")} ${c.dim(String(k + 1))} ${c.grey(room > 8 ? clipCells(oneLine(plainText(q)), room) : "")}`);
+      });
+      jobLines.push(`      ${c.dim(`${queuedItems.length > QUEUE_ROWS_MAX ? `+${queuedItems.length - QUEUE_ROWS_MAX} more · ` : ""}queued for when this turn ends · ↑ edits the last · /queue lists, edits, drops`)}`);
+    }
     const jobTexts = jobLines.map((l) => plainText(l));
     // (TERM=dumb: the two rows it always had when a hint asked for them, no blank rows.)
     if (hintText || input) {
@@ -26313,7 +26370,17 @@ async function codeLocalTurn(s, text) {
               ...(s.localOnly === true ? [] : [{ name: SESSION_SEND_TOOL, description: sessionSendDescription(s.context), input_schema: SESSION_SEND_SCHEMA, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => sessionSendCall(s, input, ctx.signal) }]),
               // A job handed to a second conversation: on this computer, or run in the project's cloud sandbox.
               // Not offered when no sub-agent may be started (a held folder's, Codex r4): an empty list is no tool.
-              ...(turnAgents.length ? [{ name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => agentCall(input, ctx.signal) }] : []),
+              ...(turnAgents.length ? [{ name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
+                // A row under the working row while it works here (a cloud one has its own, by run id).
+                const j = /** @type {any} */ (agentJob(input, turnAgents, turnCloud));
+                const key = `sub${++subAgentSeq}`;
+                if (j && j.where === "here") liveSubAgents.set(key, { label: `${j.def.name}: ${j.description}`, startedAt: Date.now() });
+                try {
+                  return await agentCall(input, ctx.signal);
+                } finally {
+                  liveSubAgents.delete(key);
+                }
+              } }] : []),
               // A question for the person at the keyboard, the platform's ask_person shape (FOL-314); asked in decide.
               {
                 name: ASK_TOOL_LOCAL, description: ASK_DESCRIPTION_LOCAL, input_schema: ASK_SCHEMA_LOCAL,
@@ -26713,6 +26780,7 @@ async function codeLocalTurn(s, text) {
     // This turn's job lists are let go with it: a job its end killed is never drawn by a later ticker (Codex).
     jobSources = [];
     liveForeground.clear();
+    liveSubAgents.clear();
     // A job that finished and is being asked about (its patch) ends now the turn stopped: its result is waited
     // for, briefly, so its report and the kept patch go with the next message (Codex).
     const ending = cloudJobs.jobs.filter((j) => j.done && !j.settled).map((j) => j.finished);
@@ -28853,9 +28921,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The background jobs' rows under the working line (FOL-343): a choice of /status, as line and tips are.
       const want = /^jobs\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
-      if (!want) say(`the background jobs under the working line are ${prefs.jobs === false ? "hidden" : "shown"} · /status jobs ${prefs.jobs === false ? "on" : "off"}`);
+      if (!want) say(`the background commands under the working line are ${prefs.jobs === false ? "hidden" : "shown"} (agents always show) · /status jobs ${prefs.jobs === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, jobs: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
-      else say(want === "on" ? "background jobs shown — a row each under the working line: where it runs (here, outside the sandbox, cloud), what, for how long" : "background jobs hidden — for you, in every folder; the agent still has them");
+      else say(want === "on" ? "background jobs shown — a row each under the working line: where it runs (here, outside the sandbox, cloud), what, for how long" : "background commands hidden (agents still show) — for you, in every folder; the agent still has them");
       continue;
     }
     if (name === "/status" && /^line(\s|$)/i.test(rest)) {

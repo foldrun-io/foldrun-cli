@@ -254,9 +254,9 @@ test("/status jobs off hides the background jobs' rows under the working line, f
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/status jobs\r");
-    at = await t.until(/background jobs under the working line are shown · \/status jobs off/, at);
+    at = await t.until(/background commands under the working line are shown \(agents always show\) · \/status jobs off/, at);
     t.send("/status jobs off\r");
-    at = await t.until(/background jobs hidden/, at);
+    at = await t.until(/background commands hidden/, at);
     assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).jobs, false, "kept for the person");
     t.send("/status jobs on\r");
     at = await t.until(/background jobs shown/, at);
