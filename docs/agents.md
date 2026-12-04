@@ -89,7 +89,7 @@ the point of the week; a step that weighs two arguments and picks one is not.
 | field | |
 |---|---|
 | `tools` | the one grant list — built-in groups, exact SDK names, and your own tools |
-| `disallowedTools` | subtract from what it would otherwise have |
+| `disallowedTools` | subtract from what it would otherwise have, read the way `tools:` grants: a group by its name takes away what that group adds (`code` Bash; `write` Write and Edit, reading stays; `read` Read, Glob and Grep; `search`, `history`, `desks`, `ask`, `peers`, `text`, `symbols`, `install` the whole group); one of your own tools (a folder tool or a `scripts:` entry) by its name or `[[link]]`, and it is never set up, so its secrets are not loaded; an exact SDK name (`Bash`) as written |
 | `skills` | an allowlist. **Absent inherits every skill in scope**; `[]` withholds all of them. The platform's [gallery skills](tools#the-gallery--platform-maintained-tools-and-skills) (`modern-website`, `xlsx`, `pdf`, `data-analysis`, … — `foldrun gallery` lists them) come only by name |
 | `agents` | colleagues it may consult mid-run — an answer, no tools |
 | `subagents` | colleagues it may delegate a whole job to — own context, own tools, never more than its own ([below](#delegating-to-a-sub-agent)) |
