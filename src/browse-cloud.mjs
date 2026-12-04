@@ -8,7 +8,8 @@ import path from "node:path";
 
 const STEP_KINDS = ["click", "dblclick", "hover", "fill", "type", "press", "select", "check", "uncheck", "wait", "scroll", "goto", "back", "forward", "reload", "focus", "clear"];
 const STEPS_MAX = 5;
-const TIMEOUT_MS = 180_000;
+// The gateway may wait up to two minutes for a new browser machine, then 45 s for the page (FOL-718/719): room for both.
+const TIMEOUT_MS = 240_000;
 
 export const CLOUD_WEB_DEFINITION = {
   description: [
@@ -116,6 +117,9 @@ export async function cloudBrowse(o, body, signal) {
         "content-type": "application/json",
         "x-api-key": o.key,
         "idempotency-key": idem,
+        // FOL-719: the gateway may answer 200 at once and keep the line alive with whitespace while a browser
+        // machine starts; a failure then comes as an error object in that 200 body (read below).
+        "foldrun-keepalive": "json",
         ...(o.userAgent ? { "user-agent": o.userAgent } : {}),
       },
       body: JSON.stringify(body),
@@ -150,11 +154,14 @@ export async function cloudBrowse(o, body, signal) {
   } catch {
     /* not JSON */
   }
-  if (!res.ok) {
+  // A kept-alive reply (FOL-719) is 200 before its outcome is known: an error object in it is a refusal like any other.
+  const keptError = res.ok && j?.type === "error" && j?.error && typeof j.error === "object";
+  if (!res.ok || keptError) {
     const code = j?.error?.code ? String(j.error.code) : "";
     const msg = typeof j?.error?.message === "string" ? j.error.message : raw.slice(0, 300) || `HTTP ${res.status}`;
     const unknown = code === "outcome_unknown" || res.status === 502 && !code;
-    return { text: `the cloud browser refused (${res.status}${code ? ` ${code}` : ""}): ${msg}${unknown ? " — the outcome is unknown: the page may have been opened and paid for; not repeated" : ""}`, isError: true };
+    const why = keptError ? code || "error" : `${res.status}${code ? ` ${code}` : ""}`;
+    return { text: `the cloud browser refused (${why}): ${msg}${unknown ? " — the outcome is unknown: the page may have been opened and paid for; not repeated" : ""}`, isError: true };
   }
   if (!j || typeof j !== "object") return { text: "the cloud browser answered with something that is not a page — it may have run and cost; it was not repeated", isError: true };
   const at = typeof j.url === "string" ? j.url : String(body.url);
