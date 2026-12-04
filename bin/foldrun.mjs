@@ -708,7 +708,7 @@ Options
   --stream                  a2a call, a2a status: follow the task live over server-sent events (SendStreamingMessage, SubscribeToTask) when the agent's card says it streams
 
 Platform options (deploy, invoke, secrets, logs, keys)
-  --to <workspace>          deploy: the project on the platform to deploy to (default: the folder name); invoke, flow run, agent run, connect, secrets, storage, runs, logs, report: the project on the platform it acts on (report: else the run is looked for in each); flow add/show, agent link: edit or show the deployed copy instead of this folder; hook test: run the deployed hook on the platform; hook ls: list the deployed project's hooks and what they did lately; restore <ws>: the commit, date or age to put it back to (3d, 2026-09-28T14:00)
+  --to <workspace>          deploy: the project on the platform to deploy to (default: the folder name); invoke, flow run, agent run, connect, secrets, storage, runs, logs, report: the project on the platform it acts on; flow add/show, agent link: edit or show the deployed copy instead of this folder; hook test: run the deployed hook on the platform; hook ls: list the deployed project's hooks and what they did lately; restore <ws>: the commit, date or age to put it back to (3d, 2026-09-28T14:00)
   --tenant <name>           account to deploy into (default: default, local only)
   --data <dir>              the installation's data directory
   --url <url>               a running platform (or FOLDRUN_URL, or where you last signed in)

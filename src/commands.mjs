@@ -33286,6 +33286,10 @@ const LIMIT_TITLES = {
   compute_memory_gib: "memory at once",
   sandbox_vcpu: "vCPU in one sandbox",
   sandbox_memory_gib: "memory in one sandbox",
+  run_minutes: "one run, active at most",
+  fast_lane: "fast queue lane",
+  api_rate: "API rate",
+  storage_gb: "storage included",
 };
 const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max" };
 
@@ -33295,6 +33299,8 @@ function limitFigure(kind, v, unit) {
   if (v === "unlimited") return "unlimited";
   if (v === true) return "yes";
   if (v === false) return "no";
+  if (kind === "amount" && unit === "×") return `${v}×`;
+  if (kind === "amount" && unit === "minutes") return typeof v === "number" && v % 60 === 0 ? `${v / 60} h` : `${v} min`;
   if (kind === "amount") return `${v} ${unit ?? ""}`.trim();
   return kind === "minutes" ? `every ${v} min` : String(v);
 }
@@ -33344,6 +33350,7 @@ async function accountLimitsCmd(url, rest, flags) {
   const over = rows.filter((x) => x.over).map((x) => x.name);
   if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
   if ((r.limits ?? []).some((l) => l.waits === true)) console.log(`\n  ${c.dim("past an “at once” limit new work waits for one of yours to finish; it never fails")}`);
+  if ((r.limits ?? []).some((l) => l.name === "run_minutes")) console.log(`  ${c.dim("a run past its active time is stopped; time it is parked (an approval, a wait:, room to start) is not counted")}`);
   console.log(`\n  ${c.dim("* your plan · more room: foldrun billing plans")}\n`);
   return 0;
 }
@@ -35035,7 +35042,7 @@ async function apiVersionCmd(positional, flags) {
   const l = facts.limits ?? {};
   console.log(`\n  ${c.bold("API version")}  ${v.effective}  ${c.dim(v.pinned ? `pinned (current is ${v.current})` : "current — not pinned")}`);
   console.log(`  ${c.dim(`served: ${(v.supported ?? []).join(", ") || "—"} · each for ${v.supportMonths ?? "?"} months after the next · this CLI sends ${API_VERSION}`)}`);
-  if (l.perCredential) console.log(`  ${c.bold("rate limits")}  ${c.dim(`${l.plan} · per key ${l.perCredential.read} reads / ${l.perCredential.write} writes, per account ${l.perAccount?.read} / ${l.perAccount?.write} — every ${l.windowSeconds}s`)}`);
+  if (l.perCredential) console.log(`  ${c.bold("rate limits")}  ${c.dim(`${l.plan} · per key ${l.perCredential.read} reads / ${l.perCredential.write} writes, per account ${l.perAccount?.read} / ${l.perAccount?.write} — every ${l.windowSeconds}s${typeof l.multiple === "number" ? ` (${l.multiple}× the base, your plan's API rate)` : ""}`)}`);
   if (facts.usageHidden) console.log(`  ${c.bold("your use")}  ${c.dim("shown only to a member or key with every project")}`);
   else apiUsageLines(facts.usage);
   console.log(`\n  ${c.dim("foldrun api version pin YYYY-MM-DD · unpin")}\n`);

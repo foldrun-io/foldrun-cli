@@ -102,3 +102,57 @@ test("anything after limits is refused before any request", async () => {
   assert.match(r.out, /foldrun billing plans/);
   assert.equal(s.seen.length, 0);
 });
+
+test("run length and lane (slice 4): minutes as min or h, the lane as a switch, and that parked time is not counted", async () => {
+  const l = (m: number, fast: boolean) => ({ run_minutes: m, fast_lane: fast });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      plan: "pro",
+      limits: [
+        { name: "run_minutes", kind: "amount", unit: "minutes", per: "account", allowed: 120, used: null },
+        { name: "fast_lane", kind: "switch", per: "account", allowed: false, used: null },
+      ],
+      plans: { wallet: l(30, false), starter: l(30, false), pro: l(120, false), max: l(480, true) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /one run, active at most\s+—\s+2 h\s+30 min\s+30 min\s+2 h\s+8 h/);
+  assert.match(r.out, /fast queue lane\s+—\s+no\s+no\s+no\s+no\s+yes/);
+  assert.match(r.out, /time it is parked \(an approval, a wait:, room to start\) is not counted/);
+  assert.doesNotMatch(r.out, /over the plan/);
+});
+
+test("API rate (slice 5): a multiple of the base", async () => {
+  const r5 = (x: number) => ({ api_rate: x });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      plan: "pro",
+      limits: [{ name: "api_rate", kind: "amount", unit: "×", per: "account", allowed: 3, used: null }],
+      plans: { wallet: r5(1), starter: r5(1), pro: r5(3), max: r5(10) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /API rate\s+—\s+3×\s+1×\s+1×\s+3×\s+10×/);
+});
+
+test("storage included (slice 8): GB, 0 on the wallet", async () => {
+  const g = (x: number) => ({ storage_gb: x });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      plan: "starter",
+      limits: [{ name: "storage_gb", kind: "amount", unit: "GB", per: "account", allowed: 2, used: null }],
+      plans: { wallet: g(0), starter: g(2), pro: g(5), max: g(25) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /storage included\s+—\s+2 GB\s+0 GB\s+2 GB\s+5 GB\s+25 GB/);
+});
