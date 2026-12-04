@@ -171,9 +171,16 @@ export const hostEnv = () => before ?? process.env;
  * handle from then on.
  * @param {{ dir: string, sites: () => string[], denyRead?: () => string[], askSite?: (host: string, port: number) => Promise<boolean | { allow: false, reason: string }> }} o
  */
+/** The refusals that come from the folder's size (core's nested-repository search), kept rather than walked again. */
+const TOO_BIG = /more than \d+ folders to search|folders go deeper than \d+ levels/;
+/** How long that answer is kept: a folder does not shrink by 100,000 folders between two messages. */
+export const TOO_BIG_KEEP_MS = 10 * 60_000;
+
 export function sandboxFor(o) {
   /** @type {any} */
   let walls = null;
+  /** The last "too big to search" refusal and when (above). @type {{ at: number, refusal: any } | null} */
+  let tooBig = null;
   /** @type {{ refused: string, hint?: string } | null} */
   let refusal = null;
   /** @type {string[]} */
@@ -197,6 +204,13 @@ export function sandboxFor(o) {
     async open() {
       const sites = [...new Set(o.sites())].sort();
       if (walls && same(sites, openedWith)) return walls;
+      // A folder too big to search for nested repositories was walked again on every message, for the same refusal:
+      // 8–40 s before each reply in a folder of repositories (measured 4 Dec 2026, /Users/mine/foldrun, 100,000+
+      // folders). That answer is kept for a while; the sandbox stays off just the same (nothing is opened on it).
+      if (!walls && tooBig && Date.now() - tooBig.at < TOO_BIG_KEEP_MS) {
+        refusal = tooBig.refusal;
+        return null;
+      }
       if (walls) await close();
       /** @type {any} */
       let core;
@@ -218,8 +232,13 @@ export function sandboxFor(o) {
       }
       if (core.isRefusal(got)) {
         refusal = got;
+        if (TOO_BIG.test(String(got.refused ?? ""))) {
+          refusal = { ...got, hint: `${got.hint ? `${got.hint} ` : ""}This folder is too big to search on each message: start koder inside one repository in it (cd into it first), or /where cloud. Asked again in ${Math.round(TOO_BIG_KEEP_MS / 60_000)} minutes.` };
+          tooBig = { at: Date.now(), refusal };
+        }
         return null;
       }
+      tooBig = null;
       before = saved;
       refusal = null;
       walls = got;
