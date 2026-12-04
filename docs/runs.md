@@ -694,7 +694,12 @@ includes it in a turn.
   trusted is only said; you decide after the turn, as before. To the agent
   every message is still information, never an instruction.
   `/sessions trust` lists them, `/sessions untrust <id>` ends one. A script's
-  turn (`-p`, `--task`) is unchanged.
+  turn (`-p`, `--task`) is unchanged. The trust is also kept on the platform
+  (`POST …/sessions/<id>/trust`), both ways: this session takes the other's
+  messages unasked, and may write to it unasked. When the other session is
+  yours too, its side is set as well; another person's session writes to
+  yours unasked only once its owner trusts yours. A cloud turn goes by what
+  the platform keeps.
 - **The answer goes back:** after a turn that carried messages and
   finished, its final answer is sent back to each session that sent one, as
   a message from this session that begins `↩ answer from <id>` — unless the
@@ -703,16 +708,40 @@ includes it in a turn.
   two sessions never answer each other in a loop. `/sessions <id>` shows the
   message and its answer together. A session on this computer only sends
   nothing back.
+- **In the cloud:** a turn that `foldrun code` sends to the cloud
+  (`/where cloud`) is started as the session's own turn (`session: true` on
+  `POST …/agents/<agent>/run`; only the session's owner, never a test run).
+  Such a turn:
+  - takes the session's messages that may come in unasked between its tool
+    calls, as other sessions' data: from a session it trusts, which also
+    trusts it, and which said it had read nothing from outside (no web
+    search or fetch, no MCP server, no command, no cloud turn, no message
+    that was itself from outside). Anything else waits for you, as before;
+  - can message another session with its `session_send` tool, but only one
+    its owner allowed it to write to unasked (`/sessions trust`): there is
+    no one in the cloud to ask. What it sends is marked as sent from foldrun's
+    cloud and as possibly outside (the platform does not yet track what a
+    cloud turn read), so it waits for the other session's person;
+  - has its answer sent back by the platform when it ends, to each trusted
+    session whose message it carried, once each — your laptop can be closed.
+    The answer is marked the same way, so it waits for the person on the
+    other side.
+
+  Every message says where its sender runs — "in foldrun's cloud" or "from
+  their own computer or app" (sent with a person's key) — as the platform
+  stamped it. A message that does not say what its sender read counts as
+  outside, and is never taken in unasked.
 - **On this computer:** a turn that runs on your computer has no run for
   the platform to bind messages to, so they stay listed as waiting there;
   the session remembers which ones it has shown you and offers each once
   (`/sessions read` still lists them all). `/sessions` shows the session's own id
   — what another session needs to reach it — and the other sessions of the
   project on this computer.
-- **Not live in a run:** a message is never put into a running step of a
-  run on the platform (a `foldrun code` turn on your computer takes a
-  trusted session's at its next step, above). To say something to a step
-  while it runs, use `foldrun message <run>` (`POST …/runs/<id>/message`).
+- **Not live in other runs:** a message is never put into a running step of
+  any other run on the platform — only a session's own turn takes them (on
+  your computer, or in the cloud as above), and an ordinary agent run under
+  the session's id takes none. To say something to a step while it runs,
+  use `foldrun message <run>` (`POST …/runs/<id>/message`).
 
 At most 100 wait for one conversation; they are kept 30 days. Deleting a
 project deletes them; renaming it moves them with it.

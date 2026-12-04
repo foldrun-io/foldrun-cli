@@ -599,6 +599,10 @@ holding a colon followed by a space, which ends the value early:
 Quote it: `description: "the file format (…, ::: directives)"`. The
 message gives YAML's own error and its line.
 
+Frontmatter opens with a bare `---` line (trailing spaces are fine). A word
+after it, as in `---yaml` or `---json`, is refused the same way: the file is
+read as frontmatter that does not parse, so open it with `---` alone.
+
 A **skill** like that still runs: foldrun reads a skill by quoting such a
 value and trying again. But the dashboard editor and the source API refuse
 to save it, and other tools that read skills may not load it. When even the
