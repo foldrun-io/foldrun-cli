@@ -1001,9 +1001,12 @@ test("marginLines keeps line breaks, wraps by words under the width, keeps a lis
 test("marginLines: a deep indent stays inside the row, and a long run of combining marks wraps quickly (FOL-311, Codex)", async () => {
   const { marginLines, displayWidth } = await import("../src/code-session.mjs");
   for (const r of marginLines(" ".repeat(15) + "界abc", 10)) assert.ok(displayWidth(r) <= 10, JSON.stringify(r));
-  const t0 = Date.now();
+  // CPU time, not the clock: a loaded machine (other sessions' suites) made the clock fail it at 572 ms.
+  const c0 = process.cpuUsage();
   marginLines("a" + "́".repeat(16000) + " " + "b".repeat(200000), 40);
-  assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`);
+  const used = process.cpuUsage(c0);
+  const cpu = (used.user + used.system) / 1000;
+  assert.ok(cpu < 500, `took ${cpu} ms of CPU`);
 });
 
 test("a turn that did not finish always says why (FOL-426): the engine's own error, else what its ending means", async () => {
