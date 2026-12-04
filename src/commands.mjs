@@ -32993,15 +32993,23 @@ const LIMIT_TITLES = {
   scheduled_flows: "scheduled flows",
   schedule_min_minutes: "shortest schedule",
   a2a_publish: "publish over A2A",
+  runs_at_once: "runs at once",
+  koder_sessions_at_once: "cloud koder sessions at once",
+  browsers_at_once: "cloud browsers at once",
+  compute_vcpu: "vCPU at once",
+  compute_memory_gib: "memory at once",
+  sandbox_vcpu: "vCPU in one sandbox",
+  sandbox_memory_gib: "memory in one sandbox",
 };
 const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max" };
 
 /** A limit's figure as a person reads it. */
-function limitFigure(kind, v) {
+function limitFigure(kind, v, unit) {
   if (v === null || v === undefined) return "not set";
   if (v === "unlimited") return "unlimited";
   if (v === true) return "yes";
   if (v === false) return "no";
+  if (kind === "amount") return `${v} ${unit ?? ""}`.trim();
   return kind === "minutes" ? `every ${v} min` : String(v);
 }
 
@@ -33029,13 +33037,13 @@ async function accountLimitsCmd(url, rest, flags) {
   console.log(`\n  plan  ${r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : c.dim("none")}${r.on ? "" : c.dim(r.exempt ? " · this account is not held to plan limits" : " · plan limits are not switched on yet: nothing is limited")}`);
   if (r.problem) console.log(`  ${c.amber("!")} ${r.problem}`);
   const rows = (r.limits ?? []).map((l) => {
-    const over = l.kind === "count" && typeof l.used === "number" && typeof l.allowed === "number" && l.used > l.allowed;
+    const over = (l.kind === "count" || l.kind === "amount") && typeof l.used === "number" && typeof l.allowed === "number" && l.used > l.allowed;
     return {
       name: LIMIT_TITLES[l.name] ?? l.name,
-      used: l.used === null || l.used === undefined ? "—" : String(l.used),
-      yours: limitFigure(l.kind, l.allowed),
+      used: l.used === null || l.used === undefined ? "—" : l.kind === "amount" ? limitFigure(l.kind, l.used, l.unit) : String(l.used),
+      yours: limitFigure(l.kind, l.allowed, l.unit),
       over,
-      cells: tiers.map((t) => limitFigure(l.kind, r.plans?.[t]?.[l.name])),
+      cells: tiers.map((t) => limitFigure(l.kind, r.plans?.[t]?.[l.name], l.unit)),
     };
   });
   const w = Math.max(5, ...rows.map((x) => x.name.length));
@@ -33049,6 +33057,7 @@ async function accountLimitsCmd(url, rest, flags) {
   }
   const over = rows.filter((x) => x.over).map((x) => x.name);
   if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
+  if ((r.limits ?? []).some((l) => l.waits === true)) console.log(`\n  ${c.dim("past an “at once” limit new work waits for one of yours to finish; it never fails")}`);
   console.log(`\n  ${c.dim("* your plan · more room: foldrun billing plans")}\n`);
   return 0;
 }

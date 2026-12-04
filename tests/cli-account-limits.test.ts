@@ -52,6 +52,48 @@ test("--json is the document; limits not switched on and no plans sold are said"
   assert.match(n.out, /sells no plans/);
 });
 
+test("work at once (slice 2): runs, cloud koder sessions and browsers, and that past one work waits", async () => {
+  const w = (runs: number, koder: number, browsers: number) => ({ runs_at_once: runs, koder_sessions_at_once: koder, browsers_at_once: browsers });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      limits: [
+        { name: "runs_at_once", kind: "count", per: "account", waits: true, allowed: 2, used: 1 },
+        { name: "koder_sessions_at_once", kind: "count", per: "account", waits: true, allowed: 1, used: 0 },
+        { name: "browsers_at_once", kind: "count", per: "account", waits: true, allowed: 1, used: 1 },
+      ],
+      plans: { wallet: w(1, 1, 1), starter: w(2, 1, 1), pro: w(5, 3, 3), max: w(20, 10, 10) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /runs at once\s+1\s+2\s+1\s+2\s+5\s+20/);
+  assert.match(r.out, /cloud koder sessions at once\s+0\s+1\s+1\s+1\s+3\s+10/);
+  assert.match(r.out, /cloud browsers at once\s+1\s+1\s+1\s+1\s+3\s+10/);
+  assert.match(r.out, /new work waits for one of yours to finish; it never fails/);
+  assert.doesNotMatch(r.out, /over the plan/);
+});
+
+test("compute (slice 3): amounts in their units — the pool at once and one sandbox's most", async () => {
+  const c = (v: number, g: number, sv: number, sg: number) => ({ compute_vcpu: v, compute_memory_gib: g, sandbox_vcpu: sv, sandbox_memory_gib: sg });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      limits: [
+        { name: "compute_vcpu", kind: "amount", unit: "vCPU", per: "account", waits: true, allowed: 2, used: 1.5 },
+        { name: "sandbox_memory_gib", kind: "amount", unit: "GiB", per: "account", allowed: 4, used: null },
+      ],
+      plans: { wallet: c(2, 4, 2, 4), starter: c(2, 4, 2, 4), pro: c(8, 16, 4, 8), max: c(32, 64, 8, 32) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /vCPU at once\s+1\.5 vCPU\s+2 vCPU\s+2 vCPU\s+2 vCPU\s+8 vCPU\s+32 vCPU/);
+  assert.match(r.out, /memory in one sandbox\s+—\s+4 GiB\s+4 GiB\s+4 GiB\s+8 GiB\s+32 GiB/);
+});
+
 test("anything after limits is refused before any request", async () => {
   const s = await serve({});
   const r = await at(s.url, "account", "limits", "set");
