@@ -220,15 +220,20 @@ export async function foldersOver(dir, max = SEARCH_DIRS_MAX, width = 32) {
         } catch {
           continue;
         }
-        for await (const e of entries) {
-          // A repository's own .git is not searched by core (Codex: counting it could refuse a sandbox core opens).
-          if (!e.isDirectory() || e.name === ".git") continue;
-          if (++seen > max) {
-            over = true;
-            break;
+        try {
+          for await (const e of entries) {
+            if (over) break;
+            // A repository's own .git is not searched by core (Codex: counting it could refuse a sandbox core opens).
+            if (!e.isDirectory() || e.name === ".git") continue;
+            if (++seen > max) {
+              over = true;
+              break;
+            }
+            todo.push(path.join(d, e.name));
+            wake();
           }
-          todo.push(path.join(d, e.name));
-          wake();
+        } catch {
+          // A folder that stopped reading part way (a mount gone): core judges it, as any it cannot read.
         }
       } finally {
         busy--;

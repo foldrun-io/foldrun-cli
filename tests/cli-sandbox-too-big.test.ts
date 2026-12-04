@@ -37,6 +37,7 @@ test("a folder past the search's size is found without stopping the process; a s
     assert.equal(await foldersOver(d, 1000), false);
     assert.equal(await foldersOver(d, 50), true, "91 folders is over 50");
     for (let i = 0; i < 80; i++) fs.mkdirSync(path.join(d, ".git", "objects", `x${i}`), { recursive: true });
+    fs.writeFileSync(path.join(d, ".git", "HEAD"), "ref: refs/heads/main\n");
     assert.equal(await foldersOver(d, 100), false, "a repository's .git is not counted, as core does not search it");
     fs.symlinkSync(d, path.join(d, "loop"));
     assert.equal(await foldersOver(d, 1000), false, "links are not followed");
