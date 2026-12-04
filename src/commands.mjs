@@ -24498,7 +24498,7 @@ async function codeLocalTurn(s, text) {
   /** What the person typed during this turn, in order: sent into it with
    *  Enter (and not yet taken by the engine), or set aside when a question
    *  took the keyboard. What is left starts the next message (FOL-213). */
-  /** @type {Array<{ t: string, sent: boolean, n: number, at?: number }>} */
+  /** @type {Array<{ t: string, sent: boolean, n: number, at?: number, taken?: boolean }>} */
   const pending = [];
   /** Each entry's place in the order typed, so one given back goes back there. */
   let typedSeq = 0;
@@ -24519,7 +24519,7 @@ async function codeLocalTurn(s, text) {
     return taken.map((e) => e.t);
   };
   /** The last messages the engine took, until the model answers them. */
-  /** @type {Array<{ t: string, sent: boolean, n: number }> | null} */
+  /** @type {Array<{ t: string, sent: boolean, n: number, taken?: boolean }> | null} */
   let lastSteer = null;
   // Enter sends only to an engine that takes messages mid-turn: an older
   // @foldrun/core would leave them queued while saying they were sent (Codex).
@@ -24545,7 +24545,7 @@ async function codeLocalTurn(s, text) {
    *  back to the line. One the engine took is the agent's already and stays. */
   const takeBackSent = () => {
     for (let i = pending.length - 1; i >= 0; i--) {
-      if (!pending[i].sent) continue;
+      if (!pending[i].sent || pending[i].taken) continue;
       const [e] = pending.splice(i, 1);
       return e.t;
     }
@@ -24806,7 +24806,8 @@ async function codeLocalTurn(s, text) {
     } else turnSoFar.splice(unansweredAt);
     // Back where it was typed among what is waiting (Codex), still each its own message as sent: the turn's end puts
     // them in the queue one by one in the order typed, never joined into one draft (FOL-390, Codex).
-    pending.push(...lastSteer.map((e) => ({ ...e, sent: true })));
+    // Given back after the model had them: not "unread" for ↑ (Codex), which takes back only what was never taken.
+    pending.push(...lastSteer.map((e) => ({ ...e, sent: true, taken: true })));
     pending.sort((a, b) => a.n - b.n);
     unansweredAt = -1;
     lastSteer = null;

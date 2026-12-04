@@ -165,6 +165,16 @@ function liveRoots(paths) {
   try { cwd = fs.realpathSync(paths.work); } catch {}
   return [paths.chrome, path.join(os.tmpdir(), "foldrun-live", createHash("sha1").update(cwd).digest("hex").slice(0, 12))];
 }
+/** Whether a foldrun window runs from any of the places its record may be: its pid alive and our Chrome (or not known). */
+function windowRunning(paths) {
+  for (const root of liveRoots(paths)) {
+    let info;
+    try { info = JSON.parse(fs.readFileSync(path.join(root, "live-live", "live.json"), "utf8")); } catch { continue; }
+    if (!pidAlive(info?.pid)) continue;
+    if (ourChrome(info.pid, root) !== false) return true;
+  }
+  return false;
+}
 /** Whether a process runs: one the system will not let us signal (EPERM) runs too — only "no such process" is gone. */
 const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (err) { return /** @type {NodeJS.ErrnoException} */ (err)?.code === "EPERM"; } };
 /** One path, as the computer compares them: Windows ignores letter case. */
@@ -534,8 +544,9 @@ async function closeIfUnheld(ctx) {
 export function windowOnlyMine() {
   if (!holding) return false;
   const paths = /** @type {NonNullable<typeof holding>} */ (holding).paths;
-  // No window running (none was opened, or the person closed it): nothing to ask about.
-  if (!liveRecord(paths)?.alive) return false;
+  // No window running (none was opened, or the person closed it): nothing to ask about. Every place a record may be,
+  // and its pid must be our Chrome on that profile, not a number since reused (Codex); unknown counts as running.
+  if (!windowRunning(paths)) return false;
   return !othersHold(paths);
 }
 
