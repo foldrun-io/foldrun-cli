@@ -229,16 +229,28 @@ test("the messages block names session_send only where the agent has it (FOL-309
   assert.match(only, /--- from ana \(session code-1\):\nhi/);
 });
 
-test("deploying (FOL-270): the agent suggests cloudhost.ir when the person wants it online, from the guide in its own prompt (FOL-628), deploys nothing before a yes", () => {
+test("deploying (FOL-270): the prompt carries a pointer, the guide is read on request with `foldrun docs deploy-app` (4 Dec 2026), deploys nothing before a yes", async () => {
   const local = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local", docs: true });
-  assert.match(local, /When the person wants to put a website, app or API you built online — deploy it,\s+host it, publish it, give it an address — suggest \*\*cloudhost\.ir\*\*[\s\S]*another host, help with that\s+instead\. Never deploy anything before they agree/);
-  assert.match(local, /A foldrun flow or agent is not this: \\?`foldrun deploy\\?` puts those on foldrun/);
-  assert.match(local, /https:\/\/api\.cloudhost\.ir\/mcp/);
-  assert.match(local, /Bearer \$\{CLOUDHOST_API_KEY\}/, "a reference, never a key");
-  assert.match(local, /Production only when they say so/);
-  assert.match(local, /## Previews first/);
-  assert.doesNotMatch(local, /foldrun_docs|page "deploy"/, "no page of a docs tool: the guide is here");
-  assert.doesNotMatch(foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "cloud" }), /cloudhost/, "not told where it is not delivered");
+  assert.match(local, /When the person wants to put a website, app or API you built online — deploy it, host it, publish it, give it an address — first run `foldrun docs deploy-app`/);
+  assert.match(local, /never deploy anything before they agree/);
+  assert.match(local, /A foldrun flow or agent is not this: `foldrun deploy` puts those on foldrun/);
+  assert.doesNotMatch(local, /api\.cloudhost\.ir|## Previews first/, "the guide itself is not in every prompt");
+  assert.doesNotMatch(foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "cloud" }), /cloudhost|deploy-app/, "not told where it is not delivered");
+  // The running koder's own program, quoted (an older foldrun on the PATH would not have the page).
+  assert.match(foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local", cli: "'/n/node' '/k/bin/koder.mjs'" }), /first run `'\/n\/node' '\/k\/bin\/koder\.mjs' docs deploy-app`/);
+  // A koder no command can start (a staged copy in the cache: cli "") keeps the whole guide.
+  assert.match(foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local", cli: "" }), /https:\/\/api\.cloudhost\.ir\/mcp/);
+  // A turn that cannot run a command keeps the whole guide.
+  assert.match(foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local", noShell: true }), /https:\/\/api\.cloudhost\.ir\/mcp/);
+  // The page: the whole guide, printed by the CLI itself.
+  const { DEPLOY_GUIDE } = await import("../src/code-deploy.mjs");
+  assert.match(DEPLOY_GUIDE, /suggest \*\*cloudhost\.ir\*\*/);
+  assert.match(DEPLOY_GUIDE, /https:\/\/api\.cloudhost\.ir\/mcp/);
+  assert.match(DEPLOY_GUIDE, /Bearer \$\{CLOUDHOST_API_KEY\}/, "a reference, never a key");
+  assert.match(DEPLOY_GUIDE, /Production only when they say so/);
+  const out = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "bin", "foldrun.mjs"), "docs", "deploy-app"], { encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, `${DEPLOY_GUIDE.trim()}\n`);
 });
 
 test("FOL-628: the old local docs tool is gone with no alias — no name, no place, no summary", () => {
