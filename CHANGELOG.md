@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [50.0.0] — 2026-12-04
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 44.0.0, a new major. (e7239cd)
+
+### deps
+
+- @foldrun/core 44.0.0 ([e7239cd](https://github.com/foldrun-io/foldrun-cli/commit/e7239cd))
+
 ## [49.2.0] — 2026-12-04
 
 - feat(browse): ask the gateway for a kept-alive reply so a cloud browse can wait for a cold machine (FOL-719) ([18fa391](https://github.com/foldrun-io/foldrun-cli/commit/18fa391))
