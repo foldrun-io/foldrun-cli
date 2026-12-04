@@ -48,7 +48,8 @@ import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentSe
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
-import { defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
+import { envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, BRANDS } from "./site.mjs";
+import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt } from "./money.mjs";
 
 // NO_COLOR (no-color.org) turns the escapes off — for a log file, a CI
@@ -2623,6 +2624,9 @@ function promptVisibleNow(question) {
 // should not shadow the credentials file with nothing.
 const env = (name) => process.env[name] || undefined;
 
+/** Whether the person typed `koder` (bin/koder.mjs), not the `foldrun` shim. */
+export const runsAsKoder = () => /** @type {any} */ (globalThis)[Symbol.for("foldrun.entry")] === "koder";
+
 /**
  * The profile a command acts as. In order: --profile by name; else, when a
  * URL is named (--url, FOLDRUN_URL), the current profile if it is on that
@@ -2785,7 +2789,20 @@ function refusedHint(url, flags) {
 const remoteUrl = (flags) =>
   (typeof flags.profile === "string" ? chosenProfile(flags)?.url : undefined) ??
   apiOfAlias(flags.url ?? env("FOLDRUN_URL"), flags) ??
-  flags.url ?? env("FOLDRUN_URL") ?? defaultPlatform() ?? undefined;
+  flags.url ?? env("FOLDRUN_URL") ?? siteForOutsideKey(flags) ?? defaultPlatform() ?? siteUrlWhenNothingElse(flags);
+
+/** A key given from outside (--token, FOLDRUN_TOKEN) with KODER_SITE: that site, not the saved profile's
+ *  platform — the profile's credential is not the one sent, so its address must not be either (Codex). */
+function siteForOutsideKey(/** @type {any} */ flags) {
+  return typeof flags.profile !== "string" && (typeof flags.token === "string" || env("FOLDRUN_TOKEN")) ? envSiteUrl() : undefined;
+}
+
+/** KODER_SITE (src/site.mjs) as the platform when nothing else names one — no --url, FOLDRUN_URL or
+ *  signed-in profile — so a script with KODER_SITE and FOLDRUN_TOKEN reaches its site. Never ahead of
+ *  the profile `koder use` chose: which account a command acts as stays the person's choice (Codex). */
+function siteUrlWhenNothingElse(/** @type {any} */ flags) {
+  return typeof flags.profile === "string" ? undefined : envSiteUrl();
+}
 
 /** A named address that is the acting profile's dashboard (`app`): that
  *  profile's API, where its calls go (21 Nov 2026). Else undefined — the
@@ -2904,7 +2921,9 @@ async function signedInAddresses(url, token, account) {
   // to one the CLI's own list does not approve: the profile keeps the API's
   // main name, and routes.mjs uses the front while the API names it.
   const front = (/** @type {string} */ other) => isFrontHost(other) || (!!groupOf(other) && groupOf(other)?.main !== originOfUrl(other));
-  const checked = async (other) => !front(other) && (await bound(other)) && (await same(other));
+  // From a brand's own address (foldrun.io, cloudagent.ir), a key moves only to another address of that
+  // brand written into this CLI (src/routes.mjs) — never to one a server named alone (Codex).
+  const checked = async (other) => !front(other) && keyMayMove(url, other) && (await bound(other)) && (await same(other));
   // Signed in at a front itself: kept at the API's main name when the key answers there.
   const atFront = groupOf(url) && groupOf(url)?.main !== originOfUrl(url) ? /** @type {string} */ (groupOf(url)?.main) : null;
   const api = atFront && (await same(atFront)) ? atFront : urls?.api && urls.api !== url && (await checked(urls.api)) ? urls.api : url;
@@ -4324,15 +4343,31 @@ const localWhere = (/** @type {any} */ s, /** @type {any[]} */ more = []) => ({
   mcp: (/** @type {string} */ tool) => String([...more, ...(s.mcp?.tools?.() ?? [])].find((t) => t?.name === tool)?.place ?? ""),
 });
 
+/** The site a session's header names (owner, 4 Dec 2026: banner and links follow the signed-in site): the
+ *  brand the server named for the profile, else the platform address's own (src/site.mjs). Decided once,
+ *  at the session's start; foldrun.io when it cannot be read. */
+let shownSite = /** @type {string | null} */ (null);
+function koderFrom(/** @type {any} */ flags = {}) {
+  if (!shownSite) {
+    try {
+      const p = typeof flags.token === "string" || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
+      shownSite = shownBrand(remoteUrl(flags), p?.brand).site;
+    } catch {
+      shownSite = BRANDS.foldrun.site;
+    }
+  }
+  return `koder from ${shownSite}`;
+}
+
 /** foldrun code's header: a framed panel, its title in the brand sweep. */
 function codeHeader(/** @type {Array<[string, string, string]>} */ rows) {
   const cols = process.stdout.columns || 80;
   // Too narrow for a frame: the same rows, unframed (Codex).
-  if (cols < 40) return [`  ${c.bold(c.sweep(`◆ koder from foldrun.io ${CLI_VERSION}`))}`, ...rows.map(([k, painted, plain]) => `  ${c.grey(k.padEnd(7))} ${displayWidth(plain) <= cols - 11 ? painted : c.white(clipCells(plain, cols - 11))}`)].join("\n");
+  if (cols < 40) return [`  ${c.bold(c.sweep(`◆ ${koderFrom()} ${CLI_VERSION}`))}`, ...rows.map(([k, painted, plain]) => `  ${c.grey(k.padEnd(7))} ${displayWidth(plain) <= cols - 11 ? painted : c.white(clipCells(plain, cols - 11))}`)].join("\n");
   const inner = Math.min(64, cols - 6);
   // │ + 2 spaces + the label in 7 and a space + the value + a space + │ = inner + 2.
   const room = inner - 11;
-  const title = ` ◆ koder from foldrun.io ${CLI_VERSION} `;
+  const title = ` ◆ ${koderFrom()} ${CLI_VERSION} `;
   const top = `  ${c.grey("╭─")}${c.bold(c.sweep(title))}${c.grey(`${"─".repeat(Math.max(0, inner - displayWidth(title) - 1))}╮`)}`;
   const body = rows.map(([k, painted, plain]) => {
     const fits = displayWidth(plain) <= room;
@@ -6750,20 +6785,51 @@ async function sayModelAccess(url, token) {
     const me = await remoteCall(url, { token, quiet: true }, "/v1/me");
     const m = me?.actor?.modelAccess;
     if (m && me.modelsUrl) console.log(`  ${c.dim(`this sign-in also calls foldrun's models (${modelAccessLine(m)}) — foldrun code uses it as is`)}`);
+    return me;
   } catch {
     /* said nothing: the sign-in itself stands */
+    return null;
   }
 }
 
+/**
+ * Where a bare sign-in goes when nothing names a platform (no --url, FOLDRUN_URL or profile): the site
+ * koder belongs to (src/site.mjs — KODER_SITE, the saved site, a silent guess), never a question.
+ */
+async function siteToSignIn() {
+  const r = await resolveSite();
+  if (r.wanted) console.log(`  ${c.dim(`${BRANDS[r.wanted].site} has no API address in this koder yet — signing in at ${BRANDS[r.brand].site}, the same platform`)}`);
+  return platformOf(r.brand);
+}
+
+/**
+ * After a sign-in: the team's home brand. The platform's word when it gives one (`brand` on the answer
+ * or /v1/me; not sent yet on 4 Dec 2026), else the brand of the address signed in at. Saved as the site
+ * for next time (only foldrun's or CloudAgent's own addresses: dev and self-hosted say nothing about
+ * it), and kept on the profile when the server said it.
+ * @returns {string | null} the server's brand, to keep on the profile
+ */
+function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers) {
+  const said = answers.map(brandFromServer).find(Boolean) ?? null;
+  const brand = said ?? brandOfUrl(at);
+  if (brand) saveSite(brand, "sign-in");
+  // The server's brand that is not where this koder signed in: said, and used next time once koder may
+  // reach it (routes.mjs BRAND_APIS). No key is moved now.
+  if (said && brandOfUrl(at) && said !== brandOfUrl(at)) console.log(`  ${c.dim(`this team's home is ${BRANDS[said].name} (${BRANDS[said].site})`)}`);
+  return said;
+}
+
 async function login(flags) {
-  const url = normaliseUrl(flags.url ?? env("FOLDRUN_URL") ?? defaultPlatform() ?? DEFAULT_PLATFORM);
+  // KODER_SITE (or no profile yet): the site decides where the sign-in starts; else the profile's platform, as ever.
+  const url = normaliseUrl(flags.url ?? env("FOLDRUN_URL") ?? (process.env.KODER_SITE ? await siteToSignIn() : (defaultPlatform() ?? (await siteToSignIn()))));
 
   if (typeof flags.token === "string") {
     // Verify before storing: a wrong key stored is a wrong key on every
     // later command, each failing one step further from the cause.
     const me = await remoteCall(url, { token: flags.token, quiet: true }, "/v1/me");
     const at = await signedInAddresses(url, flags.token, me.account);
-    const name = saveCredential(at.url, { token: flags.token, email: me.actor.email ?? null, account: me.account, role: me.role, ...(at.app ? { app: at.app } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
+    const brand = noteHomeBrand(at.url, [me]);
+    const name = saveCredential(at.url, { token: flags.token, email: me.actor.email ?? null, account: me.account, role: me.role, ...(at.app ? { app: at.app } : {}), ...(brand ? { brand } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
     console.log(`\n  ${c.green("✓")} signed in to ${c.bold(at.url)} as ${me.actor.email ?? me.actor.label ?? "an API key"} ${c.dim(`(${me.account}, ${me.role})`)}`);
     if (at.app) console.log(`  ${c.dim(`the API is ${at.url}; pages open at ${at.app}`)}`);
     await sayModelAccess(at.url, flags.token);
@@ -6816,10 +6882,14 @@ async function login(flags) {
       // The one API (21 Nov 2026): a platform with an API address of its own
       // gets this machine's calls there; its dashboard stays for pages.
       const at = await signedInAddresses(url, poll.token, poll.account);
-      const name = saveCredential(at.url, { token: poll.token, email: poll.email, account: poll.account, role: poll.role, minted: true, ...(at.app ? { app: at.app } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
+      // Kept before anything else is asked: a key minted and not stored is a key lost.
+      const said = brandFromServer(poll);
+      const name = saveCredential(at.url, { token: poll.token, email: poll.email, account: poll.account, role: poll.role, minted: true, ...(at.app ? { app: at.app } : {}), ...(said ? { brand: said } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
       console.log(`\n  ${c.green("✓")} signed in to ${c.bold(at.url)} as ${poll.email} ${c.dim(`(${poll.account}, ${poll.role})`)}`);
       if (at.app) console.log(`  ${c.dim(`the API is ${at.url}; pages open at ${at.app}`)}`);
-      await sayModelAccess(at.url, poll.token);
+      const homeBrand = noteHomeBrand(at.url, [poll, await sayModelAccess(at.url, poll.token)]);
+      // Named only by /v1/me: kept on the profile too, as the poll's would have been (Codex).
+      if (homeBrand && homeBrand !== said) setProfileBrand(name, homeBrand, { url: at.url, account: poll.account });
       console.log("");
       console.log(`  ${c.dim(`Stored as the account "${name}" in ${credentialsShown()}. \`foldrun accounts\` lists every account signed in here; \`foldrun use ${name}\` switches.`)}\n`);
       return 0;
@@ -7173,7 +7243,7 @@ async function doctor(flags) {
   }
   // Set or unset, never the value: two of these are a key and a proxy URL
   // that may carry one.
-  line(true, "env", ["FOLDRUN_URL", "FOLDRUN_TOKEN", "FOLDRUN_TIMEOUT", "HTTPS_PROXY"].map((v) => (env(v) ? `${v} set` : c.dim(`${v} unset`))).join(" · "));
+  line(true, "env", ["FOLDRUN_URL", "KODER_SITE", "FOLDRUN_TOKEN", "FOLDRUN_TIMEOUT", "HTTPS_PROXY"].map((v) => (process.env[v] ? `${v} set` : c.dim(`${v} unset`))).join(" · "));
   // What on this computer would get in the way, with the fix (FOL-481).
   const { localFaults, causeOf, causeOfStatus, clockSkewSeconds } = await import("./net-causes.mjs");
   const fixLine = (/** @type {{ fix: string }} */ f) => console.log(`  ${" ".repeat(12)}${c.dim("fix:")} ${f.fix}`);
@@ -26653,6 +26723,8 @@ async function* stdinMessages() {
  *  every line to be written before it exits (Codex: a 1 MiB result was cut at
  *  64 KiB on a pipe when the bin exited straight after the write). */
 async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<string, any>} */ flags, /** @type {any} */ layout) {
+  shownSite = null;
+  koderFrom(flags);
   const fmt = flags["output-format"];
   if (fmt !== "json" && fmt !== "stream-json") return codeCmdInner(positional, flags, layout, null);
   // stdout is JSON only: no working line, whose controls would go past the redirect (Codex).
@@ -26786,7 +26858,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // computer, unless --cloud says so (Codex: no silent upload).
   if (typeof flags.task === "string" && mode === "local" && flags.local !== true && !onlyHere) throw new Error("this folder works on this computer — say where this script's turn runs: --local -p (here; file changes only with --yes) or --cloud -p (a copy goes to the cloud)");
   if (asking && flags.local !== true && !onlyHere && flags.cloud !== true && !(continuing && mode)) {
-    console.log(`\n  ${c.bold(c.sweep("◆ koder from foldrun.io"))}\n`);
+    console.log(`\n  ${c.bold(c.sweep(`◆ ${koderFrom(flags)}`))}\n`);
     // Three answers (owner, 24 Nov 2026: "it has to have 3 options and the where allows to change" — FOL-263),
     // the same list as /where, the last one ticked.
     const before = mode === "cloud" ? "cloud" : mode === "local" ? (localOnly ? "local-only" : "local") : null;
@@ -27118,7 +27190,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // so a client may wait for a result before it sends the next (Codex).
       const fromStdin = flags.task === "\u0000stdin";
       const tasks = fromStdin ? stdinMessages() : (async function* () { yield String(flags.task).trim(); })();
-      console.log(`\n  ${c.bold("koder from foldrun.io")} ${c.dim(plainText(`· the ${agent} agent · project ${ws} · ${homeTilde(dir)} · session ${s.context}`))}\n`);
+      console.log(`\n  ${c.bold(koderFrom(flags))} ${c.dim(plainText(`· the ${agent} agent · project ${ws} · ${homeTilde(dir)} · session ${s.context}`))}\n`);
       await resolvePending(s, "follow");
       for await (const task of tasks) {
         // A script's turn is part of the session too: the cloud is told what the
@@ -28334,7 +28406,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (flags.timeout !== undefined && flags.timeout !== true) args.push("--timeout", String(flags.timeout));
       // The session's settings as they are now, not as it was started (Codex): the sandbox on or off, strict approvals.
       /** @type {Record<string, string | null>} */
-      const envNow = { [HANDED_OVER]: null, FOLDRUN_CODE_SANDBOX: s.sandboxOff === true ? "off" : null, FOLDRUN_CODE_STRICT: s.strict === true ? "1" : null };
+      const envNow = { [HANDED_OVER]: null, FOLDRUN_CODE_SANDBOX: s.sandboxOff === true ? "off" : null, FOLDRUN_CODE_STRICT: s.strict === true ? "1" : null, FOLDRUN_ENTRY: runsAsKoder() ? "koder" : null };
       const up = stagedUpdate(CLI_VERSION);
       console.log(`  ${c.dim(`starting foldrun${up?.ready ? ` ${up.version}` : " again"} — the same conversation (${plainText(s.context)})`)}\n`);
       remember();

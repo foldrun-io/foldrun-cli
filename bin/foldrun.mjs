@@ -91,6 +91,24 @@ const ownVersion = () => {
   }
 };
 
+// Which program the person typed (owner, 4 Dec 2026: `koder` is the one program, `foldrun` a shim for
+// one release; foldrun-infra/docs/cloudagent-koder-plan.md §2). bin/koder.mjs says so on globalThis —
+// in-process, so a newer staged copy this one hands over to below reads it too, and a command an agent
+// runs never inherits it. FOLDRUN_ENTRY=koder is the same word from a process koder starts again
+// (/update restart); taken out of the environment at once.
+const ENTRY = Symbol.for("foldrun.entry");
+// Set only when an installed copy hands over to this one (staged): read before self-update.mjs takes it.
+const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
+{
+  const said = process.env.FOLDRUN_ENTRY;
+  delete process.env.FOLDRUN_ENTRY;
+  if (said === "koder") /** @type {any} */ (globalThis)[ENTRY] = "koder";
+  // Typed as foldrun (the shim). Said before the hand-over below, so a newer staged copy knows this
+  // launcher is of this release or later — only a launcher from before says nothing at all (Codex).
+  // Only the launcher says it: a staged copy handed over to keeps what its launcher said, or nothing.
+  if (!handedOverFrom) /** @type {any} */ (globalThis)[ENTRY] ??= "foldrun";
+}
+
 // A newer foldrun staged by the auto-update (~/.foldrun/versions/<v>,
 // src/self-update.mjs) runs this command instead, in this same process and
 // before this copy hooks anything process-wide: it reads process.argv as
@@ -120,6 +138,53 @@ const ownVersion = () => {
 // Before anything prints: a platform's text never writes escape sequences to
 // a person's terminal (src/terminal.mjs). Pipes and files are untouched.
 guardTerminal();
+
+let asKoder = /** @type {any} */ (globalThis)[ENTRY] === "koder";
+// bin/koder.mjs hands over the words as typed; the copy that runs — a newer staged one too — splits
+// them into a verb or the coding agent with its OWN verb list, so a verb a later release adds works
+// from an older installed koder (Codex).
+const RAW = Symbol.for("foldrun.koderRaw");
+if (asKoder && /** @type {any} */ (globalThis)[RAW]) {
+  /** @type {any} */ (globalThis)[RAW] = false;
+  const { koderArgs } = await import("../src/koder-args.mjs");
+  const { argv, note } = koderArgs(process.argv.slice(2));
+  if (note && process.stderr.isTTY) process.stderr.write(`  ${note}\n`);
+  process.argv.splice(2, process.argv.length, ...argv);
+}
+// An install from before this release hands over with its own words and no word about who it is: its
+// koder put "code" in front of everything (`koder deploy` arrives as `code deploy`), the same words as
+// `foldrun code deploy`. Nothing here can tell the two apart for sure (the shell's `$_` is a hint that a
+// child inherits — Codex), so a verb is never run from them: `code <verb>` with no such folder stops,
+// naming both ways out, until the install is renewed; `code --help` alone shows all of it. Only in a
+// staged copy (versions/<v>/node_modules/foldrun).
+const stagedHere = /[\\/]versions[\\/]\d+\.\d+\.\d+[^\\/]*[\\/]node_modules[\\/]foldrun[\\/]bin$/.test(HERE);
+const legacyCode = /** @type {any} */ (globalThis)[ENTRY] === undefined && Boolean(handedOverFrom) && stagedHere && process.argv[2] === "code";
+// Spelling only (help, the session's header): the shell's word when it says koder, and the restart's mark.
+const shellSaid = path.basename(String(process.env._ ?? "")).replace(/\.(cmd|ps1|exe)$/i, "");
+if (legacyCode && shellSaid === "koder") {
+  asKoder = true;
+  /** @type {any} */ (globalThis)[ENTRY] = "koder";
+}
+if (legacyCode && process.argv[3] !== undefined) {
+  const { PLATFORM_VERBS } = await import("../src/koder-args.mjs");
+  const w = process.argv[3];
+  let folder = false;
+  try {
+    folder = fs.statSync(path.resolve(w)).isDirectory();
+  } catch {}
+  if (process.argv.length === 4 && (w === "--help" || w === "-h")) process.argv.splice(2, 1);
+  else if (PLATFORM_VERBS.has(w) && w !== "code" && !folder) {
+    // The verb alone: what followed may hold a key the shell expanded (`login --token "$T"` — Codex).
+    process.stderr.write(`  ✗ ${w} is not a folder here. For the command, renew this install so koder knows its verbs — npm i -g foldrun@latest — then koder ${w} …, or now foldrun ${w} …, with the same words after it\n`);
+    await exitDrained(2);
+  } else if (w === "code" && !folder) process.argv.splice(2, 1);
+}
+// `foldrun` is now called koder: said once, on stderr, to a person at a terminal (a script's output and
+// `--version`, which the update's own check reads, are untouched); then the same command runs. Not for
+// an older install's koder handing over (legacyCode): that person already typed koder.
+if (!asKoder && !(legacyCode && shellSaid !== "foldrun") && !["--version", "-v"].includes(String(process.argv[2])) && (process.stderr.isTTY || process.env.FOLDRUN_FORCE_TTY === "1")) {
+  process.stderr.write("  foldrun is now called koder: the same words after koder do the same (koder alone opens the coding agent); foldrun goes in a coming release\n");
+}
 
 // Node warns about stripping types from a package without "type": "module".
 // True, and not the user's problem — they asked to run an agent.
@@ -670,8 +735,25 @@ work without one. \`foldrun login\` is for the hosted platform, or your own.`;
  *  `foldrun --help | less` (and the test reading it) at 65536 bytes. */
 const printAndExit = (/** @type {string} */ text) => new Promise(() => process.stdout.write(text + "\n", () => process.exit(0)));
 
+/** What `koder --help` adds on top: the program first, then every verb as `koder <verb>`. */
+const KODER_HEAD = `koder — the coding agent, and the platform behind it (foldrun, CloudAgent)
+
+  koder [dir]               open the coding agent in this folder (or dir) — the flags under koder [dir] below
+  koder -p "<task>"         one turn, for a script
+  koder <verb>              the platform: login, deploy, check, run, eval, keys, team, secrets… — all below
+  koder ./<folder>          the agent in a folder that has a verb's name (koder ./docs)
+  koder --version           this koder's version
+`;
+
+/** The help as the person's program spells it. */
+const helpText = (/** @type {string} */ text, whole = false) => {
+  if (!asKoder) return text;
+  return (whole ? `${KODER_HEAD}\n` : "") + asKoderText((whole ? text.replace(/^foldrun — agents are just folders\n/, "The platform — agents are just folders\n") : text).replaceAll("`foldrun --help`", "`koder --help`").replace(/^\s*koder \[dir\]\s+the short name for foldrun code[^\n]*\n/m, ""));
+};
+const { asKoder: asKoderText } = asKoder ? await import("../src/koder-args.mjs") : { asKoder: (/** @type {string} */ t) => t };
+
 if (!command || command === "--help" || command === "-h") {
-  await printAndExit(HELP);
+  await printAndExit(helpText(HELP, true));
 }
 
 // Flags first, so the workspace is known before anything loads the core:
@@ -750,7 +832,7 @@ if (promptLater && flags.task === undefined && !(flags.help === true || rest.inc
 // lines and exits 0 — no platform is contacted, no file is touched.
 if (flags.help === true || rest.includes("-h") || command === "help") {
   const which = command === "help" ? positional[0] : command;
-  await printAndExit(helpFor(which));
+  await printAndExit(helpText(helpFor(which), !which));
 }
 
 /** The lines of HELP about one command: its `foldrun <command>` usage lines

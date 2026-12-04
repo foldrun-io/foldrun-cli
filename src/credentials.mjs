@@ -406,6 +406,20 @@ export function setProfileWorkspace(name, workspace, expect = {}) {
   });
 }
 
+/** Keep the team's home brand on a profile (src/site.mjs), when it is still the account and platform it
+ *  was read for. Returns the profile, or null. */
+export function setProfileBrand(name, brand, expect = {}) {
+  return locked(() => {
+    const { current, profiles } = readCredentials();
+    if (!profiles[name]) return null;
+    if (expect.url && normaliseUrl(profiles[name].url) !== normaliseUrl(expect.url)) return null;
+    if (expect.account && profiles[name].account !== expect.account) return null;
+    profiles[name] = { ...profiles[name], brand };
+    write(current, profiles);
+    return { ...profiles[name], name };
+  });
+}
+
 /** All of them, newest sign-in last. */
 export function listProfiles() {
   const { current, profiles } = readCredentials();

@@ -1,0 +1,253 @@
+// Which site this computer belongs to — foldrun (foldrun.io) or CloudAgent (cloudagent.ir) — without
+// asking the person (owner, 4 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §3). One `koder` serves
+// both; only the platform it signs in to and the name it shows differ. First answer wins:
+//
+//   1. KODER_SITE (foldrun.io | cloudagent.ir), for scripts and CI. FOLDRUN_URL, when set, still names a
+//      platform outright and wins over all of this (the callers read it first).
+//   2. The saved site: site.json in foldrun's config folder (src/dirs.mjs), written by the installer
+//      (scripts/install.sh) or by the last sign-in.
+//   3. A silent guess when nothing is set: foldrun.io unreachable and CloudAgent's API reachable →
+//      cloudagent.ir; else the time zone Asia/Tehran or a Persian system language → cloudagent.ir; else
+//      foldrun.io.
+//   4. After a sign-in, the server's word about the team's home brand corrects it (saved for next time).
+//
+// A brand with no API address in src/routes.mjs (BRAND_APIS) is not open: every step above lands on
+// foldrun.io instead, and no credential goes anywhere new. cloudagent.ir's list is empty until the
+// owner names its hosts.
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { foldrunDirs } from "./dirs.mjs";
+import { BRAND_APIS, DASHBOARDS, FRONTS, originOf } from "./routes.mjs";
+
+/** What a person reads for each brand. Protocol names (FOLDRUN_* variables, the Foldrun-Version header,
+ *  rule ids) stay as they are. */
+export const BRANDS = Object.freeze({
+  foldrun: Object.freeze({ id: "foldrun", name: "foldrun", site: "foldrun.io", home: "https://foldrun.io", dashboard: "https://dash.foldrun.io", docs: "https://docs.foldrun.io" }),
+  cloudagent: Object.freeze({ id: "cloudagent", name: "CloudAgent", site: "cloudagent.ir", home: "https://cloudagent.ir", dashboard: "https://dash.cloudagent.ir", docs: "https://docs.cloudagent.ir" }),
+});
+
+/** @typedef {keyof typeof BRANDS} BrandId */
+/** @typedef {Readonly<Record<string, readonly string[]>>} Apis */
+/** @type {Apis} */
+const OWN_APIS = BRAND_APIS;
+
+/** The site names KODER_SITE and the installer take. */
+export const SITE_NAMES = Object.freeze(Object.values(BRANDS).map((b) => b.site));
+
+/** The brand a site name, brand id or an address on a brand's own host names; null for anything else. */
+export function brandOfSite(/** @type {unknown} */ word) {
+  if (typeof word !== "string") return null;
+  const w = word.trim().toLowerCase();
+  for (const b of Object.values(BRANDS)) if (w === b.site || w === b.id) return /** @type {BrandId} */ (b.id);
+  return null;
+}
+
+/** Whether koder may use a brand's platform: it has an API address built into routes.mjs. */
+export const brandOpen = (/** @type {string} */ id, /** @type {Apis} */ apis = OWN_APIS) => Array.isArray(apis[id]) && apis[id].length > 0;
+
+/** The brand that is used for `id`: itself when open, else foldrun (always open). */
+export const usable = (/** @type {string | null | undefined} */ id, /** @type {Apis} */ apis = OWN_APIS) => (id && id in BRANDS && brandOpen(id, apis) ? /** @type {BrandId} */ (id) : "foldrun");
+
+/** Where a bare sign-in starts for a brand: foldrun's dashboard (as `foldrun login` always did), or the
+ *  first API address routes.mjs lists for another brand. */
+export function platformOf(/** @type {string} */ id, /** @type {Apis} */ apis = OWN_APIS) {
+  const b = usable(id, apis);
+  return b === "foldrun" ? BRANDS.foldrun.dashboard : /** @type {string} */ (apis[b][0]);
+}
+
+/** The brand an address belongs to by its host: a brand's API, one of its fronts, or its dashboard.
+ *  Anything else (dev, a self-hosted platform) is null. */
+export function brandOfUrl(/** @type {unknown} */ url, /** @type {Apis} */ apis = OWN_APIS, /** @type {Apis} */ fronts = FRONTS, /** @type {Readonly<Record<string, string>>} */ dashboards = DASHBOARDS) {
+  const o = originOf(url);
+  if (!o) return null;
+  const api = Object.hasOwn(dashboards, o) ? dashboards[o] : o;
+  for (const [id, list] of Object.entries(apis)) {
+    for (const main of list) {
+      const own = Object.hasOwn(fronts, main) ? fronts[main] : [];
+      if (api === main || own.includes(api)) return /** @type {BrandId} */ (id);
+    }
+  }
+  return null;
+}
+
+/** Whether a key signed in at `from` may be kept at `to` instead (the API a dashboard names): from a
+ *  brand's own address, only to an address of the same brand built into routes.mjs; from anywhere else
+ *  (dev, self-hosted), the caller's own checks decide. */
+export function keyMayMove(/** @type {unknown} */ from, /** @type {unknown} */ to) {
+  const b = brandOfUrl(from);
+  return b === null || brandOfUrl(to) === b;
+}
+
+// ------------------------------------------------------------- the saved site
+
+/** site.json in the config folder: what the installer or the last sign-in said. */
+export const siteFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).config), "site.json");
+
+/** The saved site, or null when there is none or it cannot be read. @returns {{ brand: BrandId, by: string, at?: string } | null} */
+export function readSavedSite(env = process.env) {
+  try {
+    const j = JSON.parse(fs.readFileSync(siteFile(env), "utf8"));
+    const brand = brandOfSite(j?.site);
+    return brand ? { brand, by: typeof j.by === "string" ? j.by : "?", ...(typeof j.at === "string" ? { at: j.at } : {}) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Save the site (0600, written whole then renamed). Never throws: a folder that cannot be written keeps
+ *  the old answer. @param {string} id @param {string} by */
+export function saveSite(id, by, env = process.env) {
+  const b = BRANDS[/** @type {BrandId} */ (id)];
+  if (!b) return false;
+  const file = siteFile(env);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const tmp = path.join(path.dirname(file), `.site.${process.pid}.${crypto.randomBytes(4).toString("hex")}`);
+    fs.writeFileSync(tmp, JSON.stringify({ site: b.site, by, at: new Date().toISOString() }) + "\n", { mode: 0o600, flag: "wx" });
+    fs.renameSync(tmp, file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ------------------------------------------------------------- the guess
+
+/** The system's time zone and languages, as Node and the environment say them. */
+export function systemHints(env = process.env) {
+  /** @type {string[]} */
+  const langs = [];
+  for (const k of ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"]) if (env[k]) langs.push(...String(env[k]).split(":"));
+  let tz = env.TZ || "";
+  try {
+    const o = Intl.DateTimeFormat().resolvedOptions();
+    tz ||= o.timeZone ?? "";
+    if (o.locale) langs.push(o.locale);
+  } catch {}
+  return { tz, langs };
+}
+
+const persian = (/** @type {string} */ l) => /^fa([-_.@]|$)/i.test(l.trim());
+
+/**
+ * Can `origin` be reached at all? A credential-free GET of /v1/version, cut at `seconds`.
+ * @param {string} origin @param {{ fetchImpl?: typeof fetch, seconds?: number }} [o]
+ */
+export async function reachable(origin, o = {}) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), (o.seconds ?? 3) * 1000);
+  try {
+    const res = await (o.fetchImpl ?? fetch)(`${origin}/v1/version`, { signal: ctl.signal, redirect: "manual" });
+    await res.body?.cancel().catch(() => {});
+    return res.status > 0 && res.status < 500;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/**
+ * The guess when nothing names a site. Asks the network only when CloudAgent is open (has an API address
+ * in routes.mjs): today it is not, so this is foldrun.io at once, offline.
+ * @param {{ apis?: Record<string, readonly string[]>, fronts?: Record<string, readonly string[]>, probe?: (origin: string) => Promise<boolean>, hints?: { tz: string, langs: string[] } }} [o]
+ * @returns {Promise<{ brand: BrandId, why: string }>}
+ */
+export async function guessSite(o = {}) {
+  /** @type {Apis} */
+  const apis = o.apis ?? OWN_APIS;
+  if (!brandOpen("cloudagent", apis)) return { brand: "foldrun", why: "cloudagent.ir has no API address in this release" };
+  /** @type {Apis} */
+  const fronts = o.fronts ?? FRONTS;
+  const probe = o.probe ?? ((/** @type {string} */ x) => reachable(x));
+  const foldrunUp = await probe(apis.foldrun[0]);
+  if (!foldrunUp) {
+    const ca = apis.cloudagent.flatMap((m) => [m, ...(Object.hasOwn(fronts, m) ? fronts[m] : [])]);
+    for (const at of ca) if (await probe(at)) return { brand: "cloudagent", why: "foldrun.io did not answer and cloudagent.ir did" };
+  }
+  const h = o.hints ?? systemHints();
+  if (h.tz === "Asia/Tehran" || h.tz === "Iran") return { brand: "cloudagent", why: "the time zone is Asia/Tehran" };
+  if (h.langs.some(persian)) return { brand: "cloudagent", why: "the system language is Persian" };
+  return { brand: "foldrun", why: "the default" };
+}
+
+// ------------------------------------------------------------- in order
+
+/**
+ * KODER_SITE's brand, or null when it is not set. A value koder does not know is refused, never guessed
+ * around: a script that names a site must get that site.
+ */
+export function envSite(env = process.env) {
+  const raw = env.KODER_SITE;
+  if (!raw) return null;
+  const b = brandOfSite(raw);
+  if (!b) throw new Error(`KODER_SITE=${JSON.stringify(raw)} is not a site koder knows — ${SITE_NAMES.join(" or ")}`);
+  return b;
+}
+
+/**
+ * The site, in the order above (FOLDRUN_URL aside: the callers read it first). `brand` is what is used —
+ * always an open one; `wanted` is what was asked for when that was a brand not open yet.
+ * @param {{ env?: NodeJS.ProcessEnv, guess?: boolean, apis?: Record<string, readonly string[]>, guesser?: typeof guessSite }} [o]
+ * @returns {Promise<{ brand: BrandId, by: "KODER_SITE" | "saved" | "guess" | "default", why?: string, wanted?: BrandId }>}
+ */
+export async function resolveSite(o = {}) {
+  const env = o.env ?? process.env;
+  /** @type {Apis} */
+  const apis = o.apis ?? OWN_APIS;
+  const pick = (/** @type {BrandId} */ b, /** @type {"KODER_SITE" | "saved" | "guess" | "default"} */ by, /** @type {string} */ why = "") => {
+    const u = usable(b, apis);
+    return { brand: u, by, ...(why ? { why } : {}), ...(u !== b ? { wanted: b } : {}) };
+  };
+  const fromEnv = envSite(env);
+  if (fromEnv) return pick(fromEnv, "KODER_SITE");
+  const saved = readSavedSite(env);
+  if (saved) return pick(saved.brand, "saved", `saved by the ${saved.by}`);
+  if (o.guess === false) return pick("foldrun", "default");
+  const g = await (o.guesser ?? guessSite)({ apis });
+  return pick(g.brand, "guess", g.why);
+}
+
+/** KODER_SITE as an address, for the places that read FOLDRUN_URL: where a sign-in to that site starts.
+ *  Undefined when it is not set. Throws on a site koder does not know. */
+export function envSiteUrl(env = process.env) {
+  const b = envSite(env);
+  return b ? platformOf(b) : undefined;
+}
+
+/**
+ * The brand a person sees for a platform address: the brand the server named for the profile (kept at
+ * sign-in), else the address's own brand, else the saved site's, else foldrun.
+ * @param {unknown} url @param {unknown} [profileBrand]
+ */
+export function shownBrand(url, profileBrand, env = process.env) {
+  if (typeof profileBrand === "string" && profileBrand in BRANDS) return BRANDS[/** @type {BrandId} */ (profileBrand)];
+  const byUrl = brandOfUrl(url);
+  if (byUrl) return BRANDS[byUrl];
+  if (!url) {
+    /** @type {BrandId | null} */
+    let b = null;
+    try {
+      b = envSite(env);
+    } catch {}
+    b ??= readSavedSite(env)?.brand ?? null;
+    if (b) return BRANDS[usable(b)];
+  }
+  return BRANDS.foldrun;
+}
+
+/**
+ * The team's home brand as the platform says it, read optionally: `brand`, `homeBrand` or `team.brand` on
+ * a sign-in or /v1/me answer. The platform does not send it yet (4 Dec 2026); null until it does.
+ * @param {any} answer
+ * @returns {BrandId | null}
+ */
+export function brandFromServer(answer) {
+  for (const v of [answer?.brand, answer?.homeBrand, answer?.team?.brand]) {
+    const b = brandOfSite(v);
+    if (b) return b;
+  }
+  return null;
+}
