@@ -102,7 +102,10 @@ const weigh = (f: string): Weight => JSON.parse(fs.readFileSync(f, "utf8"));
 const CEILING = {
   // 2 Dec 2026: 60 → 66. The start-of-session sweep (#465, src/code-sweep.mjs, loaded lazily after the prompt)
   // took CI's idle count to 61; still nothing of NEVER below.
-  idle: { modules: 66, heapMb: 40, rssMb: 160 },
+  // 5 Dec 2026: 66 → 67. Crash reports (#590, src/code-feedback.mjs) load at the session's start on purpose: a crash
+  // is written down synchronously in uncaughtExceptionMonitor, and a writer imported only then runs after the process
+  // has already exited (Codex measured it), so the report would be lost.
+  idle: { modules: 67, heapMb: 40, rssMb: 160 },
   // 4 Dec 2026: 80 → 82. koder's site (src/site.mjs, 253 lines, nothing new under it) is read by
   // commands.mjs; CI's turn count went to 81. Still nothing of NEVER below.
   turn: { modules: 82, heapMb: 60, rssMb: 200 },
