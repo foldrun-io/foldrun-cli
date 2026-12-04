@@ -585,6 +585,7 @@ test("the slots' lock is the operating system's: a paused holder keeps it howeve
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path.join(slots, "slots.lock.db"))});
     db.exec("BEGIN EXCLUSIVE");
+    globalThis.held = db; // kept reachable: Bun (JSC) collects an unreferenced database and its finalizer lets go of the lock
     process.stdout.write("held");
     setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => holder.stdout.once("data", r));
@@ -611,6 +612,7 @@ test("while a paused process holds the slots' lock: a stop ends the wait at once
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path.join(slots, "slots.lock.db"))});
     db.exec("BEGIN EXCLUSIVE");
+    globalThis.held = db; // kept reachable: Bun (JSC) collects an unreferenced database and its finalizer lets go of the lock
     process.stdout.write("held");
     setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => holder.stdout.once("data", r));
@@ -648,6 +650,7 @@ test("a hold is written even while a paused process holds the lock, and frees th
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path.join(slots, "slots.lock.db"))});
     db.exec("BEGIN EXCLUSIVE");
+    globalThis.held = db; // kept reachable: Bun (JSC) collects an unreferenced database and its finalizer lets go of the lock
     process.stdout.write("held");
     setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => holder.stdout.once("data", r));
@@ -680,6 +683,7 @@ test("waiting for the lock leaves no abort listener behind", async () => {
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path.join(slots, "slots.lock.db"))});
     db.exec("BEGIN EXCLUSIVE");
+    globalThis.held = db; // kept reachable: Bun (JSC) collects an unreferenced database and its finalizer lets go of the lock
     process.stdout.write("held");
     setTimeout(() => process.exit(0), 600);`], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => holder.stdout.once("data", r));

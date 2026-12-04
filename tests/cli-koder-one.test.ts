@@ -395,9 +395,9 @@ function fakePlatform(brand: string | undefined) {
   });
 }
 
-const spawnCli = (args: string[], env: NodeJS.ProcessEnv) =>
+const spawnCli = (args: string[], env: NodeJS.ProcessEnv, runtimeArgs: string[] = []) =>
   new Promise<{ code: number; out: string }>((resolve) => {
-    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(ROOT, "bin", "koder.mjs"), ...args], { env });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [...runtimeArgs, path.join(ROOT, "bin", "koder.mjs"), ...args], { env });
     let out = "";
     child.stdout.on("data", (b) => (out += b));
     child.stderr.on("data", (b) => (out += b));
@@ -466,7 +466,9 @@ test("a key from outside with KODER_SITE goes to that site, never the saved prof
   const home = tmp("koder-site-key-");
   try {
     assert.equal((await spawnCli(["login", "--url", p.url, "--token", "key_ca"], baseEnv({ FOLDRUN_HOME: home }))).code, 0);
-    // The child's fetch is replaced: every request is written down and answered here, nothing leaves.
+    // The child's fetch is replaced: every request is written down and answered here, nothing leaves. Node preloads it
+    // from NODE_OPTIONS; another runtime (KODER_RUNTIME: Bun reads no --import from NODE_OPTIONS) is given it as
+    // `--import <path>` on its command line, which a path with a space survives.
     const log = path.join(home, "fetches.jsonl");
     const pre = path.join(home, "no-network.mjs");
     fs.writeFileSync(pre, `import fs from "node:fs";
@@ -477,7 +479,7 @@ globalThis.fetch = async (input, init = {}) => {
   return new Response(JSON.stringify({ error: "no" }), { status: 401, headers: { "content-type": "application/json" } });
 };
 `);
-    const r = await spawnCli(["whoami"], baseEnv({ FOLDRUN_HOME: home, KODER_SITE: "foldrun.io", FOLDRUN_TOKEN: "key_other", FOLDRUN_TIMEOUT: "2", NODE_OPTIONS: `--import=${pathToFileURL(pre).href}` }));
+    const r = await spawnCli(["whoami"], baseEnv({ FOLDRUN_HOME: home, KODER_SITE: "foldrun.io", FOLDRUN_TOKEN: "key_other", FOLDRUN_TIMEOUT: "2", NODE_OPTIONS: `--import=${pathToFileURL(pre).href}` }), process.env.KODER_RUNTIME ? ["--import", pre] : []);
     assert.notEqual(r.code, 0);
     const calls = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     const sent = calls.filter((c) => c.auth === "Bearer key_other");

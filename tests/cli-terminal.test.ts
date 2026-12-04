@@ -9,6 +9,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { terminalSafe, guardStream, writeExact } from "../src/terminal.mjs";
 
 const ESC = "\u001b";
@@ -115,4 +117,17 @@ test("the guard keeps the palette's text colours (256 and true colour) and drops
   for (const ok of ["\x1b[36mx\x1b[0m", `\x1b[${violet256}mx\x1b[0m`, `\x1b[${violet24}mx\x1b[0m`, `\x1b[1;${violet256}mx\x1b[22;39m`]) assert.equal(terminalSafe(ok), ok);
   // Not the palette's: a colour a platform picks could match the background and hide words.
   for (const bad of ["\x1b[7mx", "\x1b[8mx", "\x1b[41mx", "\x1b[30mx", "\x1b[48;5;1mx", "\x1b[38;5;16mx", "\x1b[38;2;0;0;0mx", "\x1b[38;5;300mx", "\x1b[38;2;1;2mx", "\x1b[38;5mx", `\x1b[${violet256};7mx`]) assert.equal(terminalSafe(bad), "x", JSON.stringify(bad));
+});
+
+test("console.log and console.error pass the guard too, on whatever runtime runs the CLI (Bun's console bypassed the streams)", () => {
+  const TERMINAL = path.join(import.meta.dirname, "..", "src", "terminal.mjs");
+  const js = `import(${JSON.stringify(pathToFileURL(TERMINAL).href)}).then(({ guardTerminal }) => { guardTerminal(); console.log("a\\x1b]0;TITLE\\x07b", { n: 1 }); console.error("c\\x1b[2Jd"); console.warn("e\\x1b]52;c;eA==\\x07f"); });`;
+  // Exact text: no colour on the inspected object, whatever the environment forces (Codex: FORCE_COLOR=1 coloured it on Node).
+  const env: NodeJS.ProcessEnv = { ...process.env, FORCE_COLOR: "0" };
+  delete env.NO_COLOR;
+  delete env.NODE_DISABLE_COLORS;
+  const r = spawnSync(process.env.KODER_RUNTIME || process.execPath, ["-e", js], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "ab { n: 1 }\n");
+  assert.equal(r.stderr, "cd\nef\n");
 });

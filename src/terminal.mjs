@@ -20,6 +20,7 @@
 // stays exact) and still filtered when they land on a terminal. `--json` needs
 // no exception: JSON.stringify writes control characters as \u escapes.
 
+import { formatWithOptions } from "node:util";
 import { displayWidth, clipCells, bandLead } from "./cells.mjs";
 
 /** The SGR parameters paint() in commands.mjs uses: reset, bold, dim,
@@ -122,6 +123,106 @@ export function guardStream(stream) {
   return true;
 }
 
+/** The piece paceStream() hands Bun's sink at a time: the least exitDrained() can see leave, so a reader is waited
+ *  for while it takes about this much per limit (30 s by default). */
+const PIECE_BYTES = 4096;
+
+/**
+ * Bun (1.4) hands a whole write on stdout or stderr to its native sink at once and says nothing about what is still
+ * to go: writableLength stays 0, there is no handle queue, the callbacks of everything queued behind a full pipe run
+ * together at the end, and an empty write's callback runs at once, before the writes ahead of it have left. So
+ * exitDrained() could neither wait for the end nor see a slow reader making progress. On Bun the stream is fed one
+ * piece at a time, each after the one before has left, and what is still to go is counted (`__foldrunPending`).
+ * Node is left alone (it keeps its own queue). Returns whether it paced the stream (false the second time).
+ * @param {any} stream @param {number} [pieceBytes]
+ */
+export function paceStream(stream, pieceBytes = PIECE_BYTES) {
+  if (!process.versions.bun || !stream || typeof stream.write !== "function" || stream.__foldrunPaced) return false;
+  const raw = stream.write.bind(stream);
+  /** One write as the caller made it: its callback once its last piece has left, with the first error of any. */
+  /** @typedef {{ cb?: (err?: Error | null) => void, err: Error | null }} Write */
+  /** @type {{ piece: Buffer | null, write: Write, last: boolean }[]} */
+  const queue = [];
+  let flying = false;
+  let pumping = false;
+  let sinkTook = true;
+  let owed = false;
+  stream.__foldrunPending = 0;
+  // A caller's callback runs on a later tick, as on Node — never before write() returns, never inside the loop
+  // below, so one that throws cannot stall the queue or be taken for the write's own error (Codex).
+  const answer = (/** @type {Write} */ w, /** @type {Error | null} */ err) => {
+    if (w.cb) process.nextTick(w.cb, err);
+  };
+  const pump = () => {
+    // One loop at a time: a piece the sink takes at once answers inside raw(), and that answer comes back here
+    // through the loop, not through a pump() a level deeper (thousands of small writes overflowed the stack — Codex).
+    if (pumping) return;
+    pumping = true;
+    try {
+      while (!flying && queue.length) {
+        const next = /** @type {(typeof queue)[number]} */ (queue.shift());
+        if (!next.piece) {
+          // An empty write: its callback once everything before it has left, as on Node.
+          answer(next.write, null);
+          continue;
+        }
+        const size = next.piece.length;
+        flying = true;
+        let settled = false;
+        const left = (/** @type {Error | null | undefined} */ err) => {
+          if (settled) return;
+          settled = true;
+          flying = false;
+          stream.__foldrunPending -= size;
+          next.write.err ??= err ?? null;
+          if (next.last) answer(next.write, next.write.err);
+          pump();
+        };
+        try {
+          sinkTook = raw(next.piece, left) !== false;
+        } catch (err) {
+          // A write the stream refuses outright (destroyed, ended) answers its caller, and the queue moves on.
+          left(/** @type {Error} */ (err));
+        }
+      }
+    } finally {
+      pumping = false;
+    }
+    if (!flying && !queue.length && owed) {
+      owed = false;
+      stream.emit("drain");
+    }
+  };
+  /** @param {string | Uint8Array} chunk @param {unknown} [encoding] @param {(err?: Error | null) => void} [cb] */
+  stream.write = (chunk, encoding, cb) => {
+    if (typeof encoding === "function") {
+      cb = /** @type {(err?: Error | null) => void} */ (encoding);
+      encoding = undefined;
+    }
+    const buf =
+      typeof chunk === "string"
+        ? Buffer.from(chunk, /** @type {BufferEncoding} */ (typeof encoding === "string" ? encoding : "utf8"))
+        : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    /** @type {Write} */
+    const write = { cb, err: null };
+    if (!buf.length) queue.push({ piece: null, write, last: true });
+    for (let at = 0; at < buf.length; at += pieceBytes) {
+      const piece = buf.subarray(at, at + pieceBytes);
+      stream.__foldrunPending += piece.length;
+      queue.push({ piece, write, last: at + pieceBytes >= buf.length });
+    }
+    pump();
+    // As Node: false while pieces wait here or the sink said it is full, and then a 'drain' once all of it has left.
+    const ok = queue.length === 0 && (sinkTook || !flying);
+    if (!ok) owed = true;
+    return ok;
+  };
+  stream.__foldrunPaced = true;
+  return true;
+}
+paceStream(process.stdout);
+paceStream(process.stderr);
+
 /**
  * Exit once everything written has left (FOL-497): on a pipe Node writes stdout and stderr asynchronously, and
  * process.exit() right after a long console.log cut `foldrun report --json | jq` at 64 KiB. An empty write's
@@ -146,7 +247,9 @@ export function exitDrained(code, limitMs = 30_000) {
   // Cut short by it, the output was not all delivered: the exit says so (1 in place of a 0).
   // What is still to go: the handle's own queue where it has one (one long write shrinks there as the pipe takes it,
   // while writableLength holds the whole write until it is done), else the stream's.
-  const pending = (/** @type {any} */ st) => (typeof st?._handle?.writeQueueSize === "number" ? st._handle.writeQueueSize : 0) + (st?.writableLength ?? 0);
+  // On Bun neither exists (both read 0): paceStream() counts it instead.
+  const pending = (/** @type {any} */ st) =>
+    (typeof st?._handle?.writeQueueSize === "number" ? st._handle.writeQueueSize : 0) + (st?.writableLength ?? 0) + (st?.__foldrunPending ?? 0);
   const left = () => pending(process.stdout) + pending(process.stderr);
   let last = left();
   let since = Date.now();
@@ -168,6 +271,34 @@ export function exitDrained(code, limitMs = 30_000) {
 export function guardTerminal() {
   guardStream(process.stdout);
   guardStream(process.stderr);
+  consoleThroughStreams();
+}
+
+/**
+ * Bun's console writes to the file descriptors itself, never through process.stdout.write: what console.log printed
+ * passed the guard untouched there (a platform's escape sequences reached the terminal). On Bun the console's
+ * printing methods are put through the (guarded) streams, formatted as Node's console formats them. Node's console
+ * already writes through the streams: left alone.
+ */
+/** Whether Node's console would colour what it inspects on `stream`: FORCE_COLOR decides when set (0 or false: no),
+ *  else a terminal of more than two colours. @param {NodeJS.WriteStream} stream */
+function consoleColours(stream) {
+  // As Node's getColorDepth(): "", 1, true, 2 and 3 force colour; any other value forces none (Codex: "00").
+  const force = process.env.FORCE_COLOR;
+  if (force !== undefined) return ["", "1", "true", "2", "3"].includes(force);
+  return Boolean(stream.isTTY) && (typeof stream.getColorDepth === "function" ? stream.getColorDepth() > 2 : true);
+}
+
+function consoleThroughStreams() {
+  const c = /** @type {any} */ (console);
+  if (!process.versions.bun || c.__foldrunThroughStreams) return;
+  /** @param {NodeJS.WriteStream} stream */
+  const to = (stream) => (/** @type {unknown[]} */ ...args) => {
+    stream.write(formatWithOptions({ colors: consoleColours(stream) }, ...args) + "\n");
+  };
+  for (const m of ["log", "info", "debug"]) c[m] = to(process.stdout);
+  for (const m of ["error", "warn"]) c[m] = to(process.stderr);
+  c.__foldrunThroughStreams = true;
 }
 
 /**

@@ -17158,7 +17158,11 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
 
 /** The first line of why git did not answer: its own words, else the error, else its exit status. @param {{ status: number | null, stderr?: Buffer, error?: Error }} r */
 function gitWhy(r) {
-  const said = String(r.stderr?.length ? r.stderr : r.error?.message ?? "").trim().split("\n")[0];
+  // A start that failed is said with its code (ENOENT: no git): Node's message carries it ("spawnSync git ENOENT"),
+  // Bun's does not ('Executable not found in $PATH: "git"').
+  const code = /** @type {any} */ (r.error)?.code;
+  const failed = r.error?.message && typeof code === "string" && !r.error.message.includes(code) ? `${code}: ${r.error.message}` : r.error?.message;
+  const said = String(r.stderr?.length ? r.stderr : failed ?? "").trim().split("\n")[0];
   return said || `git ended with status ${r.status}`;
 }
 

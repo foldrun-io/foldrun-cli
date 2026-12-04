@@ -78,3 +78,31 @@ test("exitDrained gives up on a reader that stops reading, and the exit is 1, no
   assert.equal(code, 1);
   assert.ok(Date.now() - started < 4000, "it did not wait on in all");
 });
+
+/** Run `js` on the CLI's runtime into a shell pipe whose reader waits `startS` seconds, then takes `take` bytes every
+ *  `everyS` seconds: how many bytes arrived, and the exit code. */
+function slowRead(js: string, take: number, everyS: number, startS = 0) {
+  return new Promise<{ n: number; code: number | null }>((resolve) => {
+    const reader = `sleep ${startS}; t=0; while :; do n=$(dd bs=${take} count=1 2>/dev/null | wc -c); [ "$n" -eq 0 ] && break; t=$((t + n)); sleep ${everyS}; done; echo "$t"`;
+    const child = spawn("/bin/sh", ["-c", `{ "$NODE" -e "$JS"; echo "exit=$?" >&2; } | (${reader})`], { env: { ...process.env, NODE: (process.env.KODER_RUNTIME || process.execPath), JS: js }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d: Buffer) => (out += d));
+    child.stderr.on("data", (d: Buffer) => (err += d));
+    child.on("close", () => resolve({ n: Number(out.trim()), code: Number(/exit=(\d+)/.exec(err)?.[1] ?? -1) }));
+  });
+}
+
+test("exitDrained: thousands of small writes behind a full pipe all arrive (Codex: a deep pump lost the tail on Bun)", { skip: process.platform === "win32" ? "a POSIX shell pipe" : false }, async () => {
+  const js = `import(${JSON.stringify(TERMINAL)}).then(({ exitDrained }) => { process.stdout.write("y".repeat(131_072)); for (let i = 0; i < 40_000; i++) process.stdout.write("z"); exitDrained(0, 5_000); });`;
+  const got = await slowRead(js, 65_536, 0.05, 0.5);
+  assert.equal(got.n, 131_072 + 40_000);
+  assert.equal(got.code, 0);
+});
+
+test("exitDrained: a reader that takes less than a pipe's buffer per limit, but keeps taking, is waited for (Codex)", { skip: process.platform === "win32" ? "a POSIX shell pipe" : false }, async () => {
+  // 1 KiB every 20 ms against a 300 ms limit: ~15 KiB per limit, well under one 64 KiB pipe buffer.
+  const got = await slowRead(writer(300).replace("1_000_000", "200_000"), 1024, 0.02);
+  assert.equal(got.n, 200_000);
+  assert.equal(got.code, 0);
+});
