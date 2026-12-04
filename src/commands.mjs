@@ -21144,7 +21144,7 @@ const liveCloudRuns = new Map();
 /**
  * Sub-agents working on this computer now (the agent tool), a row each under the working row like a background job
  * (owner, 4 Dec 2026: "show background agents"): before, only their lines scrolled past and nothing said one was running.
- * @type {Map<string, { label: string, startedAt: number, stop?: () => void }>}
+ * @type {Map<string, { label: string, startedAt: number, stop?: () => void, meter?: any }>}
  */
 const liveSubAgents = new Map();
 /** While more than one sub-agent works here, each of their lines starts with whose it is (their lines mix). */
@@ -21204,14 +21204,93 @@ export function jobWord(/** @type {{ place: string, name?: string, agent?: boole
 
 /** The jobs to draw now: running ones only, oldest first. */
 export function liveJobs() {
-  /** @type {Array<{ place: string, name?: string, id: string, ident?: string, label: string, startedAt: number, key?: string, agent?: boolean, stop?: () => void }>} */
+  /** @type {Array<{ place: string, name?: string, id: string, ident?: string, label: string, startedAt: number, key?: string, agent?: boolean, stop?: () => void, meter?: any }>} */
   const out = [];
   for (const src of jobSources) for (const j of src.jobs.values()) if (j && !j.exit) out.push({ place: src.place, name: src.name, id: String(j.id ?? ""), label: String(j.command ?? ""), startedAt: Number(j.startedAt) || Date.now() });
   for (const [id, r] of liveCloudRuns) out.push({ place: "cloud", id, label: r.label, startedAt: r.startedAt, ...(r.agent ? { agent: true } : {}) });
-  for (const [k, r] of liveSubAgents) out.push({ place: "here", id: "", ident: `sub:${k}`, label: r.label, startedAt: r.startedAt, agent: true, ...(r.stop ? { stop: r.stop } : {}) });
+  for (const [k, r] of liveSubAgents) out.push({ place: "here", id: "", ident: `sub:${k}`, label: r.label, startedAt: r.startedAt, agent: true, ...(r.stop ? { stop: r.stop } : {}), ...(r.meter ? { meter: r.meter } : {}) });
   // Every foreground call has its own row, keyed by its id (the background start is never held, see holdForeground).
   for (const [id, f] of liveForeground) out.push({ place: f.place, id: "", label: f.last ? `› ${f.last}` : f.label, startedAt: f.startedAt, key: id });
   return out.sort((a, b) => a.startedAt - b.startedAt);
+}
+
+/** koder's own memory and processor now: resident memory, and the share of one core since the last ask. */
+let loadLast = { at: 0, cpu: /** @type {NodeJS.CpuUsage | null} */ (null) };
+function processLoad() {
+  const mb = Math.round(process.memoryUsage.rss() / 1048576);
+  const now = performance.now();
+  const cpu = process.cpuUsage();
+  const since = loadLast.cpu && now > loadLast.at ? { ms: now - loadLast.at, used: (cpu.user - loadLast.cpu.user + cpu.system - loadLast.cpu.system) / 1000 } : null;
+  loadLast = { at: now, cpu };
+  // The first ask has no "since": the average over the process's life instead.
+  const pct = since ? (since.used / since.ms) * 100 : ((cpu.user + cpu.system) / 1000 / (process.uptime() * 1000)) * 100;
+  return `${mb} MB memory · ${Math.round(pct)}% of a core`;
+}
+
+/**
+ * What each running job has used so far, by its identity: calls, tokens and an estimate for a sub-agent here (its
+ * meter, at the platform's price list), the charge and size limit for a cloud run (its record). Counts known here are
+ * filled at once; the lookups run side by side, and what has not come back by `ms` is left out — never all of it
+ * (Codex). A job with nothing to say is absent.
+ * @param {any} s @param {Array<{ place: string, id: string, ident?: string, meter?: any }>} jobs
+ * @param {string} url @param {any} flags @param {string} ws @param {number} [ms]
+ */
+async function jobsUsage(s, jobs, url, flags, ws, ms = 4_000) {
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  const quiet = { ...flags, quiet: true };
+  const identOf = (/** @type {any} */ j) => j.ident ?? (j.place === "cloud" && j.id ? `cloud:${j.id}` : `${j.place}:${j.id}`);
+  const money = (/** @type {number} */ usd) => moneyAt(usd, s.creditsPerUsd ?? undefined, { dp: 4, tenths: true });
+  // Here: what the meters say now, before anything is asked of the platform.
+  const local = jobs.filter((j) => j.meter).map((j) => {
+    const rows = meteredRows(j.meter, { kind: "sub-agent", turn: 0, paidBy: "" }, { peek: true });
+    // A row's read already holds its cache reads and writes (localRow): read + output is every token (Codex).
+    const tokens = rows.reduce((n, r) => n + r.read + r.output, 0);
+    const calls = rows.reduce((n, r) => n + r.calls, 0);
+    return { ident: identOf(j), rows, tokens, calls };
+  });
+  const said = (/** @type {typeof local[number]} */ x) => {
+    if (!x.calls) return;
+    let usd = 0;
+    let priced = x.rows.length > 0;
+    for (const r of x.rows) {
+      const price = priceOf(s.rates, r.model);
+      if (price) usd += estimateUsd(r, price);
+      else priced = false;
+    }
+    out.set(x.ident, `${x.calls} model ${x.calls === 1 ? "call" : "calls"} · ${x.tokens.toLocaleString("en-US")} tokens${priced ? ` · ≈${money(usd)}` : ""}`);
+  };
+  for (const x of local) said(x);
+  // The lookups, side by side. A failed one leaves its answer unset, so the next /sessions jobs asks again (Codex).
+  const rates = local.length && s.rates == null
+    ? remoteCall(url, quiet, "/v1/account/usage/rates", {}, { seconds: 3, retry: false }).then((r) => { s.rates = r; }, () => {})
+    : Promise.resolve();
+  const credit = s.creditsPerUsd === undefined
+    ? remoteCall(url, quiet, "/v1/account/usage", {}, { seconds: 3, retry: false }).then((u) => {
+        const per = Number(/** @type {any} */ (u)?.credits?.usdPerCredit);
+        s.creditsPerUsd = per > 0 ? 1 / per : null;
+      }, () => {})
+    : Promise.resolve();
+  // Each answer is used as it comes: an estimate in dollars once prices are in, in credits once the rate is (Codex).
+  const priced = Promise.all([rates.then(() => { for (const x of local) said(x); }), credit.then(() => { for (const x of local) said(x); })]);
+  const clouds = jobs.filter((j) => j.place === "cloud" && j.id).map((j) =>
+    remoteCall(url, quiet, `/v1/workspaces/${encodeURIComponent(ws)}/runs/${encodeURIComponent(j.id)}`, {}, { seconds: 3, retry: false }).then(async (run) => {
+      const r = /** @type {any} */ (run);
+      if (!r) return;
+      const usd = typeof r.chargedUsd === "number" ? r.chargedUsd : typeof r.estimatedUsd === "number" ? r.estimatedUsd : (Array.isArray(r.steps) ? r.steps : []).reduce((n, /** @type {any} */ x) => n + (Number(x?.costUsd) || 0), 0);
+      // The run's compute is a limit set for it, not what it uses (Codex): said as one.
+      const cap = r.compute && typeof r.compute === "object" ? [r.compute.vcpu != null ? `${r.compute.vcpu} vCPU` : "", r.compute.memGiB != null ? `${r.compute.memGiB} GiB` : ""].filter(Boolean).join(" · ") : "";
+      const put = () => out.set(identOf(j), [`${typeof r.chargedUsd === "number" ? "" : "≈"}${money(usd)} so far`, cap ? `up to ${cap}` : ""].filter(Boolean).join(" · "));
+      put();
+      await credit;
+      put();
+    }, () => {}),
+  );
+  let timer;
+  await Promise.race([Promise.all([priced, ...clouds]), new Promise((r) => { timer = setTimeout(r, ms); })]);
+  clearTimeout(timer);
+  // A copy: answers that come later do not change a list already printed.
+  return new Map(out);
 }
 
 /** At most this many job rows; the rest are counted on one more. */
@@ -26230,11 +26309,11 @@ async function codeLocalTurn(s, text) {
       turnsFreed = [];
       for (const f of wake) f();
     };
-    const agentCall = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig) => {
+    const agentCall = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig, /** @type {{ meter?: any } | undefined} */ seen) => {
       const hold = { n: 0, counted: 0 };
       let ok = false;
       try {
-        const r = await agentCallBody(input, sig, hold);
+        const r = await agentCallBody(input, sig, hold, seen);
         ok = !r?.isError;
         return r;
       } finally {
@@ -26247,7 +26326,7 @@ async function codeLocalTurn(s, text) {
         for (const f of wake) f();
       }
     };
-    const agentCallBody = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig, /** @type {{ n: number, counted: number }} */ hold) => {
+    const agentCallBody = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig, /** @type {{ n: number, counted: number }} */ hold, /** @type {{ meter?: any } | undefined} */ seen) => {
       const signal = sig ? AbortSignal.any([abort.signal, sig]) : abort.signal;
       const job = agentJob(input, turnAgents, turnCloud);
       if ("problem" in job) return { text: job.problem, isError: true };
@@ -26315,6 +26394,8 @@ async function codeLocalTurn(s, text) {
       if (signal.aborted) childAbort.abort();
       const used = meter();
       turnMeters.push(used);
+      // Read live by /sessions jobs: what this one has used so far (owner, 4 Dec 2026: "llm cost of each sub agents").
+      if (seen) seen.meter = used;
       // Its own MCP servers (mcpServers: in its definition, the cloud's field): started for this job only, each
       // with the person's yes to it for this sub-agent; stopped when the job ends. Nothing of them reaches
       // the session's own agent — not a tool, not a definition.
@@ -26694,9 +26775,11 @@ async function codeLocalTurn(s, text) {
                 const onTurnStop = () => own.abort();
                 if (ctx.signal.aborted) own.abort();
                 else ctx.signal.addEventListener("abort", onTurnStop, { once: true });
-                if (j && j.where === "here") liveSubAgents.set(key, { label: `${j.def.name}: ${j.description}`, startedAt: Date.now(), stop: () => own.abort() });
+                /** @type {{ label: string, startedAt: number, stop: () => void, meter?: any }} */
+                const entry = { label: `${j?.def?.name}: ${j?.description}`, startedAt: Date.now(), stop: () => own.abort() };
+                if (j && j.where === "here") liveSubAgents.set(key, entry);
                 try {
-                  return await agentCall(input, own.signal);
+                  return await agentCall(input, own.signal, entry);
                 } finally {
                   ctx.signal.removeEventListener("abort", onTurnStop);
                   liveSubAgents.delete(key);
@@ -29499,13 +29582,19 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       const running = nowRunning();
       s.jobsShown = running.map((j) => ({ ident: identOf(j), label: j.label }));
+      // What each has used so far (owner, 4 Dec 2026: "ram and cpu llm cost of each sub agents"): a sub-agent here by
+      // its own meter, priced at the platform's list; a cloud job by its run record. Asked at most once each, briefly.
+      const usage = running.length ? await jobsUsage(s, running, url, flags, ws) : new Map();
       if (running.length) {
         console.log(`  ${c.bold("running now")}`);
         running.forEach((j, k) => {
           const { word, rest: more } = jobWord(j);
-          const age = tickerSecs((Date.now() - j.startedAt) / 1000);
+          const age = `${tickerSecs((Date.now() - j.startedAt) / 1000)}${usage.get(identOf(j)) ? ` · ${usage.get(identOf(j))}` : ""}`;
           console.log(`  ${c.grey(String(k + 1).padStart(2))} ${word}${more} ${c.grey("·")} ${clipLine(plainText(j.label))} ${c.grey(`· ${age}${j.id && j.place === "cloud" ? ` · ${j.id}` : ""}`)}${placeTag(j.place === "here" ? sessionPlace() || "sandbox" : j.place)}`);
         });
+        // This computer's share: sub-agents here run inside koder, so their memory and processor are koder's (one line,
+        // never a made-up split).
+        if (running.some((j) => j.place !== "cloud")) console.log(`  ${c.grey(`   koder on this computer: ${processLoad()} — sub-agents here run inside it`)}`);
         say("/sessions jobs stop <n> stops one; the turn goes on");
       }
       const log = Array.isArray(s.cloudLog) ? s.cloudLog : [];
