@@ -140,3 +140,19 @@ test("API rate (slice 5): a multiple of the base", async () => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /API rate\s+—\s+3×\s+1×\s+1×\s+3×\s+10×/);
 });
+
+test("storage included (slice 8): GB, 0 on the wallet", async () => {
+  const g = (x: number) => ({ storage_gb: x });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      plan: "starter",
+      limits: [{ name: "storage_gb", kind: "amount", unit: "GB", per: "account", allowed: 2, used: null }],
+      plans: { wallet: g(0), starter: g(2), pro: g(5), max: g(25) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /storage included\s+—\s+2 GB\s+0 GB\s+2 GB\s+5 GB\s+25 GB/);
+});

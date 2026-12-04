@@ -33289,6 +33289,7 @@ const LIMIT_TITLES = {
   run_minutes: "one run, active at most",
   fast_lane: "fast queue lane",
   api_rate: "API rate",
+  storage_gb: "storage included",
 };
 const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max" };
 
