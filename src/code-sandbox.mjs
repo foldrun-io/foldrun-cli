@@ -191,38 +191,52 @@ export async function foldersOver(dir, max = SEARCH_DIRS_MAX, width = 32) {
   const path = (await import("node:path")).default;
   /** @type {string[]} */
   const todo = [dir];
-  let seen = 0;
+  // Counted as found, so one folder of a million sub-folders stops at the limit too (Codex).
+  let seen = 1;
   let over = false;
-  const worker = async () => {
+  let busy = 0;
+  /** Readers with nothing to do, woken when there is more or all is done (no busy waiting: Codex). @type {Array<() => void>} */
+  let idle = [];
+  const wake = () => {
+    const w = idle;
+    idle = [];
+    for (const f of w) f();
+  };
+  const reader = async () => {
     for (;;) {
       if (over) return;
       const d = todo.pop();
       if (d === undefined) {
-        // Others may still add: wait a moment while any reader is busy.
-        if (busy === 0) return;
-        await new Promise((r) => setImmediate(r));
+        if (busy === 0) return wake();
+        await new Promise((r) => idle.push(() => r(undefined)));
         continue;
       }
       busy++;
       try {
-        if (++seen > max) {
-          over = true;
-          return;
-        }
         let entries;
         try {
-          entries = await fsp.readdir(d, { withFileTypes: true });
+          // Read as it goes (opendir): never a whole huge listing at once.
+          entries = await fsp.opendir(d);
         } catch {
           continue;
         }
-        for (const e of entries) if (e.isDirectory()) todo.push(path.join(d, e.name));
+        for await (const e of entries) {
+          // A repository's own .git is not searched by core (Codex: counting it could refuse a sandbox core opens).
+          if (!e.isDirectory() || e.name === ".git") continue;
+          if (++seen > max) {
+            over = true;
+            break;
+          }
+          todo.push(path.join(d, e.name));
+          wake();
+        }
       } finally {
         busy--;
+        if (over || (busy === 0 && !todo.length)) wake();
       }
     }
   };
-  let busy = 0;
-  await Promise.all(Array.from({ length: width }, worker));
+  await Promise.all(Array.from({ length: width }, reader));
   return over;
 }
 
