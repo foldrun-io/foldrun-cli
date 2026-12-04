@@ -169,7 +169,9 @@ export const hostEnv = () => before ?? process.env;
 /**
  * The session's walls: opened at the first turn on this computer, the same
  * handle from then on.
- * @param {{ dir: string, sites: () => string[], denyRead?: () => string[], askSite?: (host: string, port: number) => Promise<boolean | { allow: false, reason: string }> }} o
+ * @param {{ dir: string, sites: () => string[], denyRead?: () => string[], askSite?: (host: string, port: number) => Promise<boolean | { allow: false, reason: string }>, gitCacheFile?: string }} o
+ * `gitCacheFile`: where core keeps git's per-repository answers between sessions (FOL-619); core uses it only in a
+ * folder every sandbox denies (~/.foldrun), else keeps them in memory as before.
  */
 /** The refusals that come from the folder's size (core's nested-repository search), kept rather than walked again. */
 const TOO_BIG = /more than \d+ folders to search|folders go deeper than \d+ levels/;
@@ -318,7 +320,7 @@ export function sandboxFor(o) {
       const saved = { ...process.env };
       let got;
       try {
-        got = await core.openLocalSandbox({ cwd: o.dir, sites: [...new Set([...trusted, ...sites])], denyRead: o.denyRead?.() ?? [], cache: packageCacheFor(o.dir, hostEnv()) }, {}, o.askSite);
+        got = await core.openLocalSandbox({ cwd: o.dir, sites: [...new Set([...trusted, ...sites])], denyRead: o.denyRead?.() ?? [], cache: packageCacheFor(o.dir, hostEnv()), ...(o.gitCacheFile ? { gitCacheFile: o.gitCacheFile } : {}) }, {}, o.askSite);
       } catch (err) {
         got = { refused: `the sandbox did not start: ${err instanceof Error ? err.message : String(err)}` };
       }
