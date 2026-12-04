@@ -25159,7 +25159,9 @@ async function codeLocalTurn(s, text) {
       trace("memory_check", { used: used === null ? null : Math.round(used), at: cloudAtMemory(), cloud: Boolean(turnCloud) });
       // Only where the folder can go with it (a git repo): elsewhere it ran as a project agent with no folder, which
       // could not read a file of it (owner's screenshot, 4 Dec 2026) — so it runs here instead.
-      const maybe = overflowToCloud(input, Boolean(turnCloud), used);
+      // A script's turn (-p) has no one to approve a cloud job, so a sub-agent moved there for memory was refused and
+      // the agent did the work alone (found 5 Dec 2026, memory at 83%): it runs here, as the script asked.
+      const maybe = s.headless ? null : overflowToCloud(input, Boolean(turnCloud), used);
       const over = maybe && inGitRepo(s.dir) ? maybe : null;
       const out = over ? over.input : input;
       routed.set(input, out);

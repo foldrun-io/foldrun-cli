@@ -295,10 +295,10 @@ async function localPlatform(d: string, actor: Record<string, unknown> = {}, pro
   return { s, said };
 }
 
-function runIn(home: string, url: string, args: string[], input = ""): Promise<{ out: string; err: string; code: number }> {
+function runIn(home: string, url: string, args: string[], input = "", extra: Record<string, string> = {}): Promise<{ out: string; err: string; code: number }> {
   return new Promise((resolve) => {
     const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args, "--url", url, "--token", "k"], {
-      env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1" },
+      env: { ...process.env, FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1", ...extra },
     });
     let out = "";
     let err = "";
@@ -683,5 +683,36 @@ test("-p in a folder koder has not seen, no --to: the account's only project, sa
     assert.equal(many.s.seen.filter((x: any) => x.url === "/v1/messages").length, 0, "no model called");
   } finally {
     many.s.close();
+  }
+});
+
+test("-p: a sub-agent is not moved to the cloud for memory — a script has no one to approve a cloud job (found 5 Dec 2026)", { timeout: 90_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let calls = 0;
+  const seen: string[] = [];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      const k = ++calls;
+      seen.push(JSON.stringify(JSON.parse(String(b)).messages.at(-1)));
+      if (k === 1) return modelStream([{ type: "tool_use", id: "a1", name: "agent", input: { description: "list the files", prompt: "List the files." } }]);
+      if (k === 2) return modelStream([{ type: "text", text: "hello.txt" }]);
+      return modelStream([{ type: "text", text: "Done." }]);
+    },
+  });
+  try {
+    // Any memory use counts as "over" (1%): the line a session at a terminal would cross.
+    const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "list the files with a sub-agent", "--output-format", "json"], "", { KODER_CLOUD_AT_MEMORY: "1" });
+    assert.equal(r.code, 0, r.err);
+    assert.doesNotMatch(r.err, /runs in the cloud on a copy/, "not moved");
+    assert.equal(s.seen.filter((x: any) => /\/runs$|\/agents\/[^/]+\/run/.test(x.url)).length, 0, "no cloud run started");
+    assert.match(seen.join("\n"), /hello\.txt/, "the sub-agent ran here and answered");
+  } finally {
+    s.close();
   }
 });
