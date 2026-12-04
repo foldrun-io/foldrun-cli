@@ -19361,7 +19361,7 @@ function readableBy(/** @type {any} */ s, /** @type {unknown} */ p) {
 /** The session's sandbox holder (code-sandbox.mjs): made once, opened at the first turn on this computer. */
 function boxOf(/** @type {any} */ s) {
   // Where this CLI keeps the sign-in and the computer's model key, wherever FOLDRUN_HOME puts it: never readable inside (Codex).
-  return (s.box ??= sandboxFor({ dir: s.dir, sites: () => (Array.isArray(s.sandboxSites) ? s.sandboxSites : []), denyRead: () => [...new Set([credentialsDir(), configDir(), cacheDir()])], askSite: (host, port) => askSiteOf(s, host, port) }));
+  return (s.box ??= sandboxFor({ dir: s.dir, sites: () => (Array.isArray(s.sandboxSites) ? s.sandboxSites : []), denyRead: () => [...new Set([credentialsDir(), configDir(), cacheDir()])], askSite: (host, port) => askSiteOf(s, host, port), gitCacheFile: path.join(credentialsDir(), "sandbox-git-cache.json") }));
 }
 
 /** The question's own name for a site a command inside the sandbox reaches that is not on its list (FOL-312; never a tool the model calls). */
