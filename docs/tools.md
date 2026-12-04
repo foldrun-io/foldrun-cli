@@ -21,7 +21,7 @@ and `foldrun report`. A title is for reading: where you write or match a tool
 (`tools:`, hook matchers, `limits:` keys, `--json` and the recorded call) the
 code name stays. A tool of your own (an MCP server's, a script's) is its own
 name in words, never one of these titles. The place is the quiet tag at the end
-of a line ([in the session](cli#in-the-session)); "no tag" means the tool never
+of a line ([in the session](koder#in-the-session)); "no tag" means the tool never
 carries one, and a `/where cloud` turn says cloud once and tags nothing.
 
 | Title | Code name(s) | Where it runs |

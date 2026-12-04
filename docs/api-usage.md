@@ -106,6 +106,12 @@ support view are never counted or refused; neither is the public `GET /v1/pricin
 | Pro | 600 | 120 | 1,800 | 360 |
 | Max | 3,000 | 600 | 9,000 | 1,800 |
 
+Once the platform operator switches [plan limits](budgets-and-billing#plan-limits)
+on, the plan's **API rate** replaces this table: the first row (300 reads,
+60 writes a key) times the plan's figure — 1× with no plan or on Starter,
+3× on Pro (900 / 180 a key), 10× on Max (3,000 / 600). Settings → API keys →
+API and `foldrun api version` show the numbers that hold your account.
+
 Every response carries the bucket closest to its limit:
 
 ```
