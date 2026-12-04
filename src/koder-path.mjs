@@ -53,8 +53,16 @@ export function koderOnPath(env = process.env, platform = process.platform, own 
 /** npm links the bin straight to bin/koder.mjs on macOS and Linux; on Windows it writes a small wrapper that names it. */
 function isOurs(/** @type {string} */ p, /** @type {string} */ platform, /** @type {string} */ own) {
   if (real(p) === real(own)) return true;
-  if (platform !== "win32") return isFoldrunKoder(real(p));
+  if (platform !== "win32" && isFoldrunKoder(real(p))) return true;
+  // A small wrapper that names foldrun's bin/koder.mjs is ours too: npm's on Windows, and on
+  // macOS/Linux the Bun launcher install-local.sh writes (`exec bun …/foldrun/bin/koder.mjs`).
+  return namesOurKoder(p);
+}
+
+/** A short script (not a program) whose text runs foldrun's bin/koder.mjs. */
+function namesOurKoder(/** @type {string} */ p) {
   try {
+    if (fs.statSync(p).size > 4096) return false;
     return /[\\/]foldrun[\\/]bin[\\/]koder\.mjs/.test(fs.readFileSync(p, "utf8"));
   } catch {
     return false;
