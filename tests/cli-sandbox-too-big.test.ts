@@ -25,3 +25,20 @@ test("a folder too big to search is refused once and the answer kept — not wal
   assert.equal(box.refusal(), first);
   await box.close();
 });
+
+test("a folder past the search's size is found without stopping the process; a small one is not over", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { foldersOver } = await import("../src/code-sandbox.mjs");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "koder-over-"));
+  try {
+    for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(d, `a${i}`, "b", "c"), { recursive: true });
+    assert.equal(await foldersOver(d, 1000), false);
+    assert.equal(await foldersOver(d, 50), true, "91 folders is over 50");
+    fs.symlinkSync(d, path.join(d, "loop"));
+    assert.equal(await foldersOver(d, 1000), false, "links are not followed");
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});

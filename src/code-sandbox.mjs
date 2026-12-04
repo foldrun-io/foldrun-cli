@@ -176,6 +176,56 @@ const TOO_BIG = /more than \d+ folders to search|folders go deeper than \d+ leve
 /** How long that answer is kept: a folder does not shrink by 100,000 folders between two messages. */
 export const TOO_BIG_KEEP_MS = 10 * 60_000;
 
+/** The most folders core's nested-repository search reads (local-sandbox.ts GIT_SEARCH_DIRS). */
+export const SEARCH_DIRS_MAX = 100_000;
+
+/**
+ * Whether a folder has more than `max` folders below it, counted without stopping the process: core's search is
+ * synchronous, and in a folder of 100,000+ folders it froze the keyboard for ~10 s right after the prompt (owner's
+ * screenshot, 4 Dec 2026: "when i enter koder it hangs"). Links are not followed; a folder that cannot be read is
+ * left to core to judge. Several reads at a time, so it is quick too.
+ * @param {string} dir @param {number} [max] @param {number} [width] @returns {Promise<boolean>}
+ */
+export async function foldersOver(dir, max = SEARCH_DIRS_MAX, width = 32) {
+  const fsp = (await import("node:fs/promises")).default;
+  const path = (await import("node:path")).default;
+  /** @type {string[]} */
+  const todo = [dir];
+  let seen = 0;
+  let over = false;
+  const worker = async () => {
+    for (;;) {
+      if (over) return;
+      const d = todo.pop();
+      if (d === undefined) {
+        // Others may still add: wait a moment while any reader is busy.
+        if (busy === 0) return;
+        await new Promise((r) => setImmediate(r));
+        continue;
+      }
+      busy++;
+      try {
+        if (++seen > max) {
+          over = true;
+          return;
+        }
+        let entries;
+        try {
+          entries = await fsp.readdir(d, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const e of entries) if (e.isDirectory()) todo.push(path.join(d, e.name));
+      } finally {
+        busy--;
+      }
+    }
+  };
+  let busy = 0;
+  await Promise.all(Array.from({ length: width }, worker));
+  return over;
+}
+
 export function sandboxFor(o) {
   /** @type {any} */
   let walls = null;
@@ -223,6 +273,15 @@ export function sandboxFor(o) {
       // folders). That answer is kept for a while; the sandbox stays off just the same (nothing is opened on it).
       if (!walls && tooBig && Date.now() - tooBig.at < TOO_BIG_KEEP_MS) {
         refusal = tooBig.refusal;
+        return null;
+      }
+      // Too big to search, found without freezing: the same refusal core gives, never its blocking walk.
+      if (!walls && (await foldersOver(o.dir))) {
+        refusal = {
+          refused: `the sandbox did not start: the project has more than ${SEARCH_DIRS_MAX} folders to search for nested git repositories`,
+          hint: `This folder is too big to search on each message: start koder inside one repository in it (cd into it first), or /where cloud. Asked again in ${Math.round(TOO_BIG_KEEP_MS / 60_000)} minutes.`,
+        };
+        tooBig = { at: Date.now(), refusal };
         return null;
       }
       if (walls) await close();
