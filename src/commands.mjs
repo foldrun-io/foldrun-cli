@@ -23,6 +23,7 @@ import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { trace, traceProcess, turnTrace, plainUrl } from "./code-trace.mjs";
+import { overflowToCloud, memoryUsed, cloudAtMemory } from "./code-memory.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
@@ -24787,6 +24788,25 @@ async function codeLocalTurn(s, text) {
     let turnAgents = [];
     /** @type {{ agents: string[], own: string, project: string } | null} */
     let turnCloud = null;
+    // Where each sub-agent call runs, decided once per call (code-memory.mjs): the line on the screen, the question
+    // and the run all read the same answer, so a call shown "here" never runs in the cloud or the other way round.
+    /** @type {WeakMap<object, any>} */
+    const routed = new WeakMap();
+    const routeAgent = (/** @type {any} */ input) => {
+      if (!input || typeof input !== "object") return input;
+      if (routed.has(input)) return routed.get(input);
+      const used = memoryUsed();
+      trace("memory_check", { used: used === null ? null : Math.round(used), at: cloudAtMemory(), cloud: Boolean(turnCloud) });
+      const over = overflowToCloud(input, Boolean(turnCloud), used);
+      const out = over ? over.input : input;
+      routed.set(input, out);
+      routed.set(out, out);
+      if (over) {
+        trace("memory_overflow", { to: "cloud" });
+        console.log(`  ${c.grey("↳")} ${c.amber(over.note)}`);
+      }
+      return out;
+    };
     /** @param {string} name @param {Record<string, unknown>} input @param {AbortSignal} [signal] @param {string} [child] a sub-agent's name, when it is the one asking */
     /**
      * What a cloud_jobs call sends, on the screen before it starts — asked or not (FOL-382, Codex): how many,
@@ -24879,6 +24899,9 @@ async function codeLocalTurn(s, text) {
       // A sub-agent that only reads, on this computer, reads what the agent
       // itself may read unasked; a call that does not read as one is
       // answered by the tool (its own message), not asked about.
+      // Hybrid mode with this computer's memory at the line (owner, 4 Dec 2026: 80%): a sub-agent that would run here
+      // runs in the cloud instead, and the person is told why. A sub-agent's own call never starts one.
+      if (name === AGENT_TOOL && !child) input = routeAgent(input);
       const job = name === AGENT_TOOL ? agentJob(input, turnAgents, turnCloud) : null;
       if (job && ("problem" in job || (job.where === "here" && !agentActs(job.def)))) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // sandbox: own (FOL-244): it changes only its private copy, inside walls of its own, and what it hands back is
@@ -25896,6 +25919,20 @@ async function codeLocalTurn(s, text) {
       const job = agentJob(input, turnAgents, turnCloud);
       if ("problem" in job) return { text: job.problem, isError: true };
       if (++agentCalls > AGENT_CALLS_A_TURN) return { text: `No more sub-agents for this message from the person (${AGENT_CALLS_A_TURN} were run). Do the rest yourself, or tell the person what is left.`, isError: true };
+      // Moved to the cloud because this computer's memory is full (code-memory.mjs): the job it would have done here,
+      // on a copy of this folder (a cloud job, folder: true — its changes come back as a patch the person is asked
+      // about), waited for, so the agent gets its answer as from a sub-agent here.
+      if (job.where === "cloud" && /** @type {any} */ (input)?.overflow === true && inGitRepo(s.dir)) {
+        const started = await cloudCall({ tasks: [job.prompt], description: job.description, folder: true }, signal);
+        if (started.isError) return started;
+        /** @type {string[]} */ const texts = [started.text];
+        for (let i = 0; i < 20 && !signal.aborted; i++) {
+          const w = await cloudCall({ wait: true }, signal);
+          texts.push(w.text);
+          if (w.isError || !/still watching/i.test(w.text)) break;
+        }
+        return { text: texts.join("\n"), isError: false };
+      }
       if (job.where === "cloud") {
         if (typeof s.turnCeilingUsd === "number") return { text: "This turn has a spend ceiling the person set, and a cloud agent's cost is not counted in it — so no cloud agent is started in this turn. Do the work here, or tell the person what is left for a cloud agent.", isError: true };
         return runCloudSub(s, { agent: job.cloudAgent, prompt: job.prompt, description: job.description }, signal, {
@@ -26514,7 +26551,7 @@ async function codeLocalTurn(s, text) {
             const where = {
               ...localWhere(s),
               agent: (/** @type {Record<string, unknown>} */ input) => {
-                const j = /** @type {any} */ (agentJob(input, turnAgents, turnCloud));
+                const j = /** @type {any} */ (agentJob(routeAgent(input), turnAgents, turnCloud));
                 return j && !("problem" in j) ? { where: j.where === "cloud" ? "cloud" : "here", own: j.where === "here" && j.def?.own === true } : null;
               },
             };
@@ -26532,7 +26569,7 @@ async function codeLocalTurn(s, text) {
           // The agents this reply hands work to, in words, before each one's own rows (FOL-636; owner: "i lodged x agent
           // local and x in the cloud"). The engine starts them in the order asked; one refused later says so in its row.
           const lodged = agentStarts(calls, {
-            agent: (input) => agentJob(input, turnAgents, turnCloud),
+            agent: (input) => agentJob(routeAgent(input), turnAgents, turnCloud),
             cloud: (input) => cloudJobsInput(input, turnCloud),
             left: AGENT_CALLS_A_TURN - agentCalls,
             capped: typeof s.turnCeilingUsd === "number",
