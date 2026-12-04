@@ -346,7 +346,12 @@ export function sandboxFor(o) {
         return 0;
       }
     },
-    close,
+    // An open still running (one started early, before the first message) is waited for first, so what it puts up
+    // is taken down too, never left behind by a session that ended meanwhile (Codex).
+    close: async () => {
+      while (opening) await opening.catch(() => undefined);
+      await close();
+    },
   };
   return api;
 }
