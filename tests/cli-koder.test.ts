@@ -58,7 +58,14 @@ test("koder --version names the staged version that runs, not the installed file
     delete env.FOLDRUN_NO_AUTO_UPDATE;
     const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout.trim(), "koder (foldrun) 2.0.0");
+    // A staged release that does not say it runs on Bun is not handed over to there (self-update.mjs startsHere):
+    // on Bun the installed copy runs, and says its own number; elsewhere the staged one's.
+    const onBun = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "console.log(Boolean(process.versions.bun))"], { encoding: "utf8" }).stdout.trim() === "true";
+    assert.equal(r.stdout.trim(), onBun ? "koder (foldrun) 1.0.0" : "koder (foldrun) 2.0.0");
+    // Once it says so, it is what runs on every runtime.
+    fs.writeFileSync(path.join(staged, "package.json"), JSON.stringify({ name: "foldrun", version: "2.0.0", foldrun: { runsOnBun: true } }));
+    const marked = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
+    assert.equal(marked.stdout.trim(), "koder (foldrun) 2.0.0");
     // Turned off, the installed files are what runs, and what it says.
     const off = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
     assert.equal(off.stdout.trim(), "koder (foldrun) 1.0.0");

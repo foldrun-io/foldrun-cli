@@ -128,7 +128,10 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
 // such a process when nothing else is left (beforeExit, then this copy's exit), but Bun keeps it alive for ever
 // and never says beforeExit — a staged command that ended without process.exit() hung there.
 const { selectStaged, HANDED_OVER, holdOwnVersion, pruneAtStart } = await import("../src/self-update.mjs");
-const staged = selectStaged(ownVersion());
+// On Bun a copy that was handed over to never hands over again (Codex): an active record that moved on meanwhile is
+// for the next start, and an old launcher on Bun would wait for ever behind a third copy that returned. Node goes on
+// to the newest, as before.
+const staged = handedOverFrom && process.versions.bun ? null : selectStaged(ownVersion());
 if (staged) {
   process.env[HANDED_OVER] = path.resolve(HERE, "..");
   process.once("beforeExit", (code) => process.exit(code));
@@ -201,7 +204,7 @@ const [, , command, ...rest] = process.argv;
 // not for `update --help`, which the help below answers without running it
 // (the customer bench, 20 Nov 2026: `--help` installed the update).
 if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
-  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate } = await import("../src/self-update.mjs");
+  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate, notOnBun, failedFix } = await import("../src/self-update.mjs");
   const current = ownVersion();
   // `--auto on|off`: whether foldrun keeps itself current (owner, 26 Nov 2026, FOL-335). Only the setting.
   const autoAt = rest.findIndex((a) => a === "--auto" || a.startsWith("--auto="));
@@ -238,9 +241,9 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   const say = {
     busy: "an update is already running — try again in a minute",
     unreachable: `npm could not be asked for the latest foldrun: ${r.error ?? ""}`,
-    current: r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; npm's latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
+    current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; npm's latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
     available: `foldrun ${r.latest} is out (this is ${current})${r.major ? " — a major version" : ""}: foldrun update takes it`,
-    failed: `updating to ${r.latest} failed: ${r.error ?? ""} — npm i -g foldrun@latest installs it by hand`,
+    failed: `updating to ${r.latest} failed: ${r.error ?? ""} — ${failedFix(String(r.error ?? ""), current)}`,
     updated: `foldrun updated ${current} → ${r.latest} — your next command runs it`,
     major: `foldrun ${r.latest} is out`,
   }[r.did];

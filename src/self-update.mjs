@@ -24,6 +24,9 @@
 //     before that leaves no pid file, so its empty .running proves nothing);
 //     and after a week whatever the pid files say. An unreadable .running
 //     counts as in use.
+//   - On Bun, a start hands over only to a release whose package.json says
+//     `"foldrun": { "runsOnBun": true }`; an older one is not run there, and
+//     the installed copy runs the command itself (selectStaged).
 //     Nothing is deleted at a start: it decides without the lock whether
 //     anything may go, and only then renames it, under the lock, to
 //     versions/.trash-<v>-<random>; a detached child deletes the trash.
@@ -194,10 +197,13 @@ export function holdVersionOf(/** @type {string} */ bin) {
  * runs, as when no newer version is active). `afterHold` is for tests.
  * @param {string} own
  */
-export function selectStaged(own, env = process.env, pkgRoot = PKG_ROOT, afterHold = () => {}) {
+export function selectStaged(own, env = process.env, pkgRoot = PKG_ROOT, afterHold = () => {}, onBun = Boolean(process.versions.bun)) {
   try {
     const bin = activeBin(own, env, pkgRoot);
     if (!bin) return null;
+    // On Bun only a release that says it runs there is handed over to (runsOnBun); an older one is not, and this copy
+    // runs the command itself.
+    if (!startsHere(bin, onBun)) return null;
     // Unregistered, a session's version could be swept while it runs (Codex): this copy runs instead.
     if (!holdVersionOf(bin)) return null;
     afterHold();
@@ -206,6 +212,39 @@ export function selectStaged(own, env = process.env, pkgRoot = PKG_ROOT, afterHo
     return null;
   }
 }
+
+/**
+ * Whether the release of a staged bin says it runs on Bun: its package.json has `"foldrun": { "runsOnBun": true }`.
+ * A release before that (817dd9b) handed over on Bun to a top-level await that never settles, which Bun never ends,
+ * printed with Bun's console past the terminal guard, and cut output on a pipe at exit.
+ * @param {string} bin
+ */
+export function runsOnBun(bin) {
+  return readJson(path.join(path.dirname(bin), "..", "package.json")).foldrun?.runsOnBun === true;
+}
+
+/**
+ * What an update check says when the active version does not run on Bun (checkAndUpdate's `staged`): neither the
+ * staged nor npm's latest is compared with what runs here.
+ * @param {{ running?: string, staged?: string, latest?: string }} r
+ */
+export const notOnBun = (r) =>
+  `foldrun ${r.running} runs here; ${r.staged} is staged but does not run on Bun (npm's latest: ${r.latest}) — ${bunInstall(String(r.running))}`;
+
+/** stage()'s reason when a release does not say it runs on Bun: the messages then name one that does (bunInstall). */
+export const NOT_ON_BUN = "does not run on Bun";
+
+/** The way out after a failed update: by hand, or — when the release does not run on Bun — one that does. */
+export const failedFix = (/** @type {string} */ error, /** @type {string} */ running) => (String(error).includes(NOT_ON_BUN) ? bunInstall(running) : "npm i -g foldrun@latest installs it by hand");
+
+/** How to install a release that runs on Bun: this one (which does, since it runs there) or newer — never just "@latest", which could be an older one (Codex). */
+export const bunInstall = (/** @type {string} */ v) => `npm i -g foldrun@${v} (or a newer release) installs one that does`;
+
+/** Whether the installed copy (the launcher /update restart starts) may be started on this runtime: on Bun, only a release that says it runs there. */
+export const installedRunsHere = (pkgRoot = PKG_ROOT, onBun = Boolean(process.versions.bun)) => !onBun || readJson(path.join(pkgRoot, "package.json")).foldrun?.runsOnBun === true;
+
+/** Whether this runtime hands over to the staged bin `bin`: Node always, Bun only to a release that says it runs there. */
+export const startsHere = (/** @type {string} */ bin, onBun = Boolean(process.versions.bun)) => !onBun || runsOnBun(bin);
 
 /** Whether a process is alive: signal 0 reaches it, or it is someone else's (EPERM). */
 const alive = (/** @type {number} */ pid) => {
@@ -635,7 +674,9 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
       fs.rmSync(probe, { force: true });
     }
   };
+  // On Bun a release that does not say it runs there is neither run nor made active (Codex): its code stays unloaded.
   if (fs.existsSync(final)) {
+    if (!startsHere(binOf(final))) return `${version} ${NOT_ON_BUN}`;
     if (!says(final)) return `${version} is on disk but does not answer as foldrun ${version}`;
   } else {
     const tmp = path.join(root, `.staging-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
@@ -643,6 +684,7 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
       fs.mkdirSync(tmp, { mode: 0o700 });
       const got = npm(["install", "--prefix", tmp, "--ignore-scripts", "--no-save", "--no-package-lock", `foldrun@${version}`], 5 * 60_000, env);
       if (!got.ok) return got.err || "npm install failed";
+      if (!startsHere(binOf(tmp))) return `${version} ${NOT_ON_BUN}`;
       if (!says(tmp)) return `the installed copy does not answer as foldrun ${version}`;
       fs.renameSync(tmp, final);
     } finally {
@@ -676,13 +718,13 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
  * Only the global copy may stage (the caller checks: isGlobalInstall).
  * The versions it replaced are deleted after the lock is given back, by `sweep` (a detached child by
  * default; the background child deletes them itself).
- * @param {{ current: string, install?: boolean, major?: boolean, env?: NodeJS.ProcessEnv, pkgRoot?: string, sweep?: (root: string, env: NodeJS.ProcessEnv) => void }} o
+ * @param {{ current: string, install?: boolean, major?: boolean, env?: NodeJS.ProcessEnv, pkgRoot?: string, sweep?: (root: string, env: NodeJS.ProcessEnv) => void, onBun?: boolean }} o
  */
-export function checkAndUpdate({ current, install = true, major = false, env = process.env, pkgRoot = PKG_ROOT, sweep = startSweep }) {
+export function checkAndUpdate({ current, install = true, major = false, env = process.env, pkgRoot = PKG_ROOT, sweep = startSweep, onBun = Boolean(process.versions.bun) }) {
   const release = takeLock(env, pkgRoot);
   if (!release) return { did: "busy" };
   try {
-    return checkAndUpdateLocked({ current, install, major, env, pkgRoot });
+    return checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun });
   } finally {
     release();
     try {
@@ -692,8 +734,8 @@ export function checkAndUpdate({ current, install = true, major = false, env = p
   }
 }
 
-/** checkAndUpdate, its lock held. @param {{ current: string, install: boolean, major: boolean, env: NodeJS.ProcessEnv, pkgRoot: string }} o */
-function checkAndUpdateLocked({ current, install, major, env, pkgRoot }) {
+/** checkAndUpdate, its lock held. @param {{ current: string, install: boolean, major: boolean, env: NodeJS.ProcessEnv, pkgRoot: string, onBun: boolean }} o */
+function checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun }) {
   {
     const now = new Date().toISOString();
     const prev = readState(env, pkgRoot);
@@ -709,11 +751,17 @@ function checkAndUpdateLocked({ current, install, major, env, pkgRoot }) {
     // or a caller on an older copy, never rolls the active one back (Codex).
     const active = readJson(activeFile(env, pkgRoot));
     const base = active.for === copyId(pkgRoot) && VERSION.test(String(active.version ?? "")) && updateKind(active.version, current) ? String(active.version) : current;
+    // The active version stays the floor for every write — Node and Bun share one active record, so a Bun start must
+    // not stage below what Node runs (Codex) — but on Bun an active release that does not say it runs there is not what
+    // runs here: the version reported as running is this copy's.
+    const running = base === current || startsHere(path.join(versionsDir(env, pkgRoot), base, "node_modules", "foldrun", "bin", "foldrun.mjs"), onBun) ? base : current;
     const kind = updateKind(latest, base);
-    if (!install) return kind ? { did: "available", latest, major: kind === "notice" } : { did: "current", latest, running: base };
+    // `staged`: the active version, when it is not what runs here (Bun) — the messages say so (notOnBun).
+    const staged = running !== base ? { staged: base } : {};
+    if (!install) return kind ? { did: "available", latest, major: kind === "notice" } : { did: "current", latest, running, ...staged };
     if (!kind) {
       save({ ...prev, checkedAt: now, latest });
-      return { did: "current", latest, running: base };
+      return { did: "current", latest, running, ...staged };
     }
     if (kind === "notice" && !major) {
       save({ checkedAt: now, latest, state: "major", from: base, to: latest });
@@ -772,7 +820,12 @@ export function stagedUpdate(current, env = process.env, pkgRoot = PKG_ROOT) {
   try {
     if (off(env) || !npmShaped(pkgRoot)) return null;
     // What a start would hand over to: read from the active record, not from the last check's (Codex).
-    if (activeBin(current, env, pkgRoot)) return { version: String(readJson(activeFile(env, pkgRoot)).version), ready: true };
+    // Only one a start here would hand over to: on Bun, not a release that does not say it runs there (Codex).
+    // The version is the one of the bin that passed, not a second read of the record (Codex: a race).
+    const bin = activeBin(current, env, pkgRoot);
+    const version = bin ? path.basename(path.resolve(bin, "..", "..", "..", "..")) : ""; // versions/<v>/node_modules/foldrun/bin
+    // Ready only when /update restart may start the installed launcher here too (installedRunsHere, Codex).
+    if (bin && startsHere(bin) && installedRunsHere(pkgRoot) && VERSION.test(version)) return { version, ready: true };
     const s = readState(env, pkgRoot);
     const to = String(s.to ?? "");
     if (s.state === "major" && VERSION.test(to) && updateKind(to, current) === "notice") return { version: to, ready: false };

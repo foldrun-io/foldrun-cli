@@ -12,7 +12,8 @@
     "node": ">=22"
   },
   "foldrun": {
-    "registersRunning": true
+    "registersRunning": true,
+    "runsOnBun": true
   },
   "dependencies": {
     "@foldrun/core": "44.1.0",

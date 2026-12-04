@@ -7,7 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { updateKind, skipReason, announcement, checkAndUpdate, stagedUpdate, readState, activeBin, versionsDir, installDir, stateFile, CHECK_EVERY_MS, HANDED_OVER, autoUpdateSetting, setAutoUpdate, pruneAtStart, sweepTrash, takeLock, holdVersionOf, selectStaged } from "../src/self-update.mjs";
+import { pathToFileURL } from "node:url";
+import { updateKind, skipReason, announcement, checkAndUpdate, stagedUpdate, readState, activeBin, versionsDir, installDir, stateFile, CHECK_EVERY_MS, HANDED_OVER, autoUpdateSetting, setAutoUpdate, pruneAtStart, sweepTrash, takeLock, holdVersionOf, selectStaged, runsOnBun, notOnBun, installedRunsHere, failedFix } from "../src/self-update.mjs";
 
 test("updateKind: a newer minor or patch installs, a newer major is only announced, nothing else", () => {
   assert.equal(updateKind("27.2.0", "27.1.0"), "install");
@@ -48,7 +49,7 @@ test("skipReason: off, CI, no terminal, a git checkout, already checked today; e
 /** A fake npm (FOLDRUN_NPM, a Node script): `view` answers LATEST;
  *  `install --prefix DIR foldrun@V` puts a foldrun there whose --version
  *  says V (or `lie`), or fails with `installExit`. */
-function fakeNpm(latest: string, opts: { installExit?: number; viewExit?: number; lie?: string; broken?: "import" | "export" } = {}) {
+function fakeNpm(latest: string, opts: { installExit?: number; viewExit?: number; lie?: string; broken?: "import" | "export"; marked?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-npm-"));
   const log = path.join(dir, "calls.log");
   const npm = path.join(dir, "npm");
@@ -68,6 +69,7 @@ if (a[0] === "install") {
   fs.writeFileSync(path.join(bin, "foldrun.mjs"), "console.log(" + JSON.stringify("foldrun " + (${JSON.stringify(opts.lie ?? "")} || v)) + ");\\n");
   const pkg = path.join(prefix, "node_modules", "foldrun");
   fs.mkdirSync(path.join(pkg, "src"), { recursive: true });
+  if (${opts.marked ? "true" : "false"}) fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "foldrun", version: v, foldrun: { runsOnBun: true } }));
   fs.writeFileSync(path.join(pkg, "src", "commands.mjs"), ${JSON.stringify(opts.broken === "import" ? 'import "@foldrun/core/missing-export";\n' : opts.broken === "export" ? "export function run() {}\n" : "export function run() {}\nexport function explain() {}\n")});
   const core = path.join(prefix, "node_modules", "@foldrun", "core");
   fs.mkdirSync(core, { recursive: true });
@@ -194,6 +196,19 @@ test("checkAndUpdate: an npm answer that moved back, or an older caller, never r
   assert.match(String(activeBin("27.1.0", n.env, npmCopy)), /27\.3\.0/);
 });
 
+test("checkAndUpdate on Bun: the shared active version stays the floor (Node may run an unmarked newer one); running is this copy's (Codex)", unix, () => {
+  const n = fakeNpm("27.3.0");
+  assert.equal(checkAndUpdate({ current: "27.1.0", env: n.env, pkgRoot: npmCopy, onBun: false }).did, "updated");
+  // 27.3.0 (no runsOnBun) is active, for Node. npm moves back to 27.2.0: a Bun start stages nothing below it.
+  const back = { ...fakeNpm("27.2.0").env, FOLDRUN_HOME: n.home };
+  assert.deepEqual(checkAndUpdate({ current: "27.1.0", env: back, pkgRoot: npmCopy, major: true, onBun: true }), { did: "current", latest: "27.2.0", running: "27.1.0", staged: "27.3.0" });
+  assert.match(String(activeBin("27.1.0", n.env, npmCopy)), /27\.3\.0/);
+  // And says so, comparing nothing with what runs here.
+  assert.equal(notOnBun({ running: "27.1.0", staged: "27.3.0", latest: "27.2.0" }), "foldrun 27.1.0 runs here; 27.3.0 is staged but does not run on Bun (npm's latest: 27.2.0) — npm i -g foldrun@27.1.0 (or a newer release) installs one that does");
+  // Node, asked the same, runs the active one.
+  assert.deepEqual(checkAndUpdate({ current: "27.1.0", env: back, pkgRoot: npmCopy, major: true, onBun: false }), { did: "current", latest: "27.2.0", running: "27.3.0" });
+});
+
 test("checkAndUpdate: one at a time", unix, () => {
   const n = fakeNpm("27.2.0");
   fs.mkdirSync(installDir(n.env, npmCopy), { recursive: true });
@@ -213,6 +228,8 @@ test("the CLI: the global copy hands over to the version staged for it, in the s
   const vdir = versionsDir({ FOLDRUN_HOME: home }, installed);
   const staged = path.join(vdir, "99.0.0", "node_modules", "foldrun", "bin");
   fs.mkdirSync(staged, { recursive: true });
+  // A release of today: it says it runs on Bun, so a start on Bun hands over to it too (KODER_RUNTIME).
+  fs.writeFileSync(path.join(staged, "..", "package.json"), JSON.stringify({ foldrun: { runsOnBun: true } }));
   fs.writeFileSync(path.join(staged, "foldrun.mjs"), `console.log("staged 99.0.0 ran: " + process.argv.slice(2).join(" ")); process.exit(0);\n`);
   fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "99.0.0", for: fs.realpathSync(installed) }));
   const run = (bin: string, extra: Record<string, string> = {}) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [bin, "--version"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, CI: "1", ...extra } }).stdout.trim();
@@ -486,7 +503,9 @@ test("the CLI: the version handed over to is registered by the start, before it 
   const pkg = path.join(vdir, "99.0.0", "node_modules", "foldrun");
   fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
   const running = path.join(vdir, "99.0.0", ".running");
-  // The staged bin registers nothing itself (a release before FOL-542): the start did it.
+  // The staged bin registers nothing itself (a release before FOL-542): the start did it. It says it runs on Bun, so a
+  // start on Bun hands over to it too (KODER_RUNTIME).
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ foldrun: { runsOnBun: true } }));
   fs.writeFileSync(path.join(pkg, "bin", "foldrun.mjs"), `import fs from "node:fs"; console.log(fs.readdirSync(${JSON.stringify(running)}).join(",") + "|" + process.pid);\n`);
   for (const v of ["98.0.0", "97.0.0"]) {
     fs.mkdirSync(path.join(vdir, v, "node_modules", "foldrun"), { recursive: true });
@@ -594,3 +613,176 @@ test("takeLock (Codex, round 4): an old lock whose process still lives is not ta
   release!();
 });
 
+
+// Bun (owner, 4 Dec 2026): a release before 817dd9b, handed over to on Bun, ran its command behind the launcher's
+// top-level await that never settles — which Bun never ends — and printed past the terminal guard. A start on Bun
+// hands over only to a release that says it runs there (`"foldrun": { "runsOnBun": true }`).
+test("selectStaged on Bun: a staged release that does not say it runs on Bun is not handed over to — this copy runs; on Node it is", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-bun-"));
+  const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+  const pkgRoot = installedCopy();
+  const vdir = versionsDir(env, pkgRoot);
+  const pkg = path.join(vdir, "99.2.0", "node_modules", "foldrun");
+  fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "bin", "foldrun.mjs"), "");
+  fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "99.2.0", for: fs.realpathSync(pkgRoot) }));
+  const bin = path.join(pkg, "bin", "foldrun.mjs");
+  assert.equal(runsOnBun(bin), false, "no package.json: an old release");
+  assert.equal(selectStaged("27.1.0", env, pkgRoot, () => {}, true), null, "on Bun: this copy runs");
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ foldrun: { registersRunning: true } }));
+  assert.equal(selectStaged("27.1.0", env, pkgRoot, () => {}, true), null, "a release with other marks but not this one");
+  assert.equal(selectStaged("27.1.0", env, pkgRoot, () => {}, false), bin, "on Node the same release is handed over to");
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ foldrun: { registersRunning: true, runsOnBun: true } }));
+  assert.equal(selectStaged("27.1.0", env, pkgRoot, () => {}, true), bin, "a release that says it runs on Bun is handed over to");
+  const own = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8"));
+  assert.equal(own.foldrun?.runsOnBun, true, "this release says it runs on Bun");
+});
+
+test("the CLI on any runtime: an old release staged in the hang's shape (its command ends without process.exit, no runsOnBun) never hangs the start", { skip: process.platform === "win32" ? "symlinked node_modules" : false }, () => {
+  const repo = path.join(import.meta.dirname, "..");
+  const own = JSON.parse(fs.readFileSync(path.join(repo, "package.json"), "utf8")).version;
+  const installed = installedCopy();
+  for (const f of ["bin", "src", "package.json"]) fs.cpSync(path.join(repo, f), path.join(installed, f), { recursive: true });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const vdir = versionsDir({ FOLDRUN_HOME: home }, installed);
+  const pkg = path.join(vdir, "99.3.0", "node_modules", "foldrun");
+  fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
+  // As a release before 817dd9b: no runsOnBun, and a command that ends by setting its exit code, not by exiting.
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ foldrun: { registersRunning: true } }));
+  fs.writeFileSync(path.join(pkg, "bin", "foldrun.mjs"), `console.log("old 99.3.0 ran"); process.exitCode = 3;\n`);
+  fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "99.3.0", for: fs.realpathSync(installed) }));
+  const runtime = process.env.KODER_RUNTIME || process.execPath;
+  const onBun = spawnSync(runtime, ["-e", "console.log(Boolean(process.versions.bun))"], { encoding: "utf8" }).stdout.trim() === "true";
+  const r = spawnSync(runtime, [path.join(installed, "bin", "foldrun.mjs"), "--version"], { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL", env: { ...process.env, FOLDRUN_HOME: home, CI: "1" } });
+  assert.equal(r.signal, null, "it ended by itself, not by the time limit");
+  if (onBun) {
+    assert.equal(r.stdout.trim(), `foldrun ${own}`, "on Bun the old release is not handed over to: this copy ran");
+    assert.equal(r.status, 0);
+  } else {
+    assert.equal(r.stdout.trim(), "old 99.3.0 ran", "on Node it is handed over to, as before");
+    assert.equal(r.status, 3, "and its exit code is the process's");
+  }
+});
+
+test("the CLI behind an old launcher (the hand-over before 817dd9b, which waits for ever after the staged command): every way this release ends exits by itself", { skip: process.platform === "win32" ? "symlinked node_modules" : false }, () => {
+  const repo = path.join(import.meta.dirname, "..");
+  const own = JSON.parse(fs.readFileSync(path.join(repo, "package.json"), "utf8")).version;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const installed = installedCopy();
+  const vdir = versionsDir({ FOLDRUN_HOME: home }, installed);
+  // This release, staged.
+  const pkg = path.join(vdir, "99.4.0", "node_modules", "foldrun");
+  fs.mkdirSync(pkg, { recursive: true });
+  for (const f of ["bin", "src", "package.json"]) fs.cpSync(path.join(repo, f), path.join(pkg, f), { recursive: true });
+  fs.symlinkSync(path.join(repo, "node_modules"), path.join(pkg, "node_modules"), "dir");
+  // A third release made active meanwhile (another update), marked: Node goes on to it as before; on Bun the copy
+  // that was handed over to runs the command itself (it never hands over twice).
+  const third = path.join(vdir, "99.9.0", "node_modules", "foldrun");
+  fs.mkdirSync(path.join(third, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(third, "package.json"), JSON.stringify({ name: "foldrun", version: "99.9.0", foldrun: { runsOnBun: true } }));
+  fs.writeFileSync(path.join(third, "bin", "foldrun.mjs"), `console.log("third ran"); process.exit(0);\n`);
+  fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "99.9.0", for: fs.realpathSync(installed) }));
+  // The launcher's hand-over exactly as releases before 817dd9b wrote it: on Bun it never ends unless the staged
+  // command exits by itself.
+  fs.mkdirSync(path.join(installed, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(installed, "package.json"), JSON.stringify({ name: "foldrun", version: "1.0.0" }));
+  fs.writeFileSync(path.join(installed, "bin", "foldrun.mjs"), `import { pathToFileURL } from "node:url";
+process.env.FOLDRUN_HANDED_OVER_FROM = ${JSON.stringify(installed)};
+process.once("beforeExit", (code) => process.exit(code));
+await import(pathToFileURL(${JSON.stringify(path.join(pkg, "bin", "foldrun.mjs"))}).href);
+await new Promise(() => {});
+`);
+  const runtime = process.env.KODER_RUNTIME || process.execPath;
+  const onBun = spawnSync(runtime, ["-e", "console.log(Boolean(process.versions.bun))"], { encoding: "utf8" }).stdout.trim() === "true";
+  for (const [args, status, out] of [
+    [["--version"], 0, new RegExp(`^foldrun ${own.replace(/\./g, "\\.")}`)],
+    [["no-such-verb"], 1, null],
+    [["help"], 0, /foldrun/],
+  ] as const) {
+    const r = spawnSync(runtime, [path.join(installed, "bin", "foldrun.mjs"), ...args], { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL", env: { ...process.env, FOLDRUN_HOME: home, CI: "1", FOLDRUN_NO_AUTO_UPDATE: "", NO_COLOR: "1" } });
+    assert.equal(r.signal, null, `${args.join(" ")}: it ended by itself (${r.stderr.slice(0, 300)})`);
+    if (!onBun) {
+      assert.equal(r.stdout.trim(), "third ran", `${args.join(" ")}: on Node the newest active release runs, as before`);
+      continue;
+    }
+    assert.equal(r.status, status, `${args.join(" ")}: ${r.stderr.slice(0, 300)}`);
+    if (out) assert.match(r.stdout, out);
+  }
+});
+
+test("on the CLI's runtime: an unmarked release is offered (stagedUpdate) and staged (stage) on Node, but on Bun neither — and its code is never run there (Codex)", { skip: process.platform === "win32" ? "symlinked node_modules" : false }, () => {
+  const runtime = process.env.KODER_RUNTIME || process.execPath;
+  const onBun = spawnSync(runtime, ["-e", "console.log(Boolean(process.versions.bun))"], { encoding: "utf8" }).stdout.trim() === "true";
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-bun-stage-"));
+  const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+  const pkgRoot = installedCopy();
+  const vdir = versionsDir(env, pkgRoot);
+  const ran = path.join(home, "ran");
+  for (const v of ["99.5.0", "99.6.0"]) {
+    const pkg = path.join(vdir, v, "node_modules", "foldrun");
+    fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
+    fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "foldrun", version: v }));
+    // Run at all, it leaves a mark.
+    fs.writeFileSync(path.join(pkg, "bin", "foldrun.mjs"), `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(ran)}, "${v}\\n"); console.log("foldrun ${v}");\n`);
+  }
+  fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "99.5.0", for: fs.realpathSync(pkgRoot) }));
+  const SU = pathToFileURL(path.join(import.meta.dirname, "..", "src", "self-update.mjs")).href;
+  const js = `const m = await import(${JSON.stringify(SU)}); const env = { FOLDRUN_HOME: ${JSON.stringify(home)} }; const root = ${JSON.stringify(pkgRoot)};
+console.log(JSON.stringify({ offered: m.stagedUpdate("27.1.0", env, root), staged: m.stage("99.6.0", env, root) }));`;
+  const r = spawnSync(runtime, ["--input-type=module", "-e", js], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home } });
+  assert.equal(r.status, 0, r.stderr);
+  const got = JSON.parse(r.stdout.trim().split("\n").pop()!);
+  // The staged release marked, the installed launcher not: on Bun still nothing to restart into, since /update restart
+  // starts that launcher (Codex); marked too, it is offered.
+  const offer = () => JSON.parse(spawnSync(runtime, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(SU)}); console.log(JSON.stringify(m.stagedUpdate("27.1.0", { FOLDRUN_HOME: ${JSON.stringify(home)} }, ${JSON.stringify(pkgRoot)}) ?? null));`], { encoding: "utf8" }).stdout.trim());
+  const active = JSON.parse(fs.readFileSync(path.join(vdir, "active.json"), "utf8")).version;
+  fs.writeFileSync(path.join(vdir, active, "node_modules", "foldrun", "package.json"), JSON.stringify({ name: "foldrun", version: active, foldrun: { runsOnBun: true } }));
+  assert.deepEqual(offer(), onBun ? null : { version: active, ready: true });
+  fs.writeFileSync(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "foldrun", version: "27.1.0", foldrun: { runsOnBun: true } }));
+  assert.deepEqual(offer(), { version: active, ready: true });
+  if (onBun) {
+    assert.equal(got.offered, null, "nothing to restart into on Bun");
+    assert.equal(got.staged, "99.6.0 does not run on Bun", "not made active");
+    assert.equal(fs.existsSync(ran), false, "and its code never ran");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(vdir, "active.json"), "utf8")).version, "99.5.0");
+  } else {
+    assert.deepEqual(got.offered, { version: "99.5.0", ready: true });
+    // On Node it is tried: its --version runs (it then fails the load probe — this fixture has no commands to load).
+    assert.equal(fs.readFileSync(ran, "utf8"), "99.6.0\n");
+  }
+});
+
+test("on the CLI's runtime: a fresh install is staged on Bun only when it says it runs there; on Node either way (Codex)", unix, () => {
+  const runtime = process.env.KODER_RUNTIME || process.execPath;
+  const onBun = spawnSync(runtime, ["-e", "console.log(Boolean(process.versions.bun))"], { encoding: "utf8" }).stdout.trim() === "true";
+  const SU = pathToFileURL(path.join(import.meta.dirname, "..", "src", "self-update.mjs")).href;
+  for (const marked of [true, false]) {
+    const n = fakeNpm("27.2.0", { marked });
+    const js = `const m = await import(${JSON.stringify(SU)}); console.log(JSON.stringify(m.checkAndUpdate({ current: "27.1.0", env: ${JSON.stringify(n.env)}, pkgRoot: ${JSON.stringify(npmCopy)} })));`;
+    const r = spawnSync(runtime, ["--input-type=module", "-e", js], { encoding: "utf8", env: { ...process.env, ...n.env } });
+    assert.equal(r.status, 0, r.stderr);
+    const got = JSON.parse(r.stdout.trim().split("\n").pop()!);
+    if (marked || !onBun) {
+      assert.deepEqual(got, { did: "updated", latest: "27.2.0" }, `marked ${marked}`);
+      assert.match(String(activeBin("27.1.0", n.env, npmCopy)), /27\.2\.0/);
+    } else {
+      assert.equal(got.did, "failed");
+      assert.equal(got.error, "27.2.0 does not run on Bun");
+      assert.equal(failedFix(got.error, "27.1.0"), "npm i -g foldrun@27.1.0 (or a newer release) installs one that does");
+      assert.equal(activeBin("27.1.0", n.env, npmCopy), null, "nothing made active");
+    }
+  }
+});
+
+test("failedFix: any other failure is fixed by hand with @latest", () => {
+  assert.equal(failedFix("npm install failed", "27.1.0"), "npm i -g foldrun@latest installs it by hand");
+});
+
+test("installedRunsHere: /update restart starts the installed copy again on Bun only when it says it runs there; always on Node", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-installed-"));
+  fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "foldrun", version: "1.0.0" }));
+  assert.equal(installedRunsHere(root, false), true);
+  assert.equal(installedRunsHere(root, true), false);
+  fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "foldrun", version: "1.0.0", foldrun: { runsOnBun: true } }));
+  assert.equal(installedRunsHere(root, true), true);
+});

@@ -27,7 +27,7 @@ import { overflowToCloud, memoryUsed, cloudAtMemory } from "./code-memory.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
-import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement } from "./self-update.mjs";
+import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
@@ -2718,6 +2718,12 @@ async function restartSession(args, envNow) {
         else env[k] = v;
       }
       fs.rmSync(next, { force: true });
+      // Checked again as it starts (Codex): the installed copy may have been replaced meanwhile, or the plan came from a child.
+      const launcher = String(plan.args[0] ?? "");
+      if (!installedRunsHere(path.resolve(launcher, "..", ".."))) {
+        console.log(`  ${c.red("✗")} the installed foldrun (${plainText(launcher)}) does not run on Bun — ${bunInstall(CLI_VERSION)}\n`);
+        return 1;
+      }
       for (const end of SESSION_END) end();
       SESSION_END.clear();
       // Ctrl-C reaches the session too, which handles it: the supervisor stays for it (Codex).
@@ -28684,6 +28690,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         const ready = stagedUpdate(CLI_VERSION);
         // Started again only onto a version a start will run: with FOLDRUN_NO_AUTO_UPDATE set there is no hand-over (Codex).
+        if (verb === "now" && r.did === "updated" && !ready?.ready && !installedRunsHere(actingFor())) {
+          say(`foldrun updated ${CLI_VERSION} → ${plainText(String(r.latest))}, but the installed foldrun (${plainText(actingFor())}) does not run on Bun — ${bunInstall(CLI_VERSION)}, then start it again`);
+          continue;
+        }
         if (verb === "now" && r.did === "updated" && !ready?.ready) {
           say(`foldrun updated ${CLI_VERSION} → ${plainText(String(r.latest))} — FOLDRUN_NO_AUTO_UPDATE is set in this shell, so a start would run ${CLI_VERSION} again; unset it, then /update restart`);
           continue;
@@ -28692,9 +28702,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const said = {
             busy: "an update is already running — try again in a minute",
             unreachable: `npm could not be asked for the latest foldrun: ${r.error ?? ""}`,
-            current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
+            current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : r.staged ? notOnBun(r) : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
             available: `foldrun ${r.latest} is out (this is ${CLI_VERSION})${r.major ? " — a major version" : ""}: /update now takes it`,
-            failed: `updating to ${r.latest} failed: ${r.error ?? ""} — npm i -g foldrun@latest installs it by hand`,
+            failed: `updating to ${r.latest} failed: ${r.error ?? ""} — ${failedFix(String(r.error ?? ""), CLI_VERSION)}`,
             updated: `foldrun updated ${CLI_VERSION} → ${r.latest}`,
             major: `foldrun ${r.latest} is out — /update now takes it`,
           }[r.did];
@@ -28714,6 +28724,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         s.queue.push("/update restart");
         queuedNow = s.queue.length;
         say(`${s.queue.length - 1} queued message${s.queue.length === 2 ? "" : "s"} go first — foldrun starts again after them`);
+        continue;
+      }
+      // On Bun the installed copy is started again only when it says it runs there (Codex): an older launcher could
+      // hand over to a release without the Bun fixes, or wait for ever after one.
+      if (!installedRunsHere(actingFor())) {
+        say(`the installed foldrun (${plainText(actingFor())}) does not run on Bun — ${bunInstall(CLI_VERSION)}, then start it again`);
         continue;
       }
       // The installed foldrun again, on this folder, place, account, agent and conversation (FOL-261).
