@@ -215,3 +215,67 @@ test("a new session registers with the platform, and an id someone else owns is 
     server.close();
   }
 });
+
+test("registration remembers the session it made this person's; trust is kept on the platform both ways, the other side only when it is theirs too (FOL-466)", async () => {
+  const http = await import("node:http");
+  const seen: string[] = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      seen.push(`${req.method} ${req.url} ${body}`);
+      res.setHeader("content-type", "application/json");
+      // code-bob is another person's: its side is refused.
+      if (req.url!.startsWith("/v1/workspaces/desk/sessions/code-bob/")) {
+        res.statusCode = 403;
+        return res.end(JSON.stringify({ error: "code-bob belongs to someone else" }));
+      }
+      res.statusCode = req.url!.endsWith("/owner") ? 201 : 200;
+      res.end(JSON.stringify({ ok: true, created: true, grants: [] }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const { registerSessionOwner, platformTrust } = await import("../src/commands.mjs");
+    const flags = { token: "k_test" } as never;
+    const s: Record<string, unknown> = { url, flags, ws: "desk", context: "code-me1" };
+    await registerSessionOwner(s as never);
+    assert.equal(s.registeredAs, "code-me1");
+    assert.match(await platformTrust(s, "code-mine2", "grant"), /both ways/);
+    assert.match(await platformTrust(s, "code-bob", "grant"), /^kept on the platform — /);
+    assert.match(await platformTrust(s, "code-bob", "revoke"), /^ended on the platform$/);
+    assert.equal(await platformTrust({ ...s, localOnly: true }, "code-bob", "grant"), "", "this computer only: nothing leaves");
+    assert.deepEqual(seen.slice(1).map((l) => l.replace(/ (\{.*)?$/, "")), [
+      "POST /v1/workspaces/desk/sessions/code-me1/trust",
+      "POST /v1/workspaces/desk/sessions/code-mine2/trust",
+      "POST /v1/workspaces/desk/sessions/code-me1/trust",
+      "POST /v1/workspaces/desk/sessions/code-bob/trust",
+      "DELETE /v1/workspaces/desk/sessions/code-me1/trust?with=code-bob&direction=both ",
+      "DELETE /v1/workspaces/desk/sessions/code-bob/trust?with=code-me1&direction=both ",
+    ].map((l) => l.trim()));
+    assert.match(seen[1]!, /"with":"code-mine2","direction":"both"/);
+  } finally {
+    server.close();
+  }
+});
+
+test("what koder reports of a conversation: outside once it used a tool beyond the folder, a cloud turn, MCP or an added folder (FOL-466)", async () => {
+  const { noteOutside, sessionOutside, placeWords } = await import("../src/commands.mjs");
+  const s: Record<string, unknown> = {};
+  assert.equal(sessionOutside(s), false);
+  for (const t of ["Read", "Edit", "Grep", "Glob", "Write", "TodoWrite", "session_send"]) noteOutside(s, t);
+  assert.equal(sessionOutside(s), false, "the person's own files are not outside");
+  noteOutside(s, "Bash");
+  assert.equal(sessionOutside(s), true, "a command may have downloaded anything");
+  for (const t of ["mcp__docs__read", "web", "cloud_jobs", undefined]) {
+    const x: Record<string, unknown> = {};
+    noteOutside(x, t);
+    assert.equal(sessionOutside(x), true, String(t));
+  }
+  assert.equal(sessionOutside({ privateSeen: true }), true);
+  assert.equal(sessionOutside({ extraDirs: ["/x"] }), true);
+  assert.equal(placeWords({ fromPlace: "cloud" }), "in foldrun's cloud");
+  assert.equal(placeWords({ fromPlace: "local" }), "from their own computer or app");
+  assert.equal(placeWords({ fromPlace: "mars" }), "");
+});
