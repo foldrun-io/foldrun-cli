@@ -23997,7 +23997,8 @@ export async function startCloudJobs(s, job, signal, h) {
         }
         (s.cloudLog ??= []).push({ id, n, task: plainText(task), agent: String(agent), ws: String(ws), startedAt: Date.now(), state: "queued", event: detach ? (headless ? "started, detached — running on the platform" : "started, detached") : "started", context: String(s.context), ...(detach ? { detached: true } : {}) });
         started.push({ n, id, task, context: jobContext });
-        liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now() });
+        // A cloud job is an agent working in the cloud: an Agent row, shown whatever /status jobs says (4 Dec 2026).
+        liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now(), agent: true });
         // Started after the turn's stop: stopped now (the stop already sent named only the runs known then).
         if (signal.aborted && !leftRunning()) {
           await stopCloudPool(s, pool, h.at, h.stopReason?.() ?? "turn-end");
