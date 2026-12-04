@@ -33404,6 +33404,7 @@ const LIMIT_TITLES = {
   fast_lane: "fast queue lane",
   api_rate: "API rate",
   storage_gb: "storage included",
+  fable_models: "Fable models",
 };
 const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max" };
 
