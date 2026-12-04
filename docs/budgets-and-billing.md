@@ -235,7 +235,7 @@ The platform's own accounts, accounts the operator fully waives and
 self-hosted installs are not charged.
 
 Each plan puts a **plan credit** in the wallet each period, in dollars (the
-amount for each plan is on [foldrun.io/pricing](https://foldrun.io/pricing)).
+amount for each plan is on [the pricing page](https://foldrun.io/pricing)).
 It pays for everything at list price — model calls, platform tools, compute
 and traffic — and is spent first, before anything you topped up. The Billing
 page and `foldrun billing` show it as money: the credit, what was spent, what
