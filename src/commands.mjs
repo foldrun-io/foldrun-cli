@@ -24950,7 +24950,7 @@ async function codeLocalTurn(s, text) {
       });
       return null;
     };
-    const decide = async (name, input, signal, child, toolUseID = /** @type {string | undefined} */ (undefined)) => {
+    const decide = async (name, input, signal, child, toolUseID = /** @type {string | undefined} */ (undefined), ownMcp = /** @type {any} */ (undefined)) => {
       if (cancel.asked || signal?.aborted || s.headless?.stopped === true) return { behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: true };
       // Idle compaction: the summary turn may call nothing and ask nobody — no tool runs, no question opens a view.
       if (s.idleCompacting === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
@@ -25001,7 +25001,7 @@ async function codeLocalTurn(s, text) {
       if (job && !("problem" in job) && job.where === "here" && job.def.own === true && !child && s.strict !== true && s.sandboxOff !== true && s.box?.current()) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // A sub-agent's call is to its own servers' tools; the session's are the session agent's.
       // Copies of one sub-agent running side by side each add their own: any live one shows the same tool (Codex r7).
-      const mcpTool = (child ? subMcp.get(`${child}\n${name}`)?.at(-1) : turnMcp.get(name)) ?? null;
+      const mcpTool = (child ? ownMcp ?? subMcp.get(`${child}\n${name}`)?.at(-1) : turnMcp.get(name)) ?? null;
       // /plan: the turn reads and proposes. Whatever would change the
       // folder, run a command or leave this computer is refused unasked —
       // an earlier "always" does not reach into a plan.
@@ -25534,7 +25534,7 @@ async function codeLocalTurn(s, text) {
       // A sub-agent that only reads never asks: what is not plainly inside is refused (Codex).
       if (readsOnly) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "That is outside the folders you may read, or a pattern that could reach outside them. Stay inside the person's folder, with a plain pattern." });
       // One question at a time, in the order they came (Codex).
-      const next = gate.then(() => decide(name, input, opts?.signal, child, /** @type {any} */ (opts)?.toolUseID)).then((r) => {
+      const next = gate.then(() => decide(name, input, opts?.signal, child, /** @type {any} */ (opts)?.toolUseID, /** @type {any} */ (opts)?.mcpTool)).then((r) => {
         // An allowed Write or Edit: the file as it is now is kept first
         // (/rewind). The engine decides each call just before it runs.
         if (r.behavior === "allow" && FILE_CHANGES.has(name) && typeof (/** @type {any} */ (opts))?.toolUseID === "string") {
@@ -26215,7 +26215,9 @@ async function codeLocalTurn(s, text) {
       /** What this agent may do: its own tools only; one that only reads is refused, never asked, outside what may be read. */
       const childCan = (/** @type {string} */ name, /** @type {Record<string, any>} */ inp, /** @type {{ signal?: AbortSignal, toolUseID?: string } | undefined} */ opts) => {
         // A tool of its own MCP servers: asked at every call, what goes to the server shown whole.
-        if (ownTools.some((x) => x.name === name)) return canUseTool(name, inp, opts, def.name, false);
+        // Its own copy of the tool goes with the question: another copy of this agent may be connected elsewhere (Codex r8).
+        const mine = ownTools.find((x) => x.name === name);
+        if (mine) return canUseTool(name, inp, /** @type {any} */ ({ ...(opts ?? {}), mcpTool: mine }), def.name, false);
         if (!def.tools.includes(name)) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${name} is not one of your tools (${def.tools.join(", ")}).` });
         if (!acts) {
           const target = name === "Read" ? inp.file_path : (inp.path ?? s.dir);
