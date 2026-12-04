@@ -230,7 +230,7 @@ export function agentTool(agents, cloud) {
             `Cloud agents (cloud_agent): ${cloud.agents.join(", ")}. Default: ${cloud.own}.`,
           ]
         : []),
-      `At most ${AGENT_CALLS_A_TURN} calls for one message from the person. One runs at a time.`,
+      `At most ${AGENT_CALLS_A_TURN} calls for one message from the person. Several calls in one reply run at the same time: when one needs another's result, call them in separate replies.`,
     ].join("\n"),
     schema: {
       type: "object",

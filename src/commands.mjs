@@ -24872,8 +24872,8 @@ async function codeLocalTurn(s, text) {
     /** This turn's MCP tools by name, its sub-agents, and the project's agents a job may be run as in the cloud. */
     /** @type {Map<string, any>} */
     let turnMcp = new Map();
-    /** The tools of sub-agents' own MCP servers while their jobs run: "<sub-agent>\n<tool>" → the tool. */
-    /** @type {Map<string, any>} */
+    /** The tools of sub-agents' own MCP servers while their jobs run: "<sub-agent>\n<tool>" → that tool of each copy running. */
+    /** @type {Map<string, any[]>} */
     const subMcp = new Map();
     /** @type {import("./code-agents.mjs").AgentDef[]} */
     let turnAgents = [];
@@ -25000,7 +25000,8 @@ async function codeLocalTurn(s, text) {
       // inside the walls is not. Without walls it is refused where it starts, never run.
       if (job && !("problem" in job) && job.where === "here" && job.def.own === true && !child && s.strict !== true && s.sandboxOff !== true && s.box?.current()) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // A sub-agent's call is to its own servers' tools; the session's are the session agent's.
-      const mcpTool = (child ? subMcp.get(`${child}\n${name}`) : turnMcp.get(name)) ?? null;
+      // Copies of one sub-agent running side by side each add their own: any live one shows the same tool (Codex r7).
+      const mcpTool = (child ? subMcp.get(`${child}\n${name}`)?.at(-1) : turnMcp.get(name)) ?? null;
       // /plan: the turn reads and proposes. Whatever would change the
       // folder, run a command or leave this computer is refused unasked —
       // an earlier "always" does not reach into a plan.
@@ -26112,7 +26113,12 @@ async function codeLocalTurn(s, text) {
       /** @type {any[]} */
       const ownTools = [];
       const closeOwn = async () => {
-        for (const t of ownTools) if (subMcp.get(`${def.name}\n${t.name}`) === t) subMcp.delete(`${def.name}\n${t.name}`);
+        for (const t of ownTools) {
+          const k = `${def.name}\n${t.name}`;
+          const rest = (subMcp.get(k) ?? []).filter((/** @type {any} */ x) => x !== t);
+          if (rest.length) subMcp.set(k, rest);
+          else subMcp.delete(k);
+        }
         for (const o of ownServers.splice(0)) {
           s.subMcpLive?.delete(o.conn);
           await bounded(o.conn.close().catch(() => undefined), hangLimits.endMs(), `sub-agent MCP server ${o.name} closing`, undefined);
@@ -26204,7 +26210,7 @@ async function codeLocalTurn(s, text) {
           await closeOwn();
           return { text: "Stopped by the person.", isError: true };
         }
-        for (const t of ownTools) subMcp.set(`${def.name}\n${t.name}`, t);
+        for (const t of ownTools) subMcp.set(`${def.name}\n${t.name}`, [...(subMcp.get(`${def.name}\n${t.name}`) ?? []), t]);
       }
       /** What this agent may do: its own tools only; one that only reads is refused, never asked, outside what may be read. */
       const childCan = (/** @type {string} */ name, /** @type {Record<string, any>} */ inp, /** @type {{ signal?: AbortSignal, toolUseID?: string } | undefined} */ opts) => {
