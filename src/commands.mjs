@@ -12,8 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
-import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, shapeOutput as browseOutput } from "./browser.mjs";
-import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody } from "./browse-cloud.mjs";
+import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
+import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
 import { readCodePrefs, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
@@ -19976,6 +19976,28 @@ async function compactLocal(s, keep, o = {}) {
   return { done: false, had: had.length, from, to: from };
 }
 
+/** A step before a local turn's first request, timed: one trace line when it took 200 ms or more (4 Dec 2026: turns
+ *  sat 15–42 s before the first request and the log could not say which step). Counts and a name only, no data. */
+/** @template T @param {string} name @param {Promise<T>} p @returns {Promise<T>} */
+async function slowStep(name, p) {
+  const at = Date.now();
+  try {
+    return await p;
+  } finally {
+    const ms = Date.now() - at;
+    if (ms >= 200) trace("turn_step", { step: name, ms });
+  }
+}
+
+/** Leaving: the browser window this session used stays open unless the person says close it (owner, 4 Dec 2026:
+ *  "koder shouldnt close the browser without asking"). Asked only when no other session uses the window. */
+async function askCloseWindow() {
+  if (!windowOnlyMine()) return;
+  const said = await promptVisible(`  ${c.bold("close the browser window too?")}${c.grey(" its sign-ins stay either way [y/N] ")}`).catch(() => "");
+  if (!/^y(es)?$/i.test(String(said ?? "").trim())) return;
+  if (!(await closeMyWindow())) console.log(`  ${c.amber("!")} the browser window could not be closed — quit it yourself`);
+}
+
 /** /status context: what the agent reads before the person's words, and what the last turn read. */
 function contextBlock(/** @type {any} */ s) {
   const row = (/** @type {string} */ k, /** @type {string} */ v) => `  ${c.dim(k.padEnd(15))}${v}`;
@@ -24730,7 +24752,7 @@ async function codeLocalTurn(s, text) {
     resolveTierFn ??= (await modelNames()).resolveTier;
     model = tierOf(model) ?? model;
     // Read on through the plan and key lookups: a question one of them asks is a view over the input line (FOL-434).
-    const paid = await creditsReady(s, tierOf(model));
+    const paid = await slowStep("credits", creditsReady(s, tierOf(model)));
     // Idle compaction: not ready is a quiet skip (nothing printed, nothing sent).
     if (idle && !paid) {
       s.idleNotSent = true;
@@ -24738,7 +24760,7 @@ async function codeLocalTurn(s, text) {
     }
     if (!paid || cancel.asked) return;
     // Idle compaction asks silently: no sign-in, or one refused, is a quiet unsent attempt.
-    engineKey = idle ? await localKeyFor(s, cancel).catch(() => null) : await localKeyFor(s, cancel);
+    engineKey = idle ? await slowStep("key", localKeyFor(s, cancel)).catch(() => null) : await slowStep("key", localKeyFor(s, cancel));
     if (idle && !engineKey) {
       s.idleNotSent = true;
       return;
@@ -24748,9 +24770,9 @@ async function codeLocalTurn(s, text) {
     s.engineKeyKind = engineKey.kind;
     // FOL-402: on an API with fronts this CLI approves, the address that works
     // now, and the relay that sees a stalled call (model-relay.mjs).
-    const engineAt = await engineRoute(s, engineKey);
+    const engineAt = await slowStep("route", engineRoute(s, engineKey));
     engineKey = engineAt.key;
-    await foldrunPlanLabel(s);
+    await slowStep("plan", foldrunPlanLabel(s));
     /** @type {{ kinds: Set<string>, commands: Set<string>, mcp?: Map<string, string> }} */
     const allow = (s.localAllow ??= { kinds: new Set(), commands: new Set() });
     let gate = Promise.resolve();
@@ -25622,7 +25644,7 @@ async function codeLocalTurn(s, text) {
     // The sites of the remote MCP servers this turn will start are added
     // first, so the walls are put up once — never reopened (and the handle
     // closed) under this turn by a server starting (Codex, FOL-222).
-    if (!s.planOnly && !idle && s.sandboxOff !== true) await (await mcpOf(s))?.addRemoteSites?.().catch(() => undefined);
+    if (!s.planOnly && !idle && s.sandboxOff !== true) await slowStep("mcp-sites", (async () => (await mcpOf(s))?.addRemoteSites?.())()).catch(() => undefined);
     // The sandbox the agent's commands run in (FOL-214): up before anything
     // of this turn can start a program. One that cannot start runs no program — but the turn still answers (FOL-616,
     // owner 30 Nov 2026: a plain question got "nothing was run"): every command and change is refused in decide, with
@@ -25630,13 +25652,13 @@ async function codeLocalTurn(s, text) {
     // Said again by each turn: a turn whose sandbox starts is not held to the last one's refusal.
     delete s.wallsDown;
     /** @type {any} */
-    let walls = await wallsOf(s);
+    let walls = await slowStep("walls", wallsOf(s));
     /** The walls could not be put up this turn: why (and whether reading is held back too). @type {{ refused: string, hint?: string, readsHeld?: string | null, places?: string[] } | null} */
     let down = null;
     if (walls && "refused" in walls) {
       const no = /** @type {{ refused: string, hint?: string }} */ (walls);
       // Every folder this session may read, not only its own (Codex): any one that overlaps a credential place holds reads.
-      const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
+      const places = await slowStep("credential-places", credentialPlaces([credentialsDir(), configDir(), cacheDir()]));
       /** @type {string | null} */
       let held = places ? null : "the list of credential places (it could not be loaded)";
       for (const root of places ? [s.dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])] : []) {
@@ -25666,7 +25688,7 @@ async function codeLocalTurn(s, text) {
       if (mcp) {
         // Idle compaction starts no server: it offers the tools the last turn offered, as they are.
         // No server starts on a turn without the sandbox (FOL-616, Codex): a retry that got through would run it anyway.
-        const startedNow = idle || down ? [] : await mcp.startReady(abort.signal);
+        const startedNow = idle || down ? [] : await slowStep("mcp-start", mcp.startReady(abort.signal));
         // Still the walls this turn hands on: a site added after all (a server approved meanwhile) reopened them.
         if (walls && !down) {
           const now = await wallsOf(s);
@@ -25681,7 +25703,7 @@ async function codeLocalTurn(s, text) {
     // A held folder's own sub-agents are project text too (Codex r3): none are read, nor offered.
     turnAgents = down?.readsHeld ? [] : readAgents(s.dir).agents;
     {
-      const names = s.localOnly === true ? [] : await cloudAgentNames(s);
+      const names = s.localOnly === true ? [] : await slowStep("cloud-agents", cloudAgentNames(s));
       turnCloud = names.length && s.localOnly !== true ? { agents: names, own: names[0], project: String(s.ws) } : null;
     }
     if (cancel.asked) return;
@@ -26107,7 +26129,7 @@ async function codeLocalTurn(s, text) {
     const only = s.turnOnlyMessages === true;
     delete s.turnOnlyMessages;
     const before = text;
-    text = await withHeldMessages(s, text);
+    text = await slowStep("held-messages", withHeldMessages(s, text));
     // Started only to take them in, and another turn took them all meanwhile: nothing to send (Codex).
     if (only && text === before) throw Object.assign(new Error("the message was taken by another turn meanwhile — nothing sent"), { code: "messages_gone" });
     /** @type {any} */ (turn[0].content[0]).text = text;
@@ -26118,15 +26140,33 @@ async function codeLocalTurn(s, text) {
     const webDef = "error" in webHere ? null : localWebDefinition(webHere.browse, (await core()).readFrontmatter);
     // The web in the cloud (FOL-383, the default; FOL-267): the web tool browses in a cloud browser instead, through the gateway's door.
     const webCloud = webPlace(s) === "cloud";
+    // The browser on this computer, when it is set up: the web tool where the web runs here, and where a cloud call
+    // names a page on this computer (isThisComputer), which a cloud browser cannot reach (4 Dec 2026).
+    const localWebRun = webDef && !("error" in webHere)
+      ? async (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
+          const call = localWebArgv(input ?? {}, webDef);
+          if ("problem" in call) return { text: call.problem, isError: true };
+          // The agent's web.browse block holds here as in the cloud, or the call says why not.
+          const block = await localBrowseDefaults(s);
+          if ("problem" in block) return { text: block.problem, isError: true };
+          // The window's badge names this session by the id foldrun made for it, as /sessions shows (FOL-451):
+          // the page can read the badge, so never a name or a --context a person wrote.
+          // One window for every session (FOL-580): it closes when the last session that used it ends.
+          const r = await runLocalWeb({ ...webHere, label: koderBadge(s.context), hold: true }, call.argv, { signal: ctx.signal, env: block.env });
+          const files = /outputs\//.test(r.stdout + r.stderr) ? `\n(files named outputs/… are in ${path.join(webHere.paths.work, "outputs")})` : "";
+          const notes = block.notes.length ? `not kept on this computer — ${block.notes.join("; ")}\n` : "";
+          return { text: `${notes}${browseOutput(r)}${files}`, isError: r.code !== 0 };
+        }
+      : null;
     // Search and fetch on this computer (FOL-383, /where web here): the same names and shapes as in the cloud.
-    const webMay = await webGrant(s);
+    const webMay = await slowStep("web-grant", webGrant(s));
     // Loaded only for a turn that offers them, so a session that never uses them stays light (FOL-265).
     const here = !webCloud && (webMay?.("search") || webMay?.("fetch")) ? await import("./web-here.mjs") : null;
     // Search and fetch on foldrun's servers (FOL-304): only where the gateway said it runs them, and the agent may.
     // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked
     // (Codex) — only foldrun's own docs, held to library foldrun by the gateway (FOL-628).
     // Without the sandbox (FOL-616, Codex) only the gateway's reading tools go: server tools never pass canUseTool.
-    const serverTools = (await localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key })).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
+    const serverTools = (await slowStep("server-tools", localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key }))).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
     const queryArgs = ({
           prompt: text,
           options: {
@@ -26167,38 +26207,58 @@ async function codeLocalTurn(s, text) {
               ...(here && webMay?.("search") ? [{ name: SEARCH_HERE, description: here.SEARCH_HERE_DEFINITION.description, input_schema: here.SEARCH_HERE_DEFINITION.input_schema, readOnly: true, run: (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => here.searchHere(input, { signal: ctx.signal }) }] : []),
               ...(here && webMay?.("fetch") ? [{ name: FETCH_HERE, description: here.FETCH_HERE_DEFINITION.description, input_schema: here.FETCH_HERE_DEFINITION.input_schema, readOnly: true, run: (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => here.fetchHere(input, { signal: ctx.signal, userAgent: USER_AGENT }) }] : []),
               // Browse as the agent's file allows it (on unless disallowedTools or web.actions say not, FOL-412), in either place (Codex).
-              ...(!webMay?.("browse", true) ? [] : webCloud
-                ? [{
-                    name: "web", description: CLOUD_WEB_DEFINITION.description, input_schema: CLOUD_WEB_DEFINITION.input_schema, readOnly: false,
-                    run: async (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
-                      const block = await cloudBrowseDefaults(s);
-                      if ("problem" in block) return { text: block.problem, isError: true };
-                      const call = cloudBrowseBody(input ?? {}, block);
-                      if ("problem" in call) return { text: call.problem, isError: true };
-                      const r = await cloudBrowse({ gatewayUrl: engineKey.gatewayUrl, key: engineKey.key, userAgent: USER_AGENT, shotsDir: path.join(packageCacheFor(s.dir), "browse") }, call.body, ctx.signal);
-                      const notes = block.notes.length ? `not kept by the cloud browser — ${block.notes.join("; ")}\n` : "";
-                      return { text: `${notes}${r.text}`, isError: r.isError };
-                    },
-                  }]
-                : webDef && !("error" in webHere)
-                ? [{
-                    name: "web", description: webDef.description, input_schema: webDef.input_schema, readOnly: false,
-                    run: async (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
-                      const call = localWebArgv(input ?? {}, webDef);
-                      if ("problem" in call) return { text: call.problem, isError: true };
-                      // The agent's web.browse block holds here as in the cloud, or the call says why not.
-                      const block = await localBrowseDefaults(s);
-                      if ("problem" in block) return { text: block.problem, isError: true };
-                      // The window's badge names this session by the id foldrun made for it, as /sessions shows (FOL-451):
-                      // the page can read the badge, so never a name or a --context a person wrote.
-                      // One window for every session (FOL-580): it closes when the last session that used it ends.
-                      const r = await runLocalWeb({ ...webHere, label: koderBadge(s.context), hold: true }, call.argv, { signal: ctx.signal, env: block.env });
-                      const files = /outputs\//.test(r.stdout + r.stderr) ? `\n(files named outputs/… are in ${path.join(webHere.paths.work, "outputs")})` : "";
-                      const notes = block.notes.length ? `not kept on this computer — ${block.notes.join("; ")}\n` : "";
-                      return { text: `${notes}${browseOutput(r)}${files}`, isError: r.code !== 0 };
-                    },
-                  }]
-                : []),
+              // One web tool, two places (owner, 4 Dec 2026: "its the same tool but they can choose it to be local or in
+              // cloud"): the person's /where web picks the default, the agent may pick `where` per call — here is the visible
+              // Chrome on this computer it drives (sign-ins kept, the person can step in), cloud a fresh browser on foldrun's
+              // servers. A page on this computer always opens here: the cloud cannot reach it. A session kept on this
+              // computer (/where local) has no cloud to choose.
+              ...(!webMay?.("browse", true) ? [] : (() => {
+                const canCloud = webCloud || s.localOnly !== true;
+                const base = webCloud ? CLOUD_WEB_DEFINITION : localWebRun ? /** @type {any} */ (webDef) : null;
+                if (!base) return [];
+                const choice = localWebRun && canCloud;
+                const whereProp = { type: "string", enum: ["here", "cloud"], description: `Where the browser runs. here: a real Chrome window on this computer that you drive and the person sees and can step into; its sign-ins stay, and it reaches pages on this computer (localhost). cloud: a fresh browser in foldrun's cloud each call, nothing kept, cannot reach this computer. Default: ${webCloud ? "cloud" : "here"} (the person's /where web); a localhost page always opens here.` };
+                const schema = choice ? { ...base.input_schema, properties: { ...base.input_schema.properties, where: whereProp } } : base.input_schema;
+                // With the choice, the description opens with the two places, not "a browser in foldrun's cloud" (4 Dec
+                // 2026: asked for a window it could see, the agent browsed in the cloud and said it had opened a window).
+                const description = choice
+                  ? [
+                      "Open a web page in a real browser, act on it and read it (action=browse). The browser runs in one of two places, chosen with `where`:",
+                      "- here: Google Chrome on this computer, in a window the person sees and can step into. It stays open between calls, keeps its sign-ins, and reaches pages on this computer (localhost, a dev server). Use it when the person wants to see or watch the browser, for any sign-in, and for local pages.",
+                      "- cloud: a fresh browser on foldrun's servers for each call, with no window here and nothing kept. Use it for public pages read in the background.",
+                      `Default when where is left out: ${webCloud ? "cloud" : "here"} (the person's /where web). A localhost page always opens here. Every result says where it ran: never tell the person you opened a window unless it says here.`,
+                      ...String(base.description).split("\n").slice(1),
+                    ].join("\n")
+                  : base.description;
+                return [{
+                  name: "web", description, input_schema: schema, readOnly: false,
+                  run: async (/** @type {any} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
+                    const { where, ...rest } = input ?? {};
+                    const place = isThisComputer(rest.url) ? "here" : where === "here" || where === "cloud" ? where : webCloud ? "cloud" : "here";
+                    if (place === "here") {
+                      if (!localWebRun) return { text: `${isThisComputer(rest.url) ? `${String(rest.url)} is on this computer, and a browser in foldrun's cloud cannot reach it. ` : ""}The browser on this computer is not ready (${"error" in webHere ? webHere.error : "it could not be read"}): tell the person to run \`koder browser setup\` once.`, isError: true };
+                      // A call written in the cloud tool's words (steps) reads as the local program's (actions).
+                      const { steps, ...own } = rest;
+                      const actions = Array.isArray(steps) && steps.length && own.actions === undefined ? { actions: steps } : {};
+                      const r = await localWebRun({ action: "browse", ...own, ...actions }, ctx);
+                      return { ...r, text: `[browsed here: the Chrome window on this computer${("paths" in webHere && windowSetting(webHere.paths) === "hidden") ? ", hidden (koder browser window hidden)" : ", which the person can see"}]\n${r.text}` };
+                    }
+                    if (!canCloud) return { text: "this session keeps everything on this computer (/where local): no cloud browser — browse here (where: here)", isError: true };
+                    // A call written in the local program's words: actions are the cloud's steps; anything else it does not take is named.
+                    const { actions, action: _a, ...other } = rest;
+                    const cloudIn = { action: "browse", ...other, ...(actions !== undefined && other.steps === undefined ? { steps: typeof actions === "string" ? (() => { try { return JSON.parse(actions); } catch { return actions; } })() : actions } : {}) };
+                    const unknown = Object.keys(cloudIn).filter((k) => !(k in CLOUD_WEB_DEFINITION.input_schema.properties));
+                    if (unknown.length) return { text: `the cloud browser does not take ${unknown.join(", ")} — use where: here for those, or leave them out`, isError: true };
+                    const block = await cloudBrowseDefaults(s);
+                    if ("problem" in block) return { text: block.problem, isError: true };
+                    const call = cloudBrowseBody(cloudIn, block);
+                    if ("problem" in call) return { text: call.problem, isError: true };
+                    const r = await cloudBrowse({ gatewayUrl: engineKey.gatewayUrl, key: engineKey.key, userAgent: USER_AGENT, shotsDir: path.join(packageCacheFor(s.dir), "browse") }, call.body, ctx.signal);
+                    const notes = block.notes.length ? `not kept by the cloud browser — ${block.notes.join("; ")}\n` : "";
+                    return { text: `[browsed in foldrun's cloud: no window on this computer]\n${notes}${r.text}`, isError: r.isError };
+                  },
+                }];
+              })()),
               // A message to another session of the project: asked every time
               // (the engine asks before any tool not allowed ahead), the text shown.
               // This computer only: the agent cannot post to another session through the platform either (yours, /send, still can).
@@ -28219,6 +28279,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
+      await askCloseWindow();
       console.log(`\n  ${c.dim(s.turns ? `to go on later: foldrun code --continue${dir === process.cwd() ? "" : ` ${plainText(dir)}`}` : "bye")}\n`);
       return 0;
     }
@@ -28388,6 +28449,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
       await s.box?.close?.().catch(() => undefined);
+      await askCloseWindow();
       console.log(`\n  ${c.dim(s.turns ? `to go on later: foldrun code --continue${dir === process.cwd() ? "" : ` ${plainText(dir)}`}` : "bye")}\n`);
       return 0;
     }

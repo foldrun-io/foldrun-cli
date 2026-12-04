@@ -530,74 +530,49 @@ test("FOL-580: a Chrome on the window's profiles that no record names is stopped
   assert.equal(profileChromes("/p", "darwin", (() => ({ status: 1, stdout: "" })) as any), null);
 });
 
-test("FOL-580: the window closes when the last session that used it ends, not while another still uses it", { skip: process.platform === "win32" }, async () => {
+test("the window is never closed without asking (owner, 4 Dec 2026): it stays when sessions end, and closes only when the person says yes", { skip: process.platform === "win32" }, async () => {
   const g = loggingGallery();
   const paths = homePaths();
   const live = path.join(paths.chrome, "live-live");
   fs.mkdirSync(live, { recursive: true });
   const alive = (p: ReturnType<typeof spawn>) => p.exitCode === null && p.signalCode === null;
-  // A running window: a stand-in Chrome on the window's profile, named by the record.
   const open = () => {
     const chrome = fakeChrome(`--user-data-dir=${path.join(live, "profile")}`);
     fs.writeFileSync(path.join(live, "live.json"), JSON.stringify({ pid: chrome.pid, endpoint: "http://127.0.0.1:9" }));
     return chrome;
   };
-  let chrome = open();
+  const chrome = open();
   const { PassThrough } = await import("node:stream");
-  const session = async (others: number[]) => {
-    const holders = path.join(paths.home, "holders");
-    fs.mkdirSync(holders, { recursive: true });
-    for (const pid of others) fs.writeFileSync(path.join(holders, String(pid)), `${pid}\n`);
-    const input = new PassThrough();
-    const output = new PassThrough();
-    const done = serveMcp(async () => ({ browse: g.browse, paths }), { input, output, work: paths.work });
-    const n = g.calls().length;
-    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "browser_read", arguments: {} } })}\n`);
-    await until(() => g.calls().length > n);
-    input.end();
-    await done;
-  };
-  await new Promise((r) => setTimeout(r, 300));
-  const other = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-  await session([other.pid!]);
-  assert.deepEqual(g.calls().map((c: any) => c.argv.slice(-2)), [["--mode", "aria"]], "another session still uses the window: it stays");
-  assert.ok(alive(chrome));
-  other.kill("SIGKILL");
-  await new Promise((r) => setTimeout(r, 200));
-  await session([]);
-  assert.deepEqual(g.calls().map((c: any) => c.argv.slice(-2)).slice(1), [["--mode", "aria"], ["--live", "end"]], "the last session out closes it");
-  assert.ok(await until(() => !alive(chrome)), "a window the program did not close is stopped");
-  assert.deepEqual(fs.readdirSync(path.join(paths.home, "holders")), [], "a dead session's hold is cleared");
-  await letGoWindow();
-  // A record whose pid is now another program's: the program is never told to close what its endpoint names.
-  const stranger = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-  fs.writeFileSync(path.join(live, "live.json"), JSON.stringify({ pid: stranger.pid, endpoint: "http://127.0.0.1:9" }));
-  const before = g.calls().length;
-  await session([]);
-  assert.deepEqual(g.calls().slice(before).map((c: any) => c.argv.slice(-2)), [["--mode", "aria"]], "no close for a record that is not our Chrome");
-  assert.ok(alive(stranger));
-  stranger.kill("SIGKILL");
-  await letGoWindow();
-  // A session that leaves without waiting (koder exiting, the app's signal): a closer outlives it and closes the window.
-  chrome = open();
-  await new Promise((r) => setTimeout(r, 300));
+  // An app (Claude Code through `koder browser mcp`) that uses the window and hangs up: the window stays.
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const done = serveMcp(async () => ({ browse: g.browse, paths }), { input, output, work: paths.work });
+  input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "browser_read", arguments: {} } })}\n`);
+  await until(() => g.calls().length > 0);
+  input.end();
+  await done;
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!g.calls().some((c: any) => c.argv.includes("end")), "hanging up never closes it");
+  assert.ok(alive(chrome), "the window is still open");
+  assert.deepEqual(fs.readdirSync(path.join(paths.home, "holders")), [], "the session's hold is cleared");
+  // A koder session that exits, or ends on a signal it does not answer: the window stays.
   const url = new URL("../src/browser.mjs", import.meta.url).href;
-  await new Promise<void>((resolve) => {
-    const p = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)}, hold: true }, ["--action", "browse"]); process.exit(0);`], { stdio: "ignore", env: process.env });
-    p.on("close", () => resolve());
-  });
-  assert.ok(await until(() => g.calls().filter((c: any) => c.argv.includes("end")).length === 2, 30_000), `the closer ran: ${JSON.stringify(g.calls())}`);
-  assert.ok(await until(() => !alive(chrome), 30_000), "and the window is gone");
-  // Ended by a signal it does not answer (koder has no SIGHUP handler): the window still goes.
-  chrome = open();
-  await new Promise((r) => setTimeout(r, 300));
   await new Promise<void>((resolve) => {
     const p = spawn((process.env.KODER_RUNTIME || process.execPath), ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); await m.runLocalWeb({ browse: ${JSON.stringify(g.browse)}, paths: ${JSON.stringify(paths)}, hold: true }, ["--action", "browse"]); console.log("held"); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"], env: process.env });
     p.stdout!.on("data", () => p.kill("SIGHUP"));
     p.on("close", (_code, sig) => { assert.equal(sig, "SIGHUP", "it still ends as the signal would"); resolve(); });
   });
-  assert.ok(await until(() => g.calls().filter((c: any) => c.argv.includes("end")).length === 3, 30_000), `the closer ran after a signal: ${JSON.stringify(g.calls())}`);
-  assert.ok(await until(() => !alive(chrome), 30_000));
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok(!g.calls().some((c: any) => c.argv.includes("end")), "leaving never closes it");
+  assert.ok(alive(chrome));
+  // The person said yes at /quit: closeMyWindow closes it.
+  const { closeMyWindow, windowOnlyMine, runLocalWeb: run } = await import("../src/browser.mjs");
+  assert.equal(windowOnlyMine(), false, "nothing to ask before this process used the window");
+  await run({ browse: g.browse, paths, hold: true } as any, ["--action", "browse"]);
+  assert.equal(windowOnlyMine(), true, "used it, and no other session does: /quit asks");
+  assert.equal(await closeMyWindow(), true);
+  assert.ok(await until(() => !alive(chrome), 30_000), "yes closes the window");
+  await letGoWindow();
 });
 
 test("FOL-580: when the app hangs up, a wait for the person ends, and what is left of a call never outlives the lock", { skip: process.platform === "win32" }, async () => {
