@@ -4102,6 +4102,22 @@ function placeCell(place) {
   return placeTag(place);
 }
 
+/** This running koder as a shell command (its runtime and its own program), for the agent to run its pages. */
+function selfCommand() {
+  const q = (/** @type {string} */ x) => `'${x.replace(/'/g, "'\\''")}'`;
+  // This module's own package (a staged update's too: the handoff imports it from there), never process.argv[1],
+  // which stays the installed launcher (Codex).
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "foldrun.mjs");
+  // A staged copy lives in the CLI's cache, which the sandbox may not read (Codex): "" — the prompt keeps the guide.
+  // So do foldrun's config and state folders; the runtime itself is checked the same way (Codex).
+  const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const d = foldrunDirs();
+  const denied = [d.cache, d.config, d.state].map(real);
+  const inside = (/** @type {string} */ p) => denied.some((x) => p === x || p.startsWith(x + path.sep));
+  if (!fs.existsSync(bin) || inside(real(bin)) || inside(real(process.execPath))) return "";
+  return `${q(process.execPath)} ${q(bin)}`;
+}
+
 /** Set for a script's turn (-p, stream-json in): its lines stay plain text, with no padding, even at a terminal (FOL-636). */
 let scriptedScreen = false;
 
@@ -10033,6 +10049,13 @@ async function docsCmd(positional, flags) {
     console.log();
     for (const p of pages) console.log(`  ${c.bold(p.slug.padEnd(w))}  ${c.dim(p.title)}`);
     console.log(`\n  ${c.dim(`foldrun docs <page> prints one · on disk at ${docsDir()}`)}\n`);
+    return 0;
+  }
+  // Not a page of the public docs (they never name a host): the guide a coding turn reads when the person wants to
+  // put an app online, carried by the CLI itself (FOL-628; 4 Dec 2026, read on request instead of in every prompt).
+  if (slug === "deploy-app") {
+    const { DEPLOY_GUIDE } = await import("./code-deploy.mjs");
+    process.stdout.write(`${DEPLOY_GUIDE.trim()}\n`);
     return 0;
   }
   const text = docPage(slug);
@@ -20045,7 +20068,7 @@ function contextBlock(/** @type {any} */ s) {
   const chars = (/** @type {number} */ n) => `${formatTokens(Math.round(n / 4))} tokens, about`;
   const lines = [];
   if (s.mode === "local") {
-    const about = localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read") }));
+    const about = localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() }));
     const own = folderInstructions(s.dir);
     const skills = folderSkills(s.dir, { relativeTo: s.dir });
     const history = Array.isArray(s.localHistory) ? s.localHistory : null;
@@ -26544,7 +26567,7 @@ async function codeLocalTurn(s, text) {
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
-            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
             // Who this session is (FOL-521), after the system prompt's cache point: it changes every session (4 Dec 2026).
             systemTail: selfNote({ session: s.context, ws: s.ws, account: s.account?.label }),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.

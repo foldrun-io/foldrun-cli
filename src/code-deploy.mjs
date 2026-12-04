@@ -11,6 +11,15 @@
 // a session on the person's own computer, where cloudhost's hosted MCP
 // server is the way in.
 
+/**
+ * What a local turn that can run commands is told instead of the guide: when to read it, and how (4 Dec 2026). The
+ * command is this running koder's own program (Codex): an older `foldrun` on the PATH would not have the page.
+ * @param {string} [cli] the command that runs this koder, quoted for a shell; `foldrun` when not known
+ */
+export function deployPointer(cli = "foldrun") {
+  return `When the person wants to put a website, app or API you built online — deploy it, host it, publish it, give it an address — first run \`${cli} docs deploy-app\` and follow that guide; never deploy anything before they agree. A foldrun flow or agent is not this: \`foldrun deploy\` puts those on foldrun, which runs them already.`;
+}
+
 export const DEPLOY_GUIDE = `# Deploying a website, app or API
 
 When the person wants to put a website, app or API you built online — deploy it,

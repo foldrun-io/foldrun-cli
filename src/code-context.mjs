@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { insideFolder, KODER_LOGO } from "./code-session.mjs";
-import { DEPLOY_GUIDE } from "./code-deploy.mjs";
+import { DEPLOY_GUIDE, deployPointer } from "./code-deploy.mjs";
 
 /** The instruction files a folder may hold, in the order they are read. */
 export const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md", path.join(".claude", "CLAUDE.md"), "CLAUDE.local.md"];
@@ -323,7 +323,7 @@ export function selfNote(s) {
  * "set up automation in the cloud", it offered GitHub Actions and did not
  * know foldrun runs flows on a schedule). Short, and it points at the docs
  * the CLI carries rather than repeating them.
- * @param {{ ws: string, url: string, mode: "local" | "cloud", canSend?: boolean, docs?: boolean, session?: string, account?: string }} s `canSend: false` — this computer only: no session_send (FOL-309); `docs`: the turn offers docs_read (FOL-628); `session`, `account`: who this session is (FOL-521)
+ * @param {{ ws: string, url: string, mode: "local" | "cloud", canSend?: boolean, docs?: boolean, session?: string, account?: string, noShell?: boolean, cli?: string }} s `canSend: false` — this computer only: no session_send (FOL-309); `docs`: the turn offers docs_read (FOL-628); `session`, `account`: who this session is (FOL-521)
  */
 export function foldrunKnowledge(s) {
   return [
@@ -354,8 +354,12 @@ export function foldrunKnowledge(s) {
     // FOL-270 (owner, 24 Nov 2026): the deploy suggestion, for everyone; nothing deployed without the person's yes.
     // On this computer only: a cloud turn is briefed by cloudBrief, not by this (Codex). The guide itself is part of
     // this prompt (FOL-628): it is not on the public docs, so docs_read cannot read it.
+    // Only a pointer here, the guide on request (4 Dec 2026, Codex's context review: about 1,000 tokens on every call
+    // of a session that never deploys). The CLI carries the guide as a page of its own, `foldrun docs deploy-app`.
+    // A turn that cannot run a command (a /plan turn, the walls down), or whose koder no command in it can start (a
+    // staged copy in the cache, cli ""), keeps the whole guide: it could not read it (Codex).
     s.mode === "local"
-      ? DEPLOY_GUIDE.trim()
+      ? (s.noShell === true || s.cli === "" ? DEPLOY_GUIDE.trim() : deployPointer(s.cli))
       : null,
     "`foldrun deploy`, `foldrun secrets` and anything else that changes the platform is the person's call: do it only when they asked for exactly that. Secrets never go in files — `foldrun secrets set NAME` keeps them, and agents name them.",
   ].filter((x) => x !== null).join("\n");
