@@ -25006,7 +25006,10 @@ async function codeLocalTurn(s, text) {
       if (routed.has(input)) return routed.get(input);
       const used = memoryUsed();
       trace("memory_check", { used: used === null ? null : Math.round(used), at: cloudAtMemory(), cloud: Boolean(turnCloud) });
-      const over = overflowToCloud(input, Boolean(turnCloud), used);
+      // Only where the folder can go with it (a git repo): elsewhere it ran as a project agent with no folder, which
+      // could not read a file of it (owner's screenshot, 4 Dec 2026) — so it runs here instead.
+      const maybe = overflowToCloud(input, Boolean(turnCloud), used);
+      const over = maybe && inGitRepo(s.dir) ? maybe : null;
       const out = over ? over.input : input;
       routed.set(input, out);
       routed.set(out, out);
@@ -26180,7 +26183,10 @@ async function codeLocalTurn(s, text) {
       // Moved to the cloud because this computer's memory is full (code-memory.mjs): the job it would have done here,
       // on a copy of this folder (a cloud job, folder: true — its changes come back as a patch the person is asked
       // about), waited for, so the agent gets its answer as from a sub-agent here.
-      if (job.where === "cloud" && /** @type {any} */ (input)?.overflow === true && inGitRepo(s.dir)) {
+      if (job.where === "cloud" && /** @type {any} */ (input)?.overflow === true) {
+        // Never as a project agent without the folder (owner's screenshot, 4 Dec 2026): a folder that left git since
+        // the move was decided is said so (Codex).
+        if (!inGitRepo(s.dir)) return { text: "Not started: this computer's memory is full and this folder is no longer in git, so no copy of it can go to the cloud. Do the part here yourself, or tell the person.", isError: true };
         const before = overflowChain;
         /** @type {() => void} */ let done = () => {};
         overflowChain = new Promise((r) => (done = () => r(undefined)));

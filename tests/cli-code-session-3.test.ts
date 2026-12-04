@@ -2878,3 +2878,41 @@ test("exit leaves even when the turn will not stop: after a short grace, as a se
     s.close();
   }
 });
+
+test("memory full in a folder not in git: the sub-agent runs here, never as a cloud agent that cannot see the folder (owner's screenshot, 4 Dec 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-nogit-"));
+  fs.writeFileSync(path.join(d, "a.txt"), "hello\n");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let n = 0;
+  let cloudStarted = false;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-nogit/messages`]: () => ({ messages: [] }),
+    [`POST ${WS}/agents/coder/run`]: () => ((cloudStarted = true), { runId: "run-x-1" }),
+    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => {
+      const k = ++n;
+      if (k === 1) return sse([{ type: "tool_use", id: "a1", name: "agent", input: { description: "look around", prompt: "Say hi." } }]);
+      if (k === 2) return sse([{ type: "text", text: "Sub done." }]);
+      return sse([{ type: "text", text: "All done." }]);
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-nogit", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "180", KODER_CLOUD_AT_MEMORY: "1" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("go\r");
+    at = await t.until(/All done\./, at, 30_000);
+    assert.doesNotMatch(t.out(), /runs in the cloud on a copy of the folder/);
+    assert.equal(cloudStarted, false);
+    assert.match(t.out(), /Started 1 agent here|sub-agent explore/);
+    at = await t.until(/\w ❯ /, at, 10_000);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
