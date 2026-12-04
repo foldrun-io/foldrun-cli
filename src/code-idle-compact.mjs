@@ -68,9 +68,9 @@ export const idleExpired = (/** @type {number} */ now, /** @type {number} */ las
  * What the request offers ahead of the conversation, hashed: the tools, their descriptions, the server tools, the model
  * actually SENT (read from the request body) and the system prompt actually sent (AGENTS.md included). The cache of the
  * last turn holds exactly this prefix.
- * @param {{ tools?: unknown, extraTools?: Array<{ name?: unknown, description?: unknown, input_schema?: unknown }>, serverTools?: unknown, model?: unknown, systemPrompt?: unknown }} o
+ * @param {{ tools?: unknown, extraTools?: Array<{ name?: unknown, description?: unknown, input_schema?: unknown }>, serverTools?: unknown, model?: unknown, systemPrompt?: unknown, systemTail?: unknown }} o
  */
-export const toolsKeyOf = (o) => conversationHash([o.tools, (o.extraTools ?? []).map((x) => [x.name, x.description, x.input_schema]), o.serverTools ?? [], o.model ?? null, o.systemPrompt ?? ""]);
+export const toolsKeyOf = (o) => conversationHash([o.tools, (o.extraTools ?? []).map((x) => [x.name, x.description, x.input_schema]), o.serverTools ?? [], o.model ?? null, o.systemPrompt ?? "", ...(o.systemTail ? [o.systemTail] : [])]);
 
 /**
  * A local turn's measurement, and the prefix it was made with, recorded together and only when the turn's usage was

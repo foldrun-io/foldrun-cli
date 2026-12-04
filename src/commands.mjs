@@ -19986,7 +19986,7 @@ function contextBlock(/** @type {any} */ s) {
     const own = folderInstructions(s.dir);
     const skills = folderSkills(s.dir, { relativeTo: s.dir });
     const history = Array.isArray(s.localHistory) ? s.localHistory : null;
-    lines.push(row("foldrun's own", chars(about.length)));
+    lines.push(row("foldrun's own", chars(about.length + selfNote({ session: s.context, ws: s.ws, account: s.account?.label }).length)));
     lines.push(row("instructions", own.files.length ? `${chars(own.text.length)} — ${own.files.map((f) => plainText(f.path)).join(", ")}` : "none in this folder (/init writes AGENTS.md)"));
     lines.push(row("skills", skills.length ? `${chars(skillsNote(skills).length)} — ${skills.length} listed by name; a skill's text is read when used` : "none"));
     // The tools' own descriptions are read with every call too. A sub-agent's own MCP servers are not among them.
@@ -23091,7 +23091,9 @@ const SESSION_SEND_DESCRIPTION = "Send a short message to another foldrun code s
 /** The description with this session's own id in it (FOL-521): the agent can give it as the return address. */
 export function sessionSendDescription(/** @type {unknown} */ own) {
   const id = typeof own === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(own) ? own : "";
-  return id ? `${SESSION_SEND_DESCRIPTION} Your own id is ${id}: give it when you want the other session to answer you.` : SESSION_SEND_DESCRIPTION;
+  // The same text in every session (4 Dec 2026): a tool description is the front of the cached prefix, and an id here made
+  // every new session write the whole prefix again. The id itself is in the system tail (selfNote), after the cache point.
+  return id ? `${SESSION_SEND_DESCRIPTION} Your own session id, given at the end of your instructions, is what to give when you want the other session to answer you.` : SESSION_SEND_DESCRIPTION;
 }
 const SESSION_SEND_SCHEMA = { type: "object", properties: { to: { type: "string", description: "The other session's conversation id, e.g. code-1a2b3c4d5e6f7a8b" }, text: { type: "string", description: "The message: plain text, complete on its own — the other session has not seen this conversation." } }, required: ["to", "text"], additionalProperties: false };
 /**
@@ -26140,6 +26142,8 @@ async function codeLocalTurn(s, text) {
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
             systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read") }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            // Who this session is (FOL-521), after the system prompt's cache point: it changes every session (4 Dec 2026).
+            systemTail: selfNote({ session: s.context, ws: s.ws, account: s.account?.label }),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
             tools: [...ENGINE_TOOLS_LOCAL, ...(walls && !down && /** @type {any} */ (engine).ENGINE_TOOLS?.Symbols ? ["Symbols"] : [])],
             extraTools: [
@@ -26267,7 +26271,7 @@ async function codeLocalTurn(s, text) {
         });
     // What this request offers ahead of the conversation: the tools, their descriptions and the server tools. The
     // cache of the last turn holds that prefix; the idle summary must offer exactly the same, or skip.
-    toolsOptsNow = { tools: queryArgs.options.tools, extraTools: queryArgs.options.extraTools, serverTools: queryArgs.options.serverTools, systemPrompt: queryArgs.options.systemPrompt };
+    toolsOptsNow = { tools: queryArgs.options.tools, extraTools: queryArgs.options.extraTools, serverTools: queryArgs.options.serverTools, systemPrompt: queryArgs.options.systemPrompt, systemTail: queryArgs.options.systemTail };
     if (idle) {
       // Nothing is sent when the prefix (with the model the last turn SENT) is not the last turn's, or it is too late (checked now, after the setup).
       const toolsKey = toolsKeyOf({ ...toolsOptsNow, model: s.measure?.local?.sent });

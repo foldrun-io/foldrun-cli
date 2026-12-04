@@ -111,6 +111,10 @@ export function turnTrace(/** @type {{ turn?: unknown, where?: string, model?: s
       messages++;
       lastType = `${m?.type ?? "?"}${m?.subtype ? `:${m.subtype}` : ""}`;
       if (m?.type === "assistant") {
+        // Tokens of this model call, so a trace shows where a session's tokens went (counts only, no text).
+        const u = m.message?.usage;
+        if (u && typeof u === "object")
+          trace("usage", { in: u.input_tokens ?? 0, out: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 });
         for (const b of Array.isArray(m.message?.content) ? m.message.content : []) {
           if (b?.type !== "tool_use") continue;
           tools.set(String(b.id), { name: String(b.name), at: lastMove });
