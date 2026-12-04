@@ -258,8 +258,8 @@ The URL is read from `notify:` at each attempt, so fixing a typo in it is
 picked up by the next retry. The body is kept as first sent, so a retry is
 the same bytes.
 
-**Where to see it.** The project's Triggers page ends with *Outbound
-webhook deliveries*: every delivery, its status, its attempts, and a
+**Where to see it.** The project's **Webhooks** page, under *Out* in its
+sidebar, lists every delivery, its status, its attempts, and a
 **Redeliver** button. From a terminal, `foldrun webhooks deliveries --to
 <ws>` (`--failed` for the ones that gave up) and `foldrun webhooks
 redeliver <id> --to <ws>`; over HTTP, `GET

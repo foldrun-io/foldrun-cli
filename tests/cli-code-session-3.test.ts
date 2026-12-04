@@ -2789,3 +2789,58 @@ test("exit typed with Enter while a turn runs stops the turn and leaves; never a
     s.close();
   }
 });
+
+test("/sessions jobs lists the sub-agents running now, numbered, and stop <n> stops one while the turn goes on (owner, 4 Dec 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let n = 0;
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-jobs/messages`]: () => ({ messages: [] }),
+    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => {
+      const k = ++n;
+      if (k === 1) return sse([
+        { type: "tool_use", id: "a1", name: "agent", input: { description: "map the folder", prompt: "Say hi." } },
+        { type: "tool_use", id: "a2", name: "agent", input: { description: "read the notes", prompt: "Say hi." } },
+      ]);
+      // The sub-agents' own requests: held until the test lets them go.
+      if (k === 2 || k === 3) return held.then(() => sse([{ type: "text", text: "Sub done." }]));
+      return sse([{ type: "text", text: "All done." }]);
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-jobs", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "180", KODER_CLOUD_AT_MEMORY: "0" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("two jobs\r");
+    at = await t.until(/Started 2 agents here/, at, 30_000);
+    await new Promise((r) => setTimeout(r, 500));
+    t.send("/sessions jobs");
+    at = await t.until(/❯ \/sessions jobs/, at, 5_000);
+    t.send("\r");
+    at = await t.until(/running now/, at, 10_000);
+    const listed = await t.until(/stop <n> stops one/, at, 10_000);
+    const list = t.out().slice(at, listed);
+    assert.match(list, /1 Agent · [^\n]*(map the folder|read the notes)/);
+    assert.match(list, /2 Agent · [^\n]*(map the folder|read the notes)/);
+    at = listed;
+    t.send("/sessions jobs stop 1");
+    at = await t.until(/❯ \/sessions jobs stop 1/, at, 5_000);
+    t.send("\r");
+    at = await t.until(/stopped — [^\n]*the turn goes on/, at, 10_000);
+    release();
+    at = await t.until(/All done\./, at, 30_000);
+    at = await t.until(/\w ❯ /, at, 10_000);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    release();
+    t.child.kill();
+    s.close();
+  }
+});

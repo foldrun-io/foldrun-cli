@@ -784,8 +784,8 @@ A filtered delivery counts toward nothing: not `idempotency:`, not
 project is still told it is paused first. `filter:` on a `schedule`,
 `once`, `watch` or `manual` flow does nothing, and `foldrun check` says so.
 
-Try a delivery without sending one: the Triggers page has a **Test filter**
-box for each filtered flow, `foldrun flow filter <flow> --payload body.json`
+Try a delivery without sending one: the project's **Deliveries** page,
+under *In* in its sidebar, has a **Test filter** box for each filtered flow, `foldrun flow filter <flow> --payload body.json`
 reads the local file (add `--to <workspace>` for the deployed one), and the
 API is `POST …/flows/<flow>/filter { payload }`.
 
