@@ -2814,8 +2814,10 @@ test("/sessions jobs lists the sub-agents running now, numbered, and stop <n> st
         { type: "tool_use", id: "a1", name: "agent", input: { description: "map the folder", prompt: "Say hi." } },
         { type: "tool_use", id: "a2", name: "agent", input: { description: "read the notes", prompt: "Say hi." } },
       ]);
-      // The sub-agents' own requests: held until the test lets them go.
-      if (k === 2 || k === 3) return held.then(() => sse([{ type: "text", text: "Sub done." }]));
+      // The sub-agents' first calls answer (a file listing), so each has used something; their second ones are held
+      // until the test lets them go.
+      if (k === 2 || k === 3) return sse([{ type: "tool_use", id: `g${k}`, name: "Glob", input: { pattern: "*.txt" } }]);
+      if (k === 4 || k === 5) return held.then(() => sse([{ type: "text", text: "Sub done." }]));
       return sse([{ type: "text", text: "All done." }]);
     },
   });
@@ -2824,7 +2826,8 @@ test("/sessions jobs lists the sub-agents running now, numbered, and stop <n> st
     let at = await t.until(/\w ❯ /);
     t.send("two jobs\r");
     at = await t.until(/Started 2 agents here/, at, 30_000);
-    await new Promise((r) => setTimeout(r, 500));
+    // Both past their first call (the file listing), into the held one.
+    for (let i = 0; i < 100 && n < 5; i++) await new Promise((r) => setTimeout(r, 100));
     t.send("/sessions jobs");
     at = await t.until(/❯ \/sessions jobs/, at, 5_000);
     t.send("\r");
@@ -2833,6 +2836,11 @@ test("/sessions jobs lists the sub-agents running now, numbered, and stop <n> st
     const list = t.out().slice(at, listed);
     assert.match(list, /1 Agent · [^\n]*(map the folder|read the notes)/);
     assert.match(list, /2 Agent · [^\n]*(map the folder|read the notes)/);
+    // What this computer gives them: koder's memory and processor, said once, never split by guess (owner, 4 Dec 2026).
+    assert.match(list, /koder on this computer: \d+ MB memory · \d+% of a core — sub-agents here run inside it/);
+    // And what each has used so far: its model calls and tokens.
+    assert.match(list, /1 Agent · [^\n]*· \d+ model calls? · [\d,]+ tokens/);
+    assert.match(list, /2 Agent · [^\n]*· \d+ model calls? · [\d,]+ tokens/);
     at = listed;
     t.send("/sessions jobs stop 1");
     at = await t.until(/❯ \/sessions jobs stop 1/, at, 5_000);
