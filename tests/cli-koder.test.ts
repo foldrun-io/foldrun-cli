@@ -127,6 +127,15 @@ test("the check: none, ours, or another program first on PATH", (t) => {
   fs.mkdirSync(launch);
   fs.writeFileSync(path.join(launch, "koder"), `#!/bin/sh\nexec /opt/homebrew/bin/bun "${path.join(pkg, "bin", "koder.mjs")}" "$@"\n`, { mode: 0o755 });
   assert.equal(koderLine({ PATH: launch }).ok, true);
+  // A target with a space in its path, quoted (Codex).
+  const spaced = path.join(d, "Dev Tools", "lib", "node_modules", "foldrun");
+  fs.mkdirSync(path.join(spaced, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(spaced, "package.json"), JSON.stringify({ name: "foldrun" }));
+  fs.writeFileSync(path.join(spaced, "bin", "koder.mjs"), "#!/usr/bin/env node\n", { mode: 0o755 });
+  const launch2 = path.join(d, "launch2");
+  fs.mkdirSync(launch2);
+  fs.writeFileSync(path.join(launch2, "koder"), `#!/bin/sh\nexec /opt/homebrew/bin/bun "${path.join(spaced, "bin", "koder.mjs")}" "$@"\n`, { mode: 0o755 });
+  assert.equal(koderLine({ PATH: launch2 }).ok, true);
   // The same layout under another package's name is not.
   fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "koder" }));
   assert.equal(koderLine({ PATH: glob }).ok, false);

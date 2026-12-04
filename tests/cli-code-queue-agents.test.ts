@@ -67,5 +67,13 @@ test("a running command's row shows what it last printed, and shows whatever /st
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
   assert.match(src, /filter\(\(j\) => jobsOn \|\| j\.agent === true \|\| j\.key !== undefined\)/);
-  assert.equal((src.match(/onToolOutput: /g) ?? []).length, 3, "the turn and both kinds of sub-agent");
+  assert.equal((src.match(/onToolOutput: /g) ?? []).length, 2, "the turn and a sub-agent here (a sandbox: own worker gets its options as JSON: no function)");
+});
+
+test("sub-agents started together share the turn's model turns: each holds its part up front (Codex, 4 Dec 2026)", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
+  assert.match(src, /const left = Math\.min\(AGENT_TURNS_EACH, AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld\);/);
+  assert.match(src, /agentTurnsHeld -= hold\.n;/, "given back when it ends");
+  assert.match(src, /await before;\s*return await overflowJob\(job, signal\);/, "cloud-overflow jobs one at a time");
 });

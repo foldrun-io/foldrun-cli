@@ -25890,7 +25890,6 @@ async function codeLocalTurn(s, text) {
               prompt: job.prompt,
               env: { ...own, ANTHROPIC_BASE_URL: engineKey.gatewayUrl, ANTHROPIC_AUTH_TOKEN: engineKey.key, ...(s.onPlan && isTierWord(model) ? PLAN_TIERS : {}) },
               shellEnv: shellOwn,
-              onToolOutput: (/** @type {string} */ id, /** @type {string} */ text) => foregroundOutput(childOwner, id, text),
               userAgent: USER_AGENT,
               mcpClient: KODER_MCP_CLIENT,
               model: localModelOf(model),
@@ -26005,8 +26004,33 @@ async function codeLocalTurn(s, text) {
         }
       }
     };
+    /** One overflow job: started as a cloud job on a copy of the folder, waited for. @param {any} job @param {AbortSignal} signal */
+    const overflowJob = async (job, signal) => {
+      const started = await cloudCall({ tasks: [job.prompt], description: job.description, folder: true }, signal);
+      if (started.isError) return started;
+      /** @type {string[]} */ const texts = [started.text];
+      for (let i = 0; i < 20 && !signal.aborted; i++) {
+        const w = await cloudCall({ wait: true }, signal);
+        texts.push(w.text);
+        if (w.isError || !/still watching/i.test(w.text)) break;
+      }
+      return { text: texts.join("\n"), isError: false };
+    };
+    /** Model turns promised to sub-agents still running: several start together, so each takes its share up front
+     *  and gives back what it did not use (Codex, 4 Dec 2026: four at once could each be given 40 of the 120). */
+    let agentTurnsHeld = 0;
+    /** Cloud-overflow jobs wait on the turn's one result list: one at a time, so none takes another's answer (Codex). */
+    let overflowChain = Promise.resolve();
     /** One `agent` call: a second conversation, here or in the cloud; its last answer is the result. */
     const agentCall = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig) => {
+      const hold = { n: 0 };
+      try {
+        return await agentCallBody(input, sig, hold);
+      } finally {
+        agentTurnsHeld -= hold.n;
+      }
+    };
+    const agentCallBody = async (/** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ sig, /** @type {{ n: number }} */ hold) => {
       const signal = sig ? AbortSignal.any([abort.signal, sig]) : abort.signal;
       const job = agentJob(input, turnAgents, turnCloud);
       if ("problem" in job) return { text: job.problem, isError: true };
@@ -26015,15 +26039,15 @@ async function codeLocalTurn(s, text) {
       // on a copy of this folder (a cloud job, folder: true — its changes come back as a patch the person is asked
       // about), waited for, so the agent gets its answer as from a sub-agent here.
       if (job.where === "cloud" && /** @type {any} */ (input)?.overflow === true && inGitRepo(s.dir)) {
-        const started = await cloudCall({ tasks: [job.prompt], description: job.description, folder: true }, signal);
-        if (started.isError) return started;
-        /** @type {string[]} */ const texts = [started.text];
-        for (let i = 0; i < 20 && !signal.aborted; i++) {
-          const w = await cloudCall({ wait: true }, signal);
-          texts.push(w.text);
-          if (w.isError || !/still watching/i.test(w.text)) break;
+        const before = overflowChain;
+        /** @type {() => void} */ let done = () => {};
+        overflowChain = new Promise((r) => (done = () => r(undefined)));
+        try {
+          await before;
+          return await overflowJob(job, signal);
+        } finally {
+          done();
         }
-        return { text: texts.join("\n"), isError: false };
       }
       if (job.where === "cloud") {
         if (typeof s.turnCeilingUsd === "number") return { text: "This turn has a spend ceiling the person set, and a cloud agent's cost is not counted in it — so no cloud agent is started in this turn. Do the work here, or tell the person what is left for a cloud agent.", isError: true };
@@ -26032,7 +26056,9 @@ async function codeLocalTurn(s, text) {
           say: (line) => (questionOpen ? heldNotices.push(() => console.log(line)) : console.log(line)),
         });
       }
-      const left = AGENT_TURNS_A_TURN - agentTurns;
+      const left = Math.min(AGENT_TURNS_EACH, AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld);
+      hold.n = Math.max(0, left);
+      agentTurnsHeld += hold.n;
       if (left <= 0) return { text: "The sub-agents of this message have used all their model turns. Do the rest yourself, or tell the person what is left.", isError: true };
       const def = job.def;
       // sandbox: own (FOL-244): its own sandbox and a private copy of the folder; one patch back, asked.
