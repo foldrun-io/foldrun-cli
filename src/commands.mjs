@@ -8461,7 +8461,7 @@ async function sourceShare(url, flags, ws, spec) {
     // The route's own 404 says "no <path> in <ws>"; any other 404 is a
     // platform from before the route.
     if (err instanceof HttpError && err.status === 404 && !/^no /.test(err.message)) {
-      throw new Error(`${url} has no "Move to shared" route yet — it is newer than this platform; move it on the dashboard (the project's Files or Tools & hooks page → Move to shared), or update the platform`);
+      throw new Error(`${url} has no "Move to shared" route yet — it is newer than this platform; move it on the dashboard (the project's Files, Tools, Skills, Knowledge or Memory page → Move to shared), or update the platform`);
     }
     throw err;
   }
