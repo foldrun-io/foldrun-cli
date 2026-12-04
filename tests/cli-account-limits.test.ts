@@ -75,6 +75,25 @@ test("work at once (slice 2): runs, cloud koder sessions and browsers, and that 
   assert.doesNotMatch(r.out, /over the plan/);
 });
 
+test("compute (slice 3): amounts in their units — the pool at once and one sandbox's most", async () => {
+  const c = (v: number, g: number, sv: number, sg: number) => ({ compute_vcpu: v, compute_memory_gib: g, sandbox_vcpu: sv, sandbox_memory_gib: sg });
+  const s = await serve({
+    "/v1/account/limits": () => ({
+      ...body,
+      limits: [
+        { name: "compute_vcpu", kind: "amount", unit: "vCPU", per: "account", waits: true, allowed: 2, used: 1.5 },
+        { name: "sandbox_memory_gib", kind: "amount", unit: "GiB", per: "account", allowed: 4, used: null },
+      ],
+      plans: { wallet: c(2, 4, 2, 4), starter: c(2, 4, 2, 4), pro: c(8, 16, 4, 8), max: c(32, 64, 8, 32) },
+    }),
+  });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /vCPU at once\s+1\.5 vCPU\s+2 vCPU\s+2 vCPU\s+2 vCPU\s+8 vCPU\s+32 vCPU/);
+  assert.match(r.out, /memory in one sandbox\s+—\s+4 GiB\s+4 GiB\s+4 GiB\s+8 GiB\s+32 GiB/);
+});
+
 test("anything after limits is refused before any request", async () => {
   const s = await serve({});
   const r = await at(s.url, "account", "limits", "set");

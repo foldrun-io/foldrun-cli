@@ -373,7 +373,11 @@ every statement, budget and refund reconciles to one column. Dollar amounts
 are written the same way everywhere: `$1,234.56`, and `−$1.20` below zero.
 
 Each subscription size also sets how much an account may run at once. An
-account with no subscription has Starter's limits:
+account with no subscription has Starter's limits. Once the platform's
+operator switches [plan limits](#plan-limits) on, the plan's compute at once
+and one sandbox's most are those figures instead (`foldrun account limits`);
+disk, projects waiting and the lane stay as below until their own limits
+are built:
 
 | size | compute at once | one step, at most | projects | runs waiting | queue lane |
 |---|---|---|---|---|---|
@@ -479,6 +483,8 @@ limited and every figure reads "not set".
 | **runs at once** | runs of the account that hold a slot together; one past it waits in the queue for one of the account's own to finish, never refused |
 | **cloud koder sessions at once** | cloud koder turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
 | **cloud browsers at once** | cloud browser calls with no run behind them (`web_browse` on `/v1/messages`, `POST /v1/browse`, koder's cloud browser) running together; one past it waits for a browser inside its start allowance, and up to two more may wait in line behind them. A browser a run opens is that run's |
+| **vCPU and memory at once** | what all the account's running steps (and code jobs) hold together, by the size each was given; a step past it [waits for room](#waiting-for-room), never fails |
+| **vCPU and memory in one sandbox** | the most one sandbox may hold; a step asking for more fails at once, naming the plan, since waiting could never make room |
 
 An account with no plan (wallet only) has the smallest figures. A plan
 whose renewal is being retried (up to three days past its period) keeps its
