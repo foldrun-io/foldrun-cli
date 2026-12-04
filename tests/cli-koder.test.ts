@@ -122,9 +122,15 @@ test("the check: none, ours, or another program first on PATH", (t) => {
   fs.mkdirSync(glob);
   fs.symlinkSync(path.join(pkg, "bin", "koder.mjs"), path.join(glob, "koder"));
   assert.equal(koderLine({ PATH: glob }).ok, true);
+  // A launcher that starts it under another runtime (a Bun install, 4 Dec 2026) is foldrun's too.
+  const launch = path.join(d, "launch");
+  fs.mkdirSync(launch);
+  fs.writeFileSync(path.join(launch, "koder"), `#!/bin/sh\nexec /opt/homebrew/bin/bun "${path.join(pkg, "bin", "koder.mjs")}" "$@"\n`, { mode: 0o755 });
+  assert.equal(koderLine({ PATH: launch }).ok, true);
   // The same layout under another package's name is not.
   fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "koder" }));
   assert.equal(koderLine({ PATH: glob }).ok, false);
+  assert.equal(koderLine({ PATH: launch }).ok, false, "a launcher of another package's koder.mjs is not");
   fs.rmSync(d, { recursive: true, force: true });
 });
 

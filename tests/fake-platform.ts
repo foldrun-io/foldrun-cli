@@ -104,6 +104,8 @@ export function cli(args: string[], opts: { cwd?: string; env?: Record<string, s
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
     child.stdin.end(opts.input ?? "");
+    // A runtime that cannot be started (not on the PATH a test gave it) is an answer, never a wait for ever.
+    child.on("error", (err) => resolve({ out: `${out}${String(err)}`, code: 127 }));
     child.on("close", (code) => resolve({ out, code: code ?? 1 }));
   });
 }

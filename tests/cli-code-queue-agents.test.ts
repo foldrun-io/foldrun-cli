@@ -42,3 +42,30 @@ test("a sub-agent's row is an Agent row, here or in the cloud — never a Run (o
   assert.equal(jobWord({ place: "cloud", agent: true }).word, "Agent");
   assert.equal(jobWord({ place: "cloud" }).word, "Run");
 });
+
+test("sub-agents asked for in one reply run at the same time: the tool is sideBySide, and each line says whose it is (owner, 4 Dec 2026)", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
+  const tool = src.slice(src.indexOf("name: AGENT_TOOL, description: sub.description"), src.indexOf("name: AGENT_TOOL, description: sub.description") + 600);
+  assert.match(tool, /sideBySide: true/, "the engine runs several at once only for a sideBySide tool");
+  assert.equal((src.match(/\$\{subTag\(job\.description\)\}/g) ?? []).length, 2, "both kinds of sub-agent tag their lines");
+});
+
+test("a running command's row shows what it last printed, and shows whatever /status jobs says (FOL-625)", async () => {
+  const { holdForeground, foregroundOutput, releaseForeground, liveJobs } = await import("../src/commands.mjs");
+  holdForeground("t1", "Bash", { command: "for i in 1 2 3; do echo step $i; sleep 6; done" }, "sandbox");
+  let row = liveJobs().find((j: any) => j.key === "main:t1");
+  assert.match(String(row?.label), /^for i in/, "the command until it prints");
+  foregroundOutput("main", "t1", "step 1\nstep ");
+  foregroundOutput("main", "t1", "2\n\x1b[32mstep 3\x1b[0m\r\n");
+  row = liveJobs().find((j: any) => j.key === "main:t1");
+  assert.equal(row?.label, "› step 3", "the last whole line, without colours");
+  foregroundOutput("main", "t1", "50%\r75%\r");
+  assert.equal(liveJobs().find((j: any) => j.key === "main:t1")?.label, "› 75%", "a redrawn progress line");
+  releaseForeground("t1");
+  assert.equal(liveJobs().some((j: any) => j.key === "main:t1"), false);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
+  assert.match(src, /filter\(\(j\) => jobsOn \|\| j\.agent === true \|\| j\.key !== undefined\)/);
+  assert.equal((src.match(/onToolOutput: /g) ?? []).length, 3, "the turn and both kinds of sub-agent");
+});

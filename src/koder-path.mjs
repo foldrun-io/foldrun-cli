@@ -53,9 +53,25 @@ export function koderOnPath(env = process.env, platform = process.platform, own 
 /** npm links the bin straight to bin/koder.mjs on macOS and Linux; on Windows it writes a small wrapper that names it. */
 function isOurs(/** @type {string} */ p, /** @type {string} */ platform, /** @type {string} */ own) {
   if (real(p) === real(own)) return true;
-  if (platform !== "win32") return isFoldrunKoder(real(p));
+  if (platform !== "win32") return isFoldrunKoder(real(p)) || launcherOf(p);
   try {
     return /[\\/]foldrun[\\/]bin[\\/]koder\.mjs/.test(fs.readFileSync(p, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A small launcher script that starts foldrun's koder under another runtime (`exec /…/bun "/…/foldrun/bin/koder.mjs"`,
+ * as a Bun install writes it, 4 Dec 2026): ours when the file it starts is.
+ */
+function launcherOf(/** @type {string} */ p) {
+  try {
+    if (fs.statSync(p).size > 4096) return false;
+    const text = fs.readFileSync(p, "utf8");
+    if (!text.startsWith("#!")) return false;
+    const m = /exec\s+\S+\s+["']?([^"'\s]+[\\/]bin[\\/]koder\.mjs)["']?/.exec(text);
+    return m ? isFoldrunKoder(real(m[1])) : false;
   } catch {
     return false;
   }

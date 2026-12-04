@@ -20995,13 +20995,19 @@ const liveCloudRuns = new Map();
  * @type {Map<string, { label: string, startedAt: number }>}
  */
 const liveSubAgents = new Map();
+/** While more than one sub-agent works here, each of their lines starts with whose it is (their lines mix). */
+function subTag(/** @type {unknown} */ description) {
+  if (liveSubAgents.size < 2) return "";
+  const d = plainText(String(description ?? "")).trim();
+  return d ? `${c.dim(`[${d.length > 24 ? `${d.slice(0, 23)}…` : d}]`)} ` : "";
+}
 let subAgentSeq = 0;
 
 /**
  * Command calls running in the foreground now, by tool_use id (FOL-606): a row each while the call runs. Put in when the
  * turn prints the call's line, taken out when its tool_result arrives, cleared when the turn ends. `place` is the call's
  * own place ("sandbox" or "outside sandbox"), kept as data: the row's words come from the table when it is drawn.
- * @type {Map<string, { label: string, startedAt: number, place: string }>}
+ * @type {Map<string, { label: string, startedAt: number, place: string, tail?: string, last?: string }>}
  */
 export const liveForeground = new Map();
 let childOwnerSeq = 0;
@@ -21013,6 +21019,20 @@ export function holdForeground(/** @type {unknown} */ id, /** @type {string} */ 
   if (input?.run_in_background === true || input?.job !== undefined) return;
   if (place !== "sandbox" && place !== "outside sandbox") return;
   liveForeground.set(`${owner}:${id}`, { label: String(input?.command ?? ""), startedAt: Date.now(), place });
+}
+
+/**
+ * What a running command just printed (FOL-625: "a foreground command that hangs shows nothing until it ends"): its
+ * last line, shown on its row in place of the command (the command is on the line above). Only the tail is kept.
+ */
+export function foregroundOutput(/** @type {string} */ owner, /** @type {unknown} */ id, /** @type {string} */ text) {
+  const f = liveForeground.get(`${owner}:${id}`);
+  if (!f) return;
+  const tail = `${f.tail ?? ""}${String(text)}`.slice(-2000);
+  f.tail = tail;
+  // The last line with something on it, without colours or control characters (a progress bar's \r redraws count).
+  const lines = tail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split(/[\r\n]+/).map((l) => l.replace(/[\u0000-\u001f\u007f]/g, "").trim()).filter(Boolean);
+  if (lines.length) f.last = lines[lines.length - 1].slice(0, 300);
 }
 
 export function releaseForeground(/** @type {unknown} */ id, /** @type {string} */ owner = "main") {
@@ -21038,7 +21058,7 @@ export function liveJobs() {
   for (const [id, r] of liveCloudRuns) out.push({ place: "cloud", id, label: r.label, startedAt: r.startedAt, ...(r.agent ? { agent: true } : {}) });
   for (const r of liveSubAgents.values()) out.push({ place: "here", id: "", label: r.label, startedAt: r.startedAt, agent: true });
   // Every foreground call has its own row, keyed by its id (the background start is never held, see holdForeground).
-  for (const [id, f] of liveForeground) out.push({ place: f.place, id: "", label: f.label, startedAt: f.startedAt, key: id });
+  for (const [id, f] of liveForeground) out.push({ place: f.place, id: "", label: f.last ? `› ${f.last}` : f.label, startedAt: f.startedAt, key: id });
   return out.sort((a, b) => a.startedAt - b.startedAt);
 }
 
@@ -21237,7 +21257,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // need to add some spaces above where we write").
     // One row per background job, each with its own spinner, under the working row (FOL-343).
     // Agents always have their rows (owner, 4 Dec 2026: "show background agents"); /status jobs off hides the commands'.
-    const jobs = liveJobs().filter((j) => jobsOn || j.agent === true);
+    // So is the command the turn is waiting on now (FOL-625): a foreground one, with what it last printed.
+    const jobs = liveJobs().filter((j) => jobsOn || j.agent === true || j.key !== undefined);
     const jobLines = jobs.slice(0, JOB_ROWS_MAX).map((j, k) => {
       const spin = c.grey(frames[(frame + k * 3) % frames.length]);
       const when = tickerSecs((Date.now() - j.startedAt) / 1000);
@@ -25869,6 +25890,7 @@ async function codeLocalTurn(s, text) {
               prompt: job.prompt,
               env: { ...own, ANTHROPIC_BASE_URL: engineKey.gatewayUrl, ANTHROPIC_AUTH_TOKEN: engineKey.key, ...(s.onPlan && isTierWord(model) ? PLAN_TIERS : {}) },
               shellEnv: shellOwn,
+              onToolOutput: (/** @type {string} */ id, /** @type {string} */ text) => foregroundOutput(childOwner, id, text),
               userAgent: USER_AGENT,
               mcpClient: KODER_MCP_CLIENT,
               model: localModelOf(model),
@@ -25894,7 +25916,7 @@ async function codeLocalTurn(s, text) {
                   holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place, childOwner);
                   if (typeof b.id === "string") childCalls.add(b.id);
                   const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), /** @type {string} */ (copy));
-                  said(() => console.log(taggedLine(`    ${c.grey("↳")} ${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
+                  said(() => console.log(taggedLine(`    ${c.grey("↳")} ${subTag(job.description)}${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
                 }
               }
               if (m.type === "user") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") { releaseForeground(b.tool_use_id, childOwner); childCalls.delete(b.tool_use_id); }
@@ -25924,7 +25946,7 @@ async function codeLocalTurn(s, text) {
         const ok = ran.result.ok === true;
         const answer = plainText(String(res?.result ?? "")).trim().slice(0, AGENT_ANSWER_MAX);
         // What came of it in words first, then its sandbox, time and model calls (FOL-636).
-        said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, ["own sandbox", formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
+        said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, [clipLine(plainText(job.description)), "own sandbox", formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
         // What it changed, as one patch against its copy; asked about whether or not it finished.
         // Only now, with nothing of it left running: the copy no longer changes while it is read.
         const back = worker.workerPatch(/** @type {{ copy: string, base: string, source: string }} */ (made));
@@ -26152,6 +26174,7 @@ async function codeLocalTurn(s, text) {
             cwd: s.dir,
             env: { ...own, ANTHROPIC_BASE_URL: engineAt.base, ANTHROPIC_AUTH_TOKEN: engineAt.token, ...(s.onPlan && isTierWord(model) ? PLAN_TIERS : {}) },
             shellEnv: shellOwn,
+            onToolOutput: (/** @type {string} */ id, /** @type {string} */ text) => foregroundOutput(childOwner, id, text),
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
@@ -26205,7 +26228,7 @@ async function codeLocalTurn(s, text) {
               holdForeground(b.id, String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), place, childOwner);
               if (typeof b.id === "string") childCalls.add(b.id);
               const what = localCallSummary(String(b.name), /** @type {Record<string, unknown>} */ (b.input ?? {}), s.dir);
-              said(() => console.log(taggedLine(`    ${c.grey("↳")} ${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
+              said(() => console.log(taggedLine(`    ${c.grey("↳")} ${subTag(job.description)}${call.hue(clipLine(label))}`, what ? clipLine(what) : "", c.grey, "", call.place)));
             }
           }
           if (m.type === "user") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") { releaseForeground(b.tool_use_id, childOwner); childCalls.delete(b.tool_use_id); }
@@ -26227,7 +26250,7 @@ async function codeLocalTurn(s, text) {
       const ok = res?.subtype === "success" && !res?.is_error;
       const answer = plainText(String(res?.result ?? "")).trim();
       // What came of it in words first, then its time and model calls (FOL-636).
-      said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, [formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
+      said(() => console.log(returnedRow({ where: "local", name: String(def.name), ok, why: ok ? "" : subWhy(res) }, [clipLine(plainText(job.description)), formatSecs((Date.now() - t0) / 1000), `${Number(res?.num_turns ?? 0)} model call${Number(res?.num_turns ?? 0) === 1 ? "" : "s"}`])));
       if (!ok) return { text: `The sub-agent did not finish${Array.isArray(res?.errors) && res.errors[0] ? ` (${plainText(String(res.errors[0]))})` : ""}.${answer ? ` What it had said:\n\n${answer.slice(0, AGENT_ANSWER_MAX)}` : ""}`, isError: true };
       return { text: `${(answer || "(it gave no answer)").slice(0, AGENT_ANSWER_MAX)}${answer.length > AGENT_ANSWER_MAX ? "\n[cut: the answer was longer]" : ""}`, isError: false };
     };
@@ -26290,6 +26313,8 @@ async function codeLocalTurn(s, text) {
             // An idle summary asks the gateway to run no server tool for this request (core sends these lines as request headers).
             ...(idle ? { ANTHROPIC_CUSTOM_HEADERS: [own.ANTHROPIC_CUSTOM_HEADERS, `${SERVER_TOOLS_NONE}: none`].filter(Boolean).join("\n") } : {}) },
             shellEnv: shellOwn,
+            // A foreground command's output as it prints, for its row (FOL-625).
+            onToolOutput: (/** @type {string} */ id, /** @type {string} */ text) => foregroundOutput("main", id, text),
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
@@ -26377,7 +26402,11 @@ async function codeLocalTurn(s, text) {
               ...(s.localOnly === true ? [] : [{ name: SESSION_SEND_TOOL, description: sessionSendDescription(s.context), input_schema: SESSION_SEND_SCHEMA, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => sessionSendCall(s, input, ctx.signal) }]),
               // A job handed to a second conversation: on this computer, or run in the project's cloud sandbox.
               // Not offered when no sub-agent may be started (a held folder's, Codex r4): an empty list is no tool.
-              ...(turnAgents.length ? [{ name: AGENT_TOOL, description: sub.description, input_schema: sub.schema, run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
+              ...(turnAgents.length ? [{ name: AGENT_TOOL, description: sub.description, input_schema: sub.schema,
+                // Several in one reply run at the same time, each with its row (owner, 4 Dec: "show sub agents"): the engine
+                // ran them one after another, so "Started 3 agents" showed one. Their questions still come one at a time (FOL-434).
+                sideBySide: true,
+                run: async (/** @type {unknown} */ input, /** @type {{ signal: AbortSignal }} */ ctx) => {
                 // A row under the working row while it works here (a cloud one has its own, by run id).
                 const j = /** @type {any} */ (agentJob(input, turnAgents, turnCloud));
                 const key = `sub${++subAgentSeq}`;
