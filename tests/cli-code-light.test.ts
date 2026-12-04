@@ -103,7 +103,9 @@ const CEILING = {
   // 2 Dec 2026: 60 → 66. The start-of-session sweep (#465, src/code-sweep.mjs, loaded lazily after the prompt)
   // took CI's idle count to 61; still nothing of NEVER below.
   idle: { modules: 66, heapMb: 40, rssMb: 160 },
-  turn: { modules: 80, heapMb: 60, rssMb: 200 },
+  // 4 Dec 2026: 80 → 82. koder's site (src/site.mjs, 253 lines, nothing new under it) is read by
+  // commands.mjs; CI's turn count went to 81. Still nothing of NEVER below.
+  turn: { modules: 82, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];
