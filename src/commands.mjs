@@ -12035,9 +12035,15 @@ async function serverToolsFor(s, gateway, why) {
     return docsToolFor(s, gateway, why);
   }
   // tools: [debate, review] (FOL-418) do not depend on where the web runs: asked of the gateway on their own.
-  const second = await secondToolsFor(s, gateway, why);
-  const web = await webServerToolsFor(s, gateway, why);
-  return [...web, ...(await docsToolFor(s, gateway, why)), ...second];
+  // Asked side by side (each reads the platform): the turn waits for the slowest, not their sum. Each keeps its own
+  // reasons, put in the same order as before.
+  /** @type {string[]} */ const w1 = [], w2 = [], w3 = [];
+  // What the gateway runs is asked once, before them, never three times at once on a session's first turn.
+  await askGateway(s, gateway, why);
+  for (const w of [w1, w2, w3]) gatewayAskedIn.add(w);
+  const [second, web, docs] = await Promise.all([secondToolsFor(s, gateway, w1), webServerToolsFor(s, gateway, w2), docsToolFor(s, gateway, w3)]);
+  why.push(...w1, ...w2, ...w3);
+  return [...web, ...docs, ...second];
 }
 
 /** The docs_read type that reads foldrun's own docs too (FOL-628): a gateway that says it runs one of this date or
@@ -26196,6 +26202,11 @@ async function codeLocalTurn(s, text) {
         }
       : null;
     // Search and fetch on this computer (FOL-383, /where web here): the same names and shapes as in the cloud.
+    // The two reads of the platform a turn makes before its first model call do not depend on each other: asked
+    // side by side, so a message waits for the slower one, not both (they were 0.2–0.4 s and 0.3–0.9 s, one after the
+    // other, on every message in a real session's trace).
+    const serverToolsAsked = slowStep("server-tools", localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key }));
+    serverToolsAsked.catch(() => undefined);
     const webMay = await slowStep("web-grant", webGrant(s));
     // Loaded only for a turn that offers them, so a session that never uses them stays light (FOL-265).
     const here = !webCloud && (webMay?.("search") || webMay?.("fetch")) ? await import("./web-here.mjs") : null;
@@ -26203,7 +26214,7 @@ async function codeLocalTurn(s, text) {
     // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked
     // (Codex) — only foldrun's own docs, held to library foldrun by the gateway (FOL-628).
     // Without the sandbox (FOL-616, Codex) only the gateway's reading tools go: server tools never pass canUseTool.
-    const serverTools = (await slowStep("server-tools", localServerTools(s, { url: engineKey.gatewayUrl, key: engineKey.key }))).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
+    const serverTools = (await serverToolsAsked).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
     const queryArgs = ({
           prompt: text,
           options: {

@@ -64,7 +64,24 @@ export function traceProcess() {
   trace("process_start", { node: process.version, platform: process.platform, argv: process.argv.slice(2).map((a) => (a.startsWith("-") ? a.split("=")[0] : "·")) });
   process.on("uncaughtExceptionMonitor", (err, origin) => trace("uncaught", { origin, error: String(err?.stack ?? err).slice(0, 2000) }));
   process.on("unhandledRejection", (err) => trace("unhandled_rejection", { error: String(/** @type {any} */ (err)?.stack ?? err).slice(0, 2000) }));
-  for (const sig of /** @type {const} */ (["SIGTERM", "SIGHUP"])) process.on(sig, () => trace("signal", { signal: sig }));
+  // Recorded, then the signal does what it would have done: a listener here takes away Node's own exit on it, and a
+  // koder whose terminal was closed (SIGHUP) went on running with nowhere to write, until a write failed (EIO).
+  for (const sig of /** @type {const} */ (["SIGTERM", "SIGHUP"])) {
+    const onSig = () => {
+      trace("signal", { signal: sig });
+      if (process.listenerCount(sig) > 1) return; // someone else handles it
+      process.removeListener(sig, onSig);
+      process.kill(process.pid, sig);
+    };
+    process.on(sig, onSig);
+  }
+  // The terminal gone (closed window, a broken pipe): leave quietly, never a crash on the way out.
+  for (const out of [process.stdout, process.stderr])
+    out.on?.("error", (/** @type {any} */ err) => {
+      if (err?.code !== "EIO" && err?.code !== "EPIPE") throw err;
+      trace("terminal_gone", { code: err.code });
+      process.exit(0);
+    });
   process.on("exit", (code) => trace("process_exit", { code }));
 }
 

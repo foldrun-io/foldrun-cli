@@ -333,7 +333,7 @@ test("sign-in lookup (8): idle compaction prints nothing; no credential is a sil
   const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
   const key = src.slice(src.indexOf("async function localKeyFor"), src.indexOf("/** A key made as an account key"));
   assert.match(key, /const console = s\.idleCompacting === true \? QUIET_CONSOLE : globalThis\.console;/);
-  assert.match(src, /engineKey = idle \? await localKeyFor\(s, cancel\)\.catch\(\(\) => null\) : await localKeyFor\(s, cancel\);\s*if \(idle && !engineKey\) \{\s*s\.idleNotSent = true;\s*return;/);
+  assert.match(src, /engineKey = idle \? await slowStep\("key", localKeyFor\(s, cancel\)\)\.catch\(\(\) => null\) : await slowStep\("key", localKeyFor\(s, cancel\)\);\s*if \(idle && !engineKey\) \{\s*s\.idleNotSent = true;\s*return;/);
 });
 
 // ---------------------------------------------------------------- pass 6
