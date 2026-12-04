@@ -21026,7 +21026,7 @@ const liveCloudRuns = new Map();
 /**
  * Sub-agents working on this computer now (the agent tool), a row each under the working row like a background job
  * (owner, 4 Dec 2026: "show background agents"): before, only their lines scrolled past and nothing said one was running.
- * @type {Map<string, { label: string, startedAt: number }>}
+ * @type {Map<string, { label: string, startedAt: number, stop?: () => void }>}
  */
 const liveSubAgents = new Map();
 /** While more than one sub-agent works here, each of their lines starts with whose it is (their lines mix). */
@@ -21086,11 +21086,11 @@ export function jobWord(/** @type {{ place: string, name?: string, agent?: boole
 
 /** The jobs to draw now: running ones only, oldest first. */
 export function liveJobs() {
-  /** @type {Array<{ place: string, name?: string, id: string, label: string, startedAt: number, key?: string, agent?: boolean }>} */
+  /** @type {Array<{ place: string, name?: string, id: string, ident?: string, label: string, startedAt: number, key?: string, agent?: boolean, stop?: () => void }>} */
   const out = [];
   for (const src of jobSources) for (const j of src.jobs.values()) if (j && !j.exit) out.push({ place: src.place, name: src.name, id: String(j.id ?? ""), label: String(j.command ?? ""), startedAt: Number(j.startedAt) || Date.now() });
   for (const [id, r] of liveCloudRuns) out.push({ place: "cloud", id, label: r.label, startedAt: r.startedAt, ...(r.agent ? { agent: true } : {}) });
-  for (const r of liveSubAgents.values()) out.push({ place: "here", id: "", label: r.label, startedAt: r.startedAt, agent: true });
+  for (const [k, r] of liveSubAgents) out.push({ place: "here", id: "", ident: `sub:${k}`, label: r.label, startedAt: r.startedAt, agent: true, ...(r.stop ? { stop: r.stop } : {}) });
   // Every foreground call has its own row, keyed by its id (the background start is never held, see holdForeground).
   for (const [id, f] of liveForeground) out.push({ place: f.place, id: "", label: f.last ? `› ${f.last}` : f.label, startedAt: f.startedAt, key: id });
   return out.sort((a, b) => a.startedAt - b.startedAt);
@@ -26147,7 +26147,18 @@ async function codeLocalTurn(s, text) {
         });
       }
       // Started beside others that hold the rest: wait for theirs to come back, never refused while some may (Codex r2).
-      while (AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld <= 0 && agentTurnsHeld > 0 && !signal.aborted) await new Promise((r) => turnsFreed.push(() => r(undefined)));
+      // A stop while waiting wakes it (/sessions jobs stop <n>, Codex), and a stopped one takes no turns.
+      while (AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld <= 0 && agentTurnsHeld > 0 && !signal.aborted) {
+        /** @type {() => void} */
+        let wake = () => {};
+        await new Promise((r) => {
+          wake = () => r(undefined);
+          turnsFreed.push(wake);
+          signal.addEventListener("abort", wake, { once: true });
+        });
+        signal.removeEventListener("abort", wake);
+      }
+      if (signal.aborted) return { text: "Stopped by the person before it started.", isError: true };
       const left = Math.min(AGENT_TURNS_EACH, AGENT_TURNS_A_TURN - agentTurns - agentTurnsHeld);
       hold.n = Math.max(0, left);
       agentTurnsHeld += hold.n;
@@ -26535,10 +26546,17 @@ async function codeLocalTurn(s, text) {
                 // A row under the working row while it works here (a cloud one has its own, by run id).
                 const j = /** @type {any} */ (agentJob(input, turnAgents, turnCloud));
                 const key = `sub${++subAgentSeq}`;
-                if (j && j.where === "here") liveSubAgents.set(key, { label: `${j.def.name}: ${j.description}`, startedAt: Date.now() });
+                // Its own stop, tied to the turn's: /sessions jobs stop <n> ends this one and no other (owner, 4 Dec
+                // 2026: "see and stop sub agents").
+                const own = new AbortController();
+                const onTurnStop = () => own.abort();
+                if (ctx.signal.aborted) own.abort();
+                else ctx.signal.addEventListener("abort", onTurnStop, { once: true });
+                if (j && j.where === "here") liveSubAgents.set(key, { label: `${j.def.name}: ${j.description}`, startedAt: Date.now(), stop: () => own.abort() });
                 try {
-                  return await agentCall(input, ctx.signal);
+                  return await agentCall(input, own.signal);
                 } finally {
+                  ctx.signal.removeEventListener("abort", onTurnStop);
                   liveSubAgents.delete(key);
                 }
               } }] : []),
@@ -28760,7 +28778,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/sessions" && w0 === "read" && !after) [name, rest] = ["#messages", ""];
       else if (name === "/sessions" && w0 === "list" && !after) rest = "";
       // The cloud jobs of this session (FOL-642): an option of /sessions, no command of its own.
-      else if (name === "/sessions" && w0 === "jobs" && !after) [name, rest] = ["#jobs", ""];
+      else if (name === "/sessions" && w0 === "jobs" && (!after || /^stop\s+\d+$/i.test(after))) [name, rest] = ["#jobs", after];
       // The project's shared session (FOL-550): share it with an email, join with the line that prints, take turns.
       // Options of /sessions, no command of their own.
       else if (name === "/sessions" && (w0 === "share" || w0 === "join" || w0 === "shared")) [name, rest] = ["#shared", `${w0} ${after}`.trim()];
@@ -29255,8 +29273,53 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     if (name === "#jobs") {
+      // What runs now, numbered (owner, 4 Dec 2026: "dosnt show sub aganets"): each sub-agent here or in the cloud,
+      // each cloud job, each background command; /sessions jobs stop <n> stops one.
+      // Running now: the turn's rows, and the session's detached cloud jobs that outlived their turn (Codex), once each.
+      const identOf = (/** @type {{ place: string, id: string, ident?: string }} */ j) => j.ident ?? (j.place === "cloud" && j.id ? `cloud:${j.id}` : `${j.place}:${j.id}`);
+      const nowRunning = () => {
+        const list = liveJobs().filter((j) => !j.key);
+        const seen = new Set(list.map(identOf));
+        for (const r of /** @type {any[]} */ (s.cloudDetached?.jobs ?? [])) {
+          if (!r || r.done || r.stopSent || typeof r.id !== "string" || seen.has(`cloud:${r.id}`)) continue;
+          const logged = /** @type {any[]} */ (Array.isArray(s.cloudLog) ? s.cloudLog : []).find((e) => e?.id === r.id);
+          list.push({ place: "cloud", id: r.id, label: `cloud run #${r.n}: ${String(r.task ?? "")}`, startedAt: Number(logged?.startedAt ?? r.startedAt ?? Date.now()), agent: true });
+          seen.add(`cloud:${r.id}`);
+        }
+        return list;
+      };
+      const stopAt = /^stop\s+(\d+)$/i.exec(rest);
+      if (stopAt) {
+        // The number as it was shown (Codex): one finished meanwhile is said so, never another stopped in its place.
+        const shown = /** @type {any[]} */ (s.jobsShown ?? [])[Number(stopAt[1]) - 1];
+        // A cloud run is stopped by its id even when its row went (a watcher that lost sight of it): the platform
+        // knows whether it still runs (Codex).
+        const pick = shown ? nowRunning().find((j) => identOf(j) === shown.ident) ?? (shown.ident.startsWith("cloud:") ? { place: "cloud", id: shown.ident.slice(6), label: shown.label, stop: undefined } : undefined) : undefined;
+        if (!shown) say(`no number ${stopAt[1]} in the last list — /sessions jobs lists what runs now`);
+        else if (!pick) say(`${clipLine(plainText(shown.label))} has already finished`);
+        else if (pick.place === "cloud" && pick.id) {
+          const ok = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(pick.id)}/stop`, { method: "POST", body: "{}" }).then(() => true, (err) => (say(`the platform did not take the stop for ${pick.id}: ${plainText(explain(err))}`), false));
+          if (ok) console.log(`  ${c.amber("■")} ${c.grey(`${pick.id} was told to stop — ${clipLine(plainText(pick.label))}`)}`);
+        } else if (pick.stop) {
+          pick.stop();
+          console.log(`  ${c.amber("■")} ${c.grey(`stopped — ${clipLine(plainText(pick.label))}; the turn goes on`)}`);
+        } else say("a background command stops with its turn (Ctrl-C) — only agents and cloud jobs stop one by one");
+        continue;
+      }
+      const running = nowRunning();
+      s.jobsShown = running.map((j) => ({ ident: identOf(j), label: j.label }));
+      if (running.length) {
+        console.log(`  ${c.bold("running now")}`);
+        running.forEach((j, k) => {
+          const { word, rest: more } = jobWord(j);
+          const age = tickerSecs((Date.now() - j.startedAt) / 1000);
+          console.log(`  ${c.grey(String(k + 1).padStart(2))} ${word}${more} ${c.grey("·")} ${clipLine(plainText(j.label))} ${c.grey(`· ${age}${j.id && j.place === "cloud" ? ` · ${j.id}` : ""}`)}${placeTag(j.place === "here" ? sessionPlace() || "sandbox" : j.place)}`);
+        });
+        say("/sessions jobs stop <n> stops one; the turn goes on");
+      }
       const log = Array.isArray(s.cloudLog) ? s.cloudLog : [];
       if (!log.length) {
+        if (running.length) continue;
         say("no cloud job in this session yet — the agent starts them with cloud_jobs");
         continue;
       }
