@@ -18417,6 +18417,16 @@ async function codeTurn(s, task, include = []) {
   const cancel = { asked: false, runId: null, stop: "none", phase: "run", stopPromise: null, onAsk: new Set() };
   /** Aborted by the first Ctrl-C: no new start is sent after it (FOL-482). */
   const startStop = new AbortController();
+  // A forced leave waits for the run's id (a start on its way) and for its stop to be taken, at most 10 s (Codex).
+  turnLeaveWait = async () => {
+    const t0 = Date.now();
+    while (!cancel.runId && cancel.phase === "run" && Date.now() - t0 < 9_000) await new Promise((r) => setTimeout(r, 100));
+    if (cancel.runId && cancel.phase === "run") {
+      stop();
+      await cancel.stopPromise;
+      if (cancel.stop !== "acked") console.log(`  ${c.amber("!")} ${c.grey(`the stop for ${cancel.runId} was not taken — foldrun stop ${cancel.runId} --to ${plainText(ws)}`)}`);
+    } else if (!cancel.runId && cancel.phase === "run") console.log(`  ${c.amber("!")} ${c.grey(`a cloud run may have started — foldrun runs --to ${plainText(ws)} shows it`)}`);
+  };
   const stop = () => {
     if (!cancel.runId || cancel.stop !== "none") return;
     cancel.stop = "inflight";
@@ -20502,6 +20512,8 @@ const QUEUE_HINT = "Enter or Tab: queue it for after the turn (/queue)";
  * @param {() => string | null} [takeBack] the last message sent with Enter that the agent has not read yet, taken back
  */
 function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = false, takeBack = undefined) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let exitTimer;
   if (!codeInteractive || !process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") return { text: () => "", running: () => false, stop: async () => "", closedOn: () => null };
   const decoder = new StringDecoder("utf8");
   // A draft the keyboard was stopped on (a prompt came): drawn again as it was (FOL-306).
@@ -20705,6 +20717,15 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
         // A soft stop: one already under way (Ctrl-C, SIGINT) is left to finish; never "leave now", which skips
         // /quit's clean-up (Codex).
         onInt(true);
+        // Leaving is leaving (owner, 4 Dec 2026: "exit shoud exit completly"): a turn that has not stopped within 2 s
+        // (a sandbox still opening, a request that will not end) is left as a second Ctrl-C leaves it — detached cloud
+        // jobs told to stop first.
+        // Disarmed when this turn hands the keyboard back (stop() below): after that, /quit's own clean-up leaves (Codex).
+        const asked = leaveAsked;
+        clearTimeout(exitTimer);
+        if (stopping === null) exitTimer = setTimeout(() => {
+          if (leaveAsked !== null && leaveAsked === asked) void leaveNow(asked);
+        }, EXIT_GRACE_MS);
       } else if ((k === "\r" || k === "\n") && alone && commandLine(text)) {
         // A /command with Enter is never words for the agent (FOL-380): it runs beside the turn, or is held for
         // after it — commandDuringTurn decides which. With no session to run it (none set), it is held. The
@@ -20768,6 +20789,7 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
      *  there takes what was typed — trimmed, or as typed with `raw` (a draft that goes back on the line keeps its
      *  spaces) — the others "", so it is counted once (FOL-306). */
     async stop(raw = false) {
+      clearTimeout(exitTimer);
       stopping ??= (async () => {
         // Keys already pressed are read before the terminal is handed back —
         // left in it, a "y" and Enter would answer the next prompt.
@@ -20899,6 +20921,40 @@ const commandLine = (/** @type {string} */ t) => commandDuringTurn(t, () => true
  * @type {((line: string) => "beside" | "after") | null}
  */
 let turnCommand = null;
+/**
+ * A typed exit whose turn did not stop in time: leave anyway, in either mode, whatever the turn's own stop is
+ * waiting on. The session's detached cloud jobs are told to stop first (at most 5 s), as /quit does; the turn's own
+ * runs and jobs were told to stop by the soft stop before. Exit 0: the person asked to leave (Codex).
+ * @param {any} s
+ */
+async function leaveNow(s) {
+  // The first caller owns the exit; a second exit typed meanwhile changes nothing (Codex).
+  if (forcedLeave) return;
+  forcedLeave = true;
+  console.log(`  ${c.dim("leaving now — the turn had not stopped")}`);
+  writeControl("\x1b[?2004l");
+  const wait = turnLeaveWait;
+  const late = Symbol("late");
+  const got = wait ? await bounded(wait(), 10_000, "leaving: the turn's stops being sent", late).catch(() => late) : undefined;
+  if (got === late) console.log(`  ${c.amber("!")} ${c.grey(`a stop was not confirmed in time — foldrun runs --to ${plainText(String(s?.ws ?? ""))} shows what still runs, foldrun stop <id> stops it`)}`);
+  // Named before their stops are sent, so a stop not confirmed in time is said with its run id (Codex).
+  const detached = /** @type {any[]} */ (s?.cloudDetached?.jobs ?? []).filter((j) => j && !j.done).map((j) => String(j.id));
+  if (detached.length) {
+    const r = await bounded(stopDetachedJobs(s, "session"), 5_000, "leaving: detached cloud jobs being stopped", late).catch(() => late);
+    if (r === late) console.log(`  ${c.amber("!")} ${c.grey(`these may still run: ${detached.join(", ")} — foldrun runs <id> --to ${plainText(String(s?.ws ?? ""))} to look, foldrun stop <id> --to ${plainText(String(s?.ws ?? ""))}`)}`);
+  }
+  process.exit(0);
+}
+/**
+ * What the turn running now must finish before a forced leave may exit (Codex): its stops on their way, a cloud run
+ * whose start has not answered yet. Set by each turn, cleared at its end.
+ * @type {(() => Promise<unknown>) | null}
+ */
+let turnLeaveWait = null;
+/** A forced leave is under way: it alone finishes the exit; the loop's own /quit waits for it (Codex). */
+let forcedLeave = false;
+/** How long a typed exit waits for the turn to stop before leaving anyway. */
+const EXIT_GRACE_MS = Number(process.env.KODER_EXIT_GRACE_MS) > 0 ? Number(process.env.KODER_EXIT_GRACE_MS) : 2_000;
 /** exit typed while a turn ran: the session (its object) that leaves once the turn has stopped. @type {object | null} */
 let leaveAsked = null;
 /** The open session, whose request a typed exit is. @type {object | null} */
@@ -24638,6 +24694,11 @@ async function codeLocalTurn(s, text) {
   /** cloud_agents calls still on their way: waited for before the turn ends, so their stops are sent. */
   /** @type {Set<Promise<unknown>>} */
   const cloudBusy = new Set();
+  // A forced leave waits for this turn's cloud stops to be sent and taken, at most 10 s (Codex).
+  /** The cloud sub-agents running now (runCloudSub): a forced leave waits for their stops too (Codex). */
+  /** @type {Set<Promise<unknown>>} */
+  const cloudSubs = new Set();
+  turnLeaveWait = () => Promise.allSettled([...cloudBusy, ...cloudSubs]);
   /** The cloud jobs this turn started (FOL-382): they run while it goes on, their results handed in as each finishes. */
   const cloudJobs = cloudPool();
   // The turn's stop (Ctrl-C, its end, a failure) stops every job of it still running, and the turn's end
@@ -26141,10 +26202,13 @@ async function codeLocalTurn(s, text) {
       }
       if (job.where === "cloud") {
         if (typeof s.turnCeilingUsd === "number") return { text: "This turn has a spend ceiling the person set, and a cloud agent's cost is not counted in it — so no cloud agent is started in this turn. Do the work here, or tell the person what is left for a cloud agent.", isError: true };
-        return runCloudSub(s, { agent: job.cloudAgent, prompt: job.prompt, description: job.description }, signal, {
+        // A forced leave waits for it too: its stop is sent on the abort, and its run id may still be on its way (Codex).
+        const sub = runCloudSub(s, { agent: job.cloudAgent, prompt: job.prompt, description: job.description }, signal, {
           // Printed over the turn's rows, or held until the question on the screen is answered (FOL-382).
           say: (line) => (questionOpen ? heldNotices.push(() => console.log(line)) : console.log(line)),
         });
+        cloudSubs.add(sub);
+        return sub.finally(() => cloudSubs.delete(sub));
       }
       // Started beside others that hold the rest: wait for theirs to come back, never refused while some may (Codex r2).
       // A stop while waiting wakes it (/sessions jobs stop <n>, Codex), and a stopped one takes no turns.
@@ -28567,6 +28631,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
     }
     // Only this session's own request: one left by another session in this process is never taken (Codex).
+    if (forcedLeave) await new Promise(() => {});
     let line = leaveAsked !== null && leaveAsked === s ? "/quit" : fromQueue ?? (await readCodeMessage(prompt, completer, s));
     leaveAsked = null;
     if (/** @type {any} */ (line) === IDLE_COMPACT) {
