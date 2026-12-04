@@ -27621,6 +27621,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file"}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
   if (/** @type {any} */ (s).bypass === true) console.log(`    ${c.red("BYPASS")} ${c.grey("nothing is asked, outside the sandbox and for cloud jobs too — your last /permissions choice; /permissions relaxed turns it off")}`);
   console.log(`    ${[["/help", "commands"], ["!cmd", "shell"], ["@", "+ Tab a file"], ["Ctrl-C", "stops a turn"]].map(([k, v]) => `${c.bold(String(k))} ${c.grey(String(v))}`).join(c.grey("  ·  "))}\n`);
+  // The sandbox comes up now, while the person types, not when the first message is sent: in a big folder its
+  // search for nested repositories took 8 s or more of the first reply (measured 4 Dec 2026). The turn's own open
+  // waits for this one and answers from it.
+  if (mode === "local" && /** @type {any} */ (s).sandboxOff !== true) void wallsOf(s).catch(() => undefined);
   await resolvePending(s, "ask");
   const historyFile = path.join(credentialsDir(), "code-history");
   // The folder's own commands and skills (24 Nov 2026): read at the start

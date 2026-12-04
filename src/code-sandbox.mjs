@@ -199,9 +199,23 @@ export function sandboxFor(o) {
     // Only when no walls are left is the saved environment the live one again.
     before = null;
   };
-  return {
-    /** The walls, or null with `refusal()` saying why. Reopened when the sites changed. */
+  /** @type {Promise<any> | null} */
+  let opening = null;
+  const api = {
+    /** The walls, or null with `refusal()` saying why. Reopened when the sites changed. One at a time: an open
+     *  started early (when the session opens, so the first message does not wait on it) is waited for, then asked
+     *  again, which answers at once from what it found. */
     async open() {
+      while (opening) await opening.catch(() => undefined);
+      const p = api.openNow();
+      opening = p;
+      try {
+        return await p;
+      } finally {
+        if (opening === p) opening = null;
+      }
+    },
+    async openNow() {
       const sites = [...new Set(o.sites())].sort();
       if (walls && same(sites, openedWith)) return walls;
       // A folder too big to search for nested repositories was walked again on every message, for the same refusal:
@@ -256,6 +270,7 @@ export function sandboxFor(o) {
     },
     close,
   };
+  return api;
 }
 
 /**
