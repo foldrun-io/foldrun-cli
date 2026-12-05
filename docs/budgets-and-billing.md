@@ -779,7 +779,8 @@ the balance, not billed by Stripe.
 file with the account's projects, members, an index of every run and the
 whole ledger (`GET /v1/account/export`). The same place holds **Close
 account**: type the account's name and it is suspended at once — no new
-runs, schedules stop firing — while the platform team settles the last
+runs, schedules stop firing, its gateway keys are refused and the steps
+already running can no longer call a model, a tool or the network — while the platform team settles the last
 invoice and any refund. Nothing is deleted by the request itself; people can
 still sign in and take the copy.
 
