@@ -229,7 +229,8 @@ finishes.
 
 The account's pause holds every project, and only the account's resume
 lifts it; a project paused on its own stays paused when the account
-resumes. Who paused and why is on the page, on every dashboard page while
+resumes. The account's pause holds its gateway keys too: a coding agent
+on `ANTHROPIC_BASE_URL` is refused with 423 until the resume. Who paused and why is on the page, on every dashboard page while
 the account is paused, and in the audit log (`workspace.paused`,
 `account.resumed`, …). A scheduled fire inside a pause is not reported as a
 missed schedule. The pause is the platform's record, not a file, so a
