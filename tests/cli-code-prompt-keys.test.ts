@@ -12,11 +12,19 @@ import path from "node:path";
 import { serve, signIn } from "./fake-platform.ts";
 import { hasPty } from "./pty-support.ts";
 import { WS, repo, onTerminal, modelSse } from "./shared-pty-support.ts";
-import { newlineKey } from "../src/code-session.mjs";
+import { newlineKey, newlineSplit } from "../src/code-session.mjs";
 
 test("newlineKey: Option/Alt+Enter, Shift+Enter (CSI u, modifyOtherKeys) and Ctrl+J; never Enter, a paste or text", () => {
   for (const k of ["\x1b\r", "\x1b\n", "\n", "\x1b[13;2u", "\x1b[13;3u", "\x1b[27;2;13~", "\x1b[27;3;13~"]) assert.equal(newlineKey(k), true, JSON.stringify(k));
   for (const k of ["\r", "a\n", "\n\n", "abc", "\x1b", "\x1b[13;5u", "\x1b[200~\n\x1b[201~", ""]) assert.equal(newlineKey(k), false, JSON.stringify(k));
+});
+
+test("newlineSplit: the text typed in the same read before the key comes first; a paste or anything else is not a new line (Codex)", () => {
+  assert.equal(newlineSplit("\x1b\r"), "");
+  assert.equal(newlineSplit("first line\n"), "first line");
+  assert.equal(newlineSplit("first line\x1b\r"), "first line");
+  assert.equal(newlineSplit("سلام\x1b[13;2u"), "سلام");
+  for (const k of ["first line\r", "a\nb\n", "a\x1b[Db\n", "\x1b[200~a\n", "a\tb\n", "abc"]) assert.equal(newlineSplit(k), null, JSON.stringify(k));
 });
 
 async function platform(d: string, opts: { write?: boolean } = {}) {
@@ -78,6 +86,28 @@ for (const [label, key] of [["Option+Enter", "\x1b\r"], ["Shift+Enter (CSI u)", 
     }
   });
 }
+
+test("text and Ctrl+J in one read (keys joined by the terminal): still a new line, nothing sent (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform(d);
+  try {
+    const t = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await t.until(/❯ /, 0, 30_000);
+    t.send("first line\n");
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(bodies.length, 0, "the joined read sent nothing");
+    t.send("second line");
+    await new Promise((r) => setTimeout(r, 120));
+    t.send("\r");
+    await t.until(/Done here\./, 0, 20_000);
+    assert.match(userText(bodies[0]), /first line\nsecond line/);
+    await t.leave();
+  } finally {
+    killAll();
+    s.close();
+  }
+});
 
 test("the bell rings once when a turn asks allow?, and /status bell off keeps it quiet", { timeout: 90_000, skip: hasPty ? false : "no pty" }, async () => {
   const d = repo();

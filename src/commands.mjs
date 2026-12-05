@@ -34,7 +34,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKey } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineSplit } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -2451,8 +2451,11 @@ function promptHidden(question) {
 
 /** Read a line with normal echo — for the non-secret halves of a config. A question over the session's input line
  *  when there is one (FOL-434): what is typed there stays, and comes back after. */
-async function promptVisible(question) {
+/** @param {string} question @param {{ ring?: boolean }} [o] ring: the question holds a turn or waits on the person (FOL-745) */
+async function promptVisible(question, o = {}) {
   holdReadyTicker();
+  if (o.ring && keyboard.on) await keyboard.typingPause();
+  if (o.ring) ringForQuestion();
   return promptVisibleNow(question);
 }
 
@@ -12937,7 +12940,7 @@ async function answerBudgetGate(run, flags) {
     return (await decide("reject", { reason: "nobody to ask" })) ? "stopped" : "stuck";
   }
   for (;;) {
-    const answer = (await promptVisible(`  continue with more (an amount in ${gate.creditsPerUsd > 0 ? "credits" : "USD"}), once (o), or stop (s)? `)).trim().toLowerCase();
+    const answer = (await promptVisible(`  continue with more (an amount in ${gate.creditsPerUsd > 0 ? "credits" : "USD"}), once (o), or stop (s)? `, { ring: true })).trim().toLowerCase();
     if (/^s(top)?$/.test(answer)) {
       if (await decide("reject")) return "stopped";
       continue;
@@ -18659,7 +18662,7 @@ async function messagesForTurn(s, interactive) {
   // (Codex, 19 Nov 2026).
   if (interactive && process.stdin.isTTY) {
     const byYes = bypassYes(s, "include them in this turn?");
-    const answer = byYes ? "y" : (await promptVisible(`  include ${shown.length === 1 ? "it" : `these ${shown.length}`} in this turn? [y/N] `)).trim();
+    const answer = byYes ? "y" : (await promptVisible(`  include ${shown.length === 1 ? "it" : `these ${shown.length}`} in this turn? [y/N] `, { ring: true })).trim();
     yes = /^y(es)?$/i.test(answer);
     if (yes && !byYes) pinTrust(s, shown);
   } else {
@@ -24033,7 +24036,7 @@ async function localMessagesBlock(/** @type {any} */ s) {
     // A script's turn (-p): no one to ask — `--include-messages` is its yes for this turn, kept nowhere (no trust pinned).
     const scripted = Boolean(s.headless);
     const byYes = !scripted && bypassYes(s, "include them in this turn?");
-    const answer = scripted ? (s.flags?.["include-messages"] === true ? "y" : "n") : byYes ? "y" : (await promptVisible(`  include ${ask.length === 1 ? "it" : `these ${ask.length}`} in this turn? [y/N] `)).trim();
+    const answer = scripted ? (s.flags?.["include-messages"] === true ? "y" : "n") : byYes ? "y" : (await promptVisible(`  include ${ask.length === 1 ? "it" : `these ${ask.length}`} in this turn? [y/N] `, { ring: true })).trim();
     fromAsk = /^y(es)?$/i.test(answer);
     if (scripted) console.log(`  ${c.dim(fromAsk ? "in this turn (--include-messages)" : "not included — --include-messages includes them")}`);
     // A person's own yes pins a trust; bypass's or a script's yes is used once and kept nowhere (FOL-411, Codex).
@@ -28984,7 +28987,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     let at = Date.parse(plan.freeAt);
     const when = () => new Date(at).toLocaleString();
     const ceilingSaid = where === "local" ? ` ${c.dim("(y 2: stop that turn at about $2, an estimate at listed prices)")}` : "";
-    const typed = bypassYes(s, "wait here and carry on?") ? "y" : await promptVisible(`  ${c.bold(c.white(`wait here and carry on at ${when()}`))}${c.grey(`, in ${waitLeft(at - Date.now())}? [y/N]`)}${ceilingSaid} `);
+    const typed = bypassYes(s, "wait here and carry on?") ? "y" : await promptVisible(`  ${c.bold(c.white(`wait here and carry on at ${when()}`))}${c.grey(`, in ${waitLeft(at - Date.now())}? [y/N]`)}${ceilingSaid} `, { ring: true });
     const go = waitAnswer(typed);
     if (!go) {
       console.log("");
@@ -29122,7 +29125,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // A bypass yes sends them this time and keeps nothing (Codex): a retry after bypass ends asks again.
         const byYes = bypassYes(s, "send those answers and the todo list along?");
         if (byYes) for (const e of waiting) sharedNow.add(e);
-        const yes = byYes || /^y(es)?$/i.test((await promptVisible("    send those answers and the todo list along? [y/N] (no: the cloud agent gets your message without them) ")).trim());
+        const yes = byYes || /^y(es)?$/i.test((await promptVisible("    send those answers and the todo list along? [y/N] (no: the cloud agent gets your message without them) ", { ring: true })).trim());
         if (!byYes) for (const e of waiting) e.share = yes;
         if (!yes && Array.isArray(s.todos) && s.todos.length) s.todosWithheld = true;
         remember();
@@ -32220,7 +32223,7 @@ async function messagesAtPrompt(/** @type {any} */ s) {
   console.log(`\n  ${c.amber(`${shown.length} message${shown.length === 1 ? "" : "s"} from other sessions`)}`);
   for (const m of shown) console.log(sessionMessageLine(m));
   const byYes = bypassYes(s, "take them into a turn?");
-  const yes = byYes || /^y(es)?$/i.test((await promptVisible(`  take ${shown.length === 1 ? "it" : `these ${shown.length}`} into a turn now? [y/N] `)).trim());
+  const yes = byYes || /^y(es)?$/i.test((await promptVisible(`  take ${shown.length === 1 ? "it" : `these ${shown.length}`} into a turn now? [y/N] `, { ring: true })).trim());
   if (!yes) {
     console.log(`  ${c.dim("left waiting — /sessions read lists them")}\n`);
     return false;
@@ -32368,9 +32371,11 @@ async function readCodeMessage(state, completer, s) {
     if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
       // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
       // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
-      if (!pasting && search?.searching !== true && newlineKey(String(data))) {
+      const before = !pasting && search?.searching !== true ? newlineSplit(String(data)) : null;
+      if (before !== null) {
         menu?.erase();
-        write("\u0005\\\r");
+        // What was typed in the same read first, at the cursor, then the new line (Codex).
+        write(`${before}\u0005\\\r`);
         return;
       }
       if (menu?.key(data, write)) return;
