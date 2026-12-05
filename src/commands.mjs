@@ -20645,7 +20645,7 @@ const QUEUE_HINT = "Enter or Tab: queue it for after the turn (/queue)";
  * the last queued one back to edit.
  * @param {(soft?: boolean) => void} onInt
  * @param {(text: string) => void} [onSend]
- * @param {{ add: (text: string) => boolean | string, back: () => string | null }} [queue] add: false when it was not taken (it stays on the line)
+ * @param {{ add: (text: string) => boolean | string, back: () => string | null, take?: (i: number) => string | null, items?: () => string[], forgetEdit?: () => void }} [queue] add: false when it was not taken (it stays on the line); take: /queue send N
  * @param {string} [initial] what is on the line already
  * @param {boolean} [initialClosed] its list was put away (Esc) or it was pasted: no list until it changes
  * @param {() => string | null} [takeBack] the last message sent with Enter that the agent has not read yet, taken back
@@ -20743,6 +20743,29 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
   // have: Enter as the first key then takes only a command the person can see under the line (Codex, FOL-494).
   relist();
   publish();
+  /**
+   * /queue send N (FOL-637), with Enter or Tab: the waiting message goes into this turn now, as Enter would have sent
+   * it. A queued /command stays where it is: it runs when the turn ends, never sent to the agent as words (Codex).
+   * False when the line is not that, or this turn takes nothing mid-turn (the queue then says so).
+   * @param {string} t
+   */
+  const sendQueued = (t) => {
+    const n = queue && onSend ? QUEUE_LINE.exec(t)?.[4] : undefined;
+    if (n === undefined) return false;
+    // The line is cleared for this, sent or not: an edit open there is given up, so its place is not kept (Codex).
+    queue?.forgetEdit?.();
+    const i = Number(n) - 1;
+    const row = queue?.items?.()[i];
+    // Only words for the agent go in: a /command, a !shell line, exit or quit stay queued for what runs them (Codex).
+    const ownLine = typeof row === "string" && (commandLine(row) || /^\s*!/.test(row) || /^\s*(?:exit|quit)\s*$/i.test(row));
+    if (row === undefined) console.log(`  ${c.dim(`nothing at ${n} — ${queue?.items?.().length ?? 0} queued`)}`);
+    else if (ownLine) console.log(`  ${c.dim(`#${n} is a command, not a message: it runs when this turn ends, never sent to the agent`)}`);
+    else {
+      const sent = queue?.take?.(i);
+      if (typeof sent === "string") onSend?.(sent);
+    }
+    return true;
+  };
   /** @type {NodeJS.Timeout | undefined} */
   let escTimer;
   const onData = (/** @type {Buffer} */ d) => {
@@ -20827,6 +20850,7 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
       else if (k === "\t" && queue && !pasted && tabAlone) {
         const t = text.trim();
         if (!t) set(queue.back() ?? "");
+        else if (sendQueued(t)) set("");
         else {
           const r = queue.add(t);
           if (typeof r === "string") set(r);
@@ -20870,7 +20894,8 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
         // after it — commandDuringTurn decides which. With no session to run it (none set), it is held. The
         // queue's own commands act here and now, in the order typed with what is queued (Codex).
         const t = text.trim();
-        if (queue && QUEUE_LINE.test(t)) {
+        if (sendQueued(t)) set("");
+        else if (queue && QUEUE_LINE.test(t)) {
           const r = queue.add(t);
           if (typeof r === "string") set(r);
           else if (r) set("");
@@ -21046,7 +21071,7 @@ function queueTake(s, start, count = 1) {
 
 /** The queue's own commands, which act at once during a turn: /queue, /queue clear, /queue rm <n> — in any case,
  *  as the dispatcher reads a command's name (Codex). */
-const QUEUE_LINE = /^\/queue(?:\s+(clear|rm\s+(\d+)|edit\s+(\d+)))?\s*$/i;
+const QUEUE_LINE = /^\/queue(?:\s+(clear|rm\s+(\d+)|edit\s+(\d+)|send\s+(\d+)))?\s*$/i;
 
 /** A line the prompt never keeps in its history: `/setup mcp add` is where a token gets pasted by mistake. */
 const MCP_ADD_LINE = /(?:^|\s)\/(?:setup\s+)?mcp\s+add\b/i;
@@ -21142,11 +21167,20 @@ export function queueOf(/** @type {any} */ s) {
           console.log(`  ${c.grey("✎")} ${c.dim(`editing queued message ${i + 1} — change it on your line; Tab puts it back in its place`)}`);
           return t;
         }
+        // /queue send N reaches here only when the turn takes nothing mid-turn (a cloud turn, /compact, between turns):
+        // it stays where it is, and goes when the turn ends (FOL-637).
+        if (own[4]) {
+          // The line is cleared for this: an edit open there is given up, so its place is not kept (Codex).
+          delete s.queueEditAt;
+          const i = Number(own[4]) - 1;
+          console.log(`  ${c.dim(i >= 0 && i < list.length ? `this turn takes no message while it runs — #${own[4]} goes to the agent when it ends` : `nothing at ${own[4]} — ${list.length} queued`)}`);
+          return true;
+        }
         if (own[1] === "clear") console.log(`  ${c.grey("⏮")} ${c.dim(`dropped ${queueTake(s, 0, list.length).length} queued`)}`);
         else if (own[2]) {
           const i = Number(own[2]) - 1;
           console.log(`  ${c.grey("⏮")} ${c.dim(i >= 0 && i < list.length ? `dropped: ${clipLine(plainText(queueTake(s, i)[0] ?? ""))}` : `nothing at ${own[2]} — ${list.length} queued`)}`);
-        } else console.log(list.length ? `${list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.grey(clipLine(plainText(x)))}`).join("\n")}\n  ${c.dim("/queue edit N changes one · /queue rm N drops one · /queue clear drops all · ↑ on an empty line edits the last")}` : `  ${c.dim("nothing is queued")}`);
+        } else console.log(list.length ? `${list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.grey(clipLine(plainText(x)))}`).join("\n")}\n  ${c.dim("/queue send N sends one into the turn now · /queue edit N changes one · /queue rm N drops one · /queue clear drops all · ↑ on an empty line edits the last")}` : `  ${c.dim("nothing is queued")}`);
         queuedNow = list.length;
         return true;
       }
@@ -21179,6 +21213,17 @@ export function queueOf(/** @type {any} */ s) {
     /** What is queued now, for the rows under the working row. */
     items() {
       return list;
+    },
+    /** /queue send N (FOL-637): that message leaves the queue, to be sent into the running turn now; null when there is none. */
+    take(/** @type {number} */ i) {
+      if (i < 0 || i >= list.length) return null;
+      const t = queueTake(s, i)[0] ?? null;
+      queuedNow = list.length;
+      return t;
+    },
+    /** An edit open on the line is given up (the line now holds something else): the next message goes last. */
+    forgetEdit() {
+      delete s.queueEditAt;
     },
     back() {
       const t = list.length ? (queueTake(s, list.length - 1)[0] ?? null) : null;
@@ -30126,7 +30171,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const i = Number(n) - 1;
         if (!Number.isInteger(i) || i < 0 || i >= list.length) say(list.length ? `/queue rm <1–${list.length}>` : "nothing is queued");
         else say(`dropped: ${clipLine(plainText(queueTake(s, i)[0] ?? ""))}`);
-      } else if (verb) say("/queue · /queue rm <n> · /queue clear");
+      } else if (verb === "send") say("no turn is running to send into — what is queued goes by itself, one turn each (FOL-637)");
+      else if (verb) say("/queue · /queue send <n> · /queue edit <n> · /queue rm <n> · /queue clear");
       else if (!list.length) say("nothing is queued — while a turn runs, type a message and press Tab: it is sent when that turn has finished (Enter sends into the running turn on this computer)");
       else console.log(`${list.map((x, i) => `  ${c.dim(String(i + 1).padStart(2))} ${c.white(clipLine(plainText(x)))}`).join("\n")}\n  ${c.dim("sent in this order, each after the turn before it finished · /queue rm <n> · clear")}\n`);
       queuedNow = list.length;

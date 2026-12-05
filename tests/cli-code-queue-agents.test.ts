@@ -79,3 +79,40 @@ test("sub-agents started together share the turn's model turns: each holds its p
   assert.match(src, /if \(!ok\) agentTurns \+= hold\.n;/, "a failed one is charged what is left of its share");
   assert.match(src, /const out = Math\.min\(k, hold\.n\);\s*hold\.n -= out;\s*agentTurnsHeld -= out;/, "what it used leaves its share at once: never charged twice");
 });
+
+test("/queue send N takes that message out to go into the running turn; with no way in it stays (FOL-637, 5 Dec 2026)", () => {
+  const s: any = {};
+  const q = queueOf(s);
+  quiet(() => ["first", "second", "third"].forEach((t) => q.add(t)));
+  assert.equal(q.take(1), "second", "the reader hands it to the turn as Enter would");
+  assert.deepEqual(q.items(), ["first", "third"]);
+  assert.equal(q.take(5), null, "nothing there: nothing taken");
+  // A turn that takes nothing mid-turn (a cloud turn): the line reaches the queue's own handler, and nothing moves.
+  assert.equal(quiet(() => q.add("/queue send 1")), true);
+  assert.deepEqual(q.items(), ["first", "third"]);
+  // A new message after a send goes at the end, in typing order.
+  quiet(() => q.add("fourth"));
+  assert.deepEqual(q.items(), ["first", "third", "fourth"]);
+  assert.equal(s.queueOrder.length, 3, "the typing order stays in step with the queue");
+});
+
+test("/queue send while an edit is open gives the edit up: the next message goes last, not into the old place (Codex, FOL-637)", () => {
+  const s: any = {};
+  const q = queueOf(s);
+  quiet(() => ["A", "B", "C", "D"].forEach((t) => q.add(t)));
+  assert.equal(quiet(() => q.add("/queue edit 2")), "B");
+  q.forgetEdit();
+  assert.equal(q.take(0), "A", "the line held the send instead of the edit");
+  quiet(() => q.add("E"));
+  assert.deepEqual(q.items(), ["C", "D", "E"]);
+});
+
+test("a refused /queue send (no way into the turn) also gives up an open edit (Codex, FOL-637)", () => {
+  const s: any = {};
+  const q = queueOf(s);
+  quiet(() => ["A", "B", "C"].forEach((t) => q.add(t)));
+  assert.equal(quiet(() => q.add("/queue edit 2")), "B");
+  assert.equal(quiet(() => q.add("/queue send 1")), true);
+  quiet(() => q.add("D"));
+  assert.deepEqual(q.items(), ["A", "C", "D"]);
+});
