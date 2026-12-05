@@ -12,7 +12,7 @@
 // What the PERSON runs (`!cmd`, a goal's check, their clipboard) still needs
 // their own environment: hostEnv() is that, as it was before the walls.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -55,43 +55,96 @@ export const OUTSIDE_SCHEMA = {
   },
 };
 
+/** Every process now: pid, parent, group and state (`T` = stopped), from ps. Null when ps cannot be read. */
+export function processTable() {
+  const r = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,stat="], { encoding: "utf8" });
+  if (r.status !== 0 || typeof r.stdout !== "string") return null;
+  /** @type {{ pid: number, ppid: number, pgid: number, stat: string }[]} */
+  const rows = [];
+  for (const line of r.stdout.split("\n")) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)/.exec(line);
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), stat: m[4] });
+  }
+  return rows;
+}
+
 /**
  * Hold what runs inside the sandbox still while a command the person let out runs (Codex, 5 Dec 2026): a job
  * inside could otherwise rewrite the script, or a file it reads, under a command that runs with the person's
  * own rights. Each process group the turn started inside (not one of the outside jobs in `keep`) is stopped,
  * never ended — a dev server or watcher goes on as it was once `resume()` runs, which the caller does in a
- * `finally`. A group already gone is skipped.
+ * `finally`. A child that moved to a group of its own is found by its parents and held too, and every held
+ * process is checked to be stopped before the command may start. When that cannot be made sure (a stop
+ * refused, ps unreadable, a process still running), all of it is resumed and `ok` is false: the caller does
+ * not run the command (Codex).
  * @param {Iterable<number> | undefined} groups
  * @param {Set<number>} keep
- * @param {(pid: number, signal: NodeJS.Signals) => void} [signal]
+ * @param {{ signal?: (pid: number, signal: NodeJS.Signals) => void, table?: () => ({ pid: number, ppid: number, pgid: number, stat: string }[] | null), wait?: (ms: number) => void, tries?: number }} [io]
  */
-export function holdGroups(groups, keep, signal = (pid, sig) => process.kill(pid, sig)) {
-  /** @type {number[]} */
-  const held = [];
-  for (const g of groups ?? []) {
-    if (!Number.isInteger(g) || g <= 1 || keep.has(g)) continue;
+export function holdGroups(groups, keep, io = {}) {
+  const signal = io.signal ?? ((pid, sig) => process.kill(pid, sig));
+  const table = io.table ?? processTable;
+  const wait = io.wait ?? ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
+  const tries = io.tries ?? 20;
+  /** @type {Set<number>} */
+  const held = new Set();
+  let done = false;
+  const resume = () => {
+    if (done) return;
+    done = true;
+    for (const g of held) {
+      try {
+        signal(-g, "SIGCONT");
+      } catch {
+        /* gone while held */
+      }
+    }
+  };
+  /** @param {string} why */
+  const refuse = (why) => {
+    resume();
+    return { ok: false, count: 0, why, resume };
+  };
+  /** @param {number} g */
+  const stop = (g) => {
+    if (held.has(g) || keep.has(g) || !Number.isInteger(g) || g <= 1 || g === process.pid) return null;
     try {
       signal(-g, "SIGSTOP");
-      held.push(g);
-    } catch {
-      /* already gone */
+      held.add(g);
+      return null;
+    } catch (e) {
+      return /** @type {any} */ (e)?.code === "ESRCH" ? null : `could not stop process group ${g}: ${/** @type {any} */ (e)?.code ?? e}`;
     }
-  }
-  let done = false;
-  return {
-    count: held.length,
-    resume() {
-      if (done) return;
-      done = true;
-      for (const g of held) {
-        try {
-          signal(-g, "SIGCONT");
-        } catch {
-          /* gone while held */
-        }
-      }
-    },
   };
+  const wanted = [...(groups ?? [])];
+  if (!wanted.some((g) => Number.isInteger(g) && g > 1 && !keep.has(g))) return { ok: true, count: 0, why: "", resume };
+  for (const g of wanted) {
+    const no = stop(g);
+    if (no) return refuse(no);
+  }
+  const ownGroup = (() => {
+    const rows = table();
+    return rows?.find((x) => x.pid === process.pid)?.pgid ?? process.pid;
+  })();
+  for (let i = 0; i < tries; i++) {
+    const rows = table();
+    if (!rows) return refuse("ps could not be read to make sure the jobs inside the sandbox are stopped");
+    // Everything below a held group, whatever group it moved to (setsid), is held too.
+    const below = new Set(rows.filter((x) => held.has(x.pgid)).map((x) => x.pid));
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const x of rows) if (!below.has(x.pid) && below.has(x.ppid)) (below.add(x.pid), (grew = true));
+    }
+    for (const x of rows) {
+      if (!below.has(x.pid) || held.has(x.pgid) || x.pgid === ownGroup) continue;
+      const no = stop(x.pgid);
+      if (no) return refuse(no);
+    }
+    const running = rows.filter((x) => below.has(x.pid) && !x.stat.startsWith("T") && !x.stat.startsWith("Z"));
+    if (!running.length && rows.every((x) => !below.has(x.pid) || held.has(x.pgid) || x.pgid === ownGroup)) return { ok: true, count: held.size, why: "", resume };
+    wait(25);
+  }
+  return refuse("the jobs inside the sandbox did not stop in time");
 }
 
 /** What the agent is told when the walls are up. */

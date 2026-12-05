@@ -26112,9 +26112,11 @@ async function codeLocalTurn(s, text) {
         // What runs inside the sandbox is held still (stopped, not ended) while this runs as the person: a job inside
         // cannot change the script, or what it reads, under it (Codex P1, 5 Dec 2026). Resumed whatever happens.
         const held = holdGroups(ctx.groups, outsidePgids);
+        if (!held.ok) return { text: `the command was not run: the jobs left running inside the sandbox could not be held still while it ran (${held.why}). Stop them (Bash with job and stop) and ask again.`, isError: true };
         try {
           const r = await runOutside(String(input?.command ?? ""), { dir: s.dir, env: outsideEnv(), signal: ctx.signal, timeout: input?.timeout, ...(limits?.maxMs ? { max: limits.maxMs } : {}) });
-          return held.count ? { ...r, text: `(held ${held.count} process group${held.count === 1 ? "" : "s"} from inside the sandbox still while it ran; they go on now)\n${r.text}` } : r;
+          // A held job cannot answer: a command that waits on one (its server, a lock it holds) waits until its timeout.
+          return held.count ? { ...r, text: `(held ${held.count} process group${held.count === 1 ? "" : "s"} from inside the sandbox still while it ran — a command that talks to one of them waits until its timeout; they go on now)\n${r.text}` } : r;
         } finally {
           held.resume();
         }
