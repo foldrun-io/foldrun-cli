@@ -77,6 +77,18 @@ deploy never overwrites it. The one habit that keeps it useful: **append,
 never rewrite**, so a run that went wrong cannot erase the record of the runs
 that went right.
 
+## On the dashboard
+
+Each of these has its own door in a project's sidebar (Skills, Knowledge,
+Memory, State), as flows and agents do: a list with a **New** button, and a
+page for each one. The page reads the file the way it is meant to be read —
+a document rendered, a CSV or a JSON list of records as a table, other JSON
+as its keys — with **Edit** for the text, **Save**, and **History** (every
+saved version, and "use this version"). The top bar's **Create new** offers
+all of them. **Files** is the whole project as a tree, for anyone who wants
+the folders. From a terminal: `foldrun source new state <name> --template
+csv --to <project>` (or `knowledge`, `memory`, `skills`).
+
 ## The rule to write by
 
 A value **regenerated** every run — a fetched list, a report — is `storage/`.

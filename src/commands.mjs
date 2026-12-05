@@ -8629,8 +8629,9 @@ async function sourceCmd(positional, flags, layout) {
     // The dashboard's New button for any document (POST …/assets): the
     // platform writes the template — a tool folder, a skill, knowledge,
     // memory, a script — at workspace scope, or inside one agent (--agent).
-    const kinds = ["tools", "knowledge", "memory", "skills", "scripts", "agents", "flows", "evals"];
-    if (!kinds.includes(a) || !b) throw new Error(`\`foldrun source new <kind> <name> --to <workspace>\` — kind is ${kinds.join(", ")} (--agent <name>, --template, --language)`);
+    // `state` makes state/<name>.<format> (--template json|csv|txt|md, json by default).
+    const kinds = ["tools", "knowledge", "memory", "skills", "scripts", "agents", "flows", "evals", "state"];
+    if (!kinds.includes(a) || !b) throw new Error(`\`foldrun source new <kind> <name> --to <workspace>\` — kind is ${kinds.join(", ")} (--agent <name>, --template, --language; state: --template json|csv|txt|md)`);
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(b)) throw new Error(`"${b}" is not a name — kebab-case only`);
     const body = {
       kind: a,
