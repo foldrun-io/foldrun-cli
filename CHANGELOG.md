@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.6.1] — 2026-12-05
+
+### docs
+
+- bundle the docs change about a suspension or pause holding gateway keys ([edbde60](https://github.com/foldrun-io/foldrun-cli/commit/edbde60))
+
 ## [51.6.0] — 2026-12-05
 
 - test(light): after-turn module ceiling 83 -> 84 for core's output spool (45.1.0) ([f72b3f9](https://github.com/foldrun-io/foldrun-cli/commit/f72b3f9))
