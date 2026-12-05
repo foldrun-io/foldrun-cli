@@ -4564,6 +4564,93 @@ export function streamEvent(e, step) {
   return null;
 }
 
+/**
+ * A turn on this computer as `--output-format stream-json` lines (5 Dec 2026): the engine's messages
+ * in the run-event shape, so a script sees each remark, call and result of a local turn, and of its
+ * sub-agents, as it sees a cloud turn's (only the cloud's run events reached the sink before). Calls
+ * carry their tool and time, not their input or output: the cloud gives those only under
+ * `capture: full`, and a script's log is no place for a file read or a command's secret (Codex).
+ * Gateway calls (server_tool_use: search, fetch…) and their results count too.
+ * @param {string} agent @param {boolean} [subagent]
+ * @param {(e: any, step: any) => void} [out] where the events go (tests); the stream-json sink by default
+ */
+export function localStreamFeed(agent, subagent = false, out = (e, step) => runEventSink?.(e, step)) {
+  /** @type {Map<string, { tool: string, at: number }>} */
+  const open = new Map();
+  const step = { agent, ...(subagent ? { subagentOf: true } : {}) };
+  /** @param {any} b @param {number} now @param {string} t */
+  const result = (b, now, t) => {
+    const o = typeof b?.tool_use_id === "string" ? open.get(b.tool_use_id) : undefined;
+    if (!o) return;
+    open.delete(b.tool_use_id);
+    const failed = b.is_error === true || (typeof b.content === "object" && b.content !== null && !Array.isArray(b.content) && typeof b.content.error_code === "string");
+    out({ type: "tool", text: o.tool, call: b.tool_use_id, ms: Math.max(0, now - o.at), ...(failed ? { error: true } : {}), t }, step);
+  };
+  /** Gateway calls already told from the stream as they ran: timed there, skipped in the finished message (Codex). */
+  const live = new Set();
+  /** @param {any} b @param {number} now @param {string} t */
+  const call = (b, now, t) => {
+    open.set(b.id, { tool: String(b.name), at: now });
+    out({ type: "tool", text: String(b.name), call: b.id, t }, step);
+  };
+  // A remark told from the stream when its block ends, so it stands before the calls after it (Codex); that
+  // many of the finished message's text blocks are then skipped. Counted per model message.
+  /** @type {Map<number, string>} */
+  const texts = new Map();
+  let liveTexts = 0;
+  return (/** @type {any} */ m, now = Date.now()) => {
+    const t = new Date(now).toISOString();
+    const ev = m?.type === "stream_event" ? m.event : null;
+    if (ev?.type === "message_start") {
+      texts.clear();
+      liveTexts = 0;
+      return;
+    }
+    if (ev?.type === "content_block_start" && ev.content_block?.type === "text") {
+      texts.set(Number(ev.index), String(ev.content_block.text ?? ""));
+      return;
+    }
+    if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta" && texts.has(Number(ev.index))) {
+      texts.set(Number(ev.index), String(texts.get(Number(ev.index))) + String(ev.delta.text ?? ""));
+      return;
+    }
+    if (ev?.type === "content_block_stop" && texts.has(Number(ev.index))) {
+      const said = String(texts.get(Number(ev.index)));
+      texts.delete(Number(ev.index));
+      liveTexts++;
+      if (said.trim()) out({ type: "text", text: said, t }, step);
+      return;
+    }
+    if (ev?.type === "content_block_start") {
+      const b = ev.content_block;
+      if (b?.type === "server_tool_use" && typeof b.id === "string" && !live.has(b.id)) {
+        live.add(b.id);
+        call(b, now, t);
+      } else if (typeof b?.type === "string" && b.type.endsWith("_tool_result") && typeof b.tool_use_id === "string" && live.has(b.tool_use_id)) {
+        live.add(`r:${b.tool_use_id}`);
+        result(b, now, t);
+      }
+      return;
+    }
+    if (ev) return;
+    const content = Array.isArray(m?.message?.content) ? m.message.content : [];
+    if (m?.type === "assistant") {
+      let skip = liveTexts;
+      liveTexts = 0;
+      for (const b of content) {
+        if (b?.type === "text") {
+          if (skip > 0) skip--;
+          else if (String(b.text ?? "").trim()) out({ type: "text", text: String(b.text), t }, step);
+        }
+        else if ((b?.type === "tool_use" || b?.type === "server_tool_use") && typeof b.id === "string") {
+          if (!live.has(b.id)) call(b, now, t);
+        } else if (typeof b?.type === "string" && b.type.endsWith("_tool_result") && !live.has(`r:${b.tool_use_id}`)) result(b, now, t);
+      }
+    }
+    if (m?.type === "user") for (const b of content) if (b?.type === "tool_result") result(b, now, t);
+  };
+}
+
 export function printNew(run, seen, open = new Map(), { skipResult = false, quiet = false } = {}) {
   // skipResult: the caller prints the last top-level step's reply in full
   // afterwards (foldrun code), so that one step's reply line is not printed
@@ -26149,6 +26236,7 @@ async function codeLocalTurn(s, text) {
         let res = null;
         const childCalls = new Set();
         const childOwner = `child-${++childOwnerSeq}`;
+        const subStream = localStreamFeed(String(def.name), true);
         let ran;
         try {
           ran = await worker.runWorker({
@@ -26180,6 +26268,7 @@ async function codeLocalTurn(s, text) {
             },
             onMessage: (m) => {
               used.note(m);
+              subStream(m);
               if (m.type === "assistant") {
                 checkCeiling();
                 for (const b of Array.isArray(m.message?.content) ? m.message.content : []) {
@@ -26575,8 +26664,10 @@ async function codeLocalTurn(s, text) {
             abortController: childAbort,
           },
         });
+        const subStream = localStreamFeed(String(def.name), true);
         for await (const m of endsOnAbort(/** @type {AsyncIterable<any>} */ (child), childAbort.signal)) {
           used.note(m);
+          subStream(m);
           // A sub-agent's calls count toward the turn's ceiling.
           if (m.type === "assistant" || (m.type === "system" && (m.subtype === "compact_boundary" || m.subtype === "compact_failed"))) checkCeiling();
           if (m.type === "assistant") {
@@ -26905,7 +26996,9 @@ async function codeLocalTurn(s, text) {
       // go out through this fetch on Ctrl-C, are sent: ending them first left the jobs running on the platform.
       endTurnFetches = () => watched.abortAll();
     }
-    const q = engine.foldrunQuery(idle ? { ...queryArgs, options: { ...queryArgs.options, includePartialMessages: true } } : queryArgs);
+    // stream-json (5 Dec 2026): a gateway call is told as it starts and ends, so the partial stream comes too (Codex);
+    // the meter counts a block once whichever way it arrives.
+    const q = engine.foldrunQuery(idle || runEventSink ? { ...queryArgs, options: { ...queryArgs.options, includePartialMessages: true } } : queryArgs);
     // Messages from other sessions while the turn runs (FOL-345): each said once, at once; a trusted session's
     // held and handed in at the agent's next step, another's left for the person after the turn.
     midWatch = idle ? undefined : watchMessages(s, (/** @type {string} */ line) => said(() => console.log(line)), {
@@ -26952,6 +27045,23 @@ async function codeLocalTurn(s, text) {
       },
     });
     try {
+    // stream-json (5 Dec 2026): this turn's own messages, and any a sub-agent's call carries.
+    const streamMain = localStreamFeed(String(s.agent ?? ""));
+    // A message an engine tags with the call that delegated it is that sub-agent's, named from the call (Codex).
+    /** @type {Map<string, string>} */
+    const delegatedTo = new Map();
+    /** @type {Map<string, (m: any) => void>} */
+    const streamSubs = new Map();
+    const streamOf = (/** @type {any} */ m) => {
+      if (!m.parent_tool_use_id) {
+        if (m.type === "assistant") for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b?.type === "tool_use" && typeof b.id === "string") delegatedTo.set(b.id, String(b.input?.agent ?? b.input?.subagent_type ?? b.name ?? ""));
+        return streamMain;
+      }
+      const id = String(m.parent_tool_use_id);
+      let f = streamSubs.get(id);
+      if (!f) streamSubs.set(id, (f = localStreamFeed(delegatedTo.get(id) || "sub-agent", true)));
+      return f;
+    };
     for await (const m of heldAtLimit(endsOnAbort(/** @type {AsyncIterable<any>} */ (q), abort.signal))) {
       // Idle summary: a tool block starting in the stream ends the request now, before the gateway can run it.
       if (idle && m.type === "stream_event" && m.event?.type === "content_block_start" && (m.event.content_block?.type === "tool_use" || m.event.content_block?.type === "server_tool_use")) {
@@ -26962,6 +27072,7 @@ async function codeLocalTurn(s, text) {
       }
       tt.message(m);
       used.note(m);
+      streamOf(m)(m);
       // The model began reading this turn: what it carried is used now, not at the turn's end — a hold
       // would lapse in a long turn, and a stream that breaks later must not give read messages back (Codex).
       if (!s.turnRead && used.started) {

@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { serve, raw, signIn } from "./fake-platform.ts";
-import { streamEvent } from "../src/commands.mjs";
+import { streamEvent, localStreamFeed } from "../src/commands.mjs";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
 // The cloud brief's notes before what was typed: where the folder is, and who this session is (FOL-521).
@@ -715,4 +715,47 @@ test("-p: a sub-agent is not moved to the cloud for memory — a script has no o
   } finally {
     s.close();
   }
+});
+
+test("localStreamFeed: a local turn's remark, call and result become stream-json lines, a sub-agent's marked (5 Dec 2026)", () => {
+  const lines: any[] = [];
+  const out = (e: any, step: any) => { const l = streamEvent(e, step); if (l) lines.push(l); };
+  const main = localStreamFeed("coder", false, out);
+  const sub = localStreamFeed("explore", true, out);
+  main({ type: "assistant", message: { content: [{ type: "text", text: "Looking." }, { type: "tool_use", id: "t1", name: "Read", input: { file_path: "calc.py" } }] } }, 1000);
+  sub({ type: "assistant", message: { content: [{ type: "tool_use", id: "s1", name: "Grep", input: { pattern: "add" } }] } }, 1100);
+  sub({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "s1", content: [{ type: "text", text: "calc.py:1" }] }] } }, 1150);
+  main({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", is_error: true, content: "no such file" }, { type: "tool_result", tool_use_id: "unknown", content: "x" }] } }, 1300);
+  assert.deepEqual(lines.map((l) => [l.type, l.agent, l.subagent ?? false, l.tool ?? l.text, l.ms ?? null, l.error ?? false]), [
+    ["message", "coder", false, "Looking.", null, false],
+    ["tool_call", "coder", false, "Read", null, false],
+    ["tool_call", "explore", true, "Grep", null, false],
+    ["tool_result", "explore", true, "Grep", 50, false],
+    ["tool_result", "coder", false, "Read", 300, true],
+  ]);
+  // Tool and time only, never the input or output (the cloud gives those only under capture: full).
+  assert.equal(lines[1].input, undefined);
+  assert.equal(lines[3].output, undefined);
+  assert.equal(lines[1].call, "t1");
+  // A gateway call and its result, in the same reply.
+  lines.length = 0;
+  main({ type: "assistant", message: { content: [{ type: "server_tool_use", id: "g1", name: "web_search", input: { query: "x" } }, { type: "web_search_tool_result", tool_use_id: "g1", content: [] }] } }, 2000);
+  assert.deepEqual(lines.map((l) => [l.type, l.tool, l.ms ?? null]), [["tool_call", "web_search", null], ["tool_result", "web_search", 0]]);
+  // Told from the stream as it ran: timed there, not again when the finished message comes.
+  lines.length = 0;
+  main({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "server_tool_use", id: "g2", name: "web_fetch" } } }, 3000);
+  main({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "web_fetch_tool_result", tool_use_id: "g2", content: { type: "web_fetch_tool_error", error_code: "url_not_accessible" } } } }, 4500);
+  main({ type: "assistant", message: { content: [{ type: "server_tool_use", id: "g2", name: "web_fetch", input: {} }, { type: "web_fetch_tool_result", tool_use_id: "g2", content: { error_code: "url_not_accessible" } }] } }, 5000);
+  assert.deepEqual(lines.map((l) => [l.type, l.tool, l.ms ?? null, l.error ?? false]), [["tool_call", "web_fetch", null, false], ["tool_result", "web_fetch", 1500, true]]);
+  // A remark before a gateway call in the same reply comes first, once.
+  lines.length = 0;
+  const ev = (event: any, at: number) => main({ type: "stream_event", event }, at);
+  ev({ type: "message_start", message: {} }, 6000);
+  ev({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, 6001);
+  ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "I'll search." } }, 6002);
+  ev({ type: "content_block_stop", index: 0 }, 6003);
+  ev({ type: "content_block_start", index: 1, content_block: { type: "server_tool_use", id: "g3", name: "web_search" } }, 6004);
+  ev({ type: "content_block_start", index: 2, content_block: { type: "web_search_tool_result", tool_use_id: "g3", content: [] } }, 7004);
+  main({ type: "assistant", message: { content: [{ type: "text", text: "I'll search." }, { type: "server_tool_use", id: "g3", name: "web_search", input: {} }, { type: "web_search_tool_result", tool_use_id: "g3", content: [] }] } }, 7100);
+  assert.deepEqual(lines.map((l) => [l.type, l.tool ?? l.text, l.ms ?? null]), [["message", "I'll search.", null], ["tool_call", "web_search", null], ["tool_result", "web_search", 1000]]);
 });
