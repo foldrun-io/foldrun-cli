@@ -33562,6 +33562,9 @@ const LIMIT_TITLES = {
   api_rate: "API rate",
   storage_gb: "storage included",
   fable_models: "Fable models",
+  end_customers: "end customers",
+  history_days: "run history and backups kept",
+  audit_days: "audit log kept",
 };
 const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max" };
 
@@ -33573,6 +33576,8 @@ function limitFigure(kind, v, unit) {
   if (v === false) return "no";
   if (kind === "amount" && unit === "×") return `${v}×`;
   if (kind === "amount" && unit === "minutes") return typeof v === "number" && v % 60 === 0 ? `${v / 60} h` : `${v} min`;
+  // Retention (slice 6) is what a plan keeps at least; nothing is deleted by plan.
+  if (kind === "amount" && unit === "days") return `≥ ${v} days`;
   if (kind === "amount") return `${v} ${unit ?? ""}`.trim();
   return kind === "minutes" ? `every ${v} min` : String(v);
 }
@@ -33623,6 +33628,13 @@ async function accountLimitsCmd(url, rest, flags) {
   if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
   if ((r.limits ?? []).some((l) => l.waits === true)) console.log(`\n  ${c.dim("past an “at once” limit new work waits for one of yours to finish; it never fails")}`);
   if ((r.limits ?? []).some((l) => l.name === "run_minutes")) console.log(`  ${c.dim("a run past its active time is stopped; time it is parked (an approval, a wait:, room to start) is not counted")}`);
+  if ((r.limits ?? []).some((l) => l.display === true)) console.log(`  ${c.dim("history, backups and the audit log are kept at least this long; nothing is deleted because of the plan")}`);
+  // End customers (slice 1b): recorded only, or a new one past the figure refused.
+  const ec = r.on ? (r.limits ?? []).find((l) => l.name === "end_customers") : null;
+  if (ec) {
+    const since = (iso) => (iso ? ` since ${String(iso).slice(0, 10)}` : "");
+    console.log(`  ${c.dim(ec.phase === "enforced" ? `end customers: a new one past your plan's figure is refused${since(ec.enforcedFrom)}; one already recorded never is — foldrun customers tracked` : `end customers are recorded${since(ec.recordingFrom)}, none refused yet — register the ones you serve: foldrun customers add <id…>`)}`);
+  }
   console.log(`\n  ${c.dim("* your plan · more room: foldrun billing plans")}\n`);
   return 0;
 }
@@ -35434,7 +35446,44 @@ async function customersCmd(positional, flags) {
     console.log();
     return 0;
   }
-  if (verb !== undefined && verb !== "ls") throw new Error("`foldrun customers` — ls, usage, block <id>, unblock <id>, limits");
+  if (verb === "tracked") return customersTracked(url, positional.slice(1), flags);
+  if (verb === "add" || verb === "forget") {
+    const ids = positional.slice(1).flatMap((x) => String(x).split(",")).map((x) => x.trim()).filter(Boolean);
+    if (!ids.length) throw new Error(`\`foldrun customers ${verb} <customer-id…>\` — the ids you put on runs and gateway calls (up to 1000)`);
+    if (ids.length > 1000) throw new Error(`up to 1000 ids at a time — this was ${ids.length}`);
+    if (verb === "forget" && !(await sureToDelete(flags, "customers forget", ids.length === 1 ? `${ids[0]} from the end customers your plan counts` : `${ids.length} end customers from the ones your plan counts`))) return 1;
+    const init = { method: "POST", body: JSON.stringify({ customers: ids }) };
+    // An add refused for every id answers 402 with each id's result: read it, not only the error.
+    /** @type {{ ok: boolean, status: number, body: any }} */
+    let r;
+    try {
+      const body = verb === "add" ? await remoteCall(url, flags, "/v1/customers/tracked", init) : await remoteCall(url, flags, "/v1/customers/tracked/forget", init);
+      r = { ok: true, status: 200, body };
+    } catch (err) {
+      if (!(err instanceof HttpError) || !Array.isArray(err.body?.results)) throw err;
+      r = { ok: false, status: err.status, body: err.body };
+    }
+    if (flags.json === true) {
+      console.log(JSON.stringify(r.body, null, 2));
+      return r.ok ? 0 : 1;
+    }
+    const results = Array.isArray(r.body?.results) ? r.body.results : [];
+    const n = (k) => results.filter((x) => x.result === k).length;
+    if (verb === "forget") {
+      console.log(`\n  ${c.green("✓")} ${n("forgotten")} forgotten${n("not_tracked") ? c.dim(` · ${n("not_tracked")} were not recorded`) : ""} ${c.dim("— their places are free; usage, runs and blocks stay")}\n`);
+      return 0;
+    }
+    console.log(`\n  ${c.green("✓")} ${n("added")} added${n("already") ? c.dim(` · ${n("already")} already recorded`) : ""}`);
+    const refused = results.filter((x) => x.result === "refused");
+    if (refused.length) {
+      console.log(`  ${c.amber("!")} ${refused.length} refused: ${refused[0].error}`);
+      for (const x of refused.slice(0, 10)) console.log(`    ${x.customer}`);
+      if (refused.length > 10) console.log(`    ${c.dim(`and ${refused.length - 10} more (--json for all)`)}`);
+    }
+    console.log();
+    return refused.length && !n("added") && !n("already") ? 1 : 0;
+  }
+  if (verb !== undefined && verb !== "ls") throw new Error("`foldrun customers` — ls, usage, tracked, add <id…>, forget <id…>, block <id>, unblock <id>, limits");
   const r = await remoteCall(url, flags, "/v1/customers");
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
@@ -35447,7 +35496,42 @@ async function customersCmd(positional, flags) {
     console.log(`\n  ${c.bold("blocked")}`);
     for (const b of r.blocked) console.log(`  ${c.red("■")} ${b.customer}${b.reason ? `  ${b.reason}` : ""}  ${c.dim(`${b.by} · ${when(b.at)}`)}`);
   }
-  console.log(`\n  ${c.dim("foldrun customers block <id> --reason \"…\" · unblock <id> · limits --gateway-rpm N")}\n`);
+  console.log(`\n  ${c.dim("foldrun customers block <id> --reason \"…\" · unblock <id> · limits --gateway-rpm N · tracked · add <id…> · forget <id…>")}\n`);
+  return 0;
+}
+
+/**
+ * `foldrun customers tracked [--limit N] [--all] [--json]` — the end customers
+ * your plan counts (plan limits slice 1b; GET /v1/customers/tracked): every
+ * id your runs and gateway calls named, or an admin added, and not
+ * forgotten, newest first; the count against your plan's figure, and
+ * whether new ones are only recorded or refused past it. An admin's over
+ * every project.
+ */
+async function customersTracked(url, rest, flags) {
+  if (rest.length) throw new Error("`foldrun customers tracked [--limit N] [--all] [--json]` — to add or forget: foldrun customers add|forget <id…>");
+  const limit = flags.limit === undefined ? 50 : Number(flags.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error("--limit is 1 to 500");
+  let r = await remoteCall(url, flags, `/v1/customers/tracked?limit=${limit}`);
+  const all = [...r.customers];
+  while (flags.all === true && r.next) {
+    r = { ...(await remoteCall(url, flags, `/v1/customers/tracked?limit=500&cursor=${encodeURIComponent(r.next)}`)) };
+    all.push(...r.customers);
+  }
+  if (flags.json === true) {
+    console.log(JSON.stringify({ ...r, customers: all }, null, 2));
+    return 0;
+  }
+  const figure = r.allowed === null || r.allowed === undefined || typeof r.allowed === "boolean" ? "not set" : String(r.allowed);
+  console.log(`\n  ${c.bold(`${r.count} end customer${r.count === 1 ? "" : "s"}`)} ${c.dim(`· your plan includes ${figure} · ${r.phase === "enforced" ? "a new one past it is refused" : "only recorded for now: none is refused"}`)}`);
+  if (!all.length) console.log(`\n  ${c.dim("no end customer has been named yet")}`);
+  else {
+    console.log("");
+    const via = { run: "a run", gateway: "a gateway call", import: "past use", admin: "added by hand" };
+    for (const x of all) console.log(`  ${x.customer}  ${c.dim(`${via[x.via] ?? x.via}${x.addedBy ? ` · ${x.addedBy}` : ""} · ${String(x.firstSeenAt).slice(0, 10)}`)}`);
+    if (r.next && flags.all !== true) console.log(`  ${c.dim("more: --all")}`);
+  }
+  console.log(`\n  ${c.dim("foldrun customers add <id…> · forget <id…>")}\n`);
   return 0;
 }
 

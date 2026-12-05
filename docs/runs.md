@@ -966,6 +966,20 @@ What follows from it:
   to it; `foldrun runs --customer c-8812` and `GET …/runs?customer=c-8812` list
   them.
 
+- **Counted by the plan.** On foldrun's hosted platform each id your runs
+  and gateway calls name is recorded as one of the account's end customers
+  ([plan limits](budgets-and-billing#plan-limits)), before the run or call
+  goes on. An admin over every project sees them in API keys → Customers,
+  `foldrun customers tracked` or `GET /v1/customers/tracked`; adds ids by
+  hand (`foldrun customers add <id…>`, `POST /v1/customers/tracked
+  { customers: [...] }`) — while ids are only recorded, every one is kept,
+  so register the customers you serve that have not called lately; after
+  that an add counts like a new customer — and forgets one it no longer
+  serves (`foldrun customers forget <id…>`, `POST
+  /v1/customers/tracked/forget`), which frees its place and deletes nothing
+  else. Once the plan's figure is enforced, a **new** id past it is
+  refused `402 plan_limit`; an id already recorded never is.
+
 The limits are the account's to change, in API keys → Customers,
 with `PATCH /v1/customers`, or `foldrun customers limits --max-open-runs 20
 --daily-model-usd 5` (`default`, or `none` for the spend, puts one back).
