@@ -466,6 +466,66 @@ test("-p on this computer: ask_person is refused with nobody to ask, and the age
   }
 });
 
+// Whether this machine can put the walls up at all (a CI runner may have no bubblewrap, or no user namespaces),
+// asked in a process of its own, as cli-code-turn-commands does.
+const canSandbox = (() => {
+  const probe = `const m = await import("@foldrun/core/local-sandbox"); const w = await m.openLocalSandbox({ cwd: process.env.PROBE_DIR, sites: [] }); if (m.isRefusal(w)) process.exit(3); await w.close(); process.exit(0);`;
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-probe-")));
+  try {
+    execFileSync(process.env.KODER_RUNTIME || process.execPath, ["--input-type=module", "-e", probe], { cwd: path.join(import.meta.dirname, ".."), env: { ...process.env, PROBE_DIR: dir }, stdio: "ignore", timeout: 60_000 });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
+test("-p on this computer: a long command's whole output is kept in a private temp folder, Read reaches the middle, and the folder goes with koder (koder-context-plan Part 2)", { timeout: 90_000, skip: canSandbox ? false : "needs the sandbox up on this machine" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const said: string[] = [];
+  let calls = 0;
+  let kept = "";
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      calls++;
+      if (calls === 1) return modelStream([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "seq 1 10000; echo 'error TS2304: Cannot find name x'; seq 10001 20000; exit 2" } }]);
+      const last = JSON.stringify(JSON.parse(String(b)).messages.at(-1));
+      said.push(last);
+      if (calls === 2) {
+        kept = /`([^`]*koder-output-[^`]*\.1\.txt)`/.exec(JSON.parse(last).content?.[0]?.content ?? last)?.[1] ?? "";
+        return modelStream([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: kept, offset: 10000, limit: 3 } }]);
+      }
+      return modelStream([{ type: "text", text: "Found it." }]);
+    },
+  });
+  try {
+    // Inside the sandbox: a script's commands run there unasked, and Read reaches the kept files through the walls.
+    // The sandbox on whatever the shell says, as the probe above found it.
+    const r = await runIn(home, s.url, ["code", d, "--local", "--to", "desk", "-p", "run the build", "--yes", "--output-format", "json"], "", { FOLDRUN_CODE_SANDBOX: "on" });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(lines(r.out)[0].result, "Found it.");
+    // The command's result: the exit first, where the whole output is, and the failure in the middle with its line number.
+    assert.match(said[0]!, /\[exit code 2\]/);
+    assert.match(said[0]!, /The whole output — 20001 lines/);
+    assert.match(said[0]!, /10001: error TS2304/);
+    assert.ok(kept, `a kept file was named: ${said[0]!.slice(0, 400)}`);
+    assert.ok(!kept.startsWith(d), "never in the person's folder");
+    // Read reached it (not refused as outside the folder, and not asked about as private).
+    assert.match(said[1]!, /10001\\terror TS2304: Cannot find name x/);
+    // Removed when koder exited.
+    assert.equal(fs.existsSync(path.dirname(path.dirname(kept))), false, "the temp folder went with koder");
+  } finally {
+    s.close();
+  }
+});
+
 test("koder in a script, started in the home folder that holds foldrun's sign-in, is refused with the way out and makes nothing (28 Nov 2026)", { timeout: 60_000 }, async () => {
   const d = repo();
   const home = path.join(d, ".foldrun");

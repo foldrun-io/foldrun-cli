@@ -70,7 +70,8 @@ foldrun a2a unpublish lead-finder --to sales
 The project's **Triggers** page, section **Outside agents (A2A)** (and
 `GET /v1/workspaces/<ws>/a2a`), lists every
 flow that says `a2a:`, its card and endpoint URLs, the project's A2A keys and
-the newest tasks with the key that asked.
+the newest tasks with the key that asked. Its **Publish a flow** button
+(admins) picks a flow and opens the same card editor as the flow's own page.
 
 `foldrun check` warns on a published flow that is risky to open
 ([below](#security)).

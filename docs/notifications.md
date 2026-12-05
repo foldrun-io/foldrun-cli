@@ -260,7 +260,9 @@ the same bytes.
 
 **Where to see it.** The project's **Webhooks** page, under *Out* in its
 sidebar, lists every delivery, its status, its attempts, and a
-**Redeliver** button. From a terminal, `foldrun webhooks deliveries --to
+**Redeliver** button. Its **New webhook** button (for a person who may
+manage the project) goes to the project's settings, where `notify:` is set
+and tested. From a terminal, `foldrun webhooks deliveries --to
 <ws>` (`--failed` for the ones that gave up) and `foldrun webhooks
 redeliver <id> --to <ws>`; over HTTP, `GET
 /v1/workspaces/<ws>/notify/deliveries` and `POST

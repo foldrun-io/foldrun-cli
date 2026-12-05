@@ -571,6 +571,11 @@ trace, what it could not read and what it used instead.
 
 ### Triggers
 
+On the dashboard, a project's **Triggers** page has **New trigger**: pick a
+flow, then say how it starts (manually, on a schedule, or when a URL is
+posted). A flow whose trigger is one of the others below is set in its file;
+the dialog says so and links to the flow. An editor or above sees the button.
+
 | `trigger` | starts when | input |
 |---|---|---|
 | `manual` (default) | a person clicks Run, `foldrun invoke`, or an API call | optional task |

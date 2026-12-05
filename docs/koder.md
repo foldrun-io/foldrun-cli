@@ -36,7 +36,21 @@ ticked so Enter keeps it, and the first time in a folder which project:
      pinned servers only, never a copy the project ships; the first call for
      a language installs its server once into the project's package cache
      (some seconds; gopls is built, about half a minute), and it runs inside
-     the sandbox, so it is asked exactly when a command there would be. **Your
+     the sandbox, so it is asked exactly when a command there would be.
+     **A long command output is kept whole** (CLI 51.6 or newer): past
+     30,000 characters, everything a command printed is written to a private
+     temp folder of the session (yours alone, removed when koder exits, never
+     your folder), and the agent is told the exit, where the files are, the
+     lines that look like errors with their line numbers, the start and the
+     end, so it reads or searches the rest (Read, Grep) instead of running the
+     command again. A background job's dropped output points at the same
+     files. Up to 50 MB a command and 200 MB for each agent's turn (a sub-agent has its own); where the files could
+     not be read back as lines (a line over 2,000 characters, NUL bytes, the
+     limit reached), the agent gets the start and the end as before, and is
+     told where the files are. A command run outside the sandbox
+     (`bash_outside`) and a sub-agent working on its own copy keep the start
+     and the end only; between turns a conversation keeps up to 400 MB, the oldest
+     turns' output going first. **Your
      sign-in pays:** koder calls models only through your `foldrun login`,
      paid by your plan's allowance and, past it, your wallet (pay as you go).
      No key is made for the computer, asked for, or brought. The sign-in
