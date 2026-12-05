@@ -55,6 +55,45 @@ export const OUTSIDE_SCHEMA = {
   },
 };
 
+/**
+ * Hold what runs inside the sandbox still while a command the person let out runs (Codex, 5 Dec 2026): a job
+ * inside could otherwise rewrite the script, or a file it reads, under a command that runs with the person's
+ * own rights. Each process group the turn started inside (not one of the outside jobs in `keep`) is stopped,
+ * never ended — a dev server or watcher goes on as it was once `resume()` runs, which the caller does in a
+ * `finally`. A group already gone is skipped.
+ * @param {Iterable<number> | undefined} groups
+ * @param {Set<number>} keep
+ * @param {(pid: number, signal: NodeJS.Signals) => void} [signal]
+ */
+export function holdGroups(groups, keep, signal = (pid, sig) => process.kill(pid, sig)) {
+  /** @type {number[]} */
+  const held = [];
+  for (const g of groups ?? []) {
+    if (!Number.isInteger(g) || g <= 1 || keep.has(g)) continue;
+    try {
+      signal(-g, "SIGSTOP");
+      held.push(g);
+    } catch {
+      /* already gone */
+    }
+  }
+  let done = false;
+  return {
+    count: held.length,
+    resume() {
+      if (done) return;
+      done = true;
+      for (const g of held) {
+        try {
+          signal(-g, "SIGCONT");
+        } catch {
+          /* gone while held */
+        }
+      }
+    },
+  };
+}
+
 /** What the agent is told when the walls are up. */
 export const SANDBOX_NOTE =
   "Your Bash commands run inside a sandbox on this computer: they can write only inside this folder and $TMPDIR (never git's hooks or config; not /tmp or anywhere else — put scratch files in $TMPDIR; bash_outside keeps the person's own $TMPDIR and finds that folder as $KODER_SANDBOX_TMP, so a script you wrote to $TMPDIR/x is run outside as $KODER_SANDBOX_TMP/x), can read everything except the person's keys and credentials (the variables of their shell that hold keys are not set either), and reach the network at common package and code sites; any other site is asked of the person while the command runs (on a yes it goes through, inside the sandbox, and stays allowed this session — so just run the command; never send it outside the sandbox only to reach a site). A command inside it runs without the person being asked, so prefer it. When a command is refused for one of the other reasons and the task really needs it, use bash_outside, which asks the person first — do not try to get around the sandbox any other way. To test the app you are building in a browser: a command inside the sandbox cannot listen on a port, so start the dev server with bash_outside and run_in_background (asked), open http://127.0.0.1:<port> with the web tool's browse, and stop the job when done.";

@@ -43,7 +43,7 @@ import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE, credentialPlaces, overlapOf, wallsDownNote } from "./code-sandbox.mjs";
+import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, holdGroups, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE, credentialPlaces, overlapOf, wallsDownNote } from "./code-sandbox.mjs";
 import { loginServer, logoutServer, loginProblem } from "./code-mcp-oauth.mjs";
 import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
@@ -26109,7 +26109,15 @@ async function codeLocalTurn(s, text) {
       // The person's command limits hold here too (/permissions commands; Codex): how long, and no background when off.
       const limits = commandLimitsFor(s);
       if (input?.job === undefined && input?.run_in_background !== true) {
-        return runOutside(String(input?.command ?? ""), { dir: s.dir, env: outsideEnv(), signal: ctx.signal, timeout: input?.timeout, ...(limits?.maxMs ? { max: limits.maxMs } : {}) });
+        // What runs inside the sandbox is held still (stopped, not ended) while this runs as the person: a job inside
+        // cannot change the script, or what it reads, under it (Codex P1, 5 Dec 2026). Resumed whatever happens.
+        const held = holdGroups(ctx.groups, outsidePgids);
+        try {
+          const r = await runOutside(String(input?.command ?? ""), { dir: s.dir, env: outsideEnv(), signal: ctx.signal, timeout: input?.timeout, ...(limits?.maxMs ? { max: limits.maxMs } : {}) });
+          return held.count ? { ...r, text: `(held ${held.count} process group${held.count === 1 ? "" : "s"} from inside the sandbox still while it ran; they go on now)\n${r.text}` } : r;
+        } finally {
+          held.resume();
+        }
       }
       if (input?.job === undefined && limits?.background === false) return { text: "background commands are switched off (/permissions commands background off): run it in the foreground, or ask the person to turn them on", isError: true };
       // A job of an earlier turn ended with it (the loop's clean-up ends every group a turn started): said so, not as a step's loss (FOL-331).
