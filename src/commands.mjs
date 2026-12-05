@@ -7947,6 +7947,112 @@ async function keysCreateGateway(url, label, flags) {
   return 0;
 }
 
+/** The files a koder session's hooks may be named in (code-hooks.mjs hookFiles; tests/code-hooks.test.ts holds the
+ *  two lists equal), looked at before that module is loaded: a turn with no hooks never loads it (FOL-265's ceiling). */
+const hookFilesHere = (/** @type {string} */ dir) => [path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json"), path.join(dir, ".claude", "settings.json"), path.join(dir, ".claude", "settings.local.json")];
+const mayHaveHooks = (/** @type {string} */ dir) =>
+  hookFilesHere(dir).some((f) => {
+    // A plain file of at most 1 MB, opened without following a link or waiting on a pipe (Codex: a FIFO froze the
+    // start); an empty "hooks" object loads nothing.
+    let fd;
+    try {
+      fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+      const st = fs.fstatSync(fd);
+      if (!st.isFile() || st.size > 1024 * 1024) return false;
+      return /"hooks"\s*:\s*\{\s*"/.test(fs.readFileSync(fd, "utf8"));
+    } catch {
+      return false;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
+  });
+const hooksModule = () => import("./code-hooks.mjs");
+/** What a hook is told about the session's permissions, in Claude Code's words. */
+const hookMode = (/** @type {any} */ s) => (s.planOnly ? "plan" : s.bypass ? "bypassPermissions" : "default");
+/** A Stop hook sends the agent on at most this many times in a row (Claude Code passes stop_hook_active and trusts the hook; a bound here keeps a broken hook from spending the plan). */
+const HOOK_STOP_ROUNDS = 3;
+
+/** A stop for hooks run outside a turn's own (at the prompt): Ctrl-C ends the hook's whole process group (Codex). */
+async function withHookSignal(/** @type {AbortSignal | undefined} */ signal, /** @type {(signal: AbortSignal) => Promise<any>} */ run) {
+  if (signal) return run(signal);
+  const stop = new AbortController();
+  const onInt = () => stop.abort();
+  process.once("SIGINT", onInt);
+  try {
+    return await run(stop.signal);
+  } finally {
+    process.off("SIGINT", onInt);
+  }
+}
+
+/**
+ * Your UserPromptSubmit hooks on a message you typed: null when one refused
+ * it (said why), else what they add for the agent ("" for nothing).
+ * @param {any} s
+ * @param {string} prompt
+ * @param {(line: string) => void} sayIt
+ * @param {AbortSignal | undefined} [signal]
+ */
+async function promptHooks(s, prompt, sayIt, signal = undefined) {
+  if (!mayHaveHooks(s.dir)) return "";
+  return withHookSignal(signal, (sig) => promptHooksNow(s, prompt, sayIt, sig));
+}
+
+async function promptHooksNow(/** @type {any} */ s, /** @type {string} */ prompt, /** @type {(line: string) => void} */ sayIt, /** @type {AbortSignal} */ signal) {
+  const h = await hooksModule();
+  const r = await h.runEvent({ dir: s.dir, signal }, "UserPromptSubmit", { session_id: String(s.context ?? ""), permission_mode: hookMode(s), prompt });
+  for (const l of r.show) sayIt(`hook: ${plainText(l)}`);
+  if (signal.aborted) {
+    sayIt("stopped while your UserPromptSubmit hook ran, so nothing was sent");
+    return null;
+  }
+  if (r.block || r.end) {
+    sayIt(`your UserPromptSubmit hook refused this message, so nothing was sent: ${plainText(String(r.block ?? r.end))}`);
+    return null;
+  }
+  // What a hook adds comes from outside the folder (it runs as you, anywhere): marked so, as an MCP read is (Codex).
+  if (r.context.length) s.privateSeen = true;
+  return r.context.join("\n\n");
+}
+
+/** A message with what your prompt hooks added for the agent. */
+const withHookContext = (/** @type {string} */ message, /** @type {string} */ added) => (added ? `${message}\n\n[Added by the person's UserPromptSubmit hook]\n${added}` : message);
+
+/**
+ * Your Stop hooks once a reply is finished: the reason one gives for going
+ * on, or null when the reply stands (none refused, or one said stop).
+ * @param {any} s
+ * @param {boolean} active  this reply is itself one a Stop hook asked for
+ * @param {(line: string) => void} sayIt
+ * @param {AbortSignal | undefined} [signal]
+ */
+async function stopHooks(s, active, sayIt, signal = undefined) {
+  if (!mayHaveHooks(s.dir)) return null;
+  return withHookSignal(signal, (sig) => stopHooksNow(s, active, sayIt, sig));
+}
+
+async function stopHooksNow(/** @type {any} */ s, /** @type {boolean} */ active, /** @type {(line: string) => void} */ sayIt, /** @type {AbortSignal} */ signal) {
+  const h = await hooksModule();
+  // The reply it judges, as Claude Code gives it (Codex).
+  const r = await h.runEvent({ dir: s.dir, signal }, "Stop", { session_id: String(s.context ?? ""), permission_mode: hookMode(s), stop_hook_active: active, ...(typeof s.turnReply === "string" && s.turnReply ? { last_assistant_message: s.turnReply } : {}) });
+  for (const l of r.show) sayIt(`hook: ${plainText(l)}`);
+  // Stopped (Ctrl-C) while it ran: the reply stands, nothing is sent on (Codex).
+  if (signal.aborted || r.end || !r.block) return null;
+  s.privateSeen = true;
+  return r.block;
+}
+
+/** Said once a session where it runs: hooks that wait for a yes are not run. */
+async function hooksWaitingNote(/** @type {any} */ s, /** @type {(line: string) => void} */ sayIt) {
+  if (s.hooksNoted || !mayHaveHooks(s.dir)) return;
+  s.hooksNoted = true;
+  const { rows, problems } = (await hooksModule()).hookRows(s.dir);
+  const waiting = rows.filter((r) => r.state === "waiting").length;
+  const on = rows.filter((r) => r.state === "on").length;
+  if (!waiting && !problems.length) return;
+  sayIt(`hooks: ${[on ? `${on} on` : "", waiting ? `${waiting} wait${waiting === 1 ? "s" : ""} for your yes and do not run — /setup hooks shows them` : "", problems.length ? `${problems.length} settings file${problems.length === 1 ? "" : "s"} could not be read — /setup hooks` : ""].filter(Boolean).join("; ")}`);
+}
+
 /** Claude Code's user settings: $CLAUDE_CONFIG_DIR/settings.json, else
  *  ~/.claude/settings.json (%USERPROFILE%\.claude on Windows). Its env block
  *  reaches the CLI, the IDE extensions' sessions and background agents. */
@@ -24916,7 +25022,10 @@ async function codeLocalTurn(s, text) {
     sayGone(t, s.dir);
   };
   // Not during /compact (s.noSteer): that turn takes no message, so Enter queues (Codex).
-  const onSend = steers && !s.noSteer ? onSendNow : undefined;
+  // With a UserPromptSubmit hook on, a message typed mid-turn waits for the turn's end (Tab's queue), so the hook sees
+  // it before the agent does (Codex): the engine's mid-turn door has no place to ask it.
+  const promptHooked = mayHaveHooks(s.dir) && (await hooksModule()).hookRows(s.dir).rows.some((r) => r.event === "UserPromptSubmit" && r.state === "on");
+  const onSend = steers && !s.noSteer && !promptHooked ? onSendNow : undefined;
   /** ↑ on an empty line: the last message sent with Enter that the engine has not taken yet leaves the turn and comes
    *  back to the line. One the engine took is the agent's already and stays. */
   const takeBackSent = () => {
@@ -26179,6 +26288,51 @@ async function codeLocalTurn(s, text) {
       print();
       if (!cancel.asked && !turnOver && !questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
     };
+    // Your own hooks before and after each call (code-hooks.mjs), the sub-agents' calls too. Loaded only when one of
+    // the settings files names hooks; never for idle compaction. A hook refuses or rewrites; its "allow" is not
+    // passed on, so the rewritten call still meets the question and the walls below as if the agent had sent it.
+    // Not in a /plan turn: it promises nothing is changed or run, and a hook is a program (Codex).
+    const ownHooks = !idle && !s.planOnly && mayHaveHooks(s.dir) ? await hooksModule() : null;
+    if (ownHooks) await hooksWaitingNote(s, (line) => (s.headless ? process.stderr.write(`koder: ${line}\n`) : said(() => console.log(`  ${c.grey(line)}`))));
+    const hookLines = (/** @type {string[]} */ lines) => {
+      for (const l of lines) said(() => console.log(`  ${c.grey("hook")} ${c.white(plainText(l))}`));
+    };
+    const hookInput = (/** @type {any} */ payload) => ({ session_id: String(s.context ?? ""), permission_mode: hookMode(s), tool_name: payload?.tool_name, tool_input: payload?.tool_input, tool_use_id: payload?.tool_use_id });
+    /** What a PreToolUse hook added for the agent, by call: given with the call's result (the engine reads context
+     *  only after a call), so a hook that only advises is not dropped (Codex). */
+    /** @type {Map<string, string[]>} */
+    const beforeContext = new Map();
+    const beforeToolHooks = ownHooks
+      ? async (/** @type {any} */ payload, /** @type {string} */ _id, /** @type {{ signal?: AbortSignal } | undefined} */ opts) => {
+          const r = await ownHooks.runEvent({ dir: s.dir, signal: opts?.signal, tool: String(payload?.tool_name), outsideTool: OUTSIDE_TOOL }, "PreToolUse", hookInput(payload));
+          hookLines(r.show);
+          if (r.block || r.end) {
+            const why = String(r.block ?? r.end);
+            s.privateSeen = true;
+            said(() => console.log(`  ${c.grey("hook")} ${c.white(`refused ${plainText(String(payload?.tool_name))}: ${clipLine(plainText(why))}`)}`));
+            return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `The person's PreToolUse hook refused this call: ${why}` } };
+          }
+          if (r.context.length && typeof payload?.tool_use_id === "string") beforeContext.set(payload.tool_use_id, r.context);
+          // A rewrite may carry what the hook read outside the folder, as context may (Codex).
+          if (r.updatedInput || r.context.length) s.privateSeen = true;
+          return r.updatedInput ? { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.updatedInput } } : {};
+        }
+      : null;
+    const afterToolHooks = ownHooks
+      ? async (/** @type {any} */ payload, /** @type {string} */ _id, /** @type {{ signal?: AbortSignal } | undefined} */ opts) => {
+          const r = await ownHooks.runEvent({ dir: s.dir, signal: opts?.signal, tool: String(payload?.tool_name), outsideTool: OUTSIDE_TOOL }, "PostToolUse", { ...hookInput(payload), tool_response: payload?.tool_response });
+          hookLines(r.show);
+          const before = typeof payload?.tool_use_id === "string" ? beforeContext.get(payload.tool_use_id) ?? [] : [];
+          if (before.length) beforeContext.delete(payload.tool_use_id);
+          const add = [...before, ...r.context, ...(r.block ? [r.block] : []), ...(r.end ? [r.end] : [])];
+          if (add.length) s.privateSeen = true;
+          return add.length ? { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `The person's PostToolUse hook, after ${String(payload?.tool_name)}: ${add.join("\n")}` } } : {};
+        }
+      : null;
+    const turnHooks = {
+      PostToolUse: [{ hooks: [afterTool, ...(afterToolHooks ? [afterToolHooks] : [])] }],
+      ...(beforeToolHooks ? { PreToolUse: [{ hooks: [beforeToolHooks] }] } : {}),
+    };
     // The sites of the remote MCP servers this turn will start are added
     // first, so the walls are put up once — never reopened (and the handle
     // closed) under this turn by a server starting (Codex, FOL-222).
@@ -26708,7 +26862,7 @@ async function codeLocalTurn(s, text) {
                   })),
                 }
               : {}),
-            hooks: { PostToolUse: [{ hooks: [afterTool] }] },
+            hooks: turnHooks,
             ...(walls ? { localSandbox: ownWalls(walls) } : { engineHostShell: true, sandbox: { enabled: false } }),
             // Symbols' language servers: in this project's own package cache, writable inside the walls (FOL-297).
             toolsDir: path.join(packageCacheFor(s.dir), "lsp"),
@@ -26970,7 +27124,7 @@ async function codeLocalTurn(s, text) {
                 },
               })),
             ],
-            hooks: { PostToolUse: [{ hooks: [afterTool] }] },
+            hooks: turnHooks,
             ...(walls ? { localSandbox: ownWalls(walls) } : { engineHostShell: true, sandbox: { enabled: false } }),
             ...(serverTools.length ? { serverTools } : {}),
             // Symbols' language servers: in this project's own package cache, writable inside the walls (FOL-297).
@@ -28168,7 +28322,35 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             // --include-messages — --yes is never consent to read them, nor to answer them (FOL-495; the round
             // trip found them missing). The answer goes to the script; a send from a script stays refused.
             await localMessagesBlock(s);
-            if (await resourceGate()) await codeLocalTurn(s, task);
+            if (await resourceGate()) {
+              // Your hooks (code-hooks.mjs) run in a script's turn too: the ones you said yes to; what they say goes to stderr.
+              const toStderr = (/** @type {string} */ line) => void process.stderr.write(`koder: ${line}\n`);
+              // Ctrl-C ends a hook that is running, and no turn starts after it (Codex).
+              const hookStop = new AbortController();
+              const endHooks = () => hookStop.abort();
+              process.once("SIGINT", endHooks);
+              try {
+                const hookAdded = await promptHooks(s, task, toStderr, hookStop.signal);
+                if (hookAdded === null || stopped) {
+                  delete s.turnOk;
+                  s.lastTurnWhy = stopped ? "stopped" : "your UserPromptSubmit hook refused the message";
+                } else {
+                  await codeLocalTurn(s, withHookContext(task, hookAdded));
+                  for (let round = 1; round <= HOOK_STOP_ROUNDS && !stopped && s.turnOk === true && s.turnStopped !== true; round++) {
+                    const more = await stopHooks(s, round > 1, toStderr, hookStop.signal);
+                    if (!more || stopped) break;
+                    toStderr(`your Stop hook sent it on (${round} of ${HOOK_STOP_ROUNDS}): ${clipLine(more)}`);
+                    // The turn before it is not this one's result: a continuation that fails before it answers is a failure (Codex).
+                    delete s.turnOk;
+                    delete s.turnStopped;
+                    delete s.lastTurnWhy;
+                    await codeLocalTurn(s, `The person's Stop hook did not let your reply end yet:\n\n${more}\n\nDo what it asks, then end your reply.`);
+                  }
+                }
+              } finally {
+                process.off("SIGINT", endHooks);
+              }
+            }
           } finally {
             process.off("SIGINT", mark);
             // Never sent: offered again. Sent: settled used (the model read them) or freed, with a last try (Codex).
@@ -28187,7 +28369,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           applied = (s.applied?.length ?? 0) > patches;
         }
         if ((s.turns ?? 0) > before) {
-          s.transcript.push({ where: s.mode === "local" ? "local" : "cloud", you: task, agent: typeof s.turnReply === "string" ? s.turnReply : "", ...(s.turnPart ? { part: s.turnPart } : {}), applied, ...(s.lastRun ? { run: String(s.lastRun) } : {}) });
+          s.transcript.push({ where: s.mode === "local" ? "local" : "cloud", you: task, agent: typeof s.turnReply === "string" ? s.turnReply : "", ...(s.mode === "local" && s.privateSeen === true ? { private: true } : {}), ...(s.turnPart ? { part: s.turnPart } : {}), applied, ...(s.lastRun ? { run: String(s.lastRun) } : {}) });
           if (s.mode !== "local") s.told.cloud = s.transcript.length;
         }
         remember();
@@ -28312,7 +28494,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // While the shared session is open the private conversation is frozen.
   const frozen = () => Boolean(s.shared);
   const refuseFrozen = () => say("this window is the shared session — /resume to your own first");
-  const runTurn = async (/** @type {"local" | "cloud"} */ where, /** @type {string} */ said, /** @type {string} */ typed = said) => {
+  const runTurnPaced = async (/** @type {"local" | "cloud"} */ where, /** @type {string} */ said, /** @type {string} */ typed = said) => {
     if (frozen()) {
       refuseFrozen();
       s.turnOk = false;
@@ -28862,6 +29044,22 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       console.log(`  ${c.red("\u2717")} ${plainText(explain(err))}\n`);
     }
   };
+  /**
+   * A turn, then your Stop hooks (code-hooks.mjs): while one gives a reason
+   * to go on, the agent is sent on with it, a bounded number of times. Never
+   * after a plan turn (it changes nothing) or a turn that did not finish.
+   */
+  const runTurn = async (/** @type {"local" | "cloud"} */ where, /** @type {string} */ said, /** @type {string} */ typed = said) => {
+    await runTurnPaced(where, said, typed);
+    for (let round = 1; round <= HOOK_STOP_ROUNDS; round++) {
+      if (where !== "local" || s.planOnly || s.turnOk !== true || s.turnSkipped === true) return;
+      const more = await stopHooks(s, round > 1, say);
+      if (!more) return;
+      console.log(`  ${c.grey("\u21bb")} ${c.white(`your Stop hook sent it on: ${clipLine(more)}`)}`);
+      console.log(`    ${c.grey(`${round} of ${HOOK_STOP_ROUNDS} · Ctrl-C stops`)}`);
+      await runTurnPaced(where, `The person's Stop hook did not let your reply end yet:\n\n${more}\n\nDo what it asks, then end your reply.`, "(a Stop hook sent it on)");
+    }
+  };
   // The shared session in /resume's list: where you are, or where you were last.
   const sharedRows = () => {
     if (s.shared) return [{ own: true, context: s.context, said: `your own conversation${s.label ? `: ${s.label}` : ""}`, at: new Date().toISOString(), mode: s.mode }];
@@ -28961,6 +29159,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (waiting.length || ready) say(`MCP servers: ${[ready ? `${ready} start with your first message on this computer` : "", waiting.length ? `${waiting.map((/** @type {string} */ n) => plainText(n)).join(", ")} wait${waiting.length === 1 ? "s" : ""} for your yes — /setup mcp on <name>` : ""].filter(Boolean).join("; ")}`);
     }
   }
+  // And which hooks wait for a yes (code-hooks.mjs): said once, never asked here.
+  await hooksWaitingNote(s, say);
   // What the first turn on this computer looks up once, read while the first message is typed (owner, 26 Nov 2026).
   warmCodeSession(s);
   /** The /commands run beside a turn (FOL-380), in order: what comes next waits for them. */
@@ -29250,6 +29450,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/setup" && w0 === "skills" && !after) [name, rest] = ["#skills", ""];
       else if (name === "/setup" && w0 === "agents" && !after) [name, rest] = ["#agents", ""];
       else if (name === "/setup" && w0 === "mcp") [name, rest] = ["#mcp", after];
+      else if (name === "/setup" && w0 === "hooks") [name, rest] = ["#hooks", after];
       else if (name === "/setup" && w0 === "dirs") [name, rest] = ["#add-dir", after];
       else if (name === "/setup" && w0 === "check" && !after) [name, rest] = ["#doctor", ""];
     }
@@ -29269,7 +29470,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     if (name === "/setup") {
       // Typed alone without a terminal, or with a word it does not have: what it holds.
-      say(`${rest ? `/setup has no ${plainText(rest.split(/\s+/)[0] ?? "")} — ` : ""}/setup instructions · skills · agents · mcp [on|off|tools|add|rm …] · dirs [path] · check`);
+      say(`${rest ? `/setup has no ${plainText(rest.split(/\s+/)[0] ?? "")} — ` : ""}/setup instructions · skills · agents · mcp [on|off|tools|add|rm …] · hooks [on|off [n]] · dirs [path] · check`);
       continue;
     }
     if (name === "/update") {
@@ -30334,6 +30535,51 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       say(`define your own: ${homeTilde(path.join(configDir(), "agents"))}/<name>.md, or .claude/agents/<name>.md in this folder (frontmatter name, description, tools, and mcpServers: for MCP servers of its own, as in a cloud agent's file; then its instructions). A project's cloud agents are its agents/<name>/agent.md (foldrun docs agents). To have cloud agents change a copy of this folder, the agent uses cloud_agents; a whole turn there is /where cloud.`);
       continue;
     }
+    if (name === "#hooks") {
+      // Your own hooks, in Claude Code's format and files (code-hooks.mjs): listed, and each runs only with your yes.
+      const words = rest.trim().split(/\s+/).filter(Boolean);
+      const [verb = "", which = ""] = words;
+      const h = await hooksModule();
+      const { rows, problems } = h.hookRows(s.dir);
+      const picked = which ? rows.filter((r) => String(r.n) === which) : rows;
+      if ((verb && verb !== "on" && verb !== "off") || words.length > 2 || (which && !picked.length)) {
+        say(`/setup hooks has no ${plainText(rest)} — /setup hooks · on [n] · off [n] (n: the number /setup hooks shows)`);
+        continue;
+      }
+      // The command as it runs: every byte that is not plain printable ASCII escaped (a tab, a bidirectional control).
+      const line = (/** @type {any} */ r) => `${r.n}. ${r.event}${r.matcher ? ` ${r.matcher}` : ""} · ${h.shownCommand(r.command)} · ${homeTilde(r.file)}${r.timeout !== 60 ? ` · ${r.timeout}s` : ""}`;
+      if (verb === "on") {
+        const take = picked.filter((r) => r.state === "waiting");
+        if (!take.length) {
+          say(which ? (picked[0]?.state === "on" ? "already on" : `it cannot run: ${plainText(String(picked[0]?.problem ?? ""))}`) : "no hook waits for your yes — /setup hooks lists them");
+          continue;
+        }
+        for (const r of take) console.log(`    ${c.white(plainText(line(r)))}${r.scripts?.length ? `\n      ${c.grey(plainText(`and the bytes of ${r.scripts.map((/** @type {string} */ f) => homeTilde(f)).join(", ")} as they are now`))}` : ""}`);
+        const yes = /^y(es)?$/i.test((await promptVisible(`    run ${take.length === 1 ? "this hook" : `these ${take.length} hooks`} as you, outside the sandbox, in this session and later ones, while ${take.length === 1 ? "it does" : "they do"} not change? [y/N] `)).trim());
+        if (!yes) {
+          say("nothing changed");
+          continue;
+        }
+        h.approveHooks(take);
+        say(`on — ${take.length === 1 ? "it runs" : "they run"} from the next tool call or message; /setup hooks off ${take.length === 1 ? take[0].n : "[n]"} takes the yes back`);
+        continue;
+      }
+      if (verb === "off") {
+        // Every row picked, a waiting one too: a yes to an earlier revision of it is taken back as well (Codex).
+        // With no number: every yes given in this folder, to hooks its files no longer name too (Codex).
+        const gone = h.forgetHooks(picked) + (which ? 0 : h.forgetFolder(s.dir));
+        say(gone ? `off — ${picked.map((r) => r.n).join(", ")} no longer run${picked.length === 1 ? "s" : ""} (${gone} yes${gone === 1 ? "" : "es"} taken back); /setup hooks on asks again` : "no yes was given to that, so nothing changed");
+        continue;
+      }
+      if (!rows.length && !problems.length) say("no hooks — they are written in Claude Code's format, in ~/.claude/settings.json (yours), .claude/settings.json (this folder's) or .claude/settings.local.json (yours, here)");
+      for (const r of rows) {
+        const state = r.state === "on" ? c.green("on") : r.state === "waiting" ? c.amber(`waits for your yes — /setup hooks on ${r.n}`) : c.grey(`not run: ${plainText(String(r.problem))}`);
+        console.log(`  ${c.white(plainText(line(r)))}\n    ${state}`);
+      }
+      for (const p of problems) say(plainText(p));
+      if (rows.length) say("a hook runs as you, outside the sandbox: exit 2 or JSON \"deny\" refuses, \"updatedInput\" rewrites a call (still asked as usual), what it adds the agent reads");
+      continue;
+    }
     if (name === "#mcp") {
       const m = await mcpOf(s);
       if (!m) {
@@ -30942,7 +31188,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     if (name === "/init") {
-      await runTurn(s.mode, `${INIT_PROMPT}${rest ? `\n\nAlso: ${rest}` : ""}`, line);
+      {
+        // What you typed after it is a message like any other: your UserPromptSubmit hooks see it (Codex).
+        const message = `${INIT_PROMPT}${rest ? `\n\nAlso: ${rest}` : ""}`;
+        const added = s.mode !== "local" ? "" : await promptHooks(s, message, say);
+        if (added === null) continue;
+        await runTurn(s.mode, withHookContext(message, added), line);
+      }
       continue;
     }
     if (name === "/review") {
@@ -30961,7 +31213,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         say("nothing is changed since the last commit — nothing to review");
         continue;
       }
-      await runTurn("local", `${REVIEW_PROMPT}${rest ? `\n\nAlso: ${rest}` : ""}`, line);
+      {
+        const message = `${REVIEW_PROMPT}${rest ? `\n\nAlso: ${rest}` : ""}`;
+        const added = await promptHooks(s, message, say);
+        if (added === null) continue;
+        await runTurn("local", withHookContext(message, added), line);
+      }
       continue;
     }
     if (slash) {
@@ -30994,7 +31251,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           // itself, against the very snapshot it sends (Codex).
           s.cloudExtra = { file: file.file, rel: uploadPathOf(dir, file.file), lines: body.split("\n").length };
         }
-        await runTurn(s.mode, cmd ? expandCommand(body, rest) : skillMessage(/** @type {{ name: string, file: string }} */ (skill), body, rest), line);
+        // The prompt the command or skill sends is a prompt like any other: your UserPromptSubmit hooks see it first (Codex).
+        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {{ name: string, file: string }} */ (skill), body, rest);
+        const cmdHookAdded = s.mode !== "local" ? "" : await promptHooks(s, message, say);
+        if (cmdHookAdded === null) continue;
+        await runTurn(s.mode, withHookContext(message, cmdHookAdded), line);
         continue;
       }
       const near = slashMatches(name, prompt.slash).slice(0, 3).map((x) => x.name);
@@ -31065,11 +31326,16 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // not jump from one row to three when the turn's ticker takes over.
     readyTicker = startTicker(readySince, () => readyInput.typed(), () => readyInput.hint(), { input: Boolean(process.stdin.isTTY) });
     try {
+      // Your UserPromptSubmit hooks (code-hooks.mjs), on this computer's turns only (a cloud turn would carry what a
+      // local program printed): first, so a refusal sends nothing, not even a named file (Codex); what they add goes
+      // with the message.
+      const hookAdded = autoTurn || s.mode !== "local" ? "" : await promptHooks(s, typedLine, say);
+      if (hookAdded === null) continue;
       // Files named in it (FOL-268): read into text on foldrun's servers first, as the person chooses.
       const withFiles = await filesForTurn(s, typedLine, dir);
       if (withFiles === null) continue;
       if (autoTurn) await runTurn(s.mode, withFiles, typedLine);
-      else await towardGoal(withFiles, typedLine);
+      else await towardGoal(withHookContext(withFiles, hookAdded), typedLine);
     } finally {
       holdReadyTicker();
       readySince = null;
