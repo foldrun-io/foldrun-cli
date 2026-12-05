@@ -237,7 +237,8 @@ function unwrap(/** @type {string[]} */ w) {
     w.shift();
   }
   if (!w.length) return `it runs ${name} with nothing after it`;
-  if (clears && !w[0].includes("/")) return `it runs ${w[0]} after env clears PATH, so koder cannot tell which file runs; name it by its full path`;
+  // Refused whatever follows: a nested shell or a second wrapper would look its own programs up on that PATH (Codex r13).
+  if (clears) return `it clears PATH with env (-i, -u PATH), so koder cannot tell which file runs; drop that option`;
   return null;
 }
 

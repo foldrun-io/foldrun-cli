@@ -608,8 +608,8 @@ test("Codex r11: consecutive comments, a # after $( ), and wrapper options with 
   assert.match(String(H.hookRows(d).rows[0]!.problem), /sets PATH/);
 
   // A wrapper's options are read from a list: those that take a word take it; one not listed is refused, not guessed.
-  const reads = ["env -i ./x.sh", "timeout -s KILL 5 ./x.sh", "timeout --signal=KILL 5 ./x.sh", "env -u HOME ./x.sh", "nice -n 5 ./x.sh", "nice -5 ./x.sh", "stdbuf -o L ./x.sh", "stdbuf -oL ./x.sh"];
-  const refused = ["timeout -s KILL ./x.sh", "env -S './x.sh'", "command -v ./x.sh", "env -C sub ./x.sh", "env -u PATH lint", "env -i lint", "env --unset=PATH lint"];
+  const reads = ["timeout -s KILL 5 ./x.sh", "timeout --signal=KILL 5 ./x.sh", "env -u HOME ./x.sh", "nice -n 5 ./x.sh", "nice -5 ./x.sh", "stdbuf -o L ./x.sh", "stdbuf -oL ./x.sh"];
+  const refused = ["timeout -s KILL ./x.sh", "env -S './x.sh'", "command -v ./x.sh", "env -C sub ./x.sh", "env -u PATH lint", "env -i lint", "env --unset=PATH lint", "env -i ./x.sh", "env -i /bin/sh -c 'lint'", "env -i /usr/bin/env lint"];
   const e = folder({ PreToolUse: [{ hooks: [...reads, ...refused].map((c) => cmd(c)) }] });
   fs.writeFileSync(path.join(e, "x.sh"), "echo hi\n");
   const rows = H.hookRows(e).rows;
