@@ -111,7 +111,9 @@ const CEILING = {
   // commands.mjs; CI's turn count went to 81. Still nothing of NEVER below.
   // 5 Dec 2026: 82 → 83. The same crash-report writer (#590, src/code-feedback.mjs), loaded at the session's start
   // (see idle), is counted after a turn too.
-  turn: { modules: 83, heapMb: 60, rssMb: 200 },
+  // 6 Dec 2026: 83 → 84. core 45.1.0's output spool (dist/output-spool.js), imported by engine-tools: a turn's Bash
+  // keeps a long output whole (koder-context-plan Part 2). CI's turn count went to 84. Still nothing of NEVER below.
+  turn: { modules: 84, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];
