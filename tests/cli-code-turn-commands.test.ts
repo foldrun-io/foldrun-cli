@@ -583,8 +583,10 @@ test("two tool calls at once, one asked (bash_outside) and one not (Bash in the 
   const asked: any[] = [];
   const turns = [
     () => sse([
-      { type: "tool_use", id: "o1", name: "bash_outside", input: { command: `echo outside-ran > ${path.join(d, "outside.txt")}`, reason: "needs the network as you" } },
-      { type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 1; echo inside-ran" } },
+      // Outside names the sandbox's $TMPDIR as $KODER_SANDBOX_TMP and keeps its own TMPDIR (5 Dec 2026: a script written
+      // to $TMPDIR inside was not found outside; Codex: an approved command's own temp files stay out of the sandbox's reach).
+      { type: "tool_use", id: "o1", name: "bash_outside", input: { command: `echo "outside-ran $KODER_SANDBOX_TMP|$TMPDIR" > ${path.join(d, "outside.txt")}`, reason: "needs the network as you" } },
+      { type: "tool_use", id: "b1", name: "Bash", input: { command: `sleep 1; echo "$TMPDIR" > inside.txt; echo inside-ran` } },
     ]),
     () => sse([{ type: "text", text: "Both done." }]),
   ];
@@ -612,7 +614,13 @@ test("two tool calls at once, one asked (bash_outside) and one not (Bash in the 
     await new Promise((r) => setTimeout(r, 80));
     t.send("\r");
     at = await t.until(/Both done\./, at, 30_000);
-    assert.equal(fs.readFileSync(path.join(d, "outside.txt"), "utf8"), "outside-ran\n");
+    const inside = fs.readFileSync(path.join(d, "inside.txt"), "utf8").trim();
+    assert.ok(inside, "the walls give a TMPDIR");
+    const [named, own] = fs.readFileSync(path.join(d, "outside.txt"), "utf8").trim().replace(/^outside-ran /, "").split("|");
+    assert.equal(named, inside, "the sandbox's TMPDIR, by name");
+    assert.notEqual(own, inside, "its own TMPDIR is not the sandbox's");
+    // The person's own, as the session was started with it (Codex).
+    if (process.env.TMPDIR) assert.equal(own, process.env.TMPDIR);
     // Every frame that draws the input line while it is empty shows the hint: a reader is reading it.
     const frames = t.out().split("\x1b[?2026h").filter((f) => f.includes("\x1b[?2026l") && /working/.test(f) && /❯ (?:\x1b\[K|\s*$)/m.test(f));
     const bad = frames.filter((f) => !/Enter: tell the agent now/.test(f));

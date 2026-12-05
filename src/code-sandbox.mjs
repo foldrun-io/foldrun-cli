@@ -12,7 +12,7 @@
 // What the PERSON runs (`!cmd`, a goal's check, their clipboard) still needs
 // their own environment: hostEnv() is that, as it was before the walls.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -40,7 +40,7 @@ export function packageCacheFor(dir, env = process.env, home = os.homedir()) {
 /** The tool that runs one command outside the walls. */
 export const OUTSIDE_TOOL = "bash_outside";
 export const OUTSIDE_DESCRIPTION =
-  "Run one shell command OUTSIDE the sandbox, as the person, with their full access. Only for a command that was refused inside it for a reason the task really needs — a write outside this folder, a program that needs the person's own keys (git push, a deploy, docker). The person is shown the command and asked every time; say in `reason` why it cannot run inside. A dev server goes here too, with run_in_background (the sandbox cannot listen on a port): it answers with a job id (o1), the browser then opens http://127.0.0.1:<port>, and bash_outside {job, stop: true} ends it. A job ends with the turn that started it: use it within that turn, and start it again in a later one. Never use it for a command that works in Bash. Inside the sandbox, files that hold keys (~/.npmrc, ~/.ssh, ~/.aws, …) cannot be read — npm may print an EPERM about ~/.npmrc, which is not a failure when the command's own result is fine — and package managers keep downloads in a cache the sandbox provides, so npm install, npx and pip install work inside.";
+  "A command in the foreground pauses the jobs this turn left running inside the sandbox while it runs and resumes them after, so one that needs such a job (a server, a lock it holds) waits until its timeout; one started with run_in_background ends those jobs instead. Run such a job outside the sandbox too, or stop it first. Run one shell command OUTSIDE the sandbox, as the person, with their full access. Only for a command that was refused inside it for a reason the task really needs — a write outside this folder, a program that needs the person's own keys (git push, a deploy, docker). The person is shown the command and asked every time; say in `reason` why it cannot run inside. A dev server goes here too, with run_in_background (the sandbox cannot listen on a port): it answers with a job id (o1), the browser then opens http://127.0.0.1:<port>, and bash_outside {job, stop: true} ends it. A job ends with the turn that started it: use it within that turn, and start it again in a later one. Never use it for a command that works in Bash. Inside the sandbox, files that hold keys (~/.npmrc, ~/.ssh, ~/.aws, …) cannot be read — npm may print an EPERM about ~/.npmrc, which is not a failure when the command's own result is fine — and package managers keep downloads in a cache the sandbox provides, so npm install, npx and pip install work inside.";
 export const OUTSIDE_SCHEMA = {
   type: "object",
   properties: {
@@ -55,9 +55,109 @@ export const OUTSIDE_SCHEMA = {
   },
 };
 
+/** Every process now: pid, parent, group and state (`T` = stopped), from ps. Null when ps cannot be read. */
+export function processTable() {
+  // A whole path, never PATH: a turn's PATH can lead to a program in the folder, which this would run as the
+  // person (Codex); the watchdog reads ps the same way. A deadline, so the hold cannot hang here.
+  const r = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid=,pgid=,stat="], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0 || typeof r.stdout !== "string") return null;
+  return parsePs(r.stdout, process.pid);
+}
+
+/** ps's rows, or null when this process (`self`) is not among them: then it is not a reading of this machine (Codex). */
+export function parsePs(/** @type {string} */ out, /** @type {number} */ self) {
+  /** @type {{ pid: number, ppid: number, pgid: number, stat: string }[]} */
+  const rows = [];
+  for (const line of out.split("\n")) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)/.exec(line);
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), stat: m[4] });
+  }
+  // A table without this process in it is not a reading of this machine (Codex).
+  return rows.some((x) => x.pid === self) ? rows : null;
+}
+
+/**
+ * Hold what runs inside the sandbox still while a command the person let out runs (Codex, 5 Dec 2026): a job
+ * inside could otherwise rewrite the script, or a file it reads, under a command that runs with the person's
+ * own rights. Each process group the turn started inside (not one of the outside jobs in `keep`) is stopped,
+ * never ended — a dev server or watcher goes on as it was once `resume()` runs, which the caller does in a
+ * `finally`. A child that moved to a group of its own is found by its parents and held too, and every held
+ * process is checked to be stopped before the command may start. When that cannot be made sure (a stop
+ * refused, ps unreadable, a process still running), all of it is resumed and `ok` is false: the caller does
+ * not run the command (Codex).
+ * @param {Iterable<number> | undefined} groups
+ * @param {Set<number>} keep
+ * @param {{ signal?: (pid: number, signal: NodeJS.Signals) => void, table?: () => ({ pid: number, ppid: number, pgid: number, stat: string }[] | null), wait?: (ms: number) => void, tries?: number }} [io]
+ */
+export function holdGroups(groups, keep, io = {}) {
+  const signal = io.signal ?? ((pid, sig) => process.kill(pid, sig));
+  const table = io.table ?? processTable;
+  const wait = io.wait ?? ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
+  const tries = io.tries ?? 20;
+  /** @type {Set<number>} */
+  const held = new Set();
+  let done = false;
+  const resume = () => {
+    if (done) return;
+    done = true;
+    for (const g of held) {
+      try {
+        signal(-g, "SIGCONT");
+      } catch {
+        /* gone while held */
+      }
+    }
+  };
+  /** @param {string} why */
+  const refuse = (why) => {
+    resume();
+    return { ok: false, count: 0, why, resume };
+  };
+  /** @param {number} g */
+  const stop = (g) => {
+    if (held.has(g) || keep.has(g) || !Number.isInteger(g) || g <= 1 || g === process.pid) return null;
+    try {
+      signal(-g, "SIGSTOP");
+      held.add(g);
+      return null;
+    } catch (e) {
+      return /** @type {any} */ (e)?.code === "ESRCH" ? null : `could not stop process group ${g}: ${/** @type {any} */ (e)?.code ?? e}`;
+    }
+  };
+  const wanted = [...(groups ?? [])];
+  if (!wanted.some((g) => Number.isInteger(g) && g > 1 && !keep.has(g))) return { ok: true, count: 0, why: "", resume };
+  for (const g of wanted) {
+    const no = stop(g);
+    if (no) return refuse(no);
+  }
+  const ownGroup = (() => {
+    const rows = table();
+    return rows?.find((x) => x.pid === process.pid)?.pgid ?? process.pid;
+  })();
+  for (let i = 0; i < tries; i++) {
+    const rows = table();
+    if (!rows) return refuse("ps could not be read to make sure the jobs inside the sandbox are stopped");
+    // Everything below a held group, whatever group it moved to (setsid), is held too.
+    const below = new Set(rows.filter((x) => held.has(x.pgid)).map((x) => x.pid));
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const x of rows) if (!below.has(x.pid) && below.has(x.ppid)) (below.add(x.pid), (grew = true));
+    }
+    for (const x of rows) {
+      if (!below.has(x.pid) || held.has(x.pgid) || x.pgid === ownGroup) continue;
+      const no = stop(x.pgid);
+      if (no) return refuse(no);
+    }
+    const running = rows.filter((x) => below.has(x.pid) && !x.stat.startsWith("T") && !x.stat.startsWith("Z"));
+    if (!running.length && rows.every((x) => !below.has(x.pid) || held.has(x.pgid) || x.pgid === ownGroup)) return { ok: true, count: held.size, why: "", resume };
+    wait(25);
+  }
+  return refuse("the jobs inside the sandbox did not stop in time");
+}
+
 /** What the agent is told when the walls are up. */
 export const SANDBOX_NOTE =
-  "Your Bash commands run inside a sandbox on this computer: they can write only inside this folder and $TMPDIR (never git's hooks or config), can read everything except the person's keys and credentials (the variables of their shell that hold keys are not set either), and reach the network at common package and code sites; any other site is asked of the person while the command runs (on a yes it goes through, inside the sandbox, and stays allowed this session — so just run the command; never send it outside the sandbox only to reach a site). A command inside it runs without the person being asked, so prefer it. When a command is refused for one of the other reasons and the task really needs it, use bash_outside, which asks the person first — do not try to get around the sandbox any other way. To test the app you are building in a browser: a command inside the sandbox cannot listen on a port, so start the dev server with bash_outside and run_in_background (asked), open http://127.0.0.1:<port> with the web tool's browse, and stop the job when done.";
+  "Your Bash commands run inside a sandbox on this computer: they can write only inside this folder and $TMPDIR (never git's hooks or config; not /tmp or anywhere else — put scratch files in $TMPDIR; bash_outside keeps the person's own $TMPDIR and finds that folder as $KODER_SANDBOX_TMP, so a script you wrote to $TMPDIR/x is run outside as $KODER_SANDBOX_TMP/x), can read everything except the person's keys and credentials (the variables of their shell that hold keys are not set either), and reach the network at common package and code sites; any other site is asked of the person while the command runs (on a yes it goes through, inside the sandbox, and stays allowed this session — so just run the command; never send it outside the sandbox only to reach a site). A command inside it runs without the person being asked, so prefer it. When a command is refused for one of the other reasons and the task really needs it, use bash_outside, which asks the person first — do not try to get around the sandbox any other way. To test the app you are building in a browser: a command inside the sandbox cannot listen on a port, so start the dev server with bash_outside and run_in_background (asked), open http://127.0.0.1:<port> with the web tool's browse, and stop the job when done.";
 
 /** What the agent is told when the walls could not be put up (FOL-616): the turn goes on, without programs or changes. */
 export function wallsDownNote(/** @type {{ refused: string, readsHeld?: string | null }} */ no) {

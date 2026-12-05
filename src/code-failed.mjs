@@ -205,6 +205,20 @@ export function failedCommandLines(command, text) {
   else head = "stopped with the turn";
   // Its own words (core's notes in brackets are its own, not the command's), the last two lines that say something.
   const said = body.split("\n").filter((l) => l.trim() && !/^\[(?:\d+ characters of output dropped|it left something running)/.test(l.trim()));
-  const tail = said.length ? said.slice(-2).map((l) => clip(l, 140)) : ["(it printed nothing)"];
+  // A runtime's sign-off ("Node.js v26.14.0"), a lone brace and stack frames say nothing: the error line above them
+  // does (seen 5 Dec 2026: a failed node script showed only "}" and "Node.js v26.14.0").
+  const noise = (/** @type {string} */ l) => /^\s*Node\.js v[\d.]+\s*$/.test(l) || /^\s*[{}()[\],;^~]+\s*$/.test(l) || /^\s+at\s/.test(l) || /^\s*\^+\s*$/.test(l);
+  const useful = said.filter((l) => !noise(l));
+  // An error object's own fields (`name: 'Error'`, `stack: …`) are not the message; `code`, `errno`, `syscall`, `path`, `stderr`, `reason`, `[cause]` say what failed and stay (Codex); npm's "ERR!" ends in "!" (Codex).
+  // Fields are indented and lower-case (`  name: 'Error'`); a diagnostic like Python's `KeyError: 'missing'` is not (Codex).
+  // Only a runtime error object's own trailer fields; a test's `expected:` / `actual:` explain the failure and stay (Codex).
+  const field = (/** @type {string} */ l) => /^\s+(?:name|timeout|signal|spawnargs|stack|killed|cmd|status|stdout|pid|info|library|generatedMessage|operator):\s*(?:'[^']*'|"[^"]*"|\d+|true|false|null|undefined|\[|\{)/.test(l);
+  const told = useful.some((l) => !field(l)) ? useful.filter((l) => !field(l)) : useful;
+  const errorAt = told.findLastIndex((l) => /\b(?:[A-Z]\w*Error|Error|Exception|Traceback|fatal|denied|not permitted|No such file|not found|[Cc]annot|failed)\b/.test(l) || /\bERR!(?=\s|$)/.test(l));
+  // A comparison ends in its two values (expected / actual): both stay together, the failure line above them says less (Codex).
+  const pair = (/** @type {string} */ l) => /^\s*(?:expected|actual|received|got|want)\b\s*:/i.test(l);
+  const paired = told.length >= 2 && pair(told[told.length - 2]) && pair(told[told.length - 1]);
+  const picked = !paired && errorAt >= 0 && errorAt < told.length - 2 ? [told[errorAt], told[told.length - 1]] : told.slice(-2);
+  const tail = picked.length ? picked.map((l) => clip(l, 140)) : said.length ? said.slice(-2).map((l) => clip(l, 140)) : ["(it printed nothing)"];
   return { head, tail };
 }
