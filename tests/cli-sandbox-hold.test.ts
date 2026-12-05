@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { holdGroups } from "../src/code-sandbox.mjs";
 
 type Row = { pid: number; ppid: number; pgid: number; stat: string };
@@ -64,6 +64,12 @@ test("a process that does not stop in time refuses the run and resumes the rest 
   assert.deepEqual(m.calls.at(-1), [-10, "SIGCONT"]);
 });
 
+test("a ps table without this process in it is no reading of this machine (Codex)", async () => {
+  const { processTable } = await import("../src/code-sandbox.mjs");
+  const rows = processTable();
+  assert.ok(rows && rows.some((r) => r.pid === process.pid), "a real reading holds this process");
+});
+
 test("ps that cannot be read refuses the run (Codex)", () => {
   const rows = [me(), { pid: 10, ppid: process.pid, pgid: 10, stat: "S" }];
   const m = machine(rows);
@@ -105,7 +111,8 @@ test("a real job inside is held still from the moment the hold returns: it write
     } catch {
       /* gone */
     }
-    spawn("pkill", ["-f", `${file}.2`]);
+    // The child in its own group may be held: SIGKILL ends a stopped process, SIGTERM would wait (Codex).
+    spawnSync("/usr/bin/pkill", ["-KILL", "-f", `${file}.2`]);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

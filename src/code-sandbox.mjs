@@ -40,7 +40,7 @@ export function packageCacheFor(dir, env = process.env, home = os.homedir()) {
 /** The tool that runs one command outside the walls. */
 export const OUTSIDE_TOOL = "bash_outside";
 export const OUTSIDE_DESCRIPTION =
-  "Run one shell command OUTSIDE the sandbox, as the person, with their full access. Only for a command that was refused inside it for a reason the task really needs — a write outside this folder, a program that needs the person's own keys (git push, a deploy, docker). The person is shown the command and asked every time; say in `reason` why it cannot run inside. A dev server goes here too, with run_in_background (the sandbox cannot listen on a port): it answers with a job id (o1), the browser then opens http://127.0.0.1:<port>, and bash_outside {job, stop: true} ends it. A job ends with the turn that started it: use it within that turn, and start it again in a later one. Never use it for a command that works in Bash. Inside the sandbox, files that hold keys (~/.npmrc, ~/.ssh, ~/.aws, …) cannot be read — npm may print an EPERM about ~/.npmrc, which is not a failure when the command's own result is fine — and package managers keep downloads in a cache the sandbox provides, so npm install, npx and pip install work inside.";
+  "While it runs, the jobs this turn left running inside the sandbox are held still (paused, then resumed), so a command that needs one of them (a server, a lock it holds) waits until its timeout: run such a job outside the sandbox too, or stop it first. Run one shell command OUTSIDE the sandbox, as the person, with their full access. Only for a command that was refused inside it for a reason the task really needs — a write outside this folder, a program that needs the person's own keys (git push, a deploy, docker). The person is shown the command and asked every time; say in `reason` why it cannot run inside. A dev server goes here too, with run_in_background (the sandbox cannot listen on a port): it answers with a job id (o1), the browser then opens http://127.0.0.1:<port>, and bash_outside {job, stop: true} ends it. A job ends with the turn that started it: use it within that turn, and start it again in a later one. Never use it for a command that works in Bash. Inside the sandbox, files that hold keys (~/.npmrc, ~/.ssh, ~/.aws, …) cannot be read — npm may print an EPERM about ~/.npmrc, which is not a failure when the command's own result is fine — and package managers keep downloads in a cache the sandbox provides, so npm install, npx and pip install work inside.";
 export const OUTSIDE_SCHEMA = {
   type: "object",
   properties: {
@@ -57,7 +57,9 @@ export const OUTSIDE_SCHEMA = {
 
 /** Every process now: pid, parent, group and state (`T` = stopped), from ps. Null when ps cannot be read. */
 export function processTable() {
-  const r = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,stat="], { encoding: "utf8" });
+  // A whole path, never PATH: a turn's PATH can lead to a program in the folder, which this would run as the
+  // person (Codex); the watchdog reads ps the same way. A deadline, so the hold cannot hang here.
+  const r = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid=,pgid=,stat="], { encoding: "utf8", timeout: 5000 });
   if (r.status !== 0 || typeof r.stdout !== "string") return null;
   /** @type {{ pid: number, ppid: number, pgid: number, stat: string }[]} */
   const rows = [];
@@ -65,7 +67,8 @@ export function processTable() {
     const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)/.exec(line);
     if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), stat: m[4] });
   }
-  return rows;
+  // A table without this process in it is not a reading of this machine (Codex).
+  return rows.some((x) => x.pid === process.pid) ? rows : null;
 }
 
 /**
