@@ -777,6 +777,9 @@ export function replyStream(draw, marked = true, hold = () => false) {
   let at = 0;
   /** Where the text's complete lines ended when last looked: a delta with no newline in it is not looked at again. */
   let seen = 0;
+  /** The text from `seen` on, kept beside it: a held table's new rows are read from here, never by slicing the whole
+   *  reply, which on V8 flattens the growing string for every row (quadratic, Codex). */
+  let unread = "";
   /** The last look ended holding a table back: new rows of it are only noted, not read with the table again (Codex). */
   let holdingTable = false;
   let fenced = false;
@@ -789,10 +792,12 @@ export function replyStream(draw, marked = true, hold = () => false) {
     // Nothing newly whole: a table held for its last row is not read again for every word of the next (Codex).
     if (!last && upto === seen) return [];
     // Only more rows of a table being held: still held, nothing to read again (a table row never opens a fence).
-    if (!last && holdingTable && text.slice(seen, upto).split("\n").slice(0, -1).every((l) => table(l))) {
+    if (!last && holdingTable && unread.slice(0, upto - seen).split("\n").slice(0, -1).every((l) => table(l))) {
+      unread = unread.slice(upto - seen);
       seen = upto;
       return [];
     }
+    unread = unread.slice(Math.max(0, upto - seen));
     seen = upto;
     if (upto <= at) return [];
     const body = text.slice(at, upto);
@@ -842,6 +847,7 @@ export function replyStream(draw, marked = true, hold = () => false) {
     /** @param {string} delta */
     push(delta) {
       text += delta;
+      unread += delta;
       // No newline in it: nothing new is whole, and the text is not searched again (Codex); the last newline is
       // found in the delta, not in the whole reply.
       const nl = delta.lastIndexOf("\n");

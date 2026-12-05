@@ -25172,7 +25172,9 @@ async function codeLocalTurn(s, text) {
     }
     stopTicker();
     for (const o of out) console.log(o);
-    if (again === "later") {
+    // What is being typed shows on the working row: with a draft on it, the row is back at once (Codex).
+    if (again === "later" && typedNow()) tickAgain();
+    else if (again === "later") {
       tickLater = setTimeout(() => {
         if (live) tickAgain();
       }, TICK_AFTER_WORDS_MS);
