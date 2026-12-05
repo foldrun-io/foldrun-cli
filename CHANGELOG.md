@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.2.0] — 2026-12-05
+
+### docs
+
+- sync api.md (audit log lifetime) ([dd89a2a](https://github.com/foldrun-io/foldrun-cli/commit/dd89a2a))
+
+### plan limits
+
+- FOL-713 step 6 — foldrun customers tracked|add|forget; account limits shows end customers and retention ([3ad9f31](https://github.com/foldrun-io/foldrun-cli/commit/3ad9f31))
+
 ## [51.1.0] — 2026-12-05
 
 - feat(koder): /queue send <n> puts a waiting message into the running turn (FOL-637) ([f923d77](https://github.com/foldrun-io/foldrun-cli/commit/f923d77))
