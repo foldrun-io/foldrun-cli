@@ -483,7 +483,7 @@ one; a body that does not match the length it declared is a `400`.
 | `/v1/workspaces/<ws>/storage/download?path=` | GET | a redirect to a presigned URL |
 | `/v1/workspaces/<ws>/storage/upload-url` | POST | a presigned PUT (`path`, `sha`, and `size` — the length in bytes; since 30 Oct 2026 the limits are checked on it and it is signed into the URL, so the bucket refuses any other length. Optional for older clients: registering the upload measures the real object against the same limits either way) |
 | `/v1/workspaces/<ws>/storage/preview?path=` | GET | the file parsed for reading, as JSON — text, a table, a document, slides, an archive listing, a mesh, a hex dump. Stored HTML and SVG come back as strings for a sandboxed frame, never served as pages. `413` over 25 MB |
-| `/v1/workspaces/<ws>/assets` | POST | create a document (`kind`, `name`, `agent`, `template`) |
+| `/v1/workspaces/<ws>/assets` | POST | create a document (`kind`, `name`, `agent`, `template`); `kind: state` makes `state/<name>.<template>` (`json` default, `csv`, `txt`, `md`). Answers `{ ok, path, type, dashboard }`, `dashboard` being the new thing's page |
 
 Blobs go to object storage; the index of what exists stays local. Presigned
 URLs mean nothing in a run pod ever holds the bucket credential.
