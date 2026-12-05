@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.1.0] — 2026-12-05
+
+- feat(koder): /queue send <n> puts a waiting message into the running turn (FOL-637) ([f923d77](https://github.com/foldrun-io/foldrun-cli/commit/f923d77))
+
 ## [51.0.0] — 2026-12-05
 
 ### Breaking changes
