@@ -176,7 +176,9 @@ test("source new <kind> <name> posts to …/assets — at workspace scope, or in
   const k = await at(s.url, "source", "new", "knowledge", "brand", "--to", "blog-desk");
   const sk = await at(s.url, "source", "new", "skills", "house-style", "--agent", "writer", "--to", "blog-desk");
   const bad = await at(s.url, "source", "new", "widgets", "x", "--to", "blog-desk");
+  const st = await at(s.url, "source", "new", "state", "cursor", "--template", "csv", "--to", "blog-desk");
   s.close();
+  assert.equal(st.code, 0, st.out);
   assert.equal(k.code, 0, k.out);
   assert.match(k.out, /blog-desk\/knowledge\/brand\.md/);
   assert.equal(sk.code, 0, sk.out);
@@ -186,6 +188,7 @@ test("source new <kind> <name> posts to …/assets — at workspace scope, or in
   assert.deepEqual(writes(s), [
     { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "knowledge", name: "brand" } },
     { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "skills", name: "house-style", agent: "writer" } },
+    { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "state", name: "cursor", template: "csv" } },
   ]);
 });
 
