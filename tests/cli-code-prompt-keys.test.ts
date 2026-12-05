@@ -19,12 +19,16 @@ test("newlineKey: Option/Alt+Enter, Shift+Enter (CSI u, modifyOtherKeys) and Ctr
   for (const k of ["\r", "a\n", "\n\n", "abc", "\x1b", "\x1b[13;5u", "\x1b[200~\n\x1b[201~", ""]) assert.equal(newlineKey(k), false, JSON.stringify(k));
 });
 
-test("newlineSplit: the text typed in the same read before the key comes first; a paste or anything else is not a new line (Codex)", () => {
-  assert.equal(newlineSplit("\x1b\r"), "");
-  assert.equal(newlineSplit("first line\n"), "first line");
-  assert.equal(newlineSplit("first line\x1b\r"), "first line");
-  assert.equal(newlineSplit("سلام\x1b[13;2u"), "سلام");
-  for (const k of ["first line\r", "a\nb\n", "a\x1b[Db\n", "\x1b[200~a\n", "a\tb\n", "abc"]) assert.equal(newlineSplit(k), null, JSON.stringify(k));
+test("newlineSplit: the bytes typed in the same read before the key come first; a paste or anything else is not a new line (Codex)", () => {
+  const split = (x: string | Buffer) => newlineSplit(Buffer.isBuffer(x) ? x : Buffer.from(x, "utf8"))?.toString("utf8") ?? null;
+  assert.equal(split("\x1b\r"), "");
+  assert.equal(split("first line\n"), "first line");
+  assert.equal(split("first line\x1b\r"), "first line");
+  assert.equal(split("سلام\x1b[13;2u"), "سلام");
+  // The rest of a character cut across two reads, then the key: its bytes kept whole for the decoder.
+  const e = Buffer.from("é", "utf8");
+  assert.deepEqual(newlineSplit(Buffer.concat([e.subarray(1), Buffer.from("x\n")])), Buffer.concat([e.subarray(1), Buffer.from("x")]));
+  for (const k of ["first line\r", "a\nb\n", "a\x1b[Db\n", "\x1b[200~a\n", "a\tb\n", "a\u0085b\n", "abc"]) assert.equal(split(k), null, JSON.stringify(k));
 });
 
 async function platform(d: string, opts: { write?: boolean } = {}) {
@@ -102,6 +106,31 @@ test("text and Ctrl+J in one read (keys joined by the terminal): still a new lin
     t.send("\r");
     await t.until(/Done here\./, 0, 20_000);
     assert.match(userText(bodies[0]), /first line\nsecond line/);
+    await t.leave();
+  } finally {
+    killAll();
+    s.close();
+  }
+});
+
+test("a character cut across two reads, then Ctrl+J: the character arrives whole (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform(d);
+  try {
+    const t = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await t.until(/❯ /, 0, 30_000);
+    const e = Buffer.from("é", "utf8");
+    t.child.stdin.write(Buffer.concat([Buffer.from("caf"), e.subarray(0, 1)]));
+    await new Promise((r) => setTimeout(r, 150));
+    t.child.stdin.write(Buffer.concat([e.subarray(1), Buffer.from("\n")]));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(bodies.length, 0);
+    t.send("second");
+    await new Promise((r) => setTimeout(r, 120));
+    t.send("\r");
+    await t.until(/Done here\./, 0, 20_000);
+    assert.equal(userText(bodies[0]), "café\nsecond");
     await t.leave();
   } finally {
     killAll();

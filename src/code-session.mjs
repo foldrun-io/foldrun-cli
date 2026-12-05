@@ -1978,13 +1978,19 @@ export function newlineKey(chunk) {
 }
 
 /**
- * A read that ends in a new-line key, with the text typed just before it in the same read (a terminal or ssh may
- * join quick keys into one read, Codex): the text before it, "" for the key alone, null for anything else. Only plain
- * text may come before it (no Return, line feed, escape or other control), so a paste without marks never matches.
- * @param {string} chunk
+ * A read that ends in a new-line key, with what was typed just before it in the same read (a terminal or ssh may join
+ * quick keys into one read, Codex): the bytes before the key (empty for the key alone), or null for anything else.
+ * Bytes, not text: a character cut between two reads is put together by the prompt's own decoder (Codex). Only plain
+ * text may come before it (no Return, line feed, escape or other control byte), so a paste without marks never matches.
+ * @param {Buffer} data
+ * @returns {Buffer | null}
  */
-export function newlineSplit(chunk) {
-  if (newlineKey(chunk)) return "";
-  const m = /^([^\u0000-\u001f\u007f-\u009f]+)(\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~)$/.exec(chunk);
-  return m ? m[1] : null;
+export function newlineSplit(data) {
+  const tail = /(?:\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~)$/.exec(data.subarray(Math.max(0, data.length - 12)).toString("latin1"));
+  if (!tail) return null;
+  const before = data.subarray(0, data.length - tail[0].length);
+  for (const b of before) if (b < 0x20 || b === 0x7f) return null;
+  // C1 controls are U+0080–U+009F: two bytes in UTF-8, 0xC2 then 0x80–0x9F.
+  for (let i = 0; i + 1 < before.length; i++) if (before[i] === 0xc2 && before[i + 1] >= 0x80 && before[i + 1] <= 0x9f) return null;
+  return before;
 }

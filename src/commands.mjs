@@ -2454,9 +2454,7 @@ function promptHidden(question) {
 /** @param {string} question @param {{ ring?: boolean }} [o] ring: the question holds a turn or waits on the person (FOL-745) */
 async function promptVisible(question, o = {}) {
   holdReadyTicker();
-  if (o.ring && keyboard.on) await keyboard.typingPause();
-  if (o.ring) ringForQuestion();
-  return promptVisibleNow(question);
+  return promptVisibleNow(question, o.ring === true);
 }
 
 /**
@@ -2614,11 +2612,13 @@ async function promptMenuAnswer(/** @type {string} */ question) {
   return readLineRaw(question, keysFor(), process.stdout, (seq) => writeControl(seq));
 }
 
-/** @param {string} question @returns {Promise<string>} */
-function promptVisibleNow(question) {
+/** @param {string} question @param {boolean} [ring] the bell as the question opens (FOL-745) @returns {Promise<string>} */
+function promptVisibleNow(question, ring = false) {
   // Over the session's input line: a question of its own, raw, never the terminal's cooked line (FOL-434).
-  if (keyboard.on) return keyboard.typingPause().then(() => readLineRaw(question, keyboard.view({ label: "question" }), process.stdout, (seq) => writeControl(seq), { onInt: () => keyboard.sigint() })).then((r) => (r.escaped ? "" : r.text));
+  // The bell after the pause in the typing, as the question opens: one wait, so an answer goes to the question (Codex).
+  if (keyboard.on) return keyboard.typingPause().then(() => (ring && ringForQuestion(), readLineRaw(question, keyboard.view({ label: "question" }), process.stdout, (seq) => writeControl(seq), { onInt: () => keyboard.sigint() }))).then((r) => (r.escaped ? "" : r.text));
   return new Promise((resolve) => {
+    if (ring) ringForQuestion();
     process.stdout.write(question);
     const { stdin } = process;
     stdin.resume();
@@ -32371,11 +32371,12 @@ async function readCodeMessage(state, completer, s) {
     if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
       // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
       // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
-      const before = !pasting && search?.searching !== true ? newlineSplit(String(data)) : null;
+      const before = !pasting && search?.searching !== true ? newlineSplit(Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8")) : null;
       if (before !== null) {
         menu?.erase();
-        // What was typed in the same read first, at the cursor, then the new line (Codex).
-        write(`${before}\u0005\\\r`);
+        // What was typed in the same read first, through the search's decoder (a character cut across two reads
+        // is put together there), then the new line (Codex).
+        search.feed(Buffer.concat([before, Buffer.from("\u0005\\\r")]), write);
         return;
       }
       if (menu?.key(data, write)) return;
