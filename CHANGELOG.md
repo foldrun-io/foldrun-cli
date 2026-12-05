@@ -12,6 +12,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.6.0] — 2026-12-05
+
+- test(light): after-turn module ceiling 83 -> 84 for core's output spool (45.1.0) ([f72b3f9](https://github.com/foldrun-io/foldrun-cli/commit/f72b3f9))
+- feat(koder): keep a long command's whole output for Read and Grep ([72a7d62](https://github.com/foldrun-io/foldrun-cli/commit/72a7d62))
+
 ## [51.5.0] — 2026-12-05
 
 - feat(source): source new state <name> --template json|csv|txt|md makes a state file (FOL-739) ([0cab220](https://github.com/foldrun-io/foldrun-cli/commit/0cab220))
