@@ -12,6 +12,101 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.0.0] — 2026-12-05
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 45.0.0, a new major. (7e6e143)
+
+### New in the public API
+
+- `foldrun account limits`
+
+- fix(koder): a local turn's stream-json shows its remarks, calls and sub-agents ([a5cdc75](https://github.com/foldrun-io/foldrun-cli/commit/a5cdc75))
+- build(deps): bump node-forge from 1.4.3 to 1.4.4 (#467) ([b6328bf](https://github.com/foldrun-io/foldrun-cli/commit/b6328bf))
+- perf(code): keep the sandbox's git answers in ~/.foldrun between sessions (FOL-619) (#597) ([b05da1d](https://github.com/foldrun-io/foldrun-cli/commit/b05da1d))
+- perf(koder): a script's turn opens its sandbox at the start, beside the rest ([688c617](https://github.com/foldrun-io/foldrun-cli/commit/688c617))
+- fix(koder): a script's turn never moves a sub-agent to the cloud for memory ([ae8ec88](https://github.com/foldrun-io/foldrun-cli/commit/ae8ec88))
+- feat(koder): /sessions jobs shows what each job used so far ([3101b9c](https://github.com/foldrun-io/foldrun-cli/commit/3101b9c))
+- fix(koder): -p in a new folder uses the account's only project, or names them all; a blank --to is refused ([840eb59](https://github.com/foldrun-io/foldrun-cli/commit/840eb59))
+- fix(help): --to names report too (report <run-id> patch --to <project> works; koder.md shows it) ([a7c3b29](https://github.com/foldrun-io/foldrun-cli/commit/a7c3b29))
+- test(light): after-turn module ceiling 82 -> 83 for the crash-report writer (#590) ([0a8bf47](https://github.com/foldrun-io/foldrun-cli/commit/0a8bf47))
+- test(light): idle module ceiling 66 -> 67 for the crash-report writer (#590) ([d2e37f7](https://github.com/foldrun-io/foldrun-cli/commit/d2e37f7))
+- feat(koder): feedback, bug reports and crash reports to the foldrun team ([ca1d325](https://github.com/foldrun-io/foldrun-cli/commit/ca1d325))
+- perf(koder): the deploy guide is read on request, not sent with every call ([1ecd762](https://github.com/foldrun-io/foldrun-cli/commit/1ecd762))
+- feat(koder): black and white by default; the accent is any colour the person picks ([9cc3f9d](https://github.com/foldrun-io/foldrun-cli/commit/9cc3f9d))
+- feat(koder): place tags start in one column on every row ([d737d71](https://github.com/foldrun-io/foldrun-cli/commit/d737d71))
+- fix(koder): a sub-agent moved to the cloud for memory goes only with the folder ([74ea14a](https://github.com/foldrun-io/foldrun-cli/commit/74ea14a))
+- fix(koder): exit leaves even when the turn will not stop ([0f46ff3](https://github.com/foldrun-io/foldrun-cli/commit/0f46ff3))
+- feat(koder): /sessions jobs lists the sub-agents, cloud jobs and commands running now, numbered; stop <n> stops one ([7d0de7c](https://github.com/foldrun-io/foldrun-cli/commit/7d0de7c))
+- fix(account limits): an amount shows usedAmount, the exact value, beside the whole used ([f5fdfbf](https://github.com/foldrun-io/foldrun-cli/commit/f5fdfbf))
+- fix(koder): exit typed while a turn runs stops it and leaves; where the session works shown on the right, coloured ([e0fbf8f](https://github.com/foldrun-io/foldrun-cli/commit/e0fbf8f))
+- fix(koder): Codex — ↑ never takes back a message the model already had; the close question checks every place the window's record may be ([d8a27f4](https://github.com/foldrun-io/foldrun-cli/commit/d8a27f4))
+- fix(koder): ↑ on an empty line takes back a message sent with Enter the agent has not read; terminal tests match today's words ([e5e9828](https://github.com/foldrun-io/foldrun-cli/commit/e5e9828))
+- fix(doctor): a launcher script that runs foldrun's bin/koder.mjs is ours on macOS and Linux too ([c51e65d](https://github.com/foldrun-io/foldrun-cli/commit/c51e65d))
+- fix(koder): Codex — the folder count stops at once past the limit and survives a folder that stops reading ([876bc7a](https://github.com/foldrun-io/foldrun-cli/commit/876bc7a))
+- fix(koder): Codex — the folder count skips .git, stops at the limit inside a wide folder, and waits instead of spinning ([504413a](https://github.com/foldrun-io/foldrun-cli/commit/504413a))
+- perf(koder): a folder too big for the sandbox's search is found without freezing (async count, 0.4 s for /Users/mine/foldrun) ([1d28ee8](https://github.com/foldrun-io/foldrun-cli/commit/1d28ee8))
+- fix(koder): Codex round 8 — a sub-agent copy's MCP approval shows its own tool; the tool's words match the scheduler ([c4f0e8d](https://github.com/foldrun-io/foldrun-cli/commit/c4f0e8d))
+- fix(koder): Codex round 7 — copies of one sub-agent keep their own MCP previews; the tool says several run at once ([c6e4a1d](https://github.com/foldrun-io/foldrun-cli/commit/c6e4a1d))
+- fix(koder): Codex round 5 — with a detached job running, an overflow sub-agent is told to do the part here ([435a823](https://github.com/foldrun-io/foldrun-cli/commit/435a823))
+- fix(koder): Codex round 4 — used turns leave a sub-agent's share at once; overflow waits out detached jobs too ([5494eaf](https://github.com/foldrun-io/foldrun-cli/commit/5494eaf))
+- fix(koder): Codex round 3 — a failed sub-agent is charged once; overflow only with no result waiting ([0b4876e](https://github.com/foldrun-io/foldrun-cli/commit/0b4876e))
+- fix(koder): Codex round 2 — a failed sub-agent keeps its turns spent, one waits for turns instead of being refused, overflow only alone ([01017c5](https://github.com/foldrun-io/foldrun-cli/commit/01017c5))
+- fix(koder): Codex round 1 — sub-agents share the turn budget, overflow jobs one at a time, launcher paths with spaces ([46ab55f](https://github.com/foldrun-io/foldrun-cli/commit/46ab55f))
+- fix(koder): sub-agents run side by side, a running command shows what it prints, doctor knows a Bun launcher ([8c841f5](https://github.com/foldrun-io/foldrun-cli/commit/8c841f5))
+- fix(self-update): a Bun-run koder never hands over to, or restarts through, a copy without the Bun fixes ([e01e930](https://github.com/foldrun-io/foldrun-cli/commit/e01e930))
+- fix(koder): a cloud job has an Agent row too, shown whatever /status jobs says ([abb96a7](https://github.com/foldrun-io/foldrun-cli/commit/abb96a7))
+- perf(koder): the sandbox comes up when the session opens, not on the first message ([37dedc4](https://github.com/foldrun-io/foldrun-cli/commit/37dedc4))
+- docs(koder): /queue edit, agent rows, the memory switch, the browser window shown and never closed unasked ([06462f7](https://github.com/foldrun-io/foldrun-cli/commit/06462f7))
+- fix(koder): a folder too big for the sandbox is not walked again on every message ([201a2f5](https://github.com/foldrun-io/foldrun-cli/commit/201a2f5))
+- feat(koder): edit queued messages, see the queue, a row for every running agent ([f636532](https://github.com/foldrun-io/foldrun-cli/commit/f636532))
+- fix(koder): a closed terminal ends koder; a turn's platform reads run side by side ([d33bc99](https://github.com/foldrun-io/foldrun-cli/commit/d33bc99))
+- feat(koder): hybrid mode sends sub-agents to the cloud when this computer's memory is full ([84e13ee](https://github.com/foldrun-io/foldrun-cli/commit/84e13ee))
+- feat(koder): one web tool, here or cloud; the window shown by default and never closed without asking ([93e3cc1](https://github.com/foldrun-io/foldrun-cli/commit/93e3cc1))
+- perf(koder): a new session reads the prompt cache instead of writing it again ([0b3234c](https://github.com/foldrun-io/foldrun-cli/commit/0b3234c))
+
+### deps
+
+- @foldrun/core 45.0.0 ([7e6e143](https://github.com/foldrun-io/foldrun-cli/commit/7e6e143))
+- @foldrun/core 44.2.0 ([8c173cb](https://github.com/foldrun-io/foldrun-cli/commit/8c173cb))
+- @foldrun/core 44.2.0 (sideBySide, onToolOutput, the sandbox search off the main thread); docs synced ([b18d06b](https://github.com/foldrun-io/foldrun-cli/commit/b18d06b))
+
+### docs
+
+- sync from foldrun-docs ([ddf5334](https://github.com/foldrun-io/foldrun-cli/commit/ddf5334))
+- sync (disallowedTools) (#598) ([059a6ed](https://github.com/foldrun-io/foldrun-cli/commit/059a6ed))
+- sync budgets-and-billing (plan limits slice 7, Codex r2) ([385d666](https://github.com/foldrun-io/foldrun-cli/commit/385d666))
+- sync (/sessions jobs usage) ([da718d4](https://github.com/foldrun-io/foldrun-cli/commit/da718d4))
+- sync from foldrun-docs main (plan limits 4, 5, 8 merged as docs #129) ([65cb809](https://github.com/foldrun-io/foldrun-cli/commit/65cb809))
+- sync from foldrun-docs (plan limits slices 4, 5, 8; main's pending pages) ([e23f9f5](https://github.com/foldrun-io/foldrun-cli/commit/e23f9f5))
+- sync (feedback, bug and crash reports; /v1/feedback) ([9748e8a](https://github.com/foldrun-io/foldrun-cli/commit/9748e8a))
+- sync budgets-and-billing (plan limits slice 2, Codex round 1) ([3ac7394](https://github.com/foldrun-io/foldrun-cli/commit/3ac7394))
+- sync budgets-and-billing from foldrun-docs (plan limits) ([b720002](https://github.com/foldrun-io/foldrun-cli/commit/b720002))
+
+### feat
+
+- foldrun account limits shows whether a plan includes Fable models (FOL-713 step 6, slice 7) ([75e0415](https://github.com/foldrun-io/foldrun-cli/commit/75e0415))
+- foldrun account limits shows the storage a plan includes (FOL-713 step 6, slice 8) ([4c74f9a](https://github.com/foldrun-io/foldrun-cli/commit/4c74f9a))
+- foldrun account limits and api version show the plan's API rate (FOL-713 step 6, slice 5) ([93e9857](https://github.com/foldrun-io/foldrun-cli/commit/93e9857))
+- foldrun account limits shows how long one run may be active and the fast lane (FOL-713 step 6, slice 4) ([2fbbf3c](https://github.com/foldrun-io/foldrun-cli/commit/2fbbf3c))
+- foldrun account limits shows compute at once and in one sandbox (FOL-713 step 6, slice 3) ([dc3f013](https://github.com/foldrun-io/foldrun-cli/commit/dc3f013))
+- foldrun account limits shows runs, cloud koder sessions and browsers at once (FOL-713 step 6, slice 2) ([28de1a8](https://github.com/foldrun-io/foldrun-cli/commit/28de1a8))
+- foldrun account limits — what the plan lets the account hold (FOL-713 step 6) ([8dd8ab0](https://github.com/foldrun-io/foldrun-cli/commit/8dd8ab0))
+
+### fix
+
+- dashboard locations after the sidebar doors and team In/Out (#583) ([2b459c0](https://github.com/foldrun-io/foldrun-cli/commit/2b459c0))
+- report --to in its help; the 256-colour transcript test expects grey thinking (black and white by default, #587) ([2d8f608](https://github.com/foldrun-io/foldrun-cli/commit/2d8f608))
+- plan limits after Codex code review round 1 (FOL-713 step 6) ([bde0245](https://github.com/foldrun-io/foldrun-cli/commit/bde0245))
+- koder runs its whole suite on Bun as well as Node (Bun trial, local only) ([aedc988](https://github.com/foldrun-io/foldrun-cli/commit/aedc988))
+
+### test
+
+- the band mark in black and white; the accent tests run with npm test ([a302c58](https://github.com/foldrun-io/foldrun-cli/commit/a302c58))
+- marginLines' speed is CPU time, not the clock (failed at 572 ms under load 50) ([b19e72e](https://github.com/foldrun-io/foldrun-cli/commit/b19e72e))
+- KODER_RUNTIME runs the CLI under another runtime (Bun trial, local only) ([20143ae](https://github.com/foldrun-io/foldrun-cli/commit/20143ae))
+
 ## [50.2.0] — 2026-12-04
 
 - feat(code): a cloud turn is the session's own; /sessions trust kept on the platform; koder reports outside (FOL-466) ([bd72985](https://github.com/foldrun-io/foldrun-cli/commit/bd72985))
