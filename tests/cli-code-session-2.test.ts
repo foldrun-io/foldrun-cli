@@ -12,6 +12,7 @@ import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {serve, raw, signIn} from "./fake-platform.ts";
 import {rememberSession} from "../src/code-session.mjs";
 import {folderChoice, isLeave} from "../src/code-session.mjs";
+import { typer } from "./pty-type.ts";
 
 const WS = "/v1/workspaces/desk";
 const ID = "c".repeat(64);
@@ -89,7 +90,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     const late = new Promise<never>((_, no) => (timer = setTimeout(() => { child.kill("SIGKILL"); no(new Error(`the CLI did not end within ${ms} ms — the screen:\n${out}`)); }, ms)));
     try { return await Promise.race([done, late]); } finally { clearTimeout(timer); }
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, ended, out: () => out, child };
+  return { send: typer(child), until, done, ended, out: () => out, child };
 }
 
 function sse(content: Array<{ type: "text"; text: string } | { type: "thinking"; thinking: string } | { type: "tool_use"; id: string; name: string; input: unknown }>, stop?: string, usage: Record<string, number> = {}) {

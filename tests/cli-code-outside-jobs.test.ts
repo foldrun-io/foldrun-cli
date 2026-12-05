@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { serve, raw, signIn } from "./fake-platform.ts";
+import { typer } from "./pty-type.ts";
 
 const WS = "/v1/workspaces/desk";
 import { hasPty } from "./pty-support.ts";
@@ -58,7 +59,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     const late = new Promise<never>((_, no) => (timer = setTimeout(() => { child.kill("SIGKILL"); no(new Error(`the CLI did not end within ${ms} ms — the screen:\n${out}`)); }, ms)));
     try { return await Promise.race([done, late]); } finally { clearTimeout(timer); }
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, ended, out: () => out, child };
+  return { send: typer(child), until, done, ended, out: () => out, child };
 }
 
 function sse(content: Array<{ type: "text"; text: string } | { type: "thinking"; thinking: string } | { type: "tool_use"; id: string; name: string; input: unknown }>, stop?: string, usage: Record<string, number> = {}) {
@@ -135,6 +136,7 @@ test("a server started outside the sandbox says it lasts the turn, is gone when 
     t.send("is it up?\r");
     at = await t.until(/Looked\./, at, 30_000);
     assert.match(JSON.stringify((asked[3]?.messages ?? []).at(-1)), /no background job o1 — a job started outside the sandbox ends with the turn that started it/);
+    at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {

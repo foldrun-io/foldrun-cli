@@ -13,6 +13,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { bandRows, writeBand, terminalSafe, guardStream, isLightTerminal, HUE, rgbSgr } from "../src/terminal.mjs";
 import { displayWidth, sentRows, sentBlock, BAND_MIN_COLUMNS } from "../src/code-session.mjs";
 import { serve, raw, signIn } from "./fake-platform.ts";
+import { typer } from "./pty-type.ts";
 
 const ESC = "\u001b";
 const strip = (s: string) => s.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
@@ -172,7 +173,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     }
     throw new Error(`waited for ${re} — the screen:\n${JSON.stringify(out)}`);
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, out: () => out, child };
+  return { send: typer(child), until, done, out: () => out, child };
 }
 
 /** The prompt, with or without colour: escapes may sit between the project's name, the space and ❯. */

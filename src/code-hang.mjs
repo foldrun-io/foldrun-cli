@@ -150,25 +150,35 @@ export function watchedFetch(real, hooks, o = {}) {
 export async function* endsOnAbort(source, signal, o = {}) {
   const trace = o.trace ?? realTrace;
   const it = source[Symbol.asyncIterator]();
-  /** @type {() => void} */
-  let wake = () => {};
-  const aborted = new Promise((res) => { wake = () => res(undefined); });
-  if (signal.aborted) wake();
-  else signal.addEventListener("abort", wake, { once: true });
+  // One waiter, for the read under way: a stream of token events attached a handler per event to one pending promise,
+  // and a stop then set a grace timer for every one of them (Codex).
+  let stopped = signal.aborted;
+  /** @type {(() => void) | null} */
+  let onStop = null;
+  const wake = () => {
+    stopped = true;
+    onStop?.();
+  };
+  if (!stopped) signal.addEventListener("abort", wake, { once: true });
   const GRACE = Symbol("grace");
   try {
     for (;;) {
       const next = it.next();
       /** @type {ReturnType<typeof setTimeout> | undefined} */
       let timer;
-      const grace = aborted.then(() => new Promise((res) => {
-        timer = setTimeout(() => res(GRACE), o.graceMs ?? limits.stopGraceMs());
-        timer.unref?.();
-      }));
+      const grace = new Promise((res) => {
+        const start = () => {
+          timer = setTimeout(() => res(GRACE), o.graceMs ?? limits.stopGraceMs());
+          timer.unref?.();
+        };
+        if (stopped) start();
+        else onStop = start;
+      });
       let got;
       try {
         got = await Promise.race([next, grace]);
       } finally {
+        onStop = null;
         clearTimeout(timer);
       }
       if (got === GRACE) {

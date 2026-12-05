@@ -34,7 +34,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -4056,6 +4056,20 @@ function gutterStat(/** @type {string} */ raw) {
 const ANSWER_STYLE = { bold: (/** @type {string} */ x) => c.bold(c.white(x)), cyan: c.cyan, dim: c.grey, head: (/** @type {string} */ x) => c.bold(c.white(x)), mark: c.grey, answer: (/** @type {string} */ x) => c.bold(c.white(x)) };
 
 /** The answer as the screen shows it; a session run from a script (--print, no terminal) prints it with no marks, as before (Codex, FOL-356). */
+/** One piece of a streamed reply (replyStream), drawn as answerFor draws the whole: ◆ on the first; the last loses a
+ *  goal's verdict as answerFor's does (the stream holds a verdict line back until something follows it). */
+function replyPiece(/** @type {any} */ s, /** @type {string} */ text, /** @type {boolean} */ first, /** @type {boolean} */ last = false) {
+  let md = replyPaths(plainText(text));
+  // Only the reply's last piece may end in its verdict: a GOAL MET line inside an earlier piece (a code example) stays (Codex).
+  if (last && s?.goal && interactiveOut(s)) md = withoutGoalLine(md);
+  const style = interactiveOut(s) ? ANSWER_STYLE : { ...ANSWER_STYLE, marks: false };
+  return first ? formatAnswer(md, process.stdout.columns || 80, style) : formatReply(md, process.stdout.columns || 80, style);
+}
+
+/** A streamed reply for this session: a goal's verdict line waits, so a last one is never drawn. */
+const replyStreamFor = (/** @type {any} */ s, marked = true) =>
+  replyStream((t, first, last) => replyPiece(s, t, first, last), marked, s?.goal && interactiveOut(s) ? (l) => goalVerdict(l) !== "unsaid" : undefined);
+
 function answerFor(/** @type {any} */ s, /** @type {string} */ text) {
   // A goal's closing line (GOAL MET / GOAL NOT MET: …) is for koder to read: at a terminal the goal row under the
   // turn says it, so the answer does not say it a second time (owner, 2 Dec 2026). A script still gets it.
@@ -25116,6 +25130,181 @@ async function codeLocalTurn(s, text) {
   };
   /** The agent's last message ended its reply (no tool call): the engine's next steer read is the turn's end. */
   let replyEnding = false;
+  // The reply as the model writes it (owner, 5 Dec 2026: "it should stream"): a person at a terminal sees each line
+  // drawn when it is whole (replyStream), not the whole reply at the turn's end. A script's run (--print, piped,
+  // stream-json) keeps printing the finished reply once.
+  const streaming = !idle && interactiveOut(s);
+  /** The main agent's message being streamed now, and its blocks by index (what a block is, a call's input so far). */
+  /** @type {ReturnType<typeof replyStream> | null} */
+  let live = null;
+  /** @type {Map<number, { type: string, id?: string, name?: string, json: string, thinking: string }>} */
+  let liveBlocks = new Map();
+  let liveTexts = 0;
+  /** Server tool calls and thinking already drawn from the stream: the finished message does not draw them again. */
+  const streamedServer = new Set();
+  let streamedThought = false;
+  /** The reply whose every word is on the screen: not printed again at the turn's end. */
+  let shownReply = "";
+  const tickAgain = () => {
+    clearTimeout(tickLater);
+    // Never two tickers: the one running (if any) is stopped first.
+    if (!cancel.asked && !turnOver && !questionOpen) {
+      stopTicker();
+      stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+    }
+  };
+  /** While the words stream, the working row comes back only once they pause: drawn between two paragraphs, it
+   *  flickered and was left between them in a transcript (FOL-311 test). What is typed shows on it again then. */
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let tickLater;
+  const TICK_AFTER_WORDS_MS = 600;
+  /** `again` false: the message is finished, and what follows it (its calls, the turn's end) sets the ticker.
+   *  `again` "later": words of a reply still coming: the ticker after a pause. */
+  const drawLive = (/** @type {string[]} */ out, /** @type {boolean | "later"} */ again = true) => {
+    if (!out.length) return;
+    clearTimeout(tickLater);
+    // A question is on the screen (a cloud job's patch, an upload): the words wait for it, never drawn into it (Codex).
+    if (questionOpen) {
+      heldNotices.push(() => {
+        for (const o of out) console.log(o);
+      });
+      return;
+    }
+    stopTicker();
+    for (const o of out) console.log(o);
+    // What is being typed shows on the working row: with a draft on it, the row is back at once (Codex).
+    if (again === "later" && typedNow()) tickAgain();
+    else if (again === "later") {
+      tickLater = setTimeout(() => {
+        if (live) tickAgain();
+      }, TICK_AFTER_WORDS_MS);
+      tickLater.unref?.();
+    } else if (again) tickAgain();
+  };
+  /** A search, fetch, extract … the gateway ran itself (FOL-304, FOL-519): shown by its own name, nothing to run here. */
+  const serverLine = (/** @type {any} */ b) => {
+    if (questionOpen) {
+      heldNotices.push(() => serverLine(b));
+      return;
+    }
+    stopTicker();
+    const name = b.name;
+    const what = serverToolSubject(name, b.input);
+    // The gateway ran it: in the cloud, which a local turn's line says; a cloud turn says it once.
+    const shownCall = callName(String(name ?? ""), b.input ?? {}, { server: true });
+    console.log(taggedLine(`  ${shownCall.hue("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name, b.input)))))}`, what ? clipLine(plainText(what)) : "", c.grey, "", shownCall.place));
+    if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+  };
+  /** The model's summary of its thinking, as /model thinking shows it. */
+  const showThought = (/** @type {string} */ summary, /** @type {boolean} */ kept = false) => {
+    if (!kept) thought.push(summary);
+    if (questionOpen) {
+      heldNotices.push(() => showThought(summary, true));
+      return;
+    }
+    const { lines, more } = thinkingLines(summary, 30, (process.stdout.columns || 80) - 6);
+    stopTicker();
+    // Teal italics only for a person at a terminal in colour; a script's run and redirected output keep it dim.
+    const look = interactiveOut(s) && colour ? (/** @type {string} */ x) => c.thought(c.italic(x)) : c.dim;
+    console.log(`\n  ${look("✻ thinking")}`);
+    for (const l of lines) console.log(`    ${look(l)}`);
+    if (more) console.log(`    ${c.dim(`… ${more} more line${more === 1 ? "" : "s"} (/export --thinking writes all of it)`)}`);
+    tickAgain();
+  };
+  /** One event of the main agent's stream: words drawn as their lines finish, a server call and thinking when their block ends. */
+  const showStreamed = (/** @type {any} */ ev) => {
+    if (!ev || typeof ev !== "object") return;
+    if (ev.type === "message_start") {
+      if (live) drawLive(live.end());
+      live = replyStreamFor(s);
+      liveWords = "";
+      liveBlocksOfText = 0;
+      liveBlocks = new Map();
+      liveTexts = 0;
+      streamedThought = false;
+      return;
+    }
+    if (!live) return;
+    const at = Number(ev.index);
+    if (ev.type === "content_block_start") {
+      const b = ev.content_block ?? {};
+      liveBlocks.set(at, { type: String(b.type ?? ""), id: typeof b.id === "string" ? b.id : undefined, name: typeof b.name === "string" ? b.name : undefined, json: "", thinking: typeof b.thinking === "string" ? b.thinking : "" });
+      // Two text blocks are joined by a line, as the finished message's words are; text the start carries is the first of it (Codex).
+      if (b.type === "text") {
+        // The words kept count every text block of the message; the drawing restarts after a search's line (Codex).
+        if (liveBlocksOfText++ > 0) liveWords += "\n";
+        if (liveTexts++ > 0) drawLive(live.push("\n"), "later");
+        if (typeof b.text === "string" && b.text) {
+          liveWords += b.text;
+          if (b.text.trim()) {
+            unansweredAt = -1;
+            lastSteer = null;
+          }
+          drawLive(live.push(b.text), "later");
+        }
+      }
+      return;
+    }
+    const blk = liveBlocks.get(at);
+    if (ev.type === "content_block_delta" && blk) {
+      const d = ev.delta ?? {};
+      if (d.type === "text_delta" && typeof d.text === "string") {
+        liveWords += d.text;
+        // The model is answering: what was sent into the turn reached it, as the finished message would say (Codex).
+        if (d.text.trim()) {
+          unansweredAt = -1;
+          lastSteer = null;
+        }
+        drawLive(live.push(d.text), "later");
+      }
+      else if (d.type === "input_json_delta" && typeof d.partial_json === "string") blk.json += d.partial_json;
+      else if (d.type === "thinking_delta" && typeof d.thinking === "string") blk.thinking += d.thinking;
+      return;
+    }
+    if (ev.type === "content_block_stop" && blk) {
+      if (blk.type === "server_tool_use" && blk.id) {
+        // Its line in its place, between the words before it and after.
+        drawLive(live.end());
+        liveWasShown ||= live.shown;
+        // The words after it go on the same reply: no second ◆.
+        live = replyStreamFor(s, !liveWasShown);
+        liveTexts = 0;
+        let input = {};
+        try {
+          input = blk.json ? JSON.parse(blk.json) : {};
+        } catch {
+          /* drawn without its subject */
+        }
+        streamedServer.add(blk.id);
+        // What it returned is from outside (FOL-466): said now, not only when the message is finished (Codex).
+        s.outsideSeen = true;
+        serverLine({ name: blk.name, input });
+      } else if (blk.type === "thinking" && showThinking) {
+        const summary = plainText(blk.thinking).trim();
+        if (summary) {
+          streamedThought = true;
+          showThought(summary);
+        }
+      }
+    }
+  };
+  /** The streamed message is finished: what is left of it drawn. True when its words were drawn from the stream. */
+  /** `again`: the message paused (pause_turn) and the engine asks again at once, so the ticker goes on (Codex). */
+  const endStreamed = (again = false) => {
+    clearTimeout(tickLater);
+    if (!live) return false;
+    drawLive(live.end(), again);
+    const was = live.shown || liveWasShown;
+    live = null;
+    liveWasShown = false;
+    return was;
+  };
+  let liveWasShown = false;
+  /** The words of a message whose stream broke off before it was finished: shown, and kept with the turn's note. */
+  let cutReply = "";
+  /** Every word of the message being streamed, across the drawing's restarts (after a search's line). */
+  let liveWords = "";
+  let liveBlocksOfText = 0;
   /** Questions on the screen now: a line printed from the background (a cloud job finishing) waits for them (FOL-382). */
   let questionOpen = 0;
   /** The questions waiting their turn: one on the screen at a time, whoever asks (FOL-434). */
@@ -27214,7 +27403,7 @@ async function codeLocalTurn(s, text) {
     }
     // stream-json (5 Dec 2026): a gateway call is told as it starts and ends, so the partial stream comes too (Codex);
     // the meter counts a block once whichever way it arrives.
-    const q = engine.foldrunQuery(idle || runEventSink ? { ...queryArgs, options: { ...queryArgs.options, includePartialMessages: true } } : queryArgs);
+    const q = engine.foldrunQuery(idle || runEventSink || streaming ? { ...queryArgs, options: { ...queryArgs.options, includePartialMessages: true } } : queryArgs);
     // Messages from other sessions while the turn runs (FOL-345): each said once, at once; a trusted session's
     // held and handed in at the agent's next step, another's left for the person after the turn.
     midWatch = idle ? undefined : watchMessages(s, (/** @type {string} */ line) => said(() => console.log(line)), {
@@ -27289,6 +27478,7 @@ async function codeLocalTurn(s, text) {
       tt.message(m);
       used.note(m);
       streamOf(m)(m);
+      if (streaming && m.type === "stream_event" && !m.parent_tool_use_id) showStreamed(m.event);
       // The model began reading this turn: what it carried is used now, not at the turn's end — a hold
       // would lapse in a long turn, and a stream that breaks later must not give read messages back (Codex).
       if (!s.turnRead && used.started) {
@@ -27326,6 +27516,9 @@ async function codeLocalTurn(s, text) {
         else turn.push({ role: "assistant", content });
         const words = content.filter((b) => b.type === "text").map((b) => String(b.text ?? "")).join("\n").trim();
         const calls = content.filter((b) => b.type === "tool_use");
+        // Streamed: the rest of its words drawn now, before its calls; nothing of it is drawn a second time.
+        const streamed = endStreamed(m.message?.stop_reason === "pause_turn");
+        if (streamed && words) shownReply = words;
         replyEnding = !calls.length;
         // The model answered after what was handed to it: it has seen it (Codex).
         cloudHanded.length = 0;
@@ -27333,31 +27526,17 @@ async function codeLocalTurn(s, text) {
         for (const b of content.filter((/** @type {any} */ x) => x.type === "server_tool_use")) {
           // A search, fetch or read the gateway ran: what it returned is from outside (FOL-466).
           s.outsideSeen = true;
-          stopTicker();
-          const name = /** @type {any} */ (b).name;
-          const what = serverToolSubject(name, /** @type {any} */ (b).input);
-          // The gateway ran it: in the cloud, which a local turn's line says; a cloud turn says it once.
-          const shownCall = callName(String(name ?? ""), /** @type {any} */ (b).input ?? {}, { server: true });
-          console.log(taggedLine(`  ${shownCall.hue("●")} ${c.bold(c.white(clipLine(plainText(serverToolLabel(name, /** @type {any} */ (b).input)))))}`, what ? clipLine(plainText(what)) : "", c.grey, "", shownCall.place));
-          if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
+          // Drawn already, in its place among the streamed words.
+          if (streamedServer.has(/** @type {any} */ (b).id)) continue;
+          serverLine(b);
         }
-        if (showThinking) {
+        if (showThinking && !streamedThought) {
           const summary = content.filter((b) => b.type === "thinking").map((b) => plainText(String(b.thinking ?? "")).trim()).filter(Boolean).join("\n\n");
-          if (summary) {
-            thought.push(summary);
-            const { lines, more } = thinkingLines(summary, 30, (process.stdout.columns || 80) - 6);
-            stopTicker();
-            // Teal italics only for a person at a terminal in colour; a script's run and redirected output keep it dim.
-            const look = interactiveOut(s) && colour ? (/** @type {string} */ x) => c.thought(c.italic(x)) : c.dim;
-            console.log(`\n  ${look("✻ thinking")}`);
-            for (const l of lines) console.log(`    ${look(l)}`);
-            if (more) console.log(`    ${c.dim(`… ${more} more line${more === 1 ? "" : "s"} (/export --thinking writes all of it)`)}`);
-            if (!cancel.asked && !turnOver && !questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
-          }
+          if (summary) showThought(summary);
         }
         if (calls.length) {
           stopTicker();
-          if (words) console.log(`  ${c.grey("▸")} ${c.grey(clipLine(words))}`);
+          if (words && !streamed) console.log(`  ${c.grey("▸")} ${c.grey(clipLine(words))}`);
           for (const b of calls) {
             const where = {
               ...localWhere(s),
@@ -27400,7 +27579,8 @@ async function codeLocalTurn(s, text) {
         // sent meanwhile: that answer is shown now, not overwritten (Codex).
         if (reply && !content.some((/** @type {any} */ b) => b.type === "tool_result")) {
           stopTicker();
-          console.log(`\n${answerFor(s, replyPaths(plainText(reply)))}\n`);
+          if (reply !== shownReply) console.log(`\n${answerFor(s, replyPaths(plainText(reply)))}\n`);
+          else console.log("");
           reply = "";
           if (!questionOpen) stopTicker = turnTicker(started, typedNow, inputHint, { input: Boolean(process.stdin.isTTY) });
         }
@@ -27429,6 +27609,19 @@ async function codeLocalTurn(s, text) {
     }
     } finally {
       stopQuiet();
+      // A stream that broke off (stopped, cut, or the engine threw): what came of it stays on the screen, whole
+      // lines and the last part, before any error is said (Codex).
+      if (live) {
+        // This message's own words, all of them — not an earlier message's that the screen already had (Codex).
+        const so = liveWords.trim();
+        if (endStreamed() && so) {
+          shownReply = so;
+          // Kept in the conversation too, so "continue" goes on from what the person saw (Codex), and as the turn's
+          // reply, so /export has the words that were on the screen.
+          cutReply = so;
+          reply = so;
+        }
+      }
     }
     // Cloud jobs still running when the reply ended (FOL-382): waited for here — Ctrl-C stops them — and what
     // they found goes with the person's next message, since the agent has answered already.
@@ -27460,7 +27653,8 @@ async function codeLocalTurn(s, text) {
       // Said on screen with the end line, never a bare "not finished" (owner, 27 Nov 2026; FOL-426).
       s.turnWhy = reason || (!done && !cancel.asked && !result ? "the model's reply ended without a result (the connection may have been cut)" : undefined);
       const ending = `(this turn did not finish${reason ? `: ${reason}` : ""})`;
-      const note = cancel.asked ? "(stopped by the person before I finished)" : partial ? `${partial}\n\n${ending}` : ending;
+      const kept = partial || cutReply;
+      const note = cancel.asked ? `${cutReply ? `${cutReply}\n\n` : ""}(stopped by the person before I finished)` : kept ? `${kept}\n\n${ending}` : ending;
       s.localHistory = trimConversation(nextConversation({ history, turn, compacted, done, note }));
       saveEngineConversation(s, s.localHistory);
     }
@@ -27476,15 +27670,15 @@ async function codeLocalTurn(s, text) {
     if (historyAtStart && turnSoFar.length) {
       // What was asked and answered on the way is kept: a message sent into
       // the turn and its answer included (Codex).
-      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: turnSoFar, compacted, done: gaveBack, note: "(this turn did not finish)" }));
+      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: turnSoFar, compacted, done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}(this turn did not finish)` }));
       saveEngineConversation(s, s.localHistory);
     } else if (compacted) {
       // Compacted before it failed: the summary was paid for and is kept;
       // the compacted conversation ends on a user turn, the note answers it.
-      s.localHistory = trimConversation([...compacted, { role: "assistant", content: [{ type: "text", text: "(this turn did not finish)" }] }]);
+      s.localHistory = trimConversation([...compacted, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}(this turn did not finish)` }] }]);
       saveEngineConversation(s, s.localHistory);
     } else if (s.localHistory) {
-      s.localHistory = trimConversation([...s.localHistory, { role: "user", content: [{ type: "text", text }] }, { role: "assistant", content: [{ type: "text", text: "(this turn did not finish)" }] }]);
+      s.localHistory = trimConversation([...s.localHistory, { role: "user", content: [{ type: "text", text }] }, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}(this turn did not finish)` }] }]);
       saveEngineConversation(s, s.localHistory);
     }
     const said = engineModelError(err, s);
@@ -27592,7 +27786,7 @@ async function codeLocalTurn(s, text) {
     const gives = typeof engineOwn.showsThinking === "function" ? engineOwn.showsThinking(String(s.model ?? "")) : true;
     console.log(`  ${c.dim(gives ? "(/model thinking is on: the model did not think aloud on this one — a short task often needs none)" : `(/model thinking is on, but ${plainText(String(s.model ?? "this model"))} returns no summary of its thinking)`)}`);
   }
-  if (reply) console.log(`\n${answerFor(s, replyPaths(plainText(reply)))}`);
+  if (reply && reply !== shownReply) console.log(`\n${answerFor(s, replyPaths(plainText(reply)))}`);
   const secs = (Date.now() - started) / 1000;
   s.turns = (s.turns ?? 0) + 1;
   s.secs = secs;

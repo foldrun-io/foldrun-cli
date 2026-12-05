@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { serve, raw } from "./fake-platform.ts";
+import { typer } from "./pty-type.ts";
 const WS = "/v1/workspaces/desk";
 const ID = "c".repeat(64);
 const RUN = "run-sess-1";
@@ -76,7 +77,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     const late = new Promise<never>((_, no) => (timer = setTimeout(() => { child.kill("SIGKILL"); no(new Error(`the CLI did not end within ${ms} ms — the screen:\n${out}`)); }, ms)));
     try { return await Promise.race([done, late]); } finally { clearTimeout(timer); }
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, ended, out: () => out, child };
+  return { send: typer(child), until, done, ended, out: () => out, child };
 }
 
 test("/status attribution off|on (FOL-415): koder's mark on commits, pull requests, issues and exports; kept for the person, on by default", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {

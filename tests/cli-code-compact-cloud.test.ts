@@ -12,6 +12,7 @@ import { serve, at, failing, WORKSPACES } from "./fake-platform.ts";
 import { hintLine } from "../src/code-hints.mjs";
 import { summaryLabel } from "../src/commands.mjs";
 import { hasPty } from "./pty-support.ts";
+import { typer } from "./pty-type.ts";
 
 const WS = "/v1/workspaces/desk";
 
@@ -46,7 +47,7 @@ function onTerminal(args: string[], home: string) {
     }
     throw new Error(`waited for ${re} — the screen:\n${out}`);
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, out: () => out, child };
+  return { send: typer(child), until, done, out: () => out, child };
 }
 
 const compactRun = (id: string, o: { status?: string; result?: string; lost?: number; compaction?: boolean } = {}) => ({

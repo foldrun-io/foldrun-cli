@@ -761,6 +761,112 @@ export function formatAnswer(text, columns, c) {
 }
 
 /**
+ * koder's reply as it streams (owner, 5 Dec 2026: "it should stream"): text is pushed as the model sends it, and each
+ * line is drawn, formatted, once it is whole — a paragraph or list item when its newline comes, a table only when its
+ * last row has come (its columns are measured over every row), blank lines only once something follows them, code in
+ * a fence in the gutter as it comes. `draw(markdown, first)` formats a piece; `first` is the piece that carries ◆.
+ * What `push` and `end` return is ready to print, the first with the blank line that starts the answer.
+ * `marked` false: the words go on a reply already begun (after a search's line), so no piece carries ◆.
+ * `hold(line)`: a line that waits until more follows it (a goal's verdict, which is not shown when it is the last);
+ * `draw`'s third argument says the piece is the reply's last.
+ * @param {(markdown: string, first: boolean, last: boolean) => string} draw @param {boolean} [marked]
+ * @param {(line: string) => boolean} [hold]
+ */
+export function replyStream(draw, marked = true, hold = () => false) {
+  let text = "";
+  let at = 0;
+  /** Where the text's complete lines ended when last looked: a delta with no newline in it is not looked at again. */
+  let seen = 0;
+  /** The text from `seen` on, kept beside it: a held table's new rows are read from here, never by slicing the whole
+   *  reply, which on V8 flattens the growing string for every row (quadratic, Codex). */
+  let unread = "";
+  /** The last look ended holding a table back: new rows of it are only noted, not read with the table again (Codex). */
+  let holdingTable = false;
+  let fenced = false;
+  let started = false;
+  const fence = (/** @type {string} */ l) => /^\s*```/.test(l);
+  const table = (/** @type {string} */ l) => /^\s*\|/.test(l);
+  /** @param {boolean} last @param {number} [whole] where the complete lines end (push knows it from its delta) @returns {string[]} */
+  const ready = (last, whole = text.lastIndexOf("\n") + 1) => {
+    const upto = last ? text.length : whole;
+    // Nothing newly whole: a table held for its last row is not read again for every word of the next (Codex).
+    if (!last && upto === seen) return [];
+    // Only more rows of a table being held: still held, nothing to read again (a table row never opens a fence).
+    if (!last && holdingTable && unread.slice(0, upto - seen).split("\n").slice(0, -1).every((l) => table(l))) {
+      unread = unread.slice(upto - seen);
+      seen = upto;
+      return [];
+    }
+    unread = unread.slice(Math.max(0, upto - seen));
+    seen = upto;
+    if (upto <= at) return [];
+    const body = text.slice(at, upto);
+    const lines = (last ? body : body.slice(0, -1)).split("\n");
+    // The fence state at each line's start, so what is held back is known to be prose or code.
+    let inside = fenced;
+    const state = lines.map((l) => {
+      const was = inside;
+      if (fence(l)) inside = !inside;
+      return was;
+    });
+    let from = 0;
+    if (!started) while (from < lines.length && !state[from] && !lines[from].trim()) from++;
+    let to = lines.length;
+    // Blank lines, an unfinished table and a fence just opened wait (at the end nothing waits: trailing blanks are dropped).
+    // A fence's opening line waits for its first line of code: drawn alone it is nothing, and the blank before it with it.
+    // A table or an opened fence waits only at the very end; once a blank line follows it, it is finished and drawn
+    // (a second table after it does not hold the first back, Codex). A held line (a verdict) waits either way.
+    let blankAfter = false;
+    while (to > from && !state[to - 1]) {
+      const l = lines[to - 1];
+      if (!l.trim()) blankAfter = true;
+      else if (last || !(hold(l) || (!blankAfter && (table(l) || fence(l))))) break;
+      to--;
+    }
+    const consumed = (/** @type {number} */ n) => lines.slice(0, n).reduce((a, l) => a + l.length + 1, 0);
+    holdingTable = !last && to < lines.length && lines.slice(to).some((l, k) => !state[to + k] && table(l));
+    if (to <= from) {
+      // Only leading blanks: dropped, nothing drawn.
+      if (from > 0 && !started) at += Math.min(consumed(from), body.length);
+      if (last) at = text.length;
+      return [];
+    }
+    // A run of blank lines is one blank line, as formatReply makes it inside one piece; across pieces it is done here.
+    let lead = from;
+    while (lead + 1 < to && !state[lead] && !state[lead + 1] && !lines[lead].trim() && !lines[lead + 1].trim()) lead++;
+    const piece = `${state[from] ? "```\n" : ""}${lines.slice(lead, to).join("\n")}`;
+    fenced = to < lines.length ? state[to] : inside;
+    at = last ? text.length : at + Math.min(consumed(to), body.length);
+    const drawn = draw(piece, !started && marked, last);
+    if (!drawn.trim()) return [];
+    const first = !started;
+    started = true;
+    return [first ? `\n${drawn}` : drawn];
+  };
+  return {
+    /** @param {string} delta */
+    push(delta) {
+      text += delta;
+      unread += delta;
+      // No newline in it: nothing new is whole, and the text is not searched again (Codex); the last newline is
+      // found in the delta, not in the whole reply.
+      const nl = delta.lastIndexOf("\n");
+      return nl >= 0 ? ready(false, text.length - delta.length + nl + 1) : [];
+    },
+    end() {
+      return ready(true);
+    },
+    /** Something of the reply is on the screen. */
+    get shown() {
+      return started;
+    },
+    get text() {
+      return text;
+    },
+  };
+}
+
+/**
  * Rows in the coding's gutter (FOL-356): `indent`, a dim │, a space, then
  * the row; a row wider than the screen is cut into more rows, each with the
  * gutter, never running past the edge.

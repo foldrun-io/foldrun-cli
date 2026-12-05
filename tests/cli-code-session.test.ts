@@ -12,6 +12,7 @@ import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {serve, raw, signIn, failing} from "./fake-platform.ts";
 import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, readHistory, appendHistory, lastSession, rememberSession, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, formatSecs, formatBytes, formatCost, shortModel, homeTilde} from "../src/code-session.mjs";
 import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder, toolPlace} from "../src/code-session.mjs";
+import { typer } from "./pty-type.ts";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
 // The cloud brief's notes before what was typed: where the folder is, and who this session is (FOL-521).
@@ -99,7 +100,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     const late = new Promise<never>((_, no) => (timer = setTimeout(() => { child.kill("SIGKILL"); no(new Error(`the CLI did not end within ${ms} ms — the screen:\n${out}`)); }, ms)));
     try { return await Promise.race([done, late]); } finally { clearTimeout(timer); }
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, ended, out: () => out, child };
+  return { send: typer(child), until, done, ended, out: () => out, child };
 }
 
 const CATALOG = {
@@ -232,7 +233,8 @@ test("the status line under the prompt (FOL-269): the conversation, its id and w
     t.send("/rename fix login\r");
     at = await t.until(/fix login · code-me · cloud/, at);
     t.send("/status line off\r");
-    at = await t.until(/status line off/, at);
+    // Its answer, not the typed line: Enter is a key of its own, so the line under the typed words is drawn before it.
+    at = await t.until(/status line off — for you/, at);
     await new Promise((r) => setTimeout(r, 300));
     assert.doesNotMatch(t.out().slice(at), /fix login · code-me/, `off is off: ${JSON.stringify(t.out().slice(at - 300))}`);
     t.send("/status line on\r");
@@ -2379,7 +2381,8 @@ test("--local: a reply cut off at the output limit says so, is shown, and the ne
     try {
       let at = await t.until(/\w ❯ /);
       t.send("plan it\r");
-      at = await t.until(/cut off at the output limit[\s\S]*Here is the first half of the pla[\s\S]*✗ not finished/, at);
+      // The words stream as they come, so the cut-off note is under them.
+      at = await t.until(/Here is the first half of the pla[\s\S]*cut off at the output limit[\s\S]*✗ not finished/, at);
       assert.doesNotMatch(t.out().slice(0, at), /✓ done/, "a cut-off reply is not a finished one");
       at = await t.until(/\w ❯ /, at);
       t.send("continue\r");

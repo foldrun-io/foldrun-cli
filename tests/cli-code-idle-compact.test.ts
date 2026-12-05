@@ -9,6 +9,7 @@ import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { serve, raw, signIn } from "./fake-platform.ts";
 import { hasPty } from "./pty-support.ts";
+import { typer } from "./pty-type.ts";
 
 const WS = "/v1/workspaces/desk";
 
@@ -48,7 +49,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     }
     throw new Error(`waited for ${re} — the screen:\n${out}`);
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, out: () => out, child, exited: () => exited };
+  return { send: typer(child), until, done, out: () => out, child, exited: () => exited };
 }
 
 /** What a gateway that honours the request header answers with: it ran no server tool. */
@@ -164,6 +165,8 @@ test("idle compaction on a terminal: a key and Ctrl-C only cancel it, what was t
       assert.deepEqual(q.tools, normal.tools);
       assert.deepEqual(q.system, normal.system);
     }
+    // The reply streams before the turn ends: wait for the prompt, or "/quit\r" lands in the turn's keys as one chunk (a paste).
+    at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {
@@ -267,6 +270,7 @@ test("idle compaction: a two-line bracketed paste during the held summary cancel
     assert.ok(sent.includes("first pasted line") && sent.includes("second pasted line"), `both lines in one message: ${JSON.stringify(sent)}`);
     assert.equal(k.bodies.filter((b) => lastUserText(b).includes("pasted line")).length, 1, "exactly one message carries the paste");
     at = await k.t.until(/Done\./, at, 30_000);
+    at = await k.t.until(/\w ❯ /, at);
     k.t.send("/quit\r");
     assert.equal(await k.t.done, 0);
   } finally {

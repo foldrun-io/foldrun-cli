@@ -14,6 +14,7 @@ import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { serve, raw, signIn } from "./fake-platform.ts";
+import { typer } from "./pty-type.ts";
 
 const WS = "/v1/workspaces/desk";
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
@@ -74,7 +75,7 @@ function onTerminal(args: string[], home: string, out: string) {
     }
     throw new Error(`waited for ${re} — the screen:\n${screen}`);
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, child, screen: () => screen };
+  return { send: typer(child), until, done, child, screen: () => screen };
 }
 
 async function localPlatform(model: (n: number) => ReturnType<typeof raw>) {
