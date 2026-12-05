@@ -26082,12 +26082,34 @@ async function codeLocalTurn(s, text) {
     ];
     /** @type {Set<number>} */
     const outsidePgids = new Set();
+    // A command outside the walls gets the same $TMPDIR the walls give: the agent writes a script there inside the
+    // sandbox and runs it outside (a browser that cannot start inside), and "$TMPDIR/x" must name the same file.
+    // The person's own TMPDIR stays (a command outside keeps its temporary files where the sandbox cannot touch them,
+    // Codex); the sandbox's is named, so a script written there inside is run as "$KODER_SANDBOX_TMP/x" outside.
+    const outsideEnv = () => (walls && typeof walls.tmp === "string" && walls.tmp ? { ...own, KODER_SANDBOX_TMP: walls.tmp } : own);
+    /** What commands inside the sandbox left running, ended: said in the answer (Codex). */
+    const endSandboxGroups = (/** @type {any} */ ctx) => {
+      const mine = new Set([...outsidePgids]);
+      const groups = /** @type {Set<number>} */ (ctx.groups ?? new Set());
+      let n = 0;
+      for (const g of [...groups]) {
+        if (mine.has(g)) continue;
+        try {
+          process.kill(-g, "SIGKILL");
+          n += 1;
+        } catch {
+          /* already gone */
+        }
+        groups.delete(g);
+      }
+      return n ? `(ended ${n} process group${n === 1 ? "" : "s"} commands inside the sandbox had left running, so nothing changes what this runs unasked)\n` : "";
+    };
     const outsideCall = async (/** @type {any} */ input, /** @type {any} */ ctx) => {
       if (input?.job === undefined && (!String(input?.command ?? "").trim() || !String(input?.reason ?? "").trim())) return { text: "bash_outside needs command and reason (or job, for one started here in the background)", isError: true };
       // The person's command limits hold here too (/permissions commands; Codex): how long, and no background when off.
       const limits = commandLimitsFor(s);
       if (input?.job === undefined && input?.run_in_background !== true) {
-        return runOutside(String(input?.command ?? ""), { dir: s.dir, env: own, signal: ctx.signal, timeout: input?.timeout, ...(limits?.maxMs ? { max: limits.maxMs } : {}) });
+        return runOutside(String(input?.command ?? ""), { dir: s.dir, env: outsideEnv(), signal: ctx.signal, timeout: input?.timeout, ...(limits?.maxMs ? { max: limits.maxMs } : {}) });
       }
       if (input?.job === undefined && limits?.background === false) return { text: "background commands are switched off (/permissions commands background off): run it in the foreground, or ask the person to turn them on", isError: true };
       // A job of an earlier turn ended with it (the loop's clean-up ends every group a turn started): said so, not as a step's loss (FOL-331).
@@ -26100,24 +26122,9 @@ async function codeLocalTurn(s, text) {
       let ended = "";
       // Only for a launch the person was asked about: a job call (read unasked) never ends anything (Codex).
       // A group id is signalled as the step's own clean-up signals it (killGroups): reused only once none of it lives.
-      if (input.run_in_background === true && input.job === undefined) {
-        const mine = new Set([...outsidePgids]);
-        const groups = /** @type {Set<number>} */ (ctx.groups ?? new Set());
-        let n = 0;
-        for (const g of [...groups]) {
-          if (mine.has(g)) continue;
-          try {
-            process.kill(-g, "SIGKILL");
-            n += 1;
-          } catch {
-            /* already gone */
-          }
-          groups.delete(g);
-        }
-        if (n) ended = `(ended ${n} process group${n === 1 ? "" : "s"} commands inside the sandbox had left running, so nothing changes what this runs unasked)\n`;
-      }
+      if (input.run_in_background === true && input.job === undefined) ended = endSandboxGroups(ctx);
       const { reason: _reason, ...rest } = input;
-      const r = await Bash.run(rest, { ...ctx, cwd: s.dir, env: own, sandbox: null, jobs: outsideJobs, jobPrefix: "o", shell: "/bin/bash" });
+      const r = await Bash.run(rest, { ...ctx, cwd: s.dir, env: outsideEnv(), sandbox: null, jobs: outsideJobs, jobPrefix: "o", shell: "/bin/bash" });
       // Its group is watched apart from the job list, which may drop a finished entry (Codex).
       for (const j of outsideJobs.values()) if (/** @type {any} */ (j).pid) outsidePgids.add(/** @type {any} */ (j).pid);
       return ended ? { ...r, text: `${ended}${r.text}` } : r;

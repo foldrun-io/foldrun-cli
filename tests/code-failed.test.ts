@@ -172,3 +172,44 @@ test("on a terminal: a chain whose last part fails silently shows ✗ exit 1 on 
     s.close();
   }
 });
+
+test("the lines under a failed command are its error, not a runtime's sign-off or a lone brace (5 Dec 2026: node showed only '}' and its version)", () => {
+  const out = [
+    "node:internal/modules/run_main:123",
+    "    triggerUncaughtException(",
+    "    ^",
+    "Error: Failed to launch the browser process!",
+    "  [0105/sandbox] mach_port_rendezvous: Permission denied",
+    "    at onClose (/x/node_modules/playwright-core/lib/server/browserType.js:1:1)",
+    "    at ChildProcess.<anonymous> (/x/y.js:2:2) {",
+    "  name: 'Error'",
+    "}",
+    "",
+    "Node.js v26.14.0",
+  ].join("\n");
+  const r = failedCommandLines("node pdf.mjs", `${out}\n[exit code 1]`);
+  assert.deepEqual(r?.tail, ["Error: Failed to launch the browser process!", "[0105/sandbox] mach_port_rendezvous: Permission denied"]);
+  // An error object's fields are not its message (Codex): the error line is shown, not `timeout: 30000` and `name: 'Error'`.
+  assert.deepEqual(failedCommandLines("node x.mjs", "Error: Failed to launch the browser process!\n  timeout: 30000,\n  name: 'Error'\n[exit code 1]")?.tail, ["Error: Failed to launch the browser process!"]);
+  // A Python traceback keeps its exception, which looks like a field but is not indented (Codex).
+  assert.deepEqual(failedCommandLines("python3 x.py", "Traceback (most recent call last):\n  File \"x.py\", line 1, in <module>\n    d['missing']\nKeyError: 'missing'\n[exit code 1]")?.tail, ["d['missing']", "KeyError: 'missing'"]);
+  // A test's expected / actual lines are the point, not a trailer (Codex).
+  assert.deepEqual(failedCommandLines("npm test", "comparison failed\n  expected: 42\n  actual: 41\n[exit code 1]")?.tail, ["expected: 42", "actual: 41"]);
+  // npm's "ERR!" is an error marker, ending in "!" (Codex).
+  assert.deepEqual(failedCommandLines("npm i", "npm ERR! code ERESOLVE\nnpm notice a\nnpm notice b\n[exit code 1]")?.tail, ["npm ERR! code ERESOLVE", "npm notice b"]);
+  // Two plain lines are shown as they were.
+  assert.deepEqual(failedCommandLines("npm test", "a\nb\nc\n[exit code 1]")?.tail, ["b", "c"]);
+});
+
+test("a Node footer is dropped only as a line of its own; stderr and reason fields stay (Codex)", () => {
+  const a = failedCommandLines("node x.mjs", "Checking runtime\nNode.js v18 is not supported; install v22\n[exit code 1]")!;
+  assert.ok(a.tail.join("\n").includes("install v22"), JSON.stringify(a.tail));
+  const b = failedCommandLines("node x.mjs", "Error: command failed\n  stderr: 'configuration file is unreadable'\n  pid: 4242\n[exit code 1]")!;
+  assert.ok(b.tail.join("\n").includes("configuration file is unreadable"), JSON.stringify(b.tail));
+  assert.ok(!b.tail.join("\n").includes("pid"), JSON.stringify(b.tail));
+});
+
+test("a [cause] value that says why stays (Codex)", () => {
+  const r = failedCommandLines("node x.mjs", "Error: request failed\n  [cause]: 'certificate expired'\n[exit code 1]")!;
+  assert.ok(r.tail.join("\n").includes("certificate expired"), JSON.stringify(r.tail));
+});
