@@ -2969,3 +2969,51 @@ test("/help feedback and /help bug send to the foldrun team: the words, koder's 
     s.close();
   }
 });
+
+test("a Stop hook that refuses the answer: the refused answer never goes to the trusted session, and the one after is the person's to send (Codex r8)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const claudeDir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-claude-"));
+  const count = path.join(d, ".stops");
+  fs.mkdirSync(path.join(d, ".claude"), { recursive: true });
+  // Refuses the first answer, lets the second one end.
+  fs.writeFileSync(path.join(d, ".claude", "settings.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: `n=$(cat ${count} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${count}; [ $n -le 1 ] && { echo 'say it was checked twice' >&2; exit 2; }; exit 0` }] }] } }));
+  const prev = { home: process.env.FOLDRUN_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
+  process.env.FOLDRUN_HOME = home;
+  process.env.CLAUDE_CONFIG_DIR = claudeDir;
+  try {
+    const H = await import("../src/code-hooks.mjs");
+    H.approveHooks(H.hookRows(d).rows);
+  } finally {
+    if (prev.home === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = prev.home;
+    if (prev.claude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = prev.claude;
+  }
+  const p = await messagingPlatform("code-stop", [() => sse([{ type: "text", text: "First answer." }]), () => sse([{ type: "text", text: "Checked twice: it builds." }])]);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-stop", "--url", p.s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_MESSAGE_POLL_MS: "300", CLAUDE_CONFIG_DIR: claudeDir });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/sessions trust code-other\r");
+    at = await t.until(/trust that sign-in as code-other\? \[y\/N\]/, at);
+    t.send("y\r");
+    at = await t.until(/code-other is trusted/, at);
+    at = await t.until(/\w ❯ /, at);
+    p.state.arrived = true;
+    at = await t.until(/a turn starts for it/, at, 10_000);
+    at = await t.until(/your Stop hook sent it on: say it was checked twice/, at, 30_000);
+    at = await t.until(/Checked twice: it builds\./, at, 30_000);
+    // The hook's reason came from a program run as the person: the answer may quote it, so it is theirs to send.
+    at = await t.until(/the answer was not sent back: this conversation can read/, at, 30_000);
+    at = await t.until(/\w ❯ /, at);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    p.s.close();
+  }
+  assert.equal(p.asked.length, 2, "the answer, then the one the hook sent on for");
+  // Before the fix the refused "First answer." went back the moment that turn ended, before the hook judged it.
+  assert.deepEqual(p.back, [], "nothing sent unasked: not the refused answer, nor the one after the hook spoke");
+  assert.doesNotMatch(t.out(), /↩ the answer went back/);
+});

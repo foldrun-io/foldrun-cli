@@ -509,3 +509,42 @@ test("taking back a yes takes back the hook's older revision under another match
   fs.writeFileSync(path.join(d, ".claude", "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [cmd("echo one")] }] } }));
   assert.equal(H.hookRows(d).rows[0]!.state, "waiting");
 });
+
+test("what the lookup here cannot follow is refused, not guessed (Codex r8): a command inside double quotes, a PATH set in the command, a relative PATH entry after a cd", () => {
+  const d = folder({
+    PreToolUse: [
+      {
+        hooks: [
+          cmd('echo "$(./helper.sh)"'),
+          cmd("echo \"`./helper.sh`\""),
+          cmd("echo '$(./helper.sh)' \"$((1+2))\""),
+          cmd("PATH=./bin:$PATH lint"),
+          cmd("env PATH=./bin lint"),
+          cmd("export PATH=./bin:$PATH; lint"),
+        ],
+      },
+    ],
+  });
+  fs.writeFileSync(path.join(d, "helper.sh"), "echo hi\n");
+  const rows = H.hookRows(d).rows;
+  assert.match(String(rows[0]!.problem), /inside double quotes/);
+  assert.match(String(rows[1]!.problem), /inside double quotes/);
+  assert.equal(rows[2]!.problem ?? null, null, "single quotes run nothing, $((…)) is arithmetic: no refusal");
+  for (const r of rows.slice(3)) assert.match(String(r.problem), /sets PATH/);
+  assert.equal(H.runsInsideQuotes('a "b" c'), false);
+  assert.equal(H.runsInsideQuotes('a "x \\"$(y)\\" z"'), true, "an escaped quote does not end the double quotes");
+
+  const bin = tmp("foldrun-hooks-bin-");
+  fs.writeFileSync(path.join(bin, "lint"), "#!/bin/sh\n");
+  fs.chmodSync(path.join(bin, "lint"), 0o755);
+  const prev = process.env.PATH;
+  try {
+    process.env.PATH = `./node_modules/.bin${path.delimiter}${bin}${path.delimiter}${prev}`;
+    const e = folder({ PreToolUse: [{ hooks: [cmd("cd sub && lint"), cmd("lint")] }] });
+    const r2 = H.hookRows(e).rows;
+    assert.match(String(r2[0]!.problem), /relative entry/);
+    assert.equal(r2[1]!.problem ?? null, null, "without a cd the relative entry is read from the folder, as before");
+  } finally {
+    process.env.PATH = prev;
+  }
+});

@@ -169,6 +169,27 @@ export function commandParts(/** @type {string} */ command) {
   return parts.filter((p) => p.length);
 }
 
+/**
+ * A command run inside double quotes (`"$(./helper)"`, a backtick): the shell runs it, but commandParts reads
+ * double-quoted text as one word, so its program would be missing from the fingerprint (Codex r8). Such a hook is
+ * refused rather than read. Single-quoted text runs nothing; `$((…))` is arithmetic.
+ */
+export function runsInsideQuotes(/** @type {string} */ command) {
+  let dq = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (!dq && ch === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close < 0) return false;
+      i = close;
+    } else if (ch === "\\") i++;
+    else if (ch === '"') dq = !dq;
+    else if (dq && ch === "`") return true;
+    else if (dq && ch === "$" && command[i + 1] === "(" && command[i + 2] !== "(") return true;
+  }
+  return false;
+}
+
 /** Where the shell finds a bare program name: the first executable of that name on PATH (relative entries from `dir`). */
 function onPath(/** @type {string} */ name, /** @type {string} */ pathVar, /** @type {string} */ dir) {
   for (const entry of pathVar.split(path.delimiter)) {
@@ -198,7 +219,10 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
   const words = [];
   /** A part before changed folder (cd, pushd): a relative path after it is read from where no one can tell here. */
   let moved = false;
+  if (runsInsideQuotes(command)) return { problem: "it runs a command inside double quotes ($( … ) or a backtick), so koder cannot tell which file runs; call the helper as a part of its own" };
   for (const raw of commandParts(command.replace(/\$\{?CLAUDE_PROJECT_DIR\}?|\$\{?FOLDRUN_PROJECT_DIR\}?/g, dir))) {
+    // A PATH set in the command changes which file a bare name runs, which the lookup here cannot follow (Codex r8).
+    if (raw.some((x) => /^PATH\+?=/.test(x))) return { problem: "it sets PATH, which changes which program runs, so koder cannot tell which file runs; name the program by its full path" };
     const w = raw.filter((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x));
     if (!w.length) continue;
     // A shell keyword is not a program: the word after it is (`if ./check.sh; then …`); a loop's or case's own line runs nothing.
@@ -252,7 +276,12 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
     if (!script && !w.includes("/")) {
       // The shell's own words run no file.
       if (/^(?::|true|false|exit|return|echo|printf|test|\[|\[\[|read|set|unset|export|shift|trap|wait|kill|type|hash|ulimit|umask|let|local|declare|typeset|readonly|getopts|break|continue|alias|unalias|jobs|fg|bg|disown|shopt|cd|pwd)$/.test(w)) continue;
-      const found = onPath(w, String(env.PATH ?? process.env.PATH ?? ""), dir);
+      const pathVar = String(env.PATH ?? process.env.PATH ?? "");
+      // After a cd, a relative PATH entry (`./node_modules/.bin`, an empty one) is read from a folder no one can tell here (Codex r8).
+      if (after && pathVar.split(path.delimiter).some((e) => !path.isAbsolute(e))) {
+        return { problem: `it changes folder (cd) before running ${w0}, and the PATH has a relative entry, so koder cannot tell which file runs; name it by its full path` };
+      }
+      const found = onPath(w, pathVar, dir);
       // Not there now: a file put on the PATH later (./node_modules/.bin) would run under this yes (Codex).
       if (!found) return { problem: `it runs ${w0}, which is not on the PATH, so koder cannot tell which file runs` };
       let realFound;

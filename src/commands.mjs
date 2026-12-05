@@ -28344,6 +28344,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
                     delete s.turnOk;
                     delete s.turnStopped;
                     delete s.lastTurnWhy;
+                    // Nor is its reply: a continuation that ends without one must not hand on the refused answer (Codex r8).
+                    delete s.turnReply;
                     await codeLocalTurn(s, `The person's Stop hook did not let your reply end yet:\n\n${more}\n\nDo what it asks, then end your reply.`);
                   }
                 }
@@ -28800,7 +28802,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         s.told[where] = s.transcript.length;
         // The answer goes back to whoever sent the messages it carried (FOL-345): read by the model, and the turn finished.
         const carried = where === "local" ? [...(s.turnRead === true ? s.turnCarriedStart : []), ...s.turnCarriedMid] : s.turnCarriedCloud;
-        if ((where === "local" ? s.turnOk === true : s.turnAnswered === true) && carried.length && typeof s.turnReply === "string") await replyToSenders(s, carried, s.turnReply);
+        // While your Stop hooks may still refuse this reply, it is held: runTurn sends the one they let end, to everyone
+        // whose message any of its rounds carried (Codex r8: a refused answer went out, the corrected one to nobody).
+        if (where === "local" && Array.isArray(s.repliesOwed)) {
+          for (const m of carried) if (!s.repliesOwed.includes(m)) s.repliesOwed.push(m);
+        } else if ((where === "local" ? s.turnOk === true : s.turnAnswered === true) && carried.length && typeof s.turnReply === "string") await replyToSenders(s, carried, s.turnReply);
       }
     } catch (err) {
       s.turnOk = false;
@@ -29050,14 +29056,26 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
    * after a plan turn (it changes nothing) or a turn that did not finish.
    */
   const runTurn = async (/** @type {"local" | "cloud"} */ where, /** @type {string} */ said, /** @type {string} */ typed = said) => {
-    await runTurnPaced(where, said, typed);
-    for (let round = 1; round <= HOOK_STOP_ROUNDS; round++) {
-      if (where !== "local" || s.planOnly || s.turnOk !== true || s.turnSkipped === true) return;
-      const more = await stopHooks(s, round > 1, say);
-      if (!more) return;
-      console.log(`  ${c.grey("\u21bb")} ${c.white(`your Stop hook sent it on: ${clipLine(more)}`)}`);
-      console.log(`    ${c.grey(`${round} of ${HOOK_STOP_ROUNDS} · Ctrl-C stops`)}`);
-      await runTurnPaced(where, `The person's Stop hook did not let your reply end yet:\n\n${more}\n\nDo what it asks, then end your reply.`, "(a Stop hook sent it on)");
+    // Answers to other sessions wait for the Stop loop below to settle (Codex r8).
+    const holds = where === "local" && !Array.isArray(s.repliesOwed);
+    if (holds) s.repliesOwed = [];
+    try {
+      await runTurnPaced(where, said, typed);
+      for (let round = 1; round <= HOOK_STOP_ROUNDS; round++) {
+        if (where !== "local" || s.planOnly || s.turnOk !== true || s.turnSkipped === true) return;
+        const more = await stopHooks(s, round > 1, say);
+        if (!more) return;
+        console.log(`  ${c.grey("\u21bb")} ${c.white(`your Stop hook sent it on: ${clipLine(more)}`)}`);
+        console.log(`    ${c.grey(`${round} of ${HOOK_STOP_ROUNDS} · Ctrl-C stops`)}`);
+        await runTurnPaced(where, `The person's Stop hook did not let your reply end yet:\n\n${more}\n\nDo what it asks, then end your reply.`, "(a Stop hook sent it on)");
+      }
+    } finally {
+      if (holds) {
+        const owed = /** @type {any[]} */ (s.repliesOwed);
+        delete s.repliesOwed;
+        // The reply that ended it, and only one that finished: a continuation that failed answers no one, as a failed turn never did.
+        if (owed.length && s.turnOk === true && typeof s.turnReply === "string") await replyToSenders(s, owed, s.turnReply);
+      }
     }
   };
   // The shared session in /resume's list: where you are, or where you were last.
@@ -29828,6 +29846,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             continue;
           }
         }
+        // The goal is a message you typed: your UserPromptSubmit hooks see it before anything is set (Codex r8).
+        const goalAdded = s.mode !== "local" ? "" : await promptHooks(s, withCheck ? withCheck.goal : rest, say);
+        if (goalAdded === null) {
+          say(typeof s.goal === "string" ? "not changed — the goal you had stays as it was" : "no goal set");
+          continue;
+        }
         // Together, and only now: a goal never keeps another goal's check or loses its own (Codex).
         if (withCheck) s.goalCheck = withCheck.check;
         else delete s.goalCheck;
@@ -29835,7 +29859,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         s.goal = withCheck ? withCheck.goal : rest;
         remember();
         console.log(`  ${c.green("✓")} ${c.dim(`goal set — the agent works toward it and goes on by itself, up to ${GOAL_ROUNDS} turns in a row, until it says the goal is met; Ctrl-C stops it${s.mode === "local" ? `, and it asks before each change and command${s.localAllow?.kinds?.size || s.localAllow?.commands?.size ? " — except what you already allowed with \"always\" (/permissions)" : ""}` : ", and each turn's patch is yours to apply"}`)}\n`);
-        await towardGoal("Start on the goal.", line);
+        await towardGoal(withHookContext("Start on the goal.", goalAdded), line);
       }
       continue;
     }
