@@ -191,7 +191,8 @@ export function runsInsideQuotes(/** @type {string} */ command) {
  * (Codex r11), so an option not listed here is refused.
  */
 const WRAPPERS = /** @type {Record<string, {arg: string[], flag: string[], duration?: boolean, assigns?: boolean}>} */ ({
-  env: { arg: ["-u", "-C", "--unset", "--chdir"], flag: ["-i", "-0", "-v", "-", "--ignore-environment", "--null", "--debug"], assigns: true },
+  // -C/--chdir is left out on purpose: the program would be looked up in a folder this lookup does not follow (Codex r12).
+  env: { arg: ["-u", "--unset"], flag: ["-i", "-0", "-v", "-", "--ignore-environment", "--null", "--debug"], assigns: true },
   exec: { arg: ["-a"], flag: ["-c", "-l", "-cl", "-lc"] },
   command: { arg: [], flag: ["-p"] },
   builtin: { arg: [], flag: [] },
@@ -206,8 +207,11 @@ const WRAPPERS = /** @type {Record<string, {arg: string[], flag: string[], durat
 function unwrap(/** @type {string[]} */ w) {
   const name = path.basename(/** @type {string} */ (w.shift()));
   const spec = WRAPPERS[name];
+  // env -i / env - / env -u PATH: the program is looked up on a PATH other than the one read here (Codex r12).
+  let clears = false;
   while (w.length > 1) {
     const x = w[0];
+    if (name === "env" && (/^(?:-i|-|--ignore-environment)$/.test(x) || x === "--unset=PATH" || ((x === "-u" || x === "--unset") && w[1] === "PATH") || x === "-uPATH")) clears = true;
     if (x === "--") {
       w.shift();
       break;
@@ -233,6 +237,7 @@ function unwrap(/** @type {string[]} */ w) {
     w.shift();
   }
   if (!w.length) return `it runs ${name} with nothing after it`;
+  if (clears && !w[0].includes("/")) return `it runs ${w[0]} after env clears PATH, so koder cannot tell which file runs; name it by its full path`;
   return null;
 }
 
