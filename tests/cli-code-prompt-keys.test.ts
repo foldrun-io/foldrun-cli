@@ -1,0 +1,141 @@
+// koder at a real terminal (tester Hosein, 5 Dec 2026): Option+Enter / Shift+Enter / Ctrl+J start a new line in the
+// prompt (FOL-746), the bell rings when a turn waits on the person and `/status bell off` stops it (FOL-745), and a
+// fresh session in a folder worked on today says the last conversation is one /resume away (FOL-744).
+//
+//   node --test tests/cli-code-prompt-keys.test.ts
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { serve, signIn } from "./fake-platform.ts";
+import { hasPty } from "./pty-support.ts";
+import { WS, repo, onTerminal, modelSse } from "./shared-pty-support.ts";
+import { newlineKey } from "../src/code-session.mjs";
+
+test("newlineKey: Option/Alt+Enter, Shift+Enter (CSI u, modifyOtherKeys) and Ctrl+J; never Enter, a paste or text", () => {
+  for (const k of ["\x1b\r", "\x1b\n", "\n", "\x1b[13;2u", "\x1b[13;3u", "\x1b[27;2;13~", "\x1b[27;3;13~"]) assert.equal(newlineKey(k), true, JSON.stringify(k));
+  for (const k of ["\r", "a\n", "\n\n", "abc", "\x1b", "\x1b[13;5u", "\x1b[200~\n\x1b[201~", ""]) assert.equal(newlineKey(k), false, JSON.stringify(k));
+});
+
+async function platform(d: string, opts: { write?: boolean } = {}) {
+  const bodies: any[] = [];
+  const s = await serve({
+    "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }),
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: default\n---\nYou code.\n", sha256: "x" }),
+    "GET /v1/me": () => signIn(s.url, {}),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      const body = JSON.parse(String(b));
+      bodies.push(body);
+      const last = JSON.stringify(body.messages.at(-1));
+      if (opts.write && !/tool_result/.test(last)) return modelSse([{ type: "tool_use", id: `w${bodies.length}`, name: "Write", input: { file_path: path.join(d, "new.txt"), content: "x\n" } }]);
+      return modelSse([{ type: "text", text: "Done here." }]);
+    },
+  });
+  return { s, bodies };
+}
+
+const TERMINAL = { TERM: "xterm-256color" };
+// Every koder a test starts, killed when the test ends however it ends: a failed assertion must not leave one waiting.
+const live: Array<{ kill: (sig: NodeJS.Signals) => boolean }> = [];
+const term = (...a: Parameters<typeof onTerminal>) => {
+  const t = onTerminal(...a);
+  live.push(t.child);
+  return t;
+};
+const killAll = () => {
+  for (const c of live.splice(0)) c.kill("SIGKILL");
+};
+const userText = (body: any) => body.messages.at(-1).content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+
+for (const [label, key] of [["Option+Enter", "\x1b\r"], ["Shift+Enter (CSI u)", "\x1b[13;2u"], ["Ctrl+J", "\n"]] as const) {
+  test(`${label} starts a new line: one message of two lines goes when Enter is pressed`, { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+    const d = repo();
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+    const { s, bodies } = await platform(d);
+    try {
+      const t = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+      await t.until(/❯ /, 0, 30_000);
+      t.send("first line");
+      await new Promise((r) => setTimeout(r, 120));
+      t.send(key);
+      await new Promise((r) => setTimeout(r, 600));
+      assert.equal(bodies.length, 0, "the new-line key sent nothing");
+      t.send("second line");
+      await new Promise((r) => setTimeout(r, 120));
+      t.send("\r");
+      await t.until(/Done here\./, 0, 20_000);
+      assert.equal(bodies.length, 1);
+      assert.match(userText(bodies[0]), /first line\nsecond line/, JSON.stringify(bodies[0].messages.at(-1)));
+      await t.leave();
+    } finally {
+      killAll();
+      s.close();
+    }
+  });
+}
+
+test("the bell rings once when a turn asks allow?, and /status bell off keeps it quiet", { timeout: 90_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s } = await platform(d, { write: true });
+  try {
+    const t = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await t.until(/❯ /, 0, 30_000);
+    const before = t.out().length;
+    await t.enter("write the file");
+    const asked = await t.until(/allow\?/, before, 20_000);
+    await new Promise((r) => setTimeout(r, 1_500));
+    assert.equal((t.out().slice(before).match(/\x07/g) ?? []).length, 1, "one bell for the question");
+    t.send("n");
+    await new Promise((r) => setTimeout(r, 80));
+    t.send("\r");
+    await t.until(/Done here\./, asked, 20_000);
+    await t.enter("/status bell off");
+    await t.until(/sound off/, asked, 10_000);
+    const quiet = t.out().length;
+    await new Promise((r) => setTimeout(r, 5_200));
+    await t.enter("write it again");
+    await t.until(/allow\?/, quiet, 20_000);
+    await new Promise((r) => setTimeout(r, 1_500));
+    assert.equal((t.out().slice(quiet).match(/\x07/g) ?? []).length, 0, "no bell once it is off");
+    t.send("n");
+    await new Promise((r) => setTimeout(r, 80));
+    t.send("\r");
+    await t.until(/Done here\./, quiet, 20_000);
+    await t.leave();
+    assert.match(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8").toString(), /"bell": false/);
+  } finally {
+    killAll();
+    s.close();
+  }
+});
+
+test("a plain start in a folder worked on today says the last conversation is one /resume away", { timeout: 90_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s } = await platform(d);
+  try {
+    const one = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await one.until(/❯ /, 0, 30_000);
+    assert.doesNotMatch(one.out(), /one \/resume away/, "nothing to go back to the first time");
+    await one.enter("build the koder panel");
+    await one.until(/Done here\./, 0, 20_000);
+    await one.leave();
+    const two = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await two.until(/❯ /, 0, 30_000);
+    assert.match(two.out(), /a new conversation · your last one here, "build the koder panel" \((just now|\d+ min ago)\), is one \/resume away/);
+    await two.leave();
+    const three = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k", "--continue"], home, TERMINAL);
+    await three.until(/❯ /, 0, 30_000);
+    assert.doesNotMatch(three.out(), /one \/resume away/, "--continue goes back: no line");
+    await three.leave();
+  } finally {
+    killAll();
+    s.close();
+  }
+});

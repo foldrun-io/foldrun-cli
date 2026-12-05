@@ -34,7 +34,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKey } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -18209,6 +18209,23 @@ async function cancellablePrompt(question, cancel) {
   return cancellablePromptNow(question, cancel);
 }
 
+/** When the bell last rang: a burst of questions (file by file) rings once. */
+let bellAt = 0;
+/**
+ * The terminal's bell when the agent's turn waits on the person (FOL-745, tester 5 Dec 2026: "a sound so we know the
+ * work is stuck"): only in an interactive session at a terminal, at most once in 5 s, never while a script runs.
+ * `/status bell off` keeps it quiet.
+ */
+function ringForQuestion() {
+  if (!codeInteractive || !process.stdout.isTTY || process.env.TERM === "dumb") return false;
+  if (readCodePrefs().bell === false) return false;
+  const now = Date.now();
+  if (now - bellAt < 5_000) return false;
+  bellAt = now;
+  writeControl("\x07");
+  return true;
+}
+
 /** @param {string} question @param {any} cancel @returns {Promise<string | null>} */
 function cancellablePromptNow(question, cancel) {
   // Over the session's input line (FOL-434): a view of its own on the one reader — never the terminal's cooked
@@ -18224,7 +18241,7 @@ function cancellablePromptNow(question, cancel) {
     // Esc leaves it unanswered (null), as Ctrl-C and a withdrawn question do: every caller reads that as a no or as
     // "not answered here", never as an empty answer sent on (Codex).
     // Withdrawn while it waited for the pause: no view is taken for it (Codex).
-    return keyboard.typingPause().then(() => (withdrawn.signal.aborted ? { text: "", escaped: true, why: "abort" } : readLineRaw(question, keyboard.view({ label: "question" }), process.stdout, (seq) => writeControl(seq), { signal: withdrawn.signal, onInt: () => keyboard.sigint() }))).then((r) => {
+    return keyboard.typingPause().then(() => (withdrawn.signal.aborted ? { text: "", escaped: true, why: "abort" } : (cancel && ringForQuestion(), readLineRaw(question, keyboard.view({ label: "question" }), process.stdout, (seq) => writeControl(seq), { signal: withdrawn.signal, onInt: () => keyboard.sigint() })))).then((r) => {
       cancel?.onAsk?.delete(onCancel);
       return r.why === "enter" ? r.text : null;
     });
@@ -28861,6 +28878,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   }
   // Coming back to a conversation (FOL-576): where it stood, before the first prompt. Not for a script's turn.
   if (resumed && typeof flags.task !== "string" && readCodePrefs().recap !== false) await showRecap(s, url, flags);
+  // A plain start in a folder worked on today (FOL-744): the earlier conversation is one /resume away, said once.
+  else if (!resumed && typeof flags.task !== "string" && typeof flags.context !== "string") {
+    const line = lastHereLine(/** @type {any} */ (s).past, Date.now());
+    if (line) console.log(`  ${c.dim(line)}\n`);
+  }
   /** One turn, here or in the cloud: `said` is what the person typed (or what a command stands for). */
   /**
    * A turn, and — when it stopped because the plan's allowance is used —
@@ -29214,7 +29236,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     remember();
     // A long turn ends with the terminal's bell, for whoever looked away.
-    if (Date.now() - started > 20_000 && flags["no-beep"] !== true && process.stdout.isTTY) process.stdout.write("\u0007");
+    // Past the guard, which strips a BEL from any text: written with stdout.write it never rang (FOL-745).
+    if (Date.now() - started > 20_000 && flags["no-beep"] !== true && readCodePrefs().bell !== false && process.stdout.isTTY) writeControl("\u0007");
     prompt.files = folderFiles(dir);
     readOwn();
     prompt.slash = suggestions();
@@ -29732,7 +29755,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const last = s.applied?.at(-1);
         return { turns: rewindTurns(rewindOf(s)), patch: last ? `${last.files?.length ?? "its"} file${last.files?.length === 1 ? "" : "s"}${last.runId ? ` · run ${String(last.runId)}` : ""}` : undefined };
       }
-      if (cmd === "/status") return { recap: readCodePrefs().recap !== false, tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), line: readCodePrefs().statusLine !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
+      if (cmd === "/status") return { recap: readCodePrefs().recap !== false, bell: readCodePrefs().bell !== false, tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), line: readCodePrefs().statusLine !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
       if (cmd === "/todos") return { todos: Array.isArray(s.todos) ? s.todos : [] };
       if (cmd === "/setup mcp") {
         const m = await mcpOf(s).catch(() => null);
@@ -29884,8 +29907,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     // Words a command does not take are said back, never dropped (Codex).
-    if (name === "/status" && rest && !/^(?:line|jobs|attribution|compact|recap)(?:\s+(?:on|off))?$/i.test(rest)) {
-      say(`/status has no ${plainText(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off`);
+    if (name === "/status" && rest && !/^(?:line|jobs|attribution|compact|recap|bell)(?:\s+(?:on|off))?$/i.test(rest)) {
+      say(`/status has no ${plainText(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off · bell on|off`);
       continue;
     }
     if (name === "/sessions" && rest) {
@@ -30179,6 +30202,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (!want) say(`the recap is ${prefs.recap === false ? "off" : "on"} — where a conversation stood, on --continue and /resume · /status recap ${prefs.recap === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, recap: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else say(want === "on" ? "recap on — coming back to a conversation says where it stood" : "recap off — for you, in every folder");
+      continue;
+    }
+    if (name === "/status" && /^bell(\s|$)/i.test(rest)) {
+      // The terminal's bell when koder asks something during a turn (FOL-745): a choice of /status, as recap is.
+      const want = /^bell\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
+      const prefs = readCodePrefs();
+      if (!want) say(`the sound is ${prefs.bell === false ? "off" : "on"} — the terminal's bell when koder asks you something during a turn · /status bell ${prefs.bell === false ? "on" : "off"}`);
+      else if (!writeCodePrefs({ ...prefs, bell: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
+      else say(want === "on" ? "sound on — the terminal's bell rings when koder asks you something during a turn" : "sound off — for you, in every folder");
       continue;
     }
     if (name === "/status" && /^attribution(\s|$)/i.test(rest)) {
@@ -32334,6 +32366,13 @@ async function readCodeMessage(state, completer, s) {
     // None in the shared session: the private inbox is not polled, no auto-turn is reserved.
     const watching = s && !s.shared ? watchMessages(s, above, { onDue }) : undefined;
     if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
+      // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
+      // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
+      if (!pasting && search?.searching !== true && newlineKey(String(data))) {
+        menu?.erase();
+        write("\u0005\\\r");
+        return;
+      }
       if (menu?.key(data, write)) return;
       search.feed(data, write);
     });
