@@ -17694,7 +17694,7 @@ function patchPreview(/** @type {string} */ dir, /** @type {Buffer | string} */ 
   if (top.status !== 0 || pre.status !== 0) return { error: `${dir} is not in a git repository` };
   const root = top.stdout.replace(/\r?\n$/, "");
   const prefix = pre.stdout.replace(/\r?\n$/, "").replace(/\/$/, "");
-  const git = (/** @type {string[]} */ ...more) => spawnSync("git", ["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], { input: patch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const git = (/** @type {string[]} */ ...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) return { error: plainText(String(check.stderr || check.error?.message || "")).trim() };
   const odd = patchTypeProblems(String(patch));
@@ -17705,7 +17705,7 @@ function patchPreview(/** @type {string} */ dir, /** @type {Buffer | string} */ 
 /** `git apply <args>` reading a patch, from the repository's top as applyPatch runs it; null when the folder is in no repository or git cannot read it. */
 function gitReadPatch(/** @type {string} */ dir, /** @type {Buffer | string} */ patch, /** @type {string[]} */ args, /** @type {{ root: string, prefix: string } | null} */ place = gitPlace(dir)) {
   if (!place) return null;
-  const out = spawnSync("git", ["-C", place.root, "apply", ...(place.prefix ? [`--directory=${place.prefix}`] : []), ...args], { input: patch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const out = gitStdin(["-C", place.root, "apply", ...(place.prefix ? [`--directory=${place.prefix}`] : []), ...args], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return out.status !== 0 || out.error ? null : { out: String(out.stdout), prefix: place.prefix };
 }
 
@@ -18060,7 +18060,7 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
   // The patch goes to git on stdin, from memory: the bytes checked are the
   // bytes applied, and no file in a shared temp folder can be swapped or
   // aimed elsewhere in between (Codex).
-  const git = (...more) => spawnSync("git", ["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], { input: patch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const git = (...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) {
     const kept = keepPatch(patch, label);
@@ -18321,7 +18321,7 @@ function partStillToGo(dir, patch) {
   const pieces = patchSections(patchText(patch));
   const left = [];
   for (const piece of pieces) {
-    const name = spawnSync("git", ["-C", dir, "apply", "--numstat", "-z"], { input: patchBytes(piece), encoding: "utf8" });
+    const name = gitStdin(["-C", dir, "apply", "--numstat", "-z"], patchBytes(piece), { encoding: "utf8" });
     const file = numstatPaths(String(name.stdout ?? ""))[0];
     const index = /^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: \d+)?$/m.exec(piece);
     const mode = /^(?:new mode|new file mode) (100644|100755)$/m.exec(piece);
@@ -24814,7 +24814,7 @@ export function splitCloudPatch(patch, repos) {
   // Read in a repository the patch touches, checked to be the one sent: never one it leaves alone (Codex).
   const first = /** @type {CloudRepo} */ (repos.find((r) => r.rel === got.parts[0]?.rel) ?? repos[0]);
   if (!sameCloudRepo(first.dir, first.id)) return { problem: `the repository ${first.rel} was moved or replaced` };
-  const whole = spawnSync("git", ["-C", first.dir, "apply", "--numstat", "-z"], { input: patchBytes(text), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const whole = gitStdin(["-C", first.dir, "apply", "--numstat", "-z"], patchBytes(text), { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (whole.status !== 0 || whole.error) return { problem: "git could not read it" };
   const said = numstatPaths(String(whole.stdout)).sort();
   /** @type {string[]} */
@@ -24823,7 +24823,7 @@ export function splitCloudPatch(patch, repos) {
   for (const part of got.parts) {
     const repo = /** @type {CloudRepo} */ (repos.find((r) => r.rel === part.rel));
     const bytes = patchBytes(part.text);
-    const read = spawnSync("git", ["-C", repo.dir, "apply", "--numstat", "-z"], { input: bytes, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const read = gitStdin(["-C", repo.dir, "apply", "--numstat", "-z"], bytes, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     if (read.status !== 0 || read.error) return { problem: `git could not read its part for ${part.rel}` };
     const files = numstatPaths(String(read.stdout));
     if (files.length !== part.files.length) return { problem: `git reads ${files.length} files in its part for ${part.rel}, not ${part.files.length}` };
@@ -32554,7 +32554,7 @@ async function undoLastPatch(s) {
     return;
   }
   const prefix = String(pre.stdout).replace(/\r?\n$/, "").replace(/\/$/, "");
-  const git = (...more) => spawnSync("git", ["-C", root, "apply", "-R", ...(prefix ? [`--directory=${prefix}`] : []), ...more], { input: last.patch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const git = (...more) => gitStdin(["-C", root, "apply", "-R", ...(prefix ? [`--directory=${prefix}`] : []), ...more], last.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) {
     console.log(`  ${c.red("✗")} the folder has changed since that change was applied, so it cannot be taken back as a whole. git said:\n  ${plainText(String(check.stderr)).trim()}\n  ${c.dim(`the patch is at ${keepPatch(last.patch, last.runId)} — git apply -R takes back what still matches`)}\n`);
@@ -37909,4 +37909,47 @@ export function allowedHostsFlag(v) {
   if (v === true) throw new Error("which hosts? `--allowed-hosts preview-42.example.com,api.example.com` (or `none`)");
   const list = (Array.isArray(v) ? v : [v]).flatMap((x) => String(x).split(/[\s,]+/)).map((x) => x.trim()).filter(Boolean);
   return list.length === 1 && list[0].toLowerCase() === "none" ? [] : list;
+}
+
+/**
+ * git with `bytes` on its stdin, read from a file rather than a pipe. spawnSync's `input` left `git apply` waiting
+ * for the end of a large patch about 1 call in 150 on macOS (reproduced: 2 of 300 hung; async spawn and a file, 0 of
+ * 300), which hung `report <run> patch --apply` and the test suite with it. The file is made in a folder of its own
+ * (0700), opened, then removed before git starts: git reads the open file, and nothing can swap it or aim it
+ * elsewhere in between, so the bytes checked are still the bytes applied. Windows keeps the pipe (an open file is
+ * not removed there the same way).
+ * @param {string[]} args
+ * @param {Buffer | string} bytes
+ * @param {import("node:child_process").SpawnSyncOptionsWithStringEncoding} opts
+ */
+function gitStdin(args, bytes, opts) {
+  const piped = () => spawnSync("git", args, { ...opts, input: bytes });
+  if (process.platform === "win32") return piped();
+  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  /** @type {number | undefined} */
+  let fd;
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-stdin-"));
+    const file = path.join(dir, "in");
+    try {
+      fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+      // Its name goes before a byte is written: a file that cannot be removed takes the pipe, and no patch stays on disk (Codex).
+      fs.unlinkSync(file);
+    } finally {
+      // The folder is only tidied: one that cannot be removed (NFS keeps an open file's name) is left behind, empty of the patch.
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {}
+    }
+    for (let at = 0; at < buf.length; ) at += fs.writeSync(fd, buf, at, buf.length - at, at);
+  } catch {
+    // No room or no right to write in the temp folder: the pipe, as before, rather than no patch at all (Codex).
+    if (fd !== undefined) fs.closeSync(fd);
+    return piped();
+  }
+  try {
+    return spawnSync("git", args, { ...opts, stdio: [fd, "pipe", "pipe"] });
+  } finally {
+    fs.closeSync(fd);
+  }
 }
