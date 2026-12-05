@@ -1977,20 +1977,29 @@ export function newlineKey(chunk) {
   return /^(?:\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~)$/.test(chunk);
 }
 
+/** The new-line keys newlineKey reads, as they appear inside a read. */
+const NEWLINE_KEYS = /\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~/g;
+
 /**
- * A read that ends in a new-line key, with what was typed just before it in the same read (a terminal or ssh may join
- * quick keys into one read, Codex): the bytes before the key (empty for the key alone), or null for anything else.
- * Bytes, not text: a character cut between two reads is put together by the prompt's own decoder (Codex). Only plain
- * text may come before it (no Return, line feed, escape or other control byte), so a paste without marks never matches.
+ * A read that holds new-line keys among plain typing (a terminal or ssh may join quick keys into one read, Codex):
+ * the same bytes with each key made "end of line, \\, Enter" (Ctrl-E \\ CR), which readline takes as a line that goes
+ * on — or null when there is no such key, or anything else in the read is not plain text (a Return, another escape
+ * sequence or control byte: a paste without marks, an arrow), which then reaches readline as it came. Bytes, not
+ * text: a character cut between two reads is put together by the prompt's own decoder (Codex).
  * @param {Buffer} data
  * @returns {Buffer | null}
  */
-export function newlineSplit(data) {
-  const tail = /(?:\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~)$/.exec(data.subarray(Math.max(0, data.length - 12)).toString("latin1"));
-  if (!tail) return null;
-  const before = data.subarray(0, data.length - tail[0].length);
-  for (const b of before) if (b < 0x20 || b === 0x7f) return null;
-  // C1 controls are U+0080–U+009F: two bytes in UTF-8, 0xC2 then 0x80–0x9F.
-  for (let i = 0; i + 1 < before.length; i++) if (before[i] === 0xc2 && before[i + 1] >= 0x80 && before[i + 1] <= 0x9f) return null;
-  return before;
+export function newlineKeys(data) {
+  const text = data.toString("latin1");
+  const parts = text.split(NEWLINE_KEYS);
+  if (parts.length < 2) return null;
+  for (const part of parts) {
+    for (let i = 0; i < part.length; i++) {
+      const b = part.charCodeAt(i);
+      if (b < 0x20 || b === 0x7f) return null;
+      // C1 controls are U+0080–U+009F: two bytes in UTF-8, 0xC2 then 0x80–0x9F.
+      if (b === 0xc2 && i + 1 < part.length && part.charCodeAt(i + 1) >= 0x80 && part.charCodeAt(i + 1) <= 0x9f) return null;
+    }
+  }
+  return Buffer.from(parts.join("\u0005\\\r"), "latin1");
 }

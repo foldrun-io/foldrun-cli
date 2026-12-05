@@ -12,23 +12,25 @@ import path from "node:path";
 import { serve, signIn } from "./fake-platform.ts";
 import { hasPty } from "./pty-support.ts";
 import { WS, repo, onTerminal, modelSse } from "./shared-pty-support.ts";
-import { newlineKey, newlineSplit } from "../src/code-session.mjs";
+import { newlineKey, newlineKeys } from "../src/code-session.mjs";
 
 test("newlineKey: Option/Alt+Enter, Shift+Enter (CSI u, modifyOtherKeys) and Ctrl+J; never Enter, a paste or text", () => {
   for (const k of ["\x1b\r", "\x1b\n", "\n", "\x1b[13;2u", "\x1b[13;3u", "\x1b[27;2;13~", "\x1b[27;3;13~"]) assert.equal(newlineKey(k), true, JSON.stringify(k));
   for (const k of ["\r", "a\n", "\n\n", "abc", "\x1b", "\x1b[13;5u", "\x1b[200~\n\x1b[201~", ""]) assert.equal(newlineKey(k), false, JSON.stringify(k));
 });
 
-test("newlineSplit: the bytes typed in the same read before the key come first; a paste or anything else is not a new line (Codex)", () => {
-  const split = (x: string | Buffer) => newlineSplit(Buffer.isBuffer(x) ? x : Buffer.from(x, "utf8"))?.toString("utf8") ?? null;
-  assert.equal(split("\x1b\r"), "");
-  assert.equal(split("first line\n"), "first line");
-  assert.equal(split("first line\x1b\r"), "first line");
-  assert.equal(split("سلام\x1b[13;2u"), "سلام");
+test("newlineKeys: every new-line key in a read becomes end-of-line, \\, Enter, the text around it kept; a paste or anything else is left alone (Codex)", () => {
+  const keys = (x: string | Buffer) => newlineKeys(Buffer.isBuffer(x) ? x : Buffer.from(x, "utf8"))?.toString("utf8") ?? null;
+  const NL = "\u0005\\\r";
+  assert.equal(keys("\x1b\r"), NL);
+  assert.equal(keys("first line\n"), `first line${NL}`);
+  assert.equal(keys("first\nsecond"), `first${NL}second`);
+  assert.equal(keys("a\x1b\rb\x1b[13;2uc"), `a${NL}b${NL}c`);
+  assert.equal(keys("سلام\x1b[27;2;13~"), `سلام${NL}`);
   // The rest of a character cut across two reads, then the key: its bytes kept whole for the decoder.
   const e = Buffer.from("é", "utf8");
-  assert.deepEqual(newlineSplit(Buffer.concat([e.subarray(1), Buffer.from("x\n")])), Buffer.concat([e.subarray(1), Buffer.from("x")]));
-  for (const k of ["first line\r", "a\nb\n", "a\x1b[Db\n", "\x1b[200~a\n", "a\tb\n", "a\u0085b\n", "abc"]) assert.equal(split(k), null, JSON.stringify(k));
+  assert.deepEqual(newlineKeys(Buffer.concat([e.subarray(1), Buffer.from("x\n")])), Buffer.concat([e.subarray(1), Buffer.from(`x${NL}`, "latin1")]));
+  for (const k of ["first line\r", "a\rb\n", "a\x1b[Db\n", "\x1b[200~a\n", "a\tb\n", "a\u0085b\n", "abc", ""]) assert.equal(keys(k), null, JSON.stringify(k));
 });
 
 async function platform(d: string, opts: { write?: boolean } = {}) {
@@ -106,6 +108,28 @@ test("text and Ctrl+J in one read (keys joined by the terminal): still a new lin
     t.send("\r");
     await t.until(/Done here\./, 0, 20_000);
     assert.match(userText(bodies[0]), /first line\nsecond line/);
+    await t.leave();
+  } finally {
+    killAll();
+    s.close();
+  }
+});
+
+test("text, Ctrl+J and more text in one read: the text after the key stays on the new line, nothing sent (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform(d);
+  try {
+    const t = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await t.until(/❯ /, 0, 30_000);
+    t.send("first\nsec");
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(bodies.length, 0, "the joined read sent nothing");
+    t.send("ond");
+    await new Promise((r) => setTimeout(r, 120));
+    t.send("\r");
+    await t.until(/Done here\./, 0, 20_000);
+    assert.equal(userText(bodies[0]), "first\nsecond");
     await t.leave();
   } finally {
     killAll();

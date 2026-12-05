@@ -34,7 +34,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineSplit } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -11785,6 +11785,8 @@ async function askAtTerminal(q, prompt, signal) {
   // Not while the person is typing on the input line: shown after a pause, its choices included (Codex, FOL-434).
   await keyboard.typingPause();
   if (signal?.aborted) return null;
+  // The bell as the question opens, a list of choices or a line (Codex, FOL-745); the line's own ring then waits 5 s.
+  ringForQuestion();
   // The question once, after a ? (owner, 2 Dec 2026: "● Ask you" then "? the agent asks you:" said it twice); who asks only when it is not the agent itself.
   if (q.who) console.log(`  ${c.grey(`${plainText(q.who)} asks:`)}`);
   const width = Math.max(20, (process.stdout.columns || 80) - 6);
@@ -32371,12 +32373,12 @@ async function readCodeMessage(state, completer, s) {
     if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
       // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
       // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
-      const before = !pasting && search?.searching !== true ? newlineSplit(Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8")) : null;
-      if (before !== null) {
+      const keyed = !pasting && search?.searching !== true ? newlineKeys(Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8")) : null;
+      if (keyed) {
         menu?.erase();
-        // What was typed in the same read first, through the search's decoder (a character cut across two reads
-        // is put together there), then the new line (Codex).
-        search.feed(Buffer.concat([before, Buffer.from("\u0005\\\r")]), write);
+        // Every new-line key in the read made "end of line, \, Enter", the text around them kept in order, through
+        // the search's decoder (a character cut across two reads is put together there) (Codex).
+        search.feed(keyed, write);
         return;
       }
       if (menu?.key(data, write)) return;
@@ -32495,7 +32497,8 @@ async function readCodeMessage(state, completer, s) {
     let burst = 0;
     const awaitEnter = () => {
       rl.setPrompt(c.dim("    … "));
-      rl.prompt();
+      // The cursor stays where it is: text that came after a new-line key in the same read is on this line (Codex).
+      rl.prompt(true);
       prompted = true;
     };
     const schedule = () => {
