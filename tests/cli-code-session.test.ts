@@ -233,7 +233,8 @@ test("the status line under the prompt (FOL-269): the conversation, its id and w
     t.send("/rename fix login\r");
     at = await t.until(/fix login · code-me · cloud/, at);
     t.send("/status line off\r");
-    at = await t.until(/status line off/, at);
+    // Its answer, not the typed line: Enter is a key of its own, so the line under the typed words is drawn before it.
+    at = await t.until(/status line off — for you/, at);
     await new Promise((r) => setTimeout(r, 300));
     assert.doesNotMatch(t.out().slice(at), /fix login · code-me/, `off is off: ${JSON.stringify(t.out().slice(at - 300))}`);
     t.send("/status line on\r");
@@ -2380,7 +2381,8 @@ test("--local: a reply cut off at the output limit says so, is shown, and the ne
     try {
       let at = await t.until(/\w ❯ /);
       t.send("plan it\r");
-      at = await t.until(/cut off at the output limit[\s\S]*Here is the first half of the pla[\s\S]*✗ not finished/, at);
+      // The words stream as they come, so the cut-off note is under them.
+      at = await t.until(/Here is the first half of the pla[\s\S]*cut off at the output limit[\s\S]*✗ not finished/, at);
       assert.doesNotMatch(t.out().slice(0, at), /✓ done/, "a cut-off reply is not a finished one");
       at = await t.until(/\w ❯ /, at);
       t.send("continue\r");
