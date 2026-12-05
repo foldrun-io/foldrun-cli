@@ -34,7 +34,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -2451,9 +2451,10 @@ function promptHidden(question) {
 
 /** Read a line with normal echo — for the non-secret halves of a config. A question over the session's input line
  *  when there is one (FOL-434): what is typed there stays, and comes back after. */
-async function promptVisible(question) {
+/** @param {string} question @param {{ ring?: boolean }} [o] ring: the question holds a turn or waits on the person (FOL-745) */
+async function promptVisible(question, o = {}) {
   holdReadyTicker();
-  return promptVisibleNow(question);
+  return promptVisibleNow(question, o.ring === true);
 }
 
 /**
@@ -2611,11 +2612,13 @@ async function promptMenuAnswer(/** @type {string} */ question) {
   return readLineRaw(question, keysFor(), process.stdout, (seq) => writeControl(seq));
 }
 
-/** @param {string} question @returns {Promise<string>} */
-function promptVisibleNow(question) {
+/** @param {string} question @param {boolean} [ring] the bell as the question opens (FOL-745) @returns {Promise<string>} */
+function promptVisibleNow(question, ring = false) {
   // Over the session's input line: a question of its own, raw, never the terminal's cooked line (FOL-434).
-  if (keyboard.on) return keyboard.typingPause().then(() => readLineRaw(question, keyboard.view({ label: "question" }), process.stdout, (seq) => writeControl(seq), { onInt: () => keyboard.sigint() })).then((r) => (r.escaped ? "" : r.text));
+  // The bell after the pause in the typing, as the question opens: one wait, so an answer goes to the question (Codex).
+  if (keyboard.on) return keyboard.typingPause().then(() => (ring && ringForQuestion(), readLineRaw(question, keyboard.view({ label: "question" }), process.stdout, (seq) => writeControl(seq), { onInt: () => keyboard.sigint() }))).then((r) => (r.escaped ? "" : r.text));
   return new Promise((resolve) => {
+    if (ring) ringForQuestion();
     process.stdout.write(question);
     const { stdin } = process;
     stdin.resume();
@@ -11782,6 +11785,8 @@ async function askAtTerminal(q, prompt, signal) {
   // Not while the person is typing on the input line: shown after a pause, its choices included (Codex, FOL-434).
   await keyboard.typingPause();
   if (signal?.aborted) return null;
+  // The bell as the question opens, a list of choices or a line (Codex, FOL-745); the line's own ring then waits 5 s.
+  ringForQuestion();
   // The question once, after a ? (owner, 2 Dec 2026: "● Ask you" then "? the agent asks you:" said it twice); who asks only when it is not the agent itself.
   if (q.who) console.log(`  ${c.grey(`${plainText(q.who)} asks:`)}`);
   const width = Math.max(20, (process.stdout.columns || 80) - 6);
@@ -12937,7 +12942,7 @@ async function answerBudgetGate(run, flags) {
     return (await decide("reject", { reason: "nobody to ask" })) ? "stopped" : "stuck";
   }
   for (;;) {
-    const answer = (await promptVisible(`  continue with more (an amount in ${gate.creditsPerUsd > 0 ? "credits" : "USD"}), once (o), or stop (s)? `)).trim().toLowerCase();
+    const answer = (await promptVisible(`  continue with more (an amount in ${gate.creditsPerUsd > 0 ? "credits" : "USD"}), once (o), or stop (s)? `, { ring: true })).trim().toLowerCase();
     if (/^s(top)?$/.test(answer)) {
       if (await decide("reject")) return "stopped";
       continue;
@@ -18209,6 +18214,23 @@ async function cancellablePrompt(question, cancel) {
   return cancellablePromptNow(question, cancel);
 }
 
+/** When the bell last rang: a burst of questions (file by file) rings once. */
+let bellAt = 0;
+/**
+ * The terminal's bell when the agent's turn waits on the person (FOL-745, tester 5 Dec 2026: "a sound so we know the
+ * work is stuck"): only in an interactive session at a terminal, at most once in 5 s, never while a script runs.
+ * `/status bell off` keeps it quiet.
+ */
+function ringForQuestion() {
+  if (!codeInteractive || !process.stdout.isTTY || process.env.TERM === "dumb") return false;
+  if (readCodePrefs().bell === false) return false;
+  const now = Date.now();
+  if (now - bellAt < 5_000) return false;
+  bellAt = now;
+  writeControl("\x07");
+  return true;
+}
+
 /** @param {string} question @param {any} cancel @returns {Promise<string | null>} */
 function cancellablePromptNow(question, cancel) {
   // Over the session's input line (FOL-434): a view of its own on the one reader — never the terminal's cooked
@@ -18224,7 +18246,7 @@ function cancellablePromptNow(question, cancel) {
     // Esc leaves it unanswered (null), as Ctrl-C and a withdrawn question do: every caller reads that as a no or as
     // "not answered here", never as an empty answer sent on (Codex).
     // Withdrawn while it waited for the pause: no view is taken for it (Codex).
-    return keyboard.typingPause().then(() => (withdrawn.signal.aborted ? { text: "", escaped: true, why: "abort" } : readLineRaw(question, keyboard.view({ label: "question" }), process.stdout, (seq) => writeControl(seq), { signal: withdrawn.signal, onInt: () => keyboard.sigint() }))).then((r) => {
+    return keyboard.typingPause().then(() => (withdrawn.signal.aborted ? { text: "", escaped: true, why: "abort" } : (cancel && ringForQuestion(), readLineRaw(question, keyboard.view({ label: "question" }), process.stdout, (seq) => writeControl(seq), { signal: withdrawn.signal, onInt: () => keyboard.sigint() })))).then((r) => {
       cancel?.onAsk?.delete(onCancel);
       return r.why === "enter" ? r.text : null;
     });
@@ -18642,7 +18664,7 @@ async function messagesForTurn(s, interactive) {
   // (Codex, 19 Nov 2026).
   if (interactive && process.stdin.isTTY) {
     const byYes = bypassYes(s, "include them in this turn?");
-    const answer = byYes ? "y" : (await promptVisible(`  include ${shown.length === 1 ? "it" : `these ${shown.length}`} in this turn? [y/N] `)).trim();
+    const answer = byYes ? "y" : (await promptVisible(`  include ${shown.length === 1 ? "it" : `these ${shown.length}`} in this turn? [y/N] `, { ring: true })).trim();
     yes = /^y(es)?$/i.test(answer);
     if (yes && !byYes) pinTrust(s, shown);
   } else {
@@ -24016,7 +24038,7 @@ async function localMessagesBlock(/** @type {any} */ s) {
     // A script's turn (-p): no one to ask — `--include-messages` is its yes for this turn, kept nowhere (no trust pinned).
     const scripted = Boolean(s.headless);
     const byYes = !scripted && bypassYes(s, "include them in this turn?");
-    const answer = scripted ? (s.flags?.["include-messages"] === true ? "y" : "n") : byYes ? "y" : (await promptVisible(`  include ${ask.length === 1 ? "it" : `these ${ask.length}`} in this turn? [y/N] `)).trim();
+    const answer = scripted ? (s.flags?.["include-messages"] === true ? "y" : "n") : byYes ? "y" : (await promptVisible(`  include ${ask.length === 1 ? "it" : `these ${ask.length}`} in this turn? [y/N] `, { ring: true })).trim();
     fromAsk = /^y(es)?$/i.test(answer);
     if (scripted) console.log(`  ${c.dim(fromAsk ? "in this turn (--include-messages)" : "not included — --include-messages includes them")}`);
     // A person's own yes pins a trust; bypass's or a script's yes is used once and kept nowhere (FOL-411, Codex).
@@ -28861,6 +28883,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   }
   // Coming back to a conversation (FOL-576): where it stood, before the first prompt. Not for a script's turn.
   if (resumed && typeof flags.task !== "string" && readCodePrefs().recap !== false) await showRecap(s, url, flags);
+  // A plain start in a folder worked on today (FOL-744): the earlier conversation is one /resume away, said once.
+  else if (!resumed && typeof flags.task !== "string" && typeof flags.context !== "string") {
+    const line = lastHereLine(/** @type {any} */ (s).past, Date.now());
+    if (line) console.log(`  ${c.dim(line)}\n`);
+  }
   /** One turn, here or in the cloud: `said` is what the person typed (or what a command stands for). */
   /**
    * A turn, and — when it stopped because the plan's allowance is used —
@@ -28962,7 +28989,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     let at = Date.parse(plan.freeAt);
     const when = () => new Date(at).toLocaleString();
     const ceilingSaid = where === "local" ? ` ${c.dim("(y 2: stop that turn at about $2, an estimate at listed prices)")}` : "";
-    const typed = bypassYes(s, "wait here and carry on?") ? "y" : await promptVisible(`  ${c.bold(c.white(`wait here and carry on at ${when()}`))}${c.grey(`, in ${waitLeft(at - Date.now())}? [y/N]`)}${ceilingSaid} `);
+    const typed = bypassYes(s, "wait here and carry on?") ? "y" : await promptVisible(`  ${c.bold(c.white(`wait here and carry on at ${when()}`))}${c.grey(`, in ${waitLeft(at - Date.now())}? [y/N]`)}${ceilingSaid} `, { ring: true });
     const go = waitAnswer(typed);
     if (!go) {
       console.log("");
@@ -29100,7 +29127,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // A bypass yes sends them this time and keeps nothing (Codex): a retry after bypass ends asks again.
         const byYes = bypassYes(s, "send those answers and the todo list along?");
         if (byYes) for (const e of waiting) sharedNow.add(e);
-        const yes = byYes || /^y(es)?$/i.test((await promptVisible("    send those answers and the todo list along? [y/N] (no: the cloud agent gets your message without them) ")).trim());
+        const yes = byYes || /^y(es)?$/i.test((await promptVisible("    send those answers and the todo list along? [y/N] (no: the cloud agent gets your message without them) ", { ring: true })).trim());
         if (!byYes) for (const e of waiting) e.share = yes;
         if (!yes && Array.isArray(s.todos) && s.todos.length) s.todosWithheld = true;
         remember();
@@ -29214,7 +29241,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     remember();
     // A long turn ends with the terminal's bell, for whoever looked away.
-    if (Date.now() - started > 20_000 && flags["no-beep"] !== true && process.stdout.isTTY) process.stdout.write("\u0007");
+    // Past the guard, which strips a BEL from any text: written with stdout.write it never rang (FOL-745).
+    if (Date.now() - started > 20_000 && flags["no-beep"] !== true && readCodePrefs().bell !== false && process.stdout.isTTY) writeControl("\u0007");
     prompt.files = folderFiles(dir);
     readOwn();
     prompt.slash = suggestions();
@@ -29732,7 +29760,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const last = s.applied?.at(-1);
         return { turns: rewindTurns(rewindOf(s)), patch: last ? `${last.files?.length ?? "its"} file${last.files?.length === 1 ? "" : "s"}${last.runId ? ` · run ${String(last.runId)}` : ""}` : undefined };
       }
-      if (cmd === "/status") return { recap: readCodePrefs().recap !== false, tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), line: readCodePrefs().statusLine !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
+      if (cmd === "/status") return { recap: readCodePrefs().recap !== false, bell: readCodePrefs().bell !== false, tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), line: readCodePrefs().statusLine !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
       if (cmd === "/todos") return { todos: Array.isArray(s.todos) ? s.todos : [] };
       if (cmd === "/setup mcp") {
         const m = await mcpOf(s).catch(() => null);
@@ -29884,8 +29912,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     // Words a command does not take are said back, never dropped (Codex).
-    if (name === "/status" && rest && !/^(?:line|jobs|attribution|compact|recap)(?:\s+(?:on|off))?$/i.test(rest)) {
-      say(`/status has no ${plainText(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off`);
+    if (name === "/status" && rest && !/^(?:line|jobs|attribution|compact|recap|bell)(?:\s+(?:on|off))?$/i.test(rest)) {
+      say(`/status has no ${plainText(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off · bell on|off`);
       continue;
     }
     if (name === "/sessions" && rest) {
@@ -30179,6 +30207,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (!want) say(`the recap is ${prefs.recap === false ? "off" : "on"} — where a conversation stood, on --continue and /resume · /status recap ${prefs.recap === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, recap: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else say(want === "on" ? "recap on — coming back to a conversation says where it stood" : "recap off — for you, in every folder");
+      continue;
+    }
+    if (name === "/status" && /^bell(\s|$)/i.test(rest)) {
+      // The terminal's bell when koder asks something during a turn (FOL-745): a choice of /status, as recap is.
+      const want = /^bell\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
+      const prefs = readCodePrefs();
+      if (!want) say(`the sound is ${prefs.bell === false ? "off" : "on"} — the terminal's bell when koder asks you something during a turn · /status bell ${prefs.bell === false ? "on" : "off"}`);
+      else if (!writeCodePrefs({ ...prefs, bell: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
+      else say(want === "on" ? "sound on — the terminal's bell rings when koder asks you something during a turn" : "sound off — for you, in every folder");
       continue;
     }
     if (name === "/status" && /^attribution(\s|$)/i.test(rest)) {
@@ -32188,7 +32225,7 @@ async function messagesAtPrompt(/** @type {any} */ s) {
   console.log(`\n  ${c.amber(`${shown.length} message${shown.length === 1 ? "" : "s"} from other sessions`)}`);
   for (const m of shown) console.log(sessionMessageLine(m));
   const byYes = bypassYes(s, "take them into a turn?");
-  const yes = byYes || /^y(es)?$/i.test((await promptVisible(`  take ${shown.length === 1 ? "it" : `these ${shown.length}`} into a turn now? [y/N] `)).trim());
+  const yes = byYes || /^y(es)?$/i.test((await promptVisible(`  take ${shown.length === 1 ? "it" : `these ${shown.length}`} into a turn now? [y/N] `, { ring: true })).trim());
   if (!yes) {
     console.log(`  ${c.dim("left waiting — /sessions read lists them")}\n`);
     return false;
@@ -32333,7 +32370,23 @@ async function readCodeMessage(state, completer, s) {
     };
     // None in the shared session: the private inbox is not polled, no auto-turn is reserved.
     const watching = s && !s.shared ? watchMessages(s, above, { onDue }) : undefined;
+    /** The last read ended in a Return: a line feed first in the next is its CR LF pair (Codex). */
+    let afterCr = false;
     if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
+      // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
+      // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
+      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+      // A line feed that ends a CR LF cut across two reads (a paste with no marks) is that Return's, not Ctrl+J (Codex).
+      const pairedLf = afterCr && bytes[0] === 0x0a;
+      afterCr = bytes.length > 0 && bytes[bytes.length - 1] === 0x0d;
+      const keyed = !pasting && !pairedLf && search?.searching !== true ? newlineKeys(bytes) : null;
+      if (keyed) {
+        menu?.erase();
+        // Every new-line key in the read made "end of line, \, Enter", the text around them kept in order, through
+        // the search's decoder (a character cut across two reads is put together there) (Codex).
+        search.feed(keyed, write);
+        return;
+      }
       if (menu?.key(data, write)) return;
       search.feed(data, write);
     });
@@ -32450,7 +32503,8 @@ async function readCodeMessage(state, completer, s) {
     let burst = 0;
     const awaitEnter = () => {
       rl.setPrompt(c.dim("    … "));
-      rl.prompt();
+      // The cursor stays where it is: text that came after a new-line key in the same read is on this line (Codex).
+      rl.prompt(true);
       prompted = true;
     };
     const schedule = () => {

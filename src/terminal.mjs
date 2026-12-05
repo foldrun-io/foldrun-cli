@@ -351,8 +351,9 @@ export function writeExact(chunk, stream = process.stdout) {
 // the cursor hidden and shown again around the working line, and put at a
 // column of its input line (FOL-348); erase to the
 // row's end and synchronized output (DEC 2026), so the working rows are
-// drawn over in place, never cleared to a blank frame first.
-const OUR_CONTROLS = /^(?:\r|\u001b\[2K|\u001b\[K|\u001b\[\?2004[hl]|\u001b\[\?2026[hl]|\u001b\[\?25[hl]|\u001b\[\d{1,2}A|\u001b\[\d{1,3}C|\u001b\[J)+$/;
+// drawn over in place, never cleared to a blank frame first. BEL: the bell koder rings itself when a turn ends or
+// waits on the person (FOL-745); the guard strips one from any text, so it rang only through here.
+const OUR_CONTROLS = /^(?:\r|\u0007|\u001b\[2K|\u001b\[K|\u001b\[\?2004[hl]|\u001b\[\?2026[hl]|\u001b\[\?25[hl]|\u001b\[\d{1,2}A|\u001b\[\d{1,3}C|\u001b\[J)+$/;
 
 /**
  * One of the CLI's own terminal controls (OUR_CONTROLS), past the guard —

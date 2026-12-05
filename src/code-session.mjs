@@ -48,7 +48,7 @@ export const CODE_GROUPS = [
     ["/queue [rm <n>|clear]", "messages waiting for the turn to end — while a turn runs, type one and press Tab; they are sent in order, each after the turn before it finished"],
   ] },
   { group: "Status", commands: [
-    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|line on|off|jobs on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the account — reports: whether a crash is sent to the foldrun team at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
+    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|line on|off|jobs on|off|attribution on|off|recap on|off|bell on|off]", "this session: turns, model, where it works, the account — reports: whether a crash is sent to the foldrun team at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
     ["/sessions [list|jobs [stop <n>]|send <id> <text>|read|trust <id>|untrust <id>]", "jobs: what runs now, numbered — each sub-agent (here or in the cloud), cloud job and background command, where it runs and for how long; jobs stop <n> stops one agent or cloud job while the turn goes on; then this session's cloud jobs, each with its run id, state, age and last event, and where a patch that did not apply was kept; this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
@@ -308,7 +308,7 @@ export function commandMenu(name, st) {
       // One command for what the session is, has spent and holds (FOL-263: /cost, /usage, /context went in).
       return {
         title: "This session",
-        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off types it straight away",
+        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off · bell on|off types it straight away",
         choices: [
           { v: "/status", name: "The session", note: "turns, model, where it works, the account" },
           { v: "/status cost", name: "What it spent", note: "turns here and in the cloud" },
@@ -321,6 +321,7 @@ export function commandMenu(name, st) {
           { v: st.jobs === false ? "/status jobs on" : "/status jobs off", name: st.jobs === false ? "Background jobs on" : "Background jobs off", note: "a row each, with a spinner, under the working line" },
           { v: st.attribution === false ? "/status attribution on" : "/status attribution off", name: st.attribution === false ? "koder's mark on" : "koder's mark off", note: "Co-Authored-By: koder on commits, a koder line on pull requests and issues" },
           { v: st.recap === false ? "/status recap on" : "/status recap off", name: st.recap === false ? "Recap on" : "Recap off", note: "where it stood, when you come back to a conversation" },
+          { v: st.bell === false ? "/status bell on" : "/status bell off", name: st.bell === false ? "Sound on" : "Sound off", note: "the terminal's bell when koder asks you something during a turn" },
         ],
         tick: null,
         start: "/status",
@@ -1748,7 +1749,7 @@ export const sameName = (/** @type {string} */ a, /** @type {string} */ b) =>
 
 const prefsFile = () => path.join(configDir(), "code-prefs.json");
 
-/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", accent?: string, tips?: boolean, idleCompact?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, recap?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, commandMaxMs?: number, background?: boolean, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
+/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", accent?: string, tips?: boolean, idleCompact?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, recap?: boolean, bell?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, commandMaxMs?: number, background?: boolean, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
 
 /** Only the kinds and choices foldrun knows, from a file a person may have edited. @param {unknown} v */
 function filesPref(v) {
@@ -1840,7 +1841,7 @@ export function setCrashReports(on) {
 export function readCodePrefs() {
   try {
     const doc = JSON.parse(fs.readFileSync(prefsFile(), "utf8"));
-    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(typeof doc.accent === "string" && /^(#?[0-9a-f]{3}|#?[0-9a-f]{6}|[a-z]{1,12})$/i.test(doc.accent) ? { accent: doc.accent.toLowerCase() } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.idleCompact === false ? { idleCompact: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.recap === false ? { recap: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && ((doc.turnSteps >= 5 && doc.turnSteps <= 99999) || doc.turnSteps === 0) ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(Number.isInteger(doc.commandMaxMs) && doc.commandMaxMs >= COMMAND_MS_MIN && doc.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: doc.commandMaxMs } : {}), ...(doc.background === false ? { background: false } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(typeof doc.accent === "string" && /^(#?[0-9a-f]{3}|#?[0-9a-f]{6}|[a-z]{1,12})$/i.test(doc.accent) ? { accent: doc.accent.toLowerCase() } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.idleCompact === false ? { idleCompact: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.recap === false ? { recap: false } : {}), ...(doc.bell === false ? { bell: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && ((doc.turnSteps >= 5 && doc.turnSteps <= 99999) || doc.turnSteps === 0) ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(Number.isInteger(doc.commandMaxMs) && doc.commandMaxMs >= COMMAND_MS_MIN && doc.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: doc.commandMaxMs } : {}), ...(doc.background === false ? { background: false } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
   } catch {
     return {};
   }
@@ -1850,7 +1851,7 @@ export function readCodePrefs() {
 export function writeCodePrefs(prefs) {
   try {
     fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(typeof prefs.accent === "string" && prefs.accent !== "mono" ? { accent: prefs.accent } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.idleCompact === false ? { idleCompact: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.recap === false ? { recap: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && ((prefs.turnSteps >= 5 && prefs.turnSteps <= 99999) || prefs.turnSteps === 0) ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(typeof prefs.commandMaxMs === "number" && Number.isInteger(prefs.commandMaxMs) && prefs.commandMaxMs >= COMMAND_MS_MIN && prefs.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: prefs.commandMaxMs } : {}), ...(prefs.background === false ? { background: false } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(typeof prefs.accent === "string" && prefs.accent !== "mono" ? { accent: prefs.accent } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.idleCompact === false ? { idleCompact: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.recap === false ? { recap: false } : {}), ...(prefs.bell === false ? { bell: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && ((prefs.turnSteps >= 5 && prefs.turnSteps <= 99999) || prefs.turnSteps === 0) ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(typeof prefs.commandMaxMs === "number" && Number.isInteger(prefs.commandMaxMs) && prefs.commandMaxMs >= COMMAND_MS_MIN && prefs.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: prefs.commandMaxMs } : {}), ...(prefs.background === false ? { background: false } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
     return true;
   } catch {
     return false;
@@ -1944,4 +1945,61 @@ export function marginLines(text, width = Infinity) {
   }
   while (out.length && out[out.length - 1] === "") out.pop();
   return out;
+}
+
+/**
+ * The line a fresh session shows when this folder has a conversation from the last day (FOL-744, tester 5 Dec 2026):
+ * a plain start is a new conversation, and "continue" typed into it reaches a model that knows nothing of the last
+ * one. Null when there is none that recent, or its time cannot be read.
+ * @param {Array<{ said?: unknown, at?: unknown }> | undefined} past newest first
+ * @param {number} now
+ */
+export function lastHereLine(past, now) {
+  const last = Array.isArray(past) ? past[0] : undefined;
+  const at = typeof last?.at === "string" ? Date.parse(last.at) : NaN;
+  if (!last || !Number.isFinite(at) || now - at < 0 || now - at > 86_400_000) return null;
+  const said = String(last.said ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!said) return null;
+  const mins = Math.round((now - at) / 60_000);
+  const when = mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+  const name = [...said].length > 48 ? `${[...said].slice(0, 47).join("")}…` : said;
+  return `a new conversation · your last one here, "${name}" (${when}), is one /resume away`;
+}
+
+/**
+ * A key that starts a new line in the prompt rather than sending it (FOL-746, tester 5 Dec 2026): Option/Alt+Enter
+ * (ESC then Return, where the terminal sends Option as Meta), Shift+ or Alt+Enter as terminals with extended keys
+ * report them (CSI u, xterm's modifyOtherKeys), and Ctrl+J (a lone line feed: Enter itself sends a carriage return in
+ * raw mode), which works in every terminal. Only a read that is exactly that key: a paste never matches.
+ * @param {string} chunk
+ */
+export function newlineKey(chunk) {
+  return /^(?:\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~)$/.test(chunk);
+}
+
+/** The new-line keys newlineKey reads, as they appear inside a read. */
+const NEWLINE_KEYS = /\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~/g;
+
+/**
+ * A read that holds new-line keys among plain typing (a terminal or ssh may join quick keys into one read, Codex):
+ * the same bytes with each key made "end of line, \\, Enter" (Ctrl-E \\ CR), which readline takes as a line that goes
+ * on — or null when there is no such key, or anything else in the read is not plain text (a Return, another escape
+ * sequence or control byte: a paste without marks, an arrow), which then reaches readline as it came. Bytes, not
+ * text: a character cut between two reads is put together by the prompt's own decoder (Codex).
+ * @param {Buffer} data
+ * @returns {Buffer | null}
+ */
+export function newlineKeys(data) {
+  const text = data.toString("latin1");
+  const parts = text.split(NEWLINE_KEYS);
+  if (parts.length < 2) return null;
+  for (const part of parts) {
+    for (let i = 0; i < part.length; i++) {
+      const b = part.charCodeAt(i);
+      if (b < 0x20 || b === 0x7f) return null;
+      // C1 controls are U+0080–U+009F: two bytes in UTF-8, 0xC2 then 0x80–0x9F.
+      if (b === 0xc2 && i + 1 < part.length && part.charCodeAt(i + 1) >= 0x80 && part.charCodeAt(i + 1) <= 0x9f) return null;
+    }
+  }
+  return Buffer.from(parts.join("\u0005\\\r"), "latin1");
 }

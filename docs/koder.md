@@ -453,6 +453,7 @@ it takes, as before (also when the output goes to a file).
 | `/status jobs on\|off` | the background jobs while a turn works, a row each under the working line, each with its own spinner: where it runs (`here` in the sandbox, `outside the sandbox` for `bash_outside`, `cloud` for a cloud agent), what it is, how long it has run and its id (`b1`, `o1`, a run id); four at most, the rest counted. Every running sub-agent, here or in the cloud, has an **Agent** row (`Agent · explore: read the tests · 8s · here`) that is always shown. On by default; `off` hides the command rows for you in every folder (the agent still has them; agent rows stay) |
 | `/status attribution on\|off` | koder's mark on what it writes: the trailer `Co-Authored-By: koder <noreply@foldrun.io>` on commit messages, a `Generated with koder from foldrun.io` line on pull request and issue bodies, an `Exported from koder` line on `/export`. On by default; `off` leaves them out for you in every folder, from the next turn |
 | `/status recap on\|off` | the recap on coming back to a conversation (`--continue`, `/resume`, local and cloud): **where it stood**: what you last asked and the first sentence of the agent's answer, the goal and what its last reply said is left, the todo list's open steps, the cloud jobs that were running when you left (read again then: still running, or how they finished), and the files the last compaction listed as read and changed. It is made from what the session keeps, with no model call; a cloud conversation with nothing kept here shows its last run's summary. On by default; saved for you in every folder |
+| `/status bell on\|off` | the terminal's bell when koder needs you: a turn waiting on an `allow?`, a question or the patch to apply (at most once in 5 seconds), and the end of a turn longer than 20 seconds. On by default; saved for you in every folder. Your terminal decides what the bell does (a sound, a flash, a badge on the window) |
 | `/sessions` | this session's id, and the other sessions of the project on this computer |
 | `/sessions jobs`, `/sessions jobs stop <n>` | what runs now, numbered: each sub-agent (on this computer or in the cloud), each cloud job (a detached one too, after its turn) and each background command, with where it runs and for how long; then this session's cloud jobs with their run ids, states and last events. It runs beside a turn. `stop <n>` stops the one with that number in the last list — a sub-agent, or a cloud run by its id — and the turn goes on; one that finished meanwhile is said so and nothing else is stopped. A background command stops with its turn (Ctrl-C). Each row also shows what that job has used so far. A sub-agent here: its model calls, tokens and an estimated cost in credits. A cloud job: its charge so far and the size it may use. One more line gives koder's own memory and processor use on this computer; sub-agents here run inside it, so that is shared, not split |
 | `/help feedback <text>`, `/help bug <text>` | tell the foldrun team something. `feedback` sends your words; `bug` sends them with koder's own record of this session's last turns: which steps ran, how long each took, status codes. Never your messages, files, commands, paths or error text |
@@ -555,10 +556,18 @@ stop with Ctrl-C, or one that fails, still offers what it had changed. ↑ and
 ↓ bring back what you typed before (kept in `~/.foldrun/code-history`), and
 Ctrl-R searches it — type to narrow, Ctrl-R again for older, Enter puts the
 match on the line to edit or send, Esc leaves the line as it was; a
-line ending in `\` goes on to the next, and a paste of many lines is one
-message. Ctrl-C on an empty prompt twice leaves. A paste is one message
-however slowly it arrives (bracketed paste, where the terminal has it). A turn longer than 20
-seconds ends with the terminal's bell (`--no-beep` for none).
+line ending in `\` goes on to the next, and so do **Option+Enter** (where the
+terminal sends Option as Meta: iTerm2, Ghostty, kitty, WezTerm; in macOS
+Terminal turn on "Use Option as Meta key"), **Shift+Enter** where the terminal
+reports it apart from Enter, and **Ctrl+J** in every terminal: the line goes on
+below on a `…` line and Enter there sends the whole message. A paste of many
+lines is one message. Ctrl-C on an empty prompt twice leaves. A paste is one message
+however slowly it arrives (bracketed paste, where the terminal has it). The
+terminal's bell rings when a turn waits on you (an `allow?`, a question, the
+patch to apply) and when a turn longer than 20 seconds ends (`--no-beep` for
+none at the end); `/status bell off` turns both off. A plain start in a folder
+you worked in during the last day says so in one line: that conversation is
+one `/resume` away (`koder --continue` starts in it).
 
 `--task "…"` runs one turn and exits, for a script; with no terminal,
 `--yes` applies the patch. The same three steps by hand:
