@@ -27,6 +27,7 @@ import readline from "node:readline";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { tryFileLock } from "./credentials.mjs";
+import { otherListeners } from "./code-trace.mjs";
 
 /** When browse.mjs names no version (an older gallery), the runner image's. */
 export const PLAYWRIGHT_FALLBACK = "1.63.0";
@@ -503,7 +504,7 @@ function holdWindow(ctx) {
       const fn = () => {
         onSignal.delete(sig);
         letGoAtExit();
-        if (process.listenerCount(sig) === 0) { dropSignals(); process.kill(process.pid, sig); }
+        if (otherListeners(sig) === 0) { dropSignals(); process.kill(process.pid, sig); }
       };
       onSignal.set(sig, fn);
       process.once(sig, fn);

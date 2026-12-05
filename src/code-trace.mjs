@@ -57,6 +57,37 @@ export function plainUrl(/** @type {unknown} */ u) {
 }
 
 let processHooks = false;
+/** What must be done however the process ends: at a normal exit, and before a SIGTERM or SIGHUP is re-raised (Node
+ *  does not emit "exit" when a signal ends it). Each runs once; one that throws does not stop the others. */
+const atEndFns = new Set();
+let atEndHooked = false;
+function runAtEnd() {
+  for (const fn of [...atEndFns]) {
+    atEndFns.delete(fn);
+    try {
+      fn();
+    } catch {
+      /* the rest still run */
+    }
+  }
+}
+export function atEnd(/** @type {() => void} */ fn) {
+  atEndFns.add(fn);
+  if (!atEndHooked) {
+    atEndHooked = true;
+    process.once("exit", runAtEnd);
+  }
+  return () => atEndFns.delete(fn);
+}
+
+/** Listeners of a signal other than this file's own (which only records it and does the end-of-process work). */
+export function otherListeners(/** @type {NodeJS.Signals} */ sig) {
+  return process.listeners(sig).filter((l) => !(/** @type {any} */ (l).traceOnly)).length;
+}
+
+/** The end-of-process work now (a caller about to end the process by a signal of its own). */
+export const endNow = () => runAtEnd();
+
 /** Once per process: how it ended, and what crashed it. */
 export function traceProcess() {
   if (processHooks) return;
@@ -66,13 +97,17 @@ export function traceProcess() {
   process.on("unhandledRejection", (err) => trace("unhandled_rejection", { error: String(/** @type {any} */ (err)?.stack ?? err).slice(0, 2000) }));
   // Recorded, then the signal does what it would have done: a listener here takes away Node's own exit on it, and a
   // koder whose terminal was closed (SIGHUP) went on running with nowhere to write, until a write failed (EIO).
-  for (const sig of /** @type {const} */ (["SIGTERM", "SIGHUP"])) {
+  // SIGINT too, for the end-of-process work (atEnd): a turn that takes Ctrl-C as a stop has its own listener, so this
+  // one steps aside; with none, Ctrl-C ends the process as before.
+  for (const sig of /** @type {const} */ (["SIGTERM", "SIGHUP", "SIGINT"])) {
     const onSig = () => {
       trace("signal", { signal: sig });
-      if (process.listenerCount(sig) > 1) return; // someone else handles it
+      if (otherListeners(sig) > 0) return; // someone else handles it
       process.removeListener(sig, onSig);
+      runAtEnd();
       process.kill(process.pid, sig);
     };
+    /** @type {any} */ (onSig).traceOnly = true;
     process.on(sig, onSig);
   }
   // The terminal gone (closed window, a broken pipe): leave quietly, never a crash on the way out.

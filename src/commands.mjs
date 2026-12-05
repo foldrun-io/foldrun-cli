@@ -22,7 +22,7 @@ import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs"
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
 import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
-import { trace, traceProcess, turnTrace, plainUrl } from "./code-trace.mjs";
+import { trace, traceProcess, turnTrace, plainUrl, atEnd, otherListeners, endNow } from "./code-trace.mjs";
 import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
@@ -19552,10 +19552,191 @@ export function usageBlock(/** @type {any} */ u) {
 /** What the agent is told about commands that run without a question. */
 const LOOKS_NOTE = `Commands that only look run at once, without the person being asked: ${READ_ONLY_SAID}. Only as one plain command per call — no ";", "&&", pipe, redirect, quote or variable, and paths inside this folder. To look around, send these one at a time (several calls in one reply is fine) rather than chained: a chained command is asked like any other.`;
 
-/** Whether the agent may read this path unasked: inside the session's folder, or a folder the person added. */
+/** Where this session's long command output is kept whole (core's keepOutputDir, koder-context-plan.md Part 2):
+ *  a private temp folder (0700, files 0600), never the person's folder (no stray files in git status) and never
+ *  foldrun's own folders (walled off on purpose, Codex); removed when koder exits. Made on first use. Null with a
+ *  core that does not keep output. */
+function keepDirOf(/** @type {any} */ s, /** @type {any} */ engine) {
+  if (engine?.ENGINE_FEATURES?.keepOutput !== true) return null;
+  // One folder per conversation: after /new or /resume the last one's logs are not readable any more (Codex).
+  if (s.keepDir && s.keepFor === s.context && keepDirSame(s)) return s.keepDir;
+  dropKeepDir(s);
+  try {
+    // By its real path: core names the files it keeps by theirs (macOS's /var is /private/var). A temp folder inside
+    // the project (TMPDIR pointed there) is one commands can reach: refused before anything is made there (Codex).
+    // Checked before the root is made or swept: nothing is touched inside the person's folder (Codex).
+    if (insideFolder(s.dir, keepRootPath())) return null;
+    const parent = keepRoot();
+    if (!parent) return null;
+    const dir = fs.mkdtempSync(path.join(parent, `out-${PID_SPACE}-${process.pid}-`));
+    const st = fs.lstatSync(dir, { bigint: true });
+    if (!st.isDirectory() || st.isSymbolicLink()) return null;
+    s.keepDir = dir;
+    s.keepDirId = { dev: st.dev, ino: st.ino };
+    s.keepFor = s.context;
+    const id = s.keepDirId;
+    // Removed at the end only if the folder there is still the one made: a folder put in its place is left alone.
+    s.keepDirDrop = atEnd(() => {
+      try {
+        const now = fs.lstatSync(dir, { bigint: true });
+        if (now.isDirectory() && now.dev === id.dev && now.ino === id.ino) fs.rmSync(dir, { recursive: true, force: true });
+      } catch {
+        /* gone */
+      }
+    });
+  } catch {
+    s.keepDir = null;
+  }
+  return s.keepDir;
+}
+
+/** The one folder every koder session of this person keeps output under (each in its own folder inside it), so a
+ *  sub-agent on its own copy is denied all of it, whichever session kept it (Codex). 0700, theirs, never a link;
+ *  null when it cannot be had so. */
+/** Where that root is, whether or not it is fit to keep in now: what a sub-agent on its own copy is denied (Codex).
+ *  A fixed place, not TMPDIR's: two sessions started with different TMPDIRs keep under the same root (Codex). */
+export function keepRootPath() {
+  let tmp = process.platform === "win32" ? os.tmpdir() : "/tmp";
+  try {
+    tmp = fs.realpathSync(tmp);
+  } catch {
+    /* as written */
+  }
+  return path.join(tmp, `koder-output-${typeof process.getuid === "function" ? process.getuid() : "user"}`);
+}
+
+export function keepRoot(root = keepRootPath()) {
+  try {
+    try {
+      fs.mkdirSync(root, { mode: 0o700 });
+    } catch (err) {
+      if (/** @type {any} */ (err)?.code !== "EEXIST") return null;
+    }
+    const st = fs.lstatSync(root);
+    if (!st.isDirectory() || st.isSymbolicLink()) return null;
+    if (typeof process.getuid === "function" && st.uid !== process.getuid()) return null;
+    if ((st.mode & 0o077) !== 0) return null;
+    scavengeKeepRoot(root);
+    return root;
+  } catch {
+    return null;
+  }
+}
+
+/** This process's pid namespace on Linux (`/proc/self/ns/pid`), else "h": folder names carry it. */
+const PID_SPACE = (() => {
+  try {
+    return /\[(\d+)\]/.exec(fs.readlinkSync("/proc/self/ns/pid"))?.[1] ?? "h";
+  } catch {
+    return "h";
+  }
+})();
+
+let scavenged = false;
+/** Once a process: the folders of sessions that ended without their clean-up (killed, crashed) go. Each folder's name
+ *  carries its koder's pid namespace and process id (`out-<space>-<pid>-…`); one whose process still runs, or is not this person's to signal,
+ *  is left (a reused id only delays the clean-up). */
+export function scavengeKeepRoot(/** @type {string} */ root, force = false) {
+  if (scavenged && !force) return;
+  scavenged = true;
+  try {
+    for (const e of fs.readdirSync(root, { withFileTypes: true })) {
+      const m = /^out-([a-z0-9]+)-(\d+)-/.exec(e.name);
+      // Only this process's own pid namespace's (Linux containers may share /tmp and a uid, not process ids; Codex).
+      if (!m || m[1] !== PID_SPACE || !e.isDirectory()) continue;
+      const pid = Number(m[2]);
+      if (pid === process.pid) continue;
+      try {
+        process.kill(pid, 0);
+        continue; // alive
+      } catch (err) {
+        if (/** @type {any} */ (err)?.code !== "ESRCH") continue;
+      }
+      fs.rmSync(path.join(root, e.name), { recursive: true, force: true });
+    }
+  } catch {
+    /* nothing to scavenge */
+  }
+}
+
+/** The kept-output folder for a query about to start, once per query: before it, when no other query of the session
+ *  runs (a turn, a sub-agent, a background agent), the finished turns' empty folders go and the oldest go past the
+ *  budget, so nothing a running query still writes or reads is removed (Codex). */
+function keepFor(/** @type {any} */ s, /** @type {any} */ engine) {
+  const dir = keepDirOf(s, engine);
+  if (dir && !(s.keepLive > 0)) trimKeepDir(dir);
+  return dir;
+}
+
+/** Most kept output a conversation holds across its turns (core caps one turn at 200 MB); past it the oldest turns'
+ *  folders go first, and a Read of one says the file is not there (Codex). Empty ones (a turn that kept nothing) go
+ *  too, so the folder does not fill with them. */
+export const KEEP_CONVERSATION_BYTES = 400 * 1024 * 1024;
+
+/** Before a turn: the oldest turns' output removed until the conversation's folder is within its budget. Core makes
+ *  one private `step-` folder a turn in it, files only; anything else there is left alone. */
+export function trimKeepDir(/** @type {string} */ dir, budget = KEEP_CONVERSATION_BYTES) {
+  try {
+    const turns = [];
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isDirectory() || !e.name.startsWith("step-")) continue;
+      const p = path.join(dir, e.name);
+      let bytes = 0;
+      for (const f of fs.readdirSync(p, { withFileTypes: true })) if (f.isFile()) bytes += fs.lstatSync(path.join(p, f.name)).size;
+      turns.push({ p, bytes, at: fs.lstatSync(p).mtimeMs });
+    }
+    let total = turns.reduce((n, t) => n + t.bytes, 0);
+    for (const t of turns.sort((a, b) => a.at - b.at)) {
+      if (t.bytes === 0) {
+        fs.rmSync(t.p, { recursive: true, force: true });
+        continue;
+      }
+      if (total <= budget) continue; // kept; newer empty ones still go
+      fs.rmSync(t.p, { recursive: true, force: true });
+      total -= t.bytes;
+    }
+  } catch {
+    /* gone, or not readable: nothing to trim */
+  }
+}
+
+/** Whether the kept-output folder at its path is still the one this session made (never a link put in its place). */
+function keepDirSame(/** @type {any} */ s) {
+  try {
+    const st = fs.lstatSync(s.keepDir, { bigint: true });
+    return st.isDirectory() && !st.isSymbolicLink() && st.dev === s.keepDirId?.dev && st.ino === s.keepDirId?.ino;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes this session's kept-output folder now (a new conversation, or the session ending). */
+function dropKeepDir(/** @type {any} */ s) {
+  if (typeof s.keepDir !== "string") return;
+  // Only the folder this session made: one moved away is not followed, one put in its place is not touched.
+  if (keepDirSame(s)) {
+    try {
+      fs.rmSync(s.keepDir, { recursive: true, force: true });
+    } catch {
+      /* gone */
+    }
+  }
+  s.keepDirDrop?.();
+  s.keepDir = null;
+  s.keepDirId = null;
+}
+
+/** Whether a path is one of this conversation's kept outputs. */
+function inKeepDir(/** @type {any} */ s, /** @type {string} */ p) {
+  return typeof s.keepDir === "string" && s.keepFor === s.context && keepDirSame(s) && insideFolder(s.keepDir, path.resolve(s.dir, p));
+}
+
+/** Whether the agent may read this path unasked: inside the session's folder, a folder the person added, or the
+ *  session's own kept command output. */
 function readableBy(/** @type {any} */ s, /** @type {unknown} */ p) {
   if (typeof p !== "string" || !p) return false;
   if (bothInside(s.dir, p)) return true;
+  if (inKeepDir(s, p)) return true;
   const abs = path.resolve(s.dir, p);
   return (Array.isArray(s.extraDirs) ? s.extraDirs : []).some((/** @type {string} */ r) => insideFolder(r, abs));
 }
@@ -20417,9 +20598,10 @@ const keyboard = (() => {
   let inputEnded = false;
   const sigint = () => {
     // A person's Ctrl-C, as the terminal would have sent it in cooked mode: to whoever handles it, else foldrun ends.
-    if (process.listenerCount("SIGINT") > 0) process.emit("SIGINT", "SIGINT");
+    if (otherListeners("SIGINT") > 0) process.emit("SIGINT", "SIGINT");
     else {
       restore();
+      endNow();
       process.kill(process.pid, "SIGINT");
     }
   };
@@ -20534,7 +20716,7 @@ const keyboard = (() => {
   // Killed: paste mode off first, then the signal does what it would have (Codex).
   const onTerm = () => {
     restore();
-    if (process.listenerCount("SIGTERM") === 0) process.kill(process.pid, "SIGTERM");
+    if (otherListeners("SIGTERM") === 0) process.kill(process.pid, "SIGTERM");
   };
   /**
    * A reader's own stream: what the code that reads keys was written against (data/end listeners, setRawMode,
@@ -21897,7 +22079,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
   // A signal skips "exit": the cursor comes back first, and with no one else to handle it the signal ends us as it would have (Codex).
   const onSignal = (/** @type {NodeJS.Signals} */ sig) => {
     onExit();
-    if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
+    if (otherListeners(sig) === 0) process.kill(process.pid, sig);
   };
   const onInt = () => onSignal("SIGINT");
   const onTerm = () => onSignal("SIGTERM");
@@ -26217,7 +26399,9 @@ async function codeLocalTurn(s, text) {
           }
         }
         if (ok) {
-          if (!bothInside(s.dir, name === "Read" ? input.file_path : (input.path ?? s.dir))) s.privateSeen = true;
+          // A kept command output is what a command here printed, already the model's: not a private file.
+          const target = name === "Read" ? input.file_path : (input.path ?? s.dir);
+          if (!bothInside(s.dir, target) && !inKeepDir(s, target)) s.privateSeen = true;
           return Promise.resolve({ behavior: /** @type {const} */ ("allow"), updatedInput: input });
         }
       }
@@ -26433,7 +26617,9 @@ async function codeLocalTurn(s, text) {
       // A group id is signalled as the step's own clean-up signals it (killGroups): reused only once none of it lives.
       if (input.run_in_background === true && input.job === undefined) ended = endSandboxGroups(ctx);
       const { reason: _reason, ...rest } = input;
-      const r = await Bash.run(rest, { ...ctx, cwd: s.dir, env: outsideEnv(), sandbox: null, jobs: outsideJobs, jobPrefix: "o", shell: "/bin/bash" });
+      // Not kept to a file: what a command outside the walls printed may hold what the sandbox may not read, and the
+      // kept folder is one a sandbox reaches (Codex).
+      const r = await Bash.run(rest, { ...ctx, keepOutput: undefined, cwd: s.dir, env: outsideEnv(), sandbox: null, jobs: outsideJobs, jobPrefix: "o", shell: "/bin/bash" });
       // Its group is watched apart from the job list, which may drop a finished entry (Codex).
       for (const j of outsideJobs.values()) if (/** @type {any} */ (j).pid) outsidePgids.add(/** @type {any} */ (j).pid);
       return ended ? { ...r, text: `${ended}${r.text}` } : r;
@@ -26669,8 +26855,9 @@ async function codeLocalTurn(s, text) {
               maxTurns: Math.min(AGENT_TURNS_EACH, left),
               ...(commandLimitsFor(s) ? { commandLimits: commandLimitsFor(s) } : {}),
               sites: Array.isArray(s.sandboxSites) ? s.sandboxSites : [],
-              // foldrun's own folders, and the person's folder itself: it works on its copy alone.
-              denyRead: [...new Set([credentialsDir(), configDir(), cacheDir(), fs.realpathSync(s.dir)])],
+              // foldrun's own folders, the person's folder itself (it works on its copy alone), and every session's kept
+              // command output, which can print what the folder holds (Codex).
+              denyRead: [...new Set([credentialsDir(), configDir(), cacheDir(), fs.realpathSync(s.dir), keepRootPath()])],
             },
             onMessage: (m) => {
               used.note(m);
@@ -27019,11 +27206,14 @@ async function codeLocalTurn(s, text) {
       let res = null;
       const childCalls = new Set();
         const childOwner = `child-${++childOwnerSeq}`;
+      let keepCounted = false;
       try {
         // Its own Bash jobs, apart from the parent's: neither reads nor stops the other's by id, nor spends its
         // job limit; both are on the rows (Codex, FOL-343).
         const childJobs = new Map();
         jobSources.push({ get place() { return s.sandboxOff === true ? "outside sandbox" : "sandbox"; }, name: String(def.name), jobs: childJobs });
+        s.keepLive = (s.keepLive ?? 0) + 1;
+        keepCounted = true;
         const child = engine.foldrunQuery({
           prompt: job.prompt,
           options: {
@@ -27060,9 +27250,13 @@ async function codeLocalTurn(s, text) {
             // A location shown from outside the folder (an added one) is private, as Read's is: asked before it goes to the cloud (Codex).
             readable: (/** @type {string} */ f) => {
               const ok = readableBy(s, f);
-              if (ok && !bothInside(s.dir, f)) s.privateSeen = true;
+              // A kept output is what a command here printed, already the model's: not a private file.
+              if (ok && !bothInside(s.dir, f) && !inKeepDir(s, f)) s.privateSeen = true;
               return ok;
             },
+            // Only inside the walls: a command run without them could copy what the sandbox may not read into a file a
+            // later sandboxed command reads (Codex).
+            ...(walls && keepFor(s, engine) ? { keepOutputDir: s.keepDir } : {}),
             canReadOpened: ownOpened,
             maxTurns: Math.min(AGENT_TURNS_EACH, left),
             ...(commandLimitsFor(s) ? { commandLimits: commandLimitsFor(s) } : {}),
@@ -27095,6 +27289,7 @@ async function codeLocalTurn(s, text) {
       } catch (err) {
         return { text: `The sub-agent failed: ${plainText(explain(err))}`, isError: true };
       } finally {
+        if (keepCounted && --s.keepLive === 0 && keepDirSame(s)) trimKeepDir(s.keepDir);
         for (const id of childCalls) releaseForeground(id, childOwner);
         childCalls.clear();
         signal.removeEventListener("abort", onStop);
@@ -27323,9 +27518,13 @@ async function codeLocalTurn(s, text) {
             // A location shown from outside the folder (an added one) is private, as Read's is: asked before it goes to the cloud (Codex).
             readable: (/** @type {string} */ f) => {
               const ok = readableBy(s, f);
-              if (ok && !bothInside(s.dir, f)) s.privateSeen = true;
+              // A kept output is what a command here printed, already the model's: not a private file.
+              if (ok && !bothInside(s.dir, f) && !inKeepDir(s, f)) s.privateSeen = true;
               return ok;
             },
+            // Only inside the walls: a command run without them could copy what the sandbox may not read into a file a
+            // later sandboxed command reads (Codex).
+            ...(walls && keepFor(s, engine) ? { keepOutputDir: s.keepDir } : {}),
             canReadOpened: ownOpened,
             // The limit on tool steps in a row (FOL-600): at a terminal it asks (loopHeld); with no one to ask (-p) the
             // engine stops the turn there, and the turn says why.
@@ -27450,6 +27649,7 @@ async function codeLocalTurn(s, text) {
         abort.abort();
       },
     });
+    s.keepLive = (s.keepLive ?? 0) + 1;
     try {
     // stream-json (5 Dec 2026): this turn's own messages, and any a sub-agent's call carries.
     const streamMain = localStreamFeed(String(s.agent ?? ""));
@@ -27609,6 +27809,7 @@ async function codeLocalTurn(s, text) {
       if (m.type === "result") result = m;
     }
     } finally {
+      if (--s.keepLive === 0 && s.keepDir && keepDirSame(s)) trimKeepDir(s.keepDir);
       stopQuiet();
       // A stream that broke off (stopped, cut, or the engine threw): what came of it stays on the screen, whole
       // lines and the last part, before any error is said (Codex).
