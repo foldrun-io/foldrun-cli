@@ -65,9 +65,11 @@ test("a process that does not stop in time refuses the run and resumes the rest 
 });
 
 test("a ps table without this process in it is no reading of this machine (Codex)", async () => {
-  const { processTable } = await import("../src/code-sandbox.mjs");
-  const rows = processTable();
-  assert.ok(rows && rows.some((r) => r.pid === process.pid), "a real reading holds this process");
+  const { parsePs } = await import("../src/code-sandbox.mjs");
+  const out = "  10     1    10 S\n  11    10    10 T\n";
+  assert.equal(parsePs(out, 99), null, "valid rows, but not this process: refused");
+  assert.equal(parsePs("", 99), null, "nothing read: refused");
+  assert.deepEqual(parsePs(out + "  99     1    99 Ss\n", 99)?.map((r) => r.pid), [10, 11, 99]);
 });
 
 test("ps that cannot be read refuses the run (Codex)", () => {

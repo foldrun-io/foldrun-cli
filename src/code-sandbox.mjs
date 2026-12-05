@@ -40,7 +40,7 @@ export function packageCacheFor(dir, env = process.env, home = os.homedir()) {
 /** The tool that runs one command outside the walls. */
 export const OUTSIDE_TOOL = "bash_outside";
 export const OUTSIDE_DESCRIPTION =
-  "While it runs, the jobs this turn left running inside the sandbox are held still (paused, then resumed), so a command that needs one of them (a server, a lock it holds) waits until its timeout: run such a job outside the sandbox too, or stop it first. Run one shell command OUTSIDE the sandbox, as the person, with their full access. Only for a command that was refused inside it for a reason the task really needs — a write outside this folder, a program that needs the person's own keys (git push, a deploy, docker). The person is shown the command and asked every time; say in `reason` why it cannot run inside. A dev server goes here too, with run_in_background (the sandbox cannot listen on a port): it answers with a job id (o1), the browser then opens http://127.0.0.1:<port>, and bash_outside {job, stop: true} ends it. A job ends with the turn that started it: use it within that turn, and start it again in a later one. Never use it for a command that works in Bash. Inside the sandbox, files that hold keys (~/.npmrc, ~/.ssh, ~/.aws, …) cannot be read — npm may print an EPERM about ~/.npmrc, which is not a failure when the command's own result is fine — and package managers keep downloads in a cache the sandbox provides, so npm install, npx and pip install work inside.";
+  "A command in the foreground pauses the jobs this turn left running inside the sandbox while it runs and resumes them after, so one that needs such a job (a server, a lock it holds) waits until its timeout; one started with run_in_background ends those jobs instead. Run such a job outside the sandbox too, or stop it first. Run one shell command OUTSIDE the sandbox, as the person, with their full access. Only for a command that was refused inside it for a reason the task really needs — a write outside this folder, a program that needs the person's own keys (git push, a deploy, docker). The person is shown the command and asked every time; say in `reason` why it cannot run inside. A dev server goes here too, with run_in_background (the sandbox cannot listen on a port): it answers with a job id (o1), the browser then opens http://127.0.0.1:<port>, and bash_outside {job, stop: true} ends it. A job ends with the turn that started it: use it within that turn, and start it again in a later one. Never use it for a command that works in Bash. Inside the sandbox, files that hold keys (~/.npmrc, ~/.ssh, ~/.aws, …) cannot be read — npm may print an EPERM about ~/.npmrc, which is not a failure when the command's own result is fine — and package managers keep downloads in a cache the sandbox provides, so npm install, npx and pip install work inside.";
 export const OUTSIDE_SCHEMA = {
   type: "object",
   properties: {
@@ -61,14 +61,19 @@ export function processTable() {
   // person (Codex); the watchdog reads ps the same way. A deadline, so the hold cannot hang here.
   const r = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid=,pgid=,stat="], { encoding: "utf8", timeout: 5000 });
   if (r.status !== 0 || typeof r.stdout !== "string") return null;
+  return parsePs(r.stdout, process.pid);
+}
+
+/** ps's rows, or null when this process (`self`) is not among them: then it is not a reading of this machine (Codex). */
+export function parsePs(/** @type {string} */ out, /** @type {number} */ self) {
   /** @type {{ pid: number, ppid: number, pgid: number, stat: string }[]} */
   const rows = [];
-  for (const line of r.stdout.split("\n")) {
+  for (const line of out.split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)/.exec(line);
     if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), stat: m[4] });
   }
   // A table without this process in it is not a reading of this machine (Codex).
-  return rows.some((x) => x.pid === process.pid) ? rows : null;
+  return rows.some((x) => x.pid === self) ? rows : null;
 }
 
 /**
