@@ -12,6 +12,7 @@ import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {serve, raw, signIn, failing} from "./fake-platform.ts";
 import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, readHistory, appendHistory, lastSession, rememberSession, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, formatSecs, formatBytes, formatCost, shortModel, homeTilde} from "../src/code-session.mjs";
 import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder, toolPlace} from "../src/code-session.mjs";
+import { typer } from "./pty-type.ts";
 
 /** The message as the person typed it: a session's first cloud turn is told where its folder is on the computer first (FOL-462). */
 // The cloud brief's notes before what was typed: where the folder is, and who this session is (FOL-521).
@@ -99,7 +100,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     const late = new Promise<never>((_, no) => (timer = setTimeout(() => { child.kill("SIGKILL"); no(new Error(`the CLI did not end within ${ms} ms — the screen:\n${out}`)); }, ms)));
     try { return await Promise.race([done, late]); } finally { clearTimeout(timer); }
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, ended, out: () => out, child };
+  return { send: typer(child), until, done, ended, out: () => out, child };
 }
 
 const CATALOG = {

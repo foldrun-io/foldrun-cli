@@ -12,6 +12,7 @@ import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { serve, raw, signIn } from "./fake-platform.ts";
 import { hasPty } from "./pty-support.ts";
+import { typer } from "./pty-type.ts";
 
 const WS = "/v1/workspaces/desk";
 
@@ -46,7 +47,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     }
     throw new Error(`waited for ${re} — the screen:\n${out}`);
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, out: () => out, child };
+  return { send: typer(child), until, done, out: () => out, child };
 }
 
 function sse(content: Array<{ type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: unknown }>) {

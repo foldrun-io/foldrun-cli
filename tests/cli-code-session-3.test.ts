@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {serve, raw, signIn} from "./fake-platform.ts";
+import { typer } from "./pty-type.ts";
 
 
 
@@ -76,7 +77,7 @@ function onTerminal(args: string[], home: string, extraEnv: Record<string, strin
     const late = new Promise<never>((_, no) => (timer = setTimeout(() => { child.kill("SIGKILL"); no(new Error(`the CLI did not end within ${ms} ms — the screen:\n${out}`)); }, ms)));
     try { return await Promise.race([done, late]); } finally { clearTimeout(timer); }
   };
-  return { send: (t: string) => child.stdin.write(t), until, done, ended, out: () => out, child };
+  return { send: typer(child), until, done, ended, out: () => out, child };
 }
 
 function sse(content: Array<{ type: "text"; text: string } | { type: "thinking"; thinking: string } | { type: "tool_use" | "server_tool_use"; id: string; name: string; input: unknown }>, stop?: string, usage: Record<string, number> = {}) {
@@ -1204,7 +1205,8 @@ test("/model thinking on shows the model's summary of its thinking above the rep
     assert.deepEqual(asked[1].thinking, { type: "adaptive", display: "summarized" });
     // The thinking block goes back to the model as it came.
     t.send("three\r");
-    at = await t.until(/the model did not think aloud on this one[\s\S]*quiet answer/, at, 30_000);
+    // The reply streams, so the note about no thinking comes under it, before the turn's end line.
+    at = await t.until(/quiet answer[\s\S]*the model did not think aloud on this one[\s\S]*✓ done/, at, 30_000);
     at = await t.until(/\w ❯ /, at);
     const before = asked[2].messages.find((m: any) => m.role === "assistant" && m.content.some((b: any) => b.type === "thinking" && b.thinking));
     assert.equal(before.content.find((b: any) => b.type === "thinking").signature, "sig");

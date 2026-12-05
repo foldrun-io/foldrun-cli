@@ -54,6 +54,9 @@ export function onTerminal(args: string[], home: string, extra: Record<string, s
     send("\r");
   };
   const leave = async () => {
+    // The reply streams before its turn ends: a Ctrl-C then stops the turn and the second only arms "again to leave".
+    // Wait (at most 5 s) for the prompt to be the last thing on the screen; a leave meant mid-turn still goes on after.
+    for (let i = 0; i < 200 && !/❯ \s*$/.test(out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")); i++) await new Promise((r) => setTimeout(r, 25));
     send("\x03");
     await new Promise((r) => setTimeout(r, 150));
     send("\x03");
