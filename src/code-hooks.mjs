@@ -180,10 +180,14 @@ export function commandParts(/** @type {string} */ command) {
  */
 export function runsInsideQuotes(/** @type {string} */ command) {
   let dq = false;
+  // Whether a shell word is open: `#` starts a comment only where no word is (an escaped space keeps it open, Codex r10).
+  let inWord = false;
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
+    const wasInWord = inWord;
+    inWord = dq || !/[\s;|&()]/.test(ch);
     // A comment (`#` where a word starts) runs to the end of the line: an apostrophe in it opens nothing (Codex r9).
-    if (!dq && ch === "#" && (i === 0 || /[\s;|&()]/.test(command[i - 1]))) {
+    if (!dq && ch === "#" && !wasInWord) {
       const nl = command.indexOf("\n", i);
       if (nl < 0) return false;
       i = nl;
@@ -204,14 +208,19 @@ export function runsInsideQuotes(/** @type {string} */ command) {
  *  A word that only says PATH=… as text (`printf 'PATH=x'`) sets nothing. */
 export function setsPath(/** @type {string[]} */ raw) {
   const assigns = (/** @type {string} */ x) => /^PATH\+?=/.test(x);
+  const assignment = (/** @type {string} */ x) => /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(x);
   let i = 0;
-  for (; i < raw.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(raw[i]); i++) if (assigns(raw[i])) return true;
-  const prog = raw[i] ?? "";
-  if (/^(?:export|declare|typeset|readonly|local)$/.test(prog)) return raw.slice(i + 1).some((x) => assigns(x));
-  if (path.basename(prog) === "env") {
-    for (let k = i + 1; k < raw.length && (raw[k].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(raw[k])); k++) if (assigns(raw[k])) return true;
+  // Every place a command starts in this part: past shell keywords (`if`, `!`, `{` …) and past the wrappers that hand
+  // the rest on (`env`, `command`, `exec`, `nohup` …), each with its own options and assignments (Codex r10).
+  for (;;) {
+    while (i < raw.length && /^(?:if|then|else|elif|while|until|do|!|\{|\(|time)$/.test(raw[i])) i++;
+    for (; i < raw.length && assignment(raw[i]); i++) if (assigns(raw[i])) return true;
+    const prog = raw[i] ?? "";
+    if (/^(?:export|declare|typeset|readonly|local)$/.test(prog)) return raw.slice(i + 1).some((x) => assigns(x));
+    if (!/^(?:env|exec|command|nohup|nice|time|timeout|stdbuf|builtin)$/.test(path.basename(prog))) return false;
+    i++;
+    for (; i < raw.length && (raw[i].startsWith("-") || assignment(raw[i]) || /^\d+[smhd]?$/.test(raw[i])); i++) if (assigns(raw[i])) return true;
   }
-  return false;
 }
 
 /** Where the shell finds a bare program name: the first executable of that name on PATH (relative entries from `dir`). */

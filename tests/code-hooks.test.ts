@@ -584,3 +584,14 @@ test("Codex r9: a comment's apostrophe hides nothing; a nested shell after a cd 
     process.env.PATH = prev;
   }
 });
+
+test("Codex r10: an escaped space keeps a # in its word; PATH set behind a keyword or a wrapper is seen", () => {
+  assert.equal(H.runsInsideQuotes('echo a\\ #b "$(./helper.sh)"'), true, "the # is part of a word, not a comment");
+  assert.equal(H.runsInsideQuotes('echo ok # a "$(x)" in a comment'), false);
+  assert.equal(H.setsPath(["if", "PATH=./bin", "lint"]), true);
+  assert.equal(H.setsPath(["command", "env", "PATH=./bin", "lint"]), true);
+  assert.equal(H.setsPath(["!", "nohup", "env", "-i", "PATH=./bin", "lint"]), true);
+  assert.equal(H.setsPath(["if", "printf", "PATH=x"]), false);
+  const d = folder({ PreToolUse: [{ hooks: [cmd("if PATH=./bin lint; then true; fi")] }] });
+  assert.match(String(H.hookRows(d).rows[0]!.problem), /sets PATH/);
+});
