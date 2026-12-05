@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.7.0] — 2026-12-05
+
+- fix(code): a CR LF cut across two reads stays one Return, not Ctrl+J (Codex) ([138f395](https://github.com/foldrun-io/foldrun-cli/commit/138f395))
+- fix(code): every new-line key in a read, the text after it kept on the new line; the bell when ask_person shows a choice list (Codex) ([cd06760](https://github.com/foldrun-io/foldrun-cli/commit/cd06760))
+- fix(code): a new-line key's text goes through the prompt's UTF-8 decoder; one typing pause before a question's bell (Codex) ([30e14c2](https://github.com/foldrun-io/foldrun-cli/commit/30e14c2))
+- fix(code): a new-line key joined with the text before it in one read; the bell on the questions that hold a turn through promptVisible (Codex) ([f2382cb](https://github.com/foldrun-io/foldrun-cli/commit/f2382cb))
+- feat(code): Option+Enter starts a new line, the bell rings when a turn waits on you, a fresh start names the last conversation ([dfae8db](https://github.com/foldrun-io/foldrun-cli/commit/dfae8db))
+
+### deps
+
+- @foldrun/core 45.2.0 (FOL-740 failure classes, hooks editable) ([c157c93](https://github.com/foldrun-io/foldrun-cli/commit/c157c93))
+
 ## [51.6.1] — 2026-12-05
 
 ### docs
