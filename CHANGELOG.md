@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.2.1] — 2026-12-05
+
+### docs
+
+- sync the bundled docs with foldrun-docs #138 (worst-case compute price) ([16fc917](https://github.com/foldrun-io/foldrun-cli/commit/16fc917))
+
 ## [51.2.0] — 2026-12-05
 
 ### docs
