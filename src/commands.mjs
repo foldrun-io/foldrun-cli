@@ -37923,18 +37923,28 @@ export function allowedHostsFlag(v) {
  * @param {import("node:child_process").SpawnSyncOptionsWithStringEncoding} opts
  */
 function gitStdin(args, bytes, opts) {
-  if (process.platform === "win32") return spawnSync("git", args, { ...opts, input: bytes });
+  const piped = () => spawnSync("git", args, { ...opts, input: bytes });
+  if (process.platform === "win32") return piped();
   const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-stdin-"));
-  /** @type {number} */
+  /** @type {number | undefined} */
   let fd;
   try {
-    fd = fs.openSync(path.join(dir, "in"), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-stdin-"));
+    try {
+      fd = fs.openSync(path.join(dir, "in"), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+    } finally {
+      // Gone before git starts; a folder that cannot be removed (NFS keeps an open file's name) is only left behind.
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {}
+    }
+    for (let at = 0; at < buf.length; ) at += fs.writeSync(fd, buf, at, buf.length - at, at);
+  } catch {
+    // No room or no right to write in the temp folder: the pipe, as before, rather than no patch at all (Codex).
+    if (fd !== undefined) fs.closeSync(fd);
+    return piped();
   }
   try {
-    for (let at = 0; at < buf.length; ) at += fs.writeSync(fd, buf, at, buf.length - at, at);
     return spawnSync("git", args, { ...opts, stdio: [fd, "pipe", "pipe"] });
   } finally {
     fs.closeSync(fd);
