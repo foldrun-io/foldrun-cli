@@ -4,7 +4,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { serve, at } from "./fake-platform.ts";
+import { serve, at, failing } from "./fake-platform.ts";
 
 const VIEW = { limits: { startsPerMinute: 30, gatewayRpm: 20, gatewayConcurrency: 4 }, defaults: { startsPerMinute: 30, gatewayRpm: 60, gatewayConcurrency: 4 }, blocked: [{ customer: "c-bad", by: "ana@acme.test", reason: "spam", at: "2026-11-11T08:00:00.000Z" }] };
 
@@ -120,6 +120,41 @@ test("--require-customer with --a2a and keys set --customer with model flags are
     assert.notEqual(b.code, 0);
     assert.match(b.out, /two commands/);
     assert.equal(s.seen.filter((x) => x.method !== "GET").length, 0, "nothing was sent");
+  } finally {
+    s.close();
+  }
+});
+
+test("customers tracked lists the ids the plan counts; add answers per id (a 402 with every id refused too); forget asks, then frees", async () => {
+  let addCalls = 0;
+  const s = await serve({
+    "GET /v1/customers/tracked": () => ({ customers: [{ customer: "c-1", firstSeenAt: "2026-12-01T00:00:00.000Z", via: "gateway", addedBy: null }, { customer: "c-2", firstSeenAt: "2026-11-30T00:00:00.000Z", via: "admin", addedBy: "ana@acme.test" }], count: 2, allowed: 10, phase: "record-only", recordingFrom: null, enforcedFrom: null, reset: false, next: null }),
+    "POST /v1/customers/tracked": (body) => {
+      addCalls++;
+      const ids = JSON.parse(body).customers as string[];
+      if (addCalls === 2) return failing(402, { error: { type: "billing_error", message: "the Starter plan includes 10 end customers, and this one is new", code: "plan_limit" }, results: ids.map((c) => ({ customer: c, result: "refused", error: "the Starter plan includes 10 end customers, and this one is new" })) });
+      return { results: ids.map((c) => ({ customer: c, result: c === "c-1" ? "already" : "added" })) };
+    },
+    "POST /v1/customers/tracked/forget": (body) => ({ results: (JSON.parse(body).customers as string[]).map((c) => ({ customer: c, result: "forgotten" })) }),
+  });
+  try {
+    const ls = await at(s.url, "customers", "tracked");
+    assert.equal(ls.code, 0, ls.out);
+    assert.match(ls.out, /2 end customers/);
+    assert.match(ls.out, /only recorded for now/);
+    assert.match(ls.out, /c-2\s+added by hand · ana@acme\.test/);
+    const add = await at(s.url, "customers", "add", "c-1", "c-3,c-4");
+    assert.equal(add.code, 0, add.out);
+    assert.deepEqual(JSON.parse(s.seen.filter((x) => x.url.includes("/tracked") && x.method === "POST").at(-1)!.body), { customers: ["c-1", "c-3", "c-4"] });
+    assert.match(add.out, /2 added · 1 already recorded/);
+    const refused = await at(s.url, "customers", "add", "c-9");
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /1 refused: the Starter plan includes 10/);
+    const f = await at(s.url, "customers", "forget", "c-2", "--yes");
+    assert.equal(f.code, 0, f.out);
+    assert.match(f.out, /1 forgotten/);
+    assert.ok(s.seen.some((x) => x.url.endsWith("/v1/customers/tracked/forget")));
+    assert.notEqual((await at(s.url, "customers", "add")).code, 0);
   } finally {
     s.close();
   }

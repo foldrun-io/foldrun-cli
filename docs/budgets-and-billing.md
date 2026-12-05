@@ -489,6 +489,9 @@ limited and every figure reads "not set".
 | **API rate** | how many times the base rate the account's keys and people may call the API: the base is 300 reads and 60 writes a minute for one key or person, and three times that for the whole account; a Pro account at 3× has 900 and 180 per key. Past it, `429` with `Retry-After`, never a refusal of the work itself. API keys → API and `foldrun api version` show the minute's numbers |
 | **storage included** | the GB of stored files the plan includes (none with no plan); what is stored past it is charged by the GB-month, as [storage](#what-a-credit-buys) says, and nothing is refused |
 | **fast queue lane** | whether the account's runs take the fast lane (`high`) when slots are short, three turns to a normal lane's two ([the queue lane](#four-caps)); nothing is refused either way |
+| **end customers** | the [end customers](runs#end-customers) the account has named on runs and gateway calls, or an admin added, and not forgotten. Every id is recorded first; for a record-only period nothing is refused, so the customers you serve are all recorded (register ones that have not called lately with `foldrun customers add`). After it, only a **new** id past the figure is refused; one already recorded never is, whatever the count. An admin frees a place by forgetting one (`foldrun customers forget`, API keys → Customers) |
+| **run history and backups kept** | how long the plan keeps run history and backups **at least**. Shown only: nothing is deleted because of the plan, and the platform keeps them as long as its own window (90 days on foldrun's hosted platform) |
+| **audit log kept** | how long the plan keeps the audit log **at least**. Shown only, the same way (365 days on foldrun's hosted platform) |
 | **Fable models** | whether the plan's credit pays for Fable models (Max's alone, at the figures set today). On a plan without them a Fable call is refused, naming the smallest plan that has them, or, with pay as you go on, paid from the wallet; the model list (`GET /v1/models` through the gateway) leaves Fable out. Every place that decides it reads this one figure: the Claude logins, foldrun's keys, a run's funding, the model list, the plan cards and the price list |
 
 An account with no plan (wallet only) has the smallest figures. A plan
@@ -516,6 +519,19 @@ A flow published over A2A on a plan without it takes no new task; tasks
 running finish and its card stays readable. Runs already going always
 finish: a run keeps the active time it started with, and a run queued
 before the move takes the new plan's when it starts.
+
+**End customers are recorded before they are counted.** The record-only
+period starts once foldrun has checked every server records them, and
+lasts as long as the operator set (proposed 30 days); Billing → Plan,
+`foldrun account limits` and the end customers row of `GET
+/v1/account/limits` (`phase`: `record-only` or `enforced`, `recordingFrom`,
+`enforcedFrom`) say where it stands. Past it, a run start or gateway call
+naming a new id when the account is full is refused `402 plan_limit` with
+the plan that has room; the refusal does not say how many customers the
+account has (a key held to some projects never learns it), and
+`foldrun customers tracked` (an admin's) lists them. Moving down takes no
+customer away. An `Idempotency-Key` retry after an upgrade, a forget or an
+add is taken again, never answered with the old refusal.
 
 **The "at once" limits make work wait, never fail.** Past runs, cloud
 koder sessions or browsers at once, nothing is refused: the new one keeps
