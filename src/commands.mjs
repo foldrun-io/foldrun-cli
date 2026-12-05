@@ -32370,10 +32370,16 @@ async function readCodeMessage(state, completer, s) {
     };
     // None in the shared session: the private inbox is not polled, no auto-turn is reserved.
     const watching = s && !s.shared ? watchMessages(s, above, { onDue }) : undefined;
+    /** The last read ended in a Return: a line feed first in the next is its CR LF pair (Codex). */
+    let afterCr = false;
     if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
       // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
       // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
-      const keyed = !pasting && search?.searching !== true ? newlineKeys(Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8")) : null;
+      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+      // A line feed that ends a CR LF cut across two reads (a paste with no marks) is that Return's, not Ctrl+J (Codex).
+      const pairedLf = afterCr && bytes[0] === 0x0a;
+      afterCr = bytes.length > 0 && bytes[bytes.length - 1] === 0x0d;
+      const keyed = !pasting && !pairedLf && search?.searching !== true ? newlineKeys(bytes) : null;
       if (keyed) {
         menu?.erase();
         // Every new-line key in the read made "end of line, \, Enter", the text around them kept in order, through

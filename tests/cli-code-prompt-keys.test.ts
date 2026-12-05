@@ -137,6 +137,29 @@ test("text, Ctrl+J and more text in one read: the text after the key stays on th
   }
 });
 
+test("a paste with no marks whose CR LF is cut across two reads keeps its lines, no blank one (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform(d);
+  try {
+    const t = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await t.until(/❯ /, 0, 30_000);
+    t.send("one\r\ntwo\r");
+    // Two reads: apart long enough not to be joined, inside the prompt's paste window.
+    await new Promise((r) => setTimeout(r, 15));
+    t.send("\nthree");
+    await t.until(/…/, 0, 10_000);
+    await new Promise((r) => setTimeout(r, 300));
+    t.send("\r");
+    await t.until(/Done here\./, 0, 20_000);
+    assert.equal(userText(bodies[0]), "one\ntwo\nthree");
+    await t.leave();
+  } finally {
+    killAll();
+    s.close();
+  }
+});
+
 test("a character cut across two reads, then Ctrl+J: the character arrives whole (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
