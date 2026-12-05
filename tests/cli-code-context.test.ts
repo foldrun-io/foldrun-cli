@@ -350,7 +350,7 @@ test("a command typed alone opens one list (FOL-259): every choice is a line the
   assert.deepEqual(commandMenu("/model", { thinking: false })!.choices.map((x) => x.v), ["/model", "/model effort", "/model thinking on", "/model second"]);
   assert.equal(commandMenu("/model", { thinking: true })!.choices[2]!.v, "/model thinking off");
   // /setup: what the agent reads and reaches; its MCP servers are a list of their own.
-  assert.deepEqual(commandMenu("/setup", {})!.choices.map((x) => x.v), ["/setup instructions", "/setup skills", "/setup agents", "/setup mcp", "/setup dirs", "/setup dirs ", "/setup check"]);
+  assert.deepEqual(commandMenu("/setup", {})!.choices.map((x) => x.v), ["/setup instructions", "/setup skills", "/setup agents", "/setup mcp", "/setup hooks", "/setup dirs", "/setup dirs ", "/setup check"]);
   // A hidden or broken server is listed by /setup mcp, never offered an action; a server is removed from its own file.
   assert.deepEqual(commandMenu("/setup mcp", full)!.choices.map((x) => x.v), ["/setup mcp ", "/setup mcp off kit", "/setup mcp tools kit", "/setup mcp restart kit", "/setup mcp on web", "/setup mcp add ", "/setup mcp rm kit --project", "/setup mcp rm web", "/setup mcp forget "]);
   // /where: the tick is where it works now.
