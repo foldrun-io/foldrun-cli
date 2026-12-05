@@ -37930,10 +37930,13 @@ function gitStdin(args, bytes, opts) {
   let fd;
   try {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-stdin-"));
+    const file = path.join(dir, "in");
     try {
-      fd = fs.openSync(path.join(dir, "in"), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+      fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+      // Its name goes before a byte is written: a file that cannot be removed takes the pipe, and no patch stays on disk (Codex).
+      fs.unlinkSync(file);
     } finally {
-      // Gone before git starts; a folder that cannot be removed (NFS keeps an open file's name) is only left behind.
+      // The folder is only tidied: one that cannot be removed (NFS keeps an open file's name) is left behind, empty of the patch.
       try {
         fs.rmSync(dir, { recursive: true, force: true });
       } catch {}
