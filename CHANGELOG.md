@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.5.0] — 2026-12-05
+
+- feat(source): source new state <name> --template json|csv|txt|md makes a state file (FOL-739) ([0cab220](https://github.com/foldrun-io/foldrun-cli/commit/0cab220))
+
+### docs
+
+- sync bundled docs (FOL-739) ([d042660](https://github.com/foldrun-io/foldrun-cli/commit/d042660))
+
 ## [51.4.0] — 2026-12-05
 
 - fix(koder): gitStdin removes the file's name before writing the patch (Codex) ([40874fd](https://github.com/foldrun-io/foldrun-cli/commit/40874fd))
