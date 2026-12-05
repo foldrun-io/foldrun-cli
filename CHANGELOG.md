@@ -12,6 +12,26 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.3.0] — 2026-12-05
+
+- fix(koder): hooks — an env that clears PATH is refused outright (Codex r13) ([0303918](https://github.com/foldrun-io/foldrun-cli/commit/0303918))
+- fix(koder): hooks — env -C refused; env that clears PATH needs a full path (Codex r12) ([94fdcad](https://github.com/foldrun-io/foldrun-cli/commit/94fdcad))
+- fix(koder): hooks — blunt refusal for a quoted $( ), PATH= anywhere, wrapper options from a list (Codex r11) ([3b8d3d0](https://github.com/foldrun-io/foldrun-cli/commit/3b8d3d0))
+- fix(koder): hooks — a # inside a word is no comment; PATH set behind a keyword or a wrapper is seen (Codex r10) ([8a16a2d](https://github.com/foldrun-io/foldrun-cli/commit/8a16a2d))
+- fix(koder): hooks — comments, a nested shell after cd, PATH only where set; a Stop hook that throws sends nothing (Codex r9) ([ed38393](https://github.com/foldrun-io/foldrun-cli/commit/ed38393))
+- fix(koder): hooks — refuse what the fingerprint cannot follow; Stop hooks judge an answer before it goes to other sessions (Codex r8) ([9be06b9](https://github.com/foldrun-io/foldrun-cli/commit/9be06b9))
+- feat(koder): run the person's Claude Code hooks, each only with their yes ([883b915](https://github.com/foldrun-io/foldrun-cli/commit/883b915))
+- fix(koder): the tool says which launch pauses and which ends jobs inside; parsePs tested on a fixture (Codex r9) ([8973d40](https://github.com/foldrun-io/foldrun-cli/commit/8973d40))
+- fix(koder): the hold reads /bin/ps (never PATH) with a deadline; the tool says up front that jobs inside are held (Codex r8) ([0a6aa1b](https://github.com/foldrun-io/foldrun-cli/commit/0a6aa1b))
+- fix(koder): the hold is verified before the command outside starts (Codex r7) ([503c976](https://github.com/foldrun-io/foldrun-cli/commit/503c976))
+- fix(koder): what runs inside the sandbox is held still while a command the person let out runs ([a8f3e60](https://github.com/foldrun-io/foldrun-cli/commit/a8f3e60))
+- fix(koder): a sandbox scratch file can be run outside it ($KODER_SANDBOX_TMP); the failure line shows the error, not Node's footer ([f12ef5c](https://github.com/foldrun-io/foldrun-cli/commit/f12ef5c))
+
+### docs
+
+- sync koder.md (hooks) ([575ffcc](https://github.com/foldrun-io/foldrun-cli/commit/575ffcc))
+- sync the bundled docs (koder: jobs inside are paused while a command outside runs, docs #139) ([8fe5049](https://github.com/foldrun-io/foldrun-cli/commit/8fe5049))
+
 ## [51.2.1] — 2026-12-05
 
 ### docs
