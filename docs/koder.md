@@ -305,8 +305,10 @@ foldrun code -p "fix the failing test" --output-format json --yes   # koder -p â
   goes: `system` (subtype `init`, with the session id), `message` (the
   agent's words), `tool_call` and `tool_result` (with `call`, `tool`,
   `input` / `output`, `ms`), `error`, then `result`. A sub-agent's lines
-  carry `"subagent": true`. A turn on this computer gives `system` and
-  `result` only for now.
+  carry `"subagent": true`. A turn on this computer gives the same lines,
+  its sub-agents' included, but a call carries its `tool`, `call` and `ms`
+  without `input` or `output` (a cloud run shows those only under
+  `capture: full`).
 - `--input-format stream-json` reads the turns from stdin, one
   `{"type":"user","text":"â€¦"}` per line, as turns of one session. Each turn
   starts when its line arrives, so a client may wait for a result before it
