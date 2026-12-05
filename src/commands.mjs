@@ -29059,22 +29059,32 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // Answers to other sessions wait for the Stop loop below to settle (Codex r8).
     const holds = where === "local" && !Array.isArray(s.repliesOwed);
     if (holds) s.repliesOwed = [];
+    // Set only when the Stop loop ended as it should: a hook that threw sends nothing on (Codex r9).
+    let settled = false;
     try {
       await runTurnPaced(where, said, typed);
       for (let round = 1; round <= HOOK_STOP_ROUNDS; round++) {
-        if (where !== "local" || s.planOnly || s.turnOk !== true || s.turnSkipped === true) return;
+        if (where !== "local" || s.planOnly || s.turnOk !== true || s.turnSkipped === true) {
+          settled = true;
+          return;
+        }
         const more = await stopHooks(s, round > 1, say);
-        if (!more) return;
+        if (!more) {
+          settled = true;
+          return;
+        }
         console.log(`  ${c.grey("\u21bb")} ${c.white(`your Stop hook sent it on: ${clipLine(more)}`)}`);
         console.log(`    ${c.grey(`${round} of ${HOOK_STOP_ROUNDS} · Ctrl-C stops`)}`);
         await runTurnPaced(where, `The person's Stop hook did not let your reply end yet:\n\n${more}\n\nDo what it asks, then end your reply.`, "(a Stop hook sent it on)");
       }
+      // Its rounds used up: the last answer stands, as the loop always let it.
+      settled = true;
     } finally {
       if (holds) {
         const owed = /** @type {any[]} */ (s.repliesOwed);
         delete s.repliesOwed;
         // The reply that ended it, and only one that finished: a continuation that failed answers no one, as a failed turn never did.
-        if (owed.length && s.turnOk === true && typeof s.turnReply === "string") await replyToSenders(s, owed, s.turnReply);
+        if (settled && owed.length && s.turnOk === true && typeof s.turnReply === "string") await replyToSenders(s, owed, s.turnReply);
       }
     }
   };

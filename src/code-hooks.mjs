@@ -123,7 +123,11 @@ export function commandParts(/** @type {string} */ command) {
   };
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
-    if (ch === "'") {
+    if (ch === "#" && !has && (i === 0 || /[\s;|&()]/.test(command[i - 1]))) {
+      // A comment runs to the end of the line; the next line is a part of its own (Codex r9).
+      const nl = command.indexOf("\n", i);
+      i = (nl < 0 ? command.length : nl) - 1;
+    } else if (ch === "'") {
       const close = command.indexOf("'", i + 1);
       const to = close < 0 ? command.length : close;
       word += command.slice(i + 1, to);
@@ -178,14 +182,34 @@ export function runsInsideQuotes(/** @type {string} */ command) {
   let dq = false;
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
-    if (!dq && ch === "'") {
+    // A comment (`#` where a word starts) runs to the end of the line: an apostrophe in it opens nothing (Codex r9).
+    if (!dq && ch === "#" && (i === 0 || /[\s;|&()]/.test(command[i - 1]))) {
+      const nl = command.indexOf("\n", i);
+      if (nl < 0) return false;
+      i = nl;
+    } else if (!dq && ch === "'") {
       const close = command.indexOf("'", i + 1);
-      if (close < 0) return false;
+      // An unclosed quote is not a command anyone can tell the meaning of: treated as one that runs something.
+      if (close < 0) return true;
       i = close;
     } else if (ch === "\\") i++;
     else if (ch === '"') dq = !dq;
     else if (dq && ch === "`") return true;
     else if (dq && ch === "$" && command[i + 1] === "(" && command[i + 2] !== "(") return true;
+  }
+  return false;
+}
+
+/** Does this part set PATH: an assignment before its program, one `env` is given, or an export/declare of it (Codex r9).
+ *  A word that only says PATH=… as text (`printf 'PATH=x'`) sets nothing. */
+export function setsPath(/** @type {string[]} */ raw) {
+  const assigns = (/** @type {string} */ x) => /^PATH\+?=/.test(x);
+  let i = 0;
+  for (; i < raw.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(raw[i]); i++) if (assigns(raw[i])) return true;
+  const prog = raw[i] ?? "";
+  if (/^(?:export|declare|typeset|readonly|local)$/.test(prog)) return raw.slice(i + 1).some((x) => assigns(x));
+  if (path.basename(prog) === "env") {
+    for (let k = i + 1; k < raw.length && (raw[k].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(raw[k])); k++) if (assigns(raw[k])) return true;
   }
   return false;
 }
@@ -205,7 +229,7 @@ function onPath(/** @type {string} */ name, /** @type {string} */ pathVar, /** @
 }
 
 /** @returns {{ rel: string, hash: string }[] | { problem: string }} */
-function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} */ env) {
+function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} */ env, /** @type {boolean} */ movedBefore = false) {
   const tops = [fs.realpathSync.native(dir)];
   try {
     tops.push(fs.realpathSync.native(claudeHome(env)));
@@ -218,11 +242,12 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
   /** @type {{ w: string, script: boolean, moved: boolean }[]} */
   const words = [];
   /** A part before changed folder (cd, pushd): a relative path after it is read from where no one can tell here. */
-  let moved = false;
+  // A nested shell after a cd starts where that cd left it, which no one can tell here (Codex r9).
+  let moved = movedBefore;
   if (runsInsideQuotes(command)) return { problem: "it runs a command inside double quotes ($( … ) or a backtick), so koder cannot tell which file runs; call the helper as a part of its own" };
   for (const raw of commandParts(command.replace(/\$\{?CLAUDE_PROJECT_DIR\}?|\$\{?FOLDRUN_PROJECT_DIR\}?/g, dir))) {
     // A PATH set in the command changes which file a bare name runs, which the lookup here cannot follow (Codex r8).
-    if (raw.some((x) => /^PATH\+?=/.test(x))) return { problem: "it sets PATH, which changes which program runs, so koder cannot tell which file runs; name the program by its full path" };
+    if (setsPath(raw)) return { problem: "it sets PATH, which changes which program runs, so koder cannot tell which file runs; name the program by its full path" };
     const w = raw.filter((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x));
     if (!w.length) continue;
     // A shell keyword is not a program: the word after it is (`if ./check.sh; then …`); a loop's or case's own line runs nothing.
@@ -248,7 +273,7 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
       const at = w.findIndex((x, k) => k > 0 && /^-[a-z]*c$/.test(x));
       // `sh -c "…"`: the text is a command of its own, read the same way (Codex).
       if (at > 0 && w[at + 1] !== undefined && /^(?:sh|bash|zsh|dash|fish)$/.test(path.basename(w[0]))) {
-        const inner = scriptsOf(w[at + 1], dir, env);
+        const inner = scriptsOf(w[at + 1], dir, env, moved);
         if ("problem" in inner) return inner;
         out.push(...inner);
         continue;

@@ -548,3 +548,39 @@ test("what the lookup here cannot follow is refused, not guessed (Codex r8): a c
     process.env.PATH = prev;
   }
 });
+
+test("Codex r9: a comment's apostrophe hides nothing; a nested shell after a cd stays moved; PATH counts only where it is set", () => {
+  const d = folder({
+    PreToolUse: [
+      {
+        hooks: [
+          cmd("# don't worry\necho \"$(./helper.sh)\""),
+          cmd("printf '%s\\n' 'PATH=unchanged'"),
+          cmd("export PATH=./bin; true"),
+          cmd("FOO=1 PATH=./bin lint"),
+        ],
+      },
+    ],
+  });
+  fs.writeFileSync(path.join(d, "helper.sh"), "echo hi\n");
+  const rows = H.hookRows(d).rows;
+  assert.match(String(rows[0]!.problem), /inside double quotes/, "the comment's apostrophe opens no quote");
+  assert.equal(rows[1]!.problem ?? null, null, "PATH=… only printed sets nothing");
+  assert.match(String(rows[2]!.problem), /sets PATH/);
+  assert.match(String(rows[3]!.problem), /sets PATH/);
+  assert.deepEqual(H.commandParts("# a 'comment\nls -l"), [["ls", "-l"]], "the next line is a part of its own");
+  assert.equal(H.setsPath(["echo", "PATH=x"]), false);
+  assert.equal(H.setsPath(["env", "-i", "PATH=x", "lint"]), true);
+
+  const bin = tmp("foldrun-hooks-bin-");
+  fs.writeFileSync(path.join(bin, "lint"), "#!/bin/sh\n");
+  fs.chmodSync(path.join(bin, "lint"), 0o755);
+  const prev = process.env.PATH;
+  try {
+    process.env.PATH = `./node_modules/.bin${path.delimiter}${bin}${path.delimiter}${prev}`;
+    const e = folder({ PreToolUse: [{ hooks: [cmd("cd sub && /bin/sh -c 'lint'")] }] });
+    assert.match(String(H.hookRows(e).rows[0]!.problem), /relative entry/, "the nested shell starts where the cd left it");
+  } finally {
+    process.env.PATH = prev;
+  }
+});
