@@ -175,52 +175,75 @@ export function commandParts(/** @type {string} */ command) {
 
 /**
  * A command run inside double quotes (`"$(./helper)"`, a backtick): the shell runs it, but commandParts reads
- * double-quoted text as one word, so its program would be missing from the fingerprint (Codex r8). Such a hook is
- * refused rather than read. Single-quoted text runs nothing; `$((…))` is arithmetic.
+ * double-quoted text as one word, so its program would be missing from the fingerprint (Codex r8). Reading where
+ * the quotes, comments and words really are took round after round (r9, r10, r11), so the rule is blunt and cannot
+ * be misread: a command holding a double quote AND a `$(` (not `$((`) or a backtick anywhere is refused. A hook
+ * that needs both runs its helper as a part of its own, or from a script.
  */
 export function runsInsideQuotes(/** @type {string} */ command) {
-  let dq = false;
-  // Whether a shell word is open: `#` starts a comment only where no word is (an escaped space keeps it open, Codex r10).
-  let inWord = false;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    const wasInWord = inWord;
-    inWord = dq || !/[\s;|&()]/.test(ch);
-    // A comment (`#` where a word starts) runs to the end of the line: an apostrophe in it opens nothing (Codex r9).
-    if (!dq && ch === "#" && !wasInWord) {
-      const nl = command.indexOf("\n", i);
-      if (nl < 0) return false;
-      i = nl;
-    } else if (!dq && ch === "'") {
-      const close = command.indexOf("'", i + 1);
-      // An unclosed quote is not a command anyone can tell the meaning of: treated as one that runs something.
-      if (close < 0) return true;
-      i = close;
-    } else if (ch === "\\") i++;
-    else if (ch === '"') dq = !dq;
-    else if (dq && ch === "`") return true;
-    else if (dq && ch === "$" && command[i + 1] === "(" && command[i + 2] !== "(") return true;
-  }
-  return false;
+  return command.includes('"') && (/\$\((?!\()/.test(command) || command.includes("`"));
 }
 
-/** Does this part set PATH: an assignment before its program, one `env` is given, or an export/declare of it (Codex r9).
- *  A word that only says PATH=… as text (`printf 'PATH=x'`) sets nothing. */
-export function setsPath(/** @type {string[]} */ raw) {
-  const assigns = (/** @type {string} */ x) => /^PATH\+?=/.test(x);
-  const assignment = (/** @type {string} */ x) => /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(x);
-  let i = 0;
-  // Every place a command starts in this part: past shell keywords (`if`, `!`, `{` …) and past the wrappers that hand
-  // the rest on (`env`, `command`, `exec`, `nohup` …), each with its own options and assignments (Codex r10).
-  for (;;) {
-    while (i < raw.length && /^(?:if|then|else|elif|while|until|do|!|\{|\(|time)$/.test(raw[i])) i++;
-    for (; i < raw.length && assignment(raw[i]); i++) if (assigns(raw[i])) return true;
-    const prog = raw[i] ?? "";
-    if (/^(?:export|declare|typeset|readonly|local)$/.test(prog)) return raw.slice(i + 1).some((x) => assigns(x));
-    if (!/^(?:env|exec|command|nohup|nice|time|timeout|stdbuf|builtin)$/.test(path.basename(prog))) return false;
-    i++;
-    for (; i < raw.length && (raw[i].startsWith("-") || assignment(raw[i]) || /^\d+[smhd]?$/.test(raw[i])); i++) if (assigns(raw[i])) return true;
+/**
+ * The wrappers that hand the rest of the line on, and their options: which take a word after them (`env -u NAME`,
+ * `timeout -s KILL`), which take none, and whether a duration follows (timeout). Guessing at an option once let
+ * `timeout -s KILL 5 ./x.sh` pass with KILL read as the program (/bin/kill on a case-blind disk) and ./x.sh unread
+ * (Codex r11), so an option not listed here is refused.
+ */
+const WRAPPERS = /** @type {Record<string, {arg: string[], flag: string[], duration?: boolean, assigns?: boolean}>} */ ({
+  env: { arg: ["-u", "-C", "--unset", "--chdir"], flag: ["-i", "-0", "-v", "-", "--ignore-environment", "--null", "--debug"], assigns: true },
+  exec: { arg: ["-a"], flag: ["-c", "-l", "-cl", "-lc"] },
+  command: { arg: [], flag: ["-p"] },
+  builtin: { arg: [], flag: [] },
+  nohup: { arg: [], flag: [] },
+  time: { arg: [], flag: ["-p"] },
+  nice: { arg: ["-n", "--adjustment"], flag: [] },
+  timeout: { arg: ["-s", "-k", "--signal", "--kill-after"], flag: ["-v", "-f", "-p", "--foreground", "--preserve-status", "--verbose"], duration: true },
+  stdbuf: { arg: ["-i", "-o", "-e", "--input", "--output", "--error"], flag: [] },
+});
+
+/** Take one wrapper and its options off the front of `w` (in place); a string says why it cannot be read. */
+function unwrap(/** @type {string[]} */ w) {
+  const name = path.basename(/** @type {string} */ (w.shift()));
+  const spec = WRAPPERS[name];
+  while (w.length > 1) {
+    const x = w[0];
+    if (x === "--") {
+      w.shift();
+      break;
+    }
+    if (spec.assigns && /^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) {
+      w.shift();
+      continue;
+    }
+    if (!x.startsWith("-")) break;
+    if (name === "nice" && /^-\d+$/.test(x)) {
+      w.shift(); // nice -5
+      continue;
+    }
+    const long = x.startsWith("--") && x.includes("=") ? x.slice(0, x.indexOf("=")) : null;
+    if (long && spec.arg.includes(long)) w.shift();
+    else if (spec.arg.includes(x)) w.splice(0, 2);
+    else if (spec.flag.includes(x)) w.shift();
+    else if (!x.startsWith("--") && spec.arg.some((a) => a.length === 2 && x.startsWith(a))) w.shift(); // -oL, -n5, -sKILL
+    else return `it runs ${name} ${x}, an option koder cannot read, so it cannot tell which file runs`;
   }
+  if (spec.duration) {
+    if (!/^\d+(?:\.\d+)?[smhd]?$/.test(w[0] ?? "")) return `it runs ${name} without a time koder can read, so it cannot tell which file runs`;
+    w.shift();
+  }
+  if (!w.length) return `it runs ${name} with nothing after it`;
+  return null;
+}
+
+/** Does this part set PATH? Past the shell's keywords, a part whose program only prints (`echo`, `printf`) sets nothing;
+ *  in any other, a word `PATH=…` anywhere counts — after `env -u NAME`, `command env`, an `if` (Codex r9–r11) — so no
+ *  reading of a wrapper's options can miss one. */
+export function setsPath(/** @type {string[]} */ raw) {
+  let i = 0;
+  while (i < raw.length && /^(?:if|then|else|elif|while|until|do|!|\{|\(|time)$/.test(raw[i])) i++;
+  if (/^(?:echo|printf|:)$/.test(raw[i] ?? "")) return false;
+  return raw.slice(i).some((x) => /^PATH\+?=/.test(x));
 }
 
 /** Where the shell finds a bare program name: the first executable of that name on PATH (relative entries from `dir`). */
@@ -269,9 +292,9 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
     // What the shell runs when the first word hands it on: `env x`, `exec x`, `nohup x`, `command x` run x; `. x` and
     // `source x` read x; `eval` and the like build the command at run time, so no file can be named ahead (Codex).
     if (/^(?:eval|xargs|sudo|doas|su|watch|parallel)$/.test(path.basename(w[0]))) return { problem: `it runs its command through ${w[0]}, so koder cannot tell which file runs` };
-    while (w.length > 1 && /^(?:env|exec|command|nohup|nice|time|timeout|stdbuf|builtin)$/.test(path.basename(w[0]))) {
-      w.shift();
-      while (w.length > 1 && (w[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^\d+[smhd]?$/.test(w[0]))) w.shift();
+    while (w.length > 1 && Object.hasOwn(WRAPPERS, path.basename(w[0]))) {
+      const left = unwrap(w);
+      if (typeof left === "string") return { problem: left };
     }
     if ((w[0] === "." || w[0] === "source") && w[1]) {
       words.push({ w: w[1], script: true, moved });

@@ -529,7 +529,7 @@ test("what the lookup here cannot follow is refused, not guessed (Codex r8): a c
   const rows = H.hookRows(d).rows;
   assert.match(String(rows[0]!.problem), /inside double quotes/);
   assert.match(String(rows[1]!.problem), /inside double quotes/);
-  assert.equal(rows[2]!.problem ?? null, null, "single quotes run nothing, $((…)) is arithmetic: no refusal");
+  assert.match(String(rows[2]!.problem), /inside double quotes/, "a double quote and a $( in one command are refused, wherever they sit (Codex r11)");
   for (const r of rows.slice(3)) assert.match(String(r.problem), /sets PATH/);
   assert.equal(H.runsInsideQuotes('a "b" c'), false);
   assert.equal(H.runsInsideQuotes('a "x \\"$(y)\\" z"'), true, "an escaped quote does not end the double quotes");
@@ -587,11 +587,35 @@ test("Codex r9: a comment's apostrophe hides nothing; a nested shell after a cd 
 
 test("Codex r10: an escaped space keeps a # in its word; PATH set behind a keyword or a wrapper is seen", () => {
   assert.equal(H.runsInsideQuotes('echo a\\ #b "$(./helper.sh)"'), true, "the # is part of a word, not a comment");
-  assert.equal(H.runsInsideQuotes('echo ok # a "$(x)" in a comment'), false);
+  assert.equal(H.runsInsideQuotes('echo ok # a "$(x)" in a comment'), true, "blunt since r11: refused even in a comment");
   assert.equal(H.setsPath(["if", "PATH=./bin", "lint"]), true);
   assert.equal(H.setsPath(["command", "env", "PATH=./bin", "lint"]), true);
   assert.equal(H.setsPath(["!", "nohup", "env", "-i", "PATH=./bin", "lint"]), true);
   assert.equal(H.setsPath(["if", "printf", "PATH=x"]), false);
   const d = folder({ PreToolUse: [{ hooks: [cmd("if PATH=./bin lint; then true; fi")] }] });
   assert.match(String(H.hookRows(d).rows[0]!.problem), /sets PATH/);
+});
+
+test("Codex r11: consecutive comments, a # after $( ), and wrapper options with operands hide nothing", () => {
+  assert.equal(H.runsInsideQuotes('# one\n# two\necho "$(./helper.sh)"'), true);
+  assert.equal(H.runsInsideQuotes('echo $(true)#x "$(./helper.sh)"'), true);
+  assert.equal(H.runsInsideQuotes('echo "$((1+2))"'), false, "arithmetic alone runs nothing");
+  assert.equal(H.runsInsideQuotes("echo $(date) plain"), false, "no double quote: commandParts reads the $( ) itself");
+  assert.equal(H.setsPath(["env", "-u", "HOME", "PATH=./bin", "lint"]), true);
+  assert.equal(H.setsPath(["timeout", "-s", "KILL", "5", "env", "PATH=./bin", "lint"]), true);
+  assert.equal(H.setsPath(["nice", "-n", "5", "env", "PATH=./bin", "lint"]), true);
+  const d = folder({ PreToolUse: [{ hooks: [cmd("env -u HOME PATH=./bin lint")] }] });
+  assert.match(String(H.hookRows(d).rows[0]!.problem), /sets PATH/);
+
+  // A wrapper's options are read from a list: those that take a word take it; one not listed is refused, not guessed.
+  const reads = ["timeout -s KILL 5 ./x.sh", "timeout --signal=KILL 5 ./x.sh", "env -u HOME ./x.sh", "nice -n 5 ./x.sh", "nice -5 ./x.sh", "stdbuf -o L ./x.sh", "stdbuf -oL ./x.sh"];
+  const refused = ["timeout -s KILL ./x.sh", "env -S './x.sh'", "command -v ./x.sh"];
+  const e = folder({ PreToolUse: [{ hooks: [...reads, ...refused].map((c) => cmd(c)) }] });
+  fs.writeFileSync(path.join(e, "x.sh"), "echo hi\n");
+  const rows = H.hookRows(e).rows;
+  reads.forEach((c, k) => {
+    assert.equal(rows[k]!.problem ?? null, null, c);
+    assert.ok(JSON.stringify(rows[k]).includes(path.join(fs.realpathSync(e), "x.sh")), `${c}: x.sh is fingerprinted`);
+  });
+  refused.forEach((c, k) => assert.match(String(rows[reads.length + k]!.problem), /cannot/, c));
 });
