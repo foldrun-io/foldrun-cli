@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.4.0] — 2026-12-05
+
+- fix(koder): gitStdin removes the file's name before writing the patch (Codex) ([40874fd](https://github.com/foldrun-io/foldrun-cli/commit/40874fd))
+- fix(koder): gitStdin falls back to the pipe when the temp folder cannot hold the patch; no fd leak on cleanup (Codex) ([b3b4325](https://github.com/foldrun-io/foldrun-cli/commit/b3b4325))
+- fix(koder): git apply reads the patch from a file, not a pipe — spawnSync's input hung it about 1 call in 150 on macOS ([902b1cc](https://github.com/foldrun-io/foldrun-cli/commit/902b1cc))
+- test(koder): two terminal tests read the order streaming draws ([370336c](https://github.com/foldrun-io/foldrun-cli/commit/370336c))
+- fix(koder): streaming — the draft stays visible, one abort waiter per read, held table rows read in linear time ([a44ef5b](https://github.com/foldrun-io/foldrun-cli/commit/a44ef5b))
+- feat(koder): replies stream on a terminal, line by line, as the model writes them ([79bdc6c](https://github.com/foldrun-io/foldrun-cli/commit/79bdc6c))
+
 ## [51.3.0] — 2026-12-05
 
 - fix(koder): hooks — an env that clears PATH is refused outright (Codex r13) ([0303918](https://github.com/foldrun-io/foldrun-cli/commit/0303918))
