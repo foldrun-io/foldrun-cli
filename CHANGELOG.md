@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.7.1] — 2026-12-06
+
+### docs
+
+- sync — State on the team sidebar (foldrun-docs #148) ([e267236](https://github.com/foldrun-io/foldrun-cli/commit/e267236))
+
 ## [51.7.0] — 2026-12-05
 
 - fix(code): a CR LF cut across two reads stays one Return, not Ctrl+J (Codex) ([138f395](https://github.com/foldrun-io/foldrun-cli/commit/138f395))
