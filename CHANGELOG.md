@@ -12,6 +12,28 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.2.2] — 2026-12-06
+
+- fix(code): a turn that threw keeps its reason in the saved conversation (FOL-361) ([d4269ac](https://github.com/foldrun-io/foldrun-cli/commit/d4269ac))
+- test(pty): a typed write that meets a killed child's closed input is not an uncaught EPIPE ([7567168](https://github.com/foldrun-io/foldrun-cli/commit/7567168))
+- fix(release): the site package drops `overrides` before packing (npm 11 EBUNDLEOVERRIDE failed 53.1.0's koder files) ([1577c46](https://github.com/foldrun-io/foldrun-cli/commit/1577c46))
+- test(cli-account): no ts-expect-error for guide.mjs, it has declarations ([f1be1b2](https://github.com/foldrun-io/foldrun-cli/commit/f1be1b2))
+- fix(deploy): the account AGENTS.md is never replaced unasked; a folder holding only the CLI's block sends nothing (FOL-328) ([f84bbd4](https://github.com/foldrun-io/foldrun-cli/commit/f84bbd4))
+
+### deps
+
+- @foldrun/core 47.4.0 ([1ce65c3](https://github.com/foldrun-io/foldrun-cli/commit/1ce65c3))
+
+### docs
+
+- bundled koder.md synced with foldrun-docs ([7dbec56](https://github.com/foldrun-io/foldrun-cli/commit/7dbec56))
+- bundled koder.md synced with foldrun-docs ([5736d82](https://github.com/foldrun-io/foldrun-cli/commit/5736d82))
+
+### test
+
+- decode the core URL as doctor does (fileURLToPath) (Codex) ([fda6893](https://github.com/foldrun-io/foldrun-cli/commit/fda6893))
+- the CloudAgent surfaces test masks the core path doctor prints (CI's sibling …/foldrun-core failed dev-deploy) ([0ac3961](https://github.com/foldrun-io/foldrun-cli/commit/0ac3961))
+
 ## [53.2.1] — 2026-12-06
 
 ### deps
