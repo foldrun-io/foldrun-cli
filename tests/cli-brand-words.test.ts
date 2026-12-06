@@ -37,6 +37,12 @@ const QUIET_ENV = Object.fromEntries(
 const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 // The folder temp files are made in, as the programs print it (npm test's is under /tmp/foldrun-test-…).
 const TMP = fs.realpathSync(os.tmpdir());
+// The @foldrun/core this computer's programs load, as `doctor` prints it (commands.mjs coreRoot): a path the
+// machine chose (CI links a sibling checkout, …/foldrun-core), not a word koder chose.
+const CORE_ROOT = (() => {
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", 'console.log(import.meta.resolve("@foldrun/core"))'], { cwd: BIN_ROOT, encoding: "utf8" });
+  return r.status === 0 ? path.resolve(path.dirname(new URL(r.stdout.trim()).pathname), "..") : "";
+})();
 
 function serve(handler: http.RequestListener) {
   return new Promise<{ url: string; close: () => void }>((resolve) => {
@@ -338,7 +344,7 @@ test("a CloudAgent computer reads no foldrun in koder's surfaces, outside the al
   try {
     fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site: "cloudagent.ir", by: "installer" }) + "\n");
     // This checkout's own folder (its name has foldrun in it) is this computer's, not a word koder chose.
-    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url)).replaceAll(home, "<home>").replaceAll(BIN_ROOT, "<root>").replaceAll(ROOT, "<root>").replaceAll(TMP, "<tmp>");
+    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url)).replaceAll(home, "<home>").replaceAll(CORE_ROOT || "\u0000", "<core>").replaceAll(BIN_ROOT, "<root>").replaceAll(ROOT, "<root>").replaceAll(TMP, "<tmp>");
     const left = leftovers(text);
     assert.deepEqual(left, [], `foldrun on a CloudAgent computer:\n${left.slice(0, 40).join("\n")}`);
     assert.match(text, /koder \(CloudAgent\) X\.Y\.Z/);
@@ -354,7 +360,7 @@ test("foldrun's surfaces are what they were (snapshot from main)", { timeout: 60
   const p = await fakePlatform();
   try {
     fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site: "foldrun.io", by: "installer" }) + "\n");
-    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url, { doctor: false })).replaceAll(home, "<home>").replaceAll(BIN_ROOT, "<root>").replaceAll(TMP, "<tmp>");
+    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url, { doctor: false })).replaceAll(home, "<home>").replaceAll(CORE_ROOT || "\u0000", "<core>").replaceAll(BIN_ROOT, "<root>").replaceAll(TMP, "<tmp>");
     if (process.env.UPDATE_FOLDRUN_SNAPSHOT === "1") fs.writeFileSync(SNAPSHOT, text);
     assert.equal(text, fs.readFileSync(SNAPSHOT, "utf8"));
   } finally {
