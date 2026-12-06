@@ -38,7 +38,7 @@ import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCo
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
-import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, REFRESH_SECONDS } from "./claude-route.mjs";
+import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
 import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -49,7 +49,8 @@ import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentSe
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
-import { envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, BRANDS } from "./site.mjs";
+import { envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, BRANDS } from "./site.mjs";
+import { brandWords } from "./brand-words.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt } from "./money.mjs";
 
@@ -4423,20 +4424,28 @@ const localWhere = (/** @type {any} */ s, /** @type {any[]} */ more = []) => ({
   mcp: (/** @type {string} */ tool) => String([...more, ...(s.mcp?.tools?.() ?? [])].find((t) => t?.name === tool)?.place ?? ""),
 });
 
-/** The site a session's header names (owner, 4 Dec 2026: banner and links follow the signed-in site): the
- *  brand the server named for the profile, else the platform address's own (src/site.mjs). Decided once,
- *  at the session's start; foldrun.io when it cannot be read. */
-let shownSite = /** @type {string | null} */ (null);
-function koderFrom(/** @type {any} */ flags = {}) {
-  if (!shownSite) {
+/** The brand a session speaks (owner, 4 Dec 2026: banner and links follow the signed-in site; 6 Dec: a
+ *  CloudAgent person never reads foldrun): the brand the server named for the profile, else the platform
+ *  address's own, else the saved site (src/site.mjs shownBrand); `live` once its own API was seen live.
+ *  Decided once, at the session's start; foldrun when it cannot be read. */
+let sessionBrand = /** @type {(typeof BRANDS)[keyof typeof BRANDS] & { live?: boolean } | null} */ (null);
+function brandNow(/** @type {any} */ flags = {}) {
+  if (!sessionBrand) {
     try {
       const p = typeof flags.token === "string" || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
-      shownSite = shownBrand(remoteUrl(flags), p?.brand).site;
+      const b = shownBrand(remoteUrl(flags), p?.brand);
+      sessionBrand = b.id === "foldrun" ? b : { ...b, live: knownLive(b.id) };
     } catch {
-      shownSite = BRANDS.foldrun.site;
+      sessionBrand = BRANDS.foldrun;
     }
   }
-  return `koder from ${shownSite}`;
+  return sessionBrand;
+}
+/** koder's own words in the session's brand (src/brand-words.mjs): foldrun's unchanged. Only koder's own
+ *  text goes through here, never a reply, a tool's result or a file. */
+const sessionWords = (/** @type {string} */ text, /** @type {any} */ flags = {}) => brandWords(text, brandNow(flags));
+function koderFrom(/** @type {any} */ flags = {}) {
+  return `koder from ${brandNow(flags).site}`;
 }
 
 /** foldrun code's header: a framed panel, its title in the brand sweep. */
@@ -4541,7 +4550,7 @@ function eventLine(e, rawAgent, open) {
       return [head, done, line].filter(Boolean).join("\n");
     }
     if (e.type === "tool") return codeToolLine(e, e, agent);
-    if (e.type === "error") return `  ${c.red("✗")} ${clipLine(folderRelative(friendlyError(e.text)))}`;
+    if (e.type === "error") return `  ${c.red("✗")} ${clipLine(folderRelative(sessionWords(friendlyError(e.text))))}`;
     const who = agent && agent !== codeView.agent ? `${c.dim(`[${agent}]`)} ` : "";
     // Its words on the way, already on screen whole (one line, not cut):
     // the reply leaves them out. Cut ones stay in it (Codex).
@@ -6961,41 +6970,55 @@ async function sayModelAccess(url, token) {
 
 /**
  * Where a bare sign-in goes when nothing names a platform (no --url, FOLDRUN_URL or profile): the site
- * koder belongs to (src/site.mjs — KODER_SITE, the saved site, a silent guess), never a question.
+ * koder belongs to (src/site.mjs — KODER_SITE, the saved site, a silent guess), never a question. A site
+ * whose own API is not live yet (CloudAgent before the owner's prod day) signs in at foldrun's address,
+ * the same platform; `wanted` keeps the site, so its words, links and saved site stay the person's.
+ * @returns {Promise<{ url: string, wanted: string | null }>}
  */
 async function siteToSignIn() {
   const r = await resolveSite();
-  if (r.wanted) console.log(`  ${c.dim(`${BRANDS[r.wanted].site} has no API address in this koder yet — signing in at ${BRANDS[r.brand].site}, the same platform`)}`);
-  return platformOf(r.brand);
+  const b = BRANDS[r.wanted ?? r.brand];
+  if (r.wanted) console.log(`  ${c.dim(`${b.site} has no API address in this koder yet — signing in at ${BRANDS[r.brand].site}, the same platform`)}`);
+  if (r.brand !== "foldrun" && !(await brandLive(r.brand))) {
+    const at = platformOf("foldrun");
+    console.log(`  ${c.dim(`${b.name}'s own API address is not open yet — signing in at ${hostOf(at)}, the same platform`)}`);
+    return { url: at, wanted: r.brand };
+  }
+  return { url: platformOf(r.brand), wanted: r.wanted ?? (r.brand === "foldrun" ? null : r.brand) };
 }
 
 /**
  * After a sign-in: the team's home brand. The platform's word when it gives one (`brand` on the answer
- * or /v1/me; not sent yet on 4 Dec 2026), else the brand of the address signed in at. Saved as the site
- * for next time (only foldrun's or CloudAgent's own addresses: dev and self-hosted say nothing about
- * it), and kept on the profile when the server said it.
- * @returns {string | null} the server's brand, to keep on the profile
+ * or /v1/me), else the site the sign-in was for (`wanted`: CloudAgent signed in at foldrun's address
+ * before its own is live), else the brand of the address signed in at. Saved as the site for next time
+ * (only foldrun's or CloudAgent's own: dev and self-hosted say nothing about it), and kept on the profile
+ * when the server said it or the site wanted it — so a CloudAgent profile at foldrun's address still
+ * reads CloudAgent.
+ * @returns {string | null} the brand to keep on the profile
  */
-function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers) {
+function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers, /** @type {string | null} */ wanted = null) {
   const said = answers.map(brandFromServer).find(Boolean) ?? null;
-  const brand = said ?? brandOfUrl(at);
+  const brand = said ?? (wanted && brandOfUrl(at) ? wanted : null) ?? brandOfUrl(at);
   if (brand) saveSite(brand, "sign-in");
   // The server's brand that is not where this koder signed in: said, and used next time once koder may
   // reach it (routes.mjs BRAND_APIS). No key is moved now.
-  if (said && brandOfUrl(at) && said !== brandOfUrl(at)) console.log(`  ${c.dim(`this team's home is ${BRANDS[said].name} (${BRANDS[said].site})`)}`);
-  return said;
+  if (said && brandOfUrl(at) && said !== brandOfUrl(at) && said !== wanted) console.log(`  ${c.dim(`this team's home is ${BRANDS[said].name} (${BRANDS[said].site})`)}`);
+  return said ?? (wanted && brandOfUrl(at) ? wanted : null);
 }
 
 async function login(flags) {
   // KODER_SITE (or no profile yet): the site decides where the sign-in starts; else the profile's platform, as ever.
-  const url = normaliseUrl(flags.url ?? env("FOLDRUN_URL") ?? (process.env.KODER_SITE ? await siteToSignIn() : (defaultPlatform() ?? (await siteToSignIn()))));
+  const named = flags.url ?? env("FOLDRUN_URL") ?? (process.env.KODER_SITE ? null : defaultPlatform());
+  const site = named ? null : await siteToSignIn();
+  const url = normaliseUrl(named ?? /** @type {{ url: string }} */ (site).url);
+  const wanted = site?.wanted ?? null;
 
   if (typeof flags.token === "string") {
     // Verify before storing: a wrong key stored is a wrong key on every
     // later command, each failing one step further from the cause.
     const me = await remoteCall(url, { token: flags.token, quiet: true }, "/v1/me");
     const at = await signedInAddresses(url, flags.token, me.account);
-    const brand = noteHomeBrand(at.url, [me]);
+    const brand = noteHomeBrand(at.url, [me], wanted);
     const name = saveCredential(at.url, { token: flags.token, email: me.actor.email ?? null, account: me.account, role: me.role, ...(at.app ? { app: at.app } : {}), ...(brand ? { brand } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
     console.log(`\n  ${c.green("✓")} signed in to ${c.bold(at.url)} as ${me.actor.email ?? me.actor.label ?? "an API key"} ${c.dim(`(${me.account}, ${me.role})`)}`);
     if (at.app) console.log(`  ${c.dim(`the API is ${at.url}; pages open at ${at.app}`)}`);
@@ -7050,11 +7073,11 @@ async function login(flags) {
       // gets this machine's calls there; its dashboard stays for pages.
       const at = await signedInAddresses(url, poll.token, poll.account);
       // Kept before anything else is asked: a key minted and not stored is a key lost.
-      const said = brandFromServer(poll);
+      const said = brandFromServer(poll) ?? (wanted && brandOfUrl(at.url) ? wanted : null);
       const name = saveCredential(at.url, { token: poll.token, email: poll.email, account: poll.account, role: poll.role, minted: true, ...(at.app ? { app: at.app } : {}), ...(said ? { brand: said } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
       console.log(`\n  ${c.green("✓")} signed in to ${c.bold(at.url)} as ${poll.email} ${c.dim(`(${poll.account}, ${poll.role})`)}`);
       if (at.app) console.log(`  ${c.dim(`the API is ${at.url}; pages open at ${at.app}`)}`);
-      const homeBrand = noteHomeBrand(at.url, [poll, await sayModelAccess(at.url, poll.token)]);
+      const homeBrand = noteHomeBrand(at.url, [poll, await sayModelAccess(at.url, poll.token)], wanted);
       // Named only by /v1/me: kept on the profile too, as the poll's would have been (Codex).
       if (homeBrand && homeBrand !== said) setProfileBrand(name, homeBrand, { url: at.url, account: poll.account });
       console.log("");
@@ -8154,10 +8177,11 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
   // The key's spend under Claude Code's input box — unless a status line of
   // the person's own is set, which is theirs and stays.
   /** @type {"added" | "kept" | "theirs"} */
-  const statusLine = settings.statusLine === undefined ? "added" : settings.statusLine?.command === STATUS_LINE_COMMAND ? "kept" : "theirs";
+  const statusLine = settings.statusLine === undefined ? "added" : ourStatusLine(settings.statusLine?.command) ? "kept" : "theirs";
   // refreshInterval (FOL-402): Claude Code runs it every minute even while idle, so a notice and a move reach it.
   if (statusLine === "added") next.statusLine = { type: "command", command: STATUS_LINE_COMMAND, refreshInterval: REFRESH_SECONDS };
-  else if (statusLine === "kept" && settings.statusLine.refreshInterval === undefined) next.statusLine = { ...settings.statusLine, refreshInterval: REFRESH_SECONDS };
+  // Ours from before (`foldrun gateway status-line`): moved to koder's command, everything else of it kept.
+  else if (statusLine === "kept") next.statusLine = { ...settings.statusLine, command: STATUS_LINE_COMMAND, ...(settings.statusLine.refreshInterval === undefined ? { refreshInterval: REFRESH_SECONDS } : {}) };
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   /** @type {string | null} */
   let backup = null;
@@ -20570,7 +20594,7 @@ function contextBlock(/** @type {any} */ s) {
   const chars = (/** @type {number} */ n) => `${formatTokens(Math.round(n / 4))} tokens, about`;
   const lines = [];
   if (s.mode === "local") {
-    const about = localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() }));
+    const about = localPrompt(s.dir, sessionWords(foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() })));
     const own = folderInstructions(s.dir);
     const skills = folderSkills(s.dir, { relativeTo: s.dir });
     const history = Array.isArray(s.localHistory) ? s.localHistory : null;
@@ -27016,7 +27040,7 @@ async function codeLocalTurn(s, text) {
               mcpClient: KODER_MCP_CLIENT,
               model: localModelOf(model),
               ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
-              systemPrompt: [def.prompt, "You work on a private copy of the person's folder, in a sandbox of your own: what you change there comes back as one patch the person is asked about, and nothing else you do reaches their computer. Your commands are not asked. Sites off the sandbox's list are refused (there is no one to ask).", attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
+              systemPrompt: [def.prompt, "You work on a private copy of the person's folder, in a sandbox of your own: what you change there comes back as one patch the person is asked about, and nothing else you do reaches their computer. Your commands are not asked. Sites off the sandbox's list are refused (there is no one to ask).", sessionWords(attributionNote(readCodePrefs().attribution !== false)), folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
               tools: def.tools,
               maxTurns: Math.min(AGENT_TURNS_EACH, left),
               ...(commandLimitsFor(s) ? { commandLimits: commandLimitsFor(s) } : {}),
@@ -27393,7 +27417,7 @@ async function codeLocalTurn(s, text) {
             // The session's effort: a sub-agent thinks as hard as the agent that hands it the job.
             ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
             // The definition's prose is the person's or the project's own text; the folder's instructions go with it as they do for the session's agent.
-            systemPrompt: [def.prompt, `You work in the person's folder: ${s.dir}`, attributionNote(readCodePrefs().attribution !== false), Array.isArray(s.extraDirs) && s.extraDirs.length ? `They also added these folders, for reading: ${s.extraDirs.join(", ")}` : "", down?.readsHeld ? "" : folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
+            systemPrompt: [def.prompt, `You work in the person's folder: ${s.dir}`, sessionWords(attributionNote(readCodePrefs().attribution !== false)), Array.isArray(s.extraDirs) && s.extraDirs.length ? `They also added these folders, for reading: ${s.extraDirs.join(", ")}` : "", down?.readsHeld ? "" : folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
             tools: def.tools,
             // Its own MCP servers' tools, in its conversation only. What one answers may hold anything: marked,
             // so the person is asked before the agent's later words about it go to the cloud.
@@ -27537,7 +27561,7 @@ async function codeLocalTurn(s, text) {
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
-            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            systemPrompt: [localPrompt(s.dir, sessionWords(foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() })), s.localOnly !== true), sessionWords(attributionNote(readCodePrefs().attribution !== false)), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
             // Who this session is (FOL-521), after the system prompt's cache point: it changes every session (4 Dec 2026).
             systemTail: selfNote({ session: s.context, ws: s.ws, account: s.account?.label }),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
@@ -28331,7 +28355,7 @@ async function* stdinMessages() {
  *  every line to be written before it exits (Codex: a 1 MiB result was cut at
  *  64 KiB on a pipe when the bin exited straight after the write). */
 async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<string, any>} */ flags, /** @type {any} */ layout) {
-  shownSite = null;
+  sessionBrand = null;
   koderFrom(flags);
   const fmt = flags["output-format"];
   // A session's crash binding ends with it (Codex).
@@ -29526,7 +29550,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     remember();
     console.log(`  ${c.green("✓")} ${c.dim(`back in: ${plainText(to.said)} — the agent ${s.mode === "local" ? "on this computer" : "in the cloud"} reads that conversation again from your next message; what the other side did in it is not retold`)}\n`);
   };
-  const say = (/** @type {string} */ text) => console.log(`  ${c.dim(text)}\n`);
+  const say = (/** @type {string} */ text) => console.log(`  ${c.dim(sessionWords(text))}\n`);
   // The project's shared session, opened in this window like any conversation: what is typed there is a turn of it.
   // A line is drawn only through the open prompt's `above` (which keeps what is typed); with no prompt open it waits.
   const sharedPrint = (/** @type {string} */ line) => {
@@ -30432,7 +30456,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const prefs = readCodePrefs();
       if (!want) say(`koder's mark is ${prefs.attribution === false ? "off" : "on"} · /status attribution ${prefs.attribution === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, attribution: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
-      else say(want === "on" ? `koder's mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with koder from foldrun.io" line, from the next turn` : "koder's mark off — for you, in every folder, from the next turn");
+      else say(want === "on" ? `koder's mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with koder from ${brandNow().site}" line, from the next turn` : "koder's mark off — for you, in every folder, from the next turn");
       continue;
     }
     if (name === "/status" && /^jobs(\s|$)/i.test(rest)) {
@@ -31857,7 +31881,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const to = path.resolve(dir, named || path.join(os.tmpdir(), `foldrun-${s.context}.md`));
       try {
         // Never over a file that is there: a name is given, not a target to replace.
-        fs.writeFileSync(to, exportTranscript(s.transcript, { ws, context: s.context, dir: homeTilde(dir), thinking: withThinking, attribution: readCodePrefs().attribution !== false }), { mode: 0o600, flag: "wx" });
+        fs.writeFileSync(to, exportTranscript(s.transcript, { ws, context: s.context, dir: homeTilde(dir), brand: brandNow(), thinking: withThinking, attribution: readCodePrefs().attribution !== false }), { mode: 0o600, flag: "wx" });
         console.log(`  ${c.green("✓")} ${c.white(plainText(homeTilde(to)))} ${c.dim(`— ${s.transcript.length} turn${s.transcript.length === 1 ? "" : "s"}`)}\n`);
       } catch (err) {
         console.log(`  ${c.red("✗")} ${plainText(/** @type {NodeJS.ErrnoException} */ (err).code === "EEXIST" ? `${homeTilde(to)} is already there — name another file` : explain(err))}\n`);

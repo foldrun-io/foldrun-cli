@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installer for koder: saves the person's site, then installs the CLI with npm.
+# Installer for koder: saves the person's site, then installs the CLI with npm (foldrun.io), or hands
+# over to cloudagent.ir's own installer (cloudagent.ir).
 # Usage: sh install.sh [--site foldrun.io|cloudagent.ir] [--no-install]
 set -eu
 
@@ -67,6 +68,15 @@ chmod 600 "$tmp"
 mv -f "$tmp" "$dir/site.json"
 trap - EXIT
 umask "$old_umask"
+
+# CloudAgent installs from its own site (scripts/install-site.sh, served as cloudagent.ir/install.sh):
+# npm's registry is unreliable from Iran and its package is foldrun's (owner, 6 Dec 2026). That
+# installer saves the site itself.
+if [ "$install" -eq 1 ] && [ "$site" = cloudagent.ir ]; then
+  command -v curl >/dev/null 2>&1 || { echo "install.sh: curl is needed to install from cloudagent.ir" >&2; exit 1; }
+  curl -fsSL --connect-timeout 15 --max-time 120 https://cloudagent.ir/install.sh | sh
+  exit $?
+fi
 
 if [ "$install" -eq 1 ]; then
   if ! command -v npm >/dev/null 2>&1; then

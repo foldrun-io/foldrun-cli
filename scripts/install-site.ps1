@@ -1,0 +1,80 @@
+# koder from __SITE_HOST__: irm __SITE_URL__/install.ps1 | iex
+#
+# Installs koder from __SITE_HOST__ itself, never from npm's registry: koder.json names the release, its
+# file and its sha256; the file holds every dependency, so npm installs it with no registry at all.
+# Then koder records the site and where it came from, so its daily update follows the same source.
+# Needs Node.js 22 or newer (with npm).
+#
+# Settings, all optional: $env:KODER_INSTALL_FROM (a mirror; updates still follow __SITE_HOST__),
+# $env:KODER_PREFIX (install into this folder).
+#
+# (This file is a template: the site that serves it fills __SITE_URL__ and __SITE_HOST__, and __SITE__,
+# the site koder belongs to.)
+
+$ErrorActionPreference = "Stop"
+$SiteUrl = "__SITE_URL__"
+$Site = "__SITE__"
+
+function Fail([string]$Message) {
+  Write-Host "koder: $Message" -ForegroundColor Red
+  throw "koder was not installed"
+}
+
+if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm -ErrorAction SilentlyContinue)) {
+  Fail "koder needs Node.js 22 or newer, with npm (https://nodejs.org) - install it, then run this again"
+}
+$major = [int](node -p 'process.versions.node.split(".")[0]')
+if ($major -lt 22) { Fail "koder needs Node.js 22 or newer; this is $(node --version) - update it, then run this again" }
+
+$from = if ($env:KODER_INSTALL_FROM) { $env:KODER_INSTALL_FROM.TrimEnd("/") } else { "$SiteUrl/koder" }
+$work = Join-Path ([System.IO.Path]::GetTempPath()) ("koder-install-" + [System.Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $work | Out-Null
+try {
+  Write-Host "Fetching koder from $from"
+  try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$from/koder.json" -OutFile (Join-Path $work "koder.json") }
+  catch { Fail "$from/koder.json could not be fetched - check the connection and run this again" }
+  $j = Get-Content -Raw (Join-Path $work "koder.json") | ConvertFrom-Json
+  if (-not ("$($j.version)" -match '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') -or $j.file -ne "koder-$($j.version).tgz" -or -not ("$($j.sha256)" -match '^[0-9a-f]{64}$')) {
+    Fail "$from/koder.json is not a koder release"
+  }
+  $version = "$($j.version)"
+  $file = Join-Path $work $j.file
+  Write-Host "koder $version"
+  try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 900 -Uri "$from/$($j.file)" -OutFile $file }
+  catch { Fail "$from/$($j.file) could not be downloaded - run this again (a slow connection may need two tries)" }
+  $got = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
+  if ($got -ne $j.sha256) { Fail "the download does not match its sha256 - nothing was installed; run this again" }
+
+  $prefix = if ($env:KODER_PREFIX) { $env:KODER_PREFIX } else { (npm prefix -g).Trim() }
+  New-Item -ItemType Directory -Force -Path $prefix | Out-Null
+  npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
+  if ($LASTEXITCODE -ne 0) { Fail "npm could not install the package (its message is above)" }
+
+  $main = Get-ChildItem -Path (Join-Path $prefix "node_modules") -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object { Join-Path $_.FullName "bin\koder.mjs" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $main) { Fail "koder was installed, but its program is not where npm puts it ($prefix) - run this again" }
+  $pkg = Split-Path (Split-Path $main)
+  $record = @'
+const [pkg, site, source, prefix, version] = process.argv.slice(1);
+const { pathToFileURL } = await import("node:url");
+const path = await import("node:path");
+const { recordInstall } = await import(pathToFileURL(path.join(pkg, "src", "site.mjs")).href);
+const at = recordInstall({ site, source, prefix, version });
+console.log("koder belongs to " + site);
+'@
+  node --input-type=module -e $record "$pkg" "$Site" "$SiteUrl/koder" "$prefix" "$version"
+  if ($LASTEXITCODE -ne 0) { Fail "koder was installed, but the site could not be saved" }
+
+  $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+  if (-not (($env:Path -split ";") -contains $prefix)) {
+    if (-not (($userPath -split ";") -contains $prefix)) {
+      [Environment]::SetEnvironmentVariable("Path", (($userPath, $prefix) | Where-Object { $_ }) -join ";", "User")
+    }
+    $env:Path = "$env:Path;$prefix"
+    Write-Host "koder is in $prefix - added to your PATH (a new terminal sees it)"
+  }
+  Write-Host "koder $version is installed. Next: koder login"
+}
+finally {
+  Remove-Item -Recurse -Force -Path $work -ErrorAction SilentlyContinue
+}

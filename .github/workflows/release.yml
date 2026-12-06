@@ -180,11 +180,23 @@ jobs:
           ' CHANGELOG.md > RELEASE_NOTES.md
           [ -s RELEASE_NOTES.md ] || echo "See CHANGELOG.md." > RELEASE_NOTES.md
 
+      # koder's self-contained package (scripts/bundle.mjs): every dependency inside, installed with no
+      # registry — what cloudagent.ir serves under its own name (owner, 6 Dec 2026: npm is unreliable
+      # from Iran). Attached to this release as koder-<v>.tgz and koder.json; the site's Worker reads
+      # releases/latest/download/koder.json and the file it names. Built from the same tree npm got.
+      - name: koder's package for sites without npm
+        if: steps.what.outputs.go == 'true'
+        run: node scripts/bundle.mjs --out dist-koder
+
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         if: steps.what.outputs.go == 'true'
         with:
           tag_name: v${{ steps.what.outputs.version }}
           name: v${{ steps.what.outputs.version }}
+          files: |
+            dist-koder/koder-${{ steps.what.outputs.version }}.tgz
+            dist-koder/koder.json
+          fail_on_unmatched_files: true
           body_path: RELEASE_NOTES.md
           prerelease: ${{ contains(steps.what.outputs.version, '-') }}
           make_latest: ${{ !contains(steps.what.outputs.version, '-') }}

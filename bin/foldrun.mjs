@@ -109,6 +109,16 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
   if (!handedOverFrom) /** @type {any} */ (globalThis)[ENTRY] ??= "foldrun";
 }
 
+// KODER_TOKEN and KODER_URL are koder's names for FOLDRUN_TOKEN and FOLDRUN_URL (owner, 6 Dec 2026: a
+// CloudAgent person never types foldrun; plan §4): the same meaning, and when both are set the KODER_
+// one wins (the name koder's own help and docs teach). Folded into the FOLDRUN_ name here, once, before
+// anything reads it, and taken out of the environment: every reader, and every scrub that keeps a key
+// out of an agent's commands (they remove FOLDRUN_*), then sees exactly one variable.
+{
+  const { foldKoderEnv } = await import("../src/brand-words.mjs");
+  foldKoderEnv(process.env);
+}
+
 // A newer foldrun staged by the auto-update (~/.foldrun/versions/<v>,
 // src/self-update.mjs) runs this command instead, in this same process and
 // before this copy hooks anything process-wide: it reads process.argv as
@@ -188,7 +198,12 @@ if (legacyCode && process.argv[3] !== undefined) {
 // `foldrun` is now called koder: said once, on stderr, to a person at a terminal (a script's output and
 // `--version`, which the update's own check reads, are untouched); then the same command runs. Not for
 // an older install's koder handing over (legacyCode): that person already typed koder.
-if (!asKoder && !(legacyCode && shellSaid !== "foldrun") && !["--version", "-v"].includes(String(process.argv[2])) && (process.stderr.isTTY || process.env.FOLDRUN_FORCE_TTY === "1")) {
+// The brand whose words koder prints (src/site.mjs wordsBrand: KODER_SITE, else the saved site; offline).
+const { wordsBrand } = await import("../src/site.mjs");
+const { brandWords, brandStreams, ownWordsCommand } = await import("../src/brand-words.mjs");
+const WORDS = wordsBrand();
+// A CloudAgent person never knew a program called foldrun: no rename notice for them.
+if (WORDS.id === "foldrun" && !asKoder && !(legacyCode && shellSaid !== "foldrun") && !["--version", "-v"].includes(String(process.argv[2])) && (process.stderr.isTTY || process.env.FOLDRUN_FORCE_TTY === "1")) {
   process.stderr.write("  foldrun is now called koder: the same words after koder do the same (koder alone opens the coding agent); foldrun goes in a coming release\n");
 }
 
@@ -199,12 +214,17 @@ process.on("warning", () => {});
 
 const [, , command, ...rest] = process.argv;
 
+// CloudAgent's words on everything a command prints that is koder's own (src/brand-words.mjs): help,
+// errors, sign-in, doctor, update notices, a verb's own lines. Not a command whose output is data, a
+// reply or a protocol (`code` brands its own lines itself), nor JSON. foldrun: nothing changes.
+if (ownWordsCommand(command, rest)) brandStreams(WORDS);
+
 // `foldrun update`: take the latest release now (a new major too — the
 // person asked), or `--check` only to ask. Before the imports below — but
 // not for `update --help`, which the help below answers without running it
 // (the customer bench, 20 Nov 2026: `--help` installed the update).
 if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
-  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate, notOnBun, failedFix } = await import("../src/self-update.mjs");
+  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate, notOnBun, failedFix, sourceName } = await import("../src/self-update.mjs");
   const current = ownVersion();
   // `--auto on|off`: whether foldrun keeps itself current (owner, 26 Nov 2026, FOL-335). Only the setting.
   const autoAt = rest.findIndex((a) => a === "--auto" || a.startsWith("--auto="));
@@ -240,8 +260,8 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   const r = checkAndUpdate({ current, install: !check, major: true });
   const say = {
     busy: "an update is already running — try again in a minute",
-    unreachable: `npm could not be asked for the latest foldrun: ${r.error ?? ""}`,
-    current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; npm's latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
+    unreachable: `${sourceName()} could not be asked for the latest foldrun: ${r.error ?? ""}`,
+    current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; ${sourceName()}'s latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
     available: `foldrun ${r.latest} is out (this is ${current})${r.major ? " — a major version" : ""}: foldrun update takes it`,
     failed: `updating to ${r.latest} failed: ${r.error ?? ""} — ${failedFix(String(r.error ?? ""), current)}`,
     updated: `foldrun updated ${current} → ${r.latest} — your next command runs it`,
@@ -972,7 +992,7 @@ try {
 } catch (err) {
   // The whole chain, not the top: "fetch failed" is the top, and the
   // ECONNREFUSED underneath it is the part that says what to do.
-  console.error(`\n  ${explain(err)}\n`);
+  console.error(`\n  ${brandWords(explain(err), WORDS)}\n`);
   await exitDrained(1);
 }
 } // else: no staged copy runs the command (the hand-over above)

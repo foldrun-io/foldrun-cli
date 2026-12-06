@@ -34,7 +34,14 @@ import { approved, askVersion, groupOf, originOf, hostOf, apiOf } from "./routes
 
 export const CHECK_MS = 10 * 60_000;
 export const RETRY_MS = 60_000;
-export const STATUS_LINE_COMMAND = "foldrun gateway status-line";
+/** What Claude Code runs as its status line: koder's (6 Dec 2026, plan §4 — the program is koder, and a
+ *  CloudAgent computer has no word foldrun in it). */
+export const STATUS_LINE_COMMAND = "koder gateway status-line";
+/** The one written before: still ours, still working (the foldrun program runs the same), and moved to
+ *  STATUS_LINE_COMMAND the next time koder writes Claude Code's settings. */
+export const OLD_STATUS_LINE_COMMAND = "foldrun gateway status-line";
+/** Whether a status line command is the one koder writes, now or before. */
+export const ourStatusLine = (/** @type {unknown} */ command) => command === STATUS_LINE_COMMAND || command === OLD_STATUS_LINE_COMMAND;
 /** Seconds between Claude Code's runs of the status line. */
 export const REFRESH_SECONDS = 60;
 const GATEWAY_KEY = /^fr_(gw|api)_[0-9a-f]{48}$/;
@@ -87,7 +94,7 @@ export function ownedBy(/** @type {string} */ dir, /** @type {string} */ file, /
   const r = readOwnership(dir);
   if (r && r.settings === path.resolve(file) && r.baseUrl === base && r.key === keyHash(key)) return "record";
   if (r && r.settings === path.resolve(file)) return null; // a record for this file that does not match: someone changed it
-  if (settings?.statusLine?.command === STATUS_LINE_COMMAND && groupOf(apiOf(base)) && GATEWAY_KEY.test(key) && !("ANTHROPIC_API_KEY" in env)) return "legacy";
+  if (ourStatusLine(settings?.statusLine?.command) && groupOf(apiOf(base)) && GATEWAY_KEY.test(key) && !("ANTHROPIC_API_KEY" in env)) return "legacy";
   return null;
 }
 

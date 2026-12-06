@@ -1,0 +1,134 @@
+// koder's own words in the person's brand (owner, 6 Dec 2026: "peole in dash, admin. doc. all shouldnt not
+// see foldrun … its the same platfrom but cloudagent serves iranians"; foldrun-infra/docs/cloudagent-koder-plan.md
+// §4, slice D).
+//
+// foldrun's people see exactly what they saw: for the foldrun brand every function here returns its input
+// untouched, so nothing about foldrun's output can change.
+//
+// For CloudAgent, koder's own text is put into CloudAgent's words on its way out: help, errors, the
+// sign-in, doctor, update notices, the status line, and every platform verb's own lines. Never anything
+// koder did not write: a model's reply, a tool's result, a file's or a run's contents, JSON for a script,
+// the MCP and API protocols (bin/foldrun.mjs leaves those commands and `--json` out; the coding session
+// passes only its own lines through here). The lesson that a render-time swap broke docs (lessons.md,
+// 4 Dec 2026) was about prose with code in it; here the rules are exact and few, and what they must leave
+// alone is named (KEEP below) and tested (tests/cli-brand-words.test.ts).
+//
+// What changes, in this order:
+//   - the way to install it            npm i -g foldrun@…        → curl -fsSL https://cloudagent.ir/install.sh | sh
+//   - support                          hello@foldrun.io          → https://cloudagent.ir/contact
+//   - the docs and the site            docs.foldrun.io, foldrun.io → docs.cloudagent.ir, cloudagent.ir
+//   - the variables a person types     FOLDRUN_TOKEN, FOLDRUN_URL … → KODER_TOKEN, KODER_URL … (KODER_ENV, foldKoderEnv)
+//   - commands                         `foldrun <verb>`, `foldrun code` → `koder <verb>`, `koder`
+//   - MCP server names an app is given foldrun, foldrun-browser    → koder, koder-browser
+//   - the name                         foldrun, foldrun's        → CloudAgent, CloudAgent's
+// What stays (KEEP): a platform address (dash.foldrun.io, api.foldrun.io and the Iran front are where a
+// CloudAgent computer really signs in until CloudAgent's own API is live, so a link there must work; the
+// dashboard's name moves once it is, `live`), and
+// names that are a path or an identifier, never prose: ~/.foldrun, @foldrun/core, foldrun-…, FOLDRUN_…
+// other than the two above, the Foldrun-Version header.
+
+import { PLATFORM_VERBS } from "./koder-args.mjs";
+
+/** @typedef {{ id: string, name: string, site: string, home: string, dashboard: string, docs: string, support: string, install: string, live?: boolean }} Brand */
+
+/** koder's names for the variables a person sets by hand, [koder's, foldrun's]: the plan's two (TOKEN, URL)
+ *  and the ones koder's help tells a person to set. Variables only scripts inside the platform read keep
+ *  their FOLDRUN_ name (tests/cli-brand-words.test.ts lists them). */
+export const KODER_ENV = Object.freeze(
+  ["TOKEN", "URL", "TIMEOUT", "NO_AUTO_UPDATE", "HOME", "A2A_KEY", "CODE_RESOURCES"].map((n) => Object.freeze([`KODER_${n}`, `FOLDRUN_${n}`])),
+);
+const KODER_NAMES = new RegExp(`\\bFOLDRUN_(${KODER_ENV.map(([, f]) => f.slice(8)).join("|")})\\b`, "g");
+
+/**
+ * KODER_TOKEN, KODER_URL … into FOLDRUN_TOKEN, FOLDRUN_URL …, in place; the KODER_ ones removed. When both
+ * are set, the KODER_ one wins. Returns which KODER_ names were given.
+ * @param {NodeJS.ProcessEnv} env
+ */
+export function foldKoderEnv(env) {
+  /** @type {string[]} */
+  const given = [];
+  for (const [k, f] of KODER_ENV) {
+    if (!(k in env)) continue;
+    const v = env[k];
+    delete env[k];
+    if (v) {
+      env[f] = v;
+      given.push(k);
+    }
+  }
+  return given;
+}
+
+/**
+ * `text` as `brand` says it. foldrun: unchanged.
+ * @param {string} text @param {Brand} brand
+ */
+export function brandWords(text, brand) {
+  if (!brand || brand.id === "foldrun" || typeof text !== "string" || !/foldrun/i.test(text)) return text;
+  const docsHost = new URL(brand.docs).host;
+  let t = text;
+  // koder's own help head names both brands; a CloudAgent person reads only theirs.
+  t = t.replaceAll("(foldrun, CloudAgent)", `(${brand.name})`);
+  t = t.replace(/\bnpm (?:i|install) -g foldrun(?:@[\w.-]+)?/g, brand.install);
+  t = t.replace(/\bhello@foldrun\.io\b/g, brand.support);
+  // koder's own address in a commit trailer (Co-Authored-By: koder <noreply@…>).
+  t = t.replace(/\bnoreply@foldrun\.io\b/g, `noreply@${brand.site}`);
+  // The dashboard, only once the brand's own is live (`live`: its API was seen answering as itself);
+  // before that, foldrun's dashboard is where a CloudAgent team really is.
+  if (brand.live) t = t.replace(/https:\/\/dash\.foldrun\.io/g, brand.dashboard).replace(/(?<![\w.-])dash\.foldrun\.io/g, new URL(brand.dashboard).host);
+  t = t.replace(/https:\/\/docs\.foldrun\.io/g, brand.docs).replace(/(?<![\w.-])docs\.foldrun\.io/g, docsHost);
+  t = t.replace(/https:\/\/foldrun\.io(?![\w.-])/g, brand.home).replace(/(?<![\w.@/-])foldrun\.io(?![\w-])/g, brand.site);
+  t = t.replace(KODER_NAMES, "KODER_$1");
+  // Commands: `foldrun code` is koder alone; every platform verb is koder's; `foldrun` alone is koder.
+  t = t.replace(/(?<![\w./@-])foldrun (code\b ?|[a-z][a-z0-9-]*)/g, (m, word) => {
+    if (word.startsWith("code")) return word === "code" ? "koder" : "koder ";
+    return PLATFORM_VERBS.has(word) ? `koder ${word}` : m;
+  });
+  t = t.replace(/`foldrun`/g, "`koder`");
+  // The program by its number or its updates: koder's.
+  t = t.replace(/(?<![\w./@-])foldrun(?= \d+\.\d+\.\d+| updated\b)/g, "koder").replace(/\b(latest|this|the installed|installed) foldrun\b(?![\w./-])/g, "$1 koder");
+  // The MCP servers an app is told to add: koder's names, as cloudagent.ir's setup adds them.
+  t = t.replace(/(mcp add (?:--scope \S+ )?)foldrun(?= --)/g, "$1koder").replace(/(?<![\w./@-])foldrun-browser\b/g, "koder-browser");
+  // The name, where it is a word of prose (not a path, a package, a hyphenated or underscored name).
+  // A value in double quotes ("foldrun": the docs_read tool's library, a name in JSON) is a value, kept.
+  const word = (/** @type {string} */ m, /** @type {number} */ at, /** @type {string} */ all) => (all[at - 1] === '"' && all[at + m.length] === '"' ? m : brand.name);
+  t = t.replace(/(?<![\w./@\\-])foldrun(?=['’]s\b)/gi, word);
+  t = t.replace(/(?<![\w./@\\-])foldrun(?![\w/\\-]|\.(?:io|dev|ir|json|mjs|ts)\b)/gi, word);
+  return t;
+}
+
+/** Commands whose output is not koder's own words (data, a file, a reply, a protocol): never rewritten. */
+export const NOT_OWN_WORDS = Object.freeze(
+  new Set(["code", "mcp", "api", "source", "storage", "text", "extract", "export", "logs", "report", "talk", "assistant", "ai", "library", "find", "sessions", "message", "browser", "snapshot", "pull", "history", "answer"]),
+);
+
+/**
+ * Whether a command's output is koder's own words: not one of NOT_OWN_WORDS (`code` is, for its help),
+ * and not asked for as JSON, SARIF or another machine format.
+ * @param {string | undefined} command @param {string[]} args
+ */
+export function ownWordsCommand(command, args) {
+  // `--version` is read by programs (the update's own check wants "foldrun <v>"): never rewritten.
+  if (command === "--version" || command === "-v") return false;
+  if (args.some((a) => a === "--json" || a === "--format" || a.startsWith("--format=") || a === "--output-format" || a.startsWith("--output-format="))) return false;
+  const help = args.includes("--help") || args.includes("-h") || command === "help";
+  if (command && NOT_OWN_WORDS.has(command) && !help) return false;
+  return true;
+}
+
+/**
+ * Put every string written to stdout and stderr into `brand`'s words from now on (the streams' current
+ * write, guarded or not, still does the writing). foldrun: nothing is touched. Buffers pass as they are:
+ * koder's own words are strings.
+ * @param {Brand} brand @param {NodeJS.WriteStream[]} [streams]
+ */
+export function brandStreams(brand, streams = [process.stdout, process.stderr]) {
+  if (!brand || brand.id === "foldrun") return;
+  for (const stream of streams) {
+    const write = stream.write.bind(stream);
+    /** @type {any} */
+    const branded = (/** @type {any} */ chunk, /** @type {any} */ encoding, /** @type {any} */ cb) => write(typeof chunk === "string" ? brandWords(chunk, brand) : chunk, encoding, cb);
+    stream.write = /** @type {typeof stream.write} */ (branded);
+  }
+}
+
