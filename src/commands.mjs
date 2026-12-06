@@ -20,8 +20,8 @@ import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosen
 import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
-import { giveHint, hintLine, CACHE_TTL_MS } from "./code-hints.mjs";
-import { idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleFailLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
+import { giveHint, hintLine, CACHE_TTL_MS, usd as inputUsd } from "./code-hints.mjs";
+import { asideOffer, asideQuestion, asideChoice, idleTokens, idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { trace, traceProcess, turnTrace, plainUrl, atEnd, otherListeners, endNow } from "./code-trace.mjs";
 import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
@@ -20398,8 +20398,8 @@ const COMPACT_PROMPT = "Write a summary of this conversation for yourself, to co
  * nothing and restores memory only. `signal` aborts it. Returns what the callers say.
  * @param {any} s
  * @param {string} keep what to keep in particular ("" for none)
- * @param {{ idle?: boolean, signal?: AbortSignal, remember?: () => void, heldHash?: string, lastLook?: () => Promise<boolean> }} [o]
- * @returns {Promise<{ done: boolean, had: number, from: number, to: number, unsaved?: boolean }>}
+ * @param {{ idle?: boolean, aside?: boolean, signal?: AbortSignal, remember?: () => void, heldHash?: string, lastLook?: () => Promise<boolean> }} [o]
+ * @returns {Promise<{ done: boolean, had: number, from: number, to: number, unsaved?: boolean, aside?: boolean }>}
  */
 async function compactLocal(s, keep, o = {}) {
   const had = s.localHistory;
@@ -20426,6 +20426,11 @@ async function compactLocal(s, keep, o = {}) {
   delete s.turnOk;
   delete s.idleNotSent;
   if (o.signal) s.compactSignal = o.signal;
+  // When the summary's request went out: it read the conversation then, so the cache lives from there (Codex). The
+  // relay sees the request leave; without a relay (an API with no fronts) the moment the turn began stands in.
+  const startedAt = Date.now();
+  s.modelRelay?.takeIdleSent?.();
+  const secsBefore = s.secs;
   try {
     await codeLocalTurn(s, `${COMPACT_PROMPT}${keep ? `\n\nKeep in particular: ${keep}` : ""}${o.idle ? "\n\nAnswer with text only: call no tool." : ""}`);
   } catch (err) {
@@ -20440,8 +20445,16 @@ async function compactLocal(s, keep, o = {}) {
     delete s.noSteer;
     delete s.compactSignal;
   }
+  const ranTurn = (s.turns ?? 0) > before;
+  // A summary kept aside is not a turn of the person's, whatever came of it: /status counts and times only theirs (Codex).
+  if (o.aside) {
+    s.turns = before;
+    if (secsBefore === undefined) delete s.secs;
+    else s.secs = secsBefore;
+  }
+  const sentAt = s.modelRelay?.takeIdleSent?.() || startedAt;
   const summary = typeof s.turnReply === "string" ? s.turnReply.trim() : "";
-  if ((s.turns ?? 0) > before && s.turnOk && summary && o.signal?.aborted !== true) {
+  if (ranTurn && s.turnOk && summary && o.signal?.aborted !== true) {
     const stopped = () => o.signal?.aborted === true;
     const undo = () => {
       restore();
@@ -20452,6 +20465,15 @@ async function compactLocal(s, keep, o = {}) {
     // last message look and the cancel check are made INSIDE it, right before compare + write. A save that fails
     // leaves the conversation as it was (memory restored too).
     if (!o.idle && stopped()) return undo();
+    // Kept aside (the idle path since 6 Dec 2026): the conversation stays exactly as it was, nothing is written,
+    // and the summary waits in memory with the conversation it is of, for asideOffer when the person comes back.
+    if (o.aside) {
+      if (stopped()) return undo();
+      restore();
+      delete s.turnReply;
+      s.idleSummary = { text: summary, heldHash: conversationHash(had), at: sentAt };
+      return { done: true, aside: true, had: had.length, from, to: historyTokens(summaryHistory(summary)) };
+    }
     s.localHistory = summaryHistory(summary);
     const saved = o.idle
       ? await commitIdleConversation(s, s.localHistory, { expect: o.heldHash, signal: o.signal, lastLook: o.lastLook })
@@ -28943,6 +28965,42 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // While the shared session is open the private conversation is frozen.
   const frozen = () => Boolean(s.shared);
   const refuseFrozen = () => say("this window is the shared session — /resume to your own first");
+  /**
+   * Back after the cache expired, with a summary written while away (owner, 6 Dec 2026): the person chooses
+   * before the message is sent — Enter goes on with the whole conversation, s goes on from the summary (which
+   * replaces the conversation, as /compact does). Returns whether it asked.
+   * @param {{ text: string, heldHash: string, at: number }} aside
+   */
+  const offerAside = async (aside) => {
+    const a = /** @type {any} */ (s);
+    const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true && !a.headless && typeof a.flags?.task !== "string";
+    if (!asideOffer({ aside, hash: conversationHash(s.localHistory), now: Date.now(), ttlMs: idleTtlMs(), interactive })) return false;
+    const m = a.measure?.local;
+    const fullTokens = Number(m?.tokens) || historyTokens(s.localHistory);
+    const summaryTokens = historyTokens(summaryHistory(aside.text));
+    /** @type {any} */
+    let price = null;
+    if (m?.model && a.modelChanged !== true) {
+      if (a.rates === undefined) a.rates = await remoteCall(url, flags, "/v1/account/usage/rates", {}, { seconds: 5, retry: false }).catch(() => null);
+      price = priceOf(a.rates, m.model);
+    }
+    const lastAt = Number(m?.at) || Number(aside.at) || Date.now();
+    const lines = asideQuestion({ minutes: (Date.now() - lastAt) / 60_000, fullTokens, fullCost: inputUsd(fullTokens, price) || undefined, summaryTokens, summaryCost: inputUsd(summaryTokens, price) || undefined });
+    for (const l of lines) console.log(`  ${c.amber("$")} ${c.grey(l)}`);
+    const said = await promptVisible(`  ${c.bold("go on from the summary?")}${c.grey(" s: the summary · Enter: the whole conversation ")}`).catch(() => "");
+    if (asideChoice(said) === "summary") {
+      // Written only over the saved conversation it summarised, compared inside the lock: another terminal's newer
+      // turn is never overwritten. The conversation in memory changes only once the file did (Codex).
+      const next = summaryHistory(aside.text);
+      if (await commitIdleConversation(s, next, { expect: aside.heldHash })) {
+        s.localHistory = next;
+        if (a.measure) delete a.measure.local;
+        remember();
+        console.log(`  ${c.dim(`going on from the summary (${idleTokens(summaryTokens)} tokens)`)}\n`);
+      } else console.log(`  ${c.amber("!")} ${c.grey("the saved conversation changed since the summary (another terminal?), so it stays as it was")}\n`);
+    } else console.log(`  ${c.dim("the whole conversation, as it was")}\n`);
+    return true;
+  };
   const runTurnPaced = async (/** @type {"local" | "cloud"} */ where, /** @type {string} */ said, /** @type {string} */ typed = said) => {
     if (frozen()) {
       refuseFrozen();
@@ -28956,7 +29014,18 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // Only the local side: a cloud turn's own cache is not the one that was summarised.
     const idleRan = idleHushesBreak({ ran: /** @type {any} */ (s).idleCompactRan === true, where });
     if (where === "local") delete /** @type {any} */ (s).idleCompactRan;
-    if (!idleRan && typeof last === "number" && Date.now() - last > (Number(process.env.FOLDRUN_CODE_CACHE_TTL_MS) || CACHE_TTL_MS)) await hint("break", { minutes: (Date.now() - last) / 60_000 }, where);
+    // The summary written while the person was away (kept aside): offered when the cache really expired, else
+    // dropped — its own call read the conversation, so the cache lives from that call, not from the last turn.
+    // Kept until it is offered or the conversation moved on (a turn refused before sending keeps it; Codex). A turn
+    // the person did not start (another session's message, a goal's next round) is never held by the question.
+    const aside = where === "local" ? /** @type {any} */ (s).idleSummary : null;
+    const sameAside = aside && aside.heldHash === conversationHash(s.localHistory);
+    if (aside && !sameAside) delete /** @type {any} */ (s).idleSummary;
+    const byPerson = s.enterTurn === true && s.turnForMessages !== true;
+    const offered = sameAside && byPerson ? await offerAside(aside) : false;
+    if (offered) delete /** @type {any} */ (s).idleSummary;
+    const lastRead = sameAside && typeof last === "number" ? Math.max(last, Number(aside.at) || 0) : last;
+    if (!offered && !idleRan && typeof lastRead === "number" && Date.now() - lastRead > (Number(process.env.FOLDRUN_CODE_CACHE_TTL_MS) || CACHE_TTL_MS)) await hint("break", { minutes: (Date.now() - lastRead) / 60_000 }, where);
     await hint("paste", { tokens: Math.round(said.length / 4) }, where);
     // A turn Enter did not start (/review, a goal's next round, a command's): its own clock, never the last
     // turn's seconds (Codex). Its reads are its own too: codeLocalTurn decides that for itself.
@@ -32741,9 +32810,10 @@ async function idleCompactNow(s, remember) {
   const keys = startIdleKeys(stop);
   // A message from another session stops it like a key; it is not marked as said, so the next prompt shows it.
   const watching = watchMessages(s, () => {}, { silent: stop });
+  /** @type {Awaited<ReturnType<typeof compactLocal>>} */
   let r = { done: false, had: 0, from: 0, to: 0 };
   try {
-    r = await compactLocal(s, "", { idle: true, signal: ctl.signal, remember, heldHash: conversationHash(held), lastLook: () => newMessageWaiting(s) });
+    r = await compactLocal(s, "", { idle: true, aside: true, signal: ctl.signal, remember, heldHash: conversationHash(held), lastLook: () => newMessageWaiting(s) });
   } finally {
     watching?.();
     keys.stop();
@@ -32754,6 +32824,11 @@ async function idleCompactNow(s, remember) {
     return;
   }
   const minutes = typeof at === "number" ? (Date.now() - at) / 60_000 : 0;
+  // Kept aside: nothing changed, so nothing is said (asideOffer asks when the person comes back after the cache).
+  if (r.done && r.aside) {
+    s.idleCompactAt = Date.now();
+    return;
+  }
   if (r.done) {
     s.idleCompactAt = Date.now();
     s.idleCompactRan = true;
@@ -32762,7 +32837,7 @@ async function idleCompactNow(s, remember) {
   }
   // What was typed or queued while it ran is the person's turn: it goes on as normal.
   if (cancelled) s.turnOk = true;
-  console.log(`  ${c.dim(idleFailLine({ minutes }))}\n`);
+  // A summary that was only to be kept aside changed nothing when it failed either: nothing to say.
 }
 
 /** What the person runs themselves (`!cmd`): never counted or stopped by the memory watchdog (FOL-240). */

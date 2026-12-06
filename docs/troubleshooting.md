@@ -89,8 +89,10 @@ dashboard banner shows every parked run across projects regardless.
 ## It ran on the wrong model
 
 `model:` resolves nearest-wins: the step, then the flow, then the agent. A
-flow with `model: fast` in its frontmatter runs every step on the fast tier
-whatever each agent says. The run trace names which level won
+flow with `model: haiku` in its frontmatter runs every step on Haiku
+whatever each agent says. A step that still says `fast`, `default` or `max`
+fails before it starts: those words are no longer model names — write
+`haiku`, `sonnet` or `opus`. The run trace names which level won
 (`model: haiku — flow`). Put `model:` on the step to lift one.
 
 ## The schedule fired more often than it should

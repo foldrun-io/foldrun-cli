@@ -8,7 +8,7 @@ as instructions to a colleague rather than as documentation about one.
 ---
 name: competitor-watcher
 description: Watches competitor sites and drafts a weekly digest.
-model: default
+model: sonnet
 effort: high
 tools:
   - web
@@ -69,19 +69,18 @@ refused. See [The four jobs](four-jobs).
 
 | field | values | |
 |---|---|---|
-| `model` | `fast` \| `default` \| `max`, an alias (`opus`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a **tier**, so agents don't rot when models are renamed. Synonyms land on their tier: `small`/`cheap` → fast, `large`/`best` → max |
+| `model` | `fable` \| `opus` \| `sonnet` \| `haiku`, a pinned version (`opus-5.5`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a family name is **that family's latest**, so agents don't rot when a new model ships; a version pins one. Unset is `sonnet`. The old words `fast`, `default` and `max` are no longer model names: `foldrun check` names the family to write (`haiku`, `sonnet`, `opus`) and a step that still says one fails before it starts |
 | `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. Unset leaves the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
 | `max_output_tokens` | a whole number, 1 to 1048576 | the longest one model reply may be, in tokens — on every provider, each under its own name. Lower keeps replies short, cheap and quick; higher lets an agent that writes long documents finish one in a reply. A flow or a step may set its own. On [foldrun's models](providers#foldruns-models) the price list's ceiling for the model applies too (the lower wins; above it is a [check warning](checks#config-output-fitted)); unset there is the ceiling, and elsewhere the runtime's default |
 | `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud steps. In a `foldrun code` session, `/model second` sets it and the tools in one save |
 | `budget` | a number in USD | the most this agent may spend in **one run**, across every step it takes in it. Its step stops mid-turn at what is left; a later step of its own in the same run is refused before it starts. Unset is no limit. Per run only — a cap over a day, week or month belongs in `AGENTS.md` |
 
 The two are orthogonal — the model is which brain, effort is how long it
-thinks — and `fast` + `max` is a real pairing: the cheap model, told to take
-its time. The same word means different things on each key: `model: max` is
-the most capable model, `effort: max` is think-hardest.
+thinks — and `haiku` + `effort: max` is a real pairing: the cheap model, told
+to take its time.
 
-Match the tier to the work, not to the importance of the desk. A step that
-orders findings other steps produced is a `fast` step even when its output is
+Match the model to the work, not to the importance of the desk. A step that
+orders findings other steps produced is a `haiku` step even when its output is
 the point of the week; a step that weighs two arguments and picks one is not.
 
 ## What it may do
@@ -740,7 +739,7 @@ laptop (`foldrun run`, no container) pip and npm work and apt says it can't.
 provider:
   name: groq
   token: ${GROQ_API_KEY}
-  models: { fast: llama-3.3-70b-versatile }
+  models: { haiku: llama-3.3-70b-versatile }
 ```
 
 A name resolves to the endpoint, its wire format and where the key goes;

@@ -1,5 +1,6 @@
 // Idle compaction on a real terminal (a pty, through python3's pty module): left alone after a long conversation, the
-// prompt summarises it just before its cache expires; a key or Ctrl-C while that runs cancels it and nothing else.
+// prompt writes a summary just before its cache expires and keeps it aside (6 Dec 2026); back after the cache expired,
+// the person is asked whether to go on from it. A key or Ctrl-C while it is written cancels it and nothing else.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -83,7 +84,7 @@ const until = async (what: string, fn: () => boolean, ms = 30_000) => {
   throw new Error(`waited for ${what}`);
 };
 
-test("idle compaction on a terminal: a key and Ctrl-C only cancel it, what was typed comes back to the prompt and the saved conversation is untouched; left alone it summarises, and the next request carries the summary", { skip: hasPty ? false : "needs python3's pty", timeout: 150_000 }, async () => {
+test("idle compaction on a terminal: a key and Ctrl-C only cancel it, what was typed comes back to the prompt and the saved conversation is untouched; left alone the summary is kept aside, nothing changes, and back after the cache expired the person may go on from it", { skip: hasPty ? false : "needs python3's pty", timeout: 150_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const bodies: any[] = [];
@@ -125,7 +126,6 @@ test("idle compaction on a terminal: a key and Ctrl-C only cancel it, what was t
     await until("the first summary request", () => summaryRequests().length === 1);
     const before = at;
     t.send("\x03");
-    at = await t.until(/could not be summarised, so it was left as it was/, at);
     at = await t.until(/\w ❯ /, at);
     assert.equal(t.exited(), null, "Ctrl-C did not leave foldrun code");
     assert.doesNotMatch(t.out().slice(before), /stopping|Ctrl-C again|■|stopped/, "no turn-stop state was started");
@@ -138,7 +138,6 @@ test("idle compaction on a terminal: a key and Ctrl-C only cancel it, what was t
     assert.ok(file.includes("OLDREPLYMARK"), "the conversation is saved");
     await until("the second summary request", () => summaryRequests().length === 2);
     t.send("hello");
-    at = await t.until(/could not be summarised, so it was left as it was/, at);
     at = await t.until(/❯ hello/, at);
     assert.equal(saved(), file, "a cancelled idle compaction wrote nothing");
     assert.equal(t.exited(), null);
@@ -150,12 +149,23 @@ test("idle compaction on a terminal: a key and Ctrl-C only cancel it, what was t
     t.send("three\r");
     at = await t.until(/Done\./, at, 30_000);
     at = await t.until(/\w ❯ /, at);
-    at = await t.until(/idle \d+m: the conversation was summarised before its cache expired/, at, 40_000);
-    at = await t.until(/\w ❯ /, at);
-    assert.notEqual(saved(), file);
+    const kept = saved();
+    await until("the summary written while away", () => summaryRequests().length === 3, 40_000);
+    // Kept aside: nothing said, nothing saved — the conversation is exactly as it was.
+    await new Promise((r) => setTimeout(r, 1_000));
+    assert.doesNotMatch(t.out().slice(at), /summaris/, "nothing is said while the person is away");
+    assert.equal(saved(), kept, "the summary is not swapped in");
+    // Back after the cache expired (20 s from the summary's own call, which read the conversation): asked first.
+    await new Promise((r) => setTimeout(r, 21_000));
     const sent = bodies.length;
     t.send("four\r");
+    at = await t.until(/a summary was written while you were away/, at, 15_000);
+    at = await t.until(/go on from the summary\?/, at);
+    assert.equal(bodies.length, sent, "nothing is sent before the person answers");
+    t.send("s\r");
+    at = await t.until(/going on from the summary/, at);
     at = await t.until(/Done\./, at, 30_000);
+    assert.notEqual(saved(), kept, "the summary took the conversation's place");
     const next = JSON.stringify(bodies[sent]);
     assert.ok(next.includes("SUMMARY-TEXT"), "the next request carries the summary");
     assert.ok(!next.includes("OLDREPLYMARK"), "…and not the old messages");
@@ -230,8 +240,7 @@ test("idle compaction: a summary answered with a tool_use block is aborted — n
     const file = k.saved();
     assert.ok(file.includes("OLDREPLYMARK"));
     await until("the summary request", () => k.summaries().length === 1);
-    at = await k.t.until(/could not be summarised, so it was left as it was/, at, 30_000);
-    at = await k.t.until(/\w ❯ /, at);
+    at = await k.t.until(/\w ❯ /, at, 30_000);
     const count = k.bodies.length;
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(k.bodies.length, count, "no request followed a tool result: no tool ran");
@@ -255,7 +264,6 @@ test("idle compaction: a two-line bracketed paste during the held summary cancel
     const file = k.saved();
     await until("the summary request", () => k.summaries().length === 1);
     k.t.send("\x1b[200~first pasted line\nsecond pasted line\x1b[201~");
-    at = await k.t.until(/could not be summarised, so it was left as it was/, at, 30_000);
     at = await k.t.until(/second pasted line/, at, 10_000);
     const screen = k.t.out().slice(at - 600);
     assert.match(screen, /first pasted line/);
@@ -288,8 +296,7 @@ test("idle compaction: every summary request asks for foldrun-server-tools: none
     at = await k.t.until(/\w ❯ /, at);
     const file = k.saved();
     await until("the summary request", () => k.summaries().length === 1);
-    at = await k.t.until(/could not be summarised, so it was left as it was/, at, 30_000);
-    at = await k.t.until(/\w ❯ /, at);
+    at = await k.t.until(/\w ❯ /, at, 30_000);
     const asked = k.s.seen.filter((x) => x.method === "POST" && x.url === "/v1/messages" && /Write a summary of this conversation/.test(lastUserText(JSON.parse(x.body))));
     assert.equal(asked.length, 1);
     assert.equal(asked[0].headers["foldrun-server-tools"], "none", "the request carries the header");

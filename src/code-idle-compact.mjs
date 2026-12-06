@@ -1,7 +1,9 @@
 // Idle compaction in a foldrun code session on a laptop (owner, 30 Nov 2026: "build compaction everywhere").
 // While the prompt waits after a local turn, the kept conversation is summarised shortly before its cache
-// expires, with the same summary turn /compact uses. Everything here is pure, so it tests without a terminal;
-// commands.mjs holds the timer and the turn.
+// expires, with the same summary turn /compact uses. Since 6 Dec 2026 (owner: "go with recommendation") the
+// summary is kept aside, not swapped in: the conversation stays as it was, and only a person who comes back
+// after the cache really expired is offered the choice — go on as is (the whole conversation read again) or
+// from the summary. Everything here is pure, so it tests without a terminal; commands.mjs holds the timer and the turn.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -20,12 +22,14 @@ export function idleTtlMs(env = process.env) {
 }
 
 /**
- * When to compact: five minutes before the cache expires; for a lifetime under ten minutes, at half of it.
+ * When to write the summary: five minutes before the cache expires; for a lifetime under ten minutes, a minute and
+ * a half before it (three and a half minutes into five), which leaves the request half a minute before the last
+ * safe moment (idleDeadline) and spares the person who is only reading the reply.
  * @param {number} lastAt when the last local turn ended (ms)
  * @param {number} ttlMs
  */
 export function idleFireAt(lastAt, ttlMs) {
-  return lastAt + (ttlMs < 10 * MIN ? ttlMs / 2 : ttlMs - 5 * MIN);
+  return lastAt + (ttlMs < 10 * MIN ? ttlMs - 1.5 * marginFor(ttlMs) : ttlMs - 5 * MIN);
 }
 
 /** On unless the person said off (`/status compact off`) or FOLDRUN_CODE_IDLE_COMPACT=0. @param {{ idleCompact?: boolean }} prefs */
@@ -448,7 +452,7 @@ export const idleHushesBreak = (/** @type {{ ran: boolean, where: string }} */ o
 export function idleSavedText(want, env = process.env) {
   if (want === "off") return "idle compact off — for you, in every folder";
   if (env.FOLDRUN_CODE_IDLE_COMPACT === "0") return "idle compact saved on — FOLDRUN_CODE_IDLE_COMPACT=0 keeps it off in this shell";
-  return "idle compact on — while you are away, a long conversation on this computer is summarised just before its cache expires";
+  return "idle compact on — while you are away, a long conversation on this computer gets a summary just before its cache expires; nothing changes unless you come back after it expired and choose it";
 }
 
 /**
@@ -507,3 +511,31 @@ export function summaryHistory(summary) {
     { role: "assistant", content: [{ type: "text", text: summary }] },
   ];
 }
+
+/**
+ * Whether to offer the summary kept aside, before the person's message is sent: one was written, the conversation is
+ * still the one it summarised, and its cache has really expired — counted from the summary's own call, which read
+ * the conversation and so kept its cache alive. Only at a terminal.
+ * @param {{ aside?: { text: string, heldHash: string, at: number } | null, hash: string, now: number, ttlMs: number, interactive: boolean }} o
+ */
+export function asideOffer(o) {
+  const a = o.aside;
+  if (!a || !o.interactive || typeof a.text !== "string" || !a.text.trim()) return false;
+  if (a.heldHash !== o.hash) return false;
+  return o.now > a.at + o.ttlMs;
+}
+
+/**
+ * The question asked before the message: what each way reads. Enter keeps the conversation as it is (nothing lost).
+ * @param {{ minutes: number, fullTokens: number, fullCost?: string, summaryTokens: number, summaryCost?: string }} o
+ */
+export function asideQuestion(o) {
+  const at = (/** @type {number} */ n, /** @type {string | undefined} */ cost) => `about ${idleTokens(n)} tokens${cost ? ` (~${cost})` : ""}`;
+  return [
+    `back after ${Math.max(1, Math.round(o.minutes))} min: the cache has expired, so this message reads the conversation again — ${at(o.fullTokens, o.fullCost)}.`,
+    `a summary was written while you were away: going on from it reads ${at(o.summaryTokens, o.summaryCost)}; the conversation before it is replaced by the summary.`,
+  ];
+}
+
+/** The answer: "summary" for s / summary, anything else (Enter included) goes on as is. @param {unknown} said */
+export const asideChoice = (said) => (/^\s*s(ummary)?\s*$/i.test(String(said ?? "")) ? "summary" : "continue");

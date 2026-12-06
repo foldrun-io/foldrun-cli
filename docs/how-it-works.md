@@ -210,10 +210,11 @@ a threshold belongs in a command that can be tested — `verify: jq -e '.total >
 
 ## Picking the model
 
-`model:` takes a tier — `fast`, `default`, `max` — rather than a model id, so
-agents do not rot when models are renamed. `effort:` is the orthogonal half:
-which brain, versus how long it thinks. `fast` + `max` is a real pairing — the
-cheap model, told to take its time.
+`model:` names a model family — `fable`, `opus`, `sonnet`, `haiku` — and a
+bare family name is that family's latest, so agents do not rot when a new
+model ships; `opus-5.5` pins a version. `effort:` is the orthogonal half:
+which brain, versus how long it thinks. `haiku` + `effort: max` is a real
+pairing — the cheap model, told to take its time.
 
 Resolution is nearest-wins — the step, then the flow, then the agent — and the
 run trace names which level won, so "why did this run on haiku" is answerable
@@ -222,20 +223,20 @@ from the run rather than by opening three files.
 ```markdown
 ---
 name: digest
-model: fast              # every step, unless the step says otherwise
+model: haiku             # every step, unless the step says otherwise
 ---
 
 1. [[scout]] — list the URLs
 2. [[analyst]] — the one hard step
-   model: max
+   model: opus
    effort: xhigh
 ```
 
-Match the tier to the work, not to the importance of the desk. A step that
-reads a page and pulls out three fields is a `fast` step even when the report
+Match the model to the work, not to the importance of the desk. A step that
+reads a page and pulls out three fields is a `haiku` step even when the report
 it feeds is the point of the week; a step that weighs two arguments and picks
-one is not. See [Providers](providers) for pointing a tier at your own
-endpoint, which is how a tier becomes cheaper still.
+one is not. See [Providers](providers) for pointing a family at your own
+endpoint.
 
 ## Choosing between the shapes
 

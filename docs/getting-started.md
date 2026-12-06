@@ -59,7 +59,7 @@ like.
 ---
 name: researcher
 description: Finds and summarises sources.
-model: default
+model: sonnet
 tools: [web, write]
 ---
 
