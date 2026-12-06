@@ -16,7 +16,7 @@
     "runsOnBun": true
   },
   "dependencies": {
-    "@foldrun/core": "47.1.0",
+    "@foldrun/core": "47.2.0",
     "gray-matter": "^4.0.3"
   },
   "files": [
