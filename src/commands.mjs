@@ -11,7 +11,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
+import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
@@ -9061,9 +9061,30 @@ async function deployAccountAgentsMd(url, flags, content, dry) {
     console.log(`  ${c.green("✓")} AGENTS.md ${c.dim("(account) unchanged")}`);
     return 0;
   }
-  if (dry) {
-    console.log(`  ${c.dim("~")} AGENTS.md ${c.dim("(account) would be updated")}`);
+  // FOL-328: a folder's AGENTS.md that holds only the CLI's block is not the
+  // account's context (`foldrun check` writes one into every new folder), and
+  // a deploy never replaces the account's own with different content unasked.
+  if (onlyAgentRules(content)) {
+    console.log(`  ${c.amber("·")} AGENTS.md ${c.dim("(account) not sent — this folder's AGENTS.md holds only the CLI's block, not the account's own context")}`);
     return 0;
+  }
+  const replaces = there.exists && !onlyAgentRules(String(there.content ?? "")) && String(there.content ?? "").trim() !== "";
+  if (dry) {
+    console.log(`  ${c.dim("~")} AGENTS.md ${c.dim(`(account) would be updated${replaces ? " — it differs from the account's own, and a deploy asks first (or --yes)" : ""}`)}`);
+    return 0;
+  }
+  if (replaces) {
+    let yes = false;
+    try {
+      yes = await confirmed(flags, "a deploy that replaces the account AGENTS.md", `this folder's AGENTS.md differs from the account's own (${String(there.content).split("\n").length} lines there, ${content.split("\n").length} here) and would replace it for every project. Replace it? [y/N] `);
+    } catch {
+      console.log(`  ${c.red("✗")} AGENTS.md ${c.dim("(account) not sent — it differs from the account's own and this is not a terminal: pass --yes to replace it")}`);
+      return 1;
+    }
+    if (!yes) {
+      console.log(`  ${c.amber("·")} AGENTS.md ${c.dim("(account) left as it is")}`);
+      return 0;
+    }
   }
   try {
     const done = await remoteCall(url, flags, "/v1/account/agents-md", { method: "PUT", body: JSON.stringify({ content, ifMatch: there.exists ? there.sha256 : null, message: "foldrun deploy" }) });
