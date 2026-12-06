@@ -185,6 +185,7 @@ const liveFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).
 /** Whether `id`'s own API was seen live within LIVE_TTL_MS (foldrun's always is). Offline. */
 export function knownLive(/** @type {string} */ id, env = process.env, now = Date.now()) {
   if (id === "foldrun") return true;
+  if (askedNow.has(id)) return /** @type {boolean} */ (askedNow.get(id));
   try {
     const at = JSON.parse(fs.readFileSync(liveFile(env), "utf8"))?.[id]?.liveAt;
     return typeof at === "number" && now - at <= LIVE_TTL_MS && at <= now + 60_000;
@@ -193,10 +194,13 @@ export function knownLive(/** @type {string} */ id, env = process.env, now = Dat
   }
 }
 
+/** What this run asked (brandLive): wins over the file. @type {Map<string, boolean>} */
+const askedNow = new Map();
+
 /** Whether a fresh answer for `id` is kept (live within LIVE_TTL_MS, not live within NOT_LIVE_TTL_MS):
  *  when not, `liveChecked` asks. Offline. */
 export function liveKnown(/** @type {string} */ id, env = process.env, now = Date.now()) {
-  if (id === "foldrun") return true;
+  if (id === "foldrun" || askedNow.has(id)) return true;
   try {
     const r = JSON.parse(fs.readFileSync(liveFile(env), "utf8"))?.[id];
     const fresh = (/** @type {unknown} */ at, /** @type {number} */ ttl) => typeof at === "number" && now - at <= ttl && at <= now + 60_000;
@@ -254,6 +258,8 @@ export async function brandLive(id, o = {}) {
   const main = /** @type {string} */ (apis[id][0]);
   const answer = await askVersion(o.fetchImpl ?? fetch, main, o.seconds ?? 6);
   const live = originOf(answer?.urls?.api) === main;
+  // Kept for this run too: a state folder that cannot be written must not decide where a key goes (Codex).
+  if (!o.fetchImpl) askedNow.set(id, live);
   noteLive(id, live, o.env);
   return live;
 }

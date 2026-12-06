@@ -75,6 +75,11 @@ jobs:
             if ! GH_TOKEN="${{ github.token }}" gh release view "v$pkg" >/dev/null 2>&1; then
               echo "v$pkg has no GitHub release — making it"
               echo "repair=v$pkg" >> "$GITHUB_OUTPUT"
+            # A release whose koder files did not upload: the site's latest-download needs both (Codex).
+            elif ! GH_TOKEN="${{ github.token }}" gh release view "v$pkg" --json assets -q '.assets[].name' | grep -qx "koder.json" \
+              || ! GH_TOKEN="${{ github.token }}" gh release view "v$pkg" --json assets -q '.assets[].name' | grep -qx "koder-$pkg.tgz"; then
+              echo "v$pkg's release lacks koder's files — adding them"
+              echo "assets=v$pkg" >> "$GITHUB_OUTPUT"
             fi
             exit 0
           else
@@ -102,7 +107,7 @@ jobs:
           fi
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.what.outputs.go == 'true' || steps.what.outputs.repair != ''
+        if: steps.what.outputs.go == 'true' || steps.what.outputs.repair != '' || steps.what.outputs.assets != ''
         with:
           node-version: "22"
           registry-url: https://registry.npmjs.org
@@ -222,6 +227,17 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/at-tag" "$T"
           node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
           gh release create "$T" --verify-tag --title "$T" --notes-file RELEASE_NOTES.md $pre "dist-koder/koder-$v.tgz" dist-koder/koder.json
+
+      - name: add koder's files to a release that lacks them
+        if: steps.what.outputs.assets != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          T: ${{ steps.what.outputs.assets }}
+        run: |
+          v="${T#v}"
+          git worktree add --detach "$RUNNER_TEMP/at-tag" "$T"
+          node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
+          gh release upload "$T" "dist-koder/koder-$v.tgz" dist-koder/koder.json --clobber
 
       # Whatever landed on main while this published was skipped by
       # release-pr.yml ("a release in flight"): draft it now (Codex review).

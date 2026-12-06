@@ -113,32 +113,24 @@ export function brandWords(text, brand) {
  *  never passed through brandWords, so a mark would show). @param {string} text @param {Brand} brand */
 export const keepLiteral = (text, brand) => (!brand || brand.id === "foldrun" ? text : `\u0001${text}\u0002`);
 
-/** Commands whose output is not koder's own words (data, a file, a reply, a protocol): never rewritten. */
-export const NOT_OWN_WORDS = Object.freeze(
-  new Set([
-    "code", "mcp", "api", "source", "storage", "text", "extract", "export", "logs", "report", "talk", "assistant", "ai", "library", "find", "sessions",
-    "message", "browser", "snapshot", "pull", "history", "answer",
-    // They print what a tool, a flow, an agent or a run answered (Codex): the platform's data, not koder's words.
-    "tool", "invoke", "run", "agent", "eval", "rerun", "wait", "runs", "inbox", "issues", "proposals", "a2a",
-    // A flow's own markdown (copy-step pipes a step into paste; show prints it) and `flow run --wait`'s result (Codex).
-    "flow",
-  ]),
+/** Commands whose whole output is koder's own words: sign-in, accounts, doctor, update, keys and the gateway
+ *  setup, a team's and a plan's settings. Every other command prints data as well (a run's or a tool's answer,
+ *  a file, a diff, the docs, a flow's markdown), so only its help and its error line are rewritten (Codex,
+ *  five rounds: an exclusion list kept missing one). */
+export const OWN_WORDS = Object.freeze(
+  new Set(["login", "logout", "whoami", "accounts", "use", "doctor", "update", "keys", "gateway", "me", "team", "billing", "usage", "status", "version"]),
 );
 
 /**
- * Whether a command's output is koder's own words: not one of NOT_OWN_WORDS (`code` is, for its help),
- * and not asked for as JSON, SARIF or another machine format.
+ * Whether a command's whole output is koder's own words (OWN_WORDS), or it was asked for help; never
+ * JSON, SARIF or another machine format, nor `--version` (the update's own check wants "foldrun <v>").
  * @param {string | undefined} command @param {string[]} args
  */
 export function ownWordsCommand(command, args) {
-  // `--version` is read by programs (the update's own check wants "foldrun <v>"): never rewritten.
   if (command === "--version" || command === "-v") return false;
   if (args.some((a) => a === "--json" || a === "--format" || a.startsWith("--format=") || a === "--output-format" || a.startsWith("--output-format="))) return false;
-  const help = args.includes("--help") || args.includes("-h") || command === "help";
-  // `guide --print` is the managed AGENTS.md block, byte for byte what `guide --check` compares (Codex).
-  if (command === "guide" && args.includes("--print")) return false;
-  if (command && NOT_OWN_WORDS.has(command) && !help) return false;
-  return true;
+  if (command === undefined || command === "help" || command === "--help" || command === "-h" || args.includes("--help") || args.includes("-h")) return true;
+  return OWN_WORDS.has(command);
 }
 
 /**

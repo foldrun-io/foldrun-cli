@@ -201,7 +201,7 @@ if (legacyCode && process.argv[3] !== undefined) {
 // The brand whose words koder prints (src/site.mjs wordsBrand: KODER_SITE, else the saved site; offline).
 const { wordsBrand } = await import("../src/site.mjs");
 const { brandWords, brandStreams, ownWordsCommand } = await import("../src/brand-words.mjs");
-const WORDS = wordsBrand();
+let WORDS = wordsBrand();
 // A CloudAgent person never knew a program called foldrun: no rename notice for them.
 if (WORDS.id === "foldrun" && !asKoder && !(legacyCode && shellSaid !== "foldrun") && !["--version", "-v"].includes(String(process.argv[2])) && (process.stderr.isTTY || process.env.FOLDRUN_FORCE_TTY === "1")) {
   process.stderr.write("  foldrun is now called koder: the same words after koder do the same (koder alone opens the coding agent); foldrun goes in a coming release\n");
@@ -217,7 +217,6 @@ const [, , command, ...rest] = process.argv;
 // CloudAgent's words on everything a command prints that is koder's own (src/brand-words.mjs): help,
 // errors, sign-in, doctor, update notices, a verb's own lines. Not a command whose output is data, a
 // reply or a protocol (`code` brands its own lines itself), nor JSON. foldrun: nothing changes.
-if (ownWordsCommand(command, rest)) brandStreams(WORDS);
 // KODER_SITE names a brand whose live answer is missing or old: ask now, without a credential, so the
 // address a key goes to (src/site.mjs envSiteUrl) is today's (no answer kept: foldrun's, as before).
 // Not for what is offline (--version, help) or names its own address (--url, FOLDRUN_URL) (Codex).
@@ -225,6 +224,9 @@ const OFFLINE = new Set([undefined, "--version", "-v", "--help", "-h", "help", "
 // `check --to <project>` reads the deployed copy: not offline (Codex).
 if (process.env.KODER_SITE && !process.env.FOLDRUN_URL && (!OFFLINE.has(command) || (command === "check" && rest.some((a) => a === "--to" || a.startsWith("--to=")))) && !rest.some((a) => a === "--help" || a === "-h" || a === "--url" || a.startsWith("--url=")))
   await (await import("../src/site.mjs")).liveChecked();
+// After the live check, so the links shown match where this command goes (Codex).
+WORDS = wordsBrand();
+if (ownWordsCommand(command, rest)) brandStreams(WORDS);
 
 // `foldrun update`: take the latest release now (a new major too — the
 // person asked), or `--check` only to ask. Before the imports below — but

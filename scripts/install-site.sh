@@ -54,13 +54,14 @@ got=$(node -e 'const c = require("crypto"), f = require("fs"); console.log(c.cre
 
 # Where: KODER_PREFIX; else npm's own global folder when this user may write it; else a folder of
 # koder's own in the home folder.
-writable() { [ -w "$1" ] && { [ ! -e "$1/lib" ] || [ -w "$1/lib" ]; } && { [ ! -e "$1/bin" ] || [ -w "$1/bin" ]; }; }
+writable() { [ -w "$1" ] && { [ ! -e "$1/lib" ] || [ -w "$1/lib" ]; } && { [ ! -e "$1/lib/node_modules" ] || [ -w "$1/lib/node_modules" ]; } && { [ ! -e "$1/bin" ] || [ -w "$1/bin" ]; }; }
 prefix=${KODER_PREFIX:-}
 if [ -z "$prefix" ]; then
   prefix=$(npm prefix -g 2>/dev/null || true)
   if [ -z "$prefix" ] || ! writable "$prefix"; then prefix=$home/.koder; fi
 fi
 mkdir -p "$prefix"
+prefix=$(cd "$prefix" && pwd) || die "$prefix cannot be used"
 npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$work/$file" || die "npm could not install the package (its message is above)"
 
 # The package just installed, by the name in its own package.json (not the first one in the folder).
@@ -85,7 +86,9 @@ case ":$PATH:" in
   *":$bin:"*) ;;
   *)
     # On PATH from the next terminal: one line in the shell's start files, written once.
-    line="export PATH=\"$bin:\$PATH\" # koder"
+    # The folder as shell data (single-quoted), whatever characters its name has.
+    quoted=$(printf '%s' "$bin" | sed "s/'/'\\\\''/g")
+    line="export PATH='$quoted':\"\$PATH\" # koder"
     for rc in "$home/.zshrc" "$home/.bashrc" "$home/.profile"; do
       case "$rc" in
         */.zshrc) [ -e "$rc" ] || [ "$(basename "${SHELL:-}")" = zsh ] || continue ;;

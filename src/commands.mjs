@@ -2752,7 +2752,8 @@ function announce(url, flags) {
 /** "acting as <name>  <account> · <role> · <email> · <url>", or the --token / FOLDRUN_TOKEN form. */
 function actingAs(url, flags) {
   if (typeof flags.token === "string") return `acting with --token · ${url}`;
-  if (env("FOLDRUN_TOKEN")) return `acting with FOLDRUN_TOKEN · ${url}`;
+  // The variable by the name its brand gives it (KODER_TOKEN on CloudAgent: brand-words.mjs foldKoderEnv).
+  if (env("FOLDRUN_TOKEN")) return `acting with ${wordsBrand().id === "foldrun" ? "FOLDRUN_TOKEN" : "KODER_TOKEN"} · ${url}`;
   const p = chosenProfile(flags);
   return p ? `acting as ${p.name}  ${p.account} · ${p.role ?? "?"} · ${p.email ?? "api key"} · ${p.url}` : null;
 }
