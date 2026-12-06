@@ -338,7 +338,7 @@ test("a CloudAgent computer reads no foldrun in koder's surfaces, outside the al
   try {
     fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site: "cloudagent.ir", by: "installer" }) + "\n");
     // This checkout's own folder (its name has foldrun in it) is this computer's, not a word koder chose.
-    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url)).replaceAll(home, "<home>").replaceAll(BIN_ROOT, "<root>").replaceAll(ROOT, "<root>").replaceAll(TMP, "<tmp>");
+    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url)).replaceAll(home, "<home>").replaceAll(BIN_ROOT, "<root>").replaceAll(ROOT, "<root>").replaceAll(path.join(ROOT, "..", "foldrun-core"), "<core>").replaceAll(TMP, "<tmp>");
     const left = leftovers(text);
     assert.deepEqual(left, [], `foldrun on a CloudAgent computer:\n${left.slice(0, 40).join("\n")}`);
     assert.match(text, /koder \(CloudAgent\) X\.Y\.Z/);
