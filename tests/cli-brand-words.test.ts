@@ -1,0 +1,364 @@
+// CloudAgent in koder (owner, 6 Dec 2026: "peole … shouldnt not see foldrun"; foldrun-infra/docs/
+// cloudagent-koder-plan.md §4, slice D). A CloudAgent computer runs koder's printed surfaces — help, every
+// verb's help, --version, sign-in, doctor, update, accounts, whoami, the status line, errors — and the text
+// holds no "foldrun" outside the allow-list below, each entry with its reason. foldrun's own output is the
+// snapshot in tests/fixtures/foldrun-surfaces.txt, taken from main before this change: unchanged.
+//
+//   node --test tests/cli-brand-words.test.ts
+//   UPDATE_FOLDRUN_SNAPSHOT=1 node --test tests/cli-brand-words.test.ts   (after a deliberate help change)
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { spawn, spawnSync } from "node:child_process";
+import { brandWords, foldKoderEnv, ownWordsCommand, KODER_ENV, keepLiteral } from "../src/brand-words.mjs";
+import { BRANDS, brandLive, knownLive, liveKnown, NOT_LIVE_TTL_MS, envSiteUrl, wordsBrand, recordInstall, readSavedSite } from "../src/site.mjs";
+import { bundleInstall, failedFix } from "../src/self-update.mjs";
+import { BRAND_APIS, DASHBOARDS, FRONTS, groupOf, modelOrigin, approved } from "../src/routes.mjs";
+import { PLATFORM_VERBS } from "../src/koder-args.mjs";
+import { STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine } from "../src/claude-route.mjs";
+
+const ROOT = path.join(import.meta.dirname, "..");
+// SURFACES_ROOT: run another checkout's programs through the same surfaces (main's, to take the snapshot
+// and to see this test fail there first).
+const BIN_ROOT = process.env.SURFACES_ROOT || ROOT;
+const KODER = path.join(BIN_ROOT, "bin/koder.mjs");
+const FOLDRUN = path.join(BIN_ROOT, "bin/foldrun.mjs");
+const SNAPSHOT = path.join(ROOT, "tests/fixtures/foldrun-surfaces.txt");
+const CA = { ...BRANDS.cloudagent, live: false };
+
+const QUIET_ENV = Object.fromEntries(
+  ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "NO_PROXY", "no_proxy", "KODER_SITE", "KODER_TOKEN", "KODER_URL", "KODER_HOME", "KODER_TIMEOUT", "KODER_NO_AUTO_UPDATE", "KODER_A2A_KEY", "KODER_CODE_RESOURCES", "FOLDRUN_KODER_GIVEN", "FOLDRUN_TOKEN", "FOLDRUN_URL"].map((v) => [v, ""]),
+);
+
+const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+// The folder temp files are made in, as the programs print it (npm test's is under /tmp/foldrun-test-…).
+const TMP = fs.realpathSync(os.tmpdir());
+
+function serve(handler: http.RequestListener) {
+  return new Promise<{ url: string; close: () => void }>((resolve) => {
+    const server = http.createServer(handler);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as { port: number };
+      resolve({ url: `http://127.0.0.1:${port}`, close: () => server.close() });
+    });
+  });
+}
+
+function run(bin: string, args: string[], env: Record<string, string>): Promise<{ out: string; code: number }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.env.KODER_RUNTIME || process.execPath, [bin, ...args], {
+      // In the test's home folder, so a path in the output is that folder's (replaced below), never the checkout's.
+      cwd: env.FOLDRUN_HOME,
+      env: { ...process.env, ...QUIET_ENV, NO_COLOR: "1", FOLDRUN_NO_AUTO_UPDATE: "1", FOLDRUN_TIMEOUT: "5", ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    child.on("close", (code) => resolve({ out, code: code ?? 1 }));
+  });
+}
+
+/**
+ * What may still say foldrun on a CloudAgent computer, and why. Everything else is a failure.
+ *  - a path or file koder really uses (~/.foldrun, .foldrun/check-baseline.json): renaming it in a sentence would
+ *    send the person to a folder that does not exist;
+ *  - an absolute path on this computer (where doctor finds the program and its packages): the computer's, not a
+ *    word koder chose (a checkout named foldrun-cli says so);
+ *  - protocol header names a program reads (X-Foldrun-Delivery, foldrun-call-id, Foldrun-Version): plan §4,
+ *    "protocol names stay"; and the package koder is built on, by its npm name (@foldrun/core in doctor);
+ *  - foldrun's platform addresses while CloudAgent's own API is not live (dash/api.foldrun.io, the Iran front's
+ *    CloudFront name is not a "foldrun" word): that is where a CloudAgent computer really signs in until
+ *    the owner's prod day; a link elsewhere would not open.
+ */
+const ALLOWED = [/(?<!\S)\/(?:Users|home|private|tmp|var|opt)\/\S*/g, /(?:~|\$HOME|\/)?\.foldrun\b[\w./-]*/gi, /@foldrun\/core\b/g, /X-Foldrun-Delivery/g, /foldrun-call-id/g, /Foldrun-Version/g, /\b(?:https?:\/\/)?(?:dash|api)\.foldrun\.io\b/g,
+  // doctor on a computer with no koder on PATH (CI): the program that does work, kept as written (koder-path.mjs).
+  /`foldrun code` works the same/g];
+function leftovers(text: string) {
+  let t = text;
+  for (const a of ALLOWED) t = t.replace(a, "");
+  return [...t.matchAll(/.{0,40}foldrun.{0,40}/gi)].map((m) => m[0]);
+}
+
+test("brandWords: foldrun's text is returned as it is, CloudAgent's says CloudAgent, koder and its own addresses", () => {
+  const s = "run `foldrun login` — npm i -g foldrun@latest installs it; foldrun's docs: https://docs.foldrun.io/cli; hello@foldrun.io; FOLDRUN_TOKEN, FOLDRUN_URL";
+  assert.equal(brandWords(s, BRANDS.foldrun), s);
+  assert.equal(
+    brandWords(s, CA),
+    "run `koder login` — curl -fsSL https://cloudagent.ir/install.sh | sh installs it; CloudAgent's docs: https://docs.cloudagent.ir/cli; https://cloudagent.ir/contact; KODER_TOKEN, KODER_URL",
+  );
+  assert.equal(brandWords("foldrun code [dir] · foldrun deploy · foldrun 53.0.1 is the latest foldrun · koder (foldrun)", CA), "koder [dir] · koder deploy · koder 53.0.1 is the latest koder · koder (CloudAgent)");
+  assert.equal(brandWords("claude mcp add --scope user foldrun-browser -- foldrun browser mcp; claude mcp add foldrun -- foldrun mcp", CA), "claude mcp add --scope user koder-browser -- koder browser mcp; claude mcp add koder -- koder mcp");
+  assert.equal(brandWords("Co-Authored-By: koder <noreply@foldrun.io> · Generated with [koder](https://foldrun.io) from foldrun.io", CA), "Co-Authored-By: koder <noreply@cloudagent.ir> · Generated with [koder](https://cloudagent.ir) from cloudagent.ir");
+});
+
+test("brandWords: the program before a flag is koder, and a value the parser takes is the brand's id (Codex)", () => {
+  assert.equal(brandWords("foldrun --version · `foldrun <command> --help` · use foldrun --provider <p>", CA), "koder --version · `koder <command> --help` · use cloudagent --provider <p>");
+  assert.equal(ownWordsCommand("tool", []), false, "a tool's answer is its own");
+  assert.equal(ownWordsCommand("invoke", ["--wait"]), false, "a flow's result is its own");
+  assert.equal(ownWordsCommand("tool", ["--help"]), true);
+});
+
+test("a2a replies and `flow run --wait` results are not rewritten; install.json is config (Codex round 2)", async () => {
+  assert.equal(ownWordsCommand("a2a", ["call"]), false);
+  assert.equal(ownWordsCommand("flow", ["run", "x", "--wait"]), false);
+  assert.equal(ownWordsCommand("flow", ["copy-step", "x", "1"]), false, "a flow's own markdown is piped into paste (Codex round 3)");
+  assert.equal(ownWordsCommand("flow", ["--help"]), true);
+  // The status line's foldrun command, chosen when another koder comes first on PATH, stays as written.
+  assert.equal(brandWords(`statusLine: \u0001foldrun gateway status-line\u0002 · run \`foldrun gateway usage\``, CA), "statusLine: foldrun gateway status-line · run `koder gateway usage`");
+  assert.equal(keepLiteral("foldrun x", BRANDS.foldrun), "foldrun x");
+  assert.equal(keepLiteral("foldrun x", CA), "foldrun x", "no marks where the output is not branded (Codex round 7)");
+  const { kindOf } = await import("../src/dirs.mjs");
+  assert.equal(kindOf("install.json"), "config");
+});
+
+test("--version and help ask no network with KODER_SITE, even with no kept answer (Codex round 2)", async () => {
+  const home = tmp("koder-offline-");
+  try {
+    const r = await run(KODER, ["--version"], { FOLDRUN_HOME: home, KODER_SITE: "cloudagent.ir" });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(fs.existsSync(path.join(home, "brand-live.json")), false, "nothing was asked");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("names a flag or verb takes stay as written; marks come off a line with nothing else to change (Codex round 5)", () => {
+  assert.equal(brandWords("foldrun pull foldrun · --to foldrun · foldrun use foldrun · use foldrun --provider <p>", CA), "koder pull foldrun · --to foldrun · koder use foldrun · use cloudagent --provider <p>");
+  assert.equal(brandWords("\u0001acct\u0002 ok", CA), "acct ok");
+  assert.equal(ownWordsCommand("guide", ["--print"]), false);
+});
+
+test("brandWords keeps what is a path, a package, a header, a value or a platform address", () => {
+  const keep = '~/.foldrun/credentials.json .foldrun/check-baseline.json @foldrun/core foldrun-cli FOLDRUN_DATA X-Foldrun-Delivery Foldrun-Version library "foldrun" https://api.foldrun.io https://dash.foldrun.io/keys d3c69doqudkyqv.cloudfront.net';
+  assert.equal(brandWords(keep, CA), keep);
+  // The dashboard's name moves only once CloudAgent's own API was seen live.
+  assert.equal(brandWords("see https://dash.foldrun.io/keys or dash.foldrun.io → Billing", { ...CA, live: true }), "see https://dash.cloudagent.ir/keys or dash.cloudagent.ir → Billing");
+});
+
+test("KODER_TOKEN, KODER_URL … are FOLDRUN_TOKEN, FOLDRUN_URL …: koder's wins when both are set, and is taken out", () => {
+  const env: Record<string, string | undefined> = { KODER_TOKEN: "fr_k", FOLDRUN_TOKEN: "fr_f", KODER_URL: "https://x.test", KODER_TIMEOUT: "" };
+  assert.deepEqual(foldKoderEnv(env), ["KODER_TOKEN", "KODER_URL"]);
+  assert.deepEqual(env, { FOLDRUN_TOKEN: "fr_k", FOLDRUN_URL: "https://x.test" });
+  for (const [k, f] of KODER_ENV) assert.equal(k.slice(6), f.slice(8));
+  // A script, end to end: KODER_TOKEN alone is the key koder sends.
+});
+
+test("data, replies, protocols and JSON are never rewritten; help always is", () => {
+  for (const c of ["mcp", "api", "source", "storage", "logs", "report", "code"]) assert.equal(ownWordsCommand(c, []), false, c);
+  assert.equal(ownWordsCommand("code", ["--help"]), true);
+  assert.equal(ownWordsCommand("runs", ["--json"]), false);
+  assert.equal(ownWordsCommand("check", ["--format", "sarif"]), false);
+  assert.equal(ownWordsCommand("--version", []), false);
+  assert.equal(ownWordsCommand("login", []), true);
+});
+
+test("CloudAgent's API is in routes.mjs, a group of its own: no foldrun front, no address a server names", () => {
+  assert.deepEqual(BRAND_APIS.cloudagent, ["https://api.cloudagent.ir"]);
+  assert.equal(DASHBOARDS["https://dash.cloudagent.ir"], "https://api.cloudagent.ir");
+  assert.equal(FRONTS["https://api.cloudagent.ir" as keyof typeof FRONTS], undefined);
+  assert.deepEqual(groupOf("https://api.cloudagent.ir"), { main: "https://api.cloudagent.ir", members: ["https://api.cloudagent.ir"] });
+  // foldrun's Iran front answers as foldrun and refuses CloudAgent's Host (checked 6 Dec 2026): never a CloudAgent address.
+  assert.equal(approved("https://api.cloudagent.ir", "https://d3c69doqudkyqv.cloudfront.net"), false);
+  assert.equal(modelOrigin("https://api.cloudagent.ir", "https://d3c69doqudkyqv.cloudfront.net"), "https://api.cloudagent.ir");
+  assert.equal(modelOrigin("https://dash.cloudagent.ir", "https://evil.example"), "https://api.cloudagent.ir");
+  assert.equal(modelOrigin("https://api.foldrun.io", "https://d3c69doqudkyqv.cloudfront.net"), "https://d3c69doqudkyqv.cloudfront.net");
+});
+
+test("CloudAgent is live only when its own API says it is itself; until then KODER_SITE signs in at foldrun's address", async () => {
+  const home = tmp("koder-live-");
+  try {
+    const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+    const answer = (urls: Record<string, string>) => (async () => new Response(JSON.stringify({ urls }), { status: 200 })) as unknown as typeof fetch;
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    assert.equal(await brandLive("foldrun"), true);
+    assert.equal(await brandLive("cloudagent", { fetchImpl: down, env }), false);
+    assert.equal(knownLive("cloudagent", env), false);
+    // Not yet CloudAgent's discovery (it names foldrun's addresses): not live.
+    assert.equal(await brandLive("cloudagent", { fetchImpl: answer({ api: "https://api.foldrun.io" }), env }), false);
+    assert.equal(envSiteUrl({ ...env, KODER_SITE: "cloudagent.ir" }), "https://dash.foldrun.io");
+    assert.equal(await brandLive("cloudagent", { fetchImpl: answer({ api: "https://api.cloudagent.ir" }), env }), true);
+    assert.equal(knownLive("cloudagent", env), true);
+    assert.equal(envSiteUrl({ ...env, KODER_SITE: "cloudagent.ir" }), "https://api.cloudagent.ir");
+    assert.equal(knownLive("cloudagent", env, Date.now() + 8 * 86_400_000), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a kept 'not live' answer is asked again within the hour; a live one within the week (Codex)", async () => {
+  const home = tmp("koder-live2-");
+  try {
+    const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+    assert.equal(liveKnown("cloudagent", env), false, "nothing kept: ask");
+    await brandLive("cloudagent", { fetchImpl: (async () => new Response("{}", { status: 403 })) as unknown as typeof fetch, env });
+    assert.equal(liveKnown("cloudagent", env), true);
+    assert.equal(liveKnown("cloudagent", env, Date.now() + NOT_LIVE_TTL_MS + 1000), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("install.json is followed only by the copy the installer put in its prefix, and only to a built-in site (Codex)", () => {
+  const home = tmp("koder-bundle-");
+  try {
+    const prefix = path.join(home, "p");
+    const ours = path.join(prefix, "lib", "node_modules", "foldrun");
+    fs.mkdirSync(ours, { recursive: true });
+    fs.writeFileSync(path.join(ours, "koder-bundle.json"), "{}");
+    const elsewhere = path.join(home, "npm-global", "lib", "node_modules", "foldrun");
+    fs.mkdirSync(elsewhere, { recursive: true });
+    const env = { FOLDRUN_HOME: home };
+    recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/koder", prefix, version: "1.0.0" }, env);
+    assert.deepEqual(bundleInstall(env, ours), { source: "https://cloudagent.ir/koder", prefix });
+    assert.equal(bundleInstall(env, elsewhere), null);
+    // A failed update names the site's installer, never an npm reinstall over the bundle (Codex round 10).
+    assert.equal(failedFix("boom", "1.0.0", env, ours), "the installer at https://cloudagent.ir/install.sh installs it by hand");
+    assert.equal(failedFix("boom", "1.0.0", env, elsewhere), "npm i -g foldrun@latest installs it by hand");
+    // npm's own package put over the site's at the same prefix: no mark, npm's updates (Codex round 9).
+    fs.rmSync(path.join(ours, "koder-bundle.json"));
+    assert.equal(bundleInstall(env, ours), null);
+    fs.writeFileSync(path.join(ours, "koder-bundle.json"), "{}");
+    recordInstall({ site: "cloudagent.ir", source: "https://evil.example/koder", prefix, version: "1.0.0" }, env);
+    assert.equal(bundleInstall(env, ours), null);
+    // KODER_HOME is where the installer records, as koder will read it.
+    const kh = tmp("koder-kh-");
+    recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/koder", prefix, version: "1.0.0" }, { KODER_HOME: kh });
+    assert.equal(readSavedSite({ FOLDRUN_HOME: kh })?.brand, "cloudagent");
+    fs.rmSync(kh, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("install.sh writes the site where KODER_HOME says, as koder reads it (Codex round 3)", { skip: process.platform === "win32" }, () => {
+  const home = tmp("koder-kh-install-");
+  try {
+    const r = spawnSync("sh", [path.join(ROOT, "scripts/install.sh"), "--site", "cloudagent.ir", "--no-install"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: "", KODER_HOME: home } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readSavedSite({ FOLDRUN_HOME: home })?.brand, "cloudagent");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("install.sh --site cloudagent.ir fails when the site's installer cannot be fetched, never runs an empty one (Codex)", { skip: process.platform === "win32" }, () => {
+  const home = tmp("koder-fetchfail-");
+  try {
+    const bin = path.join(home, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "curl"), "#!/bin/sh\nexit 6\n", { mode: 0o755 });
+    const r = spawnSync("sh", [path.join(ROOT, "scripts/install.sh"), "--site", "cloudagent.ir"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FOLDRUN_HOME: home } });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /could not be fetched/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the site's installer records the site and its source through koder itself", () => {
+  const home = tmp("koder-record-");
+  try {
+    const at = recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/koder", prefix: path.join(home, "p"), version: "1.2.3" }, { FOLDRUN_HOME: home });
+    assert.equal(readSavedSite({ FOLDRUN_HOME: home })?.brand, "cloudagent");
+    assert.equal(readSavedSite({ FOLDRUN_HOME: home })?.by, "installer");
+    const j = JSON.parse(fs.readFileSync(at.install, "utf8"));
+    assert.equal(j.source, "https://cloudagent.ir/koder");
+    assert.equal(fs.statSync(at.install).mode & 0o777, 0o600);
+    assert.equal(wordsBrand({ FOLDRUN_HOME: home }).name, "CloudAgent");
+    assert.throws(() => recordInstall({ site: "evil.example", source: "x", prefix: home, version: "1.0.0" }, { FOLDRUN_HOME: home }));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the site's own installers (served as cloudagent.ir/install.sh and install.ps1) say no foldrun", () => {
+  for (const f of ["scripts/install-site.sh", "scripts/install-site.ps1"]) {
+    const text = fs.readFileSync(path.join(ROOT, f), "utf8");
+    assert.doesNotMatch(text, /foldrun/i, f);
+    for (const k of ["__SITE_URL__", "__SITE__"]) assert.ok(text.includes(k), `${f} has ${k}`);
+  }
+});
+
+test("Claude Code's status line is koder's command; the one written before is still ours", () => {
+  assert.equal(STATUS_LINE_COMMAND, "koder gateway status-line");
+  assert.equal(OLD_STATUS_LINE_COMMAND, "foldrun gateway status-line");
+  assert.equal(ourStatusLine(OLD_STATUS_LINE_COMMAND), true);
+  assert.equal(ourStatusLine("my-own-line"), false);
+});
+
+/** A fake platform that answers what the surfaces ask. */
+async function fakePlatform() {
+  return serve((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/v1/healthz") return void res.end(JSON.stringify({ ok: true, version: "v2026.12.06.1", role: "web" }));
+    if (req.url === "/v1/version") return void res.end(JSON.stringify({ version: "v2026.12.06.1", api: "2026-11-30", urls: {} }));
+    if (req.url?.startsWith("/v1/me")) {
+      res.writeHead(401);
+      return void res.end(JSON.stringify({ error: "this key is not valid — run `foldrun login` again" }));
+    }
+    res.writeHead(404);
+    res.end(JSON.stringify({ error: "not found" }));
+  });
+}
+
+/** Every surface, as `env` sees it; the text, labelled. */
+async function surfaces(env: Record<string, string>, platform: string, o: { doctor?: boolean } = {}) {
+  const parts: string[] = [];
+  const add = async (label: string, bin: string, args: string[], more: Record<string, string> = {}) => {
+    const r = await run(bin, args, { ...env, ...more });
+    parts.push(`=== ${label} (exit ${r.code})\n${r.out.replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:PORT").replace(/\d+\.\d+\.\d+(?=\D|$)/g, (v) => (v.startsWith("127") ? v : "X.Y.Z"))}`);
+  };
+  await add("koder --version", KODER, ["--version"]);
+  await add("koder --help", KODER, ["--help"]);
+  await add("the older program's --help", FOLDRUN, ["--help"]);
+  for (const v of [...PLATFORM_VERBS].sort()) await add(`koder help ${v}`, KODER, ["help", v]);
+  await add("koder code --help", KODER, ["code", "--help"]);
+  await add("koder whoami (not signed in)", KODER, ["whoami"]);
+  await add("koder accounts (none)", KODER, ["accounts"]);
+  // doctor names this computer's own paths (node, the checkout): read for its words, not in the snapshot.
+  if (o.doctor !== false) await add("koder doctor", KODER, ["doctor", "--url", platform]);
+  await add("koder login --token (refused)", KODER, ["login", "--url", platform, "--token", "fr_api_" + "0".repeat(48)]);
+  await add("koder update --auto", KODER, ["update", "--auto"]);
+  await add("koder gateway (wrong word)", KODER, ["gateway", "nope"]);
+  await add("koder keys (not signed in)", KODER, ["keys"]);
+  await add("koder deploy (no folder)", KODER, ["deploy", "--url", platform], { FOLDRUN_TOKEN: "fr_api_" + "1".repeat(48) });
+  return parts.join("\n");
+}
+
+test("a CloudAgent computer reads no foldrun in koder's surfaces, outside the allow-list", { timeout: 600_000 }, async () => {
+  const home = tmp("koder-ca-surfaces-");
+  const p = await fakePlatform();
+  try {
+    fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site: "cloudagent.ir", by: "installer" }) + "\n");
+    // This checkout's own folder (its name has foldrun in it) is this computer's, not a word koder chose.
+    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url)).replaceAll(home, "<home>").replaceAll(BIN_ROOT, "<root>").replaceAll(ROOT, "<root>").replaceAll(TMP, "<tmp>");
+    const left = leftovers(text);
+    assert.deepEqual(left, [], `foldrun on a CloudAgent computer:\n${left.slice(0, 40).join("\n")}`);
+    assert.match(text, /koder \(CloudAgent\) X\.Y\.Z/);
+    assert.match(text, /koder — the coding agent, and the platform behind it \(CloudAgent\)/);
+  } finally {
+    p.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("foldrun's surfaces are what they were (snapshot from main)", { timeout: 600_000 }, async () => {
+  const home = tmp("koder-fr-surfaces-");
+  const p = await fakePlatform();
+  try {
+    fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site: "foldrun.io", by: "installer" }) + "\n");
+    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url, { doctor: false })).replaceAll(home, "<home>").replaceAll(BIN_ROOT, "<root>").replaceAll(TMP, "<tmp>");
+    if (process.env.UPDATE_FOLDRUN_SNAPSHOT === "1") fs.writeFileSync(SNAPSHOT, text);
+    assert.equal(text, fs.readFileSync(SNAPSHOT, "utf8"));
+  } finally {
+    p.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

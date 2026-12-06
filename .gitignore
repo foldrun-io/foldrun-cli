@@ -5,3 +5,6 @@ node_modules/
 
 # SBOMs the security gate writes (.githooks/security.sh); CI keeps them as artifacts
 sbom/
+
+# koder's self-contained package (scripts/bundle.mjs)
+dist-koder/

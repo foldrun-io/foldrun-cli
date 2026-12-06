@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// koder's self-contained package, for sites that cannot rely on npm's registry (cloudagent.ir: npm is
+// unreliable from Iran, and the registry's package name is foldrun's). Owner, 6 Dec 2026;
+// foldrun-infra/docs/cloudagent-koder-plan.md §4, slice D.
+//
+//   node scripts/bundle.mjs [--out <dir>]
+//
+// Writes, into <dir> (default: dist-koder/):
+//   koder-<version>.tgz  the npm package with every runtime dependency inside it (bundleDependencies),
+//                        so `npm install -g ./koder-<version>.tgz --offline` needs no registry at all
+//   koder.json           { version, file, sha256, size, node } — what an installer and koder's
+//                        self-update read first, and check the download against
+//
+// What it leaves out: devDependencies, and optional dependencies (the Claude Agent SDK's per-platform
+// program, one per OS and CPU: a bundle built on one machine would carry the wrong one, and koder itself
+// never starts it — only `koder run` with the claude engine does, which then says what to install).
+// release.yml runs this after the tests and attaches both files to the GitHub release; cloudagent.ir's
+// Worker serves them under its own name (/koder/koder.json, /koder/koder-<v>.tgz).
+
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const args = process.argv.slice(2);
+// --from <dir>: pack that checkout (the commit a tag names), not this one (release.yml, Codex).
+const fromAt = args.indexOf("--from");
+const ROOT = path.resolve(fromAt >= 0 && args[fromAt + 1] ? args[fromAt + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
+const outAt = args.indexOf("--out");
+const OUT = path.resolve(outAt >= 0 && args[outAt + 1] ? args[outAt + 1] : path.join(ROOT, "dist-koder"));
+
+/** npm, failing loudly; its stdout. @param {string[]} a @param {string} cwd */
+function npm(a, cwd) {
+  const r = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], shell: process.platform === "win32" });
+  if (r.status !== 0) throw new Error(`npm ${a.join(" ")} failed (${r.status})`);
+  return r.stdout;
+}
+
+/** The one .tgz npm pack wrote into `dir` (its stdout also carries the scripts' output). @param {string} dir */
+function onlyTgz(dir) {
+  const all = fs.readdirSync(dir).filter((f) => f.endsWith(".tgz"));
+  if (all.length !== 1) throw new Error(`expected one package in ${dir}, found ${all.length}`);
+  return all[0];
+}
+
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "koder-bundle-"));
+try {
+  // 1. The package exactly as npm publishes it (its `files`, its prepack check).
+  npm(["pack", "--pack-destination", work], ROOT);
+  const packed = onlyTgz(work);
+  const tar = spawnSync("tar", ["-xzf", path.join(work, packed), "-C", work], { stdio: "inherit" });
+  if (tar.status !== 0) throw new Error("could not unpack the package");
+  const pkgDir = path.join(work, "package");
+  const pkgFile = path.join(pkgDir, "package.json");
+  const pkg = JSON.parse(fs.readFileSync(pkgFile, "utf8"));
+
+  // 2. Every runtime dependency goes inside, at the versions the checkout's lockfile pins (what the release's
+  //    tests ran on, Codex); nothing runs at install (no scripts here or in them).
+  const lock = path.join(ROOT, "package-lock.json");
+  if (!fs.existsSync(lock)) throw new Error(`no package-lock.json in ${ROOT}: the bundle is built from the lockfile`);
+  fs.copyFileSync(lock, path.join(pkgDir, "package-lock.json"));
+  npm(["ci", "--omit=dev", "--omit=optional", "--omit=peer", "--ignore-scripts", "--no-audit", "--no-fund"], pkgDir);
+  fs.rmSync(path.join(pkgDir, "package-lock.json"));
+  delete pkg.devDependencies;
+  delete pkg.scripts;
+  pkg.bundleDependencies = Object.keys(pkg.dependencies ?? {});
+  // The mark of this package (src/self-update.mjs bundleInstall): an npm install of the same version over it
+  // has none, so its updates go back to npm (Codex).
+  fs.writeFileSync(path.join(pkgDir, "koder-bundle.json"), JSON.stringify({ bundle: true, version: pkg.version }) + "\n");
+  if (Array.isArray(pkg.files)) pkg.files.push("koder-bundle.json");
+  fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
+
+  // 3. Packed again, now with node_modules inside, under koder's name.
+  const bundled = path.join(work, "bundled");
+  fs.mkdirSync(bundled);
+  npm(["pack", "--ignore-scripts", "--pack-destination", bundled], pkgDir);
+  const again = path.join("bundled", onlyTgz(bundled));
+  fs.mkdirSync(OUT, { recursive: true });
+  const file = `koder-${pkg.version}.tgz`;
+  fs.copyFileSync(path.join(work, again), path.join(OUT, file));
+  const bytes = fs.readFileSync(path.join(OUT, file));
+  const manifest = { version: pkg.version, file, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, node: pkg.engines?.node ?? ">=22" };
+  fs.writeFileSync(path.join(OUT, "koder.json"), JSON.stringify(manifest, null, 2) + "\n");
+  console.log(`${path.join(OUT, file)} (${(bytes.length / 1e6).toFixed(1)} MB) sha256 ${manifest.sha256}`);
+} finally {
+  fs.rmSync(work, { recursive: true, force: true });
+}

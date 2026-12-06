@@ -262,13 +262,14 @@ test("an installed koder whose verb list is older still runs a verb the newer st
 
 const open = { foldrun: ["https://api.foldrun.io"], cloudagent: ["https://api.cloudagent.test"] };
 
-test("cloudagent.ir has no API address until the owner names one: nothing goes anywhere new", async () => {
-  assert.deepEqual([...BRAND_APIS.cloudagent], []);
-  assert.equal(platformOf("cloudagent"), "https://dash.foldrun.io");
-  let asked = 0;
-  const g = await guessSite({ probe: async () => (asked++, true), hints: { tz: "Asia/Tehran", langs: ["fa_IR.UTF-8"] } });
-  assert.equal(g.brand, "foldrun");
-  assert.equal(asked, 0, "no probe while CloudAgent is not open");
+test("cloudagent.ir's API is named (plan §4); the guess asks the network only once, and only who answers", async () => {
+  assert.deepEqual([...BRAND_APIS.cloudagent], ["https://api.cloudagent.ir"]);
+  assert.equal(platformOf("cloudagent"), "https://api.cloudagent.ir");
+  const asked: string[] = [];
+  const g = await guessSite({ probe: async (o: string) => (asked.push(o), true), hints: { tz: "Asia/Tehran", langs: ["fa_IR.UTF-8"] } });
+  // foldrun.io answered, so CloudAgent's address is not asked; the Tehran clock decides.
+  assert.equal(g.brand, "cloudagent");
+  assert.deepEqual(asked, ["https://api.foldrun.io"]);
 });
 
 test("the guess: foldrun.io down and CloudAgent up, a Tehran clock or a Persian system → CloudAgent; else foldrun", async () => {
@@ -293,8 +294,10 @@ test("the order: KODER_SITE, then the saved site, then the guess; a closed brand
     assert.equal(fs.statSync(path.join(home, "site.json")).mode & 0o777, 0o600);
     assert.deepEqual(await resolveSite({ env, apis: open, guesser }), { brand: "foldrun", by: "saved", why: "saved by the installer" });
     assert.equal((await resolveSite({ env: { ...env, KODER_SITE: "cloudagent.ir" }, apis: open, guesser })).brand, "cloudagent");
-    // Not open (today's list): asked for, not used.
-    assert.deepEqual(await resolveSite({ env: { ...env, KODER_SITE: "cloudagent.ir" } }), { brand: "foldrun", by: "KODER_SITE", wanted: "cloudagent" });
+    // A brand that is not open (no API address): asked for, not used.
+    assert.deepEqual(await resolveSite({ env: { ...env, KODER_SITE: "cloudagent.ir" }, apis: { foldrun: ["https://api.foldrun.io"], cloudagent: [] } }), { brand: "foldrun", by: "KODER_SITE", wanted: "cloudagent" });
+    // Open since 6 Dec 2026 (api.cloudagent.ir): used; whether it is live is the sign-in's question (brandLive).
+    assert.deepEqual(await resolveSite({ env: { ...env, KODER_SITE: "cloudagent.ir" } }), { brand: "cloudagent", by: "KODER_SITE" });
     assert.throws(() => envSite({ KODER_SITE: "example.com" }), /KODER_SITE="example.com" is not a site koder knows — foldrun.io or cloudagent.ir/);
     assert.equal(envSiteUrl({ KODER_SITE: "foldrun.io" }), "https://dash.foldrun.io");
     assert.equal(envSiteUrl({}), undefined);

@@ -33,14 +33,19 @@ export const FRONTS = Object.freeze({
  *  foldrun-infra/docs/cloudagent-koder-plan.md §3). Which site a computer belongs to is decided in
  *  src/site.mjs; a credential still goes only to an address written in this file.
  *
- *  PLACEHOLDER — cloudagent.ir's API host names are NOT decided (4 Dec 2026). The list stays EMPTY until
- *  the owner names them: while it is empty nothing is sent anywhere new, and every way koder picks a site
- *  (KODER_SITE, the saved site, the guess, the server's word) lands on foldrun.io. When they are named,
- *  their fronts go into FRONTS above and the order in foldrun/CLAUDE.md "Changing the Iran front"
- *  applies to them as to foldrun's. */
+ *  cloudagent.ir's API is https://api.cloudagent.ir (plan §4, decided 6 Dec 2026). It has NO front:
+ *  production's Iran front (above) has api.foldrun.io as its origin and drops the viewer's Host, so it
+ *  answers as foldrun (its /v1/version names dash.foldrun.io) and refuses a request for
+ *  api.cloudagent.ir (CloudFront 403, checked 6 Dec 2026). A CloudAgent front is its own distribution,
+ *  added here by the order in foldrun/CLAUDE.md "Changing the Iran front".
+ *
+ *  Listed is not live: api.cloudagent.ir answers only from the owner's prod day. Until it says it is
+ *  CloudAgent's own API (src/site.mjs `brandLive`), a CloudAgent computer signs in at foldrun's address
+ *  (the same platform, with its Iran front) and keeps CloudAgent's words; nobody is sent to a name that
+ *  does not answer. */
 export const BRAND_APIS = Object.freeze({
   foldrun: Object.freeze(["https://api.foldrun.io"]),
-  cloudagent: Object.freeze(/** @type {string[]} */ ([])),
+  cloudagent: Object.freeze(["https://api.cloudagent.ir"]),
 });
 
 /** A dashboard's own origin → the API it belongs to. A profile signed in at
@@ -50,6 +55,7 @@ export const BRAND_APIS = Object.freeze({
 export const DASHBOARDS = Object.freeze({
   "https://dash.foldrun.dev": "https://api.foldrun.dev",
   "https://dash.foldrun.io": "https://api.foldrun.io",
+  "https://dash.cloudagent.ir": "https://api.cloudagent.ir",
 });
 
 /** The API origin for `origin`: its API when it is a dashboard, else itself. */
@@ -141,7 +147,10 @@ export function originOf(u) {
 }
 
 /** The API an origin belongs to — its main origin and every approved
- *  address of it, main first — or null when it has no front. */
+ *  address of it, main first — or null for an address that is no brand's own
+ *  API (dev, self-hosted). A brand's API with no front is a group of one, so
+ *  a credential meant for it is never sent where a server points (CloudAgent,
+ *  6 Dec 2026). */
 export function groupOf(origin, list = frontList()) {
   const o = originOf(origin);
   if (!o) return null;
@@ -149,6 +158,7 @@ export function groupOf(origin, list = frontList()) {
     if (!fronts.length) continue;
     if (o === main || fronts.includes(o)) return { main, members: [main, ...fronts] };
   }
+  for (const mains of Object.values(BRAND_APIS)) for (const main of mains) if (o === main && !list[main]?.length) return { main, members: [main] };
   return null;
 }
 

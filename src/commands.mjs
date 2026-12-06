@@ -27,7 +27,7 @@ import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
-import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix } from "./self-update.mjs";
+import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats, applyCallCosts } from "./code-cost.mjs";
@@ -36,9 +36,45 @@ import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
-import { koderLine } from "./koder-path.mjs";
+import { koderLine, koderOnPath } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
-import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, REFRESH_SECONDS } from "./claude-route.mjs";
+import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
+
+/** The status line's command: koder's, unless another program called koder comes first on PATH — then
+ *  foldrun's, which still works and is still ours (Codex). */
+function statusLineCommand() {
+  const k = koderOnPath();
+  if (k.found) return k.ours && koderTakesVerbs(k.found) ? STATUS_LINE_COMMAND : OLD_STATUS_LINE_COMMAND;
+  // No koder on PATH at all: foldrun's command when that one is there and works (Codex).
+  const dirs = String(process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
+  const names = process.platform === "win32" ? ["foldrun.cmd", "foldrun.exe", "foldrun.ps1", "foldrun"] : ["foldrun"];
+  return dirs.some((d) => names.some((n) => fs.existsSync(path.join(d, n)))) ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
+}
+/** Whether the koder at `file` runs platform verbs (`koder gateway …`): 49.2.0 or newer, as cloudagent.ir's
+ *  setup asks (KODER_PLATFORM_MIN); an older one reads `gateway` as a folder (Codex). */
+function koderTakesVerbs(/** @type {string} */ file) {
+  // bin/koder.mjs's package; else, for npm's Windows wrapper (koder.cmd) or a launcher in a prefix's bin,
+  // the package npm put beside it (Codex).
+  const dir = path.dirname(file);
+  const candidates = [path.join(dir, "node_modules", "foldrun", "package.json"), path.join(dir, "..", "lib", "node_modules", "foldrun", "package.json")];
+  try {
+    candidates.unshift(path.join(path.dirname(fs.realpathSync(file)), "..", "package.json"));
+  } catch {}
+  for (const f of candidates) {
+    try {
+      const j = JSON.parse(fs.readFileSync(f, "utf8"));
+      if (j.name !== "foldrun") continue;
+      const [a, b] = String(j.version ?? "").split(".").map(Number);
+      return a > 49 || (a === 49 && b >= 2);
+    } catch {}
+  }
+  return false;
+}
+/** The status line's command as printed: foldrun's, when chosen, passes CloudAgent's words as written (Codex). */
+const shownStatusLine = () => {
+  const cmd = statusLineCommand();
+  return cmd === OLD_STATUS_LINE_COMMAND ? keepLiteral(cmd, wordsBrand()) : cmd;
+};
 import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -49,7 +85,8 @@ import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentSe
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
-import { envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, BRANDS } from "./site.mjs";
+import { wordsBrand, envSite, envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
+import { brandWords, KODER_ENV, keepLiteral, keepData, GIVEN_KODER } from "./brand-words.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt } from "./money.mjs";
 
@@ -2715,7 +2752,8 @@ function announce(url, flags) {
 /** "acting as <name>  <account> · <role> · <email> · <url>", or the --token / FOLDRUN_TOKEN form. */
 function actingAs(url, flags) {
   if (typeof flags.token === "string") return `acting with --token · ${url}`;
-  if (env("FOLDRUN_TOKEN")) return `acting with FOLDRUN_TOKEN · ${url}`;
+  // The variable by the name its brand gives it (KODER_TOKEN on CloudAgent: brand-words.mjs foldKoderEnv).
+  if (env("FOLDRUN_TOKEN")) return `acting with ${wordsBrand().id === "foldrun" ? "FOLDRUN_TOKEN" : "KODER_TOKEN"} · ${url}`;
   const p = chosenProfile(flags);
   return p ? `acting as ${p.name}  ${p.account} · ${p.role ?? "?"} · ${p.email ?? "api key"} · ${p.url}` : null;
 }
@@ -4423,20 +4461,39 @@ const localWhere = (/** @type {any} */ s, /** @type {any[]} */ more = []) => ({
   mcp: (/** @type {string} */ tool) => String([...more, ...(s.mcp?.tools?.() ?? [])].find((t) => t?.name === tool)?.place ?? ""),
 });
 
-/** The site a session's header names (owner, 4 Dec 2026: banner and links follow the signed-in site): the
- *  brand the server named for the profile, else the platform address's own (src/site.mjs). Decided once,
- *  at the session's start; foldrun.io when it cannot be read. */
-let shownSite = /** @type {string | null} */ (null);
-function koderFrom(/** @type {any} */ flags = {}) {
-  if (!shownSite) {
+/** The brand a session speaks (owner, 4 Dec 2026: banner and links follow the signed-in site; 6 Dec: a
+ *  CloudAgent person never reads foldrun): the brand the server named for the profile, else the platform
+ *  address's own, else the saved site (src/site.mjs shownBrand); `live` once its own API was seen live.
+ *  Decided once, at the session's start; foldrun when it cannot be read. */
+let sessionBrand = /** @type {(typeof BRANDS)[keyof typeof BRANDS] & { live?: boolean } | null} */ (null);
+function brandNow(/** @type {any} */ flags = {}) {
+  if (!sessionBrand) {
     try {
       const p = typeof flags.token === "string" || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
-      shownSite = shownBrand(remoteUrl(flags), p?.brand).site;
+      // KODER_SITE names the brand when no address is named: its fallback address (foldrun's, before
+      // prod day) must not turn the session's words into foldrun's (Codex).
+      const outsideKey = typeof flags.token === "string" || Boolean(env("FOLDRUN_TOKEN"));
+      // Only when KODER_SITE chose the address (a key from outside, or no saved sign-in): an active profile's
+      // own platform keeps that profile's brand (Codex).
+      const asked = !flags.url && !env("FOLDRUN_URL") && typeof flags.profile !== "string" && (outsideKey || !defaultPlatform()) ? envSite() : null;
+      const b = asked && asked !== "foldrun" ? BRANDS[asked] : shownBrand(remoteUrl(flags), p?.brand);
+      sessionBrand = b.id === "foldrun" ? b : { ...b, live: knownLive(b.id) };
     } catch {
-      shownSite = BRANDS.foldrun.site;
+      sessionBrand = BRANDS.foldrun;
     }
   }
-  return `koder from ${shownSite}`;
+  return sessionBrand;
+}
+/** koder's own words in the session's brand (src/brand-words.mjs): foldrun's unchanged. Only koder's own
+ *  text goes through here, never a reply, a tool's result or a file. */
+/** A coding session's own lines in its brand; what it names (a host, a command, a message) stays as written. */
+const sessionWords = (/** @type {string} */ text, /** @type {any} */ flags = {}) => brandWords(text, { ...brandNow(flags), keepHosts: true });
+/** The session's prose for the model (knowledge, attribution): the brand's own hosts too. */
+const sessionProse = (/** @type {string} */ text, /** @type {any} */ flags = {}) => brandWords(text, brandNow(flags));
+/** Data in a line `say` prints (a command, a site, a server, a message): passes brandWords as written (Codex). */
+const sayData = (/** @type {unknown} */ t) => keepData(plainText(t));
+function koderFrom(/** @type {any} */ flags = {}) {
+  return `koder from ${brandNow(flags).site}`;
 }
 
 /** foldrun code's header: a framed panel, its title in the brand sweep. */
@@ -4541,7 +4598,7 @@ function eventLine(e, rawAgent, open) {
       return [head, done, line].filter(Boolean).join("\n");
     }
     if (e.type === "tool") return codeToolLine(e, e, agent);
-    if (e.type === "error") return `  ${c.red("✗")} ${clipLine(folderRelative(friendlyError(e.text)))}`;
+    if (e.type === "error") return `  ${c.red("✗")} ${clipLine(folderRelative(sessionWords(friendlyError(e.text))))}`;
     const who = agent && agent !== codeView.agent ? `${c.dim(`[${agent}]`)} ` : "";
     // Its words on the way, already on screen whole (one line, not cut):
     // the reply leaves them out. Cut ones stay in it (Codex).
@@ -6961,41 +7018,64 @@ async function sayModelAccess(url, token) {
 
 /**
  * Where a bare sign-in goes when nothing names a platform (no --url, FOLDRUN_URL or profile): the site
- * koder belongs to (src/site.mjs — KODER_SITE, the saved site, a silent guess), never a question.
+ * koder belongs to (src/site.mjs — KODER_SITE, the saved site, a silent guess), never a question. A site
+ * whose own API is not live yet (CloudAgent before the owner's prod day) signs in at foldrun's address,
+ * the same platform; `wanted` keeps the site, so its words, links and saved site stay the person's.
+ * @returns {Promise<{ url: string, wanted: string | null }>}
  */
 async function siteToSignIn() {
   const r = await resolveSite();
-  if (r.wanted) console.log(`  ${c.dim(`${BRANDS[r.wanted].site} has no API address in this koder yet — signing in at ${BRANDS[r.brand].site}, the same platform`)}`);
-  return platformOf(r.brand);
+  const b = BRANDS[r.wanted ?? r.brand];
+  if (r.wanted) console.log(`  ${c.dim(`${b.site} has no API address in this koder yet — signing in at ${BRANDS[r.brand].site}, the same platform`)}`);
+  // A fresh kept answer (bin's liveChecked, or the last sign-in) is used as it is; asked only when there is none (Codex).
+  if (r.brand !== "foldrun" && !(liveKnown(r.brand) ? knownLive(r.brand) : await brandLive(r.brand))) {
+    const at = platformOf("foldrun");
+    console.log(`  ${c.dim(`${b.name}'s own API address is not open yet — signing in at ${hostOf(at)}, the same platform`)}`);
+    return { url: at, wanted: r.brand };
+  }
+  return { url: platformOf(r.brand), wanted: r.wanted ?? (r.brand === "foldrun" ? null : r.brand) };
 }
 
 /**
  * After a sign-in: the team's home brand. The platform's word when it gives one (`brand` on the answer
- * or /v1/me; not sent yet on 4 Dec 2026), else the brand of the address signed in at. Saved as the site
- * for next time (only foldrun's or CloudAgent's own addresses: dev and self-hosted say nothing about
- * it), and kept on the profile when the server said it.
- * @returns {string | null} the server's brand, to keep on the profile
+ * or /v1/me), else the site the sign-in was for (`wanted`: CloudAgent signed in at foldrun's address
+ * before its own is live), else the brand of the address signed in at. Saved as the site for next time
+ * (only foldrun's or CloudAgent's own: dev and self-hosted say nothing about it), and kept on the profile
+ * when the server said it or the site wanted it — so a CloudAgent profile at foldrun's address still
+ * reads CloudAgent.
+ * @returns {string | null} the brand to keep on the profile
  */
-function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers) {
+function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers, /** @type {string | null} */ wanted = null) {
   const said = answers.map(brandFromServer).find(Boolean) ?? null;
-  const brand = said ?? brandOfUrl(at);
+  const brand = said ?? (wanted && brandOfUrl(at) ? wanted : null) ?? brandOfUrl(at);
   if (brand) saveSite(brand, "sign-in");
   // The server's brand that is not where this koder signed in: said, and used next time once koder may
   // reach it (routes.mjs BRAND_APIS). No key is moved now.
-  if (said && brandOfUrl(at) && said !== brandOfUrl(at)) console.log(`  ${c.dim(`this team's home is ${BRANDS[said].name} (${BRANDS[said].site})`)}`);
-  return said;
+  if (said && brandOfUrl(at) && said !== brandOfUrl(at) && said !== wanted) console.log(`  ${c.dim(`this team's home is ${BRANDS[said].name} (${BRANDS[said].site})`)}`);
+  return said ?? (wanted && brandOfUrl(at) ? wanted : null);
 }
 
 async function login(flags) {
   // KODER_SITE (or no profile yet): the site decides where the sign-in starts; else the profile's platform, as ever.
-  const url = normaliseUrl(flags.url ?? env("FOLDRUN_URL") ?? (process.env.KODER_SITE ? await siteToSignIn() : (defaultPlatform() ?? (await siteToSignIn()))));
+  const named = flags.url ?? env("FOLDRUN_URL") ?? (process.env.KODER_SITE ? null : defaultPlatform());
+  const site = named ? null : await siteToSignIn();
+  const url = normaliseUrl(named ?? /** @type {{ url: string }} */ (site).url);
+  // Signing in again at the profile's own address (no --url, FOLDRUN_URL or KODER_SITE): the brand that profile
+  // keeps stands, so a CloudAgent profile at foldrun's address before prod day stays CloudAgent (Codex).
+  // The profile that gave the address (the active one): `--profile <new name>` names one not saved yet (Codex).
+  let reused = null;
+  if (!site && !flags.url && !env("FOLDRUN_URL"))
+    try {
+      reused = chosenProfile({})?.brand ?? null;
+    } catch {}
+  const wanted = site?.wanted ?? (reused && reused !== "foldrun" ? reused : null);
 
   if (typeof flags.token === "string") {
     // Verify before storing: a wrong key stored is a wrong key on every
     // later command, each failing one step further from the cause.
     const me = await remoteCall(url, { token: flags.token, quiet: true }, "/v1/me");
     const at = await signedInAddresses(url, flags.token, me.account);
-    const brand = noteHomeBrand(at.url, [me]);
+    const brand = noteHomeBrand(at.url, [me], wanted);
     const name = saveCredential(at.url, { token: flags.token, email: me.actor.email ?? null, account: me.account, role: me.role, ...(at.app ? { app: at.app } : {}), ...(brand ? { brand } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
     console.log(`\n  ${c.green("✓")} signed in to ${c.bold(at.url)} as ${me.actor.email ?? me.actor.label ?? "an API key"} ${c.dim(`(${me.account}, ${me.role})`)}`);
     if (at.app) console.log(`  ${c.dim(`the API is ${at.url}; pages open at ${at.app}`)}`);
@@ -7019,7 +7099,8 @@ async function login(flags) {
   }
 
   console.log(`\n  Confirm this code in your browser:  ${c.bold(start.code)}\n`);
-  console.log(`  ${c.dim(start.verifyUrl)}\n`);
+  // The address the server gave, as given (Codex).
+  console.log(`  ${c.dim(keepLiteral(start.verifyUrl, wordsBrand()))}\n`);
   const opened = flags["no-browser"] === true ? false : await openInBrowser(start.verifyUrl);
   // The platform refuses to approve a request older than five minutes
   // (RFC 8628 §5.4: a code someone else started and sent goes stale).
@@ -7050,11 +7131,11 @@ async function login(flags) {
       // gets this machine's calls there; its dashboard stays for pages.
       const at = await signedInAddresses(url, poll.token, poll.account);
       // Kept before anything else is asked: a key minted and not stored is a key lost.
-      const said = brandFromServer(poll);
+      const said = brandFromServer(poll) ?? (wanted && brandOfUrl(at.url) ? wanted : null);
       const name = saveCredential(at.url, { token: poll.token, email: poll.email, account: poll.account, role: poll.role, minted: true, ...(at.app ? { app: at.app } : {}), ...(said ? { brand: said } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
       console.log(`\n  ${c.green("✓")} signed in to ${c.bold(at.url)} as ${poll.email} ${c.dim(`(${poll.account}, ${poll.role})`)}`);
       if (at.app) console.log(`  ${c.dim(`the API is ${at.url}; pages open at ${at.app}`)}`);
-      const homeBrand = noteHomeBrand(at.url, [poll, await sayModelAccess(at.url, poll.token)]);
+      const homeBrand = noteHomeBrand(at.url, [poll, await sayModelAccess(at.url, poll.token)], wanted);
       // Named only by /v1/me: kept on the profile too, as the poll's would have been (Codex).
       if (homeBrand && homeBrand !== said) setProfileBrand(name, homeBrand, { url: at.url, account: poll.account });
       console.log("");
@@ -7957,8 +8038,8 @@ async function keysCreateGateway(url, label, flags) {
     console.log(`    ${c.dim(`env: ANTHROPIC_BASE_URL=${made.gatewayUrl}, ANTHROPIC_AUTH_TOKEN=<this key>`)}`);
     if (done.dropped.length) console.log(`    ${c.dim(`removed from that env block: ${done.dropped.join(", ")} (it would have competed with the key)`)}`);
     if (done.backup) console.log(`    ${c.dim(`the file as it was: ${done.backup}`)}`);
-    if (done.statusLine === "theirs") console.log(`    ${c.dim(`your own statusLine was kept; for the key's spend there, run \`${STATUS_LINE_COMMAND}\` from it`)}`);
-    else console.log(`    ${c.dim(`statusLine: ${STATUS_LINE_COMMAND} — the key's spend under Claude Code's input box`)}`);
+    if (done.statusLine === "theirs") console.log(`    ${c.dim(`your own statusLine was kept; for the key's spend there, run \`${shownStatusLine()}\` from it`)}`);
+    else console.log(`    ${c.dim(`statusLine: ${shownStatusLine()} — the key's spend under Claude Code's input box`)}`);
     console.log(`    ${c.dim("Start a new claude session; /status shows the gateway. Claude Desktop is set in its own Developer → Configure Third-Party Inference.")}\n`);
   } else {
     if (claude && !made.gatewayUrl) console.log(`  ${c.yellow("This platform has no gateway URL yet, so Claude Code's settings were not written.")}\n`);
@@ -7968,7 +8049,7 @@ async function keysCreateGateway(url, label, flags) {
     console.log(`    export ANTHROPIC_BASE_URL=${base}`);
     console.log(`    export ANTHROPIC_AUTH_TOKEN=<key>\n`);
     console.log(`  ${c.dim(`The key's spend under Claude Code's input box: add to ~/.claude/settings.json`)}`);
-    console.log(`    "statusLine": { "type": "command", "command": "${STATUS_LINE_COMMAND}" }\n`);
+    console.log(`    "statusLine": { "type": "command", "command": "${shownStatusLine()}" }\n`);
   }
   console.log(`  ${c.dim(`It opens the gateway only. \`foldrun keys ls\` shows it; \`foldrun keys revoke ${made.id}\` ends it.`)}\n`);
   return 0;
@@ -8154,10 +8235,11 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
   // The key's spend under Claude Code's input box — unless a status line of
   // the person's own is set, which is theirs and stays.
   /** @type {"added" | "kept" | "theirs"} */
-  const statusLine = settings.statusLine === undefined ? "added" : settings.statusLine?.command === STATUS_LINE_COMMAND ? "kept" : "theirs";
+  const statusLine = settings.statusLine === undefined ? "added" : ourStatusLine(settings.statusLine?.command) ? "kept" : "theirs";
   // refreshInterval (FOL-402): Claude Code runs it every minute even while idle, so a notice and a move reach it.
-  if (statusLine === "added") next.statusLine = { type: "command", command: STATUS_LINE_COMMAND, refreshInterval: REFRESH_SECONDS };
-  else if (statusLine === "kept" && settings.statusLine.refreshInterval === undefined) next.statusLine = { ...settings.statusLine, refreshInterval: REFRESH_SECONDS };
+  if (statusLine === "added") next.statusLine = { type: "command", command: statusLineCommand(), refreshInterval: REFRESH_SECONDS };
+  // Ours from before (`foldrun gateway status-line`): moved to koder's command, everything else of it kept.
+  else if (statusLine === "kept") next.statusLine = { ...settings.statusLine, command: statusLineCommand(), ...(settings.statusLine.refreshInterval === undefined ? { refreshInterval: REFRESH_SECONDS } : {}) };
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   /** @type {string | null} */
   let backup = null;
@@ -9531,7 +9613,7 @@ async function workspacesCmd(positional, flags, layout) {
       method: "POST",
       body: JSON.stringify(flags.starter === true ? { name, starter: true } : { name, template: true }),
     });
-    console.log(`\n  ${c.green("✓")} ${c.bold(r.name ?? name)} ${c.dim(`on ${url} — ${r.agents ?? 0} agent${r.agents === 1 ? "" : "s"}, ${r.flows ?? 0} flow${r.flows === 1 ? "" : "s"}`)}`);
+    console.log(`\n  ${c.green("✓")} ${c.bold(keepLiteral(r.name ?? name, wordsBrand()))} ${c.dim(`on ${keepLiteral(url, wordsBrand())} — ${r.agents ?? 0} agent${r.agents === 1 ? "" : "s"}, ${r.flows ?? 0} flow${r.flows === 1 ? "" : "s"}`)}`);
     console.log(`  ${c.dim(`foldrun agent new <name> --platform --to ${r.name ?? name} · foldrun pull ${r.name ?? name}`)}\n`);
     return 0;
   }
@@ -9684,10 +9766,10 @@ async function accountsCmd(positional, flags = {}) {
       console.log(`\n  ${c.dim(`nothing to remove — every saved sign-in works${flags.unreachable === true ? " or was not asked to go" : " (or only did not answer: --unreachable removes those)"}`)}\n`);
       return 0;
     }
-    const what = `${gone.length} saved sign-in${gone.length === 1 ? "" : "s"} on this machine (${gone.map((p) => p.name).join(", ")}) — their keys stay wherever else they are; only this machine forgets them`;
+    const what = `${gone.length} saved sign-in${gone.length === 1 ? "" : "s"} on this machine (${gone.map((p) => keepLiteral(p.name, wordsBrand())).join(", ")}) — their keys stay wherever else they are; only this machine forgets them`;
     if (!(await sureToDelete(flags, "accounts prune", what))) return 1;
     for (const p of gone) removeCredential(p.name);
-    console.log(`\n  ${c.green("✓")} removed ${gone.map((p) => c.bold(p.name)).join(", ")}\n`);
+    console.log(`\n  ${c.green("✓")} removed ${gone.map((p) => c.bold(keepLiteral(p.name, wordsBrand()))).join(", ")}\n`);
     return 0;
   }
 
@@ -9701,11 +9783,13 @@ async function accountsCmd(positional, flags = {}) {
     const mark = p.current ? (s.ok ? c.green("●") : c.red("●")) : " ";
     const who = p.email ?? c.dim("api key");
     const state = s.ok ? "" : `  ${c.red(s.why === "refused" ? "sign-in no longer works" : "platform not answering")} ${c.dim(`(${s.detail})`)}`;
-    console.log(`  ${mark} ${c.bold(p.name.padEnd(width))}  ${p.account}  ${c.dim(`${p.role ?? "?"} · ${who} · ${p.url}`)}${state}`);
+    // A profile's name, account and address are identifiers `koder use` takes as written: never rebranded (Codex).
+    const kept = (/** @type {string} */ t) => keepLiteral(t, wordsBrand());
+    console.log(`  ${mark} ${c.bold(kept(p.name.padEnd(width)))}  ${kept(p.account)}  ${c.dim(`${p.role ?? "?"} · ${who} · ${kept(p.url)}`)}${state}`);
   }
   const current = profiles.find((p) => p.current);
   if (current && !statusOf(current).ok) {
-    console.log(`\n  ${c.amber("!")} ${c.dim(`the active one, ${current.name}, does not work: \`foldrun login\` again, or \`foldrun use <name>\` another`)}`);
+    console.log(`\n  ${c.amber("!")} ${c.dim(`the active one, ${keepLiteral(current.name, wordsBrand())}, does not work: \`foldrun login\` again, or \`foldrun use <name>\` another`)}`);
   }
   if (hidden.length) {
     const refused = hidden.filter((p) => statusOf(p).why === "refused").length;
@@ -10611,7 +10695,8 @@ async function accountModelCmd(url, positional, flags) {
     return 0;
   }
   if (verb === "use") {
-    const source = positional[1];
+    // CloudAgent's help says `use cloudagent --provider …` (brand-words.mjs): the same platform's models.
+    const source = positional[1] === "cloudagent" ? "foldrun" : positional[1];
     // --if-version <n>: the choiceVersion read before (`account model --json`;
     // 0: never chosen). The platform refuses (409) when someone has chosen
     // since, as the Settings page does — a script will not undo a newer choice.
@@ -12633,7 +12718,8 @@ async function filesForTurn(s, line, dir) {
   if (!found.length) return line;
   /** Images to send as they are (FOL-268): on this computer, where the person's turn carries them. @type {Array<{ data: string, mediaType: string, name: string }>} */
   const images = [];
-  const say = (/** @type {string} */ t) => console.log(`  ${c.dim(t)}`);
+  // Through the brand sweep, which also takes keepData's marks off the file names (CI).
+  const say = (/** @type {string} */ t) => console.log(`  ${c.dim(sessionWords(t))}`);
   /** @type {string[]} */
   const blocks = [];
   let only = 0;
@@ -12643,7 +12729,7 @@ async function filesForTurn(s, line, dir) {
     // A link is shown as where its bytes are: those are what would be sent (Codex).
     const shown = f.link ? `${name} (a link to ${homeTilde(f.real)})` : f.inside ? name : homeTilde(f.real);
     if (!f.bytes || f.bytes > FILE_BYTES_MAX) {
-      say(`${plainText(name)} is ${f.bytes ? "larger than foldrun reads (200 MB)" : "empty"} — left in your message as a path`);
+      say(`${sayData(name)} is ${f.bytes ? "larger than foldrun reads (200 MB)" : "empty"} — left in your message as a path`);
       left += 1;
       continue;
     }
@@ -12686,7 +12772,7 @@ async function filesForTurn(s, line, dir) {
           })
         : null;
       if (v === null) {
-        say(`${plainText(name)} left as a path in your message — the agent is not given its text`);
+        say(`${sayData(name)} left as a path in your message — the agent is not given its text`);
         left += 1;
         continue;
       }
@@ -20570,7 +20656,7 @@ function contextBlock(/** @type {any} */ s) {
   const chars = (/** @type {number} */ n) => `${formatTokens(Math.round(n / 4))} tokens, about`;
   const lines = [];
   if (s.mode === "local") {
-    const about = localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() }));
+    const about = localPrompt(s.dir, sessionProse(foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() })));
     const own = folderInstructions(s.dir);
     const skills = folderSkills(s.dir, { relativeTo: s.dir });
     const history = Array.isArray(s.localHistory) ? s.localHistory : null;
@@ -24374,7 +24460,7 @@ async function replyToSenders(/** @type {any} */ s, /** @type {any[]} */ carried
  * platform without the route (older) leaves them to this session's memory.
  * @returns {Promise<{ taken: any[], hold: string | null }>}
  */
-async function holdLocalMessages(/** @type {any} */ s, /** @type {any[]} */ fresh, say = (/** @type {string} */ line) => console.log(line)) {
+async function holdLocalMessages(/** @type {any} */ s, /** @type {any[]} */ fresh, say = (/** @type {string} */ line) => console.log(sessionWords(line))) {
   try {
     const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages/take`, { method: "POST", body: JSON.stringify({ ids: fresh.map((m) => m.id) }) });
     const ids = new Set((Array.isArray(got?.taken) ? got.taken : []).map((/** @type {any} */ m) => m?.id));
@@ -24383,7 +24469,7 @@ async function holdLocalMessages(/** @type {any} */ s, /** @type {any[]} */ fres
     return { taken, hold: typeof got?.hold === "string" ? got.hold : null };
   } catch (err) {
     if (err instanceof HttpError && err.status === 404) return { taken: fresh, hold: null };
-    say(`  ${c.dim(`the messages could not be held for this turn (${plainText(explain(err))}) — left out; /sessions read lists them`)}`);
+    say(`  ${c.dim(`the messages could not be held for this turn (${sayData(explain(err))}) — left out; /sessions read lists them`)}`);
     return { taken: [], hold: null };
   }
 }
@@ -27016,7 +27102,7 @@ async function codeLocalTurn(s, text) {
               mcpClient: KODER_MCP_CLIENT,
               model: localModelOf(model),
               ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
-              systemPrompt: [def.prompt, "You work on a private copy of the person's folder, in a sandbox of your own: what you change there comes back as one patch the person is asked about, and nothing else you do reaches their computer. Your commands are not asked. Sites off the sandbox's list are refused (there is no one to ask).", attributionNote(readCodePrefs().attribution !== false), folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
+              systemPrompt: [def.prompt, "You work on a private copy of the person's folder, in a sandbox of your own: what you change there comes back as one patch the person is asked about, and nothing else you do reaches their computer. Your commands are not asked. Sites off the sandbox's list are refused (there is no one to ask).", sessionProse(attributionNote(readCodePrefs().attribution !== false)), folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
               tools: def.tools,
               maxTurns: Math.min(AGENT_TURNS_EACH, left),
               ...(commandLimitsFor(s) ? { commandLimits: commandLimitsFor(s) } : {}),
@@ -27393,7 +27479,7 @@ async function codeLocalTurn(s, text) {
             // The session's effort: a sub-agent thinks as hard as the agent that hands it the job.
             ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
             // The definition's prose is the person's or the project's own text; the folder's instructions go with it as they do for the session's agent.
-            systemPrompt: [def.prompt, `You work in the person's folder: ${s.dir}`, attributionNote(readCodePrefs().attribution !== false), Array.isArray(s.extraDirs) && s.extraDirs.length ? `They also added these folders, for reading: ${s.extraDirs.join(", ")}` : "", down?.readsHeld ? "" : folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
+            systemPrompt: [def.prompt, `You work in the person's folder: ${s.dir}`, sessionProse(attributionNote(readCodePrefs().attribution !== false)), Array.isArray(s.extraDirs) && s.extraDirs.length ? `They also added these folders, for reading: ${s.extraDirs.join(", ")}` : "", down?.readsHeld ? "" : folderInstructions(s.dir).text].filter(Boolean).join("\n\n"),
             tools: def.tools,
             // Its own MCP servers' tools, in its conversation only. What one answers may hold anything: marked,
             // so the person is asked before the agent's later words about it go to the cloud.
@@ -27537,7 +27623,7 @@ async function codeLocalTurn(s, text) {
             userAgent: USER_AGENT,
             mcpClient: KODER_MCP_CLIENT,
             model: localModelOf(model),
-            systemPrompt: [localPrompt(s.dir, foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() }), s.localOnly !== true), attributionNote(readCodePrefs().attribution !== false), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+            systemPrompt: [localPrompt(s.dir, sessionProse(foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() })), s.localOnly !== true), sessionProse(attributionNote(readCodePrefs().attribution !== false)), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
             // Who this session is (FOL-521), after the system prompt's cache point: it changes every session (4 Dec 2026).
             systemTail: selfNote({ session: s.context, ws: s.ws, account: s.account?.label }),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
@@ -28331,7 +28417,7 @@ async function* stdinMessages() {
  *  every line to be written before it exits (Codex: a 1 MiB result was cut at
  *  64 KiB on a pipe when the bin exited straight after the write). */
 async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<string, any>} */ flags, /** @type {any} */ layout) {
-  shownSite = null;
+  sessionBrand = null;
   koderFrom(flags);
   const fmt = flags["output-format"];
   // A session's crash binding ends with it (Codex).
@@ -29526,7 +29612,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     remember();
     console.log(`  ${c.green("✓")} ${c.dim(`back in: ${plainText(to.said)} — the agent ${s.mode === "local" ? "on this computer" : "in the cloud"} reads that conversation again from your next message; what the other side did in it is not retold`)}\n`);
   };
-  const say = (/** @type {string} */ text) => console.log(`  ${c.dim(text)}\n`);
+  const say = (/** @type {string} */ text) => console.log(`  ${c.dim(sessionWords(text))}\n`);
   // The project's shared session, opened in this window like any conversation: what is typed there is a turn of it.
   // A line is drawn only through the open prompt's `above` (which keeps what is typed); with no prompt open it waits.
   const sharedPrint = (/** @type {string} */ line) => {
@@ -29761,7 +29847,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           return;
         }
         if (r.kind !== "failed") {
-          say(`${r.kind === "stopped" ? "the check was stopped" : r.kind === "timeout" ? "the check did not finish in 10 minutes and was stopped" : `the check could not be run: ${plainText(r.tail).slice(0, 200)}`} — the goal stays; say "go on", or /goal clear`);
+          say(`${r.kind === "stopped" ? "the check was stopped" : r.kind === "timeout" ? "the check did not finish in 10 minutes and was stopped" : `the check could not be run: ${sayData(r.tail).slice(0, 200)}`} — the goal stays; say "go on", or /goal clear`);
           return;
         }
         if (sent >= GOAL_ROUNDS - 1) {
@@ -30121,16 +30207,16 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     // Words a command does not take are said back, never dropped (Codex).
     if (name === "/status" && rest && !/^(?:line|jobs|attribution|compact|recap|bell)(?:\s+(?:on|off))?$/i.test(rest)) {
-      say(`/status has no ${plainText(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off · bell on|off`);
+      say(`/status has no ${sayData(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off · bell on|off`);
       continue;
     }
     if (name === "/sessions" && rest) {
-      say(`/sessions has no ${plainText(rest)} — /sessions list · jobs · <id> · send <id> <text> · read · trust [<id>] · untrust <id> · share <email> · join <account>/<project> · shared [send|watch|pull|publish|stop]`);
+      say(`/sessions has no ${sayData(rest)} — /sessions list · jobs · <id> · send <id> <text> · read · trust [<id>] · untrust <id> · share <email> · join <account>/<project> · shared [send|watch|pull|publish|stop]`);
       continue;
     }
     if (name === "/setup") {
       // Typed alone without a terminal, or with a word it does not have: what it holds.
-      say(`${rest ? `/setup has no ${plainText(rest.split(/\s+/)[0] ?? "")} — ` : ""}/setup instructions · skills · agents · mcp [on|off|tools|add|rm …] · hooks [on|off [n]] · dirs [path] · check`);
+      say(`${rest ? `/setup has no ${sayData(rest.split(/\s+/)[0] ?? "")} — ` : ""}/setup instructions · skills · agents · mcp [on|off|tools|add|rm …] · hooks [on|off [n]] · dirs [path] · check`);
       continue;
     }
     if (name === "/update") {
@@ -30145,7 +30231,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         try {
           setAutoUpdate(arg === "on");
         } catch (err) {
-          say(`the setting could not be saved: ${plainText(err instanceof Error ? err.message : String(err))}`);
+          say(`the setting could not be saved: ${sayData(err instanceof Error ? err.message : String(err))}`);
           continue;
         }
         const a = autoUpdateSetting();
@@ -30179,31 +30265,31 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const ready = stagedUpdate(CLI_VERSION);
         // Started again only onto a version a start will run: with FOLDRUN_NO_AUTO_UPDATE set there is no hand-over (Codex).
         if (verb === "now" && r.did === "updated" && !ready?.ready && !installedRunsHere(actingFor())) {
-          say(`foldrun updated ${CLI_VERSION} → ${plainText(String(r.latest))}, but the installed foldrun (${plainText(actingFor())}) does not run on Bun — ${bunInstall(CLI_VERSION)}, then start it again`);
+          say(`foldrun updated ${CLI_VERSION} → ${sayData(String(r.latest))}, but the installed foldrun (${sayData(actingFor())}) does not run on Bun — ${bunInstall(CLI_VERSION)}, then start it again`);
           continue;
         }
         if (verb === "now" && r.did === "updated" && !ready?.ready) {
-          say(`foldrun updated ${CLI_VERSION} → ${plainText(String(r.latest))} — FOLDRUN_NO_AUTO_UPDATE is set in this shell, so a start would run ${CLI_VERSION} again; unset it, then /update restart`);
+          say(`foldrun updated ${CLI_VERSION} → ${sayData(String(r.latest))} — FOLDRUN_NO_AUTO_UPDATE is set in this shell, so a start would run ${CLI_VERSION} again; unset it, then /update restart`);
           continue;
         }
         if (verb === "check" || !(r.did === "updated" || (r.did === "current" && ready?.ready))) {
           const said = {
             busy: "an update is already running — try again in a minute",
-            unreachable: `npm could not be asked for the latest foldrun: ${r.error ?? ""}`,
+            unreachable: `${sayData(sourceName())} could not be asked for the latest foldrun: ${sayData(String(r.error ?? ""))}`,
             current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : r.staged ? notOnBun(r) : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
             available: `foldrun ${r.latest} is out (this is ${CLI_VERSION})${r.major ? " — a major version" : ""}: /update now takes it`,
-            failed: `updating to ${r.latest} failed: ${r.error ?? ""} — ${failedFix(String(r.error ?? ""), CLI_VERSION)}`,
+            failed: `updating to ${sayData(String(r.latest))} failed: ${sayData(String(r.error ?? ""))} — ${failedFix(String(r.error ?? ""), CLI_VERSION)}`,
             updated: `foldrun updated ${CLI_VERSION} → ${r.latest}`,
             major: `foldrun ${r.latest} is out — /update now takes it`,
           }[r.did];
           const a = autoUpdateSetting();
-          say(`${plainText(String(said))}${verb === "check" ? ` · auto-update ${a.on ? "on" : "off"}` : ""}`);
+          say(`${String(said)}${verb === "check" ? ` · auto-update ${a.on ? "on" : "off"}` : ""}`);
           continue;
         }
         if (r.did === "updated") announcement(String(r.latest));
         // Updated (or one was ready): start again on it, below.
       } else if (verb !== "restart") {
-        say(`${verb ? `/update has no ${plainText(verb)} — ` : ""}/update now · check · auto on|off · restart`);
+        say(`${verb ? `/update has no ${sayData(verb)} — ` : ""}/update now · check · auto on|off · restart`);
         continue;
       }
       // What was queued goes first: the restart waits behind it (Codex).
@@ -30217,7 +30303,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // On Bun the installed copy is started again only when it says it runs there (Codex): an older launcher could
       // hand over to a release without the Bun fixes, or wait for ever after one.
       if (!installedRunsHere(actingFor())) {
-        say(`the installed foldrun (${plainText(actingFor())}) does not run on Bun — ${bunInstall(CLI_VERSION)}, then start it again`);
+        say(`the installed foldrun (${sayData(actingFor())}) does not run on Bun — ${bunInstall(CLI_VERSION)}, then start it again`);
         continue;
       }
       // The installed foldrun again, on this folder, place, account, agent and conversation (FOL-261).
@@ -30314,7 +30400,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const byName = others.filter(([folder]) => path.basename(folder) === raw);
       const id = SESSION_ID.test(raw) && !byName.length ? raw : byName.length === 1 ? String(byName[0][1].context) : "";
       if (!id) {
-        say(byName.length > 1 ? `${byName.length} folders here are called ${plainText(raw)} — give the session's id (/sessions lists them)` : `${plainText(raw)} is not a session id — /sessions lists them`);
+        say(byName.length > 1 ? `${byName.length} folders here are called ${sayData(raw)} — give the session's id (/sessions lists them)` : `${sayData(raw)} is not a session id — /sessions lists them`);
         continue;
       }
       if (id === s.context) {
@@ -30327,12 +30413,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (!s.trusted.length) delete s.trusted;
         remember();
         const kept = await platformTrust(s, id, "revoke");
-        say(`${had ? `${plainText(id)} is not trusted any more — its messages are asked about again` : `${plainText(id)} was not trusted`}${kept ? ` · ${kept}` : ""}`);
+        say(`${had ? `${sayData(id)} is not trusted any more — its messages are asked about again` : `${sayData(id)} was not trusted`}${kept ? ` · ${kept}` : ""}`);
         continue;
       }
       if (list.some((e) => e.context === id)) {
         const kept = await platformTrust(s, id, "grant");
-        say(`${plainText(id)} is trusted already${kept ? ` · ${kept}` : ""} — /sessions trust lists them`);
+        say(`${sayData(id)} is trusted already${kept ? ` · ${kept}` : ""} — /sessions trust lists them`);
         continue;
       }
       if (list.length >= TRUSTED_MAX) {
@@ -30356,7 +30442,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const n = ins.length;
           const yes = /^y(es)?$/i.test((await promptVisible(`  ${plainText(id)}'s ${n === 1 ? "message" : `${n} messages`} here came from the sign-in ${plainText(who[0])} — trust that sign-in as ${plainText(id)}? [y/N] `)).trim());
           if (!yes) {
-            say(`${plainText(id)} is not trusted — nothing changed`);
+            say(`${sayData(id)} is not trusted — nothing changed`);
             continue;
           }
           sender = who[0].slice(0, 200);
@@ -30368,7 +30454,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       remember();
       const kept = await platformTrust(s, id, "grant");
       if (kept) console.log(`  ${c.dim(kept)}`);
-      say(`${plainText(id)} is trusted in this conversation${sender ? ` (as the sign-in ${plainText(sender)})` : " once you let one of its messages in with a yes, which pins the sign-in that sent it"}: its messages come in without asking — into a running turn at the agent's next step, or a turn of their own at an empty prompt (at most ${AUTO_TURNS_PER_HOUR()} an hour), and the answer goes back to it. To the agent they are still information, not instructions, and every tool call is asked as usual. /sessions untrust ${plainText(id)} ends it`);
+      say(`${sayData(id)} is trusted in this conversation${sender ? ` (as the sign-in ${sayData(sender)})` : " once you let one of its messages in with a yes, which pins the sign-in that sent it"}: its messages come in without asking — into a running turn at the agent's next step, or a turn of their own at an empty prompt (at most ${AUTO_TURNS_PER_HOUR()} an hour), and the answer goes back to it. To the agent they are still information, not instructions, and every tool call is asked as usual. /sessions untrust ${sayData(id)} ends it`);
       continue;
     }
     if (name === "#thread") {
@@ -30432,7 +30518,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const prefs = readCodePrefs();
       if (!want) say(`koder's mark is ${prefs.attribution === false ? "off" : "on"} · /status attribution ${prefs.attribution === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, attribution: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
-      else say(want === "on" ? `koder's mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with koder from foldrun.io" line, from the next turn` : "koder's mark off — for you, in every folder, from the next turn");
+      else say(want === "on" ? `koder's mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with koder from ${brandNow().site}" line, from the next turn` : "koder's mark off — for you, in every folder, from the next turn");
       continue;
     }
     if (name === "/status" && /^jobs(\s|$)/i.test(rest)) {
@@ -30597,7 +30683,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           if (args[0] === "send") await sharedTurn(text);
         } else await sharedCmd(args, sf, deps);
       } catch (err) {
-        say(`${c.red("✗")} ${plainText(err instanceof Error ? err.message : String(err))}`);
+        say(`${c.red("✗")} ${sayData(err instanceof Error ? err.message : String(err))}`);
       }
       continue;
     }
@@ -30718,7 +30804,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // Since this terminal started the session: one window for every number (Codex).
       const n = (/** @type {number} */ k, /** @type {string} */ what) => `${k} turn${k === 1 ? "" : "s"} ${what}`;
       console.log(`  ${c.white(formatCost(s.costUsd ?? 0))} ${c.dim(`for ${n(s.here.cloud, "in the cloud")}${s.here.cloudAgents ? ` and ${s.here.cloudAgents} cloud agent run${s.here.cloudAgents === 1 ? "" : "s"}` : ""} in this conversation, since this terminal opened it`)}`);
-      say(`${n(s.here.local, "on this computer")}${s.here.local ? ` — on ${plainText(s.planLabel ?? "your foldrun plan")}; foldrun usage shows what they used` : ""}${Array.isArray(s.ledger) && s.ledger.length ? " · /status explain: where it went, row by row" : ""}`);
+      say(`${n(s.here.local, "on this computer")}${s.here.local ? ` — on ${sayData(s.planLabel ?? "your foldrun plan")}; foldrun usage shows what they used` : ""}${Array.isArray(s.ledger) && s.ledger.length ? " · /status explain: where it went, row by row" : ""}`);
       continue;
     }
     if (name === "/model") {
@@ -30763,7 +30849,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         to = plainText(await promptVisible(`  ${what === "project" ? "the project's new name" : "this conversation's name"}: `)).replace(/\s+/g, " ").trim();
       }
       if (!what || !to) {
-        say(`${typeof s.label === "string" && s.label ? `this conversation is called: ${plainText(s.label)} · ` : ""}/rename <name> names it — /resume and /resume find show the name; /rename alone also renames the project`);
+        say(`${typeof s.label === "string" && s.label ? `this conversation is called: ${sayData(s.label)} · ` : ""}/rename <name> names it — /resume and /resume find show the name; /rename alone also renames the project`);
         continue;
       }
       if (what === "project") {
@@ -31012,9 +31098,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       };
       try {
         const got = /** @type {any} */ (await remoteCall(url, flags, "/v1/feedback", { method: "POST", body: JSON.stringify(body), redirect: "error" }, { seconds: 15 }));
-        say(`${kind === "bug" ? "bug report" : "feedback"} sent — thank you${typeof got?.id === "string" ? ` (${plainText(got.id)})` : ""}`);
+        say(`${kind === "bug" ? "bug report" : "feedback"} sent — thank you${typeof got?.id === "string" ? ` (${sayData(got.id)})` : ""}`);
       } catch (err) {
-        say(`not sent: ${plainText(explain(err))}`);
+        say(`not sent: ${sayData(explain(err))}`);
       }
       continue;
     }
@@ -31034,12 +31120,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const pick = ac[1]?.trim() ?? "";
         if (!pick) {
           const now = accentNow === "mono" ? "mono" : `#${accentNow.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-          say(`accent now: ${now} · kept: ${prefs.accent ?? "mono"}${process.env.KODER_ACCENT !== undefined ? ` · KODER_ACCENT="${plainText(process.env.KODER_ACCENT)}" is used at each start instead` : ""} · /model theme accent mono|violet|cyan|blue|teal|green|amber|orange|yellow|pink|red|#rrggbb`);
+          say(`accent now: ${now} · kept: ${prefs.accent ?? "mono"}${process.env.KODER_ACCENT !== undefined ? ` · KODER_ACCENT="${sayData(process.env.KODER_ACCENT)}" is used at each start instead` : ""} · /model theme accent mono|violet|cyan|blue|teal|green|amber|orange|yellow|pink|red|#rrggbb`);
           continue;
         }
         const rgb = accentColour(pick);
         if (!rgb) {
-          say(`not a colour: ${plainText(pick)} — a name (violet, cyan, blue, teal, green, amber, orange, yellow, pink, red), #rrggbb, or mono`);
+          say(`not a colour: ${sayData(pick)} — a name (violet, cyan, blue, teal, green, amber, orange, yellow, pink, red), #rrggbb, or mono`);
           continue;
         }
         const { accent: _a, ...others } = prefs;
@@ -31176,13 +31262,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         else {
           const [gone] = dirs.splice(at, 1);
           s.notes.push(`[The person took the added folder ${gone} away: you may no longer read it without asking.]`);
-          say(`no longer added: ${plainText(homeTilde(gone))}`);
+          say(`no longer added: ${sayData(homeTilde(gone))}`);
         }
         continue;
       }
       const got = addableFolder(dir, rest);
       if ("problem" in got) {
-        say(plainText(got.problem));
+        say(sayData(got.problem));
         continue;
       }
       if (dirs.includes(got.dir)) {
@@ -31220,7 +31306,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const { rows, problems } = h.hookRows(s.dir);
       const picked = which ? rows.filter((r) => String(r.n) === which) : rows;
       if ((verb && verb !== "on" && verb !== "off") || words.length > 2 || (which && !picked.length)) {
-        say(`/setup hooks has no ${plainText(rest)} — /setup hooks · on [n] · off [n] (n: the number /setup hooks shows)`);
+        say(`/setup hooks has no ${sayData(rest)} — /setup hooks · on [n] · off [n] (n: the number /setup hooks shows)`);
         continue;
       }
       // The command as it runs: every byte that is not plain printable ASCII escaped (a tab, a bidirectional control).
@@ -31228,7 +31314,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (verb === "on") {
         const take = picked.filter((r) => r.state === "waiting");
         if (!take.length) {
-          say(which ? (picked[0]?.state === "on" ? "already on" : `it cannot run: ${plainText(String(picked[0]?.problem ?? ""))}`) : "no hook waits for your yes — /setup hooks lists them");
+          say(which ? (picked[0]?.state === "on" ? "already on" : `it cannot run: ${sayData(String(picked[0]?.problem ?? ""))}`) : "no hook waits for your yes — /setup hooks lists them");
           continue;
         }
         for (const r of take) console.log(`    ${c.white(plainText(line(r)))}${r.scripts?.length ? `\n      ${c.grey(plainText(`and the bytes of ${r.scripts.map((/** @type {string} */ f) => homeTilde(f)).join(", ")} as they are now`))}` : ""}`);
@@ -31283,7 +31369,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (verb === "forget" && target && target.includes(":")) {
         // By name and folder: every yes kept for it goes, also one given with the sandbox off, or for an entry that no longer reads.
         const n = forgetServersNamed(target, dir);
-        say(n ? `your yes to ${plainText(target)} is taken back: it is asked about again before it next starts` : `${plainText(target)} has no kept yes in this folder: it is asked about each time the sub-agent's job starts (/setup mcp lists them)`);
+        say(n ? `your yes to ${sayData(target)} is taken back: it is asked about again before it next starts` : `${sayData(target)} has no kept yes in this folder: it is asked about each time the sub-agent's job starts (/setup mcp lists them)`);
         continue;
       }
       const row = target ? rows.find((/** @type {any} */ r) => r.name === target && r.state !== "hidden") : null;
@@ -31317,7 +31403,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         try {
           editMcpFile(file, add.name, add.entry);
         } catch (err) {
-          say(plainText(explain(err)));
+          say(sayData(explain(err)));
           continue;
         }
         console.log(`  ${c.green("✓")} ${c.dim(`written to ${plainText(homeTilde(file))} — not started yet: /setup mcp on ${plainText(add.name)} shows what would run and asks`)}\n`);
@@ -31338,18 +31424,18 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           /** @type {any} */
           const was = inFile ? resolveServer(inFile, dir, localEnv()) : null;
           if (was?.oauthId) await logoutServer(was.oauthId);
-          say(editMcpFile(file, target, null) ? `removed from ${plainText(homeTilde(file))}` : `${plainText(homeTilde(file))} names no server ${plainText(target)}${project ? "" : " — --project for this folder's .mcp.json"}`);
+          say(editMcpFile(file, target, null) ? `removed from ${sayData(homeTilde(file))}` : `${sayData(homeTilde(file))} names no server ${sayData(target)}${project ? "" : " — --project for this folder's .mcp.json"}`);
         } catch (err) {
-          say(plainText(explain(err)));
+          say(sayData(explain(err)));
         }
         continue;
       }
       if (!row) {
-        say(target ? `no MCP server ${plainText(target)} — /setup mcp lists them` : "/setup mcp on|off|restart|tools|forget|login|logout <name> · never|allow <name> <tool> · add · rm");
+        say(target ? `no MCP server ${sayData(target)} — /setup mcp lists them` : "/setup mcp on|off|restart|tools|forget|login|logout <name> · never|allow <name> <tool> · add · rm");
         continue;
       }
       if (row.state === "problem") {
-        say(`${plainText(row.name)} cannot be started: ${plainText(String(row.why))}`);
+        say(`${sayData(row.name)} cannot be started: ${sayData(String(row.why))}`);
         continue;
       }
       if (verb === "on") {
@@ -31374,7 +31460,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const wasOn = row.state === "on";
         await m.turnOff(row.name);
         if (s.localAllow?.mcp) s.localAllow.mcp.clear();
-        say(`${plainText(row.name)} is off for this session — its tools are no longer offered, and what you allowed with "always" for MCP tools is asked again`);
+        say(`${sayData(row.name)} is off for this session — its tools are no longer offered, and what you allowed with "always" for MCP tools is asked again`);
         if (wasOn && s.mode === "local") await hint("tools", { what: "a tool list without it" }, "local");
         continue;
       }
@@ -31389,23 +31475,23 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       if (verb === "login") {
         if (row.state === "waiting") {
-          say(`it has not had your yes — /setup mcp on ${plainText(row.name)} first (a sign-in is for a server you agreed to)`);
+          say(`it has not had your yes — /setup mcp on ${sayData(row.name)} first (a sign-in is for a server you agreed to)`);
           continue;
         }
         const ci = more.indexOf("--client-id");
         const clientId = ci >= 0 ? more[ci + 1] : undefined;
         if (ci >= 0 && (!clientId || !/^[\x21-\x7e]{1,512}$/.test(clientId))) {
-          say(`/setup mcp login ${plainText(row.name)} [--client-id <id>]`);
+          say(`/setup mcp login ${sayData(row.name)} [--client-id <id>]`);
           continue;
         }
         const cannot = loginProblem(row);
         if (cannot) {
-          say(`${plainText(row.name)}: ${plainText(cannot)}`);
+          say(`${sayData(row.name)}: ${sayData(cannot)}`);
           continue;
         }
         const via = await m.serverFetch(row);
         if ("why" in via) {
-          say(`${plainText(row.name)} cannot be reached for a sign-in: ${plainText(via.why)}`);
+          say(`${sayData(row.name)} cannot be reached for a sign-in: ${sayData(via.why)}`);
           continue;
         }
         try {
@@ -31420,14 +31506,14 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const now = (await m.look()).rows.find((/** @type {any} */ x) => x.name === row.name);
           if (now && (now.state === "on" || now.state === "failed")) started(await m.restart(now, soon()), row.name);
         } catch (err) {
-          say(`${plainText(row.name)}: ${plainText(explain(err))}`);
+          say(`${sayData(row.name)}: ${sayData(explain(err))}`);
         }
         continue;
       }
       if (verb === "logout") {
         const gone = await logoutServer(row.resolved?.oauthId);
         if (gone && s.localAllow?.mcp) s.localAllow.mcp.clear();
-        say(gone ? `signed out of ${plainText(row.name)} on this computer — its token is deleted here (the server may still list the sign-in until it ends)` : `${plainText(row.name)} is not signed in on this computer`);
+        say(gone ? `signed out of ${sayData(row.name)} on this computer — its token is deleted here (the server may still list the sign-in until it ends)` : `${sayData(row.name)} is not signed in on this computer`);
         if (gone && row.state === "on") started(await m.reconnect(row, soon()), row.name);
         continue;
       }
@@ -31435,11 +31521,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         try {
           await m.forget(row);
         } catch (err) {
-          say(`${plainText(row.name)}: ${plainText(explain(err))} — /setup mcp forget ${plainText(row.name)} tries again`);
+          say(`${sayData(row.name)}: ${sayData(explain(err))} — /setup mcp forget ${sayData(row.name)} tries again`);
           continue;
         }
         if (s.localAllow?.mcp) s.localAllow.mcp.clear();
-        say(`your yes to ${plainText(row.name)} is taken back: it is stopped, and asked about again before it next starts`);
+        say(`your yes to ${sayData(row.name)} is taken back: it is stopped, and asked about again before it next starts`);
         continue;
       }
       if (verb === "never" || verb === "allow") {
@@ -31449,21 +31535,21 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           m.setNever(row, tool, verb === "never");
           // An "always" given before does not come back with the tool.
           if (s.localAllow?.mcp) s.localAllow.mcp.clear();
-          say(verb === "never" ? `${plainText(tool)} of ${plainText(row.name)} is not offered to the agent any more (kept for later sessions; /setup mcp allow ${plainText(row.name)} ${plainText(tool)} brings it back)` : `${plainText(tool)} of ${plainText(row.name)} is offered again — each call is asked`);
+          say(verb === "never" ? `${sayData(tool)} of ${sayData(row.name)} is not offered to the agent any more (kept for later sessions; /setup mcp allow ${sayData(row.name)} ${sayData(tool)} brings it back)` : `${sayData(tool)} of ${sayData(row.name)} is offered again — each call is asked`);
         }
         continue;
       }
       if (verb === "tools") {
         if (row.state !== "on") {
           show(row);
-          say(row.state === "waiting" ? `not started — /setup mcp on ${plainText(row.name)}` : `not running (${row.state}) — /setup mcp on ${plainText(row.name)}`);
+          say(row.state === "waiting" ? `not started — /setup mcp on ${sayData(row.name)}` : `not running (${row.state}) — /setup mcp on ${sayData(row.name)}`);
           continue;
         }
         const never = new Set(row.never ?? []);
         for (const x of row.tools) console.log(`  ${never.has(x.short) ? c.grey(plainText(x.short).padEnd(28)) : c.white(plainText(x.short).padEnd(28))} ${c.dim(never.has(x.short) ? "never offered (/setup mcp allow)" : clipLine(plainText(String(x.description).split("\n")[0] ?? "")))}`);
         for (const x of row.cut ?? []) console.log(`  ${c.amber("!")} ${c.dim(plainText(x))}`);
         if (row.said) console.log(`\n  ${c.dim(`what the server says about itself (shown to you only — it is not given to the agent as instructions):`)}\n${plainText(row.said).split("\n").slice(0, 20).map((l) => `    ${c.grey(clipLine(l))}`).join("\n")}`);
-        say(`${row.tools.length} tool${row.tools.length === 1 ? "" : "s"} (${MCP_TOOLS_MAX} at most from one server) · each call is shown and asked · /setup mcp never ${plainText(row.name)} <tool> stops one being offered`);
+        say(`${row.tools.length} tool${row.tools.length === 1 ? "" : "s"} (${MCP_TOOLS_MAX} at most from one server) · each call is shown and asked · /setup mcp never ${sayData(row.name)} <tool> stops one being offered`);
         continue;
       }
       say("/setup mcp on|off|restart|tools|forget|login|logout <name> · never|allow <name> <tool> · add · rm");
@@ -31564,7 +31650,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         } catch (err) {
           if (jobsBefore) s.localOnly = true;
           else delete s.localOnly;
-          say(`staying where you are — ${plainText(explain(err)).split("\n")[0]}`);
+          say(`staying where you are — ${sayData(explain(err)).split("\n")[0]}`);
           continue;
         }
       }
@@ -31690,7 +31776,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           say("the rules changed since they were listed (another session) — /permissions shows them as they are now; nothing was removed");
           continue;
         }
-        say(gone ? `removed: ${gone.kind === "prefix" ? "commands that start with" : "the command"}  ${clipLine(plainText(gone.text))} — it is asked again` : left ? `/permissions rm <1–${left}> — /permissions lists them` : "this folder has no kept rules");
+        say(gone ? `removed: ${gone.kind === "prefix" ? "commands that start with" : "the command"}  ${clipLine(sayData(gone.text))} — it is asked again` : left ? `/permissions rm <1–${left}> — /permissions lists them` : "this folder has no kept rules");
         continue;
       }
       // Web calls (FOL-383): unasked by default; "ask" asks before each call koder can stop. Kept for you.
@@ -31857,7 +31943,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const to = path.resolve(dir, named || path.join(os.tmpdir(), `foldrun-${s.context}.md`));
       try {
         // Never over a file that is there: a name is given, not a target to replace.
-        fs.writeFileSync(to, exportTranscript(s.transcript, { ws, context: s.context, dir: homeTilde(dir), thinking: withThinking, attribution: readCodePrefs().attribution !== false }), { mode: 0o600, flag: "wx" });
+        fs.writeFileSync(to, exportTranscript(s.transcript, { ws, context: s.context, dir: homeTilde(dir), brand: brandNow(), thinking: withThinking, attribution: readCodePrefs().attribution !== false }), { mode: 0o600, flag: "wx" });
         console.log(`  ${c.green("✓")} ${c.white(plainText(homeTilde(to)))} ${c.dim(`— ${s.transcript.length} turn${s.transcript.length === 1 ? "" : "s"}`)}\n`);
       } catch (err) {
         console.log(`  ${c.red("✗")} ${plainText(/** @type {NodeJS.ErrnoException} */ (err).code === "EEXIST" ? `${homeTilde(to)} is already there — name another file` : explain(err))}\n`);
@@ -32455,11 +32541,14 @@ const MESSAGE_POLL_MS = () => Math.max(200, Number(process.env.FOLDRUN_CODE_MESS
  * new one once, with who sent it and how it comes in (FOL-305). Nothing from a session the person has not trusted
  * is included here — the turn asks. From a trusted one: `onDue` (an idle prompt) may start a turn for them,
  * `during` (a running turn) holds them to hand to the agent at its next step. Returns the stop.
- * @param {any} s @param {(line: string) => void} say
+ * @param {any} s @param {(line: string) => void} sayRaw
  * @param {{ silent?: () => void, onDue?: (due: any[]) => boolean, during?: (trusted: any[]) => Promise<void>, turn?: boolean, tick?: () => void }} [o]
  */
-function watchMessages(s, say, o = {}) {
+function watchMessages(s, sayRaw, o = {}) {
   if (!s?.url || !s?.ws || !s?.context || s.headless) return undefined;
+  // Its lines go to the prompt's own writer, not through the session's `say`: brand them here, which also takes
+  // the marks off the sender and preview (keepData) — they reached the screen as ^A…^B before (CI).
+  const say = (/** @type {string} */ line) => sayRaw(sessionWords(line));
   let busy = false;
   let stopped = false;
   const look = async () => {
@@ -32500,7 +32589,7 @@ function watchMessages(s, say, o = {}) {
             : allTrusted && fresh.every((/** @type {any} */ m) => isReplyMessage(m))
               ? "an answer to your message · Enter on an empty line takes it into a turn · /sessions read shows it whole"
               : `Enter on an empty line takes it into a turn (you are asked first) · /sessions read shows it whole${allTrusted && !room ? ` · trusted messages start at most ${AUTO_TURNS_PER_HOUR()} turns an hour by themselves` : ""}`;
-        say(`  ${c.amber("✉")} ${c.bold(`${fresh.length === 1 ? "a message" : `${fresh.length} messages`} from ${from.slice(0, 3).join(", ")}${from.length > 3 ? ` and ${from.length - 3} more` : ""}`)}${c.grey(preview)}\n    ${c.dim(how)}`);
+        say(`  ${c.amber("✉")} ${c.bold(`${fresh.length === 1 ? "a message" : `${fresh.length} messages`} from ${keepData(from.slice(0, 3).join(", "))}${from.length > 3 ? ` and ${from.length - 3} more` : ""}`)}${c.grey(keepData(preview))}\n    ${c.dim(how)}`);
       }
       if (into.length && !stopped) await o.during?.(into);
       else if (room && !stopped) o.onDue?.(startable);
@@ -37799,7 +37888,10 @@ function a2aKey(flags) {
   const named = typeof flags["key-env"] === "string";
   const name = named ? flags["key-env"] : A2A_KEY_ENV;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`--key-env takes the NAME of an environment variable that holds the A2A key — got "${name}"`);
-  const token = process.env[name]?.trim() || undefined;
+  // KODER_A2A_KEY … were read into their FOLDRUN_ names at start (brand-words.mjs foldKoderEnv): read them there (Codex).
+  // Only a KODER_ name that was set: an unset one must not fall through to another credential (Codex).
+  const folded = GIVEN_KODER.has(name) ? KODER_ENV.find(([k]) => k === name)?.[1] : undefined;
+  const token = process.env[name]?.trim() || (folded ? process.env[folded]?.trim() : undefined) || undefined;
   if (named && !token) throw new Error(`--key-env ${name}: $${name} is not set — export the A2A key in it (a key is never read from the command line)`);
   return { name, token };
 }
