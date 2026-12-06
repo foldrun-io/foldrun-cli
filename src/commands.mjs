@@ -32176,7 +32176,7 @@ function listRows(hits, at, top, cols, n = LIST_ROWS) {
  * @param {() => Array<{ name: string, hint?: string, desc: string, kind?: string }>} all
  * @param {() => number} promptCells the cells the prompt takes on the row
  */
-function slashMenu(rl, all, promptCells, status = () => /** @type {string[]} */ ([]), searching = () => false) {
+function slashMenu(rl, all, promptCells, status = () => /** @type {string[]} */ ([]), searching = () => false, below = () => /** @type {string[]} */ ([])) {
   let shown = 0; // rows on screen now
   let listing = false; // the rows shown are the list (else the status line, FOL-269)
   let held = false; // Enter was pressed: no status line again under this prompt
@@ -32204,7 +32204,8 @@ function slashMenu(rl, all, promptCells, status = () => /** @type {string[]} */ 
   const drawStatus = () => {
     const cols = (out.columns || 80) - 1;
     // A line far longer than the row is not measured cell by cell (Codex).
-    const rows = held || rl.line.length >= cols || promptCells() + displayWidth(rl.line) >= cols ? [] : status();
+    // The message's own lines below the one being edited first (tester Hosein, 6 Dec 2026), shown after Enter too.
+    const rows = rl.line.length >= cols || promptCells() + displayWidth(rl.line) >= cols ? [] : [...below(), ...(held ? [] : status())];
     erase();
     if (rows.length) put(rows);
   };
@@ -32461,7 +32462,7 @@ async function readCodeMessage(state, completer, s) {
       return lineOnFn() && s && w >= 20 ? wrapFields(statusFields(s, { ttlMs: ttl, model: (m) => shortModel(plainText(m)), cost: formatCost, stats: statusStats(s), live: liveJobs() }), w).map((r) => (r.startsWith(BYPASS_FIELD) ? `  ${c.red(BYPASS_FIELD)}${c.grey(r.slice(BYPASS_FIELD.length))}` : `  ${c.grey(r)}`)) : [];
     };
     tickerStatus = statusRows;
-    const menu = tty && process.stdout.isTTY && process.env.TERM !== "dumb" && Array.isArray(state.slash) ? slashMenu(rl, () => state.slash, () => displayWidth(`${promptLead(s)} ❯ `), statusRows, () => search?.searching === true) : null;
+    const menu = tty && process.stdout.isTTY && process.env.TERM !== "dumb" && Array.isArray(state.slash) ? slashMenu(rl, () => state.slash, () => displayWidth(`${promptLead(s)} ❯ `), statusRows, () => search?.searching === true, () => belowRows()) : null;
     // The cache's minutes stay true while the prompt waits (Codex): redrawn once a minute.
     const ticking = menu && lineOn ? setInterval(() => !settled && !menu.open && search?.searching !== true && menu.refresh(), 60_000) : undefined;
     ticking?.unref?.();
@@ -32471,13 +32472,26 @@ async function readCodeMessage(state, completer, s) {
       if (settled) return;
       menu?.erase();
       process.stdout.write(`\r\x1b[2K${text}\n`);
+      // The message's lines so far again, under it (Codex): ↑ finds the line above where it expects it.
+      if (lines.length) {
+        const cols = Math.max(1, process.stdout.columns || 80);
+        echoRows = 0;
+        lines.forEach((l, i) => {
+          const shown = `${i === 0 ? ask : more()}${l}`;
+          const rows = Math.floor(displayWidth(plainText(shown)) / cols) + 1;
+          process.stdout.write(`${shown}\n`);
+          lineRows[i] = rows;
+          echoRows += rows;
+        });
+        lineRows.length = lines.length;
+      }
       rl.prompt(true);
       if (menu) setImmediate(() => !settled && menu.refresh());
     };
     // From a session the person trusts (FOL-345): a turn of its own, started from an empty line only — what is
     // being typed is never sent or lost for it.
     const onDue = (/** @type {any[]} */ due) => {
-      if (settled || rl.line || lines.length || pasting || menu?.open || search?.searching === true) return false;
+      if (settled || rl.line || lines.length || below.length || pasting || menu?.open || search?.searching === true) return false;
       s.trustedDue = due;
       menu?.erase();
       process.stdout.write("\r\x1b[2K");
@@ -32504,10 +32518,80 @@ async function readCodeMessage(state, completer, s) {
         return;
       }
       if (menu?.key(data, write)) return;
+      if (!pasting && search?.searching !== true) {
+        // ↑/↓ first in a read, with more typed after them in the same read (Codex): each taken, the rest typed.
+        let k = bytes.toString("latin1");
+        let moved = false;
+        while (/^\x1b[[O][AB]/.test(k) && moveLine(k.slice(0, 3))) {
+          moved = true;
+          k = k.slice(3);
+        }
+        if (moved) {
+          if (k) search.feed(Buffer.from(k, "latin1"), write);
+          return;
+        }
+      }
       search.feed(data, write);
     });
     /** @type {string[]} */
     const lines = [];
+    // The rows each line above took on the screen, in step with `lines` (a pasted one has no prompt of its own).
+    /** @type {number[]} */
+    const lineRows = [];
+    // A message of several lines is edited line by line (tester Hosein, 6 Dec 2026: "once on a new line, the line
+    // above cannot be reached"): ↑ on a "…" line takes the line above back to edit, ↓ goes down again. The lines
+    // below the one being edited wait here, drawn under it; Enter on a line that does not end in \ sends them all.
+    /** @type {string[]} */
+    const below = [];
+    const more = () => c.dim("    … ");
+    const belowRows = () => {
+      const cols = Math.max(1, (process.stdout.columns || 80) - 1);
+      // A screen too short for them all shows the first ones and how many more (Codex): the line edited stays on it.
+      const room = Math.max(1, (process.stdout.rows || 24) - 4);
+      const shown = below.length > room ? below.slice(0, room - 1) : below;
+      const rows = shown.map((b, i) => `${more()}${clipCells(`${b}${i < below.length - 1 ? "\\" : ""}`, Math.max(1, cols - 6))}`);
+      if (shown.length < below.length) rows.push(c.dim(`    … and ${below.length - shown.length} more lines`));
+      return rows;
+    };
+    /** True when the key was ↑ or ↓ between the lines of the message (only on a line that fits one row). */
+    const moveLine = (/** @type {string} */ k) => {
+      const up = k === "\x1b[A" || k === "\x1bOA";
+      const down = k === "\x1b[B" || k === "\x1bOB";
+      if ((!up || !lines.length) && (!down || !below.length)) return false;
+      const cols = Math.max(1, process.stdout.columns || 80);
+      if (displayWidth(plainText(rl.getPrompt())) + displayWidth(rl.line) + 1 >= cols) return false;
+      const cur = rl.line;
+      clearTimeout(timer);
+      menu?.erase();
+      /** @type {string} */
+      let next;
+      if (up) {
+        const rows = lineRows.pop() ?? 1;
+        next = String(lines.pop() ?? "").replace(/\\$/, "");
+        below.unshift(cur.replace(/\\$/, ""));
+        echoRows = Math.max(0, echoRows - rows);
+        // This row cleared, up to where the line above began, and everything from there down (redrawn below).
+        process.stdout.write(`\r\x1b[2K\x1b[${rows}A\r\x1b[J`);
+        rl.setPrompt(lines.length ? more() : ask);
+      } else {
+        // This line kept on the screen as a finished one, with its \, and the next taken up to edit.
+        const shown = `${rl.getPrompt()}${cur}\\`;
+        const rows = Math.floor(displayWidth(plainText(shown)) / cols) + 1;
+        process.stdout.write(`\r\x1b[2K${shown}\n`);
+        lines.push(`${cur}\\`);
+        lineRows.push(rows);
+        echoRows += rows;
+        next = String(below.shift() ?? "");
+        rl.setPrompt(more());
+      }
+      /** @type {any} */ (rl).line = "";
+      /** @type {any} */ (rl).cursor = 0;
+      rl.prompt();
+      if (next) rl.write(next);
+      prompted = true;
+      if (menu) setImmediate(() => !settled && menu.refresh());
+      return true;
+    };
     /** @type {NodeJS.Timeout | undefined} */
     let timer;
     let settled = false;
@@ -32531,7 +32615,7 @@ async function readCodeMessage(state, completer, s) {
         if (settled) return;
         // Too late to start: a minute before the cache expires is the last moment (the timer may have been held back).
         if (Date.now() > idleDeadline(Number(s.measure?.local?.at) || 0, idleTtlMs())) return;
-        const busy = idleSkip({ ...idleState(), typing: Boolean(rl.line) || lines.length > 0 || pasting || s.typeAhead || search?.searching === true, listOpen: menu?.open === true });
+        const busy = idleSkip({ ...idleState(), typing: Boolean(rl.line) || lines.length > 0 || below.length > 0 || pasting || s.typeAhead || search?.searching === true, listOpen: menu?.open === true });
         if (busy) return armIdle(true);
         menu?.erase();
         process.stdout.write("\r\x1b[2K");
@@ -32628,17 +32712,26 @@ async function readCodeMessage(state, completer, s) {
       timer = setTimeout(() => {
         const together = burst;
         burst = 0;
+        // Enter on a line that ends the message, with lines of it below: they all go, after what was typed or pasted
+        // (Codex). Not on screen any more (Enter put them away), so not counted in what is redrawn.
+        if (below.length && together <= 1 && !/\\$/.test(lines.at(-1) ?? "")) {
+          if (lines.length > 1 && lines.at(-1) === "") lines.pop();
+          lines.push(`${lines.pop() ?? ""}\\`, ...below.slice(0, -1).map((b) => `${b}\\`), String(below.at(-1)));
+          below.length = 0;
+        }
         const msg = joinMessage(lines);
         if (msg === null || together > 1) return awaitEnter();
         finish(msg);
       }, PASTE_GAP_MS);
     };
     rl.on("line", (l) => {
-      lines.push(l);
       // The rows readline left on screen for it (FOL-356): the prompt is on the first line after one is drawn only.
       const cols = Math.max(1, process.stdout.columns || 80);
       // A row filled to the last column moves the cursor to the next one: floor + 1, not ceil (Codex).
-      echoRows += Math.floor(((prompted ? displayWidth(plainText(rl.getPrompt())) : 0) + displayWidth(l.replace(/\t/g, "        "))) / cols) + 1;
+      const rows = Math.floor(((prompted ? displayWidth(plainText(rl.getPrompt())) : 0) + displayWidth(l.replace(/\t/g, "        "))) / cols) + 1;
+      echoRows += rows;
+      lineRows.push(rows);
+      lines.push(l);
       prompted = false;
       clearTimeout(timer);
       burst += 1;
@@ -32647,11 +32740,13 @@ async function readCodeMessage(state, completer, s) {
     rl.on("SIGINT", () => {
       const now = Date.now();
       menu?.erase();
-      if (rl.line || lines.length) {
+      if (rl.line || lines.length || below.length) {
         clearTimeout(timer);
         pasting = false;
         burst = 0;
         lines.length = 0;
+        lineRows.length = 0;
+        below.length = 0;
         rl.write(null, { ctrl: true, name: "u" });
         process.stdout.write("\n");
         rl.setPrompt(ask);
@@ -32693,7 +32788,7 @@ async function readCodeMessage(state, completer, s) {
       s.promptWasShared = Boolean(s.shared);
       // Drawn again with nothing typed lost: only when the line is empty, else the loop's check catches it.
       s.promptRestart = () => {
-        if (settled || rl.line || lines.length || pasting) return;
+        if (settled || rl.line || lines.length || below.length || pasting) return;
         menu?.erase();
         process.stdout.write("\r\x1b[2K");
         finish("");
