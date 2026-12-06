@@ -13,6 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 import { brandWords, foldKoderEnv, ownWordsCommand, KODER_ENV, keepLiteral } from "../src/brand-words.mjs";
 import { BRANDS, brandLive, knownLive, liveKnown, NOT_LIVE_TTL_MS, envSiteUrl, wordsBrand, recordInstall, readSavedSite } from "../src/site.mjs";
@@ -41,7 +42,7 @@ const TMP = fs.realpathSync(os.tmpdir());
 // machine chose (CI links a sibling checkout, …/foldrun-core), not a word koder chose.
 const CORE_ROOT = (() => {
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", 'console.log(import.meta.resolve("@foldrun/core"))'], { cwd: BIN_ROOT, encoding: "utf8" });
-  return r.status === 0 ? path.resolve(path.dirname(new URL(r.stdout.trim()).pathname), "..") : "";
+  return r.status === 0 ? path.resolve(path.dirname(fileURLToPath(r.stdout.trim())), "..") : "";
 })();
 
 function serve(handler: http.RequestListener) {
