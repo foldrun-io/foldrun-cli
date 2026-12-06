@@ -12,6 +12,24 @@ edited by a person.
 
 <!-- releases -->
 
+## [51.8.0] — 2026-12-06
+
+### New in the public API
+
+- the `--ids` flag
+
+- feat(koder): status line shows what each request cost, from the platform (#631) ([5bd496d](https://github.com/foldrun-io/foldrun-cli/commit/5bd496d))
+- fix(code): status line prices a cloud run on several models, and calls another provider's price its list price ([70254fd](https://github.com/foldrun-io/foldrun-cli/commit/70254fd))
+- feat(code): the status line stays under the input line during a turn, shows koder's cost, settings run mid-turn; cache five minutes ([90f7ea1](https://github.com/foldrun-io/foldrun-cli/commit/90f7ea1))
+
+### deps
+
+- @foldrun/core 45.3.0 ([9c65b32](https://github.com/foldrun-io/foldrun-cli/commit/9c65b32))
+
+### koder status line
+
+- cache share, koder cost vs Claude Code's prices, what runs now ([d59035d](https://github.com/foldrun-io/foldrun-cli/commit/d59035d))
+
 ## [51.7.1] — 2026-12-06
 
 ### docs
