@@ -63,10 +63,15 @@ fi
 mkdir -p "$prefix"
 npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$work/$file" || die "npm could not install the package (its message is above)"
 
-# The package's own koder, wherever npm put it.
-main=$(ls "$prefix"/lib/node_modules/*/bin/koder.mjs 2>/dev/null | head -n1 || true)
-[ -n "$main" ] && [ -f "$main" ] || die "koder was installed, but its program is not where npm puts it ($prefix) — run this again"
-pkg=$(dirname "$(dirname "$main")")
+# The package just installed, by the name in its own package.json (not the first one in the folder).
+name=$(tar -xzOf "$work/$file" package/package.json | node -e '
+  let t = ""; process.stdin.on("data", (d) => (t += d)).on("end", () => {
+    const n = JSON.parse(t).name;
+    if (typeof n !== "string" || !/^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(n)) process.exit(1);
+    console.log(n);
+  });') || die "the package has no name — nothing was recorded"
+pkg=$prefix/lib/node_modules/$name
+[ -f "$pkg/bin/koder.mjs" ] || die "koder was installed, but its program is not where npm puts it ($pkg) — run this again"
 # koder records the site and the source itself (its folders are its own business).
 node --input-type=module -e '
   const [pkg, site, source, prefix, version] = process.argv.slice(1);

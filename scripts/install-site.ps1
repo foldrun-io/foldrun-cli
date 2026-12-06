@@ -52,10 +52,13 @@ try {
   npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
   if ($LASTEXITCODE -ne 0) { Fail "npm could not install the package (its message is above)" }
 
-  $main = Get-ChildItem -Path (Join-Path $prefix "node_modules") -Directory -ErrorAction SilentlyContinue |
-    ForEach-Object { Join-Path $_.FullName "bin\koder.mjs" } | Where-Object { Test-Path $_ } | Select-Object -First 1
-  if (-not $main) { Fail "koder was installed, but its program is not where npm puts it ($prefix) - run this again" }
-  $pkg = Split-Path (Split-Path $main)
+  # The package just installed, by the name in its own package.json (not the first one in the folder).
+  tar -xzf $file -C $work package/package.json
+  if ($LASTEXITCODE -ne 0) { Fail "the package could not be read - nothing was recorded" }
+  $name = (Get-Content -Raw (Join-Path $work "package\package.json") | ConvertFrom-Json).name
+  if (-not ("$name" -match '^(@[a-z0-9._-]+/)?[a-z0-9._-]+$')) { Fail "the package has no name - nothing was recorded" }
+  $pkg = Join-Path (Join-Path $prefix "node_modules") $name
+  if (-not (Test-Path (Join-Path $pkg "bin\koder.mjs"))) { Fail "koder was installed, but its program is not where npm puts it ($pkg) - run this again" }
   $record = @'
 const [pkg, site, source, prefix, version] = process.argv.slice(2);
 const { pathToFileURL } = await import("node:url");

@@ -101,6 +101,25 @@ test("brandWords: the program before a flag is koder, and a value the parser tak
   assert.equal(ownWordsCommand("tool", ["--help"]), true);
 });
 
+test("a2a replies and `flow run --wait` results are not rewritten; install.json is config (Codex round 2)", async () => {
+  assert.equal(ownWordsCommand("a2a", ["call"]), false);
+  assert.equal(ownWordsCommand("flow", ["run", "x", "--wait"]), false);
+  assert.equal(ownWordsCommand("flow", ["show", "x"]), true);
+  const { kindOf } = await import("../src/dirs.mjs");
+  assert.equal(kindOf("install.json"), "config");
+});
+
+test("--version and help ask no network with KODER_SITE, even with no kept answer (Codex round 2)", async () => {
+  const home = tmp("koder-offline-");
+  try {
+    const r = await run(KODER, ["--version"], { FOLDRUN_HOME: home, KODER_SITE: "cloudagent.ir" });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(fs.existsSync(path.join(home, "brand-live.json")), false, "nothing was asked");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("brandWords keeps what is a path, a package, a header, a value or a platform address", () => {
   const keep = '~/.foldrun/credentials.json .foldrun/check-baseline.json @foldrun/core foldrun-cli FOLDRUN_DATA X-Foldrun-Delivery Foldrun-Version library "foldrun" https://api.foldrun.io https://dash.foldrun.io/keys d3c69doqudkyqv.cloudfront.net';
   assert.equal(brandWords(keep, CA), keep);

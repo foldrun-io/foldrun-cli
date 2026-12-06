@@ -220,7 +220,10 @@ const [, , command, ...rest] = process.argv;
 if (ownWordsCommand(command, rest)) brandStreams(WORDS);
 // KODER_SITE names a brand whose live answer is missing or old: ask now, without a credential, so the
 // address a key goes to (src/site.mjs envSiteUrl) is today's (no answer kept: foldrun's, as before).
-if (process.env.KODER_SITE) await (await import("../src/site.mjs")).liveChecked();
+// Not for what is offline (--version, help) or names its own address (--url, FOLDRUN_URL) (Codex).
+const OFFLINE = new Set([undefined, "--version", "-v", "--help", "-h", "help", "home", "check", "docs"]);
+if (process.env.KODER_SITE && !process.env.FOLDRUN_URL && !OFFLINE.has(command) && !rest.some((a) => a === "--help" || a === "-h" || a === "--url" || a.startsWith("--url=")))
+  await (await import("../src/site.mjs")).liveChecked();
 
 // `foldrun update`: take the latest release now (a new major too — the
 // person asked), or `--check` only to ask. Before the imports below — but

@@ -107,7 +107,7 @@ export const NOT_OWN_WORDS = Object.freeze(
     "code", "mcp", "api", "source", "storage", "text", "extract", "export", "logs", "report", "talk", "assistant", "ai", "library", "find", "sessions",
     "message", "browser", "snapshot", "pull", "history", "answer",
     // They print what a tool, a flow, an agent or a run answered (Codex): the platform's data, not koder's words.
-    "tool", "invoke", "run", "agent", "eval", "rerun", "wait", "runs", "inbox", "issues", "proposals",
+    "tool", "invoke", "run", "agent", "eval", "rerun", "wait", "runs", "inbox", "issues", "proposals", "a2a",
   ]),
 );
 
@@ -122,6 +122,8 @@ export function ownWordsCommand(command, args) {
   if (args.some((a) => a === "--json" || a === "--format" || a.startsWith("--format=") || a === "--output-format" || a.startsWith("--output-format="))) return false;
   const help = args.includes("--help") || args.includes("-h") || command === "help";
   if (command && NOT_OWN_WORDS.has(command) && !help) return false;
+  // `flow run --wait` is `invoke`: the flow's result (Codex).
+  if (command === "flow" && args[0] === "run" && !help) return false;
   return true;
 }
 

@@ -757,6 +757,8 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
     if (!says(final)) return `${version} is on disk but does not answer as foldrun ${version}`;
   } else {
     const tmp = path.join(root, `.staging-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
+    /** @type {string | null} */
+    let downloaded = null;
     try {
       fs.mkdirSync(tmp, { mode: 0o700 });
       const b = bundleInstall(env, pkgRoot);
@@ -767,7 +769,9 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
         const m = bundleManifest(b.source);
         if ("error" in m) return m.error;
         if (m.version !== version) return `${new URL(b.source).host} now offers ${m.version}, not ${version}`;
-        const file = path.join(tmp, m.file);
+        // Beside the staging folder, not in it: the folder becomes the version, and the archive must not stay (Codex).
+        const file = path.join(root, `.download-${process.pid}-${m.file}`);
+        downloaded = file;
         const got = fetchOne(`${b.source}/${m.file}`, file, 200 * 1024 * 1024, 10 * 60_000);
         if (!got.ok) return got.err || "the download failed";
         if (got.out !== m.sha256) return `the download from ${new URL(b.source).host} does not match its sha256`;
@@ -780,6 +784,7 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
       fs.renameSync(tmp, final);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+      if (downloaded) fs.rmSync(downloaded, { force: true });
     }
   }
   const was = readJson(activeFile(env, pkgRoot));

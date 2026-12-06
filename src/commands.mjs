@@ -44,7 +44,11 @@ import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLo
  *  foldrun's, which still works and is still ours (Codex). */
 function statusLineCommand() {
   const k = koderOnPath();
-  return k.found && !k.ours ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
+  if (k.found) return k.ours ? STATUS_LINE_COMMAND : OLD_STATUS_LINE_COMMAND;
+  // No koder on PATH at all: foldrun's command when that one is there and works (Codex).
+  const dirs = String(process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
+  const names = process.platform === "win32" ? ["foldrun.cmd", "foldrun.exe", "foldrun.ps1", "foldrun"] : ["foldrun"];
+  return dirs.some((d) => names.some((n) => fs.existsSync(path.join(d, n)))) ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
 }
 import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
@@ -56,8 +60,8 @@ import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentSe
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
-import { envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, BRANDS } from "./site.mjs";
-import { brandWords } from "./brand-words.mjs";
+import { envSite, envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, BRANDS } from "./site.mjs";
+import { brandWords, KODER_ENV } from "./brand-words.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt } from "./money.mjs";
 
@@ -4440,7 +4444,10 @@ function brandNow(/** @type {any} */ flags = {}) {
   if (!sessionBrand) {
     try {
       const p = typeof flags.token === "string" || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
-      const b = shownBrand(remoteUrl(flags), p?.brand);
+      // KODER_SITE names the brand when no address is named: its fallback address (foldrun's, before
+      // prod day) must not turn the session's words into foldrun's (Codex).
+      const asked = !flags.url && !env("FOLDRUN_URL") && typeof flags.profile !== "string" ? envSite() : null;
+      const b = asked && asked !== "foldrun" ? BRANDS[asked] : shownBrand(remoteUrl(flags), p?.brand);
       sessionBrand = b.id === "foldrun" ? b : { ...b, live: knownLive(b.id) };
     } catch {
       sessionBrand = BRANDS.foldrun;
@@ -7018,7 +7025,10 @@ async function login(flags) {
   const named = flags.url ?? env("FOLDRUN_URL") ?? (process.env.KODER_SITE ? null : defaultPlatform());
   const site = named ? null : await siteToSignIn();
   const url = normaliseUrl(named ?? /** @type {{ url: string }} */ (site).url);
-  const wanted = site?.wanted ?? null;
+  // Signing in again at the profile's own address (no --url, FOLDRUN_URL or KODER_SITE): the brand that profile
+  // keeps stands, so a CloudAgent profile at foldrun's address before prod day stays CloudAgent (Codex).
+  const reused = !site && !flags.url && !env("FOLDRUN_URL") ? chosenProfile(flags)?.brand : null;
+  const wanted = site?.wanted ?? (reused && reused !== "foldrun" ? reused : null);
 
   if (typeof flags.token === "string") {
     // Verify before storing: a wrong key stored is a wrong key on every
@@ -37831,7 +37841,9 @@ function a2aKey(flags) {
   const named = typeof flags["key-env"] === "string";
   const name = named ? flags["key-env"] : A2A_KEY_ENV;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`--key-env takes the NAME of an environment variable that holds the A2A key — got "${name}"`);
-  const token = process.env[name]?.trim() || undefined;
+  // KODER_A2A_KEY … were read into their FOLDRUN_ names at start (brand-words.mjs foldKoderEnv): read them there (Codex).
+  const folded = KODER_ENV.find(([k]) => k === name)?.[1];
+  const token = process.env[name]?.trim() || (folded ? process.env[folded]?.trim() : undefined) || undefined;
   if (named && !token) throw new Error(`--key-env ${name}: $${name} is not set — export the A2A key in it (a key is never read from the command line)`);
   return { name, token };
 }
