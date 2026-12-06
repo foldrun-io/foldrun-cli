@@ -26,7 +26,7 @@ observability:
   notify: {email: ops@acme.io, events: [failed]}
   alerts: {failure_rate: 30%, new_host: true}
 evaluation:
-  judge: {model: fast}
+  judge: {model: haiku}
 ---
 ```
 

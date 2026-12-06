@@ -139,7 +139,7 @@ trigger: manual          # manual | schedule | webhook | email | flow | once | w
 schedule: "0 9 * * 1"    # cron, when trigger: schedule
 timezone: Australia/Sydney
 owner: ana@example.com   # who answers for it; else the workspace's, else the account's
-model: default           # a default for every step here
+model: sonnet            # a default for every step here
 effort: low
 overlap: skip            # skip | queue — what a second run does while one is live
 priority: normal         # high | normal | low — where its runs stand in the queue
@@ -149,7 +149,7 @@ a2a: { publish: false }  # true: outside agents may call it over A2A (admin only
 
 1. [[researcher]] — Find three sources on {{topic}}.
 2. [[writer]] — Draft from what the researcher found.
-   model: max
+   model: opus
    verify: judge: the draft cites every source
 3?. [[editor]] — Tighten it.
 4!. [[publisher]] — Publish it.
@@ -213,7 +213,7 @@ like.
 name: researcher
 description: Finds and summarises sources.
 owner: ana@example.com      # who answers for it; else the workspace's, else the account's
-model: default              # fast | default | max
+model: sonnet               # fable | opus | sonnet | haiku (the latest), opus-5.5 pins, or provider/model
 effort: low                 # how hard to think about it
 size: large                 # small | large | heavy — the sandbox it rents
 media: text                 # text | as-is — an image handed to it: read into text (no image tokens) or looked at itself

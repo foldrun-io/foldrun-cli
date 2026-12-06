@@ -46,6 +46,8 @@ export function startRelay(o) {
    *  was charged is read from GET /v1/account/usage/calls, so the status line shows the platform's own figure. */
   /** @type {string[]} */
   let callIds = [];
+  /** When an idle summary's request last left for the model: its cache read, so the cache lives from then. */
+  let idleSentAt = 0;
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch(() => {
@@ -78,6 +80,7 @@ export function startRelay(o) {
     headers.authorization = `Bearer ${t.key}`;
     // An idle summary: the deadline, the model and the no-server-tools header are settled here, before anything goes upstream.
     const idle = idleGuard && req.method === "POST" && url.pathname === "/v1/messages" ? idleGuard : null;
+    if (idle) idleSentAt = Date.now();
     if (idle) {
       const stopIdle = (/** @type {"late" | "gateway" | "model"} */ reason, /** @type {string} */ message) => {
         idle.stop(reason);
@@ -198,6 +201,12 @@ export function startRelay(o) {
           const s = stall;
           stall = null;
           return s;
+        },
+        /** When the last idle summary's request was sent, once (0: none since the last take). */
+        takeIdleSent() {
+          const at = idleSentAt;
+          idleSentAt = 0;
+          return at;
         },
         /** The call ids since the last take, once. */
         takeCallIds() {

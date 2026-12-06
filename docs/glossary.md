@@ -73,8 +73,10 @@ never overwritten by one.
 
 **storage** — bytes a person reads or downloads. Regenerated each run.
 
-**tier** — `fast`, `default`, `max`: which brain, resolved to a model by the
-platform so agents do not rot when models are renamed.
+**model family** — `fable`, `opus`, `sonnet`, `haiku`: a bare family name in
+`model:` is that family's latest, so agents do not rot when a new model ships;
+`opus-5.5` pins a version. (The old tier words `fast`, `default`, `max` are
+no longer model names.)
 
 **tool** — what an agent may call: an API, a script, an MCP server. Granted
 by name in `tools:`; absent unless named.

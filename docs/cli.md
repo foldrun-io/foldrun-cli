@@ -682,14 +682,14 @@ turns pay little for the history. A few things make the next call read it all at
 
 | What | Why it costs | The cheaper way |
 |---|---|---|
-| a break past the cache's life | foldrun's API keeps a cache five minutes after its last use | idle compaction summarises a conversation of 20k tokens or more after two and a half minutes by itself (`/status compact off` turns it off); `/compact` before you leave; `/resume new` for a new task |
+| a break past the cache's life | foldrun's API keeps a cache five minutes after its last use | idle compaction writes a summary of a conversation of 20k tokens or more about three and a half minutes into a break and keeps it aside; back after the cache expired, you choose: the whole conversation, or go on from the summary (`/status compact off` turns it off); `/compact` before you leave; `/resume new` for a new task |
 | `/model` mid-conversation | a cache belongs to one model | `/compact` or `/resume new` first |
 | `/model effort`, `/model thinking`, `/setup mcp on\|off` | what is sent ahead of the conversation changed | settle these at the start |
 | moving between this computer and the cloud | the other side's cache is cold: its first message reads its own context at full price | stay where the work is |
 | a conversation over about 120k tokens | every call reads all of it | `/compact` |
 | a long paste | every later call reads it again | give the path; the agent opens it when it needs it |
 
-The break hint is not shown when idle compaction already summarised the conversation in that break. In the cloud, the size hint says `/compact` summarises it there too.
+The break hint is not shown when idle compaction asks instead (a summary was written in that break), and it counts the break from the summary's own call, which read the conversation and so kept its cache alive. In the cloud, the size hint says `/compact` summarises it there too.
 
 foldrun code says so once, in one line, before the turn it applies to, with the size and what it
 comes to at the model's listed price where it is known (`/status tips off` turns these off; `/status explain` lists the

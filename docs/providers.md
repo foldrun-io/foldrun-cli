@@ -64,10 +64,10 @@ billed in credits at **foldrun's price list**
 - **The order** a step's model is found in is unchanged but for one rung: a
   `provider:` block in the agent, the project or the account's AGENTS.md
   first; then foldrun's models, when chosen; then the account's own key.
-- **Which model a tier runs** is the platform's map for that provider
-  (`model: fast | default | max`), shown on the page and by
-  `foldrun account model prices`. Anthropic's tiers are the usual Claude
-  models. A model id written out in full runs only if the price list names
+- **Which model a family runs** there is the platform's map for that
+  provider (`haiku` its smallest, `sonnet` its middle, `opus` and `fable` its
+  largest), shown on the page and by `foldrun account model prices`. On
+  Anthropic each family is the usual Claude model. A model id written out in full runs only if the price list names
   it; anything not listed is refused before the call is made.
 - **Your `effort:` on each provider.** The agent runtime speaks Claude's
   API; each provider is sent what its own API documents, the rest left
@@ -235,11 +235,11 @@ foldrun transcribes the speech and reads a video's on-screen text on its own
 servers, with the `text` tool (`tools: [text]`) or as a `<file>.txt` beside
 the file ([Files to text](extract.md)), and the model is sent that text.
 
-### Persian prompts, by tier (checked 11 Nov 2026)
+### Persian prompts, by model (checked 11 Nov 2026)
 
-An eval of eight Persian tasks, compared on the three tiers with **Compare
+An eval of eight Persian tasks, compared on Haiku, Sonnet and Opus with **Compare
 models** ([Evals](evals#comparing-models)). Each case pairs a deterministic
-check, where one fits, with a judge on `max` (Opus, low effort). The subject
+check, where one fits, with a judge on `opus` (low effort). The subject
 was a plain agent told to write natural Persian, keep code in Latin script
 and use Persian digits:
 
@@ -260,10 +260,10 @@ Every tier wrote correct Persian: half-spaces where they belong, Persian
 digits when asked, code and commands left intact inside right-to-left text.
 The three failures were following the task, not the language:
 
-- `fast` opened the formal notice with a line about itself and invented a
+- `haiku` opened the formal notice with a line about itself and invented a
   Persian calendar date the task never gave;
-- `fast` made one grammatical slip («سامانه نام دامنه … رکوردهایی هستند»);
-- `default` added an introductory line and ran one list item past its
+- `haiku` made one grammatical slip («سامانه نام دامنه … رکوردهایی هستند»);
+- `sonnet` added an introductory line and ran one list item past its
   ten-word limit.
 
 The whole comparison cost $0.42 (runs and judges together).
@@ -272,21 +272,21 @@ The whole comparison cost $0.42 (runs and judges together).
 its prose, the four things it had got wrong: the reply is the deliverable
 (no line about itself, no closing offer); never invent a date, name or
 number; count before answering when the task sets a limit; check that
-subject and verb agree. Run again with `repeat: 2`, `fast` passed 16 / 16
-and `max` 16 / 16, at $0.010 and $0.020 a run ($0.49 for the comparison).
+subject and verb agree. Run again with `repeat: 2`, `haiku` passed 16 / 16
+and `opus` 16 / 16, at $0.010 and $0.020 a run ($0.49 for the comparison).
 
 A flow around the first agent instead — a `verify: judge:` that the reply
 holds no extra line and meets its limits, with `retry: 2` — did worse:
-`fast` 14 / 16 and `default` 16 / 16, three times slower (about 34 s a
-run). Both of `fast`'s misses were one technical translation that opened
+`haiku` 14 / 16 and `sonnet` 16 / 16, three times slower (about 34 s a
+run). Both of `haiku`'s misses were one technical translation that opened
 with a stray English "The", which the verify claim did not ask about. A
 judge checks what its claim names, so name the failure you have seen.
 
 So for Persian: write the rules your eval catches into the agent's prose
-first, and keep `fast` if it passes them. A strict shape (a fixed format,
+first, and keep `haiku` if it passes them. A strict shape (a fixed format,
 an exact length) is checked best by a deterministic `verify:` on the
 artefact. Two runs per case is still a small sample: run the comparison on
-your own agent's cases with `repeat: 3` before moving a step to `fast`.
+your own agent's cases with `repeat: 3` before moving a step to `haiku`.
 
 ## Why a turn stopped
 
