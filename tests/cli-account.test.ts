@@ -14,7 +14,6 @@ import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
 import { spawnSync, execFile } from "node:child_process";
-// @ts-expect-error a plain .mjs module, no declarations
 import { agentRulesBlock } from "../src/guide.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
