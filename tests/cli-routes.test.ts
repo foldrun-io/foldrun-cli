@@ -293,3 +293,22 @@ test("foldrun's own platforms use only their API or its listed fronts as the mod
   assert.equal(routes.modelOrigin("https://foldrun.acme.test", "https://models.acme.test/"), "https://models.acme.test");
   assert.equal(routes.modelOrigin("https://foldrun.acme.test", "https://x.cloudfront.net"), "https://foldrun.acme.test");
 });
+
+test("koder's relay keeps the platform's call ids (foldrun-call-id) until taken, once; a malformed one is dropped (6 Dec 2026)", async () => {
+  let n = 0;
+  const main = await upstream((req, res) => {
+    n++;
+    res.writeHead(200, { "content-type": "application/json", "foldrun-call-id": n === 2 ? "bad id!" : `mu_${n}0e477783b9be8444` });
+    res.end("{}");
+  });
+  const relay = (await startRelay({ dir: tmp(), stallMs: 2000, idleMs: 2000 })) as any;
+  try {
+    relay.set({ main: main.url, origin: main.url, key: "fr_gw_real" });
+    for (let i = 0; i < 3; i++) await (await fetch(`${relay.baseUrl}/v1/messages`, { method: "POST", headers: { "x-api-key": relay.secret, "content-type": "application/json" }, body: "{}" })).text();
+    assert.deepEqual(relay.takeCallIds(), ["mu_10e477783b9be8444", "mu_30e477783b9be8444"]);
+    assert.deepEqual(relay.takeCallIds(), [], "taken once");
+  } finally {
+    relay.close();
+    main.close();
+  }
+});

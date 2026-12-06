@@ -25,6 +25,8 @@ import { usd as fmtUsd } from "./money.mjs";
  *   calls: number,
  *   read: number, cacheRead: number, cacheWrite: number, output: number,
  *   costUsd?: number,
+ *   listUsd?: number,
+ *   provider?: string,
  *   paidBy: string,
  *   at: string,
  *   gapMs?: number,
@@ -38,6 +40,8 @@ import { usd as fmtUsd } from "./money.mjs";
  * `costUsd` only where the platform said it (a cloud run): the run's cost
  * as its record holds it, which is not always what the account was charged
  * (a step on the account's own model key is its provider's to bill).
+ * `listUsd`: the provider's list price for the row's tokens, as the platform metered its calls (with `costUsd`
+ * then the platform's charge for them, 6 Dec 2026); absent where the platform was not asked or did not answer.
  * `before`: how much the last call of the turn before left in the cache;
  * `firstRead`: how much of it this turn's first call read back.
  * `tid`: the parent turn the row belongs to, where two terminals' turns got the same number.
@@ -271,6 +275,8 @@ function cleanRow(/** @type {any} */ r) {
   /** @type {CostRow} */
   const row = { kind: r.kind, turn: Math.round(num(r.turn)), calls: Math.round(num(r.calls)), read: num(r.read), cacheRead: num(r.cacheRead), cacheWrite: num(r.cacheWrite), output: num(r.output), paidBy: typeof r.paidBy === "string" ? r.paidBy.slice(0, 120) : "", at: typeof r.at === "string" ? r.at.slice(0, 40) : "" };
   if (typeof r.costUsd === "number" && Number.isFinite(r.costUsd) && r.costUsd >= 0) row.costUsd = r.costUsd;
+  if (typeof r.listUsd === "number" && Number.isFinite(r.listUsd) && r.listUsd >= 0) row.listUsd = r.listUsd;
+  if (typeof r.provider === "string" && /^[a-z0-9-]{1,40}$/.test(r.provider)) row.provider = r.provider;
   if (typeof r.label === "string") row.label = r.label.slice(0, 120);
   if (typeof r.model === "string") row.model = r.model.slice(0, 120);
   if (typeof r.run === "string") row.run = r.run.slice(0, 120);
@@ -478,12 +484,51 @@ export function sessionStats(rows, rates) {
     const card = one ?? (names.length > 1 && cards.every(Boolean) ? /** @type {Price[]} */ (cards).reduce((a, b) => (estimateUsd(r, b) < estimateUsd(r, a) ? b : a)) : null);
     if (r.costUsd !== undefined) koder += r.costUsd;
     else if (card) koder += estimateUsd(r, card);
-    if (card) {
+    // The platform's own list price for the row's calls, where it was read: no estimate (6 Dec 2026).
+    if (r.listUsd !== undefined) {
+      claude += r.listUsd;
+      if (r.provider ? r.provider !== "anthropic" : !isClaude(String(r.model ?? ""), one)) claudeOnly = false;
+    } else if (card) {
       claude += estimateUsd(r, scale(card));
       if (!(one ? isClaude(String(r.model), one) : names.every((m, k) => isClaude(m, cards[k])))) claudeOnly = false;
     } else unpriced++;
   }
-  return { hit: read > 0 ? Math.round((cached / read) * 100) : null, koderUsd: koder, claudeUsd: claude, unpriced, margin, claudeOnly };
+  const fromPlatform = rows.length > 0 && rows.every((r) => r.listUsd !== undefined && r.costUsd !== undefined);
+  return { hit: read > 0 ? Math.round((cached / read) * 100) : null, koderUsd: koder, claudeUsd: claude, unpriced, margin, claudeOnly, fromPlatform };
+}
+
+/**
+ * The platform's figures for a turn's rows (6 Dec 2026, owner: "platform shows the cost it needs to be pulled from
+ * platform"): each call's charge and list price, from GET /v1/account/usage/calls, added to the row of its model —
+ * the same name first, then the same name without its date, or the one row when the turn had one. Only when every
+ * call has ended and was priced exactly (none `open` or `estimated`), each finds its row, and the calls cover every
+ * row's own count; else the rows are left as they were and keep the estimate (a call with no id — one through a
+ * server-tool round — would otherwise be counted as nothing).
+ * @param {CostRow[]} rows
+ * @param {{ model: string, provider?: string, status: string, listUsd: number, chargedUsd: number }[]} calls
+ * @returns {boolean} whether the figures were added
+ */
+export function applyCallCosts(rows, calls) {
+  if (!rows.length || !Array.isArray(calls) || !calls.length) return false;
+  if (calls.some((c) => !c || c.status !== "closed" || typeof c.listUsd !== "number" || typeof c.chargedUsd !== "number")) return false;
+  const bare = (/** @type {unknown} */ m) => String(m ?? "").replace(/[-@]20\d{6}$/, "");
+  /** @type {Map<CostRow, { list: number, charged: number, n: number, providers: Set<string> }>} */
+  const add = new Map();
+  for (const c of calls) {
+    const row = rows.length === 1 ? rows[0] : (rows.find((r) => r.model === c.model) ?? rows.find((r) => typeof r.model === "string" && bare(r.model) === bare(c.model)));
+    if (!row) return false;
+    const was = add.get(row) ?? { list: 0, charged: 0, n: 0, providers: new Set() };
+    if (typeof c.provider === "string") was.providers.add(c.provider);
+    add.set(row, { list: was.list + c.listUsd, charged: was.charged + c.chargedUsd, n: was.n + 1, providers: was.providers });
+  }
+  if (rows.some((r) => (add.get(r)?.n ?? 0) !== r.calls)) return false;
+  for (const [row, x] of add) {
+    row.listUsd = Math.round(x.list * 1e6) / 1e6;
+    row.costUsd = Math.round(x.charged * 1e6) / 1e6;
+    // One provider for every call of the row: named, so the label is right with no price list (Codex).
+    if (x.providers.size === 1) row.provider = [...x.providers][0];
+  }
+  return true;
 }
 
 /** A row's weight where it has no cost at all: its tokens at the usual ratios. */

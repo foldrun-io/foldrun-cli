@@ -30,7 +30,7 @@ import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
-import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats } from "./code-cost.mjs";
+import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats, applyCallCosts } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
@@ -25151,6 +25151,8 @@ async function codeLocalTurn(s, text) {
   // a goal's next round) starts its own — never an agent file read before a /model change (Codex).
   const warmed = typeof s.turnWarmAt === "number" && s.turnWarmAt > 0 && Date.now() - s.turnWarmAt < 5_000;
   s.turnWarmAt = 0;
+  // The platform's call ids from before this turn (an idle summary's) are not this turn's: dropped (6 Dec 2026).
+  if (!idle) s.modelRelay?.takeCallIds?.();
   if (!warmed) {
     s.turnSources = new Map();
     s.accountAgentsRead = null;
@@ -28004,7 +28006,14 @@ async function codeLocalTurn(s, text) {
   }
   // What the turn's answered model calls used — counted before any way out,
   // so a turn that failed after a call, or was stopped, keeps it (Codex).
-  for (const row of meteredRows(used, { kind: "local", turn: costTurn(s), paidBy: localPayer(s), ...(typeof s.lastLocalEnd === "number" ? { gapMs: started - s.lastLocalEnd } : {}), ...(typeof s.lastLocalCached === "number" ? { before: s.lastLocalCached } : {}) })) costNote(s, row);
+  const turnRows = meteredRows(used, { kind: "local", turn: costTurn(s), ...(idle ? { label: IDLE_SUMMARY_LABEL } : {}), paidBy: localPayer(s), ...(typeof s.lastLocalEnd === "number" ? { gapMs: started - s.lastLocalEnd } : {}), ...(typeof s.lastLocalCached === "number" ? { before: s.lastLocalCached } : {}) });
+  // What the platform charged for these calls, and their list price, before the rows are kept (6 Dec 2026).
+  // Not for a turn that ran sub-agents: their rows were kept as they ended, and their calls' ids are mixed in with
+  // the parent's, so no row could be told its own (Codex). Their estimate stands.
+  const ranSubAgents = (s.ledger ?? []).some((/** @type {any} */ r) => r.kind === "sub-agent" && r.turn === costTurn(s) && (r.tid ?? "") === (typeof s.turnId === "string" ? s.turnId : ""));
+  if (!idle && !ranSubAgents) await platformCallCosts(s, turnRows);
+  else if (!idle) s.modelRelay?.takeCallIds?.();
+  for (const row of turnRows) costNote(s, row);
   if (used.calls) {
     s.lastLocalEnd = Date.now();
     if (used.firstRead !== undefined) s.lastLocalCached = used.lastCached;
@@ -32946,7 +32955,15 @@ function statusStats(/** @type {any} */ s) {
   s.statsKey = key;
   try {
     const rows = s.shared ? [] : keptRows(costScope(s)) ?? [];
-    s.statsCache = rows.length ? sessionStats(rows, s.rates ?? null) : null;
+    if (!rows.length) s.statsCache = null;
+    else {
+      // The last request: the newest turn of this computer's (a late cloud result does not stand for it), with
+      // the sub-agents it ran (its parent turn's id where two terminals share numbers; Codex).
+      const local = rows.filter((r) => r.kind === "local" && r.label !== IDLE_SUMMARY_LABEL);
+      const newest = local.length ? local.reduce((a, b) => (b.at > a.at ? b : a)) : null;
+      const lastRows = newest ? rows.filter((r) => (r.kind === "local" || r.kind === "sub-agent") && r.turn === newest.turn && (r.tid ?? "") === (newest.tid ?? "")) : [];
+      s.statsCache = { ...sessionStats(rows, s.rates ?? null), ...(lastRows.length ? { last: sessionStats(lastRows, s.rates ?? null) } : {}) };
+    }
   } catch {
     s.statsCache = null;
   }
@@ -32975,6 +32992,44 @@ const costTurnEnd = (/** @type {any} */ s) => {
 };
 
 /** One more row of where the session's spend went (/status explain): in the session, and kept for `foldrun usage --session`. */
+/** The label of an idle summary's cost row: not a request of the person's, so never "this request". */
+const IDLE_SUMMARY_LABEL = "idle summary";
+
+/**
+ * The platform's own figures for a turn's calls (6 Dec 2026, owner: "platform shows the cost it needs to be pulled
+ * from platform"): the call ids the gateway handed back (foldrun-call-id, collected by the model relay) read from
+ * GET /v1/account/usage/calls, and put on the turn's rows — what was charged, and the provider's list price. A call
+ * the gateway is still closing is asked once more after a moment; any failure leaves the rows' estimate. At most
+ * about four seconds, once a turn.
+ * @param {any} s @param {import("./code-cost.mjs").CostRow[]} rows
+ */
+async function platformCallCosts(s, rows) {
+  const ids = s.modelRelay?.takeCallIds?.() ?? [];
+  // Whatever the lookup does inside (a key renewed, a route tried), the turn waits four seconds at most (Codex):
+  // the rows get the figures only if they came in time, and a late answer changes nothing.
+  /** @type {import("./code-cost.mjs").CostRow[]} */
+  const copy = rows.map((r) => ({ ...r }));
+  const done = await Promise.race([callCostsInto(s, ids, copy).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 4_000).unref?.())]);
+  if (done && copy.every((r) => r.costUsd !== undefined && r.listUsd !== undefined)) rows.forEach((r, i) => Object.assign(r, { costUsd: copy[i].costUsd, listUsd: copy[i].listUsd }));
+}
+
+/** @param {any} s @param {string[]} ids @param {import("./code-cost.mjs").CostRow[]} rows */
+async function callCostsInto(s, ids, rows) {
+  // More than 100 calls in one turn (the route's limit): the estimate stands.
+  if (!ids.length || !rows.length || !s.url || ids.length > 100) return;
+  for (const wait of [0, 900]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    try {
+      const got = /** @type {any} */ (await remoteCall(s.url, { ...(s.flags ?? {}), quiet: true }, `/v1/account/usage/calls?ids=${ids.map(encodeURIComponent).join(",")}`, {}, { seconds: 2, retry: false }));
+      const calls = Array.isArray(got?.calls) ? got.calls : [];
+      if (calls.length === ids.length && applyCallCosts(rows, calls)) return;
+      if (calls.length === ids.length && !calls.some((/** @type {any} */ c) => c?.status === "open")) return;
+    } catch {
+      return;
+    }
+  }
+}
+
 function costNote(/** @type {any} */ s, /** @type {import("./code-cost.mjs").CostRow} */ row) {
   if (typeof s.turnId === "string" && row.turn === s.turnNo) row.tid = s.turnId;
   (s.ledger ??= []).push(row);
@@ -33370,6 +33425,7 @@ async function usageTraceCmd(url, flags) {
  *  went (GET /v1/account/diagnostics[/calls]): totals by client and model, or
  *  with --list the newest calls one by one. Counts only. */
 async function usageCallsCmd(flags) {
+  if (flags.ids !== undefined) return usageCallCostsCmd(flags);
   const url = platformFor(flags, "usage");
   if (flags.trace !== undefined) return usageTraceCmd(url, flags);
   const days = flags.days === undefined ? 7 : Number(flags.days);
@@ -33615,6 +33671,45 @@ async function usageMetersCmd(flags) {
   }
   if (u.billed) console.log(`\n  ${c.dim(`the ledger charged ${creditsText(u.billed.totalCredits)} credits over the period${u.billed.waived?.length ? ` · waived: ${u.billed.waived.join(", ")}` : ""}`)}`);
   console.log(`\n  ${c.dim("--since <day> --until <day> choose the period · `foldrun usage rates` has the rates")}\n`);
+  return 0;
+}
+
+/**
+ * `foldrun usage --calls --ids <id>,…` — what single model calls cost, as the platform metered them (6 Dec 2026):
+ * the ids each reply carries in its foldrun-call-id header; their tokens, the provider's list price and koder's
+ * price (GET /v1/account/usage/calls). koder's status line reads the same route.
+ * @param {Record<string, any>} flags
+ */
+async function usageCallCostsCmd(flags) {
+  const want = [...new Set((typeof flags.ids === "string" ? flags.ids : "").split(",").map((x) => x.trim()).filter(Boolean))];
+  if (!want.length) throw new Error("--ids <id>,… — one or more call ids, comma separated (the foldrun-call-id header of a reply through foldrun's API)");
+  if (want.length > 100) throw new Error("at most 100 call ids at a time");
+  const url = platformFor(flags, "usage");
+  const d = /** @type {any} */ (await remoteCall(url, flags, `/v1/account/usage/calls?ids=${want.map(encodeURIComponent).join(",")}`));
+  if (flags.json === true) {
+    console.log(JSON.stringify(d, null, 2));
+    return 0;
+  }
+  const calls = Array.isArray(d?.calls) ? d.calls : [];
+  if (!calls.length) {
+    console.log(`\n  ${c.dim("none of these is a call of this account")}\n`);
+    return 1;
+  }
+  console.log("");
+  let list = 0, charged = 0;
+  for (const x of calls) {
+    const t = x.tokens ?? {};
+    list += Number(x.listUsd) || 0;
+    charged += Number(x.chargedUsd) || 0;
+    const tokens = `${Number(t.input ?? 0).toLocaleString("en-US")} in · ${Number(t.cacheRead ?? 0).toLocaleString("en-US")} cache read · ${Number(t.cacheWrite ?? 0).toLocaleString("en-US")} cache write · ${Number(t.output ?? 0).toLocaleString("en-US")} out`;
+    console.log(`  ${c.bold(plainText(String(x.id)))}  ${plainText(String(x.model))}${x.status === "open" ? c.amber(" (still running)") : x.status === "estimated" ? c.amber(" (estimated: the reply ended without its count)") : ""}`);
+    console.log(`    ${c.dim(tokens)}`);
+    console.log(`    charged ${c.white(formatCost(Number(x.chargedUsd) || 0))} ${c.dim(`· list price ${formatCost(Number(x.listUsd) || 0)}`)}`);
+  }
+  const missing = want.length - calls.length;
+  if (calls.length > 1) console.log(`\n  ${c.dim("together")} charged ${c.white(formatCost(charged))} ${c.dim(`· list price ${formatCost(list)}`)}`);
+  if (missing > 0) console.log(`  ${c.dim(`${missing} id${missing === 1 ? " is" : "s are"} not a call of this account`)}`);
+  console.log("");
   return 0;
 }
 
