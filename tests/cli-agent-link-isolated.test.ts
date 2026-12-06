@@ -15,8 +15,8 @@ const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
 const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
 
-const LEAD = `---\nname: lead\ndescription: The lead.\nmodel: fast\ntools: [read]\n---\n\nYou are the lead.\n`;
-const READER = `---\nname: reader\nmodel: fast\ntools: [code]\n---\n\nYou read.\n`;
+const LEAD = `---\nname: lead\ndescription: The lead.\nmodel: haiku\ntools: [read]\n---\n\nYou are the lead.\n`;
+const READER = `---\nname: reader\nmodel: haiku\ntools: [code]\n---\n\nYou read.\n`;
 
 function desk() {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-link-iso-")), "acme");
@@ -53,7 +53,7 @@ test("--isolated links the worker and writes sandbox: own on it, description fir
 test("--isolated on a worker already linked writes only sandbox: own", () => {
   const { root, file } = desk();
   fs.writeFileSync(file("lead"), LEAD.replace("tools: [read]", "tools: [read]\nsubagents: [reader]"));
-  fs.writeFileSync(file("reader"), READER.replace("model: fast", "description: Reads.\nmodel: fast"));
+  fs.writeFileSync(file("reader"), READER.replace("model: haiku", "description: Reads.\nmodel: haiku"));
   const before = fs.readFileSync(file("lead"), "utf8");
   const r = cli(root, ["agent", "link", "lead", "--subagent", "reader", "--isolated"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -71,7 +71,7 @@ test("--isolated goes only with link --subagent", () => {
 test("--isolated reads the setting as a run does: a guardrail block counts, a description's text does not", () => {
   const { root, file } = desk();
   fs.writeFileSync(file("lead"), LEAD.replace("tools: [read]", "tools: [read]\nsubagents: [reader]"));
-  fs.writeFileSync(file("reader"), "---\nname: reader\ndescription: |\n  Reads. Example:\n  sandbox: own\nmodel: fast\n---\n\nYou read.\n");
+  fs.writeFileSync(file("reader"), "---\nname: reader\ndescription: |\n  Reads. Example:\n  sandbox: own\nmodel: haiku\n---\n\nYou read.\n");
   const r = cli(root, ["agent", "link", "--isolated", "lead", "--subagent", "reader"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(fs.readFileSync(file("reader"), "utf8"), /^sandbox: own$/m, "written: the description's line is not a setting");

@@ -55,7 +55,7 @@ const OFF = "https://example.org";
 
 /** The agent that is deployed for a vendor. */
 export function agentFile(vendor) {
-  return `---\nname: qual-${vendor}\ndescription: Opens one page in ${vendor}'s browser; used by the vendor qualification script.\nmodel: default\ntools: [web]\nnetwork: [example.com]\nweb:\n  browse: ${vendor}\n---\nOpen exactly the page you are told to with web browse and report only what happened: the page's main heading, or the exact refusal or error you were given. Do not try another site or another way.\n`;
+  return `---\nname: qual-${vendor}\ndescription: Opens one page in ${vendor}'s browser; used by the vendor qualification script.\nmodel: sonnet\ntools: [web]\nnetwork: [example.com]\nweb:\n  browse: ${vendor}\n---\nOpen exactly the page you are told to with web browse and report only what happened: the page's main heading, or the exact refusal or error you were given. Do not try another site or another way.\n`;
 }
 
 const tasks = {

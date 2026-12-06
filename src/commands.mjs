@@ -382,7 +382,7 @@ const KEY_NOTES = {
   agents: [
     ["name", "how flows address it — [[name]]; matches the folder"],
     ["description", "one line; what this role is for"],
-    ["model", "fast | default | max — tier the work, not the desk"],
+    ["model", "haiku | sonnet | opus | fable (each the latest), opus-5.5 to pin, or a model id"],
     ["effort", "low | high — how hard to think about it"],
     ["max_output_tokens", "the longest one reply may be, in tokens"],
     ["tools", "the one grant list: built-ins and your own tools/"],
@@ -2164,7 +2164,7 @@ const STOP_REASONS = {
  * from the ground truth instead.
  */
 async function probeCmd(modelArg, flags = {}) {
-  if (!modelArg) throw new Error("which model? try `foldrun probe openai/gpt-oss-120b` (or a tier: fast, default, max)");
+  if (!modelArg) throw new Error("which model? try `foldrun probe openai/gpt-oss-120b` (or a family: haiku, sonnet, opus, fable)");
   const { probeModel, resolveModel, parseProvider, providerEnvFor, resolveEffort, translatorSpecFor, startTranslator, providerPreset, readFrontmatter } = await core();
   // The door only for the probe's default path: a folder whose AGENTS.md
   // names its own provider is probed on that provider, with no foldrun
@@ -2224,6 +2224,8 @@ async function probeCmd(modelArg, flags = {}) {
     console.log(`  ${c.yellow("!")} provider block not applied: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  const { retiredModelWord, retiredModelMessage } = await modelNames();
+  if (retiredModelWord(modelArg)) throw new Error(retiredModelMessage(modelArg));
   const model = resolveModel(modelArg);
   process.stdout.write(`  probing ${c.bold(model)} ${c.dim("(one tool call, one echo)")} … `);
   let report;
@@ -16511,7 +16513,7 @@ function printComparison(r) {
 }
 
 /**
- * `foldrun eval compare <eval> --models fast,default,max --to <workspace>` —
+ * `foldrun eval compare <eval> --models haiku,sonnet,opus --to <workspace>` —
  * an eval's cases under two to four models, side by side (POST
  * …/evals/<e>/compare, then polled). `--models` takes model[:effort] items
  * (`fast:low,max:high`); `--effort` is the effort for the items that name
@@ -16524,7 +16526,7 @@ function printComparison(r) {
  * page's Compare models.
  */
 async function evalCompareCmd(name, flags, layout) {
-  if (!name) throw new Error("which eval? `foldrun eval compare <eval> --models fast,default --to <workspace>`");
+  if (!name) throw new Error("which eval? `foldrun eval compare <eval> --models haiku,sonnet --to <workspace>`");
   const url = platformFor(flags, "eval compare");
   const ws = platformWorkspace(flags, layout, `eval compare ${name}`);
   const base = `/v1/workspaces/${enc(ws)}/evals/${enc(name)}/compare`;
@@ -16563,7 +16565,7 @@ async function evalCompareCmd(name, flags, layout) {
     return finish(view);
   }
   if (typeof flags.models !== "string" || !flags.models.trim()) {
-    throw new Error("--models takes two to four settings, e.g. --models fast,default or --models fast:low,max:high");
+    throw new Error("--models takes two to four settings, e.g. --models haiku,sonnet or --models haiku:low,opus:high");
   }
   const effort = typeof flags.effort === "string" ? flags.effort : undefined;
   const agent = typeof flags.agent === "string" ? flags.agent : undefined;
@@ -18441,7 +18443,7 @@ export async function applySideBySide(dir, patch, flags, runId, layout) {
 export const CODER_AGENT = `---
 name: coder
 description: Changes code in a folder sent by \`foldrun code\`, and checks the change with the folder's own tests.
-model: default
+model: sonnet
 effort: medium
 tools: [write, code]
 ---
@@ -18534,7 +18536,9 @@ every path as snapshot/….
 - End with a short summary: what you changed, file by file, and what you
   ran to check it.
 `;
-export const CODER_AGENTS_BEFORE = [CODER_AGENT_24NOV, CODER_AGENT_27NOV];
+/** The coder as foldrun code made it until 6 Dec 2026: `model: default`, a word core no longer reads (FOL-753). */
+const CODER_AGENT_6DEC = CODER_AGENT.replace("\nmodel: sonnet\n", "\nmodel: default\n");
+export const CODER_AGENTS_BEFORE = [CODER_AGENT_24NOV, CODER_AGENT_27NOV, CODER_AGENT_6DEC];
 
 /** `foldrun code` needs its agent in the project; offers to make `coder`. */
 /**
@@ -18555,7 +18559,7 @@ async function ensureCodeProject(url, flags, ws, agent, chosen = false, /** @typ
   assertName(ws);
   if (agent !== "coder") throw new Error(`no project "${ws}" on ${url}, so no agent "${agent}" in it — leave out --agent and foldrun code offers to make the project with a coder agent`);
   console.log(`\n  ${c.amber("!")} there is no project ${c.bold(ws)} on ${url}.`);
-  console.log(`  ${c.dim("foldrun code can make it — blank, with a coder agent (agents/coder/agent.md: tools [write, code], model default) to edit like any other.")}`);
+  console.log(`  ${c.dim("foldrun code can make it — blank, with a coder agent (agents/coder/agent.md: tools [write, code], model sonnet) to edit like any other.")}`);
   if (!chosen && !bypassYes(by, `create ${ws}?`) && !(await confirmed(flags, "foldrun code", `create ${ws}? [y/N] `))) throw new Error(`nothing created — \`foldrun workspaces new ${ws} --platform\` makes it, or name one that exists with --to`);
   try {
     await remoteCall(url, flags, "/v1/workspaces", { method: "POST", body: JSON.stringify({ name: ws, template: true, ifAbsent: true }) });
@@ -18582,7 +18586,18 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
       try {
         const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${encodeURIComponent("agents/coder/agent.md")}`);
         if (CODER_AGENTS_BEFORE.includes(got?.content) && typeof got.sha256 === "string") {
-          await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: CODER_AGENT, message: "foldrun code: the coder brought up to date (the person's language; koder's mark)", ifMatch: got.sha256 }) });
+          await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: CODER_AGENT, message: "foldrun code: the coder brought up to date (model by family; the person's language; koder's mark)", ifMatch: got.sha256 }) });
+        } else if (typeof got?.content === "string" && typeof got.sha256 === "string") {
+          // A coder a person edited keeps their edits; only a model: on a
+          // retired tier word (fast, default, max) is moved to its family,
+          // or every turn would be refused (FOL-753). Said, not silent.
+          const was = frontmatterModel(got.content);
+          const family = was ? (await modelNames()).retiredModelWord(was) : null;
+          if (was && family) {
+            const { setFrontmatterScalar } = await patterns();
+            await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: setFrontmatterScalar(got.content, "model", family), message: `foldrun code: model ${was} → ${family} (tier words retired)`, ifMatch: got.sha256 }) });
+            console.log(`  ${c.dim(`agents/coder/agent.md: model ${plainText(was)} → ${family} (fast, default and max are no longer model names)`)}`);
+          }
         }
       } catch {
         /* as it is: the turn goes on with the coder the project has */
@@ -18593,7 +18608,7 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
   if (agent !== "coder") throw new Error(`no agent "${agent}" in ${ws} — \`foldrun agent ls --to ${ws}\` lists them; leave out --agent and foldrun code offers to make one called coder`);
   if (!fresh) {
     console.log(`\n  ${c.amber("!")} ${ws} has no ${c.bold("coder")} agent yet.`);
-    console.log(`  ${c.dim("foldrun code can add one (agents/coder/agent.md: tools [write, code], model default) — edit it afterwards like any agent.")}`);
+    console.log(`  ${c.dim("foldrun code can add one (agents/coder/agent.md: tools [write, code], model sonnet) — edit it afterwards like any agent.")}`);
     if (!bypassYes(by, `add it to ${ws}?`) && !(await confirmed(flags, "foldrun code", `add it to ${ws}? [y/N] `))) throw new Error(`nothing started — add an agent with \`foldrun agent new\`, or name one with --agent <name>`);
   }
   // Create-only (ifMatch: null): a coder written meanwhile — another
@@ -22211,7 +22226,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
   if (!want && codeInteractive && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
     // A list to choose from, as Claude Code's /model (19 Nov 2026).
     const cur = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(file)}`).catch(() => null);
-    const now = frontmatterModel(String(cur?.content ?? "")) ?? "default";
+    const now = frontmatterModel(String(cur?.content ?? "")) ?? "sonnet";
     // An agent with a provider: block of its own — in its file, or inherited
     // from its project's or the account's AGENTS.md — runs on it in the
     // cloud: its names are its endpoint's, not the proxy's (Codex review).
@@ -22227,10 +22242,13 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // What a turn actually ran on — the file's model: may be a tier or an
     // alias the platform resolves, so the run record is the honest answer.
     console.log(`  ${c.dim("model")}  ${s?.model ? `${plainText(shortModel(s.model))} ${c.dim("(the last message)")}` : c.dim("set by the agent until you choose one")}`);
-    console.log(`  ${c.dim(`/model fast · default · max${cat?.catalog.length ? " · or any model behind foldrun's proxy, as provider/model" : ""} changes it from your next message`)}\n`);
+    console.log(`  ${c.dim(`/model sonnet · opus · fable · haiku (each the latest; opus-5.5 pins)${cat?.catalog.length ? " · or any model behind foldrun's proxy, as provider/model" : ""} changes it from your next message`)}\n`);
     return;
   }
-  if (!CODE_MODEL.test(want)) throw new Error(`"${want}" is not a model — fast, default, max, or a model id`);
+  if (!CODE_MODEL.test(want)) throw new Error(`"${want}" is not a model — sonnet, opus, fable, haiku, a pinned version (opus-5.5) or a model id`);
+  // fast, default and max are no longer model names (FOL-753): said with the family to write.
+  const names = await modelNames();
+  if (names.retiredModelWord(want.replace(/^foldrun\//i, ""))) throw new Error(names.retiredModelMessage(want.replace(/^foldrun\//i, "")));
   const at = `/v1/workspaces/${enc(ws)}/source`;
   /** @type {{ content?: string, sha256?: string }} */
   let cur;
@@ -22241,15 +22259,11 @@ async function codeModel(url, flags, ws, agent, want, s) {
     throw err;
   }
   const raw = String(cur.content ?? "");
-  // Checked against the proxy's list — a tier word in any spelling the
-  // runner reads (`cheap`, `MAX`) passes as written — unless the agent runs
-  // on a provider: block of its own in the cloud (Codex review).
+  // Checked against the proxy's list — a family (any case) or a pinned
+  // version passes as written — unless the agent runs on a provider: block
+  // of its own in the cloud (Codex review).
   if (s?.mode !== "local" && cat && (await ownProviderBlock(url, flags, ws, raw))) cat = null;
-  resolveTierFn ??= (await modelNames()).resolveTier;
-  // `foldrun/fast` is the gateway's spelling; the file keeps the tier word
-  // the runner reads everywhere (Codex review, round 2).
-  if (isTierWord(want)) want = /^foldrun\//i.test(want) ? /** @type {string} */ (tierOf(want)) : want;
-  else want = catalogModel(want, cat);
+  want = catalogModel(want, cat);
   const { setFrontmatterScalar } = await patterns();
   const next = setFrontmatterScalar(raw, "model", want);
   if (next === raw) {
@@ -22269,20 +22283,23 @@ async function codeModel(url, flags, ws, agent, want, s) {
   return true;
 }
 
-/** The tiers foldrun code offers, and what each runs on foldrun's own models. */
+/** The families foldrun code offers, each its latest (FOL-753); `tier` is
+ *  the platform's supply word for it (its catalogue and plan read those
+ *  until the model catalogue slice). */
 const MODEL_CHOICES = [
-  { v: "default", name: "Default", note: "Sonnet · right for most work" },
-  { v: "max", name: "Max", note: "Opus · the strongest, costs more" },
-  { v: "fast", name: "Fast", note: "Haiku · the quickest and cheapest" },
+  { v: "sonnet", name: "Sonnet", tier: "default", note: "Sonnet · right for most work" },
+  { v: "opus", name: "Opus", tier: "max", note: "Opus · stronger, costs more" },
+  { v: "fable", name: "Fable", tier: null, note: "Fable · the strongest, costs the most" },
+  { v: "haiku", name: "Haiku", tier: "fast", note: "Haiku · the quickest and cheapest" },
 ];
 
-/** "max" → "Max (Opus)", or what the platform says the tier runs; a model
- *  id as it is. */
+/** "opus" → "Opus", or "Opus (what the platform runs it on)"; a model id
+ *  as it is. */
 function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ cat = null) {
-  const t = MODEL_CHOICES.find((x) => x.v === v);
+  const t = MODEL_CHOICES.find((x) => x.v === String(v).toLowerCase());
   if (!t) return plainText(shortModel(v));
-  const runs = cat?.tiers?.[t.v]?.model;
-  return `${t.name} (${runs ? plainText(runs) : t.note.split(" · ")[0]})`;
+  const runs = t.tier ? cat?.tiers?.[t.tier]?.model : undefined;
+  return runs ? `${t.name} (${plainText(runs)})` : t.name;
 }
 
 /**
@@ -22325,6 +22342,9 @@ export async function proxyCatalog(/** @type {any} */ url, /** @type {any} */ fl
   }
 }
 
+/** A pinned Claude version as core reads it: opus-5.5, claude-opus-5-5, … */
+const PINNED_FAMILY = /^(?:fable|opus|sonnet|haiku)-\d+(?:[.-]\d+)?(?:-\d{8})?$/i;
+
 /** A provider name as `provider/model` may spell it — core's list
  *  (model-supply.ts PROVIDER_ALIASES), which the runner and the gateway read. */
 const PROVIDER_ALIASES = { anthropic: "anthropic", claude: "anthropic", deepseek: "deepseek", moonshot: "moonshot", kimi: "moonshot", openai: "openai", gemini: "gemini", google: "gemini", zai: "zai", "z-ai": "zai", glm: "zai", zhipu: "zai", qwen: "qwen", alibaba: "qwen", minimax: "minimax", mimo: "mimo", xiaomi: "mimo" };
@@ -22338,7 +22358,9 @@ const PROVIDER_ALIASES = { anthropic: "anthropic", claude: "anthropic", deepseek
  * older platform): as written, and the gateway decides.
  */
 export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog | null} */ cat) {
-  if (MODEL_CHOICES.some((x) => x.v === want.toLowerCase()) || !cat?.catalog.length) return want;
+  // A family is written lower-case; a pinned version (opus-5.5) as typed.
+  if (MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) return want.toLowerCase();
+  if (PINNED_FAMILY.test(want) || !cat?.catalog.length) return want;
   const lower = want.toLowerCase();
   const slash = lower.indexOf("/");
   // `kimi/kimi-k2` is `moonshot/kimi-k2`: the provider's other names.
@@ -22560,7 +22582,7 @@ function pickModel(/** @type {string} */ now, /** @type {ProxyCatalog | null} */
   // The tiers first, each with what it runs here; then every model behind
   // foldrun's proxy that can be had now (23 Nov 2026).
   const tiers = MODEL_CHOICES.map((t) => {
-    const runs = cat?.tiers?.[t.v]?.model;
+    const runs = t.tier ? cat?.tiers?.[t.tier]?.model : undefined;
     return runs ? { ...t, note: `${plainText(runs)} · ${t.note.split(" · ").slice(1).join(" · ")}` } : t;
   });
   const models = (cat?.catalog ?? []).filter((m) => m.available).map((m) => ({
@@ -23229,8 +23251,9 @@ function bothInside(/** @type {string} */ dir, /** @type {unknown} */ p) {
  * Answers true when the platform does not say (no billing on the install,
  * or the read failed): the gateway still has the last word.
  */
-/** The models the engine asks for on a foldrun plan: foldrun's tier words,
- *  each the model the platform's plans pay for at that tier. */
+/** What the engine's family aliases go to on a foldrun plan: the gateway's
+ *  own words, each the model the platform's plans pay for at that level.
+ *  Fable has none: the gateway takes its id as it is (FOL-753). */
 const PLAN_TIERS = { ANTHROPIC_DEFAULT_HAIKU_MODEL: "foldrun/fast", ANTHROPIC_DEFAULT_SONNET_MODEL: "foldrun/default", ANTHROPIC_DEFAULT_OPUS_MODEL: "foldrun/max" };
 
 /**
@@ -23306,13 +23329,14 @@ async function codingPlanRead(/** @type {any} */ s, fresh = false) {
   return s.codingPlan;
 }
 
-/** The foldrun tier a model the agent names stands for — core's own
- *  resolver, so every synonym an agent may write (`cheap`, `large`, …) is
- *  read as the runner reads it (Codex review) — or null for an exact id. */
-let resolveTierFn = /** @type {((v: unknown) => string | null) | null} */ (null);
+/** The plan level a bare family stands for (haiku fast, sonnet default,
+ *  opus max; FOL-753), the words the platform's plan and gateway read — or
+ *  null: Fable, a pinned version or an id, named outright, the gateway's
+ *  to price. */
+const FAMILY_TIER = /** @type {Record<string, string>} */ ({ haiku: "fast", sonnet: "default", opus: "max" });
 function tierOf(/** @type {string} */ m) {
-  const w = String(m).trim().replace(/^foldrun\//i, "");
-  return resolveTierFn ? resolveTierFn(w) : null;
+  const w = String(m).trim().toLowerCase();
+  return Object.hasOwn(FAMILY_TIER, w) ? FAMILY_TIER[w] : null;
 }
 const isTierWord = (/** @type {string} */ m) => tierOf(m) !== null;
 
@@ -25750,9 +25774,9 @@ async function codeLocalTurn(s, text) {
     }
     /** @type {{ id: string, key: string, gatewayUrl: string, kind?: string } | null} */
     let engineKey = null;
-    // The agent's model first: a tier word is the plan's to pay for, a
-    // model named outright is the wallet's (Codex review, 20 Nov 2026).
-    let model = "default";
+    // The agent's model first: a family is the plan's to pay for, a model
+    // named outright is the gateway's to price (Codex review, 20 Nov 2026).
+    let model = "sonnet";
     /** The agent's `effort:` (FOL-256), the same field a cloud turn runs with; null: the model's own default. */
     let effort = /** @type {string | null} */ (null);
     // The agent file and the plan read side by side, not one after the other (owner, 26 Nov 2026).
@@ -25761,7 +25785,7 @@ async function codeLocalTurn(s, text) {
     try {
       const cur = await agentFile;
       if (cur === null) throw new Error("not read");
-      model = frontmatterModel(String(cur?.content ?? "")) ?? "default";
+      model = frontmatterModel(String(cur?.content ?? "")) ?? "sonnet";
       effort = frontmatterEffort(String(cur?.content ?? ""), (await modelNames()).resolveEffort);
     } catch {
       /* the default tier */
@@ -25779,10 +25803,16 @@ async function codeLocalTurn(s, text) {
       }
     }
     if (cancel.asked) return;
-    // One spelling of the tier for the plan check and for the model sent:
-    // `FAST`, `cheap` or `foldrun/fast` is fast (Codex review).
-    resolveTierFn ??= (await modelNames()).resolveTier;
-    model = tierOf(model) ?? model;
+    // A retired tier word is refused before anything is sent (FOL-753),
+    // with the family to write; a family is read in any case.
+    {
+      const names = await modelNames();
+      if (names.retiredModelWord(model)) {
+        console.log(`  ${c.red("✗")} ${c.white(`agents/${plainText(s.agent)}/agent.md: ${names.retiredModelMessage(model)}`)} ${c.dim("— /model sets it")}\n`);
+        return;
+      }
+      if (isTierWord(model) || model.trim().toLowerCase() === "fable") model = model.trim().toLowerCase();
+    }
     // Read on through the plan and key lookups: a question one of them asks is a view over the input line (FOL-434).
     const paid = await slowStep("credits", creditsReady(s, tierOf(model)));
     // Idle compaction: not ready is a quiet skip (nothing printed, nothing sent).

@@ -148,7 +148,7 @@ test("--local on a foldrun Pro plan whose tier the plan does not pay for: the wa
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: max\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: opus\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 0, boughtUsd: 0 }, plan: { id: "free", name: "Free", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro", periodEnd: "2026-12-20T00:00:00Z", extraUsage: false }, allowance: { windows: [], extraUsage: false, room: true, freeAt: null }, codeTiers: { fast: { covered: true }, default: { covered: true }, max: { covered: false } } }),
   });
@@ -209,7 +209,7 @@ test("the allowance is used before a turn: the open session waits for the reset 
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/billing/coding-plan": plan.answer,
     "POST /v1/messages": (b) => {
@@ -307,7 +307,7 @@ test("the allowance runs out while a turn works: after the reset the agent is to
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/billing/coding-plan": plan,
     "POST /v1/messages": (b) => {
@@ -391,7 +391,7 @@ for (const listed of [true, false]) {
     const s = await serve({
       [`GET ${WS}`]: () => ({ name: "desk" }),
       [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-      [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+      [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
       "GET /v1/me": () => signIn(s.url),
       "GET /v1/billing/coding-plan": plan.answer,
       // 100 tokens read at $1,000 a million is ten cents: past a five-cent ceiling at the first call.
@@ -1012,7 +1012,7 @@ test("one change across two files (FOL-294): asked once with every change shown,
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-m294/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
@@ -1065,7 +1065,7 @@ test("a patch that was refused is not reported as a change (FOL-294): a file cha
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-m294s/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
@@ -1105,7 +1105,7 @@ test("no git needed on this computer (FOL-274): a folder without git starts, the
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-ng/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
@@ -1166,7 +1166,7 @@ test("/undo takes back what the agent's Write and Edit did, never what a command
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-rw/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
@@ -1266,7 +1266,7 @@ test("an MCP server named in a sub-agent's own file (mcpServers:) starts for tha
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-sm/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
@@ -1371,7 +1371,7 @@ test("MCP, sub-agents, todos and an added folder in one session: a server starts
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }, { name: "researcher" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-mx/messages`]: () => ({ messages: [] }),
     [`POST ${WS}/agents/coder/run`]: () => ({ runId: "run-sub-1" }),
     [`GET ${WS}/runs/run-sub-1`]: () => ({ id: "run-sub-1", status: "completed", steps: [{ agent: "coder", result: "Six times seven is 42.", costUsd: 0.01 }] }),

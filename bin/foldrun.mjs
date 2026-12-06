@@ -332,8 +332,8 @@ const HELP = `foldrun — agents are just folders
                             signed in, its model calls go through the platform's model API; --own-key uses this shell's key (also eval, probe)
   foldrun eval [name]       run one eval, or all of them (--to <workspace>: the deployed evals, run on the platform; --last reads their latest results, --run <id> one run's verdict, running nothing)
   foldrun eval new <name>   a new eval in the deployed project, its agent the first one there — edit its cases, then eval <name> --to (--to)
-  foldrun eval compare <eval> --models fast,default --to <ws>  the cases under 2–4 models side by side (m:effort, --agent, --repeat, --max-usd; --list, --run <id>)
-  foldrun eval compare <eval> --models fast@writer,max:high@writer  an item's own @agent compares only that agent's steps in that setting (--agent is the default for items without one)
+  foldrun eval compare <eval> --models haiku,sonnet --to <ws>  the cases under 2–4 models side by side (m:effort, --agent, --repeat, --max-usd; --list, --run <id>)
+  foldrun eval compare <eval> --models haiku@writer,opus:high@writer  an item's own @agent compares only that agent's steps in that setting (--agent is the default for items without one)
   foldrun eval improve <eval> --to <ws>  ask the assistant for a proposed fix from the failures, wait for the draft (--no-wait)
   foldrun proposals --to <ws>            proposed fixes (--status ready, --eval) — show|apply|dismiss <id> (apply asks; --yes)
   foldrun eval grades <eval> --to <ws>   a grader's findings (trigger: runs): pass rate over --days (30), each graded run (--status fail, --limit); exit 1 on a failure
@@ -601,7 +601,7 @@ Options
   --isolated                agent link: with --subagent, sandbox: own on the worker — each job runs in its own sandbox with its own tools, secrets and network
   --backup <id>             backups request: the snapshot to restore from, as foldrun backups lists it (optional — --at names the point either way)
   --description "<text>"    agent link: what a --subagent is for, when its file has no description:; agent new --platform: its one line
-  --model <tier>            agent new --platform: fast, default or max
+  --model <model>           agent new --platform: haiku, sonnet, opus, fable (latest), opus-5.5, or an id
   --pattern <p>             flow new --platform: pipeline (default), review-loop, fan-out, debate or router
   --template <t>            tool new --platform, source new, library new: a transport (script, http, mcp, graphql, websocket, grpc) or a gallery entry to start from
   --list                    agent import: list what could be imported, import nothing

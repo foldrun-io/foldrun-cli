@@ -1560,10 +1560,10 @@ export function trimConversation(list, maxBytes = 1_500_000) {
   return [];
 }
 
-/** The tiers foldrun's agents name, as the model the engine asks the gateway for. */
+/** The model the engine is asked for: what the agent names (a family, a
+ *  pinned version or an id — core's engine resolves them), sonnet unset. */
 export function localModelOf(/** @type {string | null} */ v) {
-  const tier = { fast: "haiku", default: "sonnet", max: "opus" }[String(v ?? "default")];
-  return tier ?? String(v);
+  return v == null || String(v).trim() === "" ? "sonnet" : String(v);
 }
 
 /** What the agent is told when it works in the person's own folder. */

@@ -38,7 +38,7 @@ trigger: manual
 3. [[watchdog]] — stray drop
 4. [[editor]] — tighten it
 `;
-const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\nmodel: fast\n---\n\nYou are the ${name}.\n`;
+const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\nmodel: haiku\n---\n\nYou are the ${name}.\n`;
 const AGENTS = ["researcher", "writer", "watchdog", "editor"];
 
 function desk(): { root: string; ws: string } {

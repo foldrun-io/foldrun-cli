@@ -33,7 +33,7 @@ trigger: manual
 
 Notes below stay.
 `;
-const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\nmodel: fast\n---\n\nYou are the ${name}.\n`;
+const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\nmodel: haiku\n---\n\nYou are the ${name}.\n`;
 
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-dupstep-")), "acme");

@@ -300,7 +300,7 @@ claude.ai or Claude Code there, nor any MCP configuration on disk.
 | `--schedule "<cron>"`, `--timezone <zone>` | `flow trigger schedule`: the cron line (5 fields, or `@daily`) and the zone it is read in |
 | `--team`, `--started`, `--mine`, `--all` | `inbox`: which bucket — the rest of what waits in your projects, runs you started, what is assigned to you, or every one (default: assigned and started). `--workspace <ws>`: only that project's items. `inbox read --all` marks every unread item read |
 | `--dismissed`, `--unread` | `inbox`: what you set aside; only what you have not read |
-| `--models <m[:effort],…>` | `eval compare`: the settings to compare — two to four tiers or model ids, each with an optional `:effort` |
+| `--models <m[:effort],…>` | `eval compare`: the settings to compare — two to four models (a family such as `haiku`, a pinned version or an id), each with an optional `:effort` |
 | `--if-version <n>` | `account model use`: change the choice only while it is still that `choiceVersion` (`account model --json` shows it; 0: never chosen) — refused (409) when someone chose since, as Settings does |
 | `--if-workspaces <a,b\|all\|none>` | `secrets workspaces`: change the list only while it is still the one you read — refused (409) when another admin changed it since, as Settings → Secrets → Connections does |
 | `--max-usd <n>` | `eval compare`: stop starting runs once the runs and judges have spent this (default 5) |
@@ -380,7 +380,7 @@ claude.ai or Claude Code there, nor any MCP configuration on disk.
 | `--no-runtimes` | `deploy`: do not wait for the project's environments to be built, or print them |
 | `--platform` / `--yes` | `workspaces rm`: delete it on the platform, said twice because it cannot be undone |
 | `--platform` | `workspaces new`, `agent new`, `flow new`, `tool new`: make it on the platform, not in this folder. `status`: the platform's own health (`--history` for the daily record) |
-| `--description`, `--model`, `--pattern`, `--template` | `agent new --platform`: its description and model tier. `flow new --platform`: the shape to start from. `tool new --platform`, `source new`, `library new`: a transport or gallery entry to start from; `source new state`: the file's format — `json` (default), `csv`, `txt` or `md` |
+| `--description`, `--model`, `--pattern`, `--template` | `agent new --platform`: its description and model (`haiku`, `sonnet`, `opus`, `fable`, a pin or an id). `flow new --platform`: the shape to start from. `tool new --platform`, `source new`, `library new`: a transport or gallery entry to start from; `source new state`: the file's format — `json` (default), `csv`, `txt` or `md` |
 | `--list` | `agent import`: what could be imported, importing nothing |
 | `--on <event>` | `hook add`: what the hook listens for — `tool.call`, `tool.result`, `step.start` or `step.end` |
 | `--tool <pattern>` | `hook add`: which tools a `tool.call` or `tool.result` hook sees — `Bash`, `Write\|Edit`, `mcp__*`; all of them when unset |
