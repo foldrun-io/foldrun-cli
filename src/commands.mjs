@@ -18608,8 +18608,25 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
           const family = was && /^[a-z]+$/i.test(was) && !MODEL_CHOICES.some((x) => x.v === was.toLowerCase()) ? (await modelNames()).retiredModelWord(was) : null;
           if (was && family) {
             const { setFrontmatterScalar } = await patterns();
-            await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: setFrontmatterScalar(got.content, "model", family), message: `foldrun code: model ${was} → ${family} (tier words retired)`, ifMatch: got.sha256 }) });
-            console.log(`  ${c.dim(`agents/coder/agent.md: model ${plainText(was)} → ${family} (fast, default and max are no longer model names)`)}`);
+            const next = setFrontmatterScalar(got.content, "model", family);
+            // Written only when the file reads exactly as before but for
+            // model: (an anchor, a continued value, …: left to the person).
+            const matter = /** @type {any} */ (createRequire(import.meta.url)("gray-matter"));
+            const same = (() => {
+              try {
+                const a = matter(got.content, {});
+                const b = matter(next, {});
+                return b.data?.model === family && a.content === b.content && JSON.stringify({ ...a.data, model: null }) === JSON.stringify({ ...b.data, model: null });
+              } catch {
+                return false;
+              }
+            })();
+            if (same) {
+              await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: next, message: `foldrun code: model ${was} → ${family} (tier words retired)`, ifMatch: got.sha256 }) });
+              console.log(`  ${c.dim(`agents/coder/agent.md: model ${plainText(was)} → ${family} (fast, default and max are no longer model names)`)}`);
+            } else {
+              console.log(`  ${c.amber("!")} ${c.dim(`agents/coder/agent.md says model ${plainText(was)}, no longer a model name — write model: ${family} there (/model ${family})`)}`);
+            }
           }
         }
       } catch {
@@ -22462,20 +22479,27 @@ async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ 
 export function frontmatterModel(/** @type {string} */ text) {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
   if (!fm) return null;
-  // The usual line, read here so an idle session loads no YAML parser:
-  // one plain word, quoted or not, a comment only after a space, and no
-  // indented line continuing it.
-  const plain = /^["']?model["']?[ \t]*:[ \t]*(["']?)([A-Za-z0-9][\w./@:-]*)\1[ \t]*(?:[ \t]#.*)?\r?$(?!\r?\n[ \t]+\S)/m.exec(fm);
-  if (plain && !/:$/.test(plain[2]) && (fm.match(/^["']?model["']?[ \t]*:/gm) ?? []).length === 1) return plain[2];
-  if (!/^["']?model["']?[ \t]*:/m.test(fm)) return null;
+  // The usual line, read here so an idle session loads no YAML parser: one
+  // model: key at the start of a line, one plain word (quoted or not), a
+  // comment only after a space, no YAML word (null, true…), and the next
+  // line that says anything not indented under it. Anything else is read
+  // by the parser, as the platform reads it (Codex r2–r3, FOL-753).
+  const lines = fm.split(/\r?\n/);
+  const keys = lines.filter((l) => /^[ \t]*["']?model["']?[ \t]*:/.test(l)).length;
+  if (keys === 0) return null;
+  const at = lines.findIndex((l) => /^["']?model["']?[ \t]*:/.test(l));
+  if (keys === 1 && at >= 0) {
+    const m = /^["']?model["']?[ \t]*:[ \t]*(["']?)([A-Za-z0-9][\w./@:-]*)\1[ \t]*(?:[ \t]#.*)?$/.exec(lines[at]);
+    const next = lines.slice(at + 1).find((l) => l.trim() !== "");
+    const yamlWord = m && !m[1] && /^(?:null|true|false|yes|no|on|off|y|n)$/i.test(m[2]);
+    if (m && !yamlWord && !m[2].endsWith(":") && !(next !== undefined && /^[ \t]/.test(next))) return m[2];
+  }
   try {
     const matter = /** @type {any} */ (createRequire(import.meta.url)("gray-matter"));
     const v = matter(text, {}).data?.model;
-    if (v === undefined || v === null) return null;
     return typeof v === "string" && v.trim() ? v.trim() : null;
   } catch {
-    const m = /^["']?model["']?[ \t]*:[ \t]*["']?([^"'\s#]+)["']?/m.exec(fm);
-    return m ? m[1] : null;
+    return null;
   }
 }
 

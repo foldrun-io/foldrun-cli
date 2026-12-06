@@ -1049,6 +1049,20 @@ test("/model in the cloud on a key that cannot read the account's AGENTS.md: can
   }
 });
 
+test("frontmatterModel reads model: as YAML does, without a parser for the usual line (FOL-753)", async () => {
+  const { frontmatterModel } = await import("../src/commands.mjs");
+  const read = (fm: string) => frontmatterModel(`---\n${fm}\n---\nYou code.\n`);
+  assert.equal(read("name: c\nmodel: sonnet\neffort: low"), "sonnet");
+  assert.equal(read('"model": opus # cheap'), "opus");
+  assert.equal(read("model: fast#v2"), "fast#v2", "a # without a space is part of the id");
+  assert.equal(read("model: fast\n\n  deployment"), "fast\ndeployment", "a continued value is read whole");
+  assert.equal(read("model: |-\n  opus-5.5"), "opus-5.5");
+  assert.equal(read("  name: c\n  model: opus"), "opus", "indented keys");
+  assert.equal(read("model: null"), null, "YAML null is unset");
+  assert.equal(read('model: "null"'), "null");
+  assert.equal(read("name: c"), null);
+});
+
 test("catalogModel: families and pins pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {
   const { catalogModel } = await import("../src/commands.mjs");
   const cat = { catalog: CATALOG.foldrunModels.catalog, tiers: {} };

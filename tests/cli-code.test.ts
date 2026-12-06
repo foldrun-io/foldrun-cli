@@ -259,7 +259,7 @@ test("code: the coder carries koder's mark; one still as foldrun code made it be
   assert.equal(CODER_AGENTS_BEFORE.length, 3);
   // An edited coder on a retired tier word (FOL-753): only its model: line moves, to the family.
   const editedOld = `${written("2026-12-06")}\n- My own rule.\n`;
-  for (const [stored, wants] of [[written("2026-11-24"), [CODER_AGENT]], [written("2026-11-27"), [CODER_AGENT]], [written("2026-12-06"), [CODER_AGENT]], [`${CODER_AGENT}\n- My own rule.\n`, []], [editedOld, [editedOld.replace("\nmodel: default\n", "\nmodel: sonnet\n")]], [editedOld.replace("\nmodel: default\n", "\nmodel: fast#v2\n"), []]] as const) {
+  for (const [stored, wants] of [[written("2026-11-24"), [CODER_AGENT]], [written("2026-11-27"), [CODER_AGENT]], [written("2026-12-06"), [CODER_AGENT]], [`${CODER_AGENT}\n- My own rule.\n`, []], [editedOld, [editedOld.replace("\nmodel: default\n", "\nmodel: sonnet\n")]], [editedOld.replace("\nmodel: default\n", "\nmodel: fast#v2\n"), []], [editedOld.replace("\nmodel: default\n", "\nmodel: &m default\neffort_note: *m\n"), []], [editedOld.replace("\nmodel: default\n", "\nmodel: default\n\n  deployment\n"), []]] as const) {
     const d = repo(BASE);
     const puts: string[] = [];
     const s = await serve({
