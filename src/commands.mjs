@@ -44,11 +44,22 @@ import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLo
  *  foldrun's, which still works and is still ours (Codex). */
 function statusLineCommand() {
   const k = koderOnPath();
-  if (k.found) return k.ours ? STATUS_LINE_COMMAND : OLD_STATUS_LINE_COMMAND;
+  if (k.found) return k.ours && koderTakesVerbs(k.found) ? STATUS_LINE_COMMAND : OLD_STATUS_LINE_COMMAND;
   // No koder on PATH at all: foldrun's command when that one is there and works (Codex).
   const dirs = String(process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
   const names = process.platform === "win32" ? ["foldrun.cmd", "foldrun.exe", "foldrun.ps1", "foldrun"] : ["foldrun"];
   return dirs.some((d) => names.some((n) => fs.existsSync(path.join(d, n)))) ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
+}
+/** Whether the koder at `file` runs platform verbs (`koder gateway …`): 49.2.0 or newer, as cloudagent.ir's
+ *  setup asks (KODER_PLATFORM_MIN); an older one reads `gateway` as a folder (Codex). */
+function koderTakesVerbs(/** @type {string} */ file) {
+  try {
+    const v = String(JSON.parse(fs.readFileSync(path.join(path.dirname(fs.realpathSync(file)), "..", "package.json"), "utf8")).version ?? "");
+    const [a, b] = v.split(".").map(Number);
+    return a > 49 || (a === 49 && b >= 2);
+  } catch {
+    return false;
+  }
 }
 /** The status line's command as printed: foldrun's, when chosen, passes CloudAgent's words as written (Codex). */
 const shownStatusLine = () => {
@@ -65,7 +76,7 @@ import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentSe
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
-import { wordsBrand, envSite, envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, BRANDS } from "./site.mjs";
+import { wordsBrand, envSite, envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
 import { brandWords, KODER_ENV, keepLiteral } from "./brand-words.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt } from "./money.mjs";
@@ -6998,7 +7009,8 @@ async function siteToSignIn() {
   const r = await resolveSite();
   const b = BRANDS[r.wanted ?? r.brand];
   if (r.wanted) console.log(`  ${c.dim(`${b.site} has no API address in this koder yet — signing in at ${BRANDS[r.brand].site}, the same platform`)}`);
-  if (r.brand !== "foldrun" && !(await brandLive(r.brand))) {
+  // A fresh kept answer (bin's liveChecked, or the last sign-in) is used as it is; asked only when there is none (Codex).
+  if (r.brand !== "foldrun" && !(liveKnown(r.brand) ? knownLive(r.brand) : await brandLive(r.brand))) {
     const at = platformOf("foldrun");
     console.log(`  ${c.dim(`${b.name}'s own API address is not open yet — signing in at ${hostOf(at)}, the same platform`)}`);
     return { url: at, wanted: r.brand };
@@ -7032,7 +7044,12 @@ async function login(flags) {
   const url = normaliseUrl(named ?? /** @type {{ url: string }} */ (site).url);
   // Signing in again at the profile's own address (no --url, FOLDRUN_URL or KODER_SITE): the brand that profile
   // keeps stands, so a CloudAgent profile at foldrun's address before prod day stays CloudAgent (Codex).
-  const reused = !site && !flags.url && !env("FOLDRUN_URL") ? chosenProfile(flags)?.brand : null;
+  // The profile that gave the address (the active one): `--profile <new name>` names one not saved yet (Codex).
+  let reused = null;
+  if (!site && !flags.url && !env("FOLDRUN_URL"))
+    try {
+      reused = chosenProfile({})?.brand ?? null;
+    } catch {}
   const wanted = site?.wanted ?? (reused && reused !== "foldrun" ? reused : null);
 
   if (typeof flags.token === "string") {
@@ -9730,10 +9747,10 @@ async function accountsCmd(positional, flags = {}) {
       console.log(`\n  ${c.dim(`nothing to remove — every saved sign-in works${flags.unreachable === true ? " or was not asked to go" : " (or only did not answer: --unreachable removes those)"}`)}\n`);
       return 0;
     }
-    const what = `${gone.length} saved sign-in${gone.length === 1 ? "" : "s"} on this machine (${gone.map((p) => p.name).join(", ")}) — their keys stay wherever else they are; only this machine forgets them`;
+    const what = `${gone.length} saved sign-in${gone.length === 1 ? "" : "s"} on this machine (${gone.map((p) => keepLiteral(p.name, wordsBrand())).join(", ")}) — their keys stay wherever else they are; only this machine forgets them`;
     if (!(await sureToDelete(flags, "accounts prune", what))) return 1;
     for (const p of gone) removeCredential(p.name);
-    console.log(`\n  ${c.green("✓")} removed ${gone.map((p) => c.bold(p.name)).join(", ")}\n`);
+    console.log(`\n  ${c.green("✓")} removed ${gone.map((p) => c.bold(keepLiteral(p.name, wordsBrand()))).join(", ")}\n`);
     return 0;
   }
 
@@ -9747,11 +9764,13 @@ async function accountsCmd(positional, flags = {}) {
     const mark = p.current ? (s.ok ? c.green("●") : c.red("●")) : " ";
     const who = p.email ?? c.dim("api key");
     const state = s.ok ? "" : `  ${c.red(s.why === "refused" ? "sign-in no longer works" : "platform not answering")} ${c.dim(`(${s.detail})`)}`;
-    console.log(`  ${mark} ${c.bold(p.name.padEnd(width))}  ${p.account}  ${c.dim(`${p.role ?? "?"} · ${who} · ${p.url}`)}${state}`);
+    // A profile's name, account and address are identifiers `koder use` takes as written: never rebranded (Codex).
+    const kept = (/** @type {string} */ t) => keepLiteral(t, wordsBrand());
+    console.log(`  ${mark} ${c.bold(kept(p.name.padEnd(width)))}  ${kept(p.account)}  ${c.dim(`${p.role ?? "?"} · ${who} · ${kept(p.url)}`)}${state}`);
   }
   const current = profiles.find((p) => p.current);
   if (current && !statusOf(current).ok) {
-    console.log(`\n  ${c.amber("!")} ${c.dim(`the active one, ${current.name}, does not work: \`foldrun login\` again, or \`foldrun use <name>\` another`)}`);
+    console.log(`\n  ${c.amber("!")} ${c.dim(`the active one, ${keepLiteral(current.name, wordsBrand())}, does not work: \`foldrun login\` again, or \`foldrun use <name>\` another`)}`);
   }
   if (hidden.length) {
     const refused = hidden.filter((p) => statusOf(p).why === "refused").length;

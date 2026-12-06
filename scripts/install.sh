@@ -98,6 +98,8 @@ if [ "$install" -eq 1 ]; then
   rc=0
   npm install -g foldrun@latest || rc=$?
   [ "$rc" -eq 0 ] || exit "$rc"
+  # A koder from cloudagent.ir before this recorded its source (install.json): this one is npm's (Codex).
+  rm -f "$dir/install.json"
 fi
 
 echo "saved site $site to $dir/site.json"
