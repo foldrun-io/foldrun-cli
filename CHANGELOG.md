@@ -12,6 +12,29 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.0.0] — 2026-12-06
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 47.0.0, a new major. (56dccfa)
+
+### New in the public API
+
+- `foldrun account connections`
+- `foldrun workspace connections`
+- the `--in` flag
+
+- fix(cli): connections --in refuses a project not in the answer ([3e33cc7](https://github.com/foldrun-io/foldrun-cli/commit/3e33cc7))
+- feat(cli): workspace connections and account connections (--in: the ways in) ([49a0e20](https://github.com/foldrun-io/foldrun-cli/commit/49a0e20))
+
+### deps
+
+- @foldrun/core 47.0.0 ([56dccfa](https://github.com/foldrun-io/foldrun-cli/commit/56dccfa))
+
+### test
+
+- run cli-connections in npm test ([438299e](https://github.com/foldrun-io/foldrun-cli/commit/438299e))
+
 ## [52.0.0] — 2026-12-06
 
 ### Breaking changes
