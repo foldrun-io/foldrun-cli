@@ -1061,6 +1061,10 @@ test("frontmatterModel reads model: as YAML does, without a parser for the usual
   assert.equal(read("model: null"), null, "YAML null is unset");
   assert.equal(read('model: "null"'), "null");
   assert.equal(read("name: c"), null);
+  assert.equal(read("{name: c, model: opus}"), "opus", "flow style");
+  assert.equal(frontmatterModel("\uFEFF---\nmodel: opus\n---\n"), "opus", "a byte-order mark");
+  assert.equal(read("model: 42"), null, "a number is no model");
+  assert.equal(read("model: 2026-12-06"), null, "nor a date");
 });
 
 test("catalogModel: families and pins pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {

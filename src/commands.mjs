@@ -18613,6 +18613,10 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
             // model: (an anchor, a continued value, …: left to the person).
             const matter = /** @type {any} */ (createRequire(import.meta.url)("gray-matter"));
             const same = (() => {
+              // One line changed and nothing else (a comment under it stays).
+              const was0 = got.content.split("\n");
+              const now0 = next.split("\n");
+              if (was0.length !== now0.length || was0.filter((l, i) => l !== now0[i]).length !== 1) return false;
               try {
                 const a = matter(got.content, {});
                 const b = matter(next, {});
@@ -18625,7 +18629,7 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
               await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: next, message: `foldrun code: model ${was} → ${family} (tier words retired)`, ifMatch: got.sha256 }) });
               console.log(`  ${c.dim(`agents/coder/agent.md: model ${plainText(was)} → ${family} (fast, default and max are no longer model names)`)}`);
             } else {
-              console.log(`  ${c.amber("!")} ${c.dim(`agents/coder/agent.md says model ${plainText(was)}, no longer a model name — write model: ${family} there (/model ${family})`)}`);
+              console.log(`  ${c.amber("!")} ${c.dim(`agents/coder/agent.md says model ${plainText(was)}, no longer a model name — edit that file to say ${family} (by hand: the line is more than a plain value)`)}`);
             }
           }
         }
@@ -22477,6 +22481,7 @@ async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ 
  *  value (`fast#v2` is that whole id, a block scalar its text; Codex r2,
  *  FOL-753); the first word of the line only when the YAML cannot be read. */
 export function frontmatterModel(/** @type {string} */ text) {
+  text = String(text).replace(/^\uFEFF/, "");
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
   if (!fm) return null;
   // The usual line, read here so an idle session loads no YAML parser: one
@@ -22486,12 +22491,13 @@ export function frontmatterModel(/** @type {string} */ text) {
   // by the parser, as the platform reads it (Codex r2–r3, FOL-753).
   const lines = fm.split(/\r?\n/);
   const keys = lines.filter((l) => /^[ \t]*["']?model["']?[ \t]*:/.test(l)).length;
-  if (keys === 0) return null;
+  if (keys === 0 && !/model/.test(fm)) return null;
   const at = lines.findIndex((l) => /^["']?model["']?[ \t]*:/.test(l));
   if (keys === 1 && at >= 0) {
     const m = /^["']?model["']?[ \t]*:[ \t]*(["']?)([A-Za-z0-9][\w./@:-]*)\1[ \t]*(?:[ \t]#.*)?$/.exec(lines[at]);
     const next = lines.slice(at + 1).find((l) => l.trim() !== "");
-    const yamlWord = m && !m[1] && /^(?:null|true|false|yes|no|on|off|y|n)$/i.test(m[2]);
+    // Unquoted, YAML may read it as something else: null, true, a number, a date.
+    const yamlWord = m && !m[1] && (/^(?:null|true|false|yes|no|on|off|y|n)$/i.test(m[2]) || !/[A-Za-z]/.test(m[2]) || /^0[xo]/i.test(m[2]) || /^\d{4}-\d\d-\d\d/.test(m[2]));
     if (m && !yamlWord && !m[2].endsWith(":") && !(next !== undefined && /^[ \t]/.test(next))) return m[2];
   }
   try {
