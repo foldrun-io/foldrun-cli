@@ -30,7 +30,7 @@ import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
-import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
+import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
@@ -21587,6 +21587,9 @@ let liveTicker = null;
 
 /** The prompt's lead (account · project) for the input line under a running turn; set by the prompt loop. */
 let tickerLead = "";
+/** The status line's rows (FOL-269), kept under the input line while a turn runs too: set by the prompt. */
+/** @type {() => string[]} */
+let tickerStatus = () => [];
 
 /**
  * Background work the turn has going, drawn as a row each under the working row (FOL-343, owner 26 Nov 2026:
@@ -22035,7 +22038,18 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       lastList = listKey();
       // The cursor goes back up to its own row: the rows under it (the rest of the message, the list) are below
       // where the next frame starts counting, and its \x1b[J clears them with the rest (FOL-499).
-      paint(roomy ? ["", head, ...jobLines, "", inputRow, ...moreRows, ...listed] : [head, inputRow], cursorAt, last - caretRow + listed.length);
+      // The status line stays under the input line while the turn runs (owner, 6 Dec 2026: "they need to always be
+      // there just get updated"), read again on every frame; put away while a list is open, as at the prompt.
+      let status = [];
+      try {
+        status = roomy && reading && !listed.length ? tickerStatus() : [];
+        // Only rows the screen has room for under the rest: a frame taller than the screen scrolls on every redraw (Codex).
+        const room = (process.stdout.rows || 24) - (3 + jobLines.length + 1 + moreRows.length) - 1;
+        status = room > 0 ? status.slice(0, room) : [];
+      } catch {
+        status = [];
+      }
+      paint(roomy ? ["", head, ...jobLines, "", inputRow, ...moreRows, ...listed, ...status] : [head, inputRow], cursorAt, last - caretRow + listed.length + status.length);
       drawn = roomy ? ["", plainText(head), ...jobTexts, "", second, ...moreTexts.slice(0, caretRow)] : [plainText(head), second];
       shown = true;
       return;
@@ -28021,7 +28035,8 @@ async function codeLocalTurn(s, text) {
   }
   // The conversation on this computer as it now stands, and when its cache was last used (FOL-262): the
   // last call that was read, timed when it started — kept even when no final result came (Codex).
-  if (used.lastInput > 0) delete s.modelChanged;
+  // A /model run beside this turn is for the next one: this turn's own usage does not clear it (Codex).
+  if (used.lastInput > 0 && s.modelChangedBeside !== true) delete s.modelChanged;
   recordLocalMeasure(s, { lastInput: used.lastInput, model: used.lastModel, sent: sentModels.size > 1 ? null : sentModel, at: used.lastAt, toolsKey: toolsKeyOf({ ...toolsOptsNow, model: sentModels.size > 1 ? null : sentModel }) });
   s.turnOk = ok && !cancel.asked;
   s.turnStopped = cancel.asked;
@@ -29667,6 +29682,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         console.log(`  ${c.grey("↑")} ${c.grey(!up.ready ? `foldrun ${up.version} is out — a major version, which may change what worked: /update now takes it (this conversation continues)` : `foldrun ${up.version} is ready — /update restart to use it (this conversation continues)`)}\n`);
       }
     }
+    // The status line's money figures need the platform's price list: asked for once, quietly, in the background;
+    // a failed ask is tried again at a later prompt, at most once a minute.
+    if (s.rates == null && !s.shared && !(/** @type {any} */ (s).ratesAskedAt > Date.now() - 60_000)) {
+      /** @type {any} */ (s).ratesAskedAt = Date.now();
+      remoteCall(url, { ...flags, quiet: true }, "/v1/account/usage/rates", {}, { seconds: 5, retry: false }).then((r) => {
+        if (s.rates == null) s.rates = r;
+        /** @type {any} */ (s).statsAt = 0;
+      }, () => {});
+    }
     // Only this session's own request: one left by another session in this process is never taken (Codex).
     if (forcedLeave) await new Promise(() => {});
     let line = leaveAsked !== null && leaveAsked === s ? "/quit" : fromQueue ?? (await readCodeMessage(prompt, completer, s));
@@ -30518,6 +30542,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (await codeModel(url, flags, ws, agent, rest, s)) {
           // The next turn's model is not the one measured: its price is not known here (Codex).
           /** @type {any} */ (s).modelChanged = true;
+          // Typed while a turn ran: kept past that turn's end, for the next one (Codex).
+          if (beside) /** @type {any} */ (s).modelChangedBeside = true;
           await hint("model", { price: null });
         }
       } catch (err) {
@@ -31789,6 +31815,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     warmCodeTurn(s);
     s.turnWarmAt = Date.now();
     s.enterTurn = true;
+    delete /** @type {any} */ (s).modelChangedBeside;
     // The same rows as the turn's own, input line included, from the moment Enter sends it: the layout does
     // not jump from one row to three when the turn's ticker takes over.
     readyTicker = startTicker(readySince, () => readyInput.typed(), () => readyInput.hint(), { input: Boolean(process.stdin.isTTY) });
@@ -32338,13 +32365,24 @@ async function readCodeMessage(state, completer, s) {
     const search = tty ? historySearch(rl, state.history, ask) : null;
     // The list of /commands under the line, on a terminal that can move its cursor.
     // The status line under it (FOL-269): read once a prompt, rows to the screen's width.
-    const lineOn = readCodePrefs().statusLine !== false;
+    let lineOnAt = Date.now();
+    let lineOnNow = readCodePrefs().statusLine !== false;
+    // Read again at most once a second, so /status line off|on typed during a turn shows at once (Codex).
+    const lineOnFn = () => {
+      if (Date.now() - lineOnAt > 1_000) {
+        lineOnAt = Date.now();
+        lineOnNow = readCodePrefs().statusLine !== false;
+      }
+      return lineOnNow;
+    };
+    const lineOn = lineOnNow;
     const ttl = Number(process.env.FOLDRUN_CODE_CACHE_TTL_MS) || CACHE_TTL_MS;
     // Rows that fit the screen as it is, after their indent; none on a screen too narrow for them (Codex).
     const statusRows = () => {
       const w = (process.stdout.columns || 80) - 3;
-      return lineOn && s && w >= 20 ? wrapFields(statusFields(s, { ttlMs: ttl, model: (m) => shortModel(plainText(m)), cost: formatCost }), w).map((r) => (r.startsWith(BYPASS_FIELD) ? `  ${c.red(BYPASS_FIELD)}${c.grey(r.slice(BYPASS_FIELD.length))}` : `  ${c.grey(r)}`)) : [];
+      return lineOnFn() && s && w >= 20 ? wrapFields(statusFields(s, { ttlMs: ttl, model: (m) => shortModel(plainText(m)), cost: formatCost, stats: statusStats(s), live: liveJobs() }), w).map((r) => (r.startsWith(BYPASS_FIELD) ? `  ${c.red(BYPASS_FIELD)}${c.grey(r.slice(BYPASS_FIELD.length))}` : `  ${c.grey(r)}`)) : [];
     };
+    tickerStatus = statusRows;
     const menu = tty && process.stdout.isTTY && process.env.TERM !== "dumb" && Array.isArray(state.slash) ? slashMenu(rl, () => state.slash, () => displayWidth(`${promptLead(s)} ❯ `), statusRows, () => search?.searching === true) : null;
     // The cache's minutes stay true while the prompt waits (Codex): redrawn once a minute.
     const ticking = menu && lineOn ? setInterval(() => !settled && !menu.open && search?.searching !== true && menu.refresh(), 60_000) : undefined;
@@ -32898,6 +32936,23 @@ async function costAccount(/** @type {any} */ s) {
 const accountOfSlot = (/** @type {any} */ s) => (typeof s.keySlot === "string" && s.keySlot.includes("#") ? s.keySlot.slice(s.keySlot.lastIndexOf("#") + 1) : null);
 
 /** Where this conversation's rows are kept: the platform, the account, the project, the agent, the folder and its id. */
+/** The status line's session figures (cache share, koder's cost, the same at the provider's list price), read from the cost ledger; looked up at most once in five seconds. */
+function statusStats(/** @type {any} */ s) {
+  const now = Date.now();
+  // Kept for the same conversation only: a new one within five seconds never shows the last one's figures (Codex).
+  const key = `${s.context ?? ""}\u0000${s.mode ?? ""}`;
+  if (s.statsAt && now - s.statsAt < 5_000 && s.statsKey === key) return s.statsCache ?? null;
+  s.statsAt = now;
+  s.statsKey = key;
+  try {
+    const rows = s.shared ? [] : keptRows(costScope(s)) ?? [];
+    s.statsCache = rows.length ? sessionStats(rows, s.rates ?? null) : null;
+  } catch {
+    s.statsCache = null;
+  }
+  return s.statsCache;
+}
+
 const costScope = (/** @type {any} */ s) => ({ url: String(s.url ?? ""), account: String(accountOfSlot(s) ?? s.costAccount ?? ""), ws: String(s.ws ?? ""), agent: String(s.agent ?? ""), dir: String(s.dir ?? "."), context: String(s.context ?? "") });
 
 /**
@@ -32957,7 +33012,7 @@ export function noteSessionTurn(s, run, cost) {
   // The last call's own read where the run lists its calls; else the turn's total over its calls (Codex).
   const lastCall = Array.isArray(step?.calls) ? step.calls.at(-1) : null;
   const callIn = Number(lastCall?.tokens?.input);
-  if ((Number.isFinite(callIn) && callIn > 0) || (t && Number(t.input) > 0)) delete s.modelChanged;
+  if (((Number.isFinite(callIn) && callIn > 0) || (t && Number(t.input) > 0)) && s.modelChangedBeside !== true) delete s.modelChanged;
   if (Number.isFinite(callIn) && callIn > 0) (s.measure ??= {}).cloud = { tokens: callIn, model: typeof lastCall.model === "string" ? lastCall.model : s.model, at: Date.now() };
   else if (t && Number(t.input) > 0) (s.measure ??= {}).cloud = { tokens: Number(t.input) / Math.max(1, Number(step?.turns) || 1), model: s.model, at: Date.now() };
   // Every model call of a turn re-reads the agent's instructions; all but

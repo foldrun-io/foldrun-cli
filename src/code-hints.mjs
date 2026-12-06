@@ -13,8 +13,9 @@ import { usd as fmtUsd } from "./money.mjs";
 // the tools invalidates the whole cache; changing effort or thinking can
 // invalidate the messages' part; a cache belongs to one model.
 
-/** foldrun's gateway keeps every cache mark for an hour (foldrun-platform src/gateway-door.ts). */
-export const CACHE_TTL_MS = 60 * 60 * 1000;
+/** foldrun's gateway sends every cache mark five minutes long, on every key (owner, 6 Dec 2026: "it should be
+ *  5 mins every where"; foldrun-platform src/gateway-door.ts). It was an hour for a login key until then. */
+export const CACHE_TTL_MS = 5 * 60 * 1000;
 
 /** A kept local conversation this long is summarised while the person is away, before its cache expires (code-idle-compact.mjs). */
 export const IDLE_COMPACT_TOKENS = 20_000;
@@ -69,7 +70,7 @@ export function hintLine(kind, o = {}) {
       return `${o.what ?? "that"} changes what the model is sent ahead of the conversation, so your next message reads it all again once — ${size}`;
     case "place":
       // What the other side reads is its own conversation and a short note of this one, not this one whole (Codex): no figure.
-      return "the other side keeps its own conversation: if it has had no message for an hour, its first message there reads it at full price";
+      return "the other side keeps its own conversation: if it has had no message for five minutes, its first message there reads it at full price";
     case "big":
       if (tokens < BIG_TOKENS) return null;
       return `the conversation is ${size} — every call reads it all; ${shorter}`;
