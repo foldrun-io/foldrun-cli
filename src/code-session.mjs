@@ -23,7 +23,7 @@ export { toolTitle, toolTag };
 export const CODE_GROUPS = [
   { group: "Where & how", commands: [
     ["/where [local|local+cloud|cloud|send <task>|web here|cloud]", "where this session works (and web here|cloud: where the agent's web search, fetch and browse run — the cloud by default): this computer only (the agent sends nothing to the cloud), this computer with agents in the cloud, or the cloud (on a copy; you apply what comes back) — send <task> sends one task to the cloud and you stay where you are"],
-    ["/model [<model>|effort <level>|thinking on|off|theme auto|dark|light|theme accent <colour>]", "the model and how it thinks (theme accent: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb): Default, Max, Fast or any model behind foldrun's proxy (/model deepseek/deepseek-chat sets it straight away); effort: how hard it thinks — low, medium, high, xhigh, max, or default (the model's own), the effort: line of the agent's file, here and in the cloud; thinking on|off: a summary of its thinking above each reply, in teal italics (off by default, remembered for you on this computer; /export --thinking writes it too); theme auto|dark|light: the colours of your message's band — auto follows the terminal (COLORFGBG), dark or light sets it"],
+    ["/model [<model>|effort <level>|thinking on|off|theme auto|dark|light|theme accent <colour>]", "the model and how it thinks (theme accent: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb): Sonnet, Opus, Fable, Haiku (each the latest; opus-5.5 pins one) or any model behind foldrun's proxy (/model deepseek/deepseek-chat sets it straight away); effort: how hard it thinks — low, medium, high, xhigh, max, or default (the model's own), the effort: line of the agent's file, here and in the cloud; thinking on|off: a summary of its thinking above each reply, in teal italics (off by default, remembered for you on this computer; /export --thinking writes it too); theme auto|dark|light: the colours of your message's band — auto follows the terminal (COLORFGBG), dark or light sets it"],
   ] },
   { group: "Give it a job", commands: [
     ["/plan <task>", "the agent reads and says how it would do it — nothing is changed or run (this computer)"],
@@ -207,7 +207,7 @@ export function commandMenu(name, st) {
         title: "The model",
         subtitle: "/model <model> · effort <level> · second <provider/model> · thinking on|off types it straight away",
         choices: [
-          { v: "/model", name: "Model…", note: "Default, Max, Fast or any model behind foldrun's proxy" },
+          { v: "/model", name: "Model…", note: "Sonnet, Opus, Fable, Haiku or any model behind foldrun's proxy" },
           { v: "/model effort", name: "How hard it thinks…", note: st.effort ? `now ${st.effort === "default" ? "the model's own" : st.effort}` : "low to max, or the model's own" },
           { v: st.thinking === true ? "/model thinking off" : "/model thinking on", name: st.thinking === true ? "Hide its thinking" : "Show its thinking", note: st.thinking === true ? "replies only" : "a summary, in teal italics, above each reply" },
           { v: "/model second", name: "A second opinion…", note: "another provider's model debates and reviews code when the agent asks" },

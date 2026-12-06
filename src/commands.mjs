@@ -124,6 +124,14 @@ const core = async () => import("@foldrun/core");
 // The model and effort words alone (FOL-265): a few functions, where
 // core() loads all of core — about 67 MB — on every turn of a session.
 const modelNames = async () => import("@foldrun/core/model-names");
+/** Refuses a retired tier word (fast, default, max and their synonyms,
+ *  `foldrun/fast` too) with the family to write (FOL-753); anything else
+ *  passes. Used wherever a person's model word goes out. */
+async function refuseRetiredModel(/** @type {unknown} */ m) {
+  const w = String(m ?? "").trim().replace(/^foldrun\//i, "");
+  const names = await modelNames();
+  if (w && names.retiredModelWord(w)) throw new Error(names.retiredModelMessage(w));
+}
 
 // ---------------------------------------------------------------- init
 
@@ -518,6 +526,7 @@ async function platformScaffold(kind, name, flags, layout) {
   let route = `/v1/workspaces/${enc(ws)}/${kind}`;
   let body;
   if (kind === "agents") {
+    if (typeof flags.model === "string") await refuseRetiredModel(flags.model);
     body = { name, ...(typeof flags.description === "string" ? { description: flags.description } : {}), ...(typeof flags.model === "string" ? { model: flags.model } : {}) };
   } else if (kind === "flows") {
     if (flags.pattern !== undefined && !NEW_FLOW_SHAPES.includes(flags.pattern)) {
@@ -2165,6 +2174,7 @@ const STOP_REASONS = {
  */
 async function probeCmd(modelArg, flags = {}) {
   if (!modelArg) throw new Error("which model? try `foldrun probe openai/gpt-oss-120b` (or a family: haiku, sonnet, opus, fable)");
+  await refuseRetiredModel(modelArg);
   const { probeModel, resolveModel, parseProvider, providerEnvFor, resolveEffort, translatorSpecFor, startTranslator, providerPreset, readFrontmatter } = await core();
   // The door only for the probe's default path: a folder whose AGENTS.md
   // names its own provider is probed on that provider, with no foldrun
@@ -2224,8 +2234,6 @@ async function probeCmd(modelArg, flags = {}) {
     console.log(`  ${c.yellow("!")} provider block not applied: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  const { retiredModelWord, retiredModelMessage } = await modelNames();
-  if (retiredModelWord(modelArg)) throw new Error(retiredModelMessage(modelArg));
   const model = resolveModel(modelArg);
   process.stdout.write(`  probing ${c.bold(model)} ${c.dim("(one tool call, one echo)")} … `);
   let report;
@@ -16587,6 +16595,7 @@ async function evalCompareCmd(name, flags, layout) {
     const a = at ? at[2] : agent;
     return { model, ...((e ?? effort) ? { effort: e ?? effort } : {}), ...(a ? { agent: a } : {}) };
   });
+  for (const cfg of configs) await refuseRetiredModel(cfg.model);
   const body = { configs, ...(flags.repeat !== undefined ? { repeat: Number(flags.repeat) } : {}), ...(flags["max-usd"] !== undefined ? { maxUsd: Number(flags["max-usd"]) } : {}) };
   const started = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify(body) });
   // --json is one JSON document on stdout; what happens on the way goes to stderr.
@@ -18591,7 +18600,10 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
           // A coder a person edited keeps their edits; only a model: on a
           // retired tier word (fast, default, max) is moved to its family,
           // or every turn would be refused (FOL-753). Said, not silent.
-          const was = frontmatterModel(got.content);
+          // Only a plain one-word value (a comment after a space allowed):
+          // what YAML reads as that word and nothing else.
+          const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(got.content)?.[1] ?? "";
+          const was = /^["']?model["']?[ \t]*:[ \t]*(["']?)([A-Za-z-]+)\1[ \t]*(?:[ \t]#.*)?$/m.exec(fm)?.[2] ?? null;
           const family = was ? (await modelNames()).retiredModelWord(was) : null;
           if (was && family) {
             const { setFrontmatterScalar } = await patterns();
@@ -22247,8 +22259,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
   }
   if (!CODE_MODEL.test(want)) throw new Error(`"${want}" is not a model — sonnet, opus, fable, haiku, a pinned version (opus-5.5) or a model id`);
   // fast, default and max are no longer model names (FOL-753): said with the family to write.
-  const names = await modelNames();
-  if (names.retiredModelWord(want.replace(/^foldrun\//i, ""))) throw new Error(names.retiredModelMessage(want.replace(/^foldrun\//i, "")));
+  await refuseRetiredModel(want);
   const at = `/v1/workspaces/${enc(ws)}/source`;
   /** @type {{ content?: string, sha256?: string }} */
   let cur;
@@ -22343,7 +22354,7 @@ export async function proxyCatalog(/** @type {any} */ url, /** @type {any} */ fl
 }
 
 /** A pinned Claude version as core reads it: opus-5.5, claude-opus-5-5, … */
-const PINNED_FAMILY = /^(?:fable|opus|sonnet|haiku)-\d+(?:[.-]\d+)?(?:-\d{8})?$/i;
+const PINNED_FAMILY = /^(fable|opus|sonnet|haiku)-(\d+)(?:[.-](\d+))?(?:-(\d{8}))?$/i;
 
 /** A provider name as `provider/model` may spell it — core's list
  *  (model-supply.ts PROVIDER_ALIASES), which the runner and the gateway read. */
@@ -22360,7 +22371,14 @@ const PROVIDER_ALIASES = { anthropic: "anthropic", claude: "anthropic", deepseek
 export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog | null} */ cat) {
   // A family is written lower-case; a pinned version (opus-5.5) as typed.
   if (MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) return want.toLowerCase();
-  if (PINNED_FAMILY.test(want) || !cat?.catalog.length) return want;
+  if (!cat?.catalog.length) return want;
+  // A short pin is checked as the full id it runs as, the same answer as
+  // claude-opus-5-5 typed out; kept as the person wrote it.
+  const pin = PINNED_FAMILY.exec(want);
+  if (pin) {
+    catalogModel(`claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`, cat);
+    return want;
+  }
   const lower = want.toLowerCase();
   const slash = lower.indexOf("/");
   // `kimi/kimi-k2` is `moonshot/kimi-k2`: the provider's other names.
@@ -22591,6 +22609,8 @@ function pickModel(/** @type {string} */ now, /** @type {ProxyCatalog | null} */
     note: `${plainText(m.providerTitle)} · ${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${m.over ? `, ${overNote(m.over, money)}` : ""} · ${m.covered ? "in plan" : "pay as you go"}`,
   }));
   const all = [...tiers, ...models];
+  // A family in any case is that family (`HAIKU` ticks Haiku).
+  if (MODEL_CHOICES.some((x) => x.v === now.toLowerCase())) now = now.toLowerCase();
   const choices = all.some((x) => x.v === now) ? all : [{ v: now, name: plainText(shortModel(now)), note: "this agent's own model" }, ...all];
   return pickOne({ title: "Choose a model", subtitle: "from your next message on; kept for this project", choices, tick: now });
 }
@@ -22654,9 +22674,10 @@ async function codeSecond(url, flags, ws, agent, want, s) {
   const readsAlike = [...listed].sort().join("\n") === [...bare, ...(await bareTools(parsed.tools, { linked: true }))].sort().join("\n");
   const hasTools = Object.prototype.hasOwnProperty.call(parsed, "tools");
   const cat = await proxyCatalog(url, flags, s?.mode, Boolean(s?.onPlan)).catch(() => null);
-  const firstModel = frontmatterModel(raw) ?? "default";
+  const firstModel = frontmatterModel(raw) ?? "sonnet";
   const { providerOfName } = /** @type {any} */ (await import("@foldrun/core/model-names"));
-  const firstEntry = cat?.tiers?.[firstModel] ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
+  const firstTier = tierOf(firstModel);
+  const firstEntry = (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
   // A tier the list does not map (a local session off a plan): the model the last message ran on.
   const served = typeof s?.model === "string" && s.model ? (providerOfName(s.model) ?? (/^claude/i.test(s.model) ? "anthropic" : null)) : null;
   const firstProvider = firstEntry?.provider ?? providerOfName(firstModel) ?? (firstModel.includes("/") ? firstModel.split("/")[0] : served);
@@ -25793,7 +25814,8 @@ async function codeLocalTurn(s, text) {
     s.effort = effort ?? "default";
     // A model without this level: said once for that model and level, the file keeps what was asked for.
     {
-      const sentModel = localModelOf(model);
+      // A pin is checked as the engine runs it (opus-4.6 → claude-opus-4-6).
+      const sentModel = (await modelNames()).resolveModel(localModelOf(model));
       const eng = /** @type {any} */ (await import("@foldrun/core/engine-loop"));
       const runs = effort && typeof eng.effortFor === "function" ? eng.effortFor(sentModel, effort) : effort;
       const said = `${sentModel}\n${effort}`;
@@ -25806,9 +25828,11 @@ async function codeLocalTurn(s, text) {
     // A retired tier word is refused before anything is sent (FOL-753),
     // with the family to write; a family is read in any case.
     {
-      const names = await modelNames();
-      if (names.retiredModelWord(model)) {
-        console.log(`  ${c.red("✗")} ${c.white(`agents/${plainText(s.agent)}/agent.md: ${names.retiredModelMessage(model)}`)} ${c.dim("— /model sets it")}\n`);
+      try {
+        await refuseRetiredModel(model);
+      } catch (err) {
+        if (idle) s.idleNotSent = true;
+        console.log(`  ${c.red("✗")} ${c.white(`agents/${plainText(s.agent)}/agent.md: ${err instanceof Error ? err.message : String(err)}`)} ${c.dim("— /model sets it")}\n`);
         return;
       }
       if (isTierWord(model) || model.trim().toLowerCase() === "fable") model = model.trim().toLowerCase();

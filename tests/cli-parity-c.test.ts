@@ -256,12 +256,12 @@ test("eval compare: an item's @agent is that setting's alone; --agent fills the 
     [`GET ${base}`]: () => ({ state: "done", result }),
   });
   try {
-    const r = await cli(["eval", "compare", "morning-quality", "--models", "fast:low@writer,max@editor:high,default,vertex-model@20240620", "--agent", "researcher", "--to", "blog-desk", "--url", fake.url, "--token", "k"], { env: { FOLDRUN_EVAL_POLL_MS: "10" } });
+    const r = await cli(["eval", "compare", "morning-quality", "--models", "haiku:low@writer,opus@editor:high,sonnet,vertex-model@20240620", "--agent", "researcher", "--to", "blog-desk", "--url", fake.url, "--token", "k"], { env: { FOLDRUN_EVAL_POLL_MS: "10" } });
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(JSON.parse(fake.seen.find((x) => x.method === "POST")!.body).configs, [
-      { model: "fast", effort: "low", agent: "writer" },
-      { model: "max", effort: "high", agent: "editor" },
-      { model: "default", agent: "researcher" },
+      { model: "haiku", effort: "low", agent: "writer" },
+      { model: "opus", effort: "high", agent: "editor" },
+      { model: "sonnet", agent: "researcher" },
       { model: "vertex-model@20240620", agent: "researcher" },
     ]);
   } finally {

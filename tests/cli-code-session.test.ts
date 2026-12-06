@@ -1054,7 +1054,8 @@ test("catalogModel: families and pins pass, ids and a provider's own id resolve,
   const cat = { catalog: CATALOG.foldrunModels.catalog, tiers: {} };
   assert.equal(catalogModel("Opus", cat), "opus");
   assert.equal(catalogModel("fable", cat), "fable");
-  assert.equal(catalogModel("opus-5.5", cat), "opus-5.5", "a pinned version as written");
+  assert.equal(catalogModel("opus-5.5", cat), "opus-5.5", "a listed pin, as written");
+  assert.throws(() => catalogModel("opus-4.1", cat), /not a model behind foldrun's proxy/, "an unlisted pin, as its full id would be");
   assert.throws(() => catalogModel("max", cat), /not a model behind foldrun's proxy/, "a retired word is no family (FOL-753)");
   assert.equal(catalogModel("DeepSeek/deepseek-chat", cat), "deepseek/deepseek-chat");
   assert.equal(catalogModel("claude-opus-5-5", cat), "anthropic/claude-opus-5-5");
