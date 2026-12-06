@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.2.0] — 2026-12-06
+
+- feat(koder): the session box — one wide box, always on the screen ([61e5ead](https://github.com/foldrun-io/foldrun-cli/commit/61e5ead))
+
+### docs
+
+- sync from foldrun-docs main (api.md) ([bb6af78](https://github.com/foldrun-io/foldrun-cli/commit/bb6af78))
+
 ## [53.1.0] — 2026-12-06
 
 - fix(koder): Codex round 9 of slice D ([fa98221](https://github.com/foldrun-io/foldrun-cli/commit/fa98221))
