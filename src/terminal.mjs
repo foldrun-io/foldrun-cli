@@ -466,3 +466,21 @@ export function unguardedWhile(stream = process.stdout) {
     stream.write = guarded;
   };
 }
+
+/**
+ * The terminal tab's title (OSC 2), so a tab tells which project it is (tester Hosein, 6 Dec 2026): plain text only,
+ * every control and escape taken out, at most 80 characters. The title the terminal had is kept first (XTWINOPS
+ * push, 22;2) and given back by restoreTitle (pop, 23;2) where the terminal keeps a stack; elsewhere both are ignored.
+ * The one OSC this CLI writes, past the guard.
+ * @param {string} text @param {{ push?: boolean }} [o] @param {Guardable} [stream]
+ */
+export function writeTitle(text, o = {}, stream = process.stdout) {
+  const t = bare(text).replace(/[\u0080-\u009f]/g, "").slice(0, 80);
+  // `push: false` for a change of title later in the session: the terminal's own was kept once, at the start.
+  return (stream.__foldrunRawWrite ?? stream.write.bind(stream))(`${o.push === false ? "" : "\u001b[22;2t"}\u001b]2;${t}\u0007`);
+}
+
+/** The title the terminal had before writeTitle, back. @param {Guardable} [stream] */
+export function restoreTitle(stream = process.stdout) {
+  return (stream.__foldrunRawWrite ?? stream.write.bind(stream))("\u001b[23;2t");
+}

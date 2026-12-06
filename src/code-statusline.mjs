@@ -100,3 +100,67 @@ export function wrapFields(fields, cols, max = 3) {
   if (row) rows.push(row);
   return rows.slice(0, max);
 }
+
+// ------------------------------------------------------------------ the session box
+//
+// Tester Hosein and the owner, 6 Dec 2026: "keep that box always visible … show usage in it; pin the last prompt",
+// "make the box 90% width so we consume more of the horizontal space rather than vertical". One framed box about
+// 90% of the terminal's width, the fields side by side over at most three rows, the person's last message on one
+// row under them. It is drawn where the status line was (under the prompt, and under the working line while a turn
+// runs), so it is always on the screen and the terminal's scrollback stays whole: a box pinned to the top of the
+// screen needs a scrolling region, and Apple Terminal (measured 6 Dec 2026) and xterm drop every line that scrolls
+// out of a region that does not start at the top row — the conversation would be gone from the scrollback.
+
+/** Below this many columns there is no box: the plain status rows instead. */
+export const BOX_MIN_COLS = 60;
+
+/** The box's width in cells, borders included, for a terminal `cols` wide: 90% of it, the last column always free. */
+export function boxWidth(/** @type {number} */ cols) {
+  return Math.min(Math.floor(cols * 0.9), cols - 3);
+}
+
+/**
+ * The session box as plain rows, each `boxWidth(cols)` cells wide plus a two-cell indent; [] below BOX_MIN_COLS.
+ * `kind` says how a row is painted: the frame, a row of fields, the last message.
+ * @param {{ title: string, fields: string[], asked?: string | null, cols: number, maxRows?: number }} o
+ * @returns {Array<{ kind: "top" | "fields" | "asked" | "bottom", text: string, body?: string }>}
+ */
+export function boxLayout(o) {
+  const cols = Math.floor(Number(o.cols) || 0);
+  if (cols < BOX_MIN_COLS) return [];
+  const width = boxWidth(cols);
+  const inner = width - 4; // "│ " … " │"
+  const title = clipCells(` ${String(o.title).replace(/[\x00-\x1f\x7f-\x9f]/g, "")} `, inner - 1);
+  const top = `  ╭─${title}${"─".repeat(Math.max(0, width - 3 - displayWidth(title)))}╮`;
+  const pad = (/** @type {string} */ t) => `${t}${" ".repeat(Math.max(0, inner - displayWidth(t)))}`;
+  /** @type {Array<{ kind: "top" | "fields" | "asked" | "bottom", text: string, body?: string }>} */
+  const rows = [{ kind: "top", text: top, body: title }];
+  const fields = o.fields.map((f) => String(f).replace(/[\x00-\x1f\x7f-\x9f]+/g, "")).filter(Boolean);
+  for (const r of wrapFields(fields, inner, o.maxRows ?? 3)) rows.push({ kind: "fields", text: `  │ ${pad(r)} │`, body: r });
+  const asked = typeof o.asked === "string" ? o.asked.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").replace(/\s+/g, " ").trim() : "";
+  if (asked) {
+    const body = `❯ ${clipCells(asked, inner - 2)}`;
+    rows.push({ kind: "asked", text: `  │ ${pad(body)} │`, body });
+  }
+  rows.push({ kind: "bottom", text: `  ╰${"─".repeat(width - 2)}╯` });
+  return rows;
+}
+
+/**
+ * The plan's use as one field, from GET /v1/billing/coding-plan: "plan Pro · credit 7% used" for a plan with credit,
+ * else "plan Pro · month 42% used", the window nearest its limit; "plan Pro" alone when nothing is limited; null when
+ * the platform said nothing of a plan.
+ * @param {any} u
+ */
+export function planField(u) {
+  const cr = u?.credits && typeof u.credits === "object" ? u.credits : null;
+  const name = typeof cr?.plan?.name === "string" ? cr.plan.name.replace(/[\x00-\x1f\x7f-\x9f]/g, "").trim().slice(0, 24) : "";
+  const windows = Array.isArray(cr?.allowance?.windows) ? cr.allowance.windows.filter((/** @type {any} */ w) => Number.isInteger(w?.usedPct) && typeof w?.name === "string" && /^[a-z]{1,12}$/.test(w.name)) : [];
+  // A plan with credit counts in it (the wallet's), as `billing` shows it: its windows only for a plan without (Codex).
+  const credit = cr?.allowance?.credit;
+  const creditPct = credit && typeof credit.usd === "number" && credit.usd > 0 && typeof credit.usedUsd === "number" ? Math.round((credit.usedUsd / credit.usd) * 100) : null;
+  const top = creditPct === null ? windows.sort((/** @type {any} */ a, /** @type {any} */ b) => b.usedPct - a.usedPct)[0] : null;
+  if (!name && !top && creditPct === null) return null;
+  const used = creditPct !== null ? `credit ${Math.max(0, Math.min(999, creditPct))}% used` : top ? `${top.name} ${Math.max(0, Math.min(999, top.usedPct))}% used` : "";
+  return [name ? `plan ${name}` : "plan", used].filter(Boolean).join(" · ");
+}

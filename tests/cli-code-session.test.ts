@@ -225,6 +225,8 @@ test("a session on a terminal: /help, !command sent with the next message, a pas
 test("the status line under the prompt (FOL-269): the conversation, its id and where it runs, broken between fields on a narrow screen; /status line off hides it, for the person", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  // The session box off: this is the status line's own test (the box is tests/cli-code-box.test.ts).
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ box: false }));
   const s = await platform();
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", FOLDRUN_NO_TICKER: "1", COLUMNS: "200", NO_COLOR: "1" });
   try {
@@ -1339,7 +1341,7 @@ test("typing during a turn: ←/→, Home/End, Ctrl-A/Ctrl-E, Backspace and Dele
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   // The status line off: it is drawn under the input during a turn, and this test reads the cursor's place on the input row.
-  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ statusLine: false }));
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ statusLine: false, box: false }));
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", url, "--token", "k"], home, { TERM: "xterm-256color" });
   const pause = (ms = 150) => new Promise((r) => setTimeout(r, ms));
   /** The last whole frame drawn so far whose input line shows `typed`. */
