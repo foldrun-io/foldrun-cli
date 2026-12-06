@@ -449,6 +449,29 @@ export function estimateUsd(/** @type {CostRow} */ row, /** @type {Price} */ car
   return (fresh * p.inputPerMTok + row.cacheWrite * (p.cacheWritePerMTok ?? p.inputPerMTok * 1.25) + row.cacheRead * (p.cacheReadPerMTok ?? p.inputPerMTok * 0.1) + row.output * p.outputPerMTok) * per;
 }
 
+/**
+ * The session so far, for the status line: the share of input read from the cache, what koder was charged or
+ * estimated, and what the same tokens come to at the provider's own list price (the platform's listed price divided
+ * by its margin, `rates.margin`) — an estimate, as Claude Code's own cache use is not known here. A row with no price
+ * is left out of both money figures and counted in `unpriced`.
+ * @param {CostRow[]} rows @param {any} rates
+ */
+export function sessionStats(rows, rates) {
+  const margin = typeof rates?.rates?.margin === "number" && rates.rates.margin >= 1 ? rates.rates.margin : typeof rates?.margin === "number" && rates.margin >= 1 ? rates.margin : 1;
+  const scale = (/** @type {Price} */ c) => ({ ...c, inputPerMTok: c.inputPerMTok / margin, outputPerMTok: c.outputPerMTok / margin, cacheReadPerMTok: c.cacheReadPerMTok == null ? c.cacheReadPerMTok : c.cacheReadPerMTok / margin, cacheWritePerMTok: c.cacheWritePerMTok == null ? c.cacheWritePerMTok : c.cacheWritePerMTok / margin, ...(c.over ? { over: { ...c.over, inputPerMTok: c.over.inputPerMTok / margin, outputPerMTok: c.over.outputPerMTok / margin, cacheReadPerMTok: c.over.cacheReadPerMTok == null ? c.over.cacheReadPerMTok : c.over.cacheReadPerMTok / margin, cacheWritePerMTok: c.over.cacheWritePerMTok == null ? c.over.cacheWritePerMTok : c.over.cacheWritePerMTok / margin } } : {}) });
+  let read = 0, cached = 0, koder = 0, claude = 0, unpriced = 0;
+  for (const r of rows) {
+    read += r.read;
+    cached += r.cacheRead;
+    const card = priceOf(rates, r.model);
+    if (r.costUsd !== undefined) koder += r.costUsd;
+    else if (card) koder += estimateUsd(r, card);
+    if (card) claude += estimateUsd(r, scale(card));
+    else unpriced++;
+  }
+  return { hit: read > 0 ? Math.round((cached / read) * 100) : null, koderUsd: koder, claudeUsd: claude, unpriced, margin };
+}
+
 /** A row's weight where it has no cost at all: its tokens at the usual ratios. */
 const weight = (/** @type {CostRow} */ r) => Math.max(0, r.read - r.cacheRead - r.cacheWrite) + r.cacheWrite * 1.25 + r.cacheRead * 0.1 + r.output * 5;
 

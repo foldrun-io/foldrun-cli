@@ -30,7 +30,7 @@ import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
-import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords } from "./code-cost.mjs";
+import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
@@ -32343,7 +32343,7 @@ async function readCodeMessage(state, completer, s) {
     // Rows that fit the screen as it is, after their indent; none on a screen too narrow for them (Codex).
     const statusRows = () => {
       const w = (process.stdout.columns || 80) - 3;
-      return lineOn && s && w >= 20 ? wrapFields(statusFields(s, { ttlMs: ttl, model: (m) => shortModel(plainText(m)), cost: formatCost }), w).map((r) => (r.startsWith(BYPASS_FIELD) ? `  ${c.red(BYPASS_FIELD)}${c.grey(r.slice(BYPASS_FIELD.length))}` : `  ${c.grey(r)}`)) : [];
+      return lineOn && s && w >= 20 ? wrapFields(statusFields(s, { ttlMs: ttl, model: (m) => shortModel(plainText(m)), cost: formatCost, stats: statusStats(s), live: liveJobs() }), w).map((r) => (r.startsWith(BYPASS_FIELD) ? `  ${c.red(BYPASS_FIELD)}${c.grey(r.slice(BYPASS_FIELD.length))}` : `  ${c.grey(r)}`)) : [];
     };
     const menu = tty && process.stdout.isTTY && process.env.TERM !== "dumb" && Array.isArray(state.slash) ? slashMenu(rl, () => state.slash, () => displayWidth(`${promptLead(s)} ❯ `), statusRows, () => search?.searching === true) : null;
     // The cache's minutes stay true while the prompt waits (Codex): redrawn once a minute.
@@ -32898,6 +32898,20 @@ async function costAccount(/** @type {any} */ s) {
 const accountOfSlot = (/** @type {any} */ s) => (typeof s.keySlot === "string" && s.keySlot.includes("#") ? s.keySlot.slice(s.keySlot.lastIndexOf("#") + 1) : null);
 
 /** Where this conversation's rows are kept: the platform, the account, the project, the agent, the folder and its id. */
+/** The status line's session figures (cache share, koder's cost, the same at the provider's list price), read from the cost ledger; looked up at most once in five seconds. */
+function statusStats(/** @type {any} */ s) {
+  const now = Date.now();
+  if (s.statsAt && now - s.statsAt < 5_000) return s.statsCache ?? null;
+  s.statsAt = now;
+  try {
+    const rows = s.shared ? [] : keptRows(costScope(s)) ?? [];
+    s.statsCache = rows.length ? sessionStats(rows, s.rates ?? null) : null;
+  } catch {
+    s.statsCache = null;
+  }
+  return s.statsCache;
+}
+
 const costScope = (/** @type {any} */ s) => ({ url: String(s.url ?? ""), account: String(accountOfSlot(s) ?? s.costAccount ?? ""), ws: String(s.ws ?? ""), agent: String(s.agent ?? ""), dir: String(s.dir ?? "."), context: String(s.context ?? "") });
 
 /**

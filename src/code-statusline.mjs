@@ -15,10 +15,18 @@ export const BYPASS_FIELD = "BYPASS: nothing is asked";
 /** "5.4k" for 5_412. */
 const k = (/** @type {number} */ n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}k` : String(Math.round(n)));
 
+/** "2 agents · 1 command running", from the live jobs; null when none. @param {{ place: string, agent?: boolean }[] | undefined} live */
+function liveWord(live) {
+  if (!Array.isArray(live) || !live.length) return null;
+  const agents = live.filter((j) => j.agent === true).length;
+  const cmds = live.length - agents;
+  return [agents ? `${agents} ${agents === 1 ? "agent" : "agents"}` : "", cmds ? `${cmds} ${cmds === 1 ? "command" : "commands"}` : ""].filter(Boolean).join(" · ") + " running";
+}
+
 /**
  * The fields, in order of what tells two sessions apart first.
  * @param {any} s the session
- * @param {{ now?: number, ttlMs: number, model?: (m: string) => string, cost?: (usd: number) => string }} o
+ * @param {{ now?: number, ttlMs: number, model?: (m: string) => string, cost?: (usd: number) => string, stats?: { hit: number | null, koderUsd: number, claudeUsd: number, unpriced: number } | null, live?: { place: string, agent?: boolean }[] }} o
  * @returns {string[]}
  */
 export function statusFields(s, o) {
@@ -42,8 +50,13 @@ export function statusFields(s, o) {
     typeof s.effort === "string" && s.effort !== "default" ? `effort ${s.effort}` : null,
     m && Number(m.tokens) > 0 ? `${k(Number(m.tokens))} tokens` : null,
     m && m.stale === true && s.modelChanged !== true ? "cache reset" : m && Number.isFinite(m.at) && s.modelChanged !== true ? (now - m.at < o.ttlMs ? `cache ${Math.max(1, Math.round((o.ttlMs - (now - m.at)) / 60_000))}m left` : "cache expired") : null,
+    // How much of what the model read this session came from the cache (koder-context-plan Part 1).
+    o.stats && o.stats.hit !== null ? `${o.stats.hit}% cached` : null,
     side === "local" ? "this computer" : "cloud",
-    Number(s.costUsd) > 0 && o.cost ? o.cost(Number(s.costUsd)) : null,
+    // What this session cost on koder, and what the same tokens come to at the provider's list price (an estimate).
+    o.stats && o.cost && o.stats.koderUsd > 0 ? `koder ${o.cost(o.stats.koderUsd)}` : Number(s.costUsd) > 0 && o.cost ? o.cost(Number(s.costUsd)) : null,
+    o.stats && o.cost && o.stats.claudeUsd > 0 ? `≈ ${o.cost(o.stats.claudeUsd)} at Claude Code's prices${o.stats.unpriced ? " (some turns unpriced)" : ""}` : null,
+    liveWord(o.live),
   ];
   return f.filter((x) => typeof x === "string" && x.length > 0).map((x) => String(x).replace(/[\x00-\x1f\x7f-\x9f]/g, ""));
 }
