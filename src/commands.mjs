@@ -12718,7 +12718,8 @@ async function filesForTurn(s, line, dir) {
   if (!found.length) return line;
   /** Images to send as they are (FOL-268): on this computer, where the person's turn carries them. @type {Array<{ data: string, mediaType: string, name: string }>} */
   const images = [];
-  const say = (/** @type {string} */ t) => console.log(`  ${c.dim(t)}`);
+  // Through the brand sweep, which also takes keepData's marks off the file names (CI).
+  const say = (/** @type {string} */ t) => console.log(`  ${c.dim(sessionWords(t))}`);
   /** @type {string[]} */
   const blocks = [];
   let only = 0;
@@ -24459,7 +24460,7 @@ async function replyToSenders(/** @type {any} */ s, /** @type {any[]} */ carried
  * platform without the route (older) leaves them to this session's memory.
  * @returns {Promise<{ taken: any[], hold: string | null }>}
  */
-async function holdLocalMessages(/** @type {any} */ s, /** @type {any[]} */ fresh, say = (/** @type {string} */ line) => console.log(line)) {
+async function holdLocalMessages(/** @type {any} */ s, /** @type {any[]} */ fresh, say = (/** @type {string} */ line) => console.log(sessionWords(line))) {
   try {
     const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages/take`, { method: "POST", body: JSON.stringify({ ids: fresh.map((m) => m.id) }) });
     const ids = new Set((Array.isArray(got?.taken) ? got.taken : []).map((/** @type {any} */ m) => m?.id));
@@ -32540,11 +32541,14 @@ const MESSAGE_POLL_MS = () => Math.max(200, Number(process.env.FOLDRUN_CODE_MESS
  * new one once, with who sent it and how it comes in (FOL-305). Nothing from a session the person has not trusted
  * is included here — the turn asks. From a trusted one: `onDue` (an idle prompt) may start a turn for them,
  * `during` (a running turn) holds them to hand to the agent at its next step. Returns the stop.
- * @param {any} s @param {(line: string) => void} say
+ * @param {any} s @param {(line: string) => void} sayRaw
  * @param {{ silent?: () => void, onDue?: (due: any[]) => boolean, during?: (trusted: any[]) => Promise<void>, turn?: boolean, tick?: () => void }} [o]
  */
-function watchMessages(s, say, o = {}) {
+function watchMessages(s, sayRaw, o = {}) {
   if (!s?.url || !s?.ws || !s?.context || s.headless) return undefined;
+  // Its lines go to the prompt's own writer, not through the session's `say`: brand them here, which also takes
+  // the marks off the sender and preview (keepData) — they reached the screen as ^A…^B before (CI).
+  const say = (/** @type {string} */ line) => sayRaw(sessionWords(line));
   let busy = false;
   let stopped = false;
   const look = async () => {

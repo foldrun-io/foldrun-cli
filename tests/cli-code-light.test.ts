@@ -106,14 +106,17 @@ const CEILING = {
   // 5 Dec 2026: 66 → 67. Crash reports (#590, src/code-feedback.mjs) load at the session's start on purpose: a crash
   // is written down synchronously in uncaughtExceptionMonitor, and a writer imported only then runs after the process
   // has already exited (Codex measured it), so the report would be lost.
-  idle: { modules: 67, heapMb: 40, rssMb: 160 },
+  // 7 Dec 2026: 67 → 69. koder's brand words (src/brand-words.mjs, what a CloudAgent person reads; slice D, #639)
+  // and the verb list it reads (src/koder-args.mjs) load at the start; CI's idle count went to 69.
+  idle: { modules: 69, heapMb: 40, rssMb: 160 },
   // 4 Dec 2026: 80 → 82. koder's site (src/site.mjs, 253 lines, nothing new under it) is read by
   // commands.mjs; CI's turn count went to 81. Still nothing of NEVER below.
   // 5 Dec 2026: 82 → 83. The same crash-report writer (#590, src/code-feedback.mjs), loaded at the session's start
   // (see idle), is counted after a turn too.
   // 6 Dec 2026: 83 → 84. core 45.1.0's output spool (dist/output-spool.js), imported by engine-tools: a turn's Bash
   // keeps a long output whole (koder-context-plan Part 2). CI's turn count went to 84. Still nothing of NEVER below.
-  turn: { modules: 84, heapMb: 60, rssMb: 200 },
+  // 7 Dec 2026: 84 → 86. The same two (slice D, see idle).
+  turn: { modules: 86, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];
