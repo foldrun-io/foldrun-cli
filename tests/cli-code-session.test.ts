@@ -1303,6 +1303,8 @@ test("typing during a turn: ←/→, Home/End, Ctrl-A/Ctrl-E, Backspace and Dele
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  // The status line off: it is drawn under the input during a turn, and this test reads the cursor's place on the input row.
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ statusLine: false }));
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", url, "--token", "k"], home, { TERM: "xterm-256color" });
   const pause = (ms = 150) => new Promise((r) => setTimeout(r, ms));
   /** The last whole frame drawn so far whose input line shows `typed`. */

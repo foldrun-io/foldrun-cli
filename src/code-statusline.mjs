@@ -24,9 +24,23 @@ function liveWord(live) {
 }
 
 /**
+ * "session: koder $0.196 · Claude Code $0.163": koder's charge, then the same tokens at the list price — Claude
+ * Code's where every call was on Anthropic's models, else the providers' own. "≈" in front: one is an estimate.
+ * Null when there is nothing charged yet.
+ * @param {string} what @param {{ koderUsd: number, claudeUsd: number, unpriced: number, claudeOnly?: boolean, fromPlatform?: boolean }} x
+ * @param {(usd: number) => string} cost
+ */
+function moneyField(what, x, cost) {
+  if (!(x.koderUsd > 0)) return null;
+  const est = x.fromPlatform === true ? "" : "≈ ";
+  const list = x.claudeUsd > 0 ? ` · ${x.claudeOnly === false ? "list price" : "Claude Code"} ${cost(x.claudeUsd)}${x.unpriced ? " (some unpriced)" : ""}` : "";
+  return `${est}${what}: koder ${cost(x.koderUsd)}${list}`;
+}
+
+/**
  * The fields, in order of what tells two sessions apart first.
  * @param {any} s the session
- * @param {{ now?: number, ttlMs: number, model?: (m: string) => string, cost?: (usd: number) => string, stats?: { hit: number | null, koderUsd: number, claudeUsd: number, unpriced: number, claudeOnly?: boolean } | null, live?: { place: string, agent?: boolean }[] }} o
+ * @param {{ now?: number, ttlMs: number, model?: (m: string) => string, cost?: (usd: number) => string, stats?: { hit: number | null, koderUsd: number, claudeUsd: number, unpriced: number, claudeOnly?: boolean, fromPlatform?: boolean, last?: { koderUsd: number, claudeUsd: number, unpriced: number, claudeOnly?: boolean, fromPlatform?: boolean } } | null, live?: { place: string, agent?: boolean }[] }} o
  * @returns {string[]}
  */
 export function statusFields(s, o) {
@@ -53,9 +67,10 @@ export function statusFields(s, o) {
     // How much of what the model read this session came from the cache (koder-context-plan Part 1).
     o.stats && o.stats.hit !== null ? `${o.stats.hit}% cached` : null,
     side === "local" ? "this computer" : "cloud",
-    // What this session cost on koder, and what the same tokens come to at the provider's list price (an estimate).
-    o.stats && o.cost && o.stats.koderUsd > 0 ? `koder ${o.cost(o.stats.koderUsd)}` : Number(s.costUsd) > 0 && o.cost ? o.cost(Number(s.costUsd)) : null,
-    o.stats && o.cost && o.stats.claudeUsd > 0 ? `≈ ${o.cost(o.stats.claudeUsd)} at ${o.stats.claudeOnly === false ? "the providers' list prices" : "Claude Code's prices"}${o.stats.unpriced ? " (some turns unpriced)" : ""}` : null,
+    // The last request and the session: what koder charged, and what Claude Code would pay for the same tokens at
+    // Anthropic's list price (owner, 6 Dec 2026). The platform's own figures where it gave them; "≈" marks an estimate.
+    o.stats?.last && o.cost ? moneyField("this request", o.stats.last, o.cost) : null,
+    o.stats && o.cost && o.stats.koderUsd > 0 ? moneyField("session", o.stats, o.cost) : Number(s.costUsd) > 0 && o.cost ? o.cost(Number(s.costUsd)) : null,
     liveWord(o.live),
   ];
   return f.filter((x) => typeof x === "string" && x.length > 0).map((x) => String(x).replace(/[\x00-\x1f\x7f-\x9f]/g, ""));
