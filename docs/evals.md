@@ -221,7 +221,7 @@ differ.
 
 It runs on the platform and can take as long as its runs do; leave the page
 and come back. From the CLI: `foldrun eval compare <eval> --models
-fast,default,max --to <workspace>` (`--models fast:low,max:high` for
+haiku,sonnet,opus --to <workspace>` (`--models haiku:low,opus:high` for
 efforts, `--agent <name>`, `--repeat 3`, `--max-usd 10`; `--list` and `--run
 <id>` read the kept ones). The API is `POST …/evals/<eval>/compare`, then
 `GET …/compare?run=<id>`. A grader (`trigger: runs`) has no cases, so it
