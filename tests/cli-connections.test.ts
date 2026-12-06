@@ -57,3 +57,11 @@ test("--in: the ways in, every project for the account, one project for the work
   assert.match(one.out, /email\s+inbox/);
   assert.doesNotMatch(one.out, /desk/);
 });
+
+test("workspace connections --in for a project not in the answer is an error", async () => {
+  const s = await serve({ "/v1/account/ways-in": () => ways });
+  const r = await at(s.url, "workspace", "connections", "--to", "nope", "--in");
+  s.close();
+  assert.equal(r.code, 1);
+  assert.match(r.out, /no project nope/);
+});

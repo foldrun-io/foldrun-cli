@@ -37457,6 +37457,10 @@ async function connectionsCmd(url, flags, ws) {
   if (flags.in === true) {
     const w = await remoteCall(url, flags, "/v1/account/ways-in");
     const projects = (w.projects ?? []).filter((p) => ws === null || p.project === ws);
+    if (ws !== null && !projects.length) {
+      console.error(`  no project ${ws} that you may see`);
+      return 1;
+    }
     if (flags.json === true) {
       console.log(JSON.stringify({ ...w, projects }, null, 2));
       return 0;
@@ -37475,7 +37479,7 @@ async function connectionsCmd(url, flags, ws) {
     console.log();
     return 0;
   }
-  const v = await remoteCall(url, flags, ws === null ? "/v1/account/connections" : `/v1/workspaces/${enc(ws)}/connections`);
+  const v = ws === null ? await remoteCall(url, flags, "/v1/account/connections") : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/connections`);
   if (flags.json === true) {
     console.log(JSON.stringify(v, null, 2));
     return 0;
