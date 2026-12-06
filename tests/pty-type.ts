@@ -7,6 +7,9 @@ import type { ChildProcess } from "node:child_process";
 
 export function typer(child: ChildProcess) {
   let queue: Promise<void> = Promise.resolve();
+  // A write that was queued when the child was killed fails later with EPIPE, as an 'error' event on the
+  // stream, not a throw: without a listener it ends the test run (6 Dec 2026, cli-code-session-3 on main).
+  child.stdin?.on("error", () => {});
   const write = (s: string) => {
     const w = child.stdin;
     if (!w || w.destroyed || !w.writable) return;
