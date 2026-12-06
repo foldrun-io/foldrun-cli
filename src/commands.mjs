@@ -28311,22 +28311,27 @@ async function codeLocalTurn(s, text) {
     if (/** @type {any} */ (err)?.code === "messages_gone") throw err;
     // An unanswered follow-up goes back to the prompt; what came before it
     // was a whole exchange, and is kept whole (Codex).
+    // The reason is kept in the saved conversation as well as shown (FOL-361): a later read, a `continue` or the
+    // person asking "are you stopped?" can tell why. The same words the screen gets, once (the relay's stall and the
+    // billing state are read once).
+    const said = engineModelError(err, s);
+    const why = cancel.asked ? "" : plainText(said ?? explain(err)).replace(/\s+/g, " ").trim().slice(0, 300);
+    const ending = failedTurnEnding(why);
     const gaveBack = giveBackUnanswered();
     if (historyAtStart && turnSoFar.length) {
       // What was asked and answered on the way is kept: a message sent into
       // the turn and its answer included (Codex).
-      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: turnSoFar, compacted, done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}(this turn did not finish)` }));
+      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: turnSoFar, compacted, done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
       saveEngineConversation(s, s.localHistory);
     } else if (compacted) {
       // Compacted before it failed: the summary was paid for and is kept;
       // the compacted conversation ends on a user turn, the note answers it.
-      s.localHistory = trimConversation([...compacted, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}(this turn did not finish)` }] }]);
+      s.localHistory = trimConversation([...compacted, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }] }]);
       saveEngineConversation(s, s.localHistory);
     } else if (s.localHistory) {
-      s.localHistory = trimConversation([...s.localHistory, { role: "user", content: [{ type: "text", text }] }, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}(this turn did not finish)` }] }]);
+      s.localHistory = trimConversation([...s.localHistory, { role: "user", content: [{ type: "text", text }] }, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }] }]);
       saveEngineConversation(s, s.localHistory);
     }
-    const said = engineModelError(err, s);
     if (!cancel.asked) console.log(`  ${c.red("✗")} ${plainText(said ?? explain(err))}\n`);
   } finally {
     tt.end(ttHow === "ok" && cancel.asked ? "stopped" : ttHow, ttErr);
@@ -28501,6 +28506,11 @@ export function cloudTurnWhy(run) {
   const one = plainText(text).replace(/\s+/g, " ").trim();
   if (one) return one.length > 300 ? `${one.slice(0, 299)}…` : one;
   return run?.status && run.status !== "failed" ? `the run ended ${plainText(String(run.status))}` : null;
+}
+
+/** The line a turn that did not finish leaves in the saved conversation, with its reason when there is one (FOL-361). */
+export function failedTurnEnding(/** @type {string} */ why) {
+  return `(this turn did not finish${why ? `: ${why}` : ""})`;
 }
 
 /**

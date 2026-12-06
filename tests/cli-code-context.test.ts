@@ -1031,6 +1031,12 @@ test("a turn that did not finish always says why (FOL-426): the engine's own err
   assert.match(turnEndReason(undefined), /no result/);
 });
 
+test("a turn that threw keeps its reason in the saved conversation, not only on the screen (FOL-361)", async () => {
+  const { failedTurnEnding } = await import("../src/commands.mjs");
+  assert.equal(failedTurnEnding("the model endpoint answered 503: overloaded"), "(this turn did not finish: the model endpoint answered 503: overloaded)");
+  assert.equal(failedTurnEnding(""), "(this turn did not finish)", "stopped by the person: no reason to give");
+});
+
 test("a trust names a conversation and holds only for the sign-in it is pinned to; never in a script's turn (FOL-345)", async () => {
   const { trustedOf, pinTrust, isReplyMessage, replyText, REPLY_LEAD } = await import("../src/commands.mjs");
   const s: any = { context: "code-me", trusted: [{ context: "code-a" }] };
