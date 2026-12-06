@@ -1065,6 +1065,10 @@ test("frontmatterModel reads model: as YAML does, without a parser for the usual
   assert.equal(frontmatterModel("\uFEFF---\nmodel: opus\n---\n"), "opus", "a byte-order mark");
   assert.equal(read("model: 42"), null, "a number is no model");
   assert.equal(read("model: 2026-12-06"), null, "nor a date");
+  assert.equal(read('description: "one\nmodel: opus\nthree"'), null, "a line inside a quoted value is no key");
+  assert.equal(read("model: 1e3"), null);
+  assert.equal(read("model: 0b101"), null);
+  assert.equal(read('model: "4o"'), "4o", "a quoted id starting with a digit");
 });
 
 test("catalogModel: families and pins pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {

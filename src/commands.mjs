@@ -22484,22 +22484,22 @@ export function frontmatterModel(/** @type {string} */ text) {
   text = String(text).replace(/^\uFEFF/, "");
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
   if (!fm) return null;
-  // The usual line, read here so an idle session loads no YAML parser: one
-  // model: key at the start of a line, one plain word (quoted or not), a
-  // comment only after a space, no YAML word (null, true…), and the next
-  // line that says anything not indented under it. Anything else is read
-  // by the parser, as the platform reads it (Codex r2–r3, FOL-753).
-  const lines = fm.split(/\r?\n/);
-  const keys = lines.filter((l) => /^[ \t]*["']?model["']?[ \t]*:/.test(l)).length;
-  if (keys === 0 && !/model/.test(fm)) return null;
-  const at = lines.findIndex((l) => /^["']?model["']?[ \t]*:/.test(l));
-  if (keys === 1 && at >= 0) {
-    const m = /^["']?model["']?[ \t]*:[ \t]*(["']?)([A-Za-z0-9][\w./@:-]*)\1[ \t]*(?:[ \t]#.*)?$/.exec(lines[at]);
-    const next = lines.slice(at + 1).find((l) => l.trim() !== "");
-    // Unquoted, YAML may read it as something else: null, true, a number, a date.
-    const yamlWord = m && !m[1] && (/^(?:null|true|false|yes|no|on|off|y|n)$/i.test(m[2]) || !/[A-Za-z]/.test(m[2]) || /^0[xo]/i.test(m[2]) || /^\d{4}-\d\d-\d\d/.test(m[2]));
-    if (m && !yamlWord && !m[2].endsWith(":") && !(next !== undefined && /^[ \t]/.test(next))) return m[2];
-  }
+  // Read here, without a YAML parser (koder's idle start stays light), only
+  // when the whole block is plain: every line a comment or a one-line
+  // `key: value` at the start of the line — nothing indented, no quote,
+  // bracket or brace left open, no block, anchor, alias or tag — and model:
+  // a plain word that starts with a letter and is no YAML word. Anything
+  // else is read by the parser, as the platform reads it (Codex r2–r5,
+  // FOL-753).
+  const lines = fm.split(/\r?\n/).filter((l) => l.trim() !== "");
+  const ONE_LINE = /^[A-Za-z_][\w-]*[ \t]*:(?:[ \t]+(?:"[^"\\]*"|'[^']*'|\[[^\[\]]*\]|\{[^{}]*\}|[^\s"'|>&*!\[{#%@`][^#]*?))?[ \t]*(?:[ \t]#.*)?$/;
+  const plainBlock = lines.every((l) => /^#/.test(l) || ONE_LINE.test(l));
+  if (plainBlock) {
+    const at = lines.filter((l) => /^model[ \t]*:/.test(l));
+    if (at.length === 0) return null;
+    const m = at.length === 1 ? /^model[ \t]*:[ \t]*(["']?)([A-Za-z][\w./@:-]*)\1[ \t]*(?:[ \t]#.*)?$/.exec(at[0]) : null;
+    if (m && (m[1] || !/^(?:null|true|false|yes|no|on|off|y|n)$/i.test(m[2])) && !m[2].endsWith(":")) return m[2];
+  } else if (!/model/.test(fm)) return null;
   try {
     const matter = /** @type {any} */ (createRequire(import.meta.url)("gray-matter"));
     const v = matter(text, {}).data?.model;
