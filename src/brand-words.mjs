@@ -84,7 +84,11 @@ export function brandWords(text, brand) {
     if (word.startsWith("code")) return word === "code" ? "koder" : "koder ";
     return PLATFORM_VERBS.has(word) ? `koder ${word}` : m;
   });
+  // `account model use foldrun --provider <p>` takes the brand's id as the same value (commands.mjs).
+  t = t.replace(/\buse foldrun(?= --provider)/g, `use ${brand.id}`);
   t = t.replace(/`foldrun`/g, "`koder`");
+  // The program before a flag or a placeholder (`foldrun --version`, `foldrun <command> --help`): koder.
+  t = t.replace(/(?<![\w./@-])foldrun(?= --?[a-z]| <[a-z])/g, "koder");
   // The program by its number or its updates: koder's.
   t = t.replace(/(?<![\w./@-])foldrun(?= \d+\.\d+\.\d+| updated\b)/g, "koder").replace(/\b(latest|this|the installed|installed) foldrun\b(?![\w./-])/g, "$1 koder");
   // The MCP servers an app is told to add: koder's names, as cloudagent.ir's setup adds them.
@@ -99,7 +103,12 @@ export function brandWords(text, brand) {
 
 /** Commands whose output is not koder's own words (data, a file, a reply, a protocol): never rewritten. */
 export const NOT_OWN_WORDS = Object.freeze(
-  new Set(["code", "mcp", "api", "source", "storage", "text", "extract", "export", "logs", "report", "talk", "assistant", "ai", "library", "find", "sessions", "message", "browser", "snapshot", "pull", "history", "answer"]),
+  new Set([
+    "code", "mcp", "api", "source", "storage", "text", "extract", "export", "logs", "report", "talk", "assistant", "ai", "library", "find", "sessions",
+    "message", "browser", "snapshot", "pull", "history", "answer",
+    // They print what a tool, a flow, an agent or a run answered (Codex): the platform's data, not koder's words.
+    "tool", "invoke", "run", "agent", "eval", "rerun", "wait", "runs", "inbox", "issues", "proposals",
+  ]),
 );
 
 /**

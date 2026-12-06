@@ -24,8 +24,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
+// --from <dir>: pack that checkout (the commit a tag names), not this one (release.yml, Codex).
+const fromAt = args.indexOf("--from");
+const ROOT = path.resolve(fromAt >= 0 && args[fromAt + 1] ? args[fromAt + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
 const outAt = args.indexOf("--out");
 const OUT = path.resolve(outAt >= 0 && args[outAt + 1] ? args[outAt + 1] : path.join(ROOT, "dist-koder"));
 

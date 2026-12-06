@@ -101,13 +101,17 @@ const LOOPBACK_SOURCE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/[A-Z
 const installFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).config), "install.json");
 
 /** What the installer recorded, when it names an approved source: { source, prefix? }; else null (npm). */
-export function bundleInstall(env = process.env) {
+export function bundleInstall(env = process.env, pkgRoot = PKG_ROOT) {
   const j = readJson(installFile(env));
   const source = typeof j.source === "string" ? j.source.replace(/\/+$/, "") : "";
   const test = env.FOLDRUN_TEST_UPDATE_SOURCE;
   const ok = UPDATE_SOURCES.includes(source) || (typeof test === "string" && test.replace(/\/+$/, "") === source && LOOPBACK_SOURCE.test(source));
-  if (!ok) return null;
-  return { source, ...(typeof j.prefix === "string" && path.isAbsolute(j.prefix) ? { prefix: j.prefix } : {}) };
+  if (!ok || typeof j.prefix !== "string" || !path.isAbsolute(j.prefix)) return null;
+  // The record is the copy the installer put in its prefix: another copy on this computer (an npm global
+  // one) sharing the config folder keeps updating from npm (Codex).
+  const prefix = j.prefix;
+  if (![path.join(prefix, "lib", "node_modules", "foldrun"), path.join(prefix, "node_modules", "foldrun")].some((d) => copyId(d) === copyId(pkgRoot))) return null;
+  return { source, prefix };
 }
 
 /** Where release notes and errors say a version comes from: the source's host, or npm. */
@@ -117,14 +121,21 @@ export const sourceName = (env = process.env) => {
 };
 
 /** A small script node runs to fetch one URL: no redirect followed (the site answers itself), a size
- *  limit, bytes to a file (printing their sha256) or text to stdout. */
+ *  limit counted as the bytes arrive (Codex), bytes to a file (printing their sha256) or text to stdout. */
 const FETCH_ONE = `const [url, out, max] = process.argv.slice(1);
 const res = await fetch(url, { redirect: "error", headers: { accept: out ? "application/octet-stream" : "application/json" } });
 if (res.status !== 200) { console.error("HTTP " + res.status + " from " + new URL(url).host); process.exit(1); }
-const buf = Buffer.from(await res.arrayBuffer());
-if (buf.length > Number(max)) { console.error("too large"); process.exit(1); }
-if (out) { (await import("node:fs")).writeFileSync(out, buf, { mode: 0o600, flag: "wx" }); console.log((await import("node:crypto")).createHash("sha256").update(buf).digest("hex")); }
-else process.stdout.write(buf.toString("utf8"));`;
+const fs = await import("node:fs"), hash = (await import("node:crypto")).createHash("sha256");
+const fd = out ? fs.openSync(out, "wx", 0o600) : null;
+const parts = [];
+let size = 0;
+for await (const chunk of res.body ?? []) {
+  size += chunk.length;
+  if (size > Number(max)) { console.error("too large"); if (fd !== null) { fs.closeSync(fd); fs.rmSync(out, { force: true }); } process.exit(1); }
+  if (fd !== null) { fs.writeSync(fd, chunk); hash.update(chunk); } else parts.push(chunk);
+}
+if (fd !== null) { fs.closeSync(fd); console.log(hash.digest("hex")); }
+else process.stdout.write(Buffer.concat(parts).toString("utf8"));`;
 
 /** GET `url` in a child (this module is synchronous), bounded; to `out` when given. */
 function fetchOne(/** @type {string} */ url, /** @type {string} */ out, /** @type {number} */ max, /** @type {number} */ timeoutMs) {
@@ -631,8 +642,7 @@ function npm(/** @type {string[]} */ args, /** @type {number} */ timeoutMs, env 
 export function isGlobalInstall(pkgRoot = PKG_ROOT, env = process.env) {
   if (!npmShaped(pkgRoot)) return false;
   // A site's installer may have used a prefix of its own (npm's global folder was not writable).
-  const b = bundleInstall(env);
-  if (b?.prefix && [path.join(b.prefix, "lib", "node_modules", "foldrun"), path.join(b.prefix, "node_modules", "foldrun")].some((d) => copyId(d) === copyId(pkgRoot))) return true;
+  if (bundleInstall(env, pkgRoot)) return true;
   const root = npm(["root", "-g"], 20_000, env);
   if (!root.ok || !root.out) return false;
   return copyId(path.join((root.out.split("\n").pop() ?? "").trim(), "foldrun")) === copyId(pkgRoot);
@@ -749,7 +759,7 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
     const tmp = path.join(root, `.staging-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
     try {
       fs.mkdirSync(tmp, { mode: 0o700 });
-      const b = bundleInstall(env);
+      const b = bundleInstall(env, pkgRoot);
       let spec = `foldrun@${version}`;
       if (b) {
         // The site's own package: koder.json again (the version asked for, its file and sha256), the file
@@ -821,7 +831,7 @@ function checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun }) 
     const now = new Date().toISOString();
     const prev = readState(env, pkgRoot);
     const save = (/** @type {Record<string, any>} */ s) => writeState(s, env, pkgRoot);
-    const b = bundleInstall(env);
+    const b = bundleInstall(env, pkgRoot);
     const m = b ? bundleManifest(b.source) : null;
     const view = m ? ("error" in m ? { ok: false, out: "", err: m.error } : { ok: true, out: m.version, err: "" }) : npm(["view", "foldrun@latest", "version"], 30_000, env);
     if (!view.ok) {

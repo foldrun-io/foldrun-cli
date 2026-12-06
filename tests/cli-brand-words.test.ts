@@ -13,9 +13,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { brandWords, foldKoderEnv, ownWordsCommand, KODER_ENV } from "../src/brand-words.mjs";
-import { BRANDS, brandLive, knownLive, envSiteUrl, wordsBrand, recordInstall, readSavedSite } from "../src/site.mjs";
+import { BRANDS, brandLive, knownLive, liveKnown, NOT_LIVE_TTL_MS, envSiteUrl, wordsBrand, recordInstall, readSavedSite } from "../src/site.mjs";
+import { bundleInstall } from "../src/self-update.mjs";
 import { BRAND_APIS, DASHBOARDS, FRONTS, groupOf, modelOrigin, approved } from "../src/routes.mjs";
 import { PLATFORM_VERBS } from "../src/koder-args.mjs";
 import { STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine } from "../src/claude-route.mjs";
@@ -93,6 +94,13 @@ test("brandWords: foldrun's text is returned as it is, CloudAgent's says CloudAg
   assert.equal(brandWords("Co-Authored-By: koder <noreply@foldrun.io> · Generated with [koder](https://foldrun.io) from foldrun.io", CA), "Co-Authored-By: koder <noreply@cloudagent.ir> · Generated with [koder](https://cloudagent.ir) from cloudagent.ir");
 });
 
+test("brandWords: the program before a flag is koder, and a value the parser takes is the brand's id (Codex)", () => {
+  assert.equal(brandWords("foldrun --version · `foldrun <command> --help` · use foldrun --provider <p>", CA), "koder --version · `koder <command> --help` · use cloudagent --provider <p>");
+  assert.equal(ownWordsCommand("tool", []), false, "a tool's answer is its own");
+  assert.equal(ownWordsCommand("invoke", ["--wait"]), false, "a flow's result is its own");
+  assert.equal(ownWordsCommand("tool", ["--help"]), true);
+});
+
 test("brandWords keeps what is a path, a package, a header, a value or a platform address", () => {
   const keep = '~/.foldrun/credentials.json .foldrun/check-baseline.json @foldrun/core foldrun-cli FOLDRUN_DATA X-Foldrun-Delivery Foldrun-Version library "foldrun" https://api.foldrun.io https://dash.foldrun.io/keys d3c69doqudkyqv.cloudfront.net';
   assert.equal(brandWords(keep, CA), keep);
@@ -147,6 +155,57 @@ test("CloudAgent is live only when its own API says it is itself; until then KOD
     assert.equal(knownLive("cloudagent", env), true);
     assert.equal(envSiteUrl({ ...env, KODER_SITE: "cloudagent.ir" }), "https://api.cloudagent.ir");
     assert.equal(knownLive("cloudagent", env, Date.now() + 8 * 86_400_000), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a kept 'not live' answer is asked again within the hour; a live one within the week (Codex)", async () => {
+  const home = tmp("koder-live2-");
+  try {
+    const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
+    assert.equal(liveKnown("cloudagent", env), false, "nothing kept: ask");
+    await brandLive("cloudagent", { fetchImpl: (async () => new Response("{}", { status: 403 })) as unknown as typeof fetch, env });
+    assert.equal(liveKnown("cloudagent", env), true);
+    assert.equal(liveKnown("cloudagent", env, Date.now() + NOT_LIVE_TTL_MS + 1000), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("install.json is followed only by the copy the installer put in its prefix, and only to a built-in site (Codex)", () => {
+  const home = tmp("koder-bundle-");
+  try {
+    const prefix = path.join(home, "p");
+    const ours = path.join(prefix, "lib", "node_modules", "foldrun");
+    fs.mkdirSync(ours, { recursive: true });
+    const elsewhere = path.join(home, "npm-global", "lib", "node_modules", "foldrun");
+    fs.mkdirSync(elsewhere, { recursive: true });
+    const env = { FOLDRUN_HOME: home };
+    recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/koder", prefix, version: "1.0.0" }, env);
+    assert.deepEqual(bundleInstall(env, ours), { source: "https://cloudagent.ir/koder", prefix });
+    assert.equal(bundleInstall(env, elsewhere), null);
+    recordInstall({ site: "cloudagent.ir", source: "https://evil.example/koder", prefix, version: "1.0.0" }, env);
+    assert.equal(bundleInstall(env, ours), null);
+    // KODER_HOME is where the installer records, as koder will read it.
+    const kh = tmp("koder-kh-");
+    recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/koder", prefix, version: "1.0.0" }, { KODER_HOME: kh });
+    assert.equal(readSavedSite({ FOLDRUN_HOME: kh })?.brand, "cloudagent");
+    fs.rmSync(kh, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("install.sh --site cloudagent.ir fails when the site's installer cannot be fetched, never runs an empty one (Codex)", { skip: process.platform === "win32" }, () => {
+  const home = tmp("koder-fetchfail-");
+  try {
+    const bin = path.join(home, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "curl"), "#!/bin/sh\nexit 6\n", { mode: 0o755 });
+    const r = spawnSync("sh", [path.join(ROOT, "scripts/install.sh"), "--site", "cloudagent.ir"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FOLDRUN_HOME: home } });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /could not be fetched/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

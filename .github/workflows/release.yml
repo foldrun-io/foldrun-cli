@@ -102,7 +102,7 @@ jobs:
           fi
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.what.outputs.go == 'true'
+        if: steps.what.outputs.go == 'true' || steps.what.outputs.repair != ''
         with:
           node-version: "22"
           registry-url: https://registry.npmjs.org
@@ -184,9 +184,15 @@ jobs:
       # registry — what cloudagent.ir serves under its own name (owner, 6 Dec 2026: npm is unreliable
       # from Iran). Attached to this release as koder-<v>.tgz and koder.json; the site's Worker reads
       # releases/latest/download/koder.json and the file it names. Built from the same tree npm got.
+      # From the commit the tag names (TAGSHA when this run only tags what npm already has), so the site
+      # serves the same code as npm and the tag (Codex).
       - name: koder's package for sites without npm
         if: steps.what.outputs.go == 'true'
-        run: node scripts/bundle.mjs --out dist-koder
+        env:
+          TAGSHA: ${{ steps.what.outputs.tagsha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/at-tag" "${TAGSHA:-HEAD}"
+          node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
 
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         if: steps.what.outputs.go == 'true'
@@ -212,7 +218,10 @@ jobs:
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" { on = 1; next } on && /^## \[/ { exit } on { print }' CHANGELOG.md > RELEASE_NOTES.md
           [ -s RELEASE_NOTES.md ] || echo "See CHANGELOG.md." > RELEASE_NOTES.md
           pre=""; case "$v" in *-*) pre="--prerelease" ;; esac
-          gh release create "$T" --verify-tag --title "$T" --notes-file RELEASE_NOTES.md $pre
+          # koder's package too, from the tagged commit: the site reads the latest release's (Codex).
+          git worktree add --detach "$RUNNER_TEMP/at-tag" "$T"
+          node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
+          gh release create "$T" --verify-tag --title "$T" --notes-file RELEASE_NOTES.md $pre "dist-koder/koder-$v.tgz" dist-koder/koder.json
 
       # Whatever landed on main while this published was skipped by
       # release-pr.yml ("a release in flight"): draft it now (Codex review).

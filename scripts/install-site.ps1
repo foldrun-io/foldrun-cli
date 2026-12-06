@@ -23,7 +23,9 @@ function Fail([string]$Message) {
 if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm -ErrorAction SilentlyContinue)) {
   Fail "koder needs Node.js 22 or newer, with npm (https://nodejs.org) - install it, then run this again"
 }
-$major = [int](node -p 'process.versions.node.split(".")[0]')
+# From `node --version` (v22.1.0): Windows PowerShell 5.1 strips double quotes from a native command's
+# arguments, so no JavaScript is passed on the command line.
+$major = [int](((node --version) -replace '^v', '').Split('.')[0])
 if ($major -lt 22) { Fail "koder needs Node.js 22 or newer; this is $(node --version) - update it, then run this again" }
 
 $from = if ($env:KODER_INSTALL_FROM) { $env:KODER_INSTALL_FROM.TrimEnd("/") } else { "$SiteUrl/koder" }
@@ -55,14 +57,16 @@ try {
   if (-not $main) { Fail "koder was installed, but its program is not where npm puts it ($prefix) - run this again" }
   $pkg = Split-Path (Split-Path $main)
   $record = @'
-const [pkg, site, source, prefix, version] = process.argv.slice(1);
+const [pkg, site, source, prefix, version] = process.argv.slice(2);
 const { pathToFileURL } = await import("node:url");
 const path = await import("node:path");
 const { recordInstall } = await import(pathToFileURL(path.join(pkg, "src", "site.mjs")).href);
 const at = recordInstall({ site, source, prefix, version });
 console.log("koder belongs to " + site);
 '@
-  node --input-type=module -e $record "$pkg" "$Site" "$SiteUrl/koder" "$prefix" "$version"
+  $recordFile = Join-Path $work "record.mjs"
+  Set-Content -Path $recordFile -Value $record -Encoding ASCII
+  node $recordFile "$pkg" "$Site" "$SiteUrl/koder" "$prefix" "$version"
   if ($LASTEXITCODE -ne 0) { Fail "koder was installed, but the site could not be saved" }
 
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

@@ -218,6 +218,9 @@ const [, , command, ...rest] = process.argv;
 // errors, sign-in, doctor, update notices, a verb's own lines. Not a command whose output is data, a
 // reply or a protocol (`code` brands its own lines itself), nor JSON. foldrun: nothing changes.
 if (ownWordsCommand(command, rest)) brandStreams(WORDS);
+// KODER_SITE names a brand whose live answer is missing or old: ask now, without a credential, so the
+// address a key goes to (src/site.mjs envSiteUrl) is today's (no answer kept: foldrun's, as before).
+if (process.env.KODER_SITE) await (await import("../src/site.mjs")).liveChecked();
 
 // `foldrun update`: take the latest release now (a new major too — the
 // person asked), or `--check` only to ask. Before the imports below — but

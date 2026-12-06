@@ -17,6 +17,7 @@
 // and links, while its sign-in goes to foldrun's address, the same platform (`brandLive`); nobody is
 // sent to a name that does not answer.
 
+import { foldKoderEnv } from "./brand-words.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -124,6 +125,9 @@ export function saveSite(id, by, env = process.env) {
  * @param {{ site: string, source: string, prefix: string, version: string }} o
  */
 export function recordInstall(o, env = process.env) {
+  // Called by the installers straight, not through bin/: KODER_HOME … must mean what koder will read (Codex).
+  env = { ...env };
+  foldKoderEnv(env);
   const brand = brandOfSite(o.site);
   if (!brand) throw new Error(`not a site koder knows: ${o.site}`);
   if (!saveSite(brand, "installer", env)) throw new Error(`could not write ${siteFile(env)}`);
@@ -172,6 +176,8 @@ export async function reachable(origin, o = {}) {
 
 /** How long a brand's own API, once seen live, is taken as live without asking again. */
 export const LIVE_TTL_MS = 7 * 86_400_000;
+/** A "not live" answer is asked again sooner: prod day must reach a computer within the hour (Codex). */
+export const NOT_LIVE_TTL_MS = 3_600_000;
 
 /** brand-live.json in the state folder: when each brand's own API was last seen answering as itself. */
 const liveFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).state), "brand-live.json");
@@ -185,6 +191,33 @@ export function knownLive(/** @type {string} */ id, env = process.env, now = Dat
   } catch {
     return false;
   }
+}
+
+/** Whether a fresh answer for `id` is kept (live within LIVE_TTL_MS, not live within NOT_LIVE_TTL_MS):
+ *  when not, `liveChecked` asks. Offline. */
+export function liveKnown(/** @type {string} */ id, env = process.env, now = Date.now()) {
+  if (id === "foldrun") return true;
+  try {
+    const r = JSON.parse(fs.readFileSync(liveFile(env), "utf8"))?.[id];
+    const fresh = (/** @type {unknown} */ at, /** @type {number} */ ttl) => typeof at === "number" && now - at <= ttl && at <= now + 60_000;
+    return fresh(r?.liveAt, LIVE_TTL_MS) || fresh(r?.notLiveAt, NOT_LIVE_TTL_MS);
+  } catch {
+    return false;
+  }
+}
+
+/** Before a command picks KODER_SITE's address (envSiteUrl, offline): ask once, without a credential,
+ *  whether that site's own API is live, when the kept answer is missing or old — so a fresh CI machine or
+ *  a week-old answer does not send a key to the fallback address after prod day (Codex). Never throws. */
+export async function liveChecked(env = process.env, o = {}) {
+  let b;
+  try {
+    b = envSite(env);
+  } catch {
+    return;
+  }
+  if (!b || b === "foldrun" || !brandOpen(b) || liveKnown(b, env)) return;
+  await brandLive(b, { ...o, env, seconds: 4 }).catch(() => false);
 }
 
 function noteLive(/** @type {string} */ id, /** @type {boolean} */ live, env = process.env, now = Date.now()) {

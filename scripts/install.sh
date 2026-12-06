@@ -74,8 +74,14 @@ umask "$old_umask"
 # installer saves the site itself.
 if [ "$install" -eq 1 ] && [ "$site" = cloudagent.ir ]; then
   command -v curl >/dev/null 2>&1 || { echo "install.sh: curl is needed to install from cloudagent.ir" >&2; exit 1; }
-  curl -fsSL --connect-timeout 15 --max-time 120 https://cloudagent.ir/install.sh | sh
-  exit $?
+  # Fetched whole first: piped, a failed fetch would run an empty script and report success (Codex).
+  got=$(mktemp "${TMPDIR:-/tmp}/koder-site-install.XXXXXX")
+  trap 'rm -f "$got"' EXIT
+  curl -fsSL --connect-timeout 15 --max-time 120 https://cloudagent.ir/install.sh -o "$got" || { echo "install.sh: cloudagent.ir/install.sh could not be fetched — check the connection and run this again" >&2; exit 1; }
+  [ -s "$got" ] || { echo "install.sh: cloudagent.ir/install.sh came back empty — run this again" >&2; exit 1; }
+  rc=0
+  sh "$got" || rc=$?
+  exit "$rc"
 fi
 
 if [ "$install" -eq 1 ]; then

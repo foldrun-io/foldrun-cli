@@ -36,9 +36,16 @@ import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
-import { koderLine } from "./koder-path.mjs";
+import { koderLine, koderOnPath } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
-import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
+import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
+
+/** The status line's command: koder's, unless another program called koder comes first on PATH — then
+ *  foldrun's, which still works and is still ours (Codex). */
+function statusLineCommand() {
+  const k = koderOnPath();
+  return k.found && !k.ours ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
+}
 import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -7980,8 +7987,8 @@ async function keysCreateGateway(url, label, flags) {
     console.log(`    ${c.dim(`env: ANTHROPIC_BASE_URL=${made.gatewayUrl}, ANTHROPIC_AUTH_TOKEN=<this key>`)}`);
     if (done.dropped.length) console.log(`    ${c.dim(`removed from that env block: ${done.dropped.join(", ")} (it would have competed with the key)`)}`);
     if (done.backup) console.log(`    ${c.dim(`the file as it was: ${done.backup}`)}`);
-    if (done.statusLine === "theirs") console.log(`    ${c.dim(`your own statusLine was kept; for the key's spend there, run \`${STATUS_LINE_COMMAND}\` from it`)}`);
-    else console.log(`    ${c.dim(`statusLine: ${STATUS_LINE_COMMAND} — the key's spend under Claude Code's input box`)}`);
+    if (done.statusLine === "theirs") console.log(`    ${c.dim(`your own statusLine was kept; for the key's spend there, run \`${statusLineCommand()}\` from it`)}`);
+    else console.log(`    ${c.dim(`statusLine: ${statusLineCommand()} — the key's spend under Claude Code's input box`)}`);
     console.log(`    ${c.dim("Start a new claude session; /status shows the gateway. Claude Desktop is set in its own Developer → Configure Third-Party Inference.")}\n`);
   } else {
     if (claude && !made.gatewayUrl) console.log(`  ${c.yellow("This platform has no gateway URL yet, so Claude Code's settings were not written.")}\n`);
@@ -7991,7 +7998,7 @@ async function keysCreateGateway(url, label, flags) {
     console.log(`    export ANTHROPIC_BASE_URL=${base}`);
     console.log(`    export ANTHROPIC_AUTH_TOKEN=<key>\n`);
     console.log(`  ${c.dim(`The key's spend under Claude Code's input box: add to ~/.claude/settings.json`)}`);
-    console.log(`    "statusLine": { "type": "command", "command": "${STATUS_LINE_COMMAND}" }\n`);
+    console.log(`    "statusLine": { "type": "command", "command": "${statusLineCommand()}" }\n`);
   }
   console.log(`  ${c.dim(`It opens the gateway only. \`foldrun keys ls\` shows it; \`foldrun keys revoke ${made.id}\` ends it.`)}\n`);
   return 0;
@@ -8179,9 +8186,9 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
   /** @type {"added" | "kept" | "theirs"} */
   const statusLine = settings.statusLine === undefined ? "added" : ourStatusLine(settings.statusLine?.command) ? "kept" : "theirs";
   // refreshInterval (FOL-402): Claude Code runs it every minute even while idle, so a notice and a move reach it.
-  if (statusLine === "added") next.statusLine = { type: "command", command: STATUS_LINE_COMMAND, refreshInterval: REFRESH_SECONDS };
+  if (statusLine === "added") next.statusLine = { type: "command", command: statusLineCommand(), refreshInterval: REFRESH_SECONDS };
   // Ours from before (`foldrun gateway status-line`): moved to koder's command, everything else of it kept.
-  else if (statusLine === "kept") next.statusLine = { ...settings.statusLine, command: STATUS_LINE_COMMAND, ...(settings.statusLine.refreshInterval === undefined ? { refreshInterval: REFRESH_SECONDS } : {}) };
+  else if (statusLine === "kept") next.statusLine = { ...settings.statusLine, command: statusLineCommand(), ...(settings.statusLine.refreshInterval === undefined ? { refreshInterval: REFRESH_SECONDS } : {}) };
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   /** @type {string | null} */
   let backup = null;
@@ -10635,7 +10642,8 @@ async function accountModelCmd(url, positional, flags) {
     return 0;
   }
   if (verb === "use") {
-    const source = positional[1];
+    // CloudAgent's help says `use cloudagent --provider …` (brand-words.mjs): the same platform's models.
+    const source = positional[1] === "cloudagent" ? "foldrun" : positional[1];
     // --if-version <n>: the choiceVersion read before (`account model --json`;
     // 0: never chosen). The platform refuses (409) when someone has chosen
     // since, as the Settings page does — a script will not undo a newer choice.
