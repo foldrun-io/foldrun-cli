@@ -12,6 +12,30 @@ edited by a person.
 
 <!-- releases -->
 
+## [52.0.0] — 2026-12-06
+
+### Breaking changes
+
+- /model fast|default|max and model: fast|default|max in an (69365a6)
+
+- fix(model): Codex r6 on the CLI slice — a quote inside a one-line flow value sends the block to the parser; no shortcut past it (FOL-753) ([c5b2e78](https://github.com/foldrun-io/foldrun-cli/commit/c5b2e78))
+- fix(model): Codex r5 on the CLI slice — the parser-free read only for a wholly plain frontmatter block (FOL-753) ([02f381e](https://github.com/foldrun-io/foldrun-cli/commit/02f381e))
+- fix(model): Codex r4 on the CLI slice — flow style, BOM, numbers and dates read as YAML does; the coder migration changes one line only (FOL-753) ([4c5e63f](https://github.com/foldrun-io/foldrun-cli/commit/4c5e63f))
+- fix(model): Codex r3 on the CLI slice — the usual model: line without a parser, anything else as YAML reads it; a coder migration only when the file reads the same but for model: (FOL-753) ([5f54002](https://github.com/foldrun-io/foldrun-cli/commit/5f54002))
+- feat(koder): ↑/↓ move between the lines of a message in the prompt (#634) ([ed43813](https://github.com/foldrun-io/foldrun-cli/commit/ed43813))
+- fix(model): Codex r2 on the CLI slice — model: read as YAML reads it (plain line without a parser), pins looked up as their id, Enter on the ticked family writes nothing (FOL-753) ([05c3778](https://github.com/foldrun-io/foldrun-cli/commit/05c3778))
+- fix(model): Codex r1 on the CLI slice — one retired-word check everywhere a model goes out, strict coder migration, pins checked as their id (FOL-753) ([30c8208](https://github.com/foldrun-io/foldrun-cli/commit/30c8208))
+- feat(koder): idle compaction keeps its summary aside; back after the cache expired, you choose (#632) ([56ff7a8](https://github.com/foldrun-io/foldrun-cli/commit/56ff7a8))
+
+### docs
+
+- sync (FOL-753 docs #157, #158) ([02ebca6](https://github.com/foldrun-io/foldrun-cli/commit/02ebca6))
+- sync (FOL-753 cli.md examples) ([a78e973](https://github.com/foldrun-io/foldrun-cli/commit/a78e973))
+
+### model
+
+- koder and the CLI name models by family — sonnet, opus, fable, haiku; fast/default/max refused (FOL-753) ([69365a6](https://github.com/foldrun-io/foldrun-cli/commit/69365a6))
+
 ## [51.8.0] — 2026-12-06
 
 ### New in the public API
