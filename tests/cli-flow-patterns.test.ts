@@ -41,7 +41,7 @@ Prose above the steps stays.
 Notes below stay too.
 `;
 const agent = (name: string, extra = "", description = `The ${name}.`) =>
-  `---\nname: ${name}\n${description ? `description: ${description}\n` : ""}model: fast\ntools: [write]\n${extra}---\n\nYou are the ${name}.\n`;
+  `---\nname: ${name}\n${description ? `description: ${description}\n` : ""}model: haiku\ntools: [write]\n${extra}---\n\nYou are the ${name}.\n`;
 
 /** An account with one workspace holding the flow above and its agents. */
 function desk(): { root: string; ws: string } {
@@ -314,7 +314,7 @@ test("flow add command: --run is required, --off takes it off, and a model optio
   assert.match(flowOf(ws), /3\. \[\[editor\]\] — tighten it\n   run: npm test/);
   assert.equal(run(root, "flow", "add", "publish", "command", "--step", "3", "--off").status, 0);
   assert.equal(flowOf(ws), FLOW);
-  fs.writeFileSync(path.join(ws, "flows/publish.md"), FLOW.replace("3. [[editor]] — tighten it", "3. [[editor]] — tighten it\n   model: max"));
+  fs.writeFileSync(path.join(ws, "flows/publish.md"), FLOW.replace("3. [[editor]] — tighten it", "3. [[editor]] — tighten it\n   model: opus"));
   const before = flowOf(ws);
   const r = run(root, "flow", "add", "publish", "command", "--step", "3", "--run", "npm test");
   assert.notEqual(r.status, 0);

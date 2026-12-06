@@ -109,14 +109,18 @@ test("agent import --list reads GET …/agents/import and imports nothing", asyn
 test("agent new --platform posts { name, description, model } to …/agents; nothing written here", async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cov-"));
   const s = await serve({ "POST /v1/workspaces/blog-desk/agents": () => ({ ok: true, path: "agents/checker/agent.md" }) });
-  const r = await cli(["agent", "new", "checker", "--platform", "--to", "blog-desk", "--description", "Checks facts.", "--model", "max", "--url", s.url, "--token", "k"], { cwd });
+  const r = await cli(["agent", "new", "checker", "--platform", "--to", "blog-desk", "--description", "Checks facts.", "--model", "opus", "--url", s.url, "--token", "k"], { cwd });
   const bare = await cli(["agent", "new", "editor", "--platform", "--to", "blog-desk", "--url", s.url, "--token", "k"], { cwd });
+  // A retired tier word is refused before the POST (FOL-753).
+  const old = await cli(["agent", "new", "old", "--platform", "--to", "blog-desk", "--model", "max", "--url", s.url, "--token", "k"], { cwd });
+  assert.notEqual(old.code, 0);
+  assert.match(old.out, /"max" is no longer a model name — name the model: `opus`/);
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /created agent checker in blog-desk/);
   assert.match(r.out, /agents\/checker\/agent\.md/);
   assert.deepEqual(writes(s), [
-    { method: "POST", url: "/v1/workspaces/blog-desk/agents", body: { name: "checker", description: "Checks facts.", model: "max" } },
+    { method: "POST", url: "/v1/workspaces/blog-desk/agents", body: { name: "checker", description: "Checks facts.", model: "opus" } },
     { method: "POST", url: "/v1/workspaces/blog-desk/agents", body: { name: "editor" } },
   ]);
   assert.equal(bare.code, 0, bare.out);

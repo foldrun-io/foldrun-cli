@@ -45,7 +45,7 @@ test("check refuses a network: nobody can read, on an agent and in AGENTS.md", (
 });
 
 test("agent network prints the level a run resolves, and edits only the network: line", () => {
-  const d = desk({ scout: "tools: [web]\n", writer: "tools: [write]\nmodel: fast\n" });
+  const d = desk({ scout: "tools: [web]\n", writer: "tools: [write]\nmodel: haiku\n" });
   try {
     let r = d.foldrun("agent", "network", "scout", "--local");
     assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -59,7 +59,7 @@ test("agent network prints the level a run resolves, and edits only the network:
     const file = path.join(d.ws, "agents/writer/agent.md");
     assert.equal(
       fs.readFileSync(file, "utf8"),
-      '---\nname: writer\ndescription: writer\ntools: [write]\nmodel: fast\nnetwork: [api.dataforseo.com, "*.example.org"]\n---\n\nWork.\n',
+      '---\nname: writer\ndescription: writer\ntools: [write]\nmodel: haiku\nnetwork: [api.dataforseo.com, "*.example.org"]\n---\n\nWork.\n',
     );
     assert.match(r.stdout, /added: api\.dataforseo\.com, \*\.example\.org/);
 
@@ -83,7 +83,7 @@ test("agent network reads a network: set inside a guardrail: block, the way a ru
   // The allow list lives in a `guardrail:` block, not at the top. A run reads
   // it folded up (core's configMatter); `agent network` must too, or an edit
   // builds on an empty list and silently drops the sites already there.
-  const d = desk({ writer: "model: fast\nguardrail:\n  network: [api.dataforseo.com]\n" });
+  const d = desk({ writer: "model: haiku\nguardrail:\n  network: [api.dataforseo.com]\n" });
   try {
     const r = d.foldrun("agent", "network", "writer", "none", "--dry-run", "--local");
     assert.equal(r.status, 0, r.stdout + r.stderr);

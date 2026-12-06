@@ -33,7 +33,7 @@ trigger: manual
 const MOVED = FLOW.replace("1. [[researcher]] — find the news\n", "1. [[intake]] — read the inbox\n2. [[researcher]] — find the news\n")
   .replace("2. [[writer]]", "3. [[writer]]")
   .replace("3. [[watchdog]]", "4. [[watchdog]]");
-const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\nmodel: fast\n---\n\nYou are the ${name}.\n`;
+const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\nmodel: haiku\n---\n\nYou are the ${name}.\n`;
 
 function desk(): { root: string; ws: string; file: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-stale-")), "acme");

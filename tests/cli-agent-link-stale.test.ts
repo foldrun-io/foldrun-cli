@@ -19,9 +19,9 @@ const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
 const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
 
-const LEAD = `---\nname: lead\ndescription: The lead.\nmodel: fast\nagents: [helper]\n---\n\nYou are the lead.\n`;
-const WORKER = `---\nname: worker\nmodel: fast\n---\n\nYou are the worker.\n`;
-const HELPER = `---\nname: helper\ndescription: The helper.\nmodel: fast\n---\n\nYou are the helper.\n`;
+const LEAD = `---\nname: lead\ndescription: The lead.\nmodel: haiku\nagents: [helper]\n---\n\nYou are the lead.\n`;
+const WORKER = `---\nname: worker\nmodel: haiku\n---\n\nYou are the worker.\n`;
+const HELPER = `---\nname: helper\ndescription: The helper.\nmodel: haiku\n---\n\nYou are the helper.\n`;
 const edited = (text: string) => text.replace(/\n\nYou are/, "\n\nEdited meanwhile. You are");
 
 function desk() {

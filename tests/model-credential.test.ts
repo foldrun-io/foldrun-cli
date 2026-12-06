@@ -55,7 +55,7 @@ function workspace() {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cred-"));
   fs.mkdirSync(path.join(ws, "agents/a"), { recursive: true });
   fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nname: desk\n---\n");
-  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: says done\nmodel: fast\n---\n\nSay done.\n");
+  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: says done\nmodel: haiku\n---\n\nSay done.\n");
   return ws;
 }
 
