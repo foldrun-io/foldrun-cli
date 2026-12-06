@@ -18600,11 +18600,12 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
           // A coder a person edited keeps their edits; only a model: on a
           // retired tier word (fast, default, max) is moved to its family,
           // or every turn would be refused (FOL-753). Said, not silent.
-          // Only a plain one-word value (a comment after a space allowed):
-          // what YAML reads as that word and nothing else.
-          const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(got.content)?.[1] ?? "";
-          const was = /^["']?model["']?[ \t]*:[ \t]*(["']?)([A-Za-z-]+)\1[ \t]*(?:[ \t]#.*)?$/m.exec(fm)?.[2] ?? null;
-          const family = was ? (await modelNames()).retiredModelWord(was) : null;
+          // The value YAML reads, whole: `fast#v2` or `fast` continued on
+          // the next line is another model and stays.
+          const was = frontmatterModel(got.content);
+          // Only a bare word that is no family can be a retired one: the
+          // usual coder loads nothing more at the start (koder stays light).
+          const family = was && /^[a-z]+$/i.test(was) && !MODEL_CHOICES.some((x) => x.v === was.toLowerCase()) ? (await modelNames()).retiredModelWord(was) : null;
           if (was && family) {
             const { setFrontmatterScalar } = await patterns();
             await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: setFrontmatterScalar(got.content, "model", family), message: `foldrun code: model ${was} → ${family} (tier words retired)`, ifMatch: got.sha256 }) });
@@ -22238,7 +22239,9 @@ async function codeModel(url, flags, ws, agent, want, s) {
   if (!want && codeInteractive && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
     // A list to choose from, as Claude Code's /model (19 Nov 2026).
     const cur = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(file)}`).catch(() => null);
-    const now = frontmatterModel(String(cur?.content ?? "")) ?? "sonnet";
+    let now = frontmatterModel(String(cur?.content ?? "")) ?? "sonnet";
+    // A family in any case is that family: Enter on the ticked one writes nothing.
+    if (MODEL_CHOICES.some((x) => x.v === now.toLowerCase())) now = now.toLowerCase();
     // An agent with a provider: block of its own — in its file, or inherited
     // from its project's or the account's AGENTS.md — runs on it in the
     // cloud: its names are its endpoint's, not the proxy's (Codex review).
@@ -22453,11 +22456,27 @@ async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ 
   }
 }
 
-/** The model: an agent file sets, as the platform reads it (quoted or not). */
+/** The model: an agent file sets, as the platform reads it: the YAML
+ *  value (`fast#v2` is that whole id, a block scalar its text; Codex r2,
+ *  FOL-753); the first word of the line only when the YAML cannot be read. */
 export function frontmatterModel(/** @type {string} */ text) {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
-  const m = fm && /^["']?model["']?[ \t]*:[ \t]*["']?([^"'\s#]+)["']?/m.exec(fm);
-  return m ? m[1] : null;
+  if (!fm) return null;
+  // The usual line, read here so an idle session loads no YAML parser:
+  // one plain word, quoted or not, a comment only after a space, and no
+  // indented line continuing it.
+  const plain = /^["']?model["']?[ \t]*:[ \t]*(["']?)([A-Za-z0-9][\w./@:-]*)\1[ \t]*(?:[ \t]#.*)?\r?$(?!\r?\n[ \t]+\S)/m.exec(fm);
+  if (plain && !/:$/.test(plain[2]) && (fm.match(/^["']?model["']?[ \t]*:/gm) ?? []).length === 1) return plain[2];
+  if (!/^["']?model["']?[ \t]*:/m.test(fm)) return null;
+  try {
+    const matter = /** @type {any} */ (createRequire(import.meta.url)("gray-matter"));
+    const v = matter(text, {}).data?.model;
+    if (v === undefined || v === null) return null;
+    return typeof v === "string" && v.trim() ? v.trim() : null;
+  } catch {
+    const m = /^["']?model["']?[ \t]*:[ \t]*["']?([^"'\s#]+)["']?/m.exec(fm);
+    return m ? m[1] : null;
+  }
 }
 
 /**
@@ -22677,7 +22696,9 @@ async function codeSecond(url, flags, ws, agent, want, s) {
   const firstModel = frontmatterModel(raw) ?? "sonnet";
   const { providerOfName } = /** @type {any} */ (await import("@foldrun/core/model-names"));
   const firstTier = tierOf(firstModel);
-  const firstEntry = (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
+  // A short pin is looked up as the id it runs as (opus-5.5 → claude-opus-5-5).
+  const firstId = (await modelNames()).resolveModel(firstModel);
+  const firstEntry = (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? cat?.catalog.find((m) => m.model === firstId) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
   // A tier the list does not map (a local session off a plan): the model the last message ran on.
   const served = typeof s?.model === "string" && s.model ? (providerOfName(s.model) ?? (/^claude/i.test(s.model) ? "anthropic" : null)) : null;
   const firstProvider = firstEntry?.provider ?? providerOfName(firstModel) ?? (firstModel.includes("/") ? firstModel.split("/")[0] : served);
