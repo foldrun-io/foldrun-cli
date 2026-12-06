@@ -75,7 +75,9 @@ function run(bin: string, args: string[], env: Record<string, string>): Promise<
  *    CloudFront name is not a "foldrun" word): that is where a CloudAgent computer really signs in until
  *    the owner's prod day; a link elsewhere would not open.
  */
-const ALLOWED = [/(?<!\S)\/(?:Users|home|private|tmp|var|opt)\/\S*/g, /(?:~|\$HOME|\/)?\.foldrun\b[\w./-]*/gi, /@foldrun\/core\b/g, /X-Foldrun-Delivery/g, /foldrun-call-id/g, /Foldrun-Version/g, /\b(?:https?:\/\/)?(?:dash|api)\.foldrun\.io\b/g];
+const ALLOWED = [/(?<!\S)\/(?:Users|home|private|tmp|var|opt)\/\S*/g, /(?:~|\$HOME|\/)?\.foldrun\b[\w./-]*/gi, /@foldrun\/core\b/g, /X-Foldrun-Delivery/g, /foldrun-call-id/g, /Foldrun-Version/g, /\b(?:https?:\/\/)?(?:dash|api)\.foldrun\.io\b/g,
+  // doctor on a computer with no koder on PATH (CI): the program that does work, kept as written (koder-path.mjs).
+  /`foldrun code` works the same/g];
 function leftovers(text: string) {
   let t = text;
   for (const a of ALLOWED) t = t.replace(a, "");
