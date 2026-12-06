@@ -192,21 +192,27 @@ jobs:
       # From the commit the tag names (TAGSHA when this run only tags what npm already has), so the site
       # serves the same code as npm and the tag (Codex).
       - name: koder's package for sites without npm
+        id: bundle
         if: steps.what.outputs.go == 'true'
         env:
           TAGSHA: ${{ steps.what.outputs.tagsha }}
+          V: ${{ steps.what.outputs.version }}
         run: |
-          git worktree add --detach "$RUNNER_TEMP/at-tag" "${TAGSHA:-HEAD}"
+          at="${TAGSHA:-HEAD}"
+          # Only a package the site's installers can record (recordInstall), as in the repair paths (Codex).
+          if ! git show "$at:src/site.mjs" | grep -q "export function recordInstall"; then
+            echo "$at predates the site installers — no koder files"; echo "files=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git worktree add --detach "$RUNNER_TEMP/at-tag" "$at"
           node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
+          { echo "files<<EOF"; echo "dist-koder/koder-$V.tgz"; echo "dist-koder/koder.json"; echo "EOF"; } >> "$GITHUB_OUTPUT"
 
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         if: steps.what.outputs.go == 'true'
         with:
           tag_name: v${{ steps.what.outputs.version }}
           name: v${{ steps.what.outputs.version }}
-          files: |
-            dist-koder/koder-${{ steps.what.outputs.version }}.tgz
-            dist-koder/koder.json
+          files: ${{ steps.bundle.outputs.files }}
           fail_on_unmatched_files: true
           body_path: RELEASE_NOTES.md
           prerelease: ${{ contains(steps.what.outputs.version, '-') }}

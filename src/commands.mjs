@@ -4483,7 +4483,7 @@ function brandNow(/** @type {any} */ flags = {}) {
 }
 /** koder's own words in the session's brand (src/brand-words.mjs): foldrun's unchanged. Only koder's own
  *  text goes through here, never a reply, a tool's result or a file. */
-const sessionWords = (/** @type {string} */ text, /** @type {any} */ flags = {}) => brandWords(text, brandNow(flags));
+const sessionWords = (/** @type {string} */ text, /** @type {any} */ flags = {}) => brandWords(text, { ...brandNow(flags), keepHosts: true });
 function koderFrom(/** @type {any} */ flags = {}) {
   return `koder from ${brandNow(flags).site}`;
 }

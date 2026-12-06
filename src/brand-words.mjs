@@ -29,7 +29,7 @@
 
 import { PLATFORM_VERBS } from "./koder-args.mjs";
 
-/** @typedef {{ id: string, name: string, site: string, home: string, dashboard: string, docs: string, support: string, install: string, live?: boolean }} Brand */
+/** @typedef {{ id: string, name: string, site: string, home: string, dashboard: string, docs: string, support: string, install: string, live?: boolean, keepHosts?: boolean }} Brand */
 
 /** koder's names for the variables a person sets by hand, [koder's, foldrun's]: the plan's two (TOKEN, URL)
  *  and the ones koder's help tells a person to set. Variables only scripts inside the platform read keep
@@ -47,6 +47,9 @@ const KODER_NAMES = new RegExp(`\\bFOLDRUN_(${KODER_ENV.map(([, f]) => f.slice(8
 export function foldKoderEnv(env) {
   /** @type {string[]} */
   const given = [];
+  // A staged copy (auto-update's hand-over) starts with the names already folded: they come in the
+  // environment, FOLDRUN_KODER_GIVEN, which the scrubs keep out of agents' commands like every FOLDRUN_ (Codex).
+  if (env === process.env) for (const n of String(env.FOLDRUN_KODER_GIVEN ?? "").split(",")) if (KODER_ENV.some(([k]) => k === n)) GIVEN_KODER.add(n);
   for (const [k, f] of KODER_ENV) {
     if (!(k in env)) continue;
     const v = env[k];
@@ -57,6 +60,7 @@ export function foldKoderEnv(env) {
       if (env === process.env) GIVEN_KODER.add(k);
     }
   }
+  if (env === process.env && GIVEN_KODER.size) env.FOLDRUN_KODER_GIVEN = [...GIVEN_KODER].join(",");
   return given;
 }
 
@@ -88,7 +92,9 @@ export function brandWords(text, brand) {
   // before that, foldrun's dashboard is where a CloudAgent team really is.
   if (brand.live) t = t.replace(/https:\/\/dash\.foldrun\.io/g, brand.dashboard).replace(/(?<![\w.-])dash\.foldrun\.io/g, new URL(brand.dashboard).host);
   t = t.replace(/https:\/\/docs\.foldrun\.io/g, brand.docs).replace(/(?<![\w.-])docs\.foldrun\.io/g, docsHost);
-  t = t.replace(/https:\/\/foldrun\.io(?![\w.-])/g, brand.home).replace(/(?<![\w.@/-])foldrun\.io(?![\w-])/g, brand.site);
+  // `keepHosts`: a coding session's messages name hosts a person allowed (`/permissions sandbox allow
+  // foldrun.io`): those are data (Codex).
+  if (!brand.keepHosts) t = t.replace(/https:\/\/foldrun\.io(?![\w.-])/g, brand.home).replace(/(?<![\w.@/-])foldrun\.io(?![\w-])/g, brand.site);
   t = t.replace(KODER_NAMES, "KODER_$1");
   // Commands: `foldrun code` is koder alone; every platform verb is koder's; `foldrun` alone is koder.
   t = t.replace(/(?<![\w./@-])foldrun (code\b ?|[a-z][a-z0-9-]*)/g, (m, word) => {
@@ -125,7 +131,7 @@ export const GIVEN_KODER = new Set();
  *  a file, a diff, the docs, a flow's markdown), so only its help and its error line are rewritten (Codex,
  *  five rounds: an exclusion list kept missing one). */
 export const OWN_WORDS = Object.freeze(
-  new Set(["login", "logout", "whoami", "accounts", "use", "doctor", "update", "keys", "gateway", "me", "team", "billing", "usage", "status", "version"]),
+  new Set(["login", "logout", "accounts", "doctor", "update", "keys", "gateway", "billing", "usage", "version"]),
 );
 
 /**

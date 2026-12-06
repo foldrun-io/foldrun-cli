@@ -6,6 +6,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at, cli } from "./fake-platform.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// The status line's command depends on which koder is on PATH (commands.mjs statusLineCommand): this
+// package's own, first, so the suite does not depend on what this computer has installed (Codex).
+{
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "gw-path-"));
+  fs.symlinkSync(path.join(import.meta.dirname, "..", "bin", "koder.mjs"), path.join(bin, "koder"));
+  process.env.PATH = [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter);
+}
 
 test("keys create --gateway posts { purpose: gateway, credential: account, capUsd, dailyUsd } and prints the key once, with the Claude Code lines", async () => {
   const s = await serve({
@@ -138,9 +149,6 @@ test("keys --help names --gateway", async () => {
 // `--claude-code` (11 Nov 2026): the key goes straight into Claude Code's
 // user settings, so nothing is copied by hand. CLAUDE_CONFIG_DIR points the
 // CLI at a temporary folder here.
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
 const gw = () => ({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }) });
 const inDir = (url: string, dir: string, ...args: string[]) => cli([...args, "--url", url, "--token", "k"], { env: { CLAUDE_CONFIG_DIR: dir } });

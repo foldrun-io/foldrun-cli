@@ -49,6 +49,8 @@ try {
 
   $prefix = if ($env:KODER_PREFIX) { $env:KODER_PREFIX } else { (npm prefix -g).Trim() }
   New-Item -ItemType Directory -Force -Path $prefix | Out-Null
+  # Absolute, so the PATH entry works from any folder (Codex).
+  $prefix = (Resolve-Path -LiteralPath $prefix).Path
   npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
   if ($LASTEXITCODE -ne 0) { Fail "npm could not install the package (its message is above)" }
 

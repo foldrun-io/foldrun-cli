@@ -220,7 +220,7 @@ const [, , command, ...rest] = process.argv;
 // KODER_SITE names a brand whose live answer is missing or old: ask now, without a credential, so the
 // address a key goes to (src/site.mjs envSiteUrl) is today's (no answer kept: foldrun's, as before).
 // Not for what is offline (--version, help) or names its own address (--url, FOLDRUN_URL) (Codex).
-const OFFLINE = new Set([undefined, "--version", "-v", "--help", "-h", "help", "home", "check", "docs"]);
+const OFFLINE = new Set([undefined, "--version", "-v", "--help", "-h", "help", "home", "check", "docs", "init", "update", "guide", "new", "browser", "talk"]);
 // `check --to <project>` reads the deployed copy: not offline (Codex).
 if (process.env.KODER_SITE && !process.env.FOLDRUN_URL && (!OFFLINE.has(command) || (command === "check" && rest.some((a) => a === "--to" || a.startsWith("--to=")))) && !rest.some((a) => a === "--help" || a === "-h" || a === "--url" || a.startsWith("--url=")))
   await (await import("../src/site.mjs")).liveChecked();
