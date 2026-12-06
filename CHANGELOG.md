@@ -12,6 +12,29 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.1.0] — 2026-12-06
+
+- fix(koder): Codex round 9 of slice D ([fa98221](https://github.com/foldrun-io/foldrun-cli/commit/fa98221))
+- fix(koder): Codex round 8 of slice D ([844369a](https://github.com/foldrun-io/foldrun-cli/commit/844369a))
+- fix(koder): Codex round 7 of slice D ([16bd7cc](https://github.com/foldrun-io/foldrun-cli/commit/16bd7cc))
+- fix(koder): Codex round 6 of slice D: brand an allow-list of commands, not the rest ([1f675ae](https://github.com/foldrun-io/foldrun-cli/commit/1f675ae))
+- fix(koder): Codex round 5 of slice D ([61a60d2](https://github.com/foldrun-io/foldrun-cli/commit/61a60d2))
+- fix(koder): Codex round 4 of slice D ([defde90](https://github.com/foldrun-io/foldrun-cli/commit/defde90))
+- fix(koder): Codex round 3 of slice D ([a402710](https://github.com/foldrun-io/foldrun-cli/commit/a402710))
+- fix(koder): Codex round 2 of slice D ([0528547](https://github.com/foldrun-io/foldrun-cli/commit/0528547))
+- fix(koder): Codex review of slice D ([3db1394](https://github.com/foldrun-io/foldrun-cli/commit/3db1394))
+- feat(koder): CloudAgent in koder: its API, its words, its own installer and update (slice D) ([ced0707](https://github.com/foldrun-io/foldrun-cli/commit/ced0707))
+
+### koder
+
+- session messages and dropped-file lines go through the brand sweep (marks reached the prompt); module ceilings for brand-words ([e8e989e](https://github.com/foldrun-io/foldrun-cli/commit/e8e989e))
+- the Windows site installer runs in a child scope, so irm | iex leaves the caller's error policy alone (Codex, site #3) ([c330494](https://github.com/foldrun-io/foldrun-cli/commit/c330494))
+- Codex round 10 — npm.cmd in the Windows installer; /update names the real source and the site's installer ([05e0256](https://github.com/foldrun-io/foldrun-cli/commit/05e0256))
+
+### test
+
+- doctor's `foldrun code` fallback is on the allow-list (CI has no koder on PATH) ([a1cda35](https://github.com/foldrun-io/foldrun-cli/commit/a1cda35))
+
 ## [53.0.1] — 2026-12-06
 
 ### deps
