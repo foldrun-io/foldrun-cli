@@ -16,7 +16,7 @@ import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import { brandWords, foldKoderEnv, ownWordsCommand, KODER_ENV, keepLiteral } from "../src/brand-words.mjs";
 import { BRANDS, brandLive, knownLive, liveKnown, NOT_LIVE_TTL_MS, envSiteUrl, wordsBrand, recordInstall, readSavedSite } from "../src/site.mjs";
-import { bundleInstall } from "../src/self-update.mjs";
+import { bundleInstall, failedFix } from "../src/self-update.mjs";
 import { BRAND_APIS, DASHBOARDS, FRONTS, groupOf, modelOrigin, approved } from "../src/routes.mjs";
 import { PLATFORM_VERBS } from "../src/koder-args.mjs";
 import { STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine } from "../src/claude-route.mjs";
@@ -216,6 +216,9 @@ test("install.json is followed only by the copy the installer put in its prefix,
     recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/koder", prefix, version: "1.0.0" }, env);
     assert.deepEqual(bundleInstall(env, ours), { source: "https://cloudagent.ir/koder", prefix });
     assert.equal(bundleInstall(env, elsewhere), null);
+    // A failed update names the site's installer, never an npm reinstall over the bundle (Codex round 10).
+    assert.equal(failedFix("boom", "1.0.0", env, ours), "the installer at https://cloudagent.ir/install.sh installs it by hand");
+    assert.equal(failedFix("boom", "1.0.0", env, elsewhere), "npm i -g foldrun@latest installs it by hand");
     // npm's own package put over the site's at the same prefix: no mark, npm's updates (Codex round 9).
     fs.rmSync(path.join(ours, "koder-bundle.json"));
     assert.equal(bundleInstall(env, ours), null);

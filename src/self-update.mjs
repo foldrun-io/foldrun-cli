@@ -312,7 +312,12 @@ export const notOnBun = (r) =>
 export const NOT_ON_BUN = "does not run on Bun";
 
 /** The way out after a failed update: by hand, or — when the release does not run on Bun — one that does. */
-export const failedFix = (/** @type {string} */ error, /** @type {string} */ running) => (String(error).includes(NOT_ON_BUN) ? bunInstall(running) : "npm i -g foldrun@latest installs it by hand");
+export const failedFix = (/** @type {string} */ error, /** @type {string} */ running, env = process.env, pkgRoot = PKG_ROOT) => {
+  if (String(error).includes(NOT_ON_BUN)) return bunInstall(running);
+  // A copy the site installed is put right by the site's installer, never npm's (that would replace it, Codex).
+  const b = bundleInstall(env, pkgRoot);
+  return b ? `the installer at ${new URL(b.source).origin}/install.sh installs it by hand` : "npm i -g foldrun@latest installs it by hand";
+};
 
 /** How to install a release that runs on Bun: this one (which does, since it runs there) or newer — never just "@latest", which could be an older one (Codex). */
 export const bunInstall = (/** @type {string} */ v) => `npm i -g foldrun@${v} (or a newer release) installs one that does`;

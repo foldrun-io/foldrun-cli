@@ -27,7 +27,7 @@ import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
-import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix } from "./self-update.mjs";
+import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats, applyCallCosts } from "./code-cost.mjs";
@@ -30274,15 +30274,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (verb === "check" || !(r.did === "updated" || (r.did === "current" && ready?.ready))) {
           const said = {
             busy: "an update is already running — try again in a minute",
-            unreachable: `npm could not be asked for the latest foldrun: ${r.error ?? ""}`,
+            unreachable: `${sayData(sourceName())} could not be asked for the latest foldrun: ${sayData(String(r.error ?? ""))}`,
             current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : r.staged ? notOnBun(r) : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
             available: `foldrun ${r.latest} is out (this is ${CLI_VERSION})${r.major ? " — a major version" : ""}: /update now takes it`,
-            failed: `updating to ${r.latest} failed: ${r.error ?? ""} — ${failedFix(String(r.error ?? ""), CLI_VERSION)}`,
+            failed: `updating to ${sayData(String(r.latest))} failed: ${sayData(String(r.error ?? ""))} — ${failedFix(String(r.error ?? ""), CLI_VERSION)}`,
             updated: `foldrun updated ${CLI_VERSION} → ${r.latest}`,
             major: `foldrun ${r.latest} is out — /update now takes it`,
           }[r.did];
           const a = autoUpdateSetting();
-          say(`${sayData(String(said))}${verb === "check" ? ` · auto-update ${a.on ? "on" : "off"}` : ""}`);
+          say(`${String(said)}${verb === "check" ? ` · auto-update ${a.on ? "on" : "off"}` : ""}`);
           continue;
         }
         if (r.did === "updated") announcement(String(r.latest));

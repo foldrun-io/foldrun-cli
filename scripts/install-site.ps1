@@ -23,6 +23,10 @@ function Fail([string]$Message) {
 if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm -ErrorAction SilentlyContinue)) {
   Fail "koder needs Node.js 22 or newer, with npm (https://nodejs.org) - install it, then run this again"
 }
+# npm.cmd, not npm: PowerShell would run npm.ps1, which a restricted execution policy refuses (Codex).
+$npm = (Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (-not $npm) { $npm = (Get-Command npm -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+if (-not $npm) { Fail "koder needs Node.js 22 or newer, with npm (https://nodejs.org) - install it, then run this again" }
 # From `node --version` (v22.1.0): Windows PowerShell 5.1 strips double quotes from a native command's
 # arguments, so no JavaScript is passed on the command line.
 $major = [int](((node --version) -replace '^v', '').Split('.')[0])
@@ -47,11 +51,11 @@ try {
   $got = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
   if ($got -ne $j.sha256) { Fail "the download does not match its sha256 - nothing was installed; run this again" }
 
-  $prefix = if ($env:KODER_PREFIX) { $env:KODER_PREFIX } else { (npm prefix -g).Trim() }
+  $prefix = if ($env:KODER_PREFIX) { $env:KODER_PREFIX } else { (& $npm prefix -g).Trim() }
   New-Item -ItemType Directory -Force -Path $prefix | Out-Null
   # Absolute, so the PATH entry works from any folder (Codex).
   $prefix = (Resolve-Path -LiteralPath $prefix).Path
-  npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
+  & $npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
   if ($LASTEXITCODE -ne 0) { Fail "npm could not install the package (its message is above)" }
 
   # The package just installed, by the name in its own package.json (not the first one in the folder).
