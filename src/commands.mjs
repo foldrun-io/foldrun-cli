@@ -11157,6 +11157,7 @@ async function accountCmd(positional, flags) {
     });
   }
   if (verb === "model") return accountModelCmd(url, positional.slice(1), flags);
+  if (verb === "connections") return connectionsCmd(url, flags, null);
   if (verb === "export") return accountExportCmd(url, flags);
   if (verb === "beta") return accountBetaCmd(url, positional.slice(1), flags);
   if (verb === "limits") return accountLimitsCmd(url, positional.slice(1), flags);
@@ -37445,6 +37446,60 @@ async function vocabularyCmd(flags, layout) {
   return 0;
 }
 
+/**
+ * The In/Out doors read from the deployed files (owner, 6 Dec 2026), as the
+ * dashboard's Ways in, Remote agents, MCP servers and APIs & services pages
+ * show them. `foldrun workspace connections` (one project, --to) and
+ * `foldrun account connections` (every project you may see); `--in` prints
+ * the ways in instead. Names, hosts and paths only, never a secret's value.
+ */
+async function connectionsCmd(url, flags, ws) {
+  if (flags.in === true) {
+    const w = await remoteCall(url, flags, "/v1/account/ways-in");
+    const projects = (w.projects ?? []).filter((p) => ws === null || p.project === ws);
+    if (ws !== null && !projects.length) {
+      console.error(`  no project ${ws} that you may see`);
+      return 1;
+    }
+    if (flags.json === true) {
+      console.log(JSON.stringify({ ...w, projects }, null, 2));
+      return 0;
+    }
+    console.log(`\n  ${c.bold("Ways in")}`);
+    console.log(`  REST API   ${w.api}`);
+    console.log(`  OpenAPI    ${w.openapi}`);
+    console.log(`  MCP        ${w.mcp}`);
+    for (const p of projects) {
+      console.log(`\n  ${c.bold(p.project)}`);
+      console.log(`    run socket  ${p.socket}`);
+      if (p.webhooks.length) console.log(`    webhook     ${p.webhooks.join(", ")} ${c.dim("(foldrun flow hook <flow> prints the URL)")}`);
+      if (p.email.length) console.log(`    email       ${p.email.join(", ")}`);
+      for (const a of p.a2a) console.log(`    a2a         ${a.flow}  ${a.card}${a.published ? "" : c.dim("  not published")}`);
+    }
+    console.log();
+    return 0;
+  }
+  const v = ws === null ? await remoteCall(url, flags, "/v1/account/connections") : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/connections`);
+  if (flags.json === true) {
+    console.log(JSON.stringify(v, null, 2));
+    return 0;
+  }
+  const where = (r) => (ws === null && r.project ? c.dim(`[${r.project}] `) : "");
+  const who = (agents) => (agents.length ? agents.join(", ") : c.dim("no agent yet"));
+  const section = (title, rows, line) => {
+    console.log(`\n  ${c.bold(title)} ${c.dim(`(${rows.length})`)}`);
+    if (!rows.length) console.log(`    ${c.dim("none")}`);
+    for (const r of rows) console.log(`    ${line(r)}`);
+  };
+  console.log(`\n  ${c.bold(ws ?? "Every project")}  ${c.dim("what the agents reach out to")}`);
+  section("Remote agents", v.remotes ?? [], (r) => `${where(r)}${r.name}  ${r.card}${r.secret ? c.dim(`  secret ${r.secret}`) : ""}  ${c.dim("·")} ${who(r.agents)}`);
+  section("MCP servers", v.mcpServers ?? [], (m) => `${where(m)}${m.name}  ${m.transport}  ${m.target}${m.authenticated ? c.dim("  sends credentials") : ""}  ${c.dim("·")} ${who(m.agents)}`);
+  section("APIs & services", v.apis ?? [], (a) => `${where(a)}${a.name}  ${a.kind}  ${a.target}  ${c.dim(a.methods.join(" "))}  ${c.dim("·")} ${who(a.agents)}`);
+  section("Sites added to the network", v.sites ?? [], (s) => `${where(s)}${s.host}  ${c.dim("·")} ${s.from.join(", ")}`);
+  console.log();
+  return 0;
+}
+
 /** A stored file's preview, as text: tables, documents, slides, archives. */
 function printPreview(p, rel) {
   const out = (s = "") => console.log(s);
@@ -38394,6 +38449,7 @@ export async function run(command, positional, flags, workspace, layout) {
       return usageCmd(flags);
     case "workspace":
       if (positional[0] === "vocabulary") return vocabularyCmd(flags, layout);
+      if (positional[0] === "connections") return connectionsCmd(platformFor(flags, "workspace connections"), flags, platformWorkspace(flags, layout, "workspace connections"));
       return workspaceCmd(positional, flags, layout);
     case "notify":
       return notifyCmd(positional, flags, layout);
