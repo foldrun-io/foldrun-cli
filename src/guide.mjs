@@ -53,6 +53,14 @@ function blockIn(text) {
   return end === -1 ? null : text.slice(start, end + AGENT_RULES_END.length);
 }
 
+/** AGENTS.md text that is the managed block and nothing else (FOL-328): the
+ *  file `foldrun check` writes into a new folder. It is the CLI's, not the
+ *  account's own context, so a deploy never sends it as the account file. */
+export function onlyAgentRules(text) {
+  const block = blockIn(text);
+  return block !== null && text.replace(block, "").trim() === "";
+}
+
 const eol = (text) => (text.includes("\r\n") ? "\r\n" : "\n");
 
 /** The block replaced in place, or put first — ahead of the prose, after the frontmatter. */
