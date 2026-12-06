@@ -31,6 +31,24 @@ case "$site" in
   *) echo "install.sh: unknown site '$site': allowed values are foldrun.io and cloudagent.ir" >&2; exit 2 ;;
 esac
 
+# CloudAgent installs from its own site (scripts/install-site.sh, served as cloudagent.ir/install.sh):
+# npm's registry is unreliable from Iran (owner, 6 Dec 2026). That installer saves the site itself, once
+# koder is installed, in the folder koder reads (KODER_HOME included): nothing is written here first.
+if [ "$install" -eq 1 ] && [ "$site" = cloudagent.ir ]; then
+  command -v curl >/dev/null 2>&1 || { echo "install.sh: curl is needed to install from cloudagent.ir" >&2; exit 1; }
+  # Fetched whole first: piped, a failed fetch would run an empty script and report success (Codex).
+  got=$(mktemp "${TMPDIR:-/tmp}/koder-site-install.XXXXXX")
+  trap 'rm -f "$got"' EXIT
+  curl -fsSL --connect-timeout 15 --max-time 120 https://cloudagent.ir/install.sh -o "$got" || { echo "install.sh: cloudagent.ir/install.sh could not be fetched — check the connection and run this again" >&2; exit 1; }
+  [ -s "$got" ] || { echo "install.sh: cloudagent.ir/install.sh came back empty — run this again" >&2; exit 1; }
+  rc=0
+  sh "$got" || rc=$?
+  exit "$rc"
+fi
+
+# KODER_HOME is koder's name for FOLDRUN_HOME and wins, as in koder (src/brand-words.mjs foldKoderEnv).
+[ -z "${KODER_HOME:-}" ] || FOLDRUN_HOME=$KODER_HOME
+
 # Pick the config folder by the same rules as src/dirs.mjs (foldrunDirs), so
 # koder finds the file where it looks for it.
 home=${HOME:-}
@@ -68,21 +86,6 @@ chmod 600 "$tmp"
 mv -f "$tmp" "$dir/site.json"
 trap - EXIT
 umask "$old_umask"
-
-# CloudAgent installs from its own site (scripts/install-site.sh, served as cloudagent.ir/install.sh):
-# npm's registry is unreliable from Iran and its package is foldrun's (owner, 6 Dec 2026). That
-# installer saves the site itself.
-if [ "$install" -eq 1 ] && [ "$site" = cloudagent.ir ]; then
-  command -v curl >/dev/null 2>&1 || { echo "install.sh: curl is needed to install from cloudagent.ir" >&2; exit 1; }
-  # Fetched whole first: piped, a failed fetch would run an empty script and report success (Codex).
-  got=$(mktemp "${TMPDIR:-/tmp}/koder-site-install.XXXXXX")
-  trap 'rm -f "$got"' EXIT
-  curl -fsSL --connect-timeout 15 --max-time 120 https://cloudagent.ir/install.sh -o "$got" || { echo "install.sh: cloudagent.ir/install.sh could not be fetched — check the connection and run this again" >&2; exit 1; }
-  [ -s "$got" ] || { echo "install.sh: cloudagent.ir/install.sh came back empty — run this again" >&2; exit 1; }
-  rc=0
-  sh "$got" || rc=$?
-  exit "$rc"
-fi
 
 if [ "$install" -eq 1 ]; then
   if ! command -v npm >/dev/null 2>&1; then

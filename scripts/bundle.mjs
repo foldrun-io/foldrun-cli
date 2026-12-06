@@ -56,12 +56,17 @@ try {
   const pkgFile = path.join(pkgDir, "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgFile, "utf8"));
 
-  // 2. Every runtime dependency goes inside; nothing runs at install (no scripts here or in them).
+  // 2. Every runtime dependency goes inside, at the versions the checkout's lockfile pins (what the release's
+  //    tests ran on, Codex); nothing runs at install (no scripts here or in them).
+  const lock = path.join(ROOT, "package-lock.json");
+  if (!fs.existsSync(lock)) throw new Error(`no package-lock.json in ${ROOT}: the bundle is built from the lockfile`);
+  fs.copyFileSync(lock, path.join(pkgDir, "package-lock.json"));
+  npm(["ci", "--omit=dev", "--omit=optional", "--omit=peer", "--ignore-scripts", "--no-audit", "--no-fund"], pkgDir);
+  fs.rmSync(path.join(pkgDir, "package-lock.json"));
   delete pkg.devDependencies;
   delete pkg.scripts;
   pkg.bundleDependencies = Object.keys(pkg.dependencies ?? {});
   fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
-  npm(["install", "--omit=dev", "--omit=optional", "--omit=peer", "--ignore-scripts", "--no-package-lock", "--no-audit", "--no-fund"], pkgDir);
 
   // 3. Packed again, now with node_modules inside, under koder's name.
   const bundled = path.join(work, "bundled");

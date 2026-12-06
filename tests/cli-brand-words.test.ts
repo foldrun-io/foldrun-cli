@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
-import { brandWords, foldKoderEnv, ownWordsCommand, KODER_ENV } from "../src/brand-words.mjs";
+import { brandWords, foldKoderEnv, ownWordsCommand, KODER_ENV, keepLiteral } from "../src/brand-words.mjs";
 import { BRANDS, brandLive, knownLive, liveKnown, NOT_LIVE_TTL_MS, envSiteUrl, wordsBrand, recordInstall, readSavedSite } from "../src/site.mjs";
 import { bundleInstall } from "../src/self-update.mjs";
 import { BRAND_APIS, DASHBOARDS, FRONTS, groupOf, modelOrigin, approved } from "../src/routes.mjs";
@@ -104,7 +104,11 @@ test("brandWords: the program before a flag is koder, and a value the parser tak
 test("a2a replies and `flow run --wait` results are not rewritten; install.json is config (Codex round 2)", async () => {
   assert.equal(ownWordsCommand("a2a", ["call"]), false);
   assert.equal(ownWordsCommand("flow", ["run", "x", "--wait"]), false);
-  assert.equal(ownWordsCommand("flow", ["show", "x"]), true);
+  assert.equal(ownWordsCommand("flow", ["copy-step", "x", "1"]), false, "a flow's own markdown is piped into paste (Codex round 3)");
+  assert.equal(ownWordsCommand("flow", ["--help"]), true);
+  // The status line's foldrun command, chosen when another koder comes first on PATH, stays as written.
+  assert.equal(brandWords(`statusLine: ${keepLiteral("foldrun gateway status-line", CA)} · run \`foldrun gateway usage\``, CA), "statusLine: foldrun gateway status-line · run `koder gateway usage`");
+  assert.equal(keepLiteral("foldrun x", BRANDS.foldrun), "foldrun x");
   const { kindOf } = await import("../src/dirs.mjs");
   assert.equal(kindOf("install.json"), "config");
 });
@@ -211,6 +215,17 @@ test("install.json is followed only by the copy the installer put in its prefix,
     recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/koder", prefix, version: "1.0.0" }, { KODER_HOME: kh });
     assert.equal(readSavedSite({ FOLDRUN_HOME: kh })?.brand, "cloudagent");
     fs.rmSync(kh, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("install.sh writes the site where KODER_HOME says, as koder reads it (Codex round 3)", { skip: process.platform === "win32" }, () => {
+  const home = tmp("koder-kh-install-");
+  try {
+    const r = spawnSync("sh", [path.join(ROOT, "scripts/install.sh"), "--site", "cloudagent.ir", "--no-install"], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: "", KODER_HOME: home } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readSavedSite({ FOLDRUN_HOME: home })?.brand, "cloudagent");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

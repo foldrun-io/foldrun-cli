@@ -66,7 +66,11 @@ export function foldKoderEnv(env) {
 export function brandWords(text, brand) {
   if (!brand || brand.id === "foldrun" || typeof text !== "string" || !/foldrun/i.test(text)) return text;
   const docsHost = new URL(brand.docs).host;
-  let t = text;
+  // Spans marked with keepLiteral (a command written on purpose, e.g. the status line's foldrun command when
+  // another koder comes first on PATH, Codex): set aside and put back as written, without the marks.
+  /** @type {string[]} */
+  const kept = [];
+  let t = text.replace(/\u0001([^\u0002]*)\u0002/g, (_, k) => `\u0001${kept.push(k) - 1}\u0002`);
   // koder's own help head names both brands; a CloudAgent person reads only theirs.
   t = t.replaceAll("(foldrun, CloudAgent)", `(${brand.name})`);
   t = t.replace(/\bnpm (?:i|install) -g foldrun(?:@[\w.-]+)?/g, brand.install);
@@ -98,8 +102,12 @@ export function brandWords(text, brand) {
   const word = (/** @type {string} */ m, /** @type {number} */ at, /** @type {string} */ all) => (all[at - 1] === '"' && all[at + m.length] === '"' ? m : brand.name);
   t = t.replace(/(?<![\w./@\\-])foldrun(?=['’]s\b)/gi, word);
   t = t.replace(/(?<![\w./@\\-])foldrun(?![\w/\\-]|\.(?:io|dev|ir|json|mjs|ts)\b)/gi, word);
-  return t;
+  return t.replace(/\u0001(\d+)\u0002/g, (_, i) => kept[Number(i)]);
 }
+
+/** `text` marked to pass brandWords as written: only where the brand is not foldrun (foldrun's output is
+ *  never passed through brandWords, so a mark would show). @param {string} text @param {Brand} brand */
+export const keepLiteral = (text, brand) => (!brand || brand.id === "foldrun" ? text : `\u0001${text}\u0002`);
 
 /** Commands whose output is not koder's own words (data, a file, a reply, a protocol): never rewritten. */
 export const NOT_OWN_WORDS = Object.freeze(
@@ -108,6 +116,8 @@ export const NOT_OWN_WORDS = Object.freeze(
     "message", "browser", "snapshot", "pull", "history", "answer",
     // They print what a tool, a flow, an agent or a run answered (Codex): the platform's data, not koder's words.
     "tool", "invoke", "run", "agent", "eval", "rerun", "wait", "runs", "inbox", "issues", "proposals", "a2a",
+    // A flow's own markdown (copy-step pipes a step into paste; show prints it) and `flow run --wait`'s result (Codex).
+    "flow",
   ]),
 );
 
@@ -122,8 +132,6 @@ export function ownWordsCommand(command, args) {
   if (args.some((a) => a === "--json" || a === "--format" || a.startsWith("--format=") || a === "--output-format" || a.startsWith("--output-format="))) return false;
   const help = args.includes("--help") || args.includes("-h") || command === "help";
   if (command && NOT_OWN_WORDS.has(command) && !help) return false;
-  // `flow run --wait` is `invoke`: the flow's result (Codex).
-  if (command === "flow" && args[0] === "run" && !help) return false;
   return true;
 }
 
