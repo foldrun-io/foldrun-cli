@@ -12,7 +12,8 @@ const ok = { enabled: true, headless: false, interactive: true, hasHistory: true
 
 test("fire time: ttl - 5 min, half of a short ttl", () => {
   assert.equal(IDLE_COMPACT_TOKENS, 20_000);
-  assert.equal(idleFireAt(1000, CACHE_TTL_MS), 1000 + 55 * MIN);
+  assert.equal(idleFireAt(1000, CACHE_TTL_MS), 1000 + 2.5 * MIN, "five minutes: at half of it");
+  assert.equal(idleFireAt(1000, 60 * MIN), 1000 + 55 * MIN);
   assert.equal(idleFireAt(1000, 10 * MIN), 1000 + 5 * MIN);
   assert.equal(idleFireAt(1000, 4000), 3000);
   assert.equal(idleTtlMs({ FOLDRUN_CODE_CACHE_TTL_MS: "4000" }), 4000);

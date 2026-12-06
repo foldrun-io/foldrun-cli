@@ -109,8 +109,8 @@ export const COMMAND_LINE = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/;
 /**
  * What a /command typed while a turn runs does (FOL-380) — this is the one list. It is never sent to the agent:
  * - "beside": it runs now, beside the turn. Only what reads and shows (/help, /status, /sessions but send, /queue,
- *   /todos and /goal alone), or a setting of your own screen (/status
- *   line|tips|jobs). Nothing here asks a question, opens a list, changes what the running turn reads (the
+ *   /todos and /goal alone), a setting of your own screen (/status line|tips|jobs), or a setting typed in full
+ *   (/model <model>, /model effort|thinking|theme <value>, /permissions bypass|strict|relaxed|cloud ask|bypass). Nothing here asks a question, opens a list, changes what the running turn reads (the
  *   approval for a web call reads /where web: it waits), or runs git over the folder — a blocked event loop
  *   starves the sandbox's proxy, so /diff, /where and /status context wait (Codex).
  * - "after": held in the session's queue and run as typed once the turn has finished, like a queued message
@@ -136,6 +136,17 @@ export function commandDuringTurn(line, known) {
   if (name === "/sessions") return /^(?:send(?:\s|$)|trust\s+\S)/i.test(rest) ? "after" : "beside";
   if (["/help", "/queue"].includes(name)) return "beside";
   if ((name === "/todos" || name === "/goal") && !rest) return "beside";
+  // Settings typed in full run now, as Claude Code's do (owner, 6 Dec 2026: "the commands should work not waiting
+  // for prompt like claude code"): none asks a question or opens a list. /model <model> writes the agent's file,
+  // which the next turn reads; effort, thinking and theme are the session's own; /permissions bypass|strict|relaxed
+  // and cloud ask|bypass are read at each tool call, so they hold from the next one. Typed alone they open a list,
+  // and /model second and the rest of /permissions (sandbox off asks first) wait for the turn's end.
+  if (name === "/model") {
+    const [w0 = "", w1 = ""] = rest.toLowerCase().split(/\s+/);
+    if (["effort", "thinking", "theme"].includes(w0)) return w1 ? "beside" : "after";
+    return w0 && w0 !== "second" ? "beside" : "after";
+  }
+  if (name === "/permissions") return /^(?:bypass|strict|relaxed|cloud\s+(?:ask|bypass))$/i.test(rest) ? "beside" : "after";
   return "after";
 }
 

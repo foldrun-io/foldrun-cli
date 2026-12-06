@@ -681,7 +681,7 @@ turns pay little for the history. A few things make the next call read it all at
 
 | What | Why it costs | The cheaper way |
 |---|---|---|
-| a break past the cache's life | foldrun's API keeps a cache an hour after its last use | idle compaction summarises a conversation of 20k tokens or more at 55 minutes by itself (`/status compact off` turns it off); `/compact` before you leave; `/resume new` for a new task |
+| a break past the cache's life | foldrun's API keeps a cache five minutes after its last use | idle compaction summarises a conversation of 20k tokens or more after two and a half minutes by itself (`/status compact off` turns it off); `/compact` before you leave; `/resume new` for a new task |
 | `/model` mid-conversation | a cache belongs to one model | `/compact` or `/resume new` first |
 | `/model effort`, `/model thinking`, `/setup mcp on\|off` | what is sent ahead of the conversation changed | settle these at the start |
 | moving between this computer and the cloud | the other side's cache is cold: its first message reads its own context at full price | stay where the work is |

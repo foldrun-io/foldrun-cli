@@ -14,7 +14,7 @@ export const IDLE_MARGIN_MS = MIN;
 /** The margin for a lifetime: a minute, and no more than a quarter of a short one (a test's 20 s). */
 const marginFor = (/** @type {number} */ ttlMs) => Math.min(IDLE_MARGIN_MS, ttlMs / 4);
 
-/** The cache's lifetime: FOLDRUN_CODE_CACHE_TTL_MS when set (a test uses a short one), else the gateway's hour. */
+/** The cache's lifetime: FOLDRUN_CODE_CACHE_TTL_MS when set (a test uses a short one), else the gateway's five minutes. */
 export function idleTtlMs(env = process.env) {
   return Number(env.FOLDRUN_CODE_CACHE_TTL_MS) || CACHE_TTL_MS;
 }
