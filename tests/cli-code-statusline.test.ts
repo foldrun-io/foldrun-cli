@@ -36,3 +36,26 @@ test("/permissions bypass is the first field, never the one left off (FOL-308)",
   assert.equal(f[0], BYPASS_FIELD);
   assert.ok(!statusFields({ label: "x", mode: "local" }, { ttlMs: 3_600_000 }).includes(BYPASS_FIELD));
 });
+
+test("sessionStats: a cloud run on two models is priced at the cheaper one; other providers' models are not called Claude Code's prices (Codex)", async () => {
+  const { sessionStats } = await import("../src/code-cost.mjs");
+  const rates = { rates: { margin: 1.2 }, catalogue: { models: { prices: [
+    { provider: "anthropic", model: "claude-sonnet-5-5", inputPerMTok: 2.4, outputPerMTok: 12, cacheReadPerMTok: 0.12 },
+    { provider: "anthropic", model: "claude-opus-5-5", inputPerMTok: 4.8, outputPerMTok: 24, cacheReadPerMTok: 0.24 },
+    { provider: "deepseek", model: "deepseek-v4", inputPerMTok: 0.6, outputPerMTok: 2.4 },
+  ] } } };
+  const row = (model: string, extra = {}) => ({ kind: "cloud" as const, turn: 1, calls: 1, read: 1_000_000, cacheRead: 0, cacheWrite: 0, output: 0, paidBy: "plan", at: "2026-12-06T00:00:00Z", model, ...extra });
+  const two = sessionStats([row("claude-opus-5-5, claude-sonnet-5-5", { costUsd: 3 })], rates);
+  assert.equal(two.unpriced, 0, "no longer left out");
+  assert.ok(Math.abs(two.claudeUsd - 2) < 1e-9, "the cheaper model's list price: 2.4 / 1.2");
+  assert.equal(two.claudeOnly, true);
+  const ds = sessionStats([row("deepseek-v4")], rates);
+  assert.equal(ds.claudeOnly, false);
+  assert.equal(sessionStats([row("claude-opus-5-5, mystery-model")], rates).unpriced, 1, "one model without a price: left out, as before");
+  assert.equal(sessionStats([row(`${"claude-sonnet-5-5, ".repeat(7)}claude-op`.slice(0, 120))], rates).unpriced, 1, "a list cut at 120 characters: left out");
+  const or = { ...rates, catalogue: { models: { prices: [...rates.catalogue.models.prices, { provider: "openrouter", model: "claude-sonnet", inputPerMTok: 3, outputPerMTok: 15 }] } } };
+  assert.equal(sessionStats([row("openrouter/claude-sonnet")], or).claudeOnly, false, "OpenRouter's price for a Claude model is not Claude Code's");
+  const f = (stats: any) => statusFields({ ...s, costUsd: 0 }, { now, ttlMs: 3_600_000, cost: (u) => `$${u.toFixed(2)}`, stats });
+  assert.ok(f({ ...ds, koderUsd: 1 }).some((x) => x.includes("at the providers' list prices")));
+  assert.ok(f({ ...two, koderUsd: 3 }).some((x) => x.includes("at Claude Code's prices")));
+});

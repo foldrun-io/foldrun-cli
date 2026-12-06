@@ -26,7 +26,7 @@ function liveWord(live) {
 /**
  * The fields, in order of what tells two sessions apart first.
  * @param {any} s the session
- * @param {{ now?: number, ttlMs: number, model?: (m: string) => string, cost?: (usd: number) => string, stats?: { hit: number | null, koderUsd: number, claudeUsd: number, unpriced: number } | null, live?: { place: string, agent?: boolean }[] }} o
+ * @param {{ now?: number, ttlMs: number, model?: (m: string) => string, cost?: (usd: number) => string, stats?: { hit: number | null, koderUsd: number, claudeUsd: number, unpriced: number, claudeOnly?: boolean } | null, live?: { place: string, agent?: boolean }[] }} o
  * @returns {string[]}
  */
 export function statusFields(s, o) {
@@ -55,7 +55,7 @@ export function statusFields(s, o) {
     side === "local" ? "this computer" : "cloud",
     // What this session cost on koder, and what the same tokens come to at the provider's list price (an estimate).
     o.stats && o.cost && o.stats.koderUsd > 0 ? `koder ${o.cost(o.stats.koderUsd)}` : Number(s.costUsd) > 0 && o.cost ? o.cost(Number(s.costUsd)) : null,
-    o.stats && o.cost && o.stats.claudeUsd > 0 ? `≈ ${o.cost(o.stats.claudeUsd)} at Claude Code's prices${o.stats.unpriced ? " (some turns unpriced)" : ""}` : null,
+    o.stats && o.cost && o.stats.claudeUsd > 0 ? `≈ ${o.cost(o.stats.claudeUsd)} at ${o.stats.claudeOnly === false ? "the providers' list prices" : "Claude Code's prices"}${o.stats.unpriced ? " (some turns unpriced)" : ""}` : null,
     liveWord(o.live),
   ];
   return f.filter((x) => typeof x === "string" && x.length > 0).map((x) => String(x).replace(/[\x00-\x1f\x7f-\x9f]/g, ""));

@@ -453,23 +453,37 @@ export function estimateUsd(/** @type {CostRow} */ row, /** @type {Price} */ car
  * The session so far, for the status line: the share of input read from the cache, what koder was charged or
  * estimated, and what the same tokens come to at the provider's own list price (the platform's listed price divided
  * by its margin, `rates.margin`) — an estimate, as Claude Code's own cache use is not known here. A row with no price
- * is left out of both money figures and counted in `unpriced`.
+ * is left out of both money figures and counted in `unpriced`. `claudeOnly`: every priced row was on Anthropic's
+ * models, so that list price is what Claude Code would pay; else it is the providers' own list price.
  * @param {CostRow[]} rows @param {any} rates
  */
 export function sessionStats(rows, rates) {
   const margin = typeof rates?.rates?.margin === "number" && rates.rates.margin >= 1 ? rates.rates.margin : typeof rates?.margin === "number" && rates.margin >= 1 ? rates.margin : 1;
   const scale = (/** @type {Price} */ c) => ({ ...c, inputPerMTok: c.inputPerMTok / margin, outputPerMTok: c.outputPerMTok / margin, cacheReadPerMTok: c.cacheReadPerMTok == null ? c.cacheReadPerMTok : c.cacheReadPerMTok / margin, cacheWritePerMTok: c.cacheWritePerMTok == null ? c.cacheWritePerMTok : c.cacheWritePerMTok / margin, ...(c.over ? { over: { ...c.over, inputPerMTok: c.over.inputPerMTok / margin, outputPerMTok: c.over.outputPerMTok / margin, cacheReadPerMTok: c.over.cacheReadPerMTok == null ? c.over.cacheReadPerMTok : c.over.cacheReadPerMTok / margin, cacheWritePerMTok: c.over.cacheWritePerMTok == null ? c.over.cacheWritePerMTok : c.over.cacheWritePerMTok / margin } } : {}) });
   let read = 0, cached = 0, koder = 0, claude = 0, unpriced = 0;
+  /** Whether every priced row ran on Anthropic's models: only then is the list price Claude Code's (Codex). */
+  let claudeOnly = true;
+  // The price card's provider decides where it names one (openrouter/claude-… is OpenRouter's price); the name only where it does not.
+  const isClaude = (/** @type {string} */ m, /** @type {any} */ card) => (typeof card?.provider === "string" ? card.provider === "anthropic" : /(^|\/)claude-/.test(m));
   for (const r of rows) {
     read += r.read;
     cached += r.cacheRead;
-    const card = priceOf(rates, r.model);
+    // A cloud run that used several models keeps them in one field ("a, b") with one set of tokens (Codex): priced
+    // at the cheapest of them when every one has a price — the comparison is never made to look better than it is.
+    // The list is cut at 120 characters by cloudRow: a full one may hide a model, so it is not priced (Codex). The
+    // tokens of several calls are summed in one row, so a longer prompt's card (over:) is not used for them (Codex).
+    const names = typeof r.model === "string" && r.model.length < 120 ? r.model.split(/,\s*/).filter(Boolean) : [];
+    const cards = names.map((m) => { const c = priceOf(rates, m); if (!c) return null; const { over: _over, ...base } = /** @type {any} */ (c); return /** @type {Price} */ (base); });
+    const one = priceOf(rates, r.model);
+    const card = one ?? (names.length > 1 && cards.every(Boolean) ? /** @type {Price[]} */ (cards).reduce((a, b) => (estimateUsd(r, b) < estimateUsd(r, a) ? b : a)) : null);
     if (r.costUsd !== undefined) koder += r.costUsd;
     else if (card) koder += estimateUsd(r, card);
-    if (card) claude += estimateUsd(r, scale(card));
-    else unpriced++;
+    if (card) {
+      claude += estimateUsd(r, scale(card));
+      if (!(one ? isClaude(String(r.model), one) : names.every((m, k) => isClaude(m, cards[k])))) claudeOnly = false;
+    } else unpriced++;
   }
-  return { hit: read > 0 ? Math.round((cached / read) * 100) : null, koderUsd: koder, claudeUsd: claude, unpriced, margin };
+  return { hit: read > 0 ? Math.round((cached / read) * 100) : null, koderUsd: koder, claudeUsd: claude, unpriced, margin, claudeOnly };
 }
 
 /** A row's weight where it has no cost at all: its tokens at the usual ratios. */
