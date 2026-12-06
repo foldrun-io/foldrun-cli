@@ -472,7 +472,7 @@ export function exportTranscript(/** @type {Exchange[]} */ transcript, /** @type
     "",
     ...transcript.flatMap((e, i) => [`## ${i + 1}. You (${e.where === "local" ? "on this computer" : "in the cloud"})`, "", e.you.trim(), "", ...(s.thinking === true && e.thinking ? ["### Thinking (the model's summary)", "", ...e.thinking.trim().split("\n").map((l) => `> ${l}`), ""] : []), `### ${agentName}`, "", e.agent.trim() || "(no reply)", ""]),
     // koder's mark (FOL-415), unless the person turned it off (/status attribution off).
-    ...(s.attribution === false ? [] : ["---", "", `Exported from ${KODER_LOGO} [koder](${s.brand?.home ?? "https://foldrun.io"}) from ${s.brand?.site ?? "foldrun.io"}`, ""]),
+    ...(s.attribution === false ? [] : ["---", "", `Exported from ${s.brand && s.brand.id !== "foldrun" ? KODER_LOGO.replace("https://foldrun.io", s.brand.home) : KODER_LOGO} [koder](${s.brand?.home ?? "https://foldrun.io"}) from ${s.brand?.site ?? "foldrun.io"}`, ""]),
   ].join("\n");
 }
 

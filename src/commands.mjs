@@ -53,13 +53,22 @@ function statusLineCommand() {
 /** Whether the koder at `file` runs platform verbs (`koder gateway …`): 49.2.0 or newer, as cloudagent.ir's
  *  setup asks (KODER_PLATFORM_MIN); an older one reads `gateway` as a folder (Codex). */
 function koderTakesVerbs(/** @type {string} */ file) {
+  // bin/koder.mjs's package; else, for npm's Windows wrapper (koder.cmd) or a launcher in a prefix's bin,
+  // the package npm put beside it (Codex).
+  const dir = path.dirname(file);
+  const candidates = [path.join(dir, "node_modules", "foldrun", "package.json"), path.join(dir, "..", "lib", "node_modules", "foldrun", "package.json")];
   try {
-    const v = String(JSON.parse(fs.readFileSync(path.join(path.dirname(fs.realpathSync(file)), "..", "package.json"), "utf8")).version ?? "");
-    const [a, b] = v.split(".").map(Number);
-    return a > 49 || (a === 49 && b >= 2);
-  } catch {
-    return false;
+    candidates.unshift(path.join(path.dirname(fs.realpathSync(file)), "..", "package.json"));
+  } catch {}
+  for (const f of candidates) {
+    try {
+      const j = JSON.parse(fs.readFileSync(f, "utf8"));
+      if (j.name !== "foldrun") continue;
+      const [a, b] = String(j.version ?? "").split(".").map(Number);
+      return a > 49 || (a === 49 && b >= 2);
+    } catch {}
   }
+  return false;
 }
 /** The status line's command as printed: foldrun's, when chosen, passes CloudAgent's words as written (Codex). */
 const shownStatusLine = () => {
@@ -9594,7 +9603,7 @@ async function workspacesCmd(positional, flags, layout) {
       method: "POST",
       body: JSON.stringify(flags.starter === true ? { name, starter: true } : { name, template: true }),
     });
-    console.log(`\n  ${c.green("✓")} ${c.bold(r.name ?? name)} ${c.dim(`on ${url} — ${r.agents ?? 0} agent${r.agents === 1 ? "" : "s"}, ${r.flows ?? 0} flow${r.flows === 1 ? "" : "s"}`)}`);
+    console.log(`\n  ${c.green("✓")} ${c.bold(keepLiteral(r.name ?? name, wordsBrand()))} ${c.dim(`on ${keepLiteral(url, wordsBrand())} — ${r.agents ?? 0} agent${r.agents === 1 ? "" : "s"}, ${r.flows ?? 0} flow${r.flows === 1 ? "" : "s"}`)}`);
     console.log(`  ${c.dim(`foldrun agent new <name> --platform --to ${r.name ?? name} · foldrun pull ${r.name ?? name}`)}\n`);
     return 0;
   }

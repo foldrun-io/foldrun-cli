@@ -124,6 +124,12 @@ test("--version and help ask no network with KODER_SITE, even with no kept answe
   }
 });
 
+test("names a flag or verb takes stay as written; marks come off a line with nothing else to change (Codex round 5)", () => {
+  assert.equal(brandWords("foldrun pull foldrun · --to foldrun · foldrun use foldrun · use foldrun --provider <p>", CA), "koder pull foldrun · --to foldrun · koder use foldrun · use cloudagent --provider <p>");
+  assert.equal(brandWords(`${keepLiteral("acct", CA)} ok`, CA), "acct ok");
+  assert.equal(ownWordsCommand("guide", ["--print"]), false);
+});
+
 test("brandWords keeps what is a path, a package, a header, a value or a platform address", () => {
   const keep = '~/.foldrun/credentials.json .foldrun/check-baseline.json @foldrun/core foldrun-cli FOLDRUN_DATA X-Foldrun-Delivery Foldrun-Version library "foldrun" https://api.foldrun.io https://dash.foldrun.io/keys d3c69doqudkyqv.cloudfront.net';
   assert.equal(brandWords(keep, CA), keep);

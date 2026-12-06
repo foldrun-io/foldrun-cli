@@ -64,13 +64,19 @@ export function foldKoderEnv(env) {
  * @param {string} text @param {Brand} brand
  */
 export function brandWords(text, brand) {
-  if (!brand || brand.id === "foldrun" || typeof text !== "string" || !/foldrun/i.test(text)) return text;
+  if (!brand || brand.id === "foldrun" || typeof text !== "string") return text;
+  // Marks (keepLiteral) come off even where nothing else changes (Codex).
+  if (!/foldrun/i.test(text)) return text.includes("\u0001") ? text.replace(/\u0001([^\u0002]*)\u0002/g, "$1") : text;
   const docsHost = new URL(brand.docs).host;
   // Spans marked with keepLiteral (a command written on purpose, e.g. the status line's foldrun command when
   // another koder comes first on PATH, Codex): set aside and put back as written, without the marks.
   /** @type {string[]} */
   const kept = [];
   let t = text.replace(/\u0001([^\u0002]*)\u0002/g, (_, k) => `\u0001${kept.push(k) - 1}\u0002`);
+  // `account model use foldrun --provider <p>` takes the brand's id as the same value (commands.mjs).
+  t = t.replace(/\buse foldrun(?= --provider)/g, `use ${brand.id}`);
+  // A name a flag or verb takes (a project, a profile, an agent) is an identifier: kept as written (Codex).
+  t = t.replace(/((?:--to|--workspace|--project|--profile|--agent)[ =]|\b(?:pull|use) )([^\s`'",;)]+)/g, (m, lead, id) => (/foldrun/i.test(id) ? `${lead}\u0001${kept.push(id) - 1}\u0002` : m));
   // koder's own help head names both brands; a CloudAgent person reads only theirs.
   t = t.replaceAll("(foldrun, CloudAgent)", `(${brand.name})`);
   t = t.replace(/\bnpm (?:i|install) -g foldrun(?:@[\w.-]+)?/g, brand.install);
@@ -88,8 +94,6 @@ export function brandWords(text, brand) {
     if (word.startsWith("code")) return word === "code" ? "koder" : "koder ";
     return PLATFORM_VERBS.has(word) ? `koder ${word}` : m;
   });
-  // `account model use foldrun --provider <p>` takes the brand's id as the same value (commands.mjs).
-  t = t.replace(/\buse foldrun(?= --provider)/g, `use ${brand.id}`);
   t = t.replace(/`foldrun`/g, "`koder`");
   // The program before a flag or a placeholder (`foldrun --version`, `foldrun <command> --help`): koder.
   t = t.replace(/(?<![\w./@-])foldrun(?= --?[a-z]| <[a-z])/g, "koder");
@@ -131,6 +135,8 @@ export function ownWordsCommand(command, args) {
   if (command === "--version" || command === "-v") return false;
   if (args.some((a) => a === "--json" || a === "--format" || a.startsWith("--format=") || a === "--output-format" || a.startsWith("--output-format="))) return false;
   const help = args.includes("--help") || args.includes("-h") || command === "help";
+  // `guide --print` is the managed AGENTS.md block, byte for byte what `guide --check` compares (Codex).
+  if (command === "guide" && args.includes("--print")) return false;
   if (command && NOT_OWN_WORDS.has(command) && !help) return false;
   return true;
 }

@@ -98,8 +98,13 @@ if [ "$install" -eq 1 ]; then
   rc=0
   npm install -g foldrun@latest || rc=$?
   [ "$rc" -eq 0 ] || exit "$rc"
-  # A koder from cloudagent.ir before this recorded its source (install.json): this one is npm's (Codex).
-  rm -f "$dir/install.json"
+  # A koder from cloudagent.ir in this same npm prefix recorded its source (install.json): this copy replaced
+  # it and is npm's. One in another prefix keeps its record (Codex).
+  if [ -f "$dir/install.json" ] && command -v node >/dev/null 2>&1; then
+    npm_prefix=$(npm prefix -g 2>/dev/null || true)
+    rec_prefix=$(node -e 'try { console.log(require(process.argv[1]).prefix || "") } catch { console.log("") }' "$dir/install.json")
+    [ -n "$npm_prefix" ] && [ "$rec_prefix" = "$npm_prefix" ] && rm -f "$dir/install.json"
+  fi
 fi
 
 echo "saved site $site to $dir/site.json"
