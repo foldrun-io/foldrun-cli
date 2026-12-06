@@ -65,6 +65,9 @@ try {
   fs.rmSync(path.join(pkgDir, "package-lock.json"));
   delete pkg.devDependencies;
   delete pkg.scripts;
+  // `overrides` already shaped the tree npm ci just installed (the lockfile holds it); left in, npm 11 refuses to
+  // pack a bundled package it touches (EBUNDLEOVERRIDE, zod), which failed the 53.1.0 release.
+  delete pkg.overrides;
   pkg.bundleDependencies = Object.keys(pkg.dependencies ?? {});
   // The mark of this package (src/self-update.mjs bundleInstall): an npm install of the same version over it
   // has none, so its updates go back to npm (Codex).
