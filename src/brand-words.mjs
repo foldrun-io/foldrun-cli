@@ -69,7 +69,8 @@ export function foldKoderEnv(env) {
  * @param {string} text @param {Brand} brand
  */
 export function brandWords(text, brand) {
-  if (!brand || brand.id === "foldrun" || typeof text !== "string") return text;
+  if (typeof text !== "string") return text;
+  if (!brand || brand.id === "foldrun") return text.includes("\u0001") ? text.replace(/\u0001([^\u0002]*)\u0002/g, "$1") : text;
   // Marks (keepLiteral) come off even where nothing else changes (Codex).
   if (!/foldrun/i.test(text)) return text.includes("\u0001") ? text.replace(/\u0001([^\u0002]*)\u0002/g, "$1") : text;
   const docsHost = new URL(brand.docs).host;
@@ -120,6 +121,10 @@ export function brandWords(text, brand) {
  *  never passed through brandWords, so a mark would show). @param {string} text @param {{ id: string } | null | undefined} brand */
 export const keepLiteral = (text, brand) => (!brand || brand.id === "foldrun" || !branded ? text : `\u0001${text}\u0002`);
 
+/** Data marked to pass brandWords as written, for text that always goes through brandWords (the coding
+ *  session's `say`), whatever the brand: brandWords takes the marks off for foldrun too. @param {unknown} text */
+export const keepData = (text) => `\u0001${String(text)}\u0002`;
+
 /** Whether brandStreams put this process's output through brandWords: marks are only made then (Codex). */
 let branded = false;
 
@@ -131,7 +136,7 @@ export const GIVEN_KODER = new Set();
  *  a file, a diff, the docs, a flow's markdown), so only its help and its error line are rewritten (Codex,
  *  five rounds: an exclusion list kept missing one). */
 export const OWN_WORDS = Object.freeze(
-  new Set(["login", "logout", "accounts", "doctor", "update", "keys", "gateway", "billing", "usage", "version"]),
+  new Set(["login", "logout", "accounts", "doctor", "update", "gateway", "billing", "usage", "version"]),
 );
 
 /**

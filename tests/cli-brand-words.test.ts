@@ -31,7 +31,7 @@ const SNAPSHOT = path.join(ROOT, "tests/fixtures/foldrun-surfaces.txt");
 const CA = { ...BRANDS.cloudagent, live: false };
 
 const QUIET_ENV = Object.fromEntries(
-  ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "NO_PROXY", "no_proxy", "KODER_SITE", "KODER_TOKEN", "KODER_URL", "FOLDRUN_TOKEN", "FOLDRUN_URL"].map((v) => [v, ""]),
+  ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "NO_PROXY", "no_proxy", "KODER_SITE", "KODER_TOKEN", "KODER_URL", "KODER_HOME", "KODER_TIMEOUT", "KODER_NO_AUTO_UPDATE", "KODER_A2A_KEY", "KODER_CODE_RESOURCES", "FOLDRUN_KODER_GIVEN", "FOLDRUN_TOKEN", "FOLDRUN_URL"].map((v) => [v, ""]),
 );
 
 const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
@@ -209,12 +209,17 @@ test("install.json is followed only by the copy the installer put in its prefix,
     const prefix = path.join(home, "p");
     const ours = path.join(prefix, "lib", "node_modules", "foldrun");
     fs.mkdirSync(ours, { recursive: true });
+    fs.writeFileSync(path.join(ours, "koder-bundle.json"), "{}");
     const elsewhere = path.join(home, "npm-global", "lib", "node_modules", "foldrun");
     fs.mkdirSync(elsewhere, { recursive: true });
     const env = { FOLDRUN_HOME: home };
     recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/koder", prefix, version: "1.0.0" }, env);
     assert.deepEqual(bundleInstall(env, ours), { source: "https://cloudagent.ir/koder", prefix });
     assert.equal(bundleInstall(env, elsewhere), null);
+    // npm's own package put over the site's at the same prefix: no mark, npm's updates (Codex round 9).
+    fs.rmSync(path.join(ours, "koder-bundle.json"));
+    assert.equal(bundleInstall(env, ours), null);
+    fs.writeFileSync(path.join(ours, "koder-bundle.json"), "{}");
     recordInstall({ site: "cloudagent.ir", source: "https://evil.example/koder", prefix, version: "1.0.0" }, env);
     assert.equal(bundleInstall(env, ours), null);
     // KODER_HOME is where the installer records, as koder will read it.

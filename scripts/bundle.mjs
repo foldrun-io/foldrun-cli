@@ -66,6 +66,10 @@ try {
   delete pkg.devDependencies;
   delete pkg.scripts;
   pkg.bundleDependencies = Object.keys(pkg.dependencies ?? {});
+  // The mark of this package (src/self-update.mjs bundleInstall): an npm install of the same version over it
+  // has none, so its updates go back to npm (Codex).
+  fs.writeFileSync(path.join(pkgDir, "koder-bundle.json"), JSON.stringify({ bundle: true, version: pkg.version }) + "\n");
+  if (Array.isArray(pkg.files)) pkg.files.push("koder-bundle.json");
   fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
 
   // 3. Packed again, now with node_modules inside, under koder's name.

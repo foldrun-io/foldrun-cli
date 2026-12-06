@@ -111,6 +111,8 @@ export function bundleInstall(env = process.env, pkgRoot = PKG_ROOT) {
   // one) sharing the config folder keeps updating from npm (Codex).
   const prefix = j.prefix;
   if (![path.join(prefix, "lib", "node_modules", "foldrun"), path.join(prefix, "node_modules", "foldrun")].some((d) => copyId(d) === copyId(pkgRoot))) return null;
+  // And the copy there is still the site's package (scripts/bundle.mjs marks it), not npm's put over it (Codex).
+  if (!fs.existsSync(path.join(pkgRoot, "koder-bundle.json"))) return null;
   return { source, prefix };
 }
 
