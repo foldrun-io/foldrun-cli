@@ -86,7 +86,7 @@ import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, clou
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { wordsBrand, envSite, envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
-import { brandWords, KODER_ENV, keepLiteral } from "./brand-words.mjs";
+import { brandWords, KODER_ENV, keepLiteral, GIVEN_KODER } from "./brand-words.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt } from "./money.mjs";
 
@@ -7091,7 +7091,8 @@ async function login(flags) {
   }
 
   console.log(`\n  Confirm this code in your browser:  ${c.bold(start.code)}\n`);
-  console.log(`  ${c.dim(start.verifyUrl)}\n`);
+  // The address the server gave, as given (Codex).
+  console.log(`  ${c.dim(keepLiteral(start.verifyUrl, wordsBrand()))}\n`);
   const opened = flags["no-browser"] === true ? false : await openInBrowser(start.verifyUrl);
   // The platform refuses to approve a request older than five minutes
   // (RFC 8628 §5.4: a code someone else started and sent goes stale).
@@ -37876,7 +37877,8 @@ function a2aKey(flags) {
   const name = named ? flags["key-env"] : A2A_KEY_ENV;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`--key-env takes the NAME of an environment variable that holds the A2A key — got "${name}"`);
   // KODER_A2A_KEY … were read into their FOLDRUN_ names at start (brand-words.mjs foldKoderEnv): read them there (Codex).
-  const folded = KODER_ENV.find(([k]) => k === name)?.[1];
+  // Only a KODER_ name that was set: an unset one must not fall through to another credential (Codex).
+  const folded = GIVEN_KODER.has(name) ? KODER_ENV.find(([k]) => k === name)?.[1] : undefined;
   const token = process.env[name]?.trim() || (folded ? process.env[folded]?.trim() : undefined) || undefined;
   if (named && !token) throw new Error(`--key-env ${name}: $${name} is not set — export the A2A key in it (a key is never read from the command line)`);
   return { name, token };

@@ -223,10 +223,15 @@ jobs:
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" { on = 1; next } on && /^## \[/ { exit } on { print }' CHANGELOG.md > RELEASE_NOTES.md
           [ -s RELEASE_NOTES.md ] || echo "See CHANGELOG.md." > RELEASE_NOTES.md
           pre=""; case "$v" in *-*) pre="--prerelease" ;; esac
-          # koder's package too, from the tagged commit: the site reads the latest release's (Codex).
-          git worktree add --detach "$RUNNER_TEMP/at-tag" "$T"
-          node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
-          gh release create "$T" --verify-tag --title "$T" --notes-file RELEASE_NOTES.md $pre "dist-koder/koder-$v.tgz" dist-koder/koder.json
+          # koder's package too, from the tagged commit: the site reads the latest release's (Codex) — only
+          # for a package the site's installers can record (recordInstall).
+          files=""
+          if git show "$T:src/site.mjs" | grep -q "export function recordInstall"; then
+            git worktree add --detach "$RUNNER_TEMP/at-tag" "$T"
+            node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
+            files="dist-koder/koder-$v.tgz dist-koder/koder.json"
+          fi
+          gh release create "$T" --verify-tag --title "$T" --notes-file RELEASE_NOTES.md $pre $files
 
       - name: add koder's files to a release that lacks them
         if: steps.what.outputs.assets != ''
@@ -235,6 +240,11 @@ jobs:
           T: ${{ steps.what.outputs.assets }}
         run: |
           v="${T#v}"
+          # Only a release whose package has what the site's installers call (recordInstall, 7 Dec 2026):
+          # an older one would install and then fail to record its site (Codex).
+          if ! git show "$T:src/site.mjs" | grep -q "export function recordInstall"; then
+            echo "$T predates the site installers — no koder files for it"; exit 0
+          fi
           git worktree add --detach "$RUNNER_TEMP/at-tag" "$T"
           node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
           gh release upload "$T" "dist-koder/koder-$v.tgz" dist-koder/koder.json --clobber

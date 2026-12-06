@@ -107,8 +107,9 @@ test("a2a replies and `flow run --wait` results are not rewritten; install.json 
   assert.equal(ownWordsCommand("flow", ["copy-step", "x", "1"]), false, "a flow's own markdown is piped into paste (Codex round 3)");
   assert.equal(ownWordsCommand("flow", ["--help"]), true);
   // The status line's foldrun command, chosen when another koder comes first on PATH, stays as written.
-  assert.equal(brandWords(`statusLine: ${keepLiteral("foldrun gateway status-line", CA)} · run \`foldrun gateway usage\``, CA), "statusLine: foldrun gateway status-line · run `koder gateway usage`");
+  assert.equal(brandWords(`statusLine: \u0001foldrun gateway status-line\u0002 · run \`foldrun gateway usage\``, CA), "statusLine: foldrun gateway status-line · run `koder gateway usage`");
   assert.equal(keepLiteral("foldrun x", BRANDS.foldrun), "foldrun x");
+  assert.equal(keepLiteral("foldrun x", CA), "foldrun x", "no marks where the output is not branded (Codex round 7)");
   const { kindOf } = await import("../src/dirs.mjs");
   assert.equal(kindOf("install.json"), "config");
 });
@@ -126,7 +127,7 @@ test("--version and help ask no network with KODER_SITE, even with no kept answe
 
 test("names a flag or verb takes stay as written; marks come off a line with nothing else to change (Codex round 5)", () => {
   assert.equal(brandWords("foldrun pull foldrun · --to foldrun · foldrun use foldrun · use foldrun --provider <p>", CA), "koder pull foldrun · --to foldrun · koder use foldrun · use cloudagent --provider <p>");
-  assert.equal(brandWords(`${keepLiteral("acct", CA)} ok`, CA), "acct ok");
+  assert.equal(brandWords("\u0001acct\u0002 ok", CA), "acct ok");
   assert.equal(ownWordsCommand("guide", ["--print"]), false);
 });
 

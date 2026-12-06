@@ -54,6 +54,7 @@ export function foldKoderEnv(env) {
     if (v) {
       env[f] = v;
       given.push(k);
+      if (env === process.env) GIVEN_KODER.add(k);
     }
   }
   return given;
@@ -110,8 +111,14 @@ export function brandWords(text, brand) {
 }
 
 /** `text` marked to pass brandWords as written: only where the brand is not foldrun (foldrun's output is
- *  never passed through brandWords, so a mark would show). @param {string} text @param {Brand} brand */
-export const keepLiteral = (text, brand) => (!brand || brand.id === "foldrun" ? text : `\u0001${text}\u0002`);
+ *  never passed through brandWords, so a mark would show). @param {string} text @param {{ id: string } | null | undefined} brand */
+export const keepLiteral = (text, brand) => (!brand || brand.id === "foldrun" || !branded ? text : `\u0001${text}\u0002`);
+
+/** Whether brandStreams put this process's output through brandWords: marks are only made then (Codex). */
+let branded = false;
+
+/** The KODER_ names this process was given (foldKoderEnv), so `--key-env KODER_X` reads only one that was set. */
+export const GIVEN_KODER = new Set();
 
 /** Commands whose whole output is koder's own words: sign-in, accounts, doctor, update, keys and the gateway
  *  setup, a team's and a plan's settings. Every other command prints data as well (a run's or a tool's answer,
@@ -141,6 +148,7 @@ export function ownWordsCommand(command, args) {
  */
 export function brandStreams(brand, streams = [process.stdout, process.stderr]) {
   if (!brand || brand.id === "foldrun") return;
+  branded = true;
   for (const stream of streams) {
     const write = stream.write.bind(stream);
     /** @type {any} */

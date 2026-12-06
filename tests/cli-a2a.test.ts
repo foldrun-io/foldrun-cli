@@ -340,12 +340,16 @@ test("a2a card: a private card without an A2A key prints the URLs and says how; 
   const keyed = await cli(["a2a", "card", "publish", "--to", "blog-desk", "--url", s.url, "--token", "k", "--key-env", "PARTNER_KEY"], { env: { PARTNER_KEY: "fr_a2a_partner" } });
   // koder's name for the variable works when named too (Codex, slice D).
   const koderNamed = await cli(["a2a", "card", "publish", "--to", "blog-desk", "--url", s.url, "--token", "k", "--key-env", "KODER_A2A_KEY"], { env: { KODER_A2A_KEY: "fr_a2a_koder", FOLDRUN_A2A_KEY: "" } });
+  // An unset KODER_ name does not fall through to the FOLDRUN_ one (Codex).
+  const unsetKoder = await cli(["a2a", "card", "publish", "--to", "blog-desk", "--url", s.url, "--token", "k", "--key-env", "KODER_A2A_KEY"], { env: { KODER_A2A_KEY: "", FOLDRUN_A2A_KEY: "fr_a2a_other" } });
   const unpub = await at(s.url, "a2a", "card", "draft", "--to", "blog-desk");
   s.close();
   assert.equal(keyed.code, 0, keyed.out);
   const got = s.seen.find((x) => x.url.endsWith("agent-card.json"))!;
   assert.equal(got.headers.authorization, "Bearer fr_a2a_partner");
   assert.equal(koderNamed.code, 0, koderNamed.out);
+  assert.equal(unsetKoder.code, 1, unsetKoder.out);
+  assert.match(unsetKoder.out, /KODER_A2A_KEY is not set/);
   assert.ok(s.seen.some((x) => x.url.endsWith("agent-card.json") && x.headers.authorization === "Bearer fr_a2a_koder"));
   assert.equal(unpub.code, 1);
   assert.match(unpub.out, /is not published/);
