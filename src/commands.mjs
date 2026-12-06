@@ -2,7 +2,7 @@
 // core is imported — single-workspace mode is read at module load.
 
 import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, stripQuotes } from "./shared-session.mjs";
-import { writeExact, writeControl, writeFrame, writeBand, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent } from "./terminal.mjs";
+import { writeExact, writeControl, writeFrame, writeBand, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
 import http from "node:http";
@@ -26,7 +26,7 @@ import { trace, traceProcess, turnTrace, plainUrl, atEnd, otherListeners, endNow
 import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
-import { statusFields, wrapFields, BYPASS_FIELD } from "./code-statusline.mjs";
+import { statusFields, wrapFields, BYPASS_FIELD, boxLayout, boxWidth, planField, BOX_MIN_COLS } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
@@ -4498,7 +4498,21 @@ function koderFrom(/** @type {any} */ flags = {}) {
 
 /** foldrun code's header: a framed panel, its title in the brand sweep. */
 function codeHeader(/** @type {Array<[string, string, string]>} */ rows) {
-  const cols = process.stdout.columns || 80;
+  // The width the prompt and the working line use (COLUMNS on a pty that reports 0) (Codex).
+  const cols = tagColumns() || process.stdout.columns || 80;
+  // With the session box on (6 Dec 2026): the same fields side by side, about 90% of the width, a few rows not seven;
+  // none left off (a row each at most).
+  if (boxPrefOn() && process.stdout.isTTY && cols >= BOX_MIN_COLS) {
+    const laid = boxLayout({ title: `◆ ${koderFrom()} ${CLI_VERSION}`, fields: rows.map(([k, , plain]) => `${k} ${plain}`), cols, maxRows: rows.length });
+    return laid
+      .map((r) => {
+        const body = r.body ?? "";
+        if (r.kind === "top") return `  ${c.grey("╭─")}${c.bold(c.sweep(body))}${c.grey(r.text.slice(4 + body.length))}`;
+        if (r.kind === "bottom") return c.grey(r.text);
+        return `  ${c.grey("│")} ${c.white(body)}${r.text.slice(4 + body.length, r.text.length - 2)} ${c.grey("│")}`;
+      })
+      .join("\n");
+  }
   // Too narrow for a frame: the same rows, unframed (Codex).
   if (cols < 40) return [`  ${c.bold(c.sweep(`◆ ${koderFrom()} ${CLI_VERSION}`))}`, ...rows.map(([k, painted, plain]) => `  ${c.grey(k.padEnd(7))} ${displayWidth(plain) <= cols - 11 ? painted : c.white(clipCells(plain, cols - 11))}`)].join("\n");
   const inner = Math.min(64, cols - 6);
@@ -4516,6 +4530,104 @@ function codeHeader(/** @type {Array<[string, string, string]>} */ rows) {
   });
   const bottom = `  ${c.grey(`╰${"─".repeat(inner)}╯`)}`;
   return [top, ...body, bottom].join("\n");
+}
+
+/**
+ * The session box (tester Hosein and the owner, 6 Dec 2026; src/code-statusline.mjs boxLayout): about 90% of the
+ * width, the status line's fields side by side with the project, the plan's use and the account, and the person's
+ * last message under them. Painted rows; [] where it does not fit (narrower than BOX_MIN_COLS, or a screen too short
+ * for it under the prompt) — the caller then draws the plain status rows.
+ * @param {any} s @param {{ cols: number, rows: number, fields: string[] }} o
+ */
+export function sessionBoxRows(s, o) {
+  const sf = o.fields;
+  // From the permission state, never from the text (a conversation may be named so) (Codex).
+  const bypass = s.bypass === true;
+  // What it cost before the model and the cache (Codex): at 80 columns three rows end before the last fields.
+  const money = (/** @type {string} */ f) => /^(?:≈ )?(?:session|this request): /.test(f) || /^\$\d/.test(f);
+  const all = sf.slice(bypass && sf[0] === BYPASS_FIELD ? 1 : 0);
+  // The id has its own place below: taken from its slot after the name, never by its text (Codex).
+  if (!s.shared && all[1] === s.context) all.splice(1, 1);
+  // A private conversation's name at most about a third of a row, so a long first message leaves room for the rest
+  // (Codex); the shared destination whole, as wide as a field may be.
+  const label = all[0] ? (s.shared ? all[0] : clipCells(all[0], Math.max(16, Math.floor((boxWidth(o.cols) - 4) / 3)))) : null;
+  const rest = [...(label ? [label] : []), ...all.slice(1).filter(money).reverse(), ...all.slice(1).filter((f) => !money(f))];
+  const plan = typeof s.planUse === "string" && s.planUse ? s.planUse : null;
+  const fields = s.shared
+    ? [...rest, ...(plan ? [plan] : [])]
+    : [
+        ...(bypass ? [BYPASS_FIELD] : []),
+        `project ${plainText(String(s.ws ?? ""))}`,
+        ...rest.slice(0, 1),
+        // The id early (Codex): the agent tells the person it is their return address, so a full box keeps it.
+        ...(typeof s.context === "string" && s.context ? [s.context] : []),
+        ...(plan ? [plan] : []),
+        ...rest.slice(1),
+        ...(s.account?.label ? [plainText(String(s.account.label))] : []),
+      ];
+  const laid = boxLayout({ title: `◆ ${koderFrom()} ${CLI_VERSION}`, fields: fields.filter(Boolean), asked: askedNow(s), cols: o.cols });
+  // A screen too short for the box and a prompt above it: the plain rows (a frame taller than the screen scrolls on every redraw).
+  if (!laid.length || laid.length + 4 > o.rows) return [];
+  return laid.map((r) => {
+    const body = r.body ?? "";
+    if (r.kind === "top") return `  ${c.grey("╭─")}${c.bold(c.sweep(body))}${c.grey(r.text.slice(4 + body.length))}`;
+    if (r.kind === "bottom") return c.grey(r.text);
+    const pad = r.text.slice(4 + body.length, r.text.length - 2);
+    const painted = r.kind === "asked" ? `${c.grey("❯")} ${c.white(body.slice(2))}` : body.startsWith(BYPASS_FIELD) ? `${c.red(BYPASS_FIELD)}${c.grey(body.slice(BYPASS_FIELD.length))}` : c.grey(body);
+    return `  ${c.grey("│")} ${painted}${pad} ${c.grey("│")}`;
+  });
+}
+
+/**
+ * The message the box shows (Codex): the person's last one in THIS conversation — set when a turn starts, else the
+ * last of its transcript (after /resume) — never in the shared session (the private conversation's words stay out of
+ * it), and cut to a row's worth before anything measures it (a long paste is drawn on every frame).
+ * @param {any} s @returns {string | null}
+ */
+export function askedNow(s) {
+  if (s.shared) return null;
+  // The live one first: the box is drawn on every frame, the transcript is read only without it (Codex).
+  if (s.lastAsked && s.lastAsked.context === s.context && typeof s.lastAsked.text === "string") return plainText(s.lastAsked.text.slice(0, 1000)) || null;
+  // After /resume or --continue: what the turns kept, newest first, else read from what was typed; else the recap's.
+  const t = Array.isArray(s.transcript) ? s.transcript : [];
+  for (let i = t.length - 1; i >= 0; i--) {
+    // A turn the session sent itself: its own words are not the person's (an older record: known by its words).
+    const text = askedLine(t[i]?.asked) || (t[i]?.own === true ? "" : personSaid(t[i]?.you));
+    if (text) return plainText(text.slice(0, 1000));
+  }
+  const then = askedLine(s.recapThen?.asked) || personSaid(s.recapThen?.you);
+  // Nothing else: a cloud run's task as the platform has it carries the session's brief and notes, not only the
+  // person's words, so a conversation with no record here shows no message (Codex).
+  return then ? plainText(then.slice(0, 1000)) : null;
+}
+
+/** The words a turn the session sends by itself is recorded under: never the person's message in the box (Codex). */
+/**
+ * What a transcript's `you` says the person sent: a message taken in mid-turn is their latest word, the session's own
+ * turns are not theirs (Codex).
+ * @param {unknown} you @returns {string}
+ */
+function personSaid(you) {
+  if (typeof you !== "string") return "";
+  const steered = /\n\(sent while the agent worked: ([\s\S]*)\)$/.exec(you);
+  const text = (steered ? steered[1] : you).replace(/\n\(carried on after the allowance reset\)$/, "").trim();
+  return SESSION_OWN_TURNS.has(text) || text === FOR_MESSAGES_TURN ? "" : text;
+}
+
+/** The words of a turn started for a message from another session (FOL-305). */
+const FOR_MESSAGES_TURN = "Read the message from the other session and answer it.";
+
+export const SESSION_OWN_TURNS = new Set(["(a Stop hook sent it on)", "(checked the goal once more)", "(the goal's check failed; went on)", "(went on toward the goal)"]);
+
+/** Whether rows are the session box (its top corner first), not the plain status line. @param {string[]} rows */
+const isBoxRows = (rows) => rows.length > 0 && /^\s*╭─/.test(plainText(String(rows[0])));
+
+/** Whether the session box is on, read from the preferences at most once a second: the working line asks on every frame. */
+let boxPref = { at: 0, on: true };
+function boxPrefOn() {
+  const now = Date.now();
+  if (now - boxPref.at > 1_000) boxPref = { at: now, on: readCodePrefs().box !== false };
+  return boxPref.on;
 }
 
 /** Live lines that are a bare tool call, by their text: what liveLog folds. */
@@ -19508,6 +19620,8 @@ export const runContextId = (run) => (typeof run?.context === "string" ? run.con
 
 /** One line of kept recap text: control characters out, at most 300 characters. @param {unknown} x */
 const recapLine = (x) => (typeof x === "string" ? x.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").trim().slice(0, 300) : "");
+/** The session box's message as kept with a turn and a conversation's recap: the person's latest words, one line (Codex). @param {unknown} x */
+const askedLine = (x) => (typeof x === "string" ? x.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 1000) : "");
 
 /**
  * What /resume shows of a conversation that was left (FOL-576): its goal then, its cloud jobs, and its last exchange as
@@ -19522,7 +19636,10 @@ export function recapSnapOf(/** @type {any} */ s) {
   const then = !recapLine(last?.you) && !recapLine(last?.agent) && s.recapThen && typeof s.recapThen === "object" ? s.recapThen : null;
   const you = recapLine(then ? then.you : last?.you);
   const agent = recapLine(then ? then.agent : last?.agent);
-  return goal || jobs.length || you || agent ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}), ...(you ? { you } : {}), ...(agent ? { agent } : {}) } : null;
+  // The message in effect, read before the earlier turns are left behind: an older transcript ending in an automatic
+  // turn has none kept with it (Codex).
+  const asked = askedLine(then ? then.asked : last?.asked) || askedLine(askedNow({ context: s.context, lastAsked: s.lastAsked, transcript: s.transcript, recapThen: s.recapThen }) ?? "");
+  return goal || jobs.length || you || agent ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}), ...(you ? { you } : {}), ...(agent ? { agent } : {}), ...(asked ? { asked } : {}) } : null;
 }
 
 /** A kept recap snapshot read back: a goal of plain text, the conversation's own jobs. @param {unknown} r @param {string} ctx */
@@ -19533,7 +19650,8 @@ export function cleanRecapSnap(r, ctx) {
   const jobs = cleanRecapJobs(any.jobs, ctx);
   const you = recapLine(any.you);
   const agent = recapLine(any.agent);
-  return goal || jobs.length || you || agent ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}), ...(you ? { you } : {}), ...(agent ? { agent } : {}) } : null;
+  const asked = askedLine(any.asked);
+  return goal || jobs.length || you || agent ? { ...(goal ? { goal } : {}), ...(jobs.length ? { jobs } : {}), ...(you ? { you } : {}), ...(agent ? { agent } : {}), ...(asked ? { asked } : {}) } : null;
 }
 
 /**
@@ -19642,8 +19760,8 @@ function sessionCarry(/** @type {any} */ s) {
     // The cloud jobs this conversation started, the last ten, for the recap on coming back (FOL-576): read again then.
     ...(recapJobsOf(s).length ? { jobs: recapJobsOf(s) } : {}),
     // The exchange restored by /resume, while no newer one is kept: filed with the conversation at the next start (Codex r3).
-    ...(s.recapThen && typeof s.recapThen === "object" && (recapLine(s.recapThen.you) || recapLine(s.recapThen.agent)) ? { recapThen: { you: recapLine(s.recapThen.you), agent: recapLine(s.recapThen.agent) } } : {}),
-    transcript: s.transcript.slice(cut).map((/** @type {any} */ e) => ({ where: e.where, you: clip(e.you), agent: clip(e.agent), ...(typeof e.applied === "boolean" ? { applied: e.applied } : {}), ...(e.part && Array.isArray(e.part.taken) && Array.isArray(e.part.refused) ? { part: { taken: partNames(e.part.taken), refused: partNames(e.part.refused) } } : {}), ...(typeof e.run === "string" ? { run: e.run } : {}), ...(e.private === true ? { private: true } : {}), ...(typeof e.share === "boolean" ? { share: e.share } : {}) })),
+    ...(s.recapThen && typeof s.recapThen === "object" && (recapLine(s.recapThen.you) || recapLine(s.recapThen.agent)) ? { recapThen: { you: recapLine(s.recapThen.you), agent: recapLine(s.recapThen.agent), ...(askedLine(s.recapThen.asked) ? { asked: askedLine(s.recapThen.asked) } : {}) } } : {}),
+    transcript: s.transcript.slice(cut).map((/** @type {any} */ e) => ({ where: e.where, you: clip(e.you), agent: clip(e.agent), ...(typeof e.applied === "boolean" ? { applied: e.applied } : {}), ...(e.part && Array.isArray(e.part.taken) && Array.isArray(e.part.refused) ? { part: { taken: partNames(e.part.taken), refused: partNames(e.part.refused) } } : {}), ...(typeof e.run === "string" ? { run: e.run } : {}), ...(e.private === true ? { private: true } : {}), ...(typeof e.share === "boolean" ? { share: e.share } : {}), ...(askedLine(e.asked) ? { asked: askedLine(e.asked) } : {}), ...(e.own === true ? { own: true } : {}) })),
     told: { local: Math.max(0, (s.told?.local ?? 0) - cut), cloud: Math.max(0, (s.told?.cloud ?? 0) - cut) },
     // Not the ones a running turn's take still has on its way: if it never comes back they are not hidden for good (Codex).
     ...(s.shownMessages?.size ? { shown: [...s.shownMessages].filter((x) => !(s.midInflight instanceof Set && s.midInflight.has(x))).slice(-200) } : {}),
@@ -21747,6 +21865,7 @@ let liveTicker = null;
 let tickerLead = "";
 /** The status line's rows (FOL-269), kept under the input line while a turn runs too: set by the prompt. */
 /** @type {() => string[]} */
+/** @type {(room?: number) => string[]} */
 let tickerStatus = () => [];
 
 /**
@@ -22058,7 +22177,9 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
    */
   const paint = (rows, cursorAt = 0, under = 0) => {
     const from = shown ? upToFirst() : "\r";
-    caretCol = cursorAt;
+    // Where the cursor is left: the typed text's column, or with no input line but rows under (the session box) the
+    // last counted row's start — column 1, so the next frame's count from it holds after a resize (Codex).
+    caretCol = cursorAt > 0 ? cursorAt : under > 0 ? 1 : 0;
     // The cursor hidden while the rows are written, in the same write (FOL-348).
     /** @type {Array<string | { control: string }>} */
     const parts = [{ control: `\x1b[?2026h\x1b[?25l${from}` }];
@@ -22073,7 +22194,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // that row, so the next frame still goes up from there.
     // Rows drawn under the input line (the / list, FOL-434): back up to the line first, so the next frame and
     // clear() count from it as they always have.
-    parts.push({ control: `${cursorAt > 0 && under > 0 ? `\x1b[${Math.min(under, 99)}A` : ""}${cursorAt > 0 ? `\r${cursorAt > 1 ? `\x1b[${Math.min(cursorAt - 1, 999)}C` : ""}\x1b[?25h` : ""}\x1b[?2026l` });
+    // With no input line (the session box under the working row alone), back up to the last row counted, at its start.
+    parts.push({ control: `${under > 0 ? `\x1b[${Math.min(under, 99)}A` : ""}${cursorAt > 0 ? `\r${cursorAt > 1 ? `\x1b[${Math.min(cursorAt - 1, 999)}C` : ""}\x1b[?25h` : under > 0 ? "\r" : ""}\x1b[?2026l` });
     writeFrame(parts);
   };
   const draw = (advance = true) => {
@@ -22200,10 +22322,14 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       // there just get updated"), read again on every frame; put away while a list is open, as at the prompt.
       let status = [];
       try {
-        status = roomy && reading && !listed.length ? tickerStatus() : [];
+        // The session box shows whether or not a line is being typed (6 Dec 2026: "always visible"); the plain status
+        // line only under an input line, as before.
         // Only rows the screen has room for under the rest: a frame taller than the screen scrolls on every redraw (Codex).
         const room = (process.stdout.rows || 24) - (3 + jobLines.length + 1 + moreRows.length) - 1;
-        status = room > 0 ? status.slice(0, room) : [];
+        // A draft over more than one row: the box steps aside for the plain rows, as at the prompt (Codex).
+        status = roomy && !listed.length && (reading || boxPrefOn()) ? tickerStatus(moreRows.length ? 0 : room) : [];
+        // The session box whole or not at all: a box cut off at its foot reads as broken.
+        status = room > 0 ? (isBoxRows(status) && status.length > room ? [] : status.slice(0, room)) : [];
       } catch {
         status = [];
       }
@@ -22219,7 +22345,16 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     const row = `${headText}${waiting ? c.grey(waiting) : ""}${shownText ? `${c.dim(" · next: ")}${shownText}` : ""}`;
     const rowText = plainText(`${headText}${waiting}${shownText ? ` · next: ${shownText}` : ""}`);
     lastList = listKey();
-    paint(roomy ? ["", row, ...jobLines] : [row]);
+    // The session box under the working row (6 Dec 2026), when it is on and the screen has room for it.
+    let boxRows = [];
+    try {
+      const room = (process.stdout.rows || 24) - (2 + jobLines.length) - 1;
+      boxRows = roomy && boxPrefOn() ? tickerStatus(room) : [];
+      boxRows = room > 0 ? (isBoxRows(boxRows) && boxRows.length > room ? [] : boxRows.slice(0, room)) : [];
+    } catch {
+      boxRows = [];
+    }
+    paint(roomy ? ["", row, ...jobLines, ...boxRows] : [row], 0, boxRows.length);
     drawn = roomy ? ["", rowText, ...jobTexts] : [rowText];
     shown = true;
   };
@@ -23436,12 +23571,49 @@ async function codingPlanOf(/** @type {any} */ s, fresh = false) {
   return read;
 }
 
+/**
+ * The plan's use for the session box alone, in a cloud session (Codex): the same read as the plan check, kept a minute,
+ * one at a time, never printed; it sets nothing a turn decides on (the plan check of a turn on this computer does).
+ * @param {any} s
+ */
+async function planUseOf(s) {
+  // Only where a box can be drawn: no read for a session whose output goes to a file or a dumb terminal (Codex).
+  if (!boxPrefOn() || !process.stdout.isTTY || process.env.TERM === "dumb" || (tagColumns() || process.stdout.columns || 80) < BOX_MIN_COLS) return;
+  if (s.planUseReading || (s.planUseAt && Date.now() - s.planUseAt < 60_000)) return;
+  s.planUseReading = true;
+  // The newest read started wins: an older answer arriving after a turn's own read never writes over it (Codex).
+  const seq = (s.planUseSeq = (s.planUseSeq ?? 0) + 1);
+  try {
+    // As the session's own account: another sign-in under this profile meanwhile is not read here (Codex).
+    // Quiet: a sign-in renewed by this read says nothing over the prompt (Codex).
+    const got = await remoteCall(s.url, { ...pinnedFlags(s.flags ?? {}, s.account), quiet: true }, "/v1/billing/coding-plan");
+    const plan = got?.plan && typeof got.plan === "object" ? got.plan : null;
+    const room = got?.allowance && typeof got.allowance === "object" ? got.allowance : null;
+    if (seq !== s.planUseSeq) return;
+    const was = s.planUse;
+    s.planUse = plan && room ? planField({ credits: { plan: { name: planTitle(plan.plan).slice(0, 20) }, allowance: room } }) : null;
+    if (s.planUse !== was) s.boxRefresh?.();
+  } catch (err) {
+    // No plan here, said for certain: the field goes (Codex). Anything else (not reachable now): kept as it was.
+    if (err instanceof HttpError && (err.status === 404 || err.status === 501) && s.planUse && seq === s.planUseSeq) {
+      s.planUse = null;
+      s.boxRefresh?.();
+    }
+  } finally {
+    s.planUseAt = Date.now();
+    s.planUseReading = false;
+  }
+}
+
 async function codingPlanRead(/** @type {any} */ s, fresh = false) {
   // "No plan" is kept a few seconds only: a plan bought mid-session is
   // seen on the next turn (Codex review).
   if (!fresh && s.planReadAt && Date.now() - s.planReadAt < (s.codingPlan ? 60_000 : 10_000)) return s.codingPlan ?? null;
   /** @type {any} */
   let got;
+  // The box's plan field: written only by the newest read started (planUseOf's too) (Codex).
+  const seq = (s.planUseSeq = (s.planUseSeq ?? 0) + 1);
+  const mine = () => seq === s.planUseSeq;
   try {
     got = await remoteCall(s.url, s.flags, "/v1/billing/coding-plan");
   } catch (err) {
@@ -23450,6 +23622,7 @@ async function codingPlanRead(/** @type {any} */ s, fresh = false) {
       s.planReadAt = Date.now();
       s.entitlement = null;
       if (s.onPlan) s.planLabel = null;
+      if (mine()) s.planUse = null;
       s.codingPlan = null;
       s.onPlan = false;
       return null;
@@ -23470,11 +23643,18 @@ async function codingPlanRead(/** @type {any} */ s, fresh = false) {
   if (!plan || !room) {
     // A plan that ended: its name goes from the turn line with it (Codex).
     if (s.onPlan) s.planLabel = null;
+    if (mine()) s.planUse = null;
     s.codingPlan = null;
     s.onPlan = false;
     return null;
   }
   const name = planTitle(plan.plan).slice(0, 20);
+  // The session box's plan field (6 Dec 2026): the name and the window nearest its limit, from this same read.
+  if (mine()) {
+    const planUseWas = s.planUse;
+    s.planUse = planField({ credits: { plan: { name }, allowance: room } });
+    if (s.planUse !== planUseWas) s.boxRefresh?.();
+  }
   // Which of foldrun code's tiers the plan pays for, as the gateway decides
   // it (models.code.tiers → a provider the plan covers). Unsaid: all three.
   const tiers = got?.codeTiers && typeof got.codeTiers === "object" ? got.codeTiers : null;
@@ -25438,6 +25618,13 @@ async function codeLocalTurn(s, text) {
     if (taken.length) loopBase = loopSteps;
     // What the engine took mid-turn is part of what the person said (Codex).
     if (Array.isArray(s.turnSteer)) s.turnSteer.push(...taken.map((e) => e.t));
+    // What the agent took in mid-turn is the person's latest word: the box shows it (Codex).
+    const steer = taken.map((e) => e.t).filter((t) => typeof t === "string" && t.trim()).at(-1);
+    if (steer) {
+      // What the box showed before, for a follow-up given back unanswered (Codex).
+      lastAskedBeforeSteer = s.lastAsked;
+      s.lastAsked = { context: s.context, text: steer };
+    }
     return taken.map((e) => e.t);
   };
   /** The last messages the engine took, until the model answers them. */
@@ -25899,6 +26086,8 @@ async function codeLocalTurn(s, text) {
   /** A message sent into the turn that the model never answered (the turn
    *  stopped or failed first) goes back to the next prompt, not into the
    *  conversation as asked (Codex). True when one went back. */
+  /** @type {any} */
+  let lastAskedBeforeSteer;
   const giveBackUnanswered = () => {
     if (unansweredAt < 0 || unansweredAt >= turnSoFar.length || !lastSteer) return false;
     const m = turnSoFar[unansweredAt];
@@ -25916,6 +26105,8 @@ async function codeLocalTurn(s, text) {
     pending.sort((a, b) => a.n - b.n);
     unansweredAt = -1;
     lastSteer = null;
+    // Not in the conversation any more: the box goes back to what it showed before it (Codex).
+    if (lastAskedBeforeSteer !== undefined) s.lastAsked = lastAskedBeforeSteer;
     return true;
   };
   try {
@@ -28891,8 +29082,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
     }
   }
+  // A conversation left right after /resume keeps its restored exchange (recap and the box's message) (Codex).
+  if (carried && carried.recapThen && typeof carried.recapThen === "object") {
+    const then = cleanRecapSnap(carried.recapThen, String(s.context));
+    if (then?.you || then?.agent) s.recapThen = { ...(then.you ? { you: then.you } : {}), ...(then.agent ? { agent: then.agent } : {}), ...(then.asked ? { asked: then.asked } : {}) };
+  }
   if (carried && Array.isArray(carried.transcript)) {
-    s.transcript = carried.transcript.filter((/** @type {any} */ e) => e && (e.where === "local" || e.where === "cloud") && typeof e.you === "string" && typeof e.agent === "string").map((/** @type {any} */ e) => ({ where: e.where, you: e.you, agent: e.agent, ...(typeof e.applied === "boolean" ? { applied: e.applied } : {}), ...(e.part && Array.isArray(e.part.taken) && Array.isArray(e.part.refused) ? { part: { taken: partNames(e.part.taken), refused: partNames(e.part.refused) } } : {}), ...(typeof e.run === "string" ? { run: e.run } : {}), ...(e.private === true ? { private: true } : {}), ...(typeof e.share === "boolean" ? { share: e.share } : {}) }));
+    s.transcript = carried.transcript.filter((/** @type {any} */ e) => e && (e.where === "local" || e.where === "cloud") && typeof e.you === "string" && typeof e.agent === "string").map((/** @type {any} */ e) => ({ where: e.where, you: e.you, agent: e.agent, ...(typeof e.applied === "boolean" ? { applied: e.applied } : {}), ...(e.part && Array.isArray(e.part.taken) && Array.isArray(e.part.refused) ? { part: { taken: partNames(e.part.taken), refused: partNames(e.part.refused) } } : {}), ...(typeof e.run === "string" ? { run: e.run } : {}), ...(e.private === true ? { private: true } : {}), ...(typeof e.share === "boolean" ? { share: e.share } : {}), ...(askedLine(e.asked) ? { asked: askedLine(e.asked) } : {}), ...(e.own === true ? { own: true } : {}) }));
     const n = s.transcript.length;
     const at = (/** @type {unknown} */ v) => (Number.isInteger(v) && /** @type {number} */ (v) >= 0 && /** @type {number} */ (v) <= n ? /** @type {number} */ (v) : n);
     s.told = { local: at(carried.told?.local), cloud: at(carried.told?.cloud) };
@@ -29093,6 +29289,35 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // search for nested repositories took 8 s or more of the first reply (measured 4 Dec 2026). The turn's own open
   // waits for this one and answers from it.
   if (mode === "local" && /** @type {any} */ (s).sandboxOff !== true) void wallsOf(s).catch(() => undefined);
+  // With the session box on (6 Dec 2026): the tab says which project it is, and the box has the plan's use from the
+  // first prompt (the read the first turn makes anyway, kept a minute).
+  // The tab's title follows the project messages go to: this one, or a shared session's (Codex).
+  // Set with the box, given back when it is turned off, at the exit, or when a restart hands the terminal to a new copy
+  // (which sets its own): one push, one pop, however often /status box is toggled (Codex).
+  let tabTitled = false;
+  const titleable = process.stdout.isTTY && process.env.TERM !== "dumb";
+  const tabTitle = () => `koder · ${plainText(s.shared ? `${s.shared.account}/${s.shared.project}` : String(ws))}`;
+  const retitle = () => {
+    if (tabTitled) writeTitle(tabTitle(), { push: false });
+  };
+  const titleOn = () => {
+    if (tabTitled || !titleable) return;
+    writeTitle(tabTitle());
+    tabTitled = true;
+  };
+  const titleOff = () => {
+    if (!tabTitled) return;
+    tabTitled = false;
+    restoreTitle();
+  };
+  SESSION_END.add(titleOff);
+  atEnd(titleOff);
+  s.boxTitleSync = (/** @type {boolean} */ on) => (on ? titleOn() : titleOff());
+  if (boxPrefOn() && titleable) {
+    titleOn();
+    // Display only (Codex): the turn's own plan check stays the first turn's, so a plan bought after the start counts.
+    void planUseOf(s);
+  }
   await resolvePending(s, "ask");
   const historyFile = path.join(credentialsDir(), "code-history");
   // The folder's own commands and skills (24 Nov 2026): read at the start
@@ -29193,6 +29418,16 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     } else console.log(`  ${c.dim("the whole conversation, as it was")}\n`);
     return true;
   };
+  // A turn the session sends by itself (a goal's, a Stop hook's): marked by where it came from, never by its words, for
+  // as long as it runs and is retried (Codex).
+  const sessionsOwn = async (/** @type {() => Promise<unknown>} */ fn) => {
+    s.turnOwn = true;
+    try {
+      await fn();
+    } finally {
+      delete s.turnOwn;
+    }
+  };
   const runTurnPaced = async (/** @type {"local" | "cloud"} */ where, /** @type {string} */ said, /** @type {string} */ typed = said) => {
     if (frozen()) {
       refuseFrozen();
@@ -29243,7 +29478,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (readySince !== null) readySince = Date.now();
     try {
       // The turn that stopped was not kept as an exchange: what the person asked stays what the record says they asked.
-      if (stop.sent) await runTurnOnce(where, RESUME_PROMPT, `${typed}\n(carried on after the allowance reset)`);
+      if (stop.sent) {
+        // Marked as the same turn again by where it comes from, not by its words (Codex).
+        s.turnRetry = true;
+        try {
+          await runTurnOnce(where, RESUME_PROMPT, `${typed}\n(carried on after the allowance reset)`);
+        } finally {
+          delete s.turnRetry;
+        }
+      }
       else {
         // A command or skill file's own check is made again, against the folder as it is sent now.
         if (extra !== undefined) s.cloudExtra = extra;
@@ -29372,6 +29615,20 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       if (!(await resourceGate())) return;
     }
     const started = Date.now();
+    // The session box shows the person's last message (tester Hosein, 6 Dec 2026: "so you see what you asked").
+    // Only what the person sent: not the session's own bookkeeping turns ("(a Stop hook sent it on)", the goal's), and
+    // a retry after the allowance's reset shows the message it carries (Codex).
+    const retried = s.turnRetry === true;
+    const asked = typeof typed === "string" ? (retried ? typed.replace(/\n\(carried on after the allowance reset\)$/, "") : typed).trim() : "";
+    // A turn started for a message from another session is not the person's either (Codex).
+    // By the turn's origin (Codex): the session's own (goal, Stop hook) or one for another session's message.
+    // A retry at the allowance's reset carries the first attempt's origin (its message flag is spent by then) (Codex).
+    const ownTurn = s.turnOwn === true || s.turnForMessages === true || (retried && s.turnWasOwn === true);
+    s.turnWasOwn = ownTurn;
+    // A retry resumes the same turn: the message in effect (a follow-up taken in mid-turn included) stays (Codex).
+    if (asked && !ownTurn && !(retried && s.lastAsked?.context === s.context)) s.lastAsked = { context: s.context, text: asked };
+    // The plan's use for the box in a cloud session too (a turn on this computer reads it with its plan check).
+    if (where !== "local" && boxPrefOn()) void planUseOf(s);
     // A turn started only to take messages in (FOL-305): with none in it at the end, nothing is sent (Codex).
     const forMessages = s.turnForMessages === true;
     delete s.turnForMessages;
@@ -29496,7 +29753,23 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.cloudOwed = s.cloudOwed.filter((/** @type {string} */ x) => !owed.includes(x));
           if (!s.cloudOwed.length) delete s.cloudOwed;
         }
-        s.transcript.push({ where, you: `${typed}${steered}`, agent: typeof s.turnReply === "string" ? s.turnReply : "", ...(where === "cloud" && s.turnPart ? { part: s.turnPart } : {}), ...(where === "cloud" ? { applied: (s.applied?.length ?? 0) > patches, ...(s.lastRun ? { run: String(s.lastRun) } : {}) } : {}), ...(where === "local" && s.privateSeen === true ? { private: true } : {}), ...(where === "local" && typeof s.turnThinking === "string" ? { thinking: s.turnThinking } : {}) });
+        // What the turn cost shows in the box's plan field without another turn (Codex): read again now and, while
+        // the prompt waits, once a minute for the next ten (a charge may be counted after the turn's end).
+        if (boxPrefOn()) {
+          s.planUseAt = 0;
+          s.planUseFreshUntil = Date.now() + 600_000;
+          void planUseOf(s);
+        }
+        // The box's message as it stands at the turn's end, kept for --continue and /resume (Codex).
+        // Only when it differs from what was typed (most turns): the saved shape stays as it was.
+        // The message in effect, a restored one included (--continue, /resume), before an automatic turn is filed (Codex).
+        const askedNew = askedLine(askedNow(s) ?? "");
+        // Compared with the words as typed, not as read back: /resume's recap and --continue's clip lose the line that
+        // marks a message sent mid-turn (Codex).
+        // And when the person's words read like one of the session's own: kept, so a restart cannot take them for it.
+        // And always when follow-ups rode with it: what was given back unanswered stays out of the box after a restart (Codex).
+        const askedThen = askedNew && (askedNew !== askedLine(typed) || steered !== "" || SESSION_OWN_TURNS.has(askedNew) || askedNew === FOR_MESSAGES_TURN) ? askedNew : "";
+        s.transcript.push({ where, you: `${typed}${steered}`, ...(askedThen ? { asked: askedThen } : {}), ...(s.turnWasOwn === true ? { own: true } : {}), agent: typeof s.turnReply === "string" ? s.turnReply : "", ...(where === "cloud" && s.turnPart ? { part: s.turnPart } : {}), ...(where === "cloud" ? { applied: (s.applied?.length ?? 0) > patches, ...(s.lastRun ? { run: String(s.lastRun) } : {}) } : {}), ...(where === "local" && s.privateSeen === true ? { private: true } : {}), ...(where === "local" && typeof s.turnThinking === "string" ? { thinking: s.turnThinking } : {}) });
         delete s.turnThinking;
         s.here[where]++;
         // Where this conversation was last worked on: /resume goes back there.
@@ -29596,7 +29869,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     s.carriedJobs = snap?.jobs ?? [];
     if (snap?.goal) s.goalThen = snap.goal;
     else delete s.goalThen;
-    if (snap?.you || snap?.agent) s.recapThen = { ...(snap.you ? { you: snap.you } : {}), ...(snap.agent ? { agent: snap.agent } : {}) };
+    if (snap?.you || snap?.agent) s.recapThen = { ...(snap.you ? { you: snap.you } : {}), ...(snap.agent ? { agent: snap.agent } : {}), ...(snap.asked ? { asked: snap.asked } : {}) };
     else delete s.recapThen;
     for (const k of ["measure", "hints", "turns", "costUsd", "model", "contextTokens", "cachedTokens", "modelCalls", "secs", "goal", "goalCheck", "goalFiles", "lastRun", "todos", "privateSeen", "outsideSeen", "todosWithheld", "ledger", "lastLocalEnd", "lastLocalCached", "turnNo", "cloudOwed", "turnPart"]) delete s[k];
     s.notes = [];
@@ -29630,6 +29903,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     stopFollowing();
     delete s.shared;
     remember();
+    retitle();
   };
   // The only way in. Nothing changes until the new session's history is read: a failure leaves the window as it was.
   const openShared = async (/** @type {string} */ account, /** @type {string} */ project) => {
@@ -29651,6 +29925,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     delete s.sharedPending;
     mine = s.shared;
     mine.flags = flagsNow;
+    retitle();
     console.log(`  ${c.bold(c.cyan(`shared \u00b7 ${plainText(account)}/${plainText(project)}`))}${c.dim(" \u2014 what you type goes to everyone in this project \u00b7 /resume goes back to your own conversation")}`);
     view.history(state, 10);
     mine.state = state;
@@ -29732,6 +30007,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const sharedTurn = async (/** @type {string} */ prompt) => {
     const sh = s.shared;
     if (!sh || !prompt.trim()) return;
+    // The box's plan field stays current in the shared window too (its own minute-throttled read), and while the
+    // prompt waits for the next ten minutes: the shared turn runs, and is charged, on the platform (Codex).
+    if (boxPrefOn()) {
+      s.planUseFreshUntil = Date.now() + 600_000;
+      void planUseOf(s);
+    }
     const request = crypto.randomUUID();
     const turnFlags = sh.flags ?? pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account);
     try {
@@ -29784,7 +30065,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         console.log(`  ${c.grey("\u21bb")} ${c.white(`your Stop hook sent it on: ${clipLine(more)}`)}`);
         console.log(`    ${c.grey(`${round} of ${HOOK_STOP_ROUNDS} · Ctrl-C stops`)}`);
-        await runTurnPaced(where, `The person's Stop hook did not let your reply end yet:\n\n${more}\n\nDo what it asks, then end your reply.`, "(a Stop hook sent it on)");
+        await sessionsOwn(() => runTurnPaced(where, `The person's Stop hook did not let your reply end yet:\n\n${more}\n\nDo what it asks, then end your reply.`, "(a Stop hook sent it on)"));
       }
       // Its rounds used up: the last answer stands, as the loop always let it.
       settled = true;
@@ -29857,7 +30138,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         sent++;
         checking = false;
         console.log(`  ${c.dim(`↻ the check failed (exit ${r.code}) — going on (${sent + 1} of ${GOAL_ROUNDS}) · Ctrl-C stops`)}`);
-        await runTurn(s.mode, `The goal is not met: the person's check \`${s.goalCheck}\` exited ${r.code}. The end of what it printed:\n\n${plainText(r.tail)}\n\nGo on toward the goal.`, "(the goal's check failed; went on)");
+        await sessionsOwn(() => runTurn(s.mode, `The goal is not met: the person's check \`${s.goalCheck}\` exited ${r.code}. The end of what it printed:\n\n${plainText(r.tail)}\n\nGo on toward the goal.`, "(the goal's check failed; went on)"));
         continue;
       }
       if (verdict === "met" && checking) {
@@ -29877,12 +30158,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       checking = verdict === "met";
       if (checking) {
         console.log(`  ${c.dim("↻ the agent says the goal is met — having it checked once more before that is accepted · Ctrl-C stops")}`);
-        await runTurn(s.mode, GOAL_CHECK_PROMPT, "(checked the goal once more)");
+        await sessionsOwn(() => runTurn(s.mode, GOAL_CHECK_PROMPT, "(checked the goal once more)"));
       } else {
         const left = goalLeft(typeof s.turnReply === "string" ? s.turnReply : "");
         console.log(`  ${c.grey("↻")} ${c.white(`goal not met${left ? `: ${clipLine(plainText(left))}` : " yet"}`)}`);
         console.log(`    ${c.grey(`going on (${sent + 1} of ${GOAL_ROUNDS}) · Ctrl-C stops`)}`);
-        await runTurn(s.mode, "Go on toward the goal.", "(went on toward the goal)");
+        await sessionsOwn(() => runTurn(s.mode, "Go on toward the goal.", "(went on toward the goal)"));
       }
     }
   };
@@ -29999,14 +30280,14 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       forMessages = true;
       autoTurn = true;
       s.turnForMessages = true;
-      line = "Read the message from the other session and answer it.";
+      line = FOR_MESSAGES_TURN;
     }
     if (!line && !fromQueue && !forMessages && !frozen() && (s.messagesWaiting ?? 0) > 0) {
       s.messagesWaiting = 0;
       if (!(await messagesAtPrompt(s))) continue;
       forMessages = true;
       s.turnForMessages = true;
-      line = "Read the message from the other session and answer it.";
+      line = FOR_MESSAGES_TURN;
     }
     if (!line) continue;
     // What the person sent stays on screen as its own section (FOL-356): a message, not a /command or a !command.
@@ -30054,7 +30335,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const last = s.applied?.at(-1);
         return { turns: rewindTurns(rewindOf(s)), patch: last ? `${last.files?.length ?? "its"} file${last.files?.length === 1 ? "" : "s"}${last.runId ? ` · run ${String(last.runId)}` : ""}` : undefined };
       }
-      if (cmd === "/status") return { recap: readCodePrefs().recap !== false, bell: readCodePrefs().bell !== false, tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), line: readCodePrefs().statusLine !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
+      if (cmd === "/status") return { recap: readCodePrefs().recap !== false, bell: readCodePrefs().bell !== false, tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), line: readCodePrefs().statusLine !== false, box: readCodePrefs().box !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
       if (cmd === "/todos") return { todos: Array.isArray(s.todos) ? s.todos : [] };
       if (cmd === "/setup mcp") {
         const m = await mcpOf(s).catch(() => null);
@@ -30206,8 +30487,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     // Words a command does not take are said back, never dropped (Codex).
-    if (name === "/status" && rest && !/^(?:line|jobs|attribution|compact|recap|bell)(?:\s+(?:on|off))?$/i.test(rest)) {
-      say(`/status has no ${sayData(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off · bell on|off`);
+    if (name === "/status" && rest && !/^(?:line|box|jobs|attribution|compact|recap|bell)(?:\s+(?:on|off))?$/i.test(rest)) {
+      say(`/status has no ${sayData(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · box on|off · jobs on|off · attribution on|off · recap on|off · bell on|off`);
       continue;
     }
     if (name === "/sessions" && rest) {
@@ -30539,6 +30820,24 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else say(want === "on" ? "status line on — under the prompt: the conversation, its id, model, effort, its size, the cache and where it runs" : "status line off — for you, in every folder");
       continue;
     }
+    if (name === "/status" && /^box(\s|$)/i.test(rest)) {
+      // The session box (tester Hosein and the owner, 6 Dec 2026): a choice of /status, not a command of its own.
+      const want = /^box\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
+      const prefs = readCodePrefs();
+      if (!want) say(`the session box is ${prefs.box === false ? "off" : "on"} · /status box ${prefs.box === false ? "on" : "off"}`);
+      else if (!writeCodePrefs({ ...prefs, box: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
+      else {
+        // Now, not at the next second's read; the tab's title with it (Codex).
+        boxPref = { at: Date.now(), on: want === "on" };
+        if (want === "on") {
+          titleOn();
+          // The plan's use for the box now, not at the first turn (Codex); the prompt shows it at its next redraw.
+          void planUseOf(s);
+        } else titleOff();
+        say(want === "on" ? "session box on — under the prompt and the working line: project, model, plan used, tokens, cost and your last message" : "session box off — the status line under the prompt as before (/status line on|off); for you, in every folder");
+      }
+      continue;
+    }
     if (name === "/status") {
       // The agent's effort as its file says now (an edit elsewhere included); left out when it cannot be read.
       const now = await agentEffort(url, flags, ws, agent);
@@ -30857,6 +31156,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // Everything after names the project by its new name: messages, the folder's saved session (Codex).
         ws = s.ws;
         remember();
+        retitle();
         continue;
       }
       to = to.slice(0, 80);
@@ -32641,26 +32941,64 @@ async function readCodeMessage(state, completer, s) {
     // The status line under it (FOL-269): read once a prompt, rows to the screen's width.
     let lineOnAt = Date.now();
     let lineOnNow = readCodePrefs().statusLine !== false;
-    // Read again at most once a second, so /status line off|on typed during a turn shows at once (Codex).
+    let boxOnNow = readCodePrefs().box !== false;
+    // Set or given back here too: the setting may have changed in another terminal since the last prompt (Codex).
+    s.boxTitleSync?.(boxOnNow);
+    // Read again at most once a second, so /status line|box off|on typed during a turn shows at once (Codex).
     const lineOnFn = () => {
       if (Date.now() - lineOnAt > 1_000) {
         lineOnAt = Date.now();
-        lineOnNow = readCodePrefs().statusLine !== false;
+        const prefs = readCodePrefs();
+        lineOnNow = prefs.statusLine !== false;
+        const was = boxOnNow;
+        boxOnNow = prefs.box !== false;
+        // Turned on or off from another terminal: the tab's title follows here too (Codex).
+        if (boxOnNow !== was) s.boxTitleSync?.(boxOnNow);
       }
       return lineOnNow;
     };
-    const lineOn = lineOnNow;
+    const lineOn = lineOnNow || boxOnNow;
     const ttl = Number(process.env.FOLDRUN_CODE_CACHE_TTL_MS) || CACHE_TTL_MS;
     // Rows that fit the screen as it is, after their indent; none on a screen too narrow for them (Codex).
-    const statusRows = () => {
-      const w = (process.stdout.columns || 80) - 3;
-      return lineOnFn() && s && w >= 20 ? wrapFields(statusFields(s, { ttlMs: ttl, model: (m) => shortModel(plainText(m)), cost: formatCost, stats: statusStats(s), live: liveJobs() }), w).map((r) => (r.startsWith(BYPASS_FIELD) ? `  ${c.red(BYPASS_FIELD)}${c.grey(r.slice(BYPASS_FIELD.length))}` : `  ${c.grey(r)}`)) : [];
+    // The session box where it is on and fits (6 Dec 2026), else the status line as before.
+    // What readline echoed of the message, in rows (FOL-356): the draft's rows above the line being edited; the box's
+    // room leaves them out (Codex).
+    let echoRows = 0;
+    // `room`: the rows the working line's frame has left for it (Codex): the box when it fits there, else the plain rows.
+    const statusRows = (/** @type {number | undefined} */ room = undefined) => {
+      // The width the working line uses too (a pty that reports 0 columns: COLUMNS) (Codex).
+      const cols = tagColumns() || process.stdout.columns || 80;
+      // Drawn by the working line (a room is given): the plan's use is read again during a long turn too, at most once
+      // a minute (planUseOf's own throttle), never per frame (Codex).
+      if (room !== undefined && boxOnNow) void planUseOf(s);
+      // At the prompt: once, the first time the box shows (a terminal widened past 60 columns since the start) (Codex).
+      else if (boxOnNow && s.planUseAt === undefined) void planUseOf(s);
+      const w = cols - 3;
+      const lineNow = lineOnFn();
+      if (!s || (!lineNow && !boxOnNow)) return [];
+      const fields = statusFields(s, { ttlMs: ttl, model: (m) => shortModel(plainText(m)), cost: formatCost, stats: statusStats(s), live: liveJobs() });
+      if (boxOnNow) {
+        // The rows a multi-line draft takes under the line are not the box's (Codex).
+        const box = sessionBoxRows(s, { cols, rows: room === undefined ? (process.stdout.rows || 24) - belowRows().length - echoRows : room + 4, fields });
+        if (box.length) return box;
+      }
+      return lineNow && w >= 20 ? wrapFields(fields, w).map((r) => (r.startsWith(BYPASS_FIELD) ? `  ${c.red(BYPASS_FIELD)}${c.grey(r.slice(BYPASS_FIELD.length))}` : `  ${c.grey(r)}`)) : [];
     };
     tickerStatus = statusRows;
     const menu = tty && process.stdout.isTTY && process.env.TERM !== "dumb" && Array.isArray(state.slash) ? slashMenu(rl, () => state.slash, () => displayWidth(`${promptLead(s)} ❯ `), statusRows, () => search?.searching === true, () => belowRows()) : null;
     // The cache's minutes stay true while the prompt waits (Codex): redrawn once a minute.
-    const ticking = menu && lineOn ? setInterval(() => !settled && !menu.open && search?.searching !== true && menu.refresh(), 60_000) : undefined;
+    const ticking = menu && lineOn
+      ? setInterval(() => {
+          if (!settled && !menu.open && search?.searching !== true) menu.refresh();
+          // After a turn the box's plan field is read again once a minute for a while, never while idle for long.
+          if (boxOnNow && Date.now() < (s.planUseFreshUntil ?? 0)) void planUseOf(s);
+        }, 60_000)
+      : undefined;
     ticking?.unref?.();
+    // A plan read that lands while the prompt waits redraws the box (Codex): not over an open list or a search.
+    s.boxRefresh = () => {
+      if (!settled && menu && !menu.open && search?.searching !== true) menu.refresh();
+    };
     // A message from another session shows while the prompt waits (FOL-305): looked for every few seconds,
     // a line above the prompt, what is typed kept. Letting it into a turn still asks the person.
     const above = (/** @type {string} */ text) => {
@@ -32820,8 +33158,8 @@ async function readCodeMessage(state, completer, s) {
     };
     let lastInterrupt = 0;
     let redrawDue = false;
-    // What readline echoed of the message, in rows (FOL-356): taken off again when it is redrawn as its own block.
-    let echoRows = 0;
+    // (echoRows, declared with statusRows above: what readline echoed of the message, in rows (FOL-356), taken off again
+    // when it is redrawn as its own block.)
     let prompted = true;
     // Bracketed paste: the terminal marks where a paste starts and ends, so
     // a paste of many lines is one message however slowly it arrives (over
@@ -32878,6 +33216,7 @@ async function readCodeMessage(state, completer, s) {
       clearTimeout(timer);
       clearTimeout(idleTimer);
       clearInterval(ticking);
+      delete s.boxRefresh;
       watching?.();
       menu?.erase();
       offBracketed();
