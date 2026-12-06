@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.2.1] — 2026-12-06
+
+### deps
+
+- @foldrun/core 47.2.0 ([56859d9](https://github.com/foldrun-io/foldrun-cli/commit/56859d9))
+
 ## [53.2.0] — 2026-12-06
 
 - feat(koder): the session box — one wide box, always on the screen ([61e5ead](https://github.com/foldrun-io/foldrun-cli/commit/61e5ead))
