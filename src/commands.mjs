@@ -22492,14 +22492,14 @@ export function frontmatterModel(/** @type {string} */ text) {
   // else is read by the parser, as the platform reads it (Codex r2–r5,
   // FOL-753).
   const lines = fm.split(/\r?\n/).filter((l) => l.trim() !== "");
-  const ONE_LINE = /^[A-Za-z_][\w-]*[ \t]*:(?:[ \t]+(?:"[^"\\]*"|'[^']*'|\[[^\[\]]*\]|\{[^{}]*\}|[^\s"'|>&*!\[{#%@`][^#]*?))?[ \t]*(?:[ \t]#.*)?$/;
+  const ONE_LINE = /^[A-Za-z_][\w-]*[ \t]*:(?:[ \t]+(?:"[^"\\]*"|'[^']*'|\[[^\[\]"']*\]|\{[^{}"']*\}|[^\s"'|>&*!\[{#%@`][^#]*?))?[ \t]*(?:[ \t]#.*)?$/;
   const plainBlock = lines.every((l) => /^#/.test(l) || ONE_LINE.test(l));
   if (plainBlock) {
     const at = lines.filter((l) => /^model[ \t]*:/.test(l));
     if (at.length === 0) return null;
     const m = at.length === 1 ? /^model[ \t]*:[ \t]*(["']?)([A-Za-z][\w./@:-]*)\1[ \t]*(?:[ \t]#.*)?$/.exec(at[0]) : null;
     if (m && (m[1] || !/^(?:null|true|false|yes|no|on|off|y|n)$/i.test(m[2])) && !m[2].endsWith(":")) return m[2];
-  } else if (!/model/.test(fm)) return null;
+  }
   try {
     const matter = /** @type {any} */ (createRequire(import.meta.url)("gray-matter"));
     const v = matter(text, {}).data?.model;

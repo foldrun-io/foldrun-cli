@@ -1069,6 +1069,8 @@ test("frontmatterModel reads model: as YAML does, without a parser for the usual
   assert.equal(read("model: 1e3"), null);
   assert.equal(read("model: 0b101"), null);
   assert.equal(read('model: "4o"'), "4o", "a quoted id starting with a digit");
+  assert.equal(read('name: coder\nenv: {NOTE: "start}\nmodel: opus\nend: text"}'), null, "inside a quoted string of a flow map");
+  assert.equal(read('"mo\\u0064el": opus'), "opus", "an escaped key");
 });
 
 test("catalogModel: families and pins pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {
