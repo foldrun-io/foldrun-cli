@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.2.3] — 2026-12-06
+
+### docs
+
+- bundled api.md synced with foldrun-docs (#650) ([00a7c14](https://github.com/foldrun-io/foldrun-cli/commit/00a7c14))
+
 ## [53.2.2] — 2026-12-06
 
 - fix(code): a turn that threw keeps its reason in the saved conversation (FOL-361) ([d4269ac](https://github.com/foldrun-io/foldrun-cli/commit/d4269ac))
