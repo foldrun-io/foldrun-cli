@@ -245,3 +245,78 @@ test("a plain start in a folder worked on today says the last conversation is on
     s.close();
   }
 });
+
+test("↑ on a new line goes back to edit the line above, ↓ comes down again; Enter sends every line in order (tester Hosein, 6 Dec 2026)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform(d);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const t = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await t.until(/❯ /, 0, 30_000);
+    // As in his video: lines ended with \ and Enter.
+    for (const l of ["one\\", "two\\"]) {
+      t.send(l);
+      await pause(120);
+      t.send("\r");
+      await pause(400);
+    }
+    t.send("three");
+    await pause(150);
+    // Up twice to "one", fix it, down twice to "three", add to it.
+    t.send("\x1b[A");
+    await pause(150);
+    t.send("\x1b[A");
+    await pause(150);
+    t.send(" fixed");
+    await pause(150);
+    t.send("\x1b[B");
+    await pause(150);
+    t.send("\x1b[B");
+    await pause(150);
+    t.send(" more");
+    await pause(150);
+    assert.equal(bodies.length, 0, "moving between lines sent nothing");
+    // Up to "two" and Enter there: the whole message goes, the lines below it included.
+    t.send("\x1b[A");
+    await pause(150);
+    t.send("\r");
+    await t.until(/Done here\./, 0, 20_000);
+    assert.equal(bodies.length, 1);
+    assert.equal(userText(bodies[0]), "one fixed\ntwo\nthree more");
+    await t.leave();
+  } finally {
+    killAll();
+    s.close();
+  }
+});
+
+test("↑ and text in one read edit the line above; a paste of lines there goes before the lines below it (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform(d);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const t = term(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, TERMINAL);
+    await t.until(/❯ /, 0, 30_000);
+    t.send("A");
+    await pause(120);
+    t.send("\n");
+    await pause(500);
+    t.send("B");
+    await pause(150);
+    // ↑ and a letter joined by the terminal: the letter lands on "A", not on a line from the history.
+    t.send("\x1b[Ax");
+    await pause(200);
+    t.send("\x1b[200~ p\nq\x1b[201~");
+    await pause(500);
+    assert.equal(bodies.length, 0, "nothing sent before Enter");
+    t.send("\r");
+    await t.until(/Done here\./, 0, 20_000);
+    assert.equal(userText(bodies[0]), "Ax p\nq\nB");
+    await t.leave();
+  } finally {
+    killAll();
+    s.close();
+  }
+});

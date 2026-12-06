@@ -560,7 +560,10 @@ line ending in `\` goes on to the next, and so do **Option+Enter** (where the
 terminal sends Option as Meta: iTerm2, Ghostty, kitty, WezTerm; in macOS
 Terminal turn on "Use Option as Meta key"), **Shift+Enter** where the terminal
 reports it apart from Enter, and **Ctrl+J** in every terminal: the line goes on
-below on a `…` line and Enter there sends the whole message. A paste of many
+below on a `…` line and Enter there sends the whole message. On a `…` line, ↑
+goes back to the line above to edit it and ↓ comes down again (the lines below
+stay shown under it); Enter on any line that does not end in `\` sends every
+line, in order. A paste of many
 lines is one message. Ctrl-C on an empty prompt twice leaves. A paste is one message
 however slowly it arrives (bracketed paste, where the terminal has it). The
 terminal's bell rings when a turn waits on you (an `allow?`, a question, the
