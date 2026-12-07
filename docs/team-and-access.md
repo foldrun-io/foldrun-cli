@@ -32,10 +32,16 @@ project — `budget`, `compute`, `notify`, `network_enforce`, `telemetry`,
 flow's `a2a:`, which decides whether outside agents may call it ([A2A](a2a)) — need
 the **admin** role to change, whichever way the file is written: the
 project's settings, a save in the editor (`PUT …/source`), `foldrun deploy`,
-an import, or a restore to an older point. An editor still edits the rest of
-`AGENTS.md` — its prose and every other key — and may deploy, import or
-restore anything that leaves those keys as they are; a change to one of them
-is refused with a `403` that names the key, and nothing is written. Removing
+an import, or a restore to an older point. So does the **text of a
+project's `AGENTS.md`** (below the frontmatter): it is the project's
+instructions, which every agent and every coding agent on the project reads,
+so only an admin changes it. The block the CLI keeps there for coding tools
+(between `<!-- BEGIN:foldrun-agent-rules -->` and its end marker) is not part
+of it, and line endings do not count. An editor still edits every other key
+and may deploy, import or restore anything that leaves those keys and that
+text as they are; a change to a key is refused with a `403` that names the
+key, a change to the text with a `403` whose `code` is
+`instructions_locked`, and nothing is written. Removing
 the file, or saving one whose frontmatter does not parse, drops the keys, so
 it counts as a change too. A dry run (deploy, import, restore) is not
 refused.
