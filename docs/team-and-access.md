@@ -11,7 +11,7 @@ whose supervisors cannot see what the agents did is not supervised.
 |---|---|
 | **viewer** | read everything — projects, runs and their output, files, history, usage |
 | **editor** | + edit files, upload, deploy (to a project that exists — a deploy that makes one is an admin's), push; run, stop, re-run, approve and promote runs; test tools |
-| **admin** | + create and delete projects; delete a run from history; write secrets and connect credentials; mint keys; invite, re-role and remove editors and viewers |
+| **admin** | + create and delete projects; delete a run from history; write secrets and connect credentials; mint keys; invite, re-role and remove editors and viewers; change the **instructions** (below) |
 | **owner** | + billing; make and unmake admins; transfer the account |
 
 There is exactly one owner: the account's creator until they transfer it.
@@ -22,6 +22,21 @@ own role, and an admin cannot make or remove another admin: an admin who can
 promote peers is an owner with extra steps.
 
 A refused call answers `403` with the role that was needed.
+
+### Instructions are an admin's
+
+What the team or a project tells every agent and every coding agent is
+one permission, `instructions:write`, held by admins and the owner:
+
+- the account's `AGENTS.md` (`PUT /v1/account/agents-md`);
+- the text of a project's `AGENTS.md` (below);
+- the shared **library** — skills, knowledge, tools, hooks, scripts and the
+  rest of `library/`: creating, writing or deleting one, installing from the
+  gallery, and moving a project's file to shared.
+
+An editor still writes everything else in a project: its agents, flows,
+skills, knowledge and files. A refused call is a `403` that says admin is
+needed; the dashboard hides or greys out the controls.
 
 ### A project's policy is an admin's
 
@@ -37,7 +52,9 @@ project's `AGENTS.md`** (below the frontmatter): it is the project's
 instructions, which every agent and every coding agent on the project reads,
 so only an admin changes it. The block the CLI keeps there for coding tools
 (between `<!-- BEGIN:foldrun-agent-rules -->` and its end marker) is not part
-of it, and line endings do not count. An editor still edits every other key
+of it — no agent reads it from the platform (the runner strips it, and a
+coding tool reads the copy in the person's own checkout) — and line endings
+do not count. An editor still edits every other key
 and may deploy, import or restore anything that leaves those keys and that
 text as they are; a change to a key is refused with a `403` that names the
 key, a change to the text with a `403` whose `code` is
