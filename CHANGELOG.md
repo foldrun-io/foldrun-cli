@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.2.8] — 2026-12-07
+
+### deps
+
+- @foldrun/core 47.5.2 ([30c3792](https://github.com/foldrun-io/foldrun-cli/commit/30c3792))
+
 ## [53.2.7] — 2026-12-07
 
 - build(deps): bump the actions group with 2 updates (#656) ([884aa8c](https://github.com/foldrun-io/foldrun-cli/commit/884aa8c))
