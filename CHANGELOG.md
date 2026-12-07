@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.2.5] — 2026-12-07
+
+### deps
+
+- @foldrun/core 47.5.0 ([bcd9726](https://github.com/foldrun-io/foldrun-cli/commit/bcd9726))
+
+### docs
+
+- bundled pages synced with foldrun-docs (api, cli, team-and-access) (#654) ([f6170d4](https://github.com/foldrun-io/foldrun-cli/commit/f6170d4))
+
 ## [53.2.4] — 2026-12-07
 
 ### docs
