@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.2.4] — 2026-12-07
+
+### docs
+
+- sync bundled docs (team-and-access.md, docs #172) ([b166ad2](https://github.com/foldrun-io/foldrun-cli/commit/b166ad2))
+
 ## [53.2.3] — 2026-12-06
 
 ### docs
