@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.2.6] — 2026-12-07
+
+### docs
+
+- sync from foldrun-docs (instructions:write, project instructions locked) (#657) ([cfeea7b](https://github.com/foldrun-io/foldrun-cli/commit/cfeea7b))
+
 ## [53.2.5] — 2026-12-07
 
 ### deps
