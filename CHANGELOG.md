@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.6.1] — 2026-12-08
+
+### docs
+
+- sync the bundled docs (mobile number sign-in) (#671) ([f768167](https://github.com/foldrun-io/foldrun-cli/commit/f768167))
+
 ## [53.6.0] — 2026-12-08
 
 ### New in the public API
