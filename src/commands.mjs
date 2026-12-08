@@ -1,7 +1,7 @@
 // CLI commands. Kept separate from bin/ so the environment is set before the
 // core is imported — single-workspace mode is read at module load.
 
-import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, stripQuotes, readJoined, rememberJoined, parseJoinCode } from "./shared-session.mjs";
+import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, sharedNotices, stripQuotes, readJoined, rememberJoined, parseJoinCode } from "./shared-session.mjs";
 import { writeExact, writeControl, writeFrame, writeBand, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
@@ -11908,6 +11908,8 @@ async function sessionsCmd(positional, flags, layout) {
   const flagDeps = (/** @type {any} */ f) => ({ openStream: sharedStream(url, f), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, f, w, "coder") });
   const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ...flagDeps(pf), depsFor: flagDeps, teamFlags: (/** @type {string} */ team, /** @type {any} */ f) => teamFlags(url, f, team) };
   if (verb === "join") return joinCmd(positional.slice(1), pf, { ...sharedDeps, ws: "" });
+  // Every shared session the person can reach, in every team (FOL-688): needs no project.
+  if (verb === "shared" && positional[1] === "all") return sharedCmd(["all"], pf, { ...sharedDeps, ws: "" });
   const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   if (!ws) throw new Error("which project? `--to <project>` (or run it in the project's folder)");
   // The team the sign-in is for, to name the session by (`acme/desk`); unknown for a key from --token or the environment.
@@ -12066,7 +12068,7 @@ async function sessionsCmd(positional, flags, layout) {
     console.log();
     return 0;
   }
-  if (verb) throw new Error('`foldrun sessions` lists the project\'s conversations; `foldrun sessions send <conversation> "…"`, `foldrun sessions messages <conversation> [--waiting | --sent | --with <other>]`, `foldrun sessions search <words>`, `foldrun sessions share <email>`, `foldrun sessions join <account>/<project>`, `foldrun sessions shared [send|watch|pull|publish|stop]`');
+  if (verb) throw new Error('`foldrun sessions` lists the project\'s conversations; `foldrun sessions send <conversation> "…"`, `foldrun sessions messages <conversation> [--waiting | --sent | --with <other>]`, `foldrun sessions search <words>`, `foldrun sessions share <email>`, `foldrun sessions join <account>/<project>`, `foldrun sessions shared [all|send|watch|pull|publish|stop]`');
   // No verb: the project's conversations, the most recently used first (FOL-236).
   const limit = typeof flags.limit === "string" && /^\d+$/.test(flags.limit) ? `?limit=${flags.limit}` : "";
   const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions${limit}`);
@@ -30110,10 +30112,77 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   };
   const leaveShared = () => {
     if (!s.shared) return;
+    // What it showed until now was seen (FOL-688).
+    s.shared.look?.();
     stopFollowing();
     delete s.shared;
     remember();
     retitle();
+    // Back outside: the window's own project's shared session is watched quietly again, if it was (FOL-688).
+    // Only under the account it was started for: after a sign-in change the window's project may be another
+    // team's of the same name, so it is not watched again under the old team's label (review).
+    if (s.outsideTarget && s.outsideTarget.account === /** @type {any} */ (s).account) watchOutside(s.outsideTarget.team, s.outsideTarget.project);
+    else delete s.outsideTarget;
+  };
+  // FOL-688: a window outside the shared session of its own project, which the person has joined, says in one quiet
+  // line when someone joins it, starts or ends a turn, or publishes code — free, as the session's own lines are.
+  // Only that project's, through its own stream; never inside the shared session, where its lines show everything.
+  const stopOutside = () => {
+    s.outsideWatch?.ctrl.abort();
+    delete s.outsideWatch;
+  };
+  const watchOutside = (/** @type {string} */ team, /** @type {string} */ project) => {
+    s.outsideTarget = { team, project, account: /** @type {any} */ (s).account };
+    if (s.outsideWatch || s.shared) return;
+    const ctrl = new AbortController();
+    const w = { ctrl, last: /** @type {any} */ (null) };
+    s.outsideWatch = w;
+    const flagsNow = { ...pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account), quiet: true };
+    const say1 = (/** @type {string} */ text) => {
+      if (s.outsideWatch === w && !s.shared) sharedPrint(`  ${c.cyan(`shared \u00b7 ${plainText(team)}/${plainText(project)}`)} ${c.dim(`\u2014 ${text} \u00b7 /sessions shared`)}`);
+    };
+    followShared({
+      open: (/** @type {string | undefined} */ last, /** @type {boolean | undefined} */ afterDrop, /** @type {AbortSignal | undefined} */ sig) =>
+        remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true }),
+      onState: (/** @type {any} */ st) => {
+        const before = w.last;
+        w.last = st;
+        if (before) for (const line of sharedNotices(before, st, plainText)) say1(line);
+      },
+      onLive: () => {},
+      onDown: () => {},
+      // A platform with no stream: no quiet watch (the start-up line still says what is new).
+      onUnsupported: () => ctrl.abort(),
+      signal: ctrl.signal,
+    })
+      // A refusal (access gone) or a sign-in change ends it for good: not watched again in this window.
+      .catch(() => {
+        if (s.outsideWatch === w) delete s.outsideTarget;
+      })
+      .finally(() => {
+        if (s.outsideWatch === w) delete s.outsideWatch;
+      });
+  };
+  // What happened in the shared sessions this person can reach since they last looked (FOL-688), said once when
+  // koder starts: at most three lines, the most recent first; then the window's own project's is watched quietly.
+  // A platform without GET /v1/me/shared: nothing.
+  const sharedNews = async () => {
+    /** @type {any[]} */
+    let rows;
+    try {
+      const got = await remoteCall(s.url, { ...pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account), quiet: true }, "/v1/me/shared");
+      rows = Array.isArray(got?.sessions) ? got.sessions : [];
+    } catch {
+      return;
+    }
+    const inside = (/** @type {any} */ r) => s.shared && r.team === s.shared.account && r.project === s.shared.project;
+    for (const r of rows.filter((r) => r && Number(r.unseen) > 0 && !inside(r)).slice(0, 3)) {
+      const by = Array.isArray(r.unseenBy) && r.unseenBy.length ? ` from ${r.unseenBy.slice(0, 3).map(plainText).join(", ")}` : "";
+      const open = r.current && r.project === ws ? "/sessions shared" : `/sessions shared ${plainText(r.team)}/${plainText(r.project)}`;
+      sharedPrint(`  ${c.cyan(`shared \u00b7 ${plainText(r.team)}/${plainText(r.project)}`)} ${c.dim(`\u2014 ${r.unseen} new since you last looked${by} \u00b7 ${open}`)}`);
+    }
+    const here = rows.find((r) => r && r.current && r.project === ws && r.joinedAt);
+    if (here) watchOutside(here.team, here.project);
   };
   // The only way in. Nothing changes until the new session's history is read: a failure leaves the window as it was.
   // `given`: the sign-in for another team's session (FOL-689, teamFlags); else this window's own.
@@ -30126,8 +30195,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     const pinNow = /** @type {any} */ (flagsNow)[PINNED] ?? /** @type {any} */ (s).account;
     const read = `/v1/workspaces/${enc(project)}/shared-agent?limit=20`;
     const state = await remoteCall(s.url, flagsNow, read);
-    // Known good: the old one is let go now.
+    // Known good: the old one is let go now, and the quiet watch from outside too (the session itself shows it all).
     stopFollowing();
+    stopOutside();
     // The history goes straight to the screen (a command is running); later lines go through sharedPrint.
     let direct = true;
     // Lines belong to their session: nothing is drawn once another window state replaced this one.
@@ -30144,6 +30214,20 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     view.history(state, 10);
     mine.state = state;
     direct = false;
+    // You entered it: your join, told to every member the first time, and your last look (FOL-688). While you are in
+    // it, what it shows you is seen: the look moves forward at most once a minute. A platform without the route: nothing.
+    let lookedAt = 0;
+    const seenPath = `/v1/workspaces/${enc(project)}/shared-agent/seen`;
+    const look = (join = false) => {
+      if (s.shared !== mine || (!join && Date.now() - lookedAt < 60_000)) return;
+      lookedAt = Date.now();
+      remoteCall(s.url, { ...flagsNow, quiet: true }, seenPath, { method: "POST", body: JSON.stringify(join ? { join: true } : {}) }).catch(() => {});
+    };
+    mine.look = () => {
+      lookedAt = 0;
+      look();
+    };
+    look(true);
     // Reading the session again, for a platform with no live stream: one read at a time, 4 s after the last one ended.
     const schedule = () => {
       mine.poll = setTimeout(tick, 4_000);
@@ -30187,7 +30271,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     followShared({
       open: (/** @type {string | undefined} */ last, /** @type {boolean | undefined} */ afterDrop, /** @type {AbortSignal | undefined} */ sig) =>
         remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true }),
-      onState: (/** @type {any} */ st) => { mine.state = st; view.state(st); },
+      onState: (/** @type {any} */ st) => { mine.state = st; view.state(st); look(); },
       onLive: (/** @type {any} */ e) => view.live(e),
       onDown: (/** @type {number} */ secs) => sharedPrint(c.dim(`  the live view has been down ${secs}s \u2014 reconnecting`)),
       onUnsupported: () => {
@@ -30412,6 +30496,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     delete s.sharedPending;
     remember();
   }
+  if (asking) void sharedNews();
   for (;;) {
     await besideRuns;
     /** @type {string | null} */
@@ -30467,6 +30552,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (isLeave(line)) {
       // The live view ends with the session; the folder still remembers it was in the shared one (--continue).
       s.shared?.ctrl?.abort();
+      stopOutside();
       if (s.shared?.poll) clearInterval(s.shared.poll);
       await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
@@ -30637,6 +30723,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // /quit picked from /help's list leaves as typed /quit does (Codex).
     if (name === "/quit" && !rest) {
       s.shared?.ctrl?.abort();
+      stopOutside();
       if (s.shared?.poll) clearTimeout(s.shared.poll);
       await bounded(stopDetachedJobs(s, "session"), 8_000, "leaving: detached cloud jobs being stopped", undefined).catch(() => undefined);
       await s.mcp?.closeAll?.().catch(() => undefined);
@@ -31205,13 +31292,26 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             // computer has their own list).
             const meNow = chosenProfile(own);
             const joined = args[0] === "send" ? [] : readJoined().filter((j) => sameUrl(j.url, s.url) && !(j.account === mine && j.project === s.ws) && j.profile && Boolean(meNow?.email) && profileByName(j.profile)?.email === meNow?.email && profileByName(j.profile)?.account === j.account);
-            const all = [...here, ...joined];
+            // And every one the platform says this person can reach, in every team they are in, with what is new
+            // since they last looked (FOL-688). A platform without the route: the list above alone.
+            /** @type {any[]} */
+            const reach = args[0] === "send" ? [] : await remoteCall(s.url, { ...own, quiet: true }, "/v1/me/shared").then((r) => (Array.isArray(r?.sessions) ? r.sessions : []), () => []);
+            const newOf = (/** @type {string} */ a, /** @type {string} */ p) => reach.find((r) => r && r.team === a && r.project === p);
+            const seenKeys = new Set([...here, ...joined].map((x) => `${x.account}/${x.project}`));
+            const fromPlatform = reach.filter((r) => r && !seenKeys.has(`${r.team}/${r.project}`)).map((r) => ({ account: String(r.team), project: String(r.project) }));
+            const all = [...here, ...fromPlatform, ...joined];
             if (!all.length) throw new Error("no shared session here — open koder in a project's folder, or `/sessions join <team>/<project>` with the line you were sent");
+            const noteOf = (/** @type {any} */ x, /** @type {number} */ i) => {
+              const r = newOf(x.account, x.project);
+              const where = i === 0 && here.length ? "this folder's project" : joined.includes(x) ? "joined" : "shared with you";
+              const busy = r?.busy ? ` · ${r.busy.mine ? "your" : `${plainText(r.busy.by)}'s`} turn running` : "";
+              return `${where}${r && Number(r.unseen) > 0 ? ` · ${r.unseen} new` : ""}${busy}`;
+            };
             let pick = all[0];
             if (all.length > 1) {
               const v = await pickOne({
                 title: "Which shared session?",
-                choices: all.map((x, i) => ({ v: String(i), name: `${plainText(x.account)}/${plainText(x.project)}`, note: i === 0 && here.length ? "this folder's project" : "joined" })),
+                choices: all.map((x, i) => ({ v: String(i), name: `${plainText(x.account)}/${plainText(x.project)}`, note: noteOf(x, i) })),
                 start: "0",
               });
               if (v === null) continue;

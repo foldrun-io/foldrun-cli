@@ -414,7 +414,7 @@ const HELP = `foldrun — agents are just folders
   foldrun sessions search <words>  find a foldrun code conversation kept on this computer by what was said in it — messages, replies, tool calls and their output (--here this folder only, --json)
   foldrun sessions share <email>   let someone into this project's shared session: invited as an editor if needed, then the line they paste (--to, --json)
   foldrun sessions join <account>/<project>  take the invite waiting for you and open that project's shared session
-  foldrun sessions shared [send "…" | pull [dir] | publish [dir] | stop]  one cloud coding agent the project's editors take turns with; every member sees every turn (--no-wait, --base, --note, --limit, --json)
+  foldrun sessions shared [all | send "…" | pull [dir] | publish [dir] | stop]  one cloud coding agent the project's editors take turns with; every member sees every turn; all: every one you can reach, in every team, with what is new since you last looked (--no-wait, --base, --note, --limit, --json)
   foldrun rerun <run-id>    run it again from a step (--from <n>) or from an agent's step (--agent <name>); --instruction "…" tells that step something else this once; --wait
   foldrun rerun --status failed [--since 24h] [--until 2h] [--flow f]  rerun every run a filter matches, from --from <n> (default 1) — lists, asks (--dry-run, --to)
   foldrun rerun <run-id> <run-id>…  rerun several (runs/bulk), from --from <n> (default 1) — lists, asks once (--dry-run, --yes)

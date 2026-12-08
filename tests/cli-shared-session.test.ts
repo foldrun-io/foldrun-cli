@@ -837,3 +837,86 @@ test("join another team: another person's sign-in of that team on this computer 
   assert.ok(!t.seen.some((x) => x.url === "/v1/cli/team"), "no sign-in made on a failure that is not a refusal");
   assert.equal(readCreds(home2).profiles.acme.token, "fr_api_acme_old");
 });
+
+test("sharedView (FOL-688): joins since the oldest turn shown go among the turns in time order; a new join is said once", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const view = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const t1 = { id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "first", status: "done", answer: "ok", revision: 1, at: "2026-12-08T10:00:00Z" };
+  const t2 = { id: "t2", kind: "turn", by: "Ana", mine: false, prompt: "second", status: "done", answer: "ok", revision: 2, at: "2026-12-08T10:10:00Z" };
+  const old = { by: "Old", mine: false, at: "2026-12-01T00:00:00Z" };
+  const bijan = { by: "Bijan", mine: false, at: "2026-12-08T10:05:00Z" };
+  view.history({ ...STATE([t1, t2]), members: [old, bijan] }, 10);
+  const text = out.join("\n");
+  assert.ok(!/Old joined/.test(text), "a join before the oldest turn shown is not listed");
+  assert.ok(text.indexOf("first") < text.indexOf("Bijan joined") && text.indexOf("Bijan joined") < text.indexOf("second"), text);
+  out.length = 0;
+  const sara = { by: "Sara", mine: false, at: "2026-12-08T10:20:00Z" };
+  view.state({ ...STATE([t1, t2]), members: [old, bijan, sara] });
+  view.state({ ...STATE([t1, t2]), members: [old, bijan, sara] });
+  assert.deepEqual(out, ["  Sara joined"]);
+  out.length = 0;
+  view.state({ ...STATE([t1, t2]), members: [old, bijan, { ...sara, by: "Sara Karimi" }] });
+  assert.deepEqual(out, [], "a member who renamed is not joined again");
+  view.state({ ...STATE([t1, t2]), members: [old, bijan, sara, { by: "me@x.io", mine: true, at: "2026-12-08T10:30:00Z" }] });
+  assert.deepEqual(out, ["  you joined"]);
+});
+
+test("sharedNotices (FOL-688): one line for what others did — joined, started, ended with its revision, published; never the reader's own", async () => {
+  const { sharedNotices } = await import("../src/shared-session.mjs");
+  const before = {
+    members: [{ by: "Ana", mine: false, at: "a" }],
+    turns: [
+      { id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "x", status: "running" },
+      { id: "t2", kind: "turn", by: "Bijan", mine: false, prompt: "y", status: "waiting" },
+      { id: "t3", kind: "turn", by: "me", mine: true, prompt: "z", status: "waiting" },
+    ],
+  };
+  const after = {
+    members: [{ by: "Ana", mine: false, at: "a" }, { by: "Sara", mine: false, at: "b" }, { by: "me", mine: true, at: "c" }],
+    turns: [
+      { id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "x", status: "done", revision: 4 },
+      { id: "t2", kind: "turn", by: "Bijan", mine: false, prompt: "style the header\nmore", status: "running" },
+      { id: "t3", kind: "turn", by: "me", mine: true, prompt: "z", status: "running" },
+      { id: "p1", kind: "publish", by: "Sara", mine: false, status: "done", revision: 5 },
+    ],
+  };
+  assert.deepEqual(sharedNotices(before, after, plain), [
+    "Sara joined",
+    "Ana's turn ended → revision 4",
+    "Bijan started a turn: style the header",
+    "Sara published code → revision 5",
+  ]);
+  assert.deepEqual(sharedNotices(after, after, plain), [], "nothing new, nothing said");
+});
+
+test("shared all (FOL-688): every shared session the person can reach, in every team, with what is new — no project needed", async () => {
+  const sessions = [
+    { team: "acme", project: "web", current: false, revision: 3, busy: null, lastAt: "2026-12-08T10:00:00Z", joinedAt: "x", seenAt: "y", unseen: 3, unseenBy: ["Bijan", "Ana"] },
+    { team: "mine", project: "desk", current: true, revision: 0, busy: { by: "Sara", mine: false }, lastAt: null, joinedAt: null, seenAt: null, unseen: 0, unseenBy: [] },
+  ];
+  const s = await serve({ "GET /v1/me/shared": () => ({ sessions }) });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "shared-all-"));
+  const r = await cli(["sessions", "shared", "all", "--url", s.url, "--token", "k"], { cwd: home });
+  const j = await cli(["sessions", "shared", "all", "--json", "--url", s.url, "--token", "k"], { cwd: home });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /acme\/web — 3 new since you last looked from Bijan, Ana · revision 3/);
+  assert.match(r.out, /mine\/desk \(this team\) — Sara's turn is running/);
+  assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("[\n"), j.out.lastIndexOf("]") + 1)), sessions);
+});
+
+test("shared (FOL-688): reading the history is a look, and who joined is listed", async () => {
+  const s = await serve({
+    "/v1/me": () => ME,
+    "GET /v1/workspaces/desk/shared-agent": () => ({ ...STATE([]), members: [{ by: "Ana", mine: false, at: "a" }, { by: "me@x.io", mine: true, at: "b" }] }),
+    "POST /v1/workspaces/desk/shared-agent/seen": () => ({ ok: true, joined: false, joinedAt: null, seenBefore: null }),
+  });
+  const r = await at(s.url, "sessions", "shared", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /joined: Ana, you/);
+  const look = s.seen.find((x) => x.method === "POST" && x.url === "/v1/workspaces/desk/shared-agent/seen");
+  assert.ok(look, "a look was marked");
+  assert.deepEqual(JSON.parse(look!.body), {}, "reading is a look, not a join");
+});
