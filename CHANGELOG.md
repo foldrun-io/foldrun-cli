@@ -12,6 +12,17 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.6.0] — 2026-12-08
+
+### New in the public API
+
+- `foldrun workspace repo`
+- `foldrun team git`
+- the `--branch` flag
+- the `--existing` flag
+
+- feat(cli): team git and workspace repo — a team's GitHub/GitLab connections, a project's linked repository (FOL-767 part B) (#669) ([3124f4b](https://github.com/foldrun-io/foldrun-cli/commit/3124f4b))
+
 ## [53.5.0] — 2026-12-08
 
 - feat(me): foldrun me sign-ins lists your GitHub/GitLab sign-in links (#666) ([865ef50](https://github.com/foldrun-io/foldrun-cli/commit/865ef50))
