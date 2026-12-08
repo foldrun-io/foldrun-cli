@@ -759,10 +759,16 @@ laptop having to stay open.
   `foldrun sessions join acme/desk`.
 - **Join**: they paste that line (`/sessions join acme/desk` in koder). The
   invite waiting for them is taken and the session opened. Signed in to
-  another account, they are told to `foldrun login` and pick this one.
+  their own team, they need no second login: their sign-in gets one for
+  acme as well (`✓ signed in to acme with your own sign-in`), kept beside
+  their own, which stays the one every other command uses. Signing out
+  of their own (`foldrun logout`) signs out of both. A key set with `--token` or `FOLDRUN_TOKEN`
+  is not a sign-in: they `foldrun login` first.
 - **It opens in koder**: `/sessions join acme/desk`, or `/sessions shared`
-  in a koder of the project, opens the shared session as the window's
-  session. The prompt reads `shared · acme/desk ❯` and the status line
+  in any folder, opens the shared session as the window's session. When
+  there is more than one to open (this folder's project and the ones
+  joined from this computer) `/sessions shared` lists them;
+  `/sessions shared acme/desk` opens one by name. The prompt reads `shared · acme/desk ❯` and the status line
   `shared · acme/desk · 3 people`; the last ten turns print, then it goes
   live: `Bijan: add a login page`, the agent's words and tool lines as they
   happen, on every member's screen, and one dim end line — `→ revision 2`

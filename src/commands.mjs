@@ -1,7 +1,7 @@
 // CLI commands. Kept separate from bin/ so the environment is set before the
 // core is imported — single-workspace mode is read at module load.
 
-import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, stripQuotes } from "./shared-session.mjs";
+import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, stripQuotes, readJoined, rememberJoined, parseJoinCode } from "./shared-session.mjs";
 import { writeExact, writeControl, writeFrame, writeBand, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
@@ -3514,6 +3514,65 @@ const PINNED = Symbol("pinned identity");
 function pinnedFlags(flags, pin = sessionAccount(flags)) {
   if (!pin?.profile) return flags;
   return { ...flags, profile: pin.profile, [PINNED]: pin };
+}
+
+/** Two platform addresses that are the same platform (scheme, host and path as profiles key them). */
+function sameUrl(/** @type {string} */ a, /** @type {string} */ b) {
+  try {
+    return normaliseUrl(a) === normaliseUrl(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The flags that reach `team` with the person's own sign-in (FOL-689): these flags when they already do; else a
+ * profile of that team on the same platform that still answers; else a `foldrun login` key for that team made
+ * from this one (POST /v1/cli/team), kept as a profile beside it — never made the current one, so every other
+ * command still acts in the person's own team. A key given by --token or FOLDRUN_TOKEN is not a sign-in: it is
+ * asked to `foldrun login` instead.
+ * @param {string} url @param {Record<string | symbol, any>} flags @param {string} team
+ * @returns {Promise<Record<string | symbol, any>>}
+ */
+async function teamFlags(url, flags, team) {
+  const me = await remoteCall(url, flags, "/v1/me");
+  if (String(me?.account ?? "") === team) return flags;
+  const from = typeof flags.token === "string" || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
+  if (!from) throw new Error(`this key is for the team ${me?.account ?? "?"}, not ${team} — sign in with \`foldrun login\` to join from here`);
+  const pinFor = (/** @type {string} */ name) => pinnedFlags({ ...flags, profile: name }, sessionAccount({ profile: name }));
+  // This person's own sign-in of that team on this platform (another person's on the same computer is never
+  // touched): used while it answers; a refused one (401/403) is replaced in place; any other failure stops here.
+  /** @type {string | null} */
+  let dead = null;
+  for (const p of listProfiles()) {
+    // A profile with no address (a key from `login --token`) is nobody's for this match.
+    if (!from.email || p.account !== team || !sameUrl(p.url, from.url) || p.email !== from.email) continue;
+    try {
+      const there = await remoteCall(p.url, { profile: p.name, quiet: true }, "/v1/me");
+      if (String(there?.account ?? "") === team) return pinFor(p.name);
+    } catch (err) {
+      const status = /** @type {any} */ (err)?.status;
+      if (status !== 401 && status !== 403) throw err;
+    }
+    dead ??= p.name;
+  }
+  // A name nobody holds unless it is the one being replaced: the team's, else with the person's address, else numbered.
+  const taken = new Set(listProfiles().map((p) => p.name));
+  const fresh = () => {
+    for (const n of [team, `${team}@${from.email ?? "me"}`]) if (!taken.has(n)) return n;
+    for (let i = 2; ; i++) if (!taken.has(`${team}-${i}`)) return `${team}-${i}`;
+  };
+  const got = await remoteCall(url, flags, "/v1/cli/team", { method: "POST", body: JSON.stringify({ team, hostname: os.hostname() }) });
+  if (!got?.key || got.team !== team) throw new Error(`the platform gave no sign-in for ${team}`);
+  // The team's own brand, as the platform names it for that key: a team's brand is its own, not the asking one's.
+  const brand = brandFromServer(await remoteCall(url, { token: got.key, quiet: true }, "/v1/me").catch(() => null));
+  const name = saveCredential(
+    from.url,
+    { token: got.key, email: got.email, account: got.team, role: got.role, minted: true, from: from.name, ...(from.app ? { app: from.app } : {}), ...(brand ? { brand } : {}) },
+    { makeDefault: false, name: dead ?? fresh() },
+  );
+  console.log(`  ${c.green("✓")} signed in to ${plainText(team)} with your own sign-in ${c.dim(`(kept as "${plainText(name)}"; \`foldrun use\` still says ${plainText(from.name)})`)}`);
+  return pinFor(name);
 }
 
 /** Opens an event stream of the platform in this process, with the person's sign-in: `(apiPath, lastEventId, signal) => Response`. */
@@ -7274,22 +7333,29 @@ async function logout(flags) {
     console.log(`\n  ${c.dim("not signed in anywhere")}\n`);
     return 0;
   }
-  const url = entry.url;
-  let revoked = false;
-  if (entry.minted) {
-    try {
-      const me = await remoteCall(url, { token: entry.token, quiet: true }, "/v1/me");
-      if (me.actor?.kind === "key" && me.actor.id) {
-        await remoteCall(url, { token: entry.token, quiet: true }, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: me.actor.id }) });
-        revoked = true;
+  const signOut = async (/** @type {any} */ entry) => {
+    const url = entry.url;
+    let revoked = false;
+    if (entry.minted) {
+      try {
+        const me = await remoteCall(url, { token: entry.token, quiet: true }, "/v1/me");
+        if (me.actor?.kind === "key" && me.actor.id) {
+          await remoteCall(url, { token: entry.token, quiet: true }, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: me.actor.id }) });
+          revoked = true;
+        }
+      } catch {
+        // Not allowed, or unreachable. The local copy still goes.
       }
-    } catch {
-      // Not allowed, or unreachable. The local copy still goes.
     }
-  }
-  removeCredential(entry.name ?? url);
-  const note = revoked ? "" : entry.minted ? "  (the key is forgotten here; revoke it on the API keys page to be sure)" : "  (the key is forgotten here, not revoked — it was not made by `foldrun login`)";
-  console.log(`\n  ${c.green("✓")} signed out of ${c.bold(entry.name ?? url)} ${c.dim(`(${entry.account} · ${url})`)}${c.dim(note)}`);
+    removeCredential(entry.name ?? url);
+    // The shared sessions reached with it are forgotten with it (FOL-689).
+    for (const j of readJoined()) if (j.profile && j.profile === entry.name) try { rememberJoined(j, true); } catch {}
+    const note = revoked ? "" : entry.minted ? "  (the key is forgotten here; revoke it on the API keys page to be sure)" : "  (the key is forgotten here, not revoked — it was not made by `foldrun login`)";
+    console.log(`\n  ${c.green("✓")} signed out of ${c.bold(entry.name ?? url)} ${c.dim(`(${entry.account} · ${url})`)}${c.dim(note)}`);
+  };
+  await signOut(entry);
+  // The sign-ins into other teams made from this one (FOL-689, `sessions join`) go with it.
+  for (const p of listProfiles()) if (entry.name && p.from === entry.name && sameUrl(p.url, entry.url) && Boolean(entry.email) && p.email === entry.email) await signOut(p);
   const left = listProfiles();
   console.log(left.length ? `  ${c.dim(`still signed in as: ${left.map((p) => p.name).join(", ")}`)}\n` : "");
   return 0;
@@ -11744,12 +11810,16 @@ async function sessionsCmd(positional, flags, layout) {
   const context = positional[1];
   // The project's shared session (FOL-550): share, join, shared — choices of this command, not commands of their own.
   const pf = pinnedFlags(flags);
-  const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, openStream: sharedStream(url, pf), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, pf, w, "coder") };
+  // What reaches the platform as one sign-in: another team's (a joined session, FOL-689) gets its own.
+  const flagDeps = (/** @type {any} */ f) => ({ openStream: sharedStream(url, f), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, f, w, "coder") });
+  const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ...flagDeps(pf), depsFor: flagDeps, teamFlags: (/** @type {string} */ team, /** @type {any} */ f) => teamFlags(url, f, team) };
   if (verb === "join") return joinCmd(positional.slice(1), pf, { ...sharedDeps, ws: "" });
   const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   if (!ws) throw new Error("which project? `--to <project>` (or run it in the project's folder)");
-  if (verb === "share") return shareCmd(positional.slice(1), pf, { ...sharedDeps, ws });
-  if (verb === "shared") return sharedCmd(positional.slice(1), pf, { ...sharedDeps, ws });
+  // The team the sign-in is for, to name the session by (`acme/desk`); unknown for a key from --token or the environment.
+  const team = typeof pf.token === "string" || env("FOLDRUN_TOKEN") ? undefined : chosenProfile(pf)?.account;
+  if (verb === "share") return shareCmd(positional.slice(1), pf, { ...sharedDeps, ws, team });
+  if (verb === "shared") return sharedCmd(positional.slice(1), pf, { ...sharedDeps, ws, team });
   const base = (ctx) => `/v1/workspaces/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
   // Sessions of this project kept on this computer: the platform's list does not hold a laptop-only one (FOL-526/529).
   const mine = () => listedConversations().filter((x) => x.ws === ws);
@@ -28853,7 +28923,22 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
   }
   ws ??= platformWorkspace(flags, layout, "code");
-  await ensureCodeAgent(url, flags, ws, agent, await ensureCodeProject(url, flags, ws, agent, picked, bypassAtStart() ? { bypass: true } : null), bypassAtStart() ? { bypass: true } : null);
+  // A project koder chose by itself (this folder's last, the saved default, the folder's name) that this sign-in
+  // may not open — a member given some projects of a team — is a question at a terminal, never an exit (FOL-689).
+  // One named with --to is the person's word, and its refusal stands.
+  const refusedHere = (/** @type {any} */ err) => err?.status === 403 && /not one you were given access to/.test(String(err?.message ?? ""));
+  try {
+    await ensureCodeAgent(url, flags, ws, agent, await ensureCodeProject(url, flags, ws, agent, picked, bypassAtStart() ? { bypass: true } : null), bypassAtStart() ? { bypass: true } : null);
+  } catch (err) {
+    if (flags.to !== undefined || !asking || !refusedHere(err)) throw err;
+    console.log(`  ${c.dim(`${plainText(String(ws))} is not one of the projects you were given in this team — pick one`)}\n`);
+    const p = await pickProject(url, flags, dir, null);
+    if (!p) throw new Error("nothing started");
+    ws = p.ws;
+    picked = p.isNew;
+    console.log(`  ${c.dim("project")}  ${c.bold(plainText(ws))}${p.isNew ? c.grey(" · new") : ""}\n`);
+    await ensureCodeAgent(url, flags, ws, agent, await ensureCodeProject(url, flags, ws, agent, picked, bypassAtStart() ? { bypass: true } : null), bypassAtStart() ? { bypass: true } : null);
+  }
   const newContext = () => `code-${crypto.randomBytes(8).toString("hex")}`;
   // --continue: the last conversation of this folder (19 Nov 2026).
   // --continue with a conversation named: the folder's saved one when it is that one (what `foldrun sessions
@@ -29937,10 +30022,14 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     retitle();
   };
   // The only way in. Nothing changes until the new session's history is read: a failure leaves the window as it was.
-  const openShared = async (/** @type {string} */ account, /** @type {string} */ project) => {
+  // `given`: the sign-in for another team's session (FOL-689, teamFlags); else this window's own.
+  const openShared = async (/** @type {string} */ account, /** @type {string} */ project, /** @type {any} */ given = null) => {
     const at = new Date().toISOString();
     const ctrl = new AbortController();
-    const flagsNow = pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account);
+    // Never a team's session with another team's sign-in (review, FOL-689): with no sign-in given (a restart that
+    // reopens it, /resume), the one for the session's own team is found, or made from this window's.
+    const flagsNow = given ?? (await teamFlags(s.url, pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account), account));
+    const pinNow = /** @type {any} */ (flagsNow)[PINNED] ?? /** @type {any} */ (s).account;
     const read = `/v1/workspaces/${enc(project)}/shared-agent?limit=20`;
     const state = await remoteCall(s.url, flagsNow, read);
     // Known good: the old one is let go now.
@@ -29968,9 +30057,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     };
     // Another sign-in under this profile: the window leaves the shared session and fetches nothing more.
     const moved = () => {
-      const msg = accountChanged(/** @type {any} */ (s).account);
+      const msg = accountChanged(pinNow);
       if (!msg) return null;
-      return `${msg} \u2014 left the shared session (it was opened as ${/** @type {any} */ (s).account?.label ?? "this account"})`;
+      return `${msg} \u2014 left the shared session (it was opened as ${pinNow?.label ?? "this account"})`;
     };
     // The shared session ended from the outside (access gone, another sign-in): left, said once above the open
     // prompt, and the prompt drawn again so it no longer reads "shared".
@@ -30016,8 +30105,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }).catch((/** @type {any} */ err) => {
       if (s.shared !== mine) return;
       if (err?.moved) {
-        const now = accountChanged(/** @type {any} */ (s).account);
-        const msg = now ? `${now} \u2014 left the shared session (it was opened as ${/** @type {any} */ (s).account?.label ?? "this account"})` : err.message;
+        const now = accountChanged(pinNow);
+        const msg = now ? `${now} \u2014 left the shared session (it was opened as ${pinNow?.label ?? "this account"})` : err.message;
         endedNow(`  ${c.red("\u2717")} ${plainText(msg)}\n`);
         return;
       }
@@ -30988,7 +31077,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The project's shared session (FOL-550), the same as `foldrun sessions share|join|shared` in a terminal.
       const [what = "shared", ...words] = rest.split(/\s+/).filter(Boolean);
       const sf = s.shared?.flags ?? pinnedFlags(s.flags ?? {}, s.account);
-      const deps = { url: s.url, ws: s.shared?.project ?? s.ws, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, openStream: sharedStream(s.url, sf), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(s.url, sf, w, "coder") };
+      const flagDeps = (/** @type {any} */ f) => ({ openStream: sharedStream(s.url, f), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(s.url, f, w, "coder") });
+      const deps = { url: s.url, ws: s.shared?.project ?? s.ws, team: s.shared?.account, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ...flagDeps(sf), depsFor: flagDeps, teamFlags: (/** @type {string} */ team, /** @type {any} */ f) => teamFlags(s.url, f, team) };
       // The words after `send` are one prompt, as typed.
       const args = what === "shared" && words[0] === "send" ? ["send", rest.replace(/^shared\s+send\s*/, "")] : words;
       const opening = what === "join" || (what === "shared" && (!args.length || args[0] === "watch" || args[0] === "send"));
@@ -30998,17 +31088,42 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       try {
         if (what === "share") await shareCmd(args, sf, deps);
-        else if (what === "join") await joinCmd(args, sf, { ...deps, onJoined: (/** @type {any} */ code) => openShared(code.account, code.project) });
-        else if (!args.length || args[0] === "watch" || args[0] === "send") {
+        else if (what === "join") await joinCmd(args, sf, { ...deps, onJoined: (/** @type {any} */ code, /** @type {any} */ use) => openShared(code.account, code.project, use) });
+        else if (what === "shared" && args.length === 1 && parseJoinCode(args[0])) {
+          // One named as `<team>/<project>` (a joined one, or the person's own): opened with the sign-in for its team.
+          const code = /** @type {{ account: string, project: string }} */ (parseJoinCode(args[0]));
+          await openShared(code.account, code.project, await teamFlags(s.url, pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account), code.account));
+        } else if (!args.length || args[0] === "watch" || args[0] === "send") {
           // The shared session opens in this window; a line typed there is a turn.
           const text = args[0] === "send" ? stripQuotes(args.slice(1).join(" ")) : "";
           if (args[0] === "send" && !text) throw new Error('/sessions shared send "what to do"');
           if (args[0] !== "send" && s.shared) {
             // Reopen the one this window is in, not the window's own project.
-            await openShared(s.shared.account, s.shared.project);
+            await openShared(s.shared.account, s.shared.project, s.shared.flags);
           } else if (!s.shared) {
-            const me = await remoteCall(s.url, sf, "/v1/me");
-            await openShared(String(me?.account ?? ""), s.ws);
+            // This project's, and every one joined from this computer on this platform (FOL-689): one opens, several
+            // are a list (a `send` goes to this project's, as it always did).
+            const own = pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account);
+            const me = await remoteCall(s.url, own, "/v1/me");
+            const mine = String(me?.account ?? "");
+            const here = s.ws ? [{ account: mine, project: s.ws }] : [];
+            // Only the ones this person joined: kept with a profile of theirs that still exists (another person on this
+            // computer has their own list).
+            const meNow = chosenProfile(own);
+            const joined = args[0] === "send" ? [] : readJoined().filter((j) => sameUrl(j.url, s.url) && !(j.account === mine && j.project === s.ws) && j.profile && Boolean(meNow?.email) && profileByName(j.profile)?.email === meNow?.email && profileByName(j.profile)?.account === j.account);
+            const all = [...here, ...joined];
+            if (!all.length) throw new Error("no shared session here — open koder in a project's folder, or `/sessions join <team>/<project>` with the line you were sent");
+            let pick = all[0];
+            if (all.length > 1) {
+              const v = await pickOne({
+                title: "Which shared session?",
+                choices: all.map((x, i) => ({ v: String(i), name: `${plainText(x.account)}/${plainText(x.project)}`, note: i === 0 && here.length ? "this folder's project" : "joined" })),
+                start: "0",
+              });
+              if (v === null) continue;
+              pick = all[Number(v)];
+            }
+            await openShared(pick.account, pick.project, pick.account === mine ? own : await teamFlags(s.url, own, pick.account));
           }
           if (args[0] === "send") await sharedTurn(text);
         } else await sharedCmd(args, sf, deps);

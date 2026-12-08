@@ -738,3 +738,102 @@ test("shared send: the profile switched during the baseline read — the POST st
     }
   }
 });
+
+// FOL-689: joining another team's shared session with the person's own sign-in — no second login.
+const teamPlatform = async (opts: { secondKeyAnswers?: boolean } = {}) => {
+  const who = (h: any) => String(h?.authorization ?? "");
+  return serve({
+    "/v1/me/invites": () => ({ invites: [{ id: "i9", account: "acme", role: "editor" }] }),
+    "POST /v1/me/invites/i9": () => ({ account: "acme", role: "editor" }),
+    "/v1/me": (_b, _q, h) =>
+      who(h).includes("fr_api_acme") ? (opts.secondKeyAnswers === false ? failing(401, { error: "invalid API key" }) : { account: "acme", actor: { id: "k2", kind: "key" } }) : { account: "mine", actor: { id: "k1", kind: "key" } },
+    "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["desk"], expiresAt: null }),
+    "/v1/workspaces/desk/shared-agent": () => STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a login page", status: "done", answer: "added it", revision: 1, at: "2026-12-02T10:00:00Z" }]),
+    "DELETE /v1/keys": () => ({ ok: true }),
+  });
+};
+const homeWith = (url: string, extra: Record<string, unknown> = {}) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "mine", profiles: { mine: { url, token: "fr_api_mine", account: "mine", email: "bijan@example.com", minted: true }, ...extra } }), { mode: 0o600 });
+  return home;
+};
+const readCreds = (home: string) => JSON.parse(fs.readFileSync(path.join(home, "credentials.json"), "utf8"));
+
+test("join another team (FOL-689): a sign-in there is made from this one, kept beside it, and the session read with it", async () => {
+  const s = await teamPlatform();
+  const home = homeWith(s.url);
+  const cfg = fs.mkdtempSync(path.join(os.tmpdir(), "cfg-"));
+  const r = await cli(["sessions", "join", "acme/desk"], { cwd: fs.mkdtempSync(path.join(os.tmpdir(), "join-")), env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: cfg } });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const mint = s.seen.find((x) => x.method === "POST" && x.url === "/v1/cli/team");
+  assert.ok(mint, "asked for a sign-in in acme");
+  assert.equal(JSON.parse(mint.body).team, "acme");
+  assert.match(String(mint.headers.authorization), /fr_api_mine/, "asked with this machine's own sign-in");
+  const read = s.seen.find((x) => x.url === "/v1/workspaces/desk/shared-agent");
+  assert.match(String(read?.headers.authorization), /fr_api_acme_new/, "the session is read as acme, never as the own team");
+  const creds = readCreds(home);
+  assert.equal(creds.current, "mine", "the person's own team stays the current one");
+  const kept = Object.values(creds.profiles).find((p: any) => p.account === "acme") as any;
+  assert.equal(kept.token, "fr_api_acme_new");
+  assert.equal(kept.from, "mine");
+  assert.match(r.out, /signed in to acme with your own sign-in/);
+  assert.match(r.out, /shared session of acme\/desk/, "the session is named with its team");
+  assert.match(r.out, /add a login page/);
+  const joined = JSON.parse(fs.readFileSync(path.join(cfg, "shared-joined.json"), "utf8"));
+  assert.deepEqual(Object.values(joined).map((j: any) => `${j.account}/${j.project}:${j.profile}`), [`acme/desk:${Object.keys(creds.profiles).find((n) => creds.profiles[n].account === "acme")}`]);
+});
+
+test("join again: the sign-in already kept for that team is used, no new one made; a dead one is replaced", async () => {
+  for (const alive of [true, false]) {
+    const s = await teamPlatform({ secondKeyAnswers: alive });
+    const home = homeWith(s.url, { acme: { url: s.url, token: "fr_api_acme_old", account: "acme", email: "bijan@example.com", minted: true, from: "mine" } });
+    const r = await cli(["sessions", "join", "acme/desk"], { env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")) } });
+    s.close();
+    assert.equal(r.code, 0, r.out);
+    const minted = s.seen.some((x) => x.url === "/v1/cli/team");
+    assert.equal(minted, !alive, alive ? "the live one is reused" : "a dead one is replaced");
+    assert.equal(readCreds(home).profiles.acme.token, alive ? "fr_api_acme_old" : "fr_api_acme_new", "the same profile, not a second one");
+    assert.equal(Object.keys(readCreds(home).profiles).length, 2);
+  }
+});
+
+test("logout of the own sign-in signs out of the teams joined from it, and forgets their sessions", async () => {
+  const s = await teamPlatform();
+  const cfg = fs.mkdtempSync(path.join(os.tmpdir(), "cfg-"));
+  const home = homeWith(s.url, { acme: { url: s.url, token: "fr_api_acme_old", account: "acme", email: "bijan@example.com", minted: true, from: "mine" }, other: { url: s.url, token: "fr_api_other", account: "other", email: "bijan@example.com" } });
+  fs.writeFileSync(path.join(cfg, "shared-joined.json"), JSON.stringify({ [`${s.url}|acme/desk`]: { url: s.url, account: "acme", project: "desk", profile: "acme", at: "x" } }));
+  const r = await cli(["logout"], { env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: cfg } });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(Object.keys(readCreds(home).profiles), ["other"], "a profile not made from it stays");
+  assert.equal(s.seen.filter((x) => x.method === "DELETE" && x.url === "/v1/keys").length, 2, "both keys revoked");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cfg, "shared-joined.json"), "utf8")), {});
+});
+
+test("join another team: another person's sign-in of that team on this computer is never touched; a failure other than a refusal makes nothing", async () => {
+  const s = await teamPlatform();
+  const home = homeWith(s.url, { acme: { url: s.url, token: "fr_api_acme_ana", account: "acme", email: "ana@example.com", minted: true } });
+  const r = await cli(["sessions", "join", "acme/desk"], { env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")) } });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const creds = readCreds(home);
+  assert.equal(creds.profiles.acme.token, "fr_api_acme_ana", "Ana's sign-in is left as it was");
+  assert.equal(creds.profiles.acme.from, undefined);
+  const mine = Object.entries(creds.profiles).find(([n, p]: any) => n !== "acme" && p.account === "acme") as any;
+  assert.ok(mine, "Bijan's own is a profile of its own");
+  assert.equal(mine[1].token, "fr_api_acme_new");
+
+  // Bijan's own acme sign-in exists, and the platform fails (500) asking about it: nothing is minted or replaced.
+  const t = await serve({
+    "/v1/me/invites": () => ({ invites: [] }),
+    "/v1/me": (_b, _q, h) => (String(h?.authorization ?? "").includes("fr_api_acme_old") ? failing(500, { error: "boom" }) : { account: "mine", actor: { id: "k1", kind: "key" } }),
+    "POST /v1/cli/team": () => ({ key: "fr_api_acme_new", team: "acme", email: "bijan@example.com", role: "editor" }),
+  });
+  const home2 = homeWith(t.url, { acme: { url: t.url, token: "fr_api_acme_old", account: "acme", email: "bijan@example.com", minted: true, from: "mine" } });
+  const r2 = await cli(["sessions", "join", "acme/desk"], { env: { FOLDRUN_HOME: home2, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")), FOLDRUN_RETRIES: "0" } });
+  t.close();
+  assert.notEqual(r2.code, 0, r2.out);
+  assert.ok(!t.seen.some((x) => x.url === "/v1/cli/team"), "no sign-in made on a failure that is not a refusal");
+  assert.equal(readCreds(home2).profiles.acme.token, "fr_api_acme_old");
+});
