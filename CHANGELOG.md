@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.9.0] — 2026-12-08
+
+- feat(koder): knows its own commands, changes its own colours, /model theme band ([67dd226](https://github.com/foldrun-io/foldrun-cli/commit/67dd226))
+
 ## [53.8.1] — 2026-12-08
 
 ### deps
