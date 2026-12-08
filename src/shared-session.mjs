@@ -57,6 +57,42 @@ export function rememberPull(dir, entry) {
   fs.renameSync(tmp, pullsFile());
 }
 
+/** The shared sessions this person joined from this computer (FOL-689): `/sessions shared` reaches one from any
+ *  folder. Kept beside the pulls, keyed by platform and session, with the profile it is reached with. */
+function joinedFile() {
+  return path.join(path.dirname(pullsFile()), "shared-joined.json");
+}
+
+/** @returns {Array<{ url: string, account: string, project: string, profile: string | null, at: string }>} newest first */
+export function readJoined() {
+  try {
+    const v = JSON.parse(fs.readFileSync(joinedFile(), "utf8"));
+    const list = v && typeof v === "object" && !Array.isArray(v) ? Object.values(v) : [];
+    return /** @type {any[]} */ (list)
+      .filter((e) => e && typeof e.url === "string" && parseJoinCode(`${e.account}/${e.project}`))
+      .sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")));
+  } catch {
+    return [];
+  }
+}
+
+/** Remember (or with `forget`, drop) one joined session. */
+export function rememberJoined(/** @type {{ url: string, account: string, project: string, profile?: string | null }} */ e, forget = false) {
+  /** @type {Record<string, any>} */
+  let all = {};
+  try {
+    const v = JSON.parse(fs.readFileSync(joinedFile(), "utf8"));
+    if (v && typeof v === "object" && !Array.isArray(v)) all = v;
+  } catch {}
+  const key = `${e.url}|${e.account}/${e.project}`;
+  if (forget) delete all[key];
+  else all[key] = { url: e.url, account: e.account, project: e.project, profile: e.profile ?? null, at: new Date().toISOString() };
+  fs.mkdirSync(path.dirname(joinedFile()), { recursive: true, mode: 0o700 });
+  const tmp = `${joinedFile()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(all, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, joinedFile());
+}
+
 /**
  * Incremental server-sent-events parser (WHATWG rules). `feed` takes decoded text cut anywhere; a blank line
  * dispatches `{event, data, id}` when data was set. `id` is the last id seen so far (or undefined).
@@ -419,9 +455,11 @@ export function turnLines(t, c, plainText) {
 export async function sharedCmd(args, flags, d) {
   const { url, ws, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText } = d;
   const base = `/v1/workspaces/${encodeURIComponent(ws)}/shared-agent`;
+  // Every line that names the session names its team too when it is known (FOL-689): `acme/desk`, not `desk`.
+  const label = typeof d.team === "string" && d.team ? `${d.team}/${ws}` : ws;
   const verb = args[0] ?? "show";
   const show = (state, limit = 10) => {
-    console.log(`\n  ${c.bold(`shared session of ${plainText(ws)}`)} ${c.dim(state.revision > 0 ? `· code at revision ${state.revision}` : "· no code yet")}`);
+    console.log(`\n  ${c.bold(`shared session of ${plainText(label)}`)} ${c.dim(state.revision > 0 ? `· code at revision ${state.revision}` : "· no code yet")}`);
     if (state.busy) console.log(`  ${c.amber("●")} ${plainText(state.busy.by)}${state.busy.mine ? " (you)" : ""} ${c.dim(`is running a turn since ${String(state.busy.since).slice(11, 16)}`)}`);
     const turns = (state.turns ?? []).slice(-limit);
     if (!turns.length) console.log(`\n  ${c.dim("no turns yet — foldrun sessions shared send \"…\" takes the first")}`);
@@ -459,7 +497,7 @@ export async function sharedCmd(args, flags, d) {
         return "access";
       }
       if (/** @type {any} */ (err)?.access) {
-        console.log(`  ${c.red("✗")} you no longer have access to the shared session of ${plainText(ws)}`);
+        console.log(`  ${c.red("✗")} you no longer have access to the shared session of ${plainText(label)}`);
         return "access";
       }
       throw err;
@@ -520,7 +558,7 @@ export async function sharedCmd(args, flags, d) {
       return 0;
     }
     const view = sharedView({ c, plainText, print: json ? () => {} : console.log });
-    if (!json) console.log();
+    if (!json) console.log(`\n  ${c.dim(`→ shared session of ${plainText(label)}`)}`);
     view.seed(before);
     if (started.queued) {
       /** @type {any} */
@@ -717,14 +755,23 @@ export async function joinCmd(args, flags, d) {
     await remoteCall(url, flags, `/v1/me/invites/${encodeURIComponent(waiting.id)}`, { method: "POST", body: JSON.stringify({ action: "join" }) });
     console.log(`\n  ${c.green("✓")} joined ${plainText(code.account)} as ${waiting.role}`);
   }
-  const me = await remoteCall(url, flags, "/v1/me");
-  if (String(me?.account ?? "") !== code.account) {
-    console.log(`\n  ${c.amber("!")} this machine is signed in to ${plainText(String(me?.account ?? "another account"))} — run ${c.bold("foldrun login")} and pick ${plainText(code.account)}, then paste the join line again\n`);
-    return 1;
+  // Another team than this machine's sign-in: a sign-in there from this one (FOL-689), kept beside it — no second
+  // login, and the person's own team stays the one every other command uses.
+  let use = flags;
+  if (typeof d.teamFlags === "function") use = await d.teamFlags(code.account, flags);
+  else {
+    const me = await remoteCall(url, flags, "/v1/me");
+    if (String(me?.account ?? "") !== code.account) {
+      console.log(`\n  ${c.amber("!")} this machine is signed in to ${plainText(String(me?.account ?? "another team"))} — run ${c.bold("foldrun login")} and pick ${plainText(code.account)}, then paste the join line again\n`);
+      return 1;
+    }
   }
+  try {
+    rememberJoined({ url, account: code.account, project: code.project, profile: typeof use.profile === "string" ? use.profile : null });
+  } catch {}
   if (typeof d.onJoined === "function") {
-    await d.onJoined(code);
+    await d.onJoined(code, use);
     return 0;
   }
-  return sharedCmd(["show"], flags, { ...d, ws: code.project });
+  return sharedCmd(["show"], use, { ...d, ...(use !== flags && typeof d.depsFor === "function" ? d.depsFor(use) : {}), ws: code.project, team: code.account });
 }
