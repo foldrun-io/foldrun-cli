@@ -140,6 +140,32 @@ Each revocation is in the audit log as `member.invite_revoked`;
 unused `member.invite_expired`, a resend `member.invite_resent` and a copied
 link `member.invite_link_copied`.
 
+## Sign-up seats and the waiting list
+
+On the hosted platform new teams may be let in a few at a time. The operator
+sets how many more people may sign up (the seats); each new team made through
+the sign-up page takes one, and the page shows how many places are left. An
+invite to a team never takes a seat.
+
+When the seats are used up, or sign-up is closed, the sign-up page takes an
+email address for the waiting list instead, and mails a note with its place in
+line. When the operator adds seats they go to the waiting list first, oldest
+first: each person gets an email with a sign-up link that holds a place for
+7 days. The link works for that person, on that site (foldrun or CloudAgent),
+until the date in the email. A link not used by then passes its place to the
+next person at the operator's next addition. Seats past the end of the list are
+open to anyone. Someone holding an offer who signs up another way, or joins a
+team by invite, uses no second place: the held one goes back. The emails come in
+the language of the page the address was left on (English or Persian).
+
+A self-hosted install keeps no waiting list: when its sign-up is closed, the
+page says to ask whoever runs it.
+
+From a terminal: `foldrun signup status` shows whether sign-up is open and how
+many places are left; `foldrun signup waitlist <email>` joins the list. Over
+the API: `GET /v1/signup` (`seatsLeft`, `waitlist`) and
+`POST /v1/signup/waitlist` ([API](api)).
+
 ## API keys
 
 A key is minted with a role (`editor` unless you say otherwise) and acts as

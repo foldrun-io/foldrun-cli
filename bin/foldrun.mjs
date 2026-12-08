@@ -517,7 +517,8 @@ Signing in
                             session: cookies, storage and the browser identity it needs
   foldrun logout            forget this machine's key, and revoke it where allowed
   foldrun whoami            who you are on the platform: account, role, projects
-  foldrun signup status     can a stranger sign up on the platform: free sign-up, paid sign-up, and the plans sold while paid is in effect — the open /v1/signup, no key sent (--url, --json; exits 1 when it does not answer)
+  foldrun signup status     can a stranger sign up on the platform: free sign-up, paid sign-up, the places left, and the plans sold while paid is in effect — the open /v1/signup, no key sent (--url, --json; exits 1 when it does not answer)
+  foldrun signup waitlist <email>  join the sign-up waiting list while sign-up is full or closed: a sign-up link is mailed when a place opens — the open /v1/signup/waitlist, no key sent (--url, --json)
   foldrun me                the person this machine is signed in as: name, address, timezone (--json)
   foldrun me name <first> [last]   set your name (--clear for none) · foldrun me timezone <zone|auto>   the zone you read times in · foldrun me sign-ins   your GitHub and GitLab sign-ins
   foldrun team              who is in the account: role, the projects each may open, when they joined (--json)

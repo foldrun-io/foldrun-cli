@@ -6,7 +6,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { serve, cli } from "./fake-platform.ts";
+import { serve, cli, failing } from "./fake-platform.ts";
 
 test("signup status: both doors, no key sent", async () => {
   const s = await serve({ "/v1/signup": () => ({ free: true, paid: false, plans: [] }) });
@@ -52,4 +52,40 @@ test("signup status: another shape, or no answer, is exit 1", async () => {
 test("signup --help names status", async () => {
   const r = await cli(["signup", "--help"]);
   assert.match(r.out, /signup status/);
+});
+
+test("signup status: places left under a limit, and the waiting list when full", async () => {
+  const s = await serve({ "/v1/signup": () => ({ free: true, paid: false, plans: [], seatsLeft: 4, waitlist: false }) });
+  const r = await cli(["signup", "status", "--url", s.url]);
+  s.close();
+  assert.match(r.out, /places left\s+4/);
+  const f = await serve({ "/v1/signup": () => ({ free: false, paid: false, plans: [], seatsLeft: null, waitlist: true }) });
+  const full = await cli(["signup", "--url", f.url]);
+  f.close();
+  assert.match(full.out, /closed or full — join the waiting list: foldrun signup waitlist/);
+});
+
+test("signup waitlist: posts the address, no key; open sign-up and bad input exit 1", async () => {
+  const s = await serve({ "POST /v1/signup/waitlist": () => ({ ok: true }) });
+  const r = await cli(["signup", "waitlist", "ana@example.com", "--url", s.url]);
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /on the waiting list/);
+  assert.equal(s.seen[0].method, "POST");
+  assert.deepEqual(JSON.parse(s.seen[0].body), { email: "ana@example.com" });
+  assert.equal(s.seen[0].headers["content-type"], "application/json");
+  assert.equal(s.seen[0].headers.authorization, undefined, "an open route: no key sent");
+  const o = await serve({ "POST /v1/signup/waitlist": () => failing(409, { error: "sign-up is open: sign up instead" }) });
+  const open = await cli(["signup", "waitlist", "ana@example.com", "--url", o.url]);
+  o.close();
+  assert.equal(open.code, 1, open.out);
+  assert.match(open.out, /sign-up is open/);
+  const n = await serve({ "POST /v1/signup/waitlist": () => failing(404, { error: "this install keeps no waiting list" }) });
+  const none = await cli(["signup", "waitlist", "ana@example.com", "--url", n.url]);
+  n.close();
+  assert.equal(none.code, 1, none.out);
+  assert.match(none.out, /keeps no waiting list — ask whoever runs it/);
+  const bad = await cli(["signup", "waitlist", "not-an-address"]);
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.out + (bad as { err?: string }).err, /an email address/);
 });
