@@ -130,6 +130,64 @@ function setAccent(a) {
   allowAccent(a === "mono" ? null : a);
 }
 setAccent(accentColour(process.env.KODER_ACCENT ?? readCodePrefs().accent) ?? "mono");
+
+/** The band's colour as the person chose it (`/model theme band`), or null for the theme's own grey. */
+function bandColour() {
+  const b = readCodePrefs().band;
+  const rgb = b ? accentColour(b) : null;
+  return Array.isArray(rgb) ? /** @type {[number, number, number]} */ (rgb) : null;
+}
+
+/**
+ * One display choice, the same for `/model theme …` and the agent's display_settings tool (tester Hosein, 8 Dec 2026:
+ * "ask it and it changes it"): `auto|dark|light`, `band <colour>|band off`, `accent <colour>|accent mono`, or nothing
+ * for how they stand. Colours only: nothing here reaches permissions, the sandbox or any other choice.
+ * @param {string} words @returns {{ ok: boolean, text: string }}
+ */
+function displayChoice(words) {
+  const prefs = readCodePrefs();
+  const word = String(words ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  const hex = (/** @type {[number, number, number]} */ rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  const ac = /^accent(?: (.+))?$/.exec(word);
+  if (ac) {
+    const pick = ac[1]?.trim() ?? "";
+    if (!pick) {
+      const now = accentNow === "mono" ? "mono" : hex(accentNow);
+      // The environment's own words stay out: the agent reads this answer too (Codex r2).
+      return { ok: true, text: `accent now: ${now} · kept: ${prefs.accent ?? "mono"}${process.env.KODER_ACCENT !== undefined ? " · KODER_ACCENT is set and is used at each start instead" : ""} · /model theme accent mono|violet|cyan|blue|teal|green|amber|orange|yellow|pink|red|#rrggbb` };
+    }
+    const rgb = accentColour(pick);
+    if (!rgb) return { ok: false, text: `not a colour: ${sayData(pick)} — a name (violet, cyan, blue, teal, green, amber, orange, yellow, pink, red), #rrggbb, or mono` };
+    const { accent: _a, ...others } = prefs;
+    const saved = writeCodePrefs(rgb === "mono" ? others : { ...others, accent: pick.replace(/^([0-9a-f]{3}|[0-9a-f]{6})$/, "#$1") });
+    // Used at once even when it cannot be kept, as before (Codex r3).
+    setAccent(rgb);
+    if (!saved) return { ok: false, text: `accent: ${rgb === "mono" ? "black and white" : pick} for this session only — could not keep that choice` };
+    return { ok: true, text: `accent: ${rgb === "mono" ? "black and white" : pick} — kept for every session on this computer${process.env.NO_COLOR ? " (NO_COLOR is set: no colour is shown)" : ""}` };
+  }
+  const bd = /^band(?: (.+))?$/.exec(word);
+  if (bd) {
+    const pick = bd[1]?.trim() ?? "";
+    if (!pick) return { ok: true, text: `band: ${prefs.band ?? `the theme's grey (${isLightTerminal(prefs.theme ?? "auto") ? "light" : "dark"})`} · /model theme band #rrggbb|<colour name>|off` };
+    const { band: _b, ...others } = prefs;
+    if (pick === "off" || pick === "auto" || pick === "grey" || pick === "default") {
+      return writeCodePrefs(others) ? { ok: true, text: "band: the theme's own grey again, from your next message" } : { ok: false, text: "could not keep that choice" };
+    }
+    const rgb = accentColour(pick);
+    if (!Array.isArray(rgb)) return { ok: false, text: `not a colour: ${sayData(pick)} — #rrggbb (#969696), a name (violet, cyan, blue, teal, green, amber, orange, yellow, pink, red), or off` };
+    return writeCodePrefs({ ...others, band: hex(rgb) })
+      ? { ok: true, text: `band: ${hex(rgb)} behind your messages, from your next message — kept for every session on this computer${process.env.NO_COLOR ? " (NO_COLOR is set: no colour is shown)" : ""}` }
+      : { ok: false, text: "could not keep that choice" };
+  }
+  if (word === "auto" || word === "dark" || word === "light") {
+    const { theme: _was, ...others } = prefs;
+    const saved = writeCodePrefs(word === "auto" ? others : { ...others, theme: word });
+    return saved ? { ok: true, text: `colours: ${word}${word === "auto" ? " — the band follows the terminal (COLORFGBG)" : ""}${prefs.band ? ` (your band ${prefs.band} stays over it: /model theme band off)` : ""}, from your next message` } : { ok: false, text: "could not keep that choice" };
+  }
+  if (word) return { ok: false, text: "/model theme · /model theme auto|dark|light · /model theme band #rrggbb|off · /model theme accent <colour>|mono" };
+  // The accent in use (KODER_ACCENT wins over the saved one at each start), as `/model theme accent` says it (Codex).
+  return { ok: true, text: `colours: ${prefs.theme ?? "auto"} (${isLightTerminal(prefs.theme ?? "auto") ? "light" : "dark"} band)${prefs.band ? ` · band ${prefs.band}` : ""} · accent ${accentNow === "mono" ? "mono" : hex(accentNow)}${process.env.KODER_ACCENT !== undefined ? " (KODER_ACCENT)" : ""} · /model theme auto|dark|light · band #rrggbb|off · accent <colour>` };
+}
 /** Paints in the accent, or leaves the words as the terminal's own (mono). @param {unknown} x */
 const accent = (x) => (accentNow === "mono" ? String(x) : paint(rgbSgr(accentNow, trueColour))(x));
 const c = {
@@ -4244,7 +4302,7 @@ function printSent(/** @type {string} */ text) {
   const plain = plainText(text);
   if (!colour || columns < BAND_MIN_COLUMNS) return console.log(`\n${sentBlock(plain, columns, { mark: c.violet, text: (x) => c.bold(c.white(x)) }).join("\n")}`);
   console.log("");
-  writeBand(sentRows(plain, columns), columns, { light: isLightTerminal(readCodePrefs().theme ?? "auto"), trueColour });
+  writeBand(sentRows(plain, columns), columns, { light: isLightTerminal(readCodePrefs().theme ?? "auto"), trueColour, band: bandColour() });
 }
 
 /** A person at a terminal (not a script's --print run, not redirected output): what FOL-568's new presentation is for. */
@@ -12299,6 +12357,12 @@ async function askAtTerminal(q, prompt, signal) {
   if (answer) console.log(`    ${c.grey(`↳ ${clipCells(plainText(answer.replace(/\s+/g, " ")), width - 10)}`)}`);
   return answer;
 }
+
+/** koder's own colours, changed when the person asks (tester Hosein, 8 Dec 2026: koder said it "cannot make that change").
+ *  Display only, through displayChoice: never permissions, the sandbox, a site or any other choice. */
+const DISPLAY_TOOL = "display_settings";
+const DISPLAY_DESCRIPTION = "Change how koder itself looks in this terminal, when the person asks for it: the band behind the messages they send, the theme and koder's accent colour. `change` is one of: `auto`, `dark` or `light` (the band follows the terminal, or is set dark or light); `band #rrggbb` (the band in that colour, e.g. `band #969696` for grey; text on it is black or white, whichever reads better), `band off` (back to the theme's grey); `accent <name or #rrggbb>` or `accent mono` (black and white); or empty to read how they stand. Kept for every session on this computer and shown from the person's next message. It changes colours only; for anything else tell the person the command (koder's commands are in the docs page koder, In the session).";
+const DISPLAY_SCHEMA = { type: "object", properties: { change: { type: "string", maxLength: 40, description: "auto | dark | light | band #rrggbb | band off | accent <colour> | accent mono | empty to read them" } }, additionalProperties: false };
 
 /** foldrun code's local ask (FOL-314): the platform's `ask_person`, by name and input, answered at this keyboard. */
 const ASK_TOOL_LOCAL = "ask_person";
@@ -20396,7 +20460,7 @@ export function wallsDownRefusal(s, name, input) {
   }
   // Reading what a background job of an earlier turn printed, or stopping it, runs nothing new.
   const jobLook = (name === "Bash" || name === OUTSIDE_TOOL) && input?.job !== undefined && input?.stdin === undefined;
-  const safe = [...reads, TODO_WRITE, TODO_READ, ASK_TOOL_LOCAL, AGENT_TOOL, SESSION_SEND_TOOL, CLOUD_AGENTS_TOOL, SEARCH_HERE, FETCH_HERE];
+  const safe = [...reads, TODO_WRITE, TODO_READ, DISPLAY_TOOL, ASK_TOOL_LOCAL, AGENT_TOOL, SESSION_SEND_TOOL, CLOUD_AGENTS_TOOL, SEARCH_HERE, FETCH_HERE];
   if (safe.includes(name) || jobLook) return null;
   return `Not done: there is no sandbox on this computer this turn (${why}), so no program runs and no file is changed (${String(name).slice(0, 64)} was refused). Answer from what you can read, and tell the person that /permissions sandbox off (every command is then asked) or /where cloud lets this be done.`;
 }
@@ -24631,7 +24695,7 @@ export async function registerSessionOwner(s) {
 }
 
 /** Tools that only read or change the person's own folder, or talk to the person: what they return is not from outside. */
-const INSIDE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "NotebookRead", "Glob", "Grep", "LS", "Symbols", "TodoWrite", "TodoRead", "ExitPlanMode", "ask_person", "AskUserQuestion", SESSION_SEND_TOOL, "agent", "Task"]);
+const INSIDE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "NotebookRead", "Glob", "Grep", "LS", "Symbols", "TodoWrite", "TodoRead", "ExitPlanMode", "ask_person", "AskUserQuestion", SESSION_SEND_TOOL, DISPLAY_TOOL, "agent", "Task"]);
 
 /**
  * The conversation took in content from outside its owner's own files and sessions (messaging plan, design 4;
@@ -26560,6 +26624,17 @@ async function codeLocalTurn(s, text) {
       if (s.idleCompacting === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
       // The todo list is the session's own note: nothing in the folder changes.
       if (name === TODO_WRITE || name === TODO_READ) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
+      // Its own colours: nothing in the folder or outside koder's display choices changes, and the line says what did.
+      // A plan turn and a script's turn without --yes promise to change nothing: there it only reads them (Codex).
+      if (name === DISPLAY_TOOL) {
+        const change = typeof input?.change === "string" ? input.change.trim() : "";
+        const reading = !change || /^(accent|band)$/i.test(change);
+        // So does a turn whose sandbox did not start: the person was told no file would change (Codex r2).
+        const holds = s.planOnly ? "a plan-only turn" : Boolean(s.headless) && s.headless.yes !== true ? "a script's turn without --yes" : s.wallsDown ? "no sandbox this turn" : "";
+        if (!reading && holds) return { behavior: /** @type {const} */ ("deny"), message: `This turn changes nothing (${holds}): koder's colours are not changed. Tell the person to type /model theme ${change.slice(0, 40)} themselves.` };
+        // /permissions strict asks before a change the model chose is kept for every session (Codex r3); reading is not asked.
+        if (reading || s.strict !== true) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
+      }
       // The sandbox did not start this turn (FOL-616): only what is safe without it goes on (wallsDownRefusal) — also
       // for the calls that come here without canUseTool (a cloud job's patch, an MCP server's start).
       {
@@ -28203,6 +28278,16 @@ async function codeLocalTurn(s, text) {
                 run: async (/** @type {any} */ input) => (input?.answeredBy === ASK_MARK && String(input?.answer ?? "").trim()
                   ? { text: `The person answered: ${String(input.answer).trim()}`, isError: false }
                   : { text: "The person gave no answer. Decide yourself if it is safe to, or end the turn saying plainly what you need.", isError: false }),
+              },
+              // koder's own colours when the person asks (display_settings): said on the screen, as /model theme says it.
+              {
+                // It writes the person's display choices: never run beside other calls as a read is (Codex r2).
+                name: DISPLAY_TOOL, description: DISPLAY_DESCRIPTION, input_schema: DISPLAY_SCHEMA, readOnly: false,
+                run: async (/** @type {any} */ input) => {
+                  const r = displayChoice(typeof input?.change === "string" ? input.change.slice(0, 40) : "");
+                  said(() => console.log(`    ${c.grey(`koder's colours — ${r.text}`)}`));
+                  return { text: r.text, isError: !r.ok };
+                },
               },
               // The session's todo list: its own note, shown to the person.
               {
@@ -31839,34 +31924,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     if (name === "#theme") {
-      const prefs = readCodePrefs();
-      const word = rest.trim().toLowerCase();
-      // The accent (owner, 4 Dec 2026): black and white by default, any colour by choice; kept, and used at once.
-      const ac = /^accent(?:\s+(.+))?$/.exec(word);
-      if (ac) {
-        const pick = ac[1]?.trim() ?? "";
-        if (!pick) {
-          const now = accentNow === "mono" ? "mono" : `#${accentNow.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-          say(`accent now: ${now} · kept: ${prefs.accent ?? "mono"}${process.env.KODER_ACCENT !== undefined ? ` · KODER_ACCENT="${sayData(process.env.KODER_ACCENT)}" is used at each start instead` : ""} · /model theme accent mono|violet|cyan|blue|teal|green|amber|orange|yellow|pink|red|#rrggbb`);
-          continue;
-        }
-        const rgb = accentColour(pick);
-        if (!rgb) {
-          say(`not a colour: ${sayData(pick)} — a name (violet, cyan, blue, teal, green, amber, orange, yellow, pink, red), #rrggbb, or mono`);
-          continue;
-        }
-        const { accent: _a, ...others } = prefs;
-        const saved = writeCodePrefs(rgb === "mono" ? others : { ...others, accent: pick.replace(/^([0-9a-f]{3}|[0-9a-f]{6})$/, "#$1") });
-        setAccent(rgb);
-        say(saved ? `accent: ${rgb === "mono" ? "black and white" : c.cyan(pick)} — kept for every session on this computer${process.env.NO_COLOR ? " (NO_COLOR is set: no colour is shown)" : ""}` : "could not keep that choice");
-        continue;
-      }
-      if (word === "auto" || word === "dark" || word === "light") {
-        const { theme: _was, ...others } = prefs;
-        const saved = writeCodePrefs(word === "auto" ? others : { ...others, theme: word });
-        say(saved ? `colours: ${word}${word === "auto" ? " — the band follows the terminal (COLORFGBG)" : ""}, from your next message` : "could not keep that choice");
-      } else if (word) say("/model theme · /model theme auto · /model theme dark · /model theme light");
-      else say(`colours: ${prefs.theme ?? "auto"} (${isLightTerminal(prefs.theme ?? "auto") ? "light" : "dark"} band) · /model theme auto|dark|light`);
+      // The colours (FOL-568, the accent 4 Dec, the band's own colour 9 Dec): one function, the agent's tool uses it too.
+      say(displayChoice(rest).text);
       continue;
     }
     if (name === "/queue") {
