@@ -167,6 +167,7 @@ The platform — agents are just folders
   koder account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in koder)
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -236,6 +237,7 @@ Signing in
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   koder onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   koder preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   koder doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -302,6 +304,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -381,7 +385,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -635,6 +639,7 @@ foldrun — agents are just folders
   foldrun account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in foldrun code)
   foldrun workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   foldrun workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  foldrun workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   foldrun workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   foldrun workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   foldrun notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -704,6 +709,7 @@ Signing in
   foldrun team invites resend <id>   mail a pending invite again (once in ten minutes)
   foldrun team invites link <id>     print a pending invite's copy link, to hand over yourself
   foldrun team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  foldrun team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   foldrun onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   foldrun preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   foldrun doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -770,6 +776,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -849,7 +857,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -1186,6 +1194,7 @@ foldrun — agents are just folders
   koder account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in koder)
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -1255,6 +1264,7 @@ Signing in
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   koder onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   koder preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   koder doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -1321,6 +1331,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -1400,7 +1412,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -1530,7 +1542,7 @@ Options:
   --step <n>                approve, reject: decide only that step; default is every step that is waiting
   --payload <json|text|@f>  approve: release a step waiting on wait: event with this body, recorded as you
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
 
 `koder --help` for everything.
 
@@ -1541,7 +1553,7 @@ Options:
 
 Options:
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move-step, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
 
 `koder --help` for everything.
@@ -1590,7 +1602,7 @@ Options:
   --name / --abn / --address / --email  billing details set: the invoice's legal name, ABN, "line1, city, state, postcode, AU", receipt email
   --clear-address / --clear-email / --clear-abn  billing details set: drop that one from the invoice details, the rest kept
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --limit <n>               runs, billing, history, changelog: how many rows; triggers: how many decisions and deliveries (default 10)
   --file <path>             source put, library put, flow paste: the local file to send (default: stdin); secrets set --kind file|service-account: the file it holds; storage get, report get, report live, account export, export, billing statement: where to write it (- for stdout)
   --no-browser              login, connect, billing top-up/card/plan: print the address instead of opening it
@@ -1643,7 +1655,7 @@ Options:
   --test                    run, invoke, code: a test run — nothing outward, state/ untouched, receipts on the run page
   --context <id>            invoke, agent run, code: a turn of that conversation — the first step reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
 
 `koder --help` for everything.
 
@@ -1804,7 +1816,7 @@ Options:
   --pattern <p>             flow new --platform: pipeline (default), review-loop, fan-out, debate or router
   --tag <t>                 invoke, flow run: a label on the run — repeatable, sent as tags
   --inputs <set>            invoke, flow run: the task is a saved input set (evals/<flow>-inputs.md, or an eval case for the flow)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --clear                   secrets sites: unbind it; flow compute: no cap of its own; me name: no name; workspaces use: forget the default project
   --file <path>             source put, library put, flow paste: the local file to send (default: stdin); secrets set --kind file|service-account: the file it holds; storage get, report get, report live, account export, export, billing statement: where to write it (- for stdout)
@@ -1991,6 +2003,7 @@ foldrun — agents are just folders
   koder account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in koder)
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -2060,6 +2073,7 @@ Signing in
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   koder onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   koder preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   koder doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -2126,6 +2140,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -2205,7 +2221,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -2307,7 +2323,7 @@ work without one. `koder login` is for the hosted platform, or your own.
 
 Options:
   --id <revision>           history: one revision in full, as diffs
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --limit <n>               runs, billing, history, changelog: how many rows; triggers: how many decisions and deliveries (default 10)
   --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move-step, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
 
@@ -2495,6 +2511,7 @@ foldrun — agents are just folders
   koder account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in koder)
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -2564,6 +2581,7 @@ Signing in
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   koder onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   koder preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   koder doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -2630,6 +2648,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -2709,7 +2729,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -2815,7 +2835,7 @@ work without one. `koder login` is for the hosted platform, or your own.
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
 
 Options:
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --overwrite               import: replace files the project already has with different text (refused otherwise)
   --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move-step, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
 
@@ -3204,6 +3224,7 @@ foldrun — agents are just folders
   koder account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in koder)
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -3273,6 +3294,7 @@ Signing in
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   koder onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   koder preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   koder doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -3339,6 +3361,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -3418,7 +3442,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -3682,6 +3706,7 @@ foldrun — agents are just folders
   koder account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in koder)
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -3751,6 +3776,7 @@ Signing in
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   koder onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   koder preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   koder doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -3817,6 +3843,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -3896,7 +3924,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -4175,6 +4203,7 @@ foldrun — agents are just folders
   koder account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in koder)
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -4244,6 +4273,7 @@ Signing in
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   koder onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   koder preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   koder doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -4310,6 +4340,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -4389,7 +4421,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -4499,7 +4531,7 @@ Options:
   --apply                   report patch: put the patch into --dir (default this folder) after git apply --check, asking first unless --yes
   --dir <folder>            report patch: the folder --apply puts the patch into (default this one)
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --file <path>             source put, library put, flow paste: the local file to send (default: stdin); secrets set --kind file|service-account: the file it holds; storage get, report get, report live, account export, export, billing statement: where to write it (- for stdout)
   --to <workspace>          deploy: the project on the platform to deploy to (default: the folder name); invoke, flow run, agent run, connect, secrets, storage, runs, logs, report: the project on the platform it acts on; flow add/show, agent link: edit or show the deployed copy instead of this folder; hook test: run the deployed hook on the platform; hook ls: list the deployed project's hooks and what they did lately; restore <ws>: the commit, date or age to put it back to (3d, 2026-09-28T14:00)
@@ -4518,7 +4550,7 @@ Options:
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --from <n>                invoke, flow run, rerun: start at step n; earlier steps are recorded as skipped (a bulk rerun defaults to 1)
   --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move-step, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
 
@@ -4529,7 +4561,7 @@ Options:
   koder restore <ws> --to <revision|time|age>  put a project's source back as it was then — shows the change, asks for the name typed back (--dry-run: the diff only, --yes)
 
 Options:
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --to <workspace>          deploy: the project on the platform to deploy to (default: the folder name); invoke, flow run, agent run, connect, secrets, storage, runs, logs, report: the project on the platform it acts on; flow add/show, agent link: edit or show the deployed copy instead of this folder; hook test: run the deployed hook on the platform; hook ls: list the deployed project's hooks and what they did lately; restore <ws>: the commit, date or age to put it back to (3d, 2026-09-28T14:00)
   --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move-step, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
 
@@ -4694,7 +4726,7 @@ Options:
   --since <span>            runs, stop, rerun: only runs started within 24h, 7d, 90m, 2w, or today (the last 24h)
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move-step, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
 
 `koder --help` for everything.
@@ -4882,6 +4914,7 @@ foldrun — agents are just folders
   koder account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in koder)
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <workspace>)
@@ -4951,6 +4984,7 @@ Signing in
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   koder onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   koder preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   koder doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -5017,6 +5051,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -5096,7 +5132,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -5209,9 +5245,11 @@ work without one. `koder login` is for the hosted platform, or your own.
   koder team invites resend <id>   mail a pending invite again (once in ten minutes)
   koder team invites link <id>     print a pending invite's copy link, to hand over yourself
   koder team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  koder team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
 
 Options:
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --all                     runs: every run that matches, every page; secrets workspaces: every project may use the account secret again; storage ls: every project's storage; storage shares: expired and revoked links too; mcp connections: the disconnected ones too; team invite, team access: every project
   --none                    secrets workspaces, secrets set: no project may use the account secret; team access: no projects
@@ -5330,11 +5368,13 @@ Options:
 
   koder workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  koder workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   koder workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
   koder workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
 
 Options:
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
 
 `koder --help` for everything.
@@ -5368,7 +5408,7 @@ Options:
   --test                    run, invoke, code: a test run — nothing outward, state/ untouched, receipts on the run page
   --context <id>            invoke, agent run, code: a turn of that conversation — the first step reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
 
 `koder --help` for everything.
 
