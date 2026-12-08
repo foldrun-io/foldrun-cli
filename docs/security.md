@@ -382,6 +382,22 @@ Signing in, in particular:
   A password reset removes every passkey, as it unlinks GitHub and GitLab,
   so one added by whoever had the account is gone; losing every passkey
   loses nothing: the emailed code still signs you in;
+- a mobile number signs in like the emailed code, with a code texted to it:
+  the same six digits, five minutes, three tries, once, and only in the
+  browser that asked. The sign-in field reads "Email or mobile number" where
+  the dashboard's site texts codes: CloudAgent's through Kavenegar, foldrun's
+  through Twilio; a site whose provider is not set up offers no number at
+  all. A number is added in Profile → Mobile number with a code texted to it
+  (a sign-in in the last ten minutes, a confirmed address, a notice mailed to
+  you); one number belongs to one login. At most five codes a day are texted
+  to one number and two hundred a day from one network address, beside the
+  emailed code's hourly limits; asking answers the same whether the number
+  has a login or not, and nothing is texted to a number nobody holds. Logs
+  and the audit trail keep a masked number (`+98912***67`), never the whole
+  one or a code. A password reset forgets the number, as it removes
+  passkeys. Where the site texts codes, signing up asks for an email and a
+  mobile number, each proved by its own code, and no password; the team is
+  named from the address and renamed in team settings;
 - a password reset mails at most three links an hour to one address (the
   links sent in place of a code count too), and
   one caller can use at most a small share of the install's hourly reset
