@@ -293,8 +293,16 @@ on; a provider that is not registered is simply not shown.
   code approved for someone else gives them a key, so a mail you did not
   expect means revoke that key.
 - A password reset ends every GitHub and GitLab link (`identity.unlinked`);
-  link again by signing in with the provider and the emailed code. There is
-  no page to list or remove links yet.
+  link again by signing in with the provider and the emailed code.
+- **Profile → Security → Signed in with GitHub or GitLab** lists your links
+  (`foldrun me sign-ins` in the terminal) and removes one. Removing is done
+  signed in, in the browser: a key, even your own `foldrun login`, never
+  changes how you sign in. Any link may go where the platform can mail you a
+  sign-in code, since that code is always a way back in; an install that
+  cannot mail one keeps your last link. Removing a link also signs out your
+  other sessions that signed in through that provider (the browser you use
+  stays signed in). Each removal is `identity.unlinked` in the audit log. Your team's connected repositories are a
+  separate grant and are not touched.
 
 The operator's side — the settings `auth.github_client_id`,
 `auth.gitlab_client_id` (and their `_cloudagent` twins, `auth.gitlab_url`

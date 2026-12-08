@@ -37795,7 +37795,8 @@ async function teamRemoveCmd(positional, flags) {
  * `person`): address, name, timezone. `foldrun me name <first> [last]`
  * (`--clear`) sets the name (POST /v1/auth/name), `foldrun me timezone
  * <zone|auto>` the zone timestamps and crons are read in (POST
- * /v1/auth/timezone). Only a `foldrun login` key is a person; a key made by
+ * /v1/auth/timezone), `foldrun me sign-ins` the GitHub and GitLab accounts
+ * that sign you in (GET /v1/auth/identities). Only a `foldrun login` key is a person; a key made by
  * hand is refused. Password, email, two-step sign-in and sessions stay in
  * Profile.
  */
@@ -37818,7 +37819,30 @@ async function meCmd(positional, flags) {
     console.log(`\n  ${c.green("saved")} timezone ${c.bold(r.timezone ?? "automatic (the browser's)")}\n`);
     return 0;
   }
-  if (sub) throw new Error(`\`foldrun me\` shows you; \`foldrun me name\` and \`foldrun me timezone\` change you — not "${sub}"`);
+  if (sub === "sign-ins") {
+    // GET /v1/auth/identities: the GitHub and GitLab accounts that sign you in
+    // (FOL-767). Removing one changes how you sign in, so it stays in the
+    // browser (Profile → Security), as password and sessions do.
+    if (rest.length) throw new Error("`foldrun me sign-ins` lists them; removing one is in the browser: Profile → Security");
+    const r = await remoteCall(appFor(url, flags), flags, "/v1/auth/identities");
+    if (flags.json === true) {
+      console.log(JSON.stringify(r, null, 2));
+      return 0;
+    }
+    const rows = r.identities ?? [];
+    if (!rows.length) {
+      console.log(`\n  ${c.dim("you do not sign in with GitHub or GitLab — Continue with GitHub or GitLab on the sign-in page links one")}\n`);
+      return 0;
+    }
+    console.log();
+    for (const i of rows) {
+      const name = i.kind === "github" ? "GitHub" : i.host === "gitlab.com" ? "GitLab" : `GitLab (${i.host})`;
+      console.log(`  ${c.bold(pad(name, 8))} ${i.login ?? c.dim("—")}  ${c.dim(`linked ${String(i.linkedAt).slice(0, 10)}`)}`);
+    }
+    console.log(`\n  ${c.dim(`remove one in the browser: Profile → Security${r.keepsLast ? " (this install cannot email a sign-in code, so the last one stays)" : ""}`)}\n`);
+    return 0;
+  }
+  if (sub) throw new Error(`\`foldrun me\` shows you; \`foldrun me name\` and \`foldrun me timezone\` change you, \`foldrun me sign-ins\` lists your GitHub and GitLab sign-ins — not "${sub}"`);
   const me = await remoteCall(url, flags, "/v1/me");
   if (flags.json === true) {
     console.log(JSON.stringify(me.person ?? null, null, 2));
@@ -37834,7 +37858,7 @@ async function meCmd(positional, flags) {
   console.log(`  account     ${me.account}`);
   console.log(`  role        ${me.role}${me.actor?.kind === "key" ? c.dim(" (this machine's sign-in)") : ""}`);
   console.log(`  timezone    ${p.timezone ?? c.dim("automatic (the browser's)")}`);
-  console.log(`\n  ${c.dim("foldrun me name <first> [last] · foldrun me timezone <zone|auto> · password, email, two-step sign-in: Profile")}\n`);
+  console.log(`\n  ${c.dim("foldrun me name <first> [last] · foldrun me timezone <zone|auto> · foldrun me sign-ins · password, email, two-step sign-in: Profile")}\n`);
   return 0;
 }
 

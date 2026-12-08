@@ -115,3 +115,30 @@ test("me with a key made by hand says it is nobody and exits 1", async () => {
   assert.equal(r.code, 1);
   assert.match(r.out, /foldrun login/);
 });
+
+test("me sign-ins lists the GitHub and GitLab links; removing one is the browser's, and nothing is sent for it", async () => {
+  const s = await serve({
+    "GET /v1/auth/identities": () => ({
+      identities: [
+        { provider: "github", kind: "github", host: "github.com", subject: "1", login: "octo", linkedAt: "2026-12-08T01:00:00Z" },
+        { provider: "gitlab:git.example.test", kind: "gitlab", host: "git.example.test", subject: "2", login: "tanuki", linkedAt: "2026-12-08T02:00:00Z" },
+      ],
+      keepsLast: false,
+    }),
+  });
+  try {
+  const r = await at(s.url, "me", "sign-ins");
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /GitHub\s+octo/);
+  assert.match(r.out, /GitLab \(git\.example\.test\)\s+tanuki/);
+  assert.match(r.out, /Profile → Security/);
+  const json = await at(s.url, "me", "sign-ins", "--json");
+  assert.equal(JSON.parse(json.out.slice(json.out.indexOf("{"))).identities.length, 2);
+  const remove = await at(s.url, "me", "sign-ins", "remove", "github");
+  assert.notEqual(remove.code, 0);
+  assert.match(remove.out, /Profile → Security/);
+  assert.equal(s.seen.filter((x) => x.method !== "GET").length, 0, "nothing but reads");
+  } finally {
+    s.close();
+  }
+});
