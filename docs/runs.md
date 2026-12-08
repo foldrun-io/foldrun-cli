@@ -768,7 +768,10 @@ laptop having to stay open.
   in any folder, opens the shared session as the window's session. When
   there is more than one to open (this folder's project and the ones
   joined from this computer) `/sessions shared` lists them;
-  `/sessions shared acme/desk` opens one by name. The prompt reads `shared · acme/desk ❯` and the status line
+  `/sessions shared acme/desk` opens one by name. The list holds every
+  shared session you can reach in any of your teams, each with what is new
+  since you last looked; entering one is your join, and every member sees
+  `Bijan joined` once. The prompt reads `shared · acme/desk ❯` and the status line
   `shared · acme/desk · 3 people`; the last ten turns print, then it goes
   live: `Bijan: add a login page`, the agent's words and tool lines as they
   happen, on every member's screen, and one dim end line — `→ revision 2`
@@ -785,6 +788,17 @@ laptop having to stay open.
   with your own conversation behind it. The shared session cannot be opened
   while a turn of your own runs or waits in the queue, and it stops if the
   profile is signed in as someone else meanwhile.
+- **What happened while you were away**: when koder starts it says what is
+  new in the shared sessions you can reach since you last looked, in at
+  most three lines (`shared · acme/desk — 2 new since you last looked from
+  Ana · /sessions shared`). While the window is outside its project's
+  shared session (one you joined), a quiet line says when someone joins it,
+  starts or ends a turn (`Bijan's turn ended → revision 3`) or publishes
+  code, never what you did. Reading the session anywhere — koder, `foldrun
+  sessions shared`, the dashboard — counts as looking. `foldrun sessions
+  shared all` lists them all from a terminal, and the dashboard's overview
+  shows them under **Shared sessions**, one click to open (another team's
+  switches the dashboard to that team first). All of it is free.
 - **Take a turn from a terminal or a script**: `foldrun sessions shared
   send "add a login page"` follows the turn live and ends with it (exit 0
   when it is done, 1 otherwise; `--no-wait` leaves it running; `--json` the

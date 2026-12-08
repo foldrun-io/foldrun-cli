@@ -6,7 +6,8 @@
 //   share <email>          let someone in: invited to the project as an editor when they are not in it, then
 //                          one line to paste — `foldrun sessions join <account>/<project>`
 //   join <account>/<proj>  take the invite waiting for you (if any) and open the shared session
-//   shared                 the history: who asked what, what the agent answered, the code's revision
+//   shared                 the history: who asked what, what the agent answered, the code's revision, who joined
+//   shared all             every shared session you can reach, in every team, with what is new since you last looked
 //   shared send "<text>"   take a turn (follows it live; --no-wait leaves it running)
 //   shared watch           follow the session live: every turn, answer and tool step, until Ctrl-C (--timeout <s>)
 //   shared pull [dir]      the shared code into a folder (the folder remembers the revision it holds)
@@ -336,6 +337,14 @@ export function sharedView({ c, plainText, print }) {
   let busy = null;
   let revision = 0;
   const final = (/** @type {string} */ s) => s === "done" || s === "failed" || s === "stopped";
+  // Joins already shown or known (FOL-688): `<at>|<by>`, so a state that repeats them prints nothing.
+  const joins = new Set();
+  const joinKey = (/** @type {any} */ m) => `${m.at}|${m.mine ? "me" : ""}`; // by time, not name: a member who renames is not joined again (review)
+  const joinLine = (/** @type {any} */ m) => {
+    joins.add(joinKey(m));
+    print(c.dim(`  ${plainText(m.mine ? "you" : m.by)} joined`));
+  };
+  const members = (/** @type {any} */ st) => (Array.isArray(st?.members) ? st.members.filter((/** @type {any} */ m) => m && typeof m.at === "string") : []);
   const head = (/** @type {any} */ t) => {
     announced.add(t.id);
     const who = plainText(t.mine ? "you" : t.by);
@@ -358,9 +367,17 @@ export function sharedView({ c, plainText, print }) {
     history(/** @type {any} */ st, limit = 10) {
       const all = st.turns ?? [];
       const shown = new Set(all.slice(-limit));
-      if (!shown.size) print(c.dim("  no turns yet — type to take the first"));
+      // Joins since the oldest turn shown go among the turns, in time order; earlier ones are only remembered.
+      const since = all.slice(-limit)[0]?.at ?? "";
+      const pending = members(st).filter((/** @type {any} */ m) => {
+        if (m.at >= since) return true;
+        joins.add(joinKey(m));
+        return false;
+      });
+      if (!shown.size && !pending.length) print(c.dim("  no turns yet — type to take the first"));
       let before = 0;
       for (const t of all) {
+        while (shown.has(t) && pending.length && pending[0].at <= t.at) joinLine(pending.shift());
         if (shown.has(t)) {
           head(t);
           answer(t, 4, true);
@@ -372,6 +389,8 @@ export function sharedView({ c, plainText, print }) {
         if (t.status === "waiting") announced.delete(t.id);
         else announced.add(t.id);
       }
+      for (const m of pending) joinLine(m);
+      if (!shown.size && pending.length) print(c.dim("  no turns yet — type to take the first"));
       busy = st.busy ?? null;
       revision = Math.max(revision, Number(st.revision) || 0);
     },
@@ -382,11 +401,14 @@ export function sharedView({ c, plainText, print }) {
         statuses.set(t.id, t.status);
         if (t.status !== "waiting") announced.add(t.id);
       }
+      for (const m of members(st)) joins.add(joinKey(m));
       busy = st.busy ?? null;
       revision = Math.max(revision, Number(st.revision) || 0);
     },
     state(/** @type {any} */ st) {
       let before = revision;
+      // Someone joined since the last state (FOL-688): said once. A platform without joins sends none.
+      for (const m of members(st)) if (!joins.has(joinKey(m))) joinLine(m);
       // Live text of a turn the session no longer lists is let go.
       const ids = new Set((st.turns ?? []).map((/** @type {any} */ t) => t.id));
       for (const k of [...liveText.keys()]) if (!ids.has(k)) liveText.delete(k);
@@ -429,6 +451,45 @@ export function sharedView({ c, plainText, print }) {
   };
 }
 
+/**
+ * What changed between two states of a shared session, as one short line each, for a koder window that is NOT
+ * inside it (FOL-688): someone joined, someone started a turn, a turn ended (and the revision it made), someone
+ * published code. Only what others did: the reader's own is never news. No answer, tool line or file: the session
+ * itself shows those to whoever opens it.
+ *
+ * @param {any} before
+ * @param {any} after
+ * @param {(s: any) => string} plainText
+ * @returns {string[]}
+ */
+export function sharedNotices(before, after, plainText) {
+  /** @type {string[]} */
+  const out = [];
+  const final = (/** @type {string} */ x) => x === "done" || x === "failed" || x === "stopped";
+  const key = (/** @type {any} */ m) => `${m?.at}|${m?.mine ? "me" : ""}`;
+  const had = new Set((Array.isArray(before?.members) ? before.members : []).map(key));
+  for (const m of Array.isArray(after?.members) ? after.members : []) {
+    if (m && !m.mine && !had.has(key(m))) out.push(`${plainText(m.by)} joined`);
+  }
+  /** @type {Map<string, string>} */
+  const was = new Map((Array.isArray(before?.turns) ? before.turns : []).map((/** @type {any} */ t) => [t.id, t.status]));
+  for (const t of Array.isArray(after?.turns) ? after.turns : []) {
+    if (!t || t.mine) continue;
+    const old = was.get(t.id);
+    const who = plainText(t.by);
+    if (t.kind === "publish") {
+      if (old === undefined) out.push(`${who} published code${typeof t.revision === "number" ? ` → revision ${t.revision}` : ""}`);
+      continue;
+    }
+    if (t.status === "running" && old !== "running") out.push(`${who} started a turn: ${plainText(String(t.prompt ?? "").split("\n")[0].slice(0, 80))}`);
+    if (final(t.status) && !final(old ?? "")) {
+      if (t.status === "done") out.push(typeof t.revision === "number" ? `${who}'s turn ended → revision ${t.revision}` : `${who}'s turn ended, no code changed`);
+      else out.push(`${who}'s turn ${t.status === "failed" ? "failed" : "was stopped"}`);
+    }
+  }
+  return out;
+}
+
 /** One turn as a line or two: who, what they asked, how it ended. */
 export function turnLines(t, c, plainText) {
   const when = String(t.at ?? "").slice(0, 16).replace("T", " ");
@@ -461,6 +522,9 @@ export async function sharedCmd(args, flags, d) {
   const show = (state, limit = 10) => {
     console.log(`\n  ${c.bold(`shared session of ${plainText(label)}`)} ${c.dim(state.revision > 0 ? `· code at revision ${state.revision}` : "· no code yet")}`);
     if (state.busy) console.log(`  ${c.amber("●")} ${plainText(state.busy.by)}${state.busy.mine ? " (you)" : ""} ${c.dim(`is running a turn since ${String(state.busy.since).slice(11, 16)}`)}`);
+    // Who has joined it (FOL-688), first first.
+    const joined = Array.isArray(state.members) ? state.members : [];
+    if (joined.length) console.log(`  ${c.dim(`joined: ${joined.map((m) => plainText(m.mine ? "you" : m.by)).join(", ")}`)}`);
     const turns = (state.turns ?? []).slice(-limit);
     if (!turns.length) console.log(`\n  ${c.dim("no turns yet — foldrun sessions shared send \"…\" takes the first")}`);
     for (const t of turns) {
@@ -506,8 +570,40 @@ export async function sharedCmd(args, flags, d) {
       if (timer) clearTimeout(timer);
     }
   };
+  // Reading it is a look (FOL-688): "since you last looked" starts again from here, in koder and the dashboard too.
+  // Best effort: a platform without the route, or a refusal, changes nothing here.
+  const look = () => remoteCall(url, { ...flags, quiet: true }, `${base}/seen`, { method: "POST", body: "{}" }).catch(() => {});
+  if (verb === "all") {
+    // Every shared session this person can reach, in every team they are in, the most recently active first, with
+    // what others did since they last looked (GET /v1/me/shared).
+    const got = await remoteCall(url, flags, "/v1/me/shared");
+    const rows = Array.isArray(got?.sessions) ? got.sessions : [];
+    if (flags.json === true) {
+      console.log(JSON.stringify(rows, null, 2));
+      return 0;
+    }
+    if (!rows.length) {
+      console.log(`\n  ${c.dim("no shared session you can reach yet — `foldrun sessions shared send \"…\"` starts this project's; `foldrun sessions join <team>/<project>` joins one you were sent")}\n`);
+      return 0;
+    }
+    console.log();
+    for (const r of rows) {
+      const what = r.busy
+        ? `${r.busy.mine ? "your" : `${plainText(r.busy.by)}'s`} turn is running`
+        : Number(r.unseen) > 0
+          ? `${r.unseen} new since you last looked${Array.isArray(r.unseenBy) && r.unseenBy.length ? ` from ${r.unseenBy.map(plainText).join(", ")}` : ""}`
+          : r.lastAt
+            ? `last active ${String(r.lastAt).slice(0, 16).replace("T", " ")}`
+            : "nothing yet";
+      const rev = r.revision > 0 ? ` · revision ${r.revision}` : "";
+      console.log(`  ${c.bold(`${plainText(r.team)}/${plainText(r.project)}`)}${r.current ? c.dim(" (this team)") : ""} ${c.dim(`— ${what}${rev}`)}`);
+    }
+    console.log(`\n  ${c.dim("open one: foldrun sessions join <team>/<project>, or /sessions shared in koder")}\n`);
+    return 0;
+  }
   if (verb === "show" || verb === "ls" || verb === "history") {
     const state = await remoteCall(url, flags, `${base}?limit=${Number(flags.limit) || 20}`);
+    await look();
     if (flags.json === true) {
       console.log(JSON.stringify(state, null, 2));
       return 0;
@@ -520,10 +616,16 @@ export async function sharedCmd(args, flags, d) {
     const view = sharedView({ c, plainText, print: console.log });
     let first = true;
     console.log();
+    let lookedAt = 0;
     const r = await follow((st) => {
       if (first) view.history(st);
       else view.state(st);
       first = false;
+      // Watching is looking: at most once a minute (FOL-688).
+      if (Date.now() - lookedAt >= 60_000) {
+        lookedAt = Date.now();
+        void look();
+      }
     }, (e) => view.live(e), new AbortController(), false, Number(flags.timeout) > 0);
     if (r === "access") return 1;
     if (r === "unsupported") throw new Error("this platform has no live stream yet — `foldrun sessions shared` shows the history");
