@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.8.1] — 2026-12-08
+
+### deps
+
+- @foldrun/core 47.6.1 ([51e5feb](https://github.com/foldrun-io/foldrun-cli/commit/51e5feb))
+
 ## [53.8.0] — 2026-12-08
 
 - fix(admission): the busy-door helper's doc sits on the helper it describes (FOL-477) ([ac67f7c](https://github.com/foldrun-io/foldrun-cli/commit/ac67f7c))
