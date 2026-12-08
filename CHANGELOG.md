@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.4.0] — 2026-12-08
+
+- feat(sessions): who joined, and what is new since you last looked, in koder and sessions shared (FOL-688) (#665) ([a6e8e15](https://github.com/foldrun-io/foldrun-cli/commit/a6e8e15))
+- feat(login): `foldrun login --with github|gitlab` — GitHub's or GitLab's device sign-in (FOL-539) (#663) ([6c01a35](https://github.com/foldrun-io/foldrun-cli/commit/6c01a35))
+
+### deps
+
+- @foldrun/core 47.6.0 ([da24899](https://github.com/foldrun-io/foldrun-cli/commit/da24899))
+
 ## [53.3.0] — 2026-12-08
 
 ### feat
