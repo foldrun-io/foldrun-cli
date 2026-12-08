@@ -37659,11 +37659,12 @@ async function teamCmd(positional, flags) {
   if (positional[0] === "role") return teamRoleCmd(positional.slice(1), flags);
   if (positional[0] === "access") return teamAccessCmd(positional.slice(1), flags);
   if (positional[0] === "remove" || positional[0] === "rm") return teamRemoveCmd(positional.slice(1), flags);
+  if (positional[0] === "git") return teamGitCmd(positional.slice(1), flags);
   if (positional[0] === "transfer") {
     throw new Error("transferring the account is the owner's, signed in, with their password: Settings → Team in the browser");
   }
   if (positional[0]) {
-    throw new Error(`\`foldrun team\` lists the members; \`team invite\`, \`team role\`, \`team access\`, \`team remove\` and \`team invites\` change them — not "${positional[0]}"`);
+    throw new Error(`\`foldrun team\` lists the members; \`team invite\`, \`team role\`, \`team access\`, \`team remove\` and \`team invites\` change them; \`team git\` is the team's GitHub and GitLab — not "${positional[0]}"`);
   }
   const url = platformFor(flags, "team");
   const { members = [] } = await remoteCall(url, flags, "/v1/team");
@@ -37683,6 +37684,125 @@ async function teamCmd(positional, flags) {
   }
   console.log(`\n  ${c.dim(`${members.length} member${members.length === 1 ? "" : "s"} · foldrun team invite | role | access | remove (your own \`foldrun login\`, never a key made by hand)`)}\n`);
   return 0;
+}
+
+const GIT_NAME = { github: "GitHub", gitlab: "GitLab" };
+
+/**
+ * `foldrun team git` — the team's GitHub and GitLab connections (FOL-767,
+ * GET /v1/repos/connections). `connect github|gitlab [--existing]` prints
+ * the address to open: GitHub's install page (or, with --existing, its
+ * authorize page to pick an installation your account already has), or
+ * GitLab's authorize page; you finish it signed in, in that browser, as
+ * yourself (an owner or admin, through your own `foldrun login`).
+ * `disconnect <id>` removes one and unlinks its projects; `repos <id>
+ * [words]` lists what it reaches.
+ */
+async function teamGitCmd(positional, flags) {
+  const url = platformFor(flags, "team git");
+  const [verb, arg, ...more] = positional;
+  if (!verb) {
+    const r = await remoteCall(url, flags, "/v1/repos/connections");
+    if (flags.json === true) {
+      console.log(JSON.stringify(r, null, 2));
+      return 0;
+    }
+    const list = r.connections ?? [];
+    const offered = Object.entries(r.offered ?? {}).filter(([, on]) => on).map(([p]) => p);
+    console.log();
+    if (!list.length) console.log(`  ${c.dim("no GitHub or GitLab connected")}`);
+    for (const x of list) {
+      const where = x.provider === "gitlab" && x.host !== "gitlab.com" ? ` (${x.host})` : "";
+      console.log(`  ${pad(GIT_NAME[x.provider] ?? x.provider, 6)}  ${c.bold(x.account ?? x.externalId)}${where}  ${c.dim(x.id)}  ${c.dim(`since ${String(x.createdAt).slice(0, 10)}`)}${x.suspendedAt ? `  ${c.red("suspended on GitHub")}` : ""}`);
+    }
+    console.log(`\n  ${c.dim(offered.length ? `foldrun team git connect ${offered.join("|")} · disconnect <id> · repos <id> [words]` : "this platform has not set up GitHub or GitLab repositories")}\n`);
+    return 0;
+  }
+  if (verb === "connect") {
+    if (arg !== "github" && arg !== "gitlab") throw new Error("`foldrun team git connect github|gitlab` (--existing: an installation your GitHub account already has)");
+    if (more.length) throw new Error(`\`foldrun team git connect ${arg}\` takes nothing more — not "${more[0]}"`);
+    if (flags.existing !== undefined && arg !== "github") throw new Error("--existing is for GitHub");
+    const r = await remoteCall(url, flags, "/v1/repos/connections", { method: "POST", body: JSON.stringify({ provider: arg, ...(flags.existing === true ? { existing: true } : {}) }) });
+    if (flags.json === true) {
+      console.log(JSON.stringify(r, null, 2));
+      return 0;
+    }
+    console.log(`\n  open this in the browser where you are signed in to ${url.replace(/^https?:\/\//, "")}, as yourself:\n`);
+    console.log(`  ${r.url}\n`);
+    console.log(`  ${c.dim(`it comes back to Team settings → Git, which finishes it; the link works for 30 minutes, and only for you`)}\n`);
+    return 0;
+  }
+  if (verb === "disconnect" || verb === "rm") {
+    if (!arg) throw new Error("`foldrun team git disconnect <id>` — the ids are in `foldrun team git`");
+    const { connections = [] } = await remoteCall(url, flags, "/v1/repos/connections");
+    const x = connections.find((/** @type {any} */ k) => k.id === arg);
+    if (!x) throw new Error(`no connection ${arg} in this team — \`foldrun team git\` lists them`);
+    const what = `${GIT_NAME[x.provider] ?? x.provider} ${x.account ?? x.externalId}`;
+    if (!(await confirmed(flags, "team git disconnect", `disconnect ${what}: projects linked through it are unlinked${x.provider === "github" ? " (the GitHub App stays installed until its owner removes it)" : " and its GitLab access is given back"}. Disconnect? [y/N] `))) {
+      console.log(c.dim("  kept"));
+      return 1;
+    }
+    const r = await remoteCall(url, flags, `/v1/repos/connections/${enc(arg)}`, { method: "DELETE" });
+    console.log(`\n  ${c.green("disconnected")} ${what}${r.unlinked?.length ? c.dim(` · unlinked ${r.unlinked.join(", ")}`) : ""}\n`);
+    return 0;
+  }
+  if (verb === "repos") {
+    if (!arg) throw new Error("`foldrun team git repos <id> [words]` — the ids are in `foldrun team git`");
+    const q = more.join(" ");
+    const r = await remoteCall(url, flags, `/v1/repos/connections/${enc(arg)}/repos${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+    if (flags.json === true) {
+      console.log(JSON.stringify(r, null, 2));
+      return 0;
+    }
+    const repos = r.repos ?? [];
+    console.log();
+    if (!repos.length) console.log(`  ${c.dim("no repositories match")}`);
+    for (const x of repos) console.log(`  ${c.bold(x.name)}  ${c.dim([x.private ? "private" : "public", x.defaultBranch ? `default ${x.defaultBranch}` : ""].filter(Boolean).join(" · "))}`);
+    console.log(`\n  ${c.dim(`link one to a project: foldrun workspace repo link ${arg} <name> [--branch <b>] --to <project>`)}\n`);
+    return 0;
+  }
+  throw new Error(`\`foldrun team git\` lists the connections; connect github|gitlab, disconnect <id>, repos <id> — not "${verb}"`);
+}
+
+/**
+ * `foldrun workspace repo` — the project's linked repository (FOL-767,
+ * /v1/workspaces/<ws>/repo). `link <connection> <owner/name> [--branch b]`
+ * links it (checked with GitHub or GitLab first; the default branch when
+ * none is given), `unlink` removes the link. Nothing deploys on a push yet.
+ */
+async function workspaceRepoCmd(positional, flags, layout) {
+  const url = platformFor(flags, "workspace repo");
+  const ws = platformWorkspace(flags, layout, "workspace repo");
+  const [verb, a, b, ...more] = positional;
+  const route = `/v1/workspaces/${enc(ws)}/repo`;
+  if (!verb) {
+    const { link } = await remoteCall(url, flags, route);
+    if (flags.json === true) {
+      console.log(JSON.stringify({ link }, null, 2));
+      return 0;
+    }
+    if (!link) console.log(`\n  ${c.dim(`no repository linked to ${ws} · foldrun workspace repo link <connection> <owner/name> [--branch <b>] --to ${ws}`)}\n`);
+    else console.log(`\n  ${GIT_NAME[link.provider] ?? link.provider}  ${c.bold(link.repo)}  ${c.dim("branch")} ${link.branch}  ${c.dim(`linked by ${link.linkedBy} ${String(link.linkedAt).slice(0, 10)}`)}\n`);
+    return 0;
+  }
+  if (verb === "link") {
+    if (!a || !b || more.length) throw new Error(`\`foldrun workspace repo link <connection> <owner/name> [--branch <b>] --to ${ws}\` — connections: \`foldrun team git\`, repositories: \`foldrun team git repos <connection>\``);
+    if (flags.branch !== undefined && (typeof flags.branch !== "string" || !flags.branch)) throw new Error("--branch takes a branch name");
+    const { link } = await remoteCall(url, flags, route, { method: "PUT", body: JSON.stringify({ connectionId: a, repo: b, ...(typeof flags.branch === "string" ? { branch: flags.branch } : {}) }) });
+    if (flags.json === true) {
+      console.log(JSON.stringify({ link }, null, 2));
+      return 0;
+    }
+    console.log(`\n  ${c.green("linked")} ${ws} → ${c.bold(link.repo)} ${c.dim("branch")} ${link.branch}\n`);
+    return 0;
+  }
+  if (verb === "unlink") {
+    if (a) throw new Error(`\`foldrun workspace repo unlink --to ${ws}\` takes nothing more`);
+    const r = await remoteCall(url, flags, route, { method: "DELETE" });
+    console.log(`\n  ${r.unlinked ? c.green("unlinked") : c.dim("was not linked")} ${ws}\n`);
+    return 0;
+  }
+  throw new Error(`\`foldrun workspace repo\` shows the link; link <connection> <owner/name> [--branch <b>], unlink — not "${verb}"`);
 }
 
 /** `--workspaces a,b` → the names, `--all` → null (every one), `--none` →
@@ -39245,6 +39365,7 @@ export async function run(command, positional, flags, workspace, layout) {
     case "workspace":
       if (positional[0] === "vocabulary") return vocabularyCmd(flags, layout);
       if (positional[0] === "connections") return connectionsCmd(platformFor(flags, "workspace connections"), flags, platformWorkspace(flags, layout, "workspace connections"));
+      if (positional[0] === "repo") return workspaceRepoCmd(positional.slice(1), flags, layout);
       return workspaceCmd(positional, flags, layout);
     case "notify":
       return notifyCmd(positional, flags, layout);

@@ -1,0 +1,85 @@
+# Repositories
+
+A team connects its GitHub or GitLab once, and its projects link a
+repository and a branch through that connection. What the link is for next
+(deploying on a push to that branch, checks on a pull request, koder
+cloning and pushing a branch) builds on it; today the link is kept and
+shown, and GitHub's pushes are recorded for that work.
+
+## Connecting the team
+
+**Team settings → Git** (or `foldrun team git connect github|gitlab`).
+Owners and admins of every project connect and disconnect; editors link
+projects; everyone in the team sees the list.
+
+- **GitHub.** foldrun is a GitHub App. *Connect GitHub* sends you to
+  GitHub to install it on your account or an organisation, on all its
+  repositories or the ones you pick. When you come back, foldrun checks with
+  your own GitHub sign-in that you can see that installation and that the
+  account it is on is yours, or an organisation you are an owner or admin
+  of (reading one of its repositories is not enough), then gives that
+  sign-in back: nothing of yours is kept. One installation belongs to
+  one team; another team trying to connect the same one is refused.
+  *Use an installation you already have* picks one your GitHub account
+  already has, without installing again. An organisation member who may not
+  install asks its owners; GitHub tells them, and once they approve you
+  pick it with *Use an installation you already have*.
+- **GitLab.** *Connect GitLab* asks you to authorise foldrun's GitLab
+  application (scope `api`). Its tokens are kept sealed under your team's
+  own key and refreshed when they near their end.
+
+A connection is finished in the browser where you are signed in, by the
+person who started it, once: a link to GitHub's install page handed to
+someone else connects nothing.
+
+No token is shown, and for GitHub none is kept: each time foldrun reads a
+repository it asks GitHub for a token that lasts an hour, for that
+repository and the permissions the read needs, and forgets it.
+
+**Disconnect** removes the connection and unlinks every project linked
+through it. For GitLab its access is given back to GitLab. For GitHub the
+App stays installed on the account until its owner removes it in GitHub's
+settings (Applications, then Installed GitHub Apps); when they
+do, GitHub tells foldrun and the connection goes on its own. A suspended
+installation is marked and nothing reads through it until it is lifted.
+
+## Linking a project
+
+**Project settings → Repository** (or `foldrun workspace repo link
+<connection> <owner/name> [--branch <b>] --to <project>`). Pick a connection,
+search its repositories, choose one, and the branch to follow (its default
+when left empty). foldrun checks with GitHub or GitLab that the connection
+reaches that repository and branch before it keeps the link. A project
+follows one repository; linking another replaces it. The link lives with
+the project: a deploy never changes it, renaming the project keeps it, and
+deleting the project removes it.
+
+## Audit
+
+`repo.connected`, `repo.disconnected`, `repo.linked`, `repo.unlinked` and
+`repo.installation_removed` (GitHub said the App was uninstalled) are in
+the team's audit log.
+
+## For the operator
+
+One registration per brand serves sign-in and repositories. GitHub needs
+the App's client id and secret (as for sign-in), its slug and App ID
+(`auth.github_app_slug`, `auth.github_app_id`, and their `_cloudagent`
+twins), its private key and its webhook secret
+(`FOLDRUN_GITHUB_APP_PRIVATE_KEY`, `FOLDRUN_GITHUB_WEBHOOK_SECRET`, with
+`_CLOUDAGENT_` twins) — see [Environment](environment). Register on the App:
+
+- callback URLs: `https://<api>/v1/repos/callback/github` first, then the
+  sign-in callback; *Request user authorization (OAuth) during
+  installation* on;
+- webhook URL `https://<api>/v1/repos/webhooks/github` with the secret,
+  events *push*, *pull request*, *check run*, *check suite*;
+- permissions: Contents, Pull requests, Commit statuses and Checks read and
+  write, Metadata read, and the organisation permission Members read
+  (foldrun reads only the connecting person's own membership, to see that
+  they are an admin of the organisation).
+
+GitLab uses sign-in's application with the scope `api` added and
+`https://<api>/v1/repos/callback/gitlab` as a redirect URI. A brand
+missing any part offers no repositories for that provider: the card says
+so and the routes answer `409`.
