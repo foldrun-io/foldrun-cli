@@ -9650,7 +9650,8 @@ async function signupCmd(positional, flags) {
  * `foldrun signup waitlist <email>` — join the sign-up waiting list while
  * sign-up is full or closed (FOL-534): the open POST /v1/signup/waitlist,
  * no key sent. The platform answers the same for any address; a sign-up
- * link is mailed when a place opens. 409: sign-up is open, sign up instead.
+ * link is mailed when a place opens. 409: sign-up is open, sign up instead;
+ * 404: the install keeps no waiting list (self-hosted, or an older one).
  */
 async function signupWaitlist(email, flags) {
   if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error(`signup waitlist: an email address — foldrun signup waitlist you@example.com`);
@@ -9674,7 +9675,10 @@ async function signupWaitlist(email, flags) {
     console.log(`\n  ${c.green("✓")} on the waiting list — a sign-up link is mailed to ${email} when a place opens\n`);
     return 0;
   }
-  const why = res.status === 409 ? `sign-up is open — sign up at ${url}/signup` : (body?.error ?? `HTTP ${res.status}`);
+  const why =
+    res.status === 409 ? `sign-up is open — sign up at ${url}/signup`
+    : res.status === 404 ? "this install keeps no waiting list — ask whoever runs it for an account"
+    : (body?.error ?? `HTTP ${res.status}`);
   console.log(`\n  ${c.red("✗")} ${why}\n`);
   return 1;
 }

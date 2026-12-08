@@ -80,6 +80,11 @@ test("signup waitlist: posts the address, no key; open sign-up and bad input exi
   o.close();
   assert.equal(open.code, 1, open.out);
   assert.match(open.out, /sign-up is open/);
+  const n = await serve({ "POST /v1/signup/waitlist": () => failing(404, { error: "this install keeps no waiting list" }) });
+  const none = await cli(["signup", "waitlist", "ana@example.com", "--url", n.url]);
+  n.close();
+  assert.equal(none.code, 1, none.out);
+  assert.match(none.out, /keeps no waiting list — ask whoever runs it/);
   const bad = await cli(["signup", "waitlist", "not-an-address"]);
   assert.notEqual(bad.code, 0);
   assert.match(bad.out + (bad as { err?: string }).err, /an email address/);
