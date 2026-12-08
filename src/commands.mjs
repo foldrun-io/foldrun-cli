@@ -7226,6 +7226,111 @@ function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers, /
   return said ?? (wanted && brandOfUrl(at) ? wanted : null);
 }
 
+/**
+ * A sign-in the platform approved (`foldrun login`, from the browser or GitHub / GitLab's device flow):
+ * the key it minted, kept in the credentials file. `minted`: this key exists because of this login, so
+ * logout may end it. A key stored with --token was made elsewhere and may be in use elsewhere; logout
+ * only forgets it. The one API (21 Nov 2026): a platform with an API address of its own gets this
+ * machine's calls there; its dashboard stays for pages.
+ * @param {string} url
+ * @param {{ token: string, email: string, account: string, role: string }} poll
+ * @param {any} flags
+ * @param {string | null} wanted
+ */
+async function storeSignIn(url, poll, flags, wanted) {
+  const at = await signedInAddresses(url, poll.token, poll.account);
+  // Kept before anything else is asked: a key minted and not stored is a key lost.
+  const said = brandFromServer(poll) ?? (wanted && brandOfUrl(at.url) ? wanted : null);
+  const name = saveCredential(at.url, { token: poll.token, email: poll.email, account: poll.account, role: poll.role, minted: true, ...(at.app ? { app: at.app } : {}), ...(said ? { brand: said } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
+  console.log(`\n  ${c.green("✓")} signed in to ${c.bold(at.url)} as ${poll.email} ${c.dim(`(${poll.account}, ${poll.role})`)}`);
+  if (at.app) console.log(`  ${c.dim(`the API is ${at.url}; pages open at ${at.app}`)}`);
+  const homeBrand = noteHomeBrand(at.url, [poll, await sayModelAccess(at.url, poll.token)], wanted);
+  // Named only by /v1/me: kept on the profile too, as the poll's would have been (Codex).
+  if (homeBrand && homeBrand !== said) setProfileBrand(name, homeBrand, { url: at.url, account: poll.account });
+  console.log("");
+  console.log(`  ${c.dim(`Stored as the account "${name}" in ${credentialsShown()}. \`foldrun accounts\` lists every account signed in here; \`foldrun use ${name}\` switches.`)}\n`);
+  return 0;
+}
+
+/** The providers `foldrun login --with` takes (FOL-539). */
+export const LOGIN_PROVIDERS = /** @type {const} */ (["github", "gitlab"]);
+const PROVIDER_NAMES = { github: "GitHub", gitlab: "GitLab" };
+
+/**
+ * `foldrun login --with github|gitlab` (FOL-539): GitHub's or GitLab's device sign-in, for a machine
+ * with no browser of its own too. The platform starts and polls it (GitLab's needs the application's
+ * secret, which never reaches this machine); the person approves the code at the provider; the key
+ * that makes is the same `foldrun login` key. A login with an authenticator is asked for its code here.
+ * @param {string} url
+ * @param {"github" | "gitlab"} provider
+ * @param {any} flags
+ * @param {string | null} wanted
+ */
+async function loginWithProvider(url, provider, flags, wanted) {
+  const name = PROVIDER_NAMES[provider];
+  /** @param {Response} res */
+  const read = async (res) => {
+    /** @type {any} */
+    const answer = await res.json().catch(() => ({}));
+    return { res, answer };
+  };
+  /** Step two, polled; also the authenticator's answer. */
+  const call = async (/** @type {any} */ body) => read(await remoteFetch(url, `/v1/auth/providers/${provider}/device/token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+  /** @type {any} */
+  let start;
+  try {
+    const { res, answer } = await read(await remoteFetch(url, `/v1/auth/providers/${provider}/device`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hostname: os.hostname() }) }));
+    if (res.status === 404) throw new Error(`signing in with ${name} is not offered at ${hostOf(url)} — \`foldrun login\` signs in from the browser`);
+    if (!res.ok) throw new Error(answer.error ?? `HTTP ${res.status}`);
+    start = answer;
+  } catch (err) {
+    throw new Error(`could not start a ${name} sign-in with ${url} — ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const page = typeof start.verification_uri_complete === "string" ? start.verification_uri_complete : start.verification_uri;
+  console.log(`\n  Enter this code at ${name}:  ${c.bold(start.user_code)}\n`);
+  console.log(`  ${c.dim(String(start.verification_uri))}\n`);
+  const opened = flags["no-browser"] === true ? false : await openInBrowser(page);
+  console.log(`  ${c.dim(opened ? `Opening ${name}… waiting for you to approve.` : `Open that address on any device, enter the code and approve. Waiting…`)}`);
+  let interval = Math.max(1, Number(start.interval) || 5) * 1000;
+  const deadline = Date.now() + Math.max(60, Number(start.expires_in) || 900) * 1000;
+  while (Date.now() < deadline) {
+    await sleep(interval);
+    /** @type {{ res: Response, answer: any }} */
+    let r;
+    try {
+      r = await call({ device: start.device });
+    } catch {
+      continue; // a blip; the next poll asks again
+    }
+    const { res, answer } = r;
+    if (res.ok && answer.status === "pending") {
+      if (Number(answer.interval) > 0) interval = Number(answer.interval) * 1000;
+      continue;
+    }
+    if (res.ok && answer.status === "approved" && answer.token) return storeSignIn(url, answer, flags, wanted);
+    if (res.ok && answer.status === "mfa_required") return providerSecondStep(url, answer.challenge, flags, wanted, call);
+    if (answer.code === "expired") break;
+    throw new Error(answer.error ?? `HTTP ${res.status}`);
+  }
+  throw new Error(`the code expired before it was approved — run \`foldrun login --with ${provider}\` again`);
+}
+
+/** The authenticator step of a provider sign-in: asked here, in a terminal only. */
+async function providerSecondStep(/** @type {string} */ url, /** @type {string} */ challenge, /** @type {any} */ flags, /** @type {string | null} */ wanted, /** @type {(b: any) => Promise<{ res: Response, answer: any }>} */ call) {
+  if (!process.stdin.isTTY) throw new Error("this login has two-step sign-in on: run the sign-in in a terminal to type the code from your authenticator app, or use `foldrun login` (the browser)");
+  const { createInterface } = await import("node:readline/promises");
+  for (let tries = 0; tries < 3; tries++) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const code = (await rl.question("  Code from your authenticator app (or a backup code): ")).trim();
+    rl.close();
+    const { res, answer } = await call({ challenge, code });
+    if (res.ok && answer.status === "approved" && answer.token) return storeSignIn(url, answer, flags, wanted);
+    if (res.status !== 401 || answer.error === "sign in again") throw new Error(answer.error ?? `HTTP ${res.status}`);
+    console.log(`  ${c.amber("!")} ${answer.error ?? "that code is not right"}`);
+  }
+  throw new Error("three wrong codes — run the sign-in again");
+}
+
 async function login(flags) {
   // KODER_SITE (or no profile yet): the site decides where the sign-in starts; else the profile's platform, as ever.
   const named = flags.url ?? env("FOLDRUN_URL") ?? (process.env.KODER_SITE ? null : defaultPlatform());
@@ -7240,6 +7345,13 @@ async function login(flags) {
       reused = chosenProfile({})?.brand ?? null;
     } catch {}
   const wanted = site?.wanted ?? (reused && reused !== "foldrun" ? reused : null);
+
+  // GitHub or GitLab's device sign-in (FOL-539): an option of `login`, not a command of its own.
+  if (flags.with !== undefined) {
+    if (typeof flags.with !== "string" || !LOGIN_PROVIDERS.includes(/** @type {any} */ (flags.with.toLowerCase()))) throw new Error(`--with takes ${LOGIN_PROVIDERS.join(" or ")}: \`foldrun login --with github\``);
+    if (typeof flags.token === "string") throw new Error("--with signs in at the provider; --token stores a key made in the dashboard — one or the other");
+    return loginWithProvider(url, /** @type {"github" | "gitlab"} */ (flags.with.toLowerCase()), flags, wanted);
+  }
 
   if (typeof flags.token === "string") {
     // Verify before storing: a wrong key stored is a wrong key on every
@@ -7294,25 +7406,7 @@ async function login(flags) {
     if (poll.status === "pending") continue;
     if (poll.status === "denied") throw new Error("the sign-in was denied in the browser");
     if (poll.status === "expired") break;
-    if (poll.status === "approved" && poll.token) {
-      // `minted`: this key exists because of this login, so logout may end
-      // it. A key stored with --token was made elsewhere and may be in use
-      // elsewhere; logout only forgets it.
-      // The one API (21 Nov 2026): a platform with an API address of its own
-      // gets this machine's calls there; its dashboard stays for pages.
-      const at = await signedInAddresses(url, poll.token, poll.account);
-      // Kept before anything else is asked: a key minted and not stored is a key lost.
-      const said = brandFromServer(poll) ?? (wanted && brandOfUrl(at.url) ? wanted : null);
-      const name = saveCredential(at.url, { token: poll.token, email: poll.email, account: poll.account, role: poll.role, minted: true, ...(at.app ? { app: at.app } : {}), ...(said ? { brand: said } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
-      console.log(`\n  ${c.green("✓")} signed in to ${c.bold(at.url)} as ${poll.email} ${c.dim(`(${poll.account}, ${poll.role})`)}`);
-      if (at.app) console.log(`  ${c.dim(`the API is ${at.url}; pages open at ${at.app}`)}`);
-      const homeBrand = noteHomeBrand(at.url, [poll, await sayModelAccess(at.url, poll.token)], wanted);
-      // Named only by /v1/me: kept on the profile too, as the poll's would have been (Codex).
-      if (homeBrand && homeBrand !== said) setProfileBrand(name, homeBrand, { url: at.url, account: poll.account });
-      console.log("");
-      console.log(`  ${c.dim(`Stored as the account "${name}" in ${credentialsShown()}. \`foldrun accounts\` lists every account signed in here; \`foldrun use ${name}\` switches.`)}\n`);
-      return 0;
-    }
+    if (poll.status === "approved" && poll.token) return storeSignIn(url, poll, flags, wanted);
   }
   throw new Error("the code expired before it was approved — run `foldrun login` again");
 }
