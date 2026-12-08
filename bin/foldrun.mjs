@@ -518,7 +518,7 @@ Signing in
   foldrun whoami            who you are on the platform: account, role, projects
   foldrun signup status     can a stranger sign up on the platform: free sign-up, paid sign-up, and the plans sold while paid is in effect — the open /v1/signup, no key sent (--url, --json; exits 1 when it does not answer)
   foldrun me                the person this machine is signed in as: name, address, timezone (--json)
-  foldrun me name <first> [last]   set your name (--clear for none) · foldrun me timezone <zone|auto>   the zone you read times in
+  foldrun me name <first> [last]   set your name (--clear for none) · foldrun me timezone <zone|auto>   the zone you read times in · foldrun me sign-ins   your GitHub and GitLab sign-ins
   foldrun team              who is in the account: role, the projects each may open, when they joined (--json)
   foldrun team invite [email]  invite someone (--role viewer|editor|admin, default editor; --workspaces a,b or --all; --no-send): prints the link, once. Your own foldrun login, never a key made by hand; an owner's sign-in here acts as admin, so an admin invite is the browser's
   foldrun team role <email|id> <role>   change a member's role (viewer, editor, admin); their keys above it stop
