@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.5.0] — 2026-12-08
+
+- feat(me): foldrun me sign-ins lists your GitHub/GitLab sign-in links (#666) ([865ef50](https://github.com/foldrun-io/foldrun-cli/commit/865ef50))
+
+### docs
+
+- sync the passkey routes and sign-in from foldrun-docs (#668) ([ad917d3](https://github.com/foldrun-io/foldrun-cli/commit/ad917d3))
+
 ## [53.4.0] — 2026-12-08
 
 - feat(sessions): who joined, and what is new since you last looked, in koder and sessions shared (FOL-688) (#665) ([a6e8e15](https://github.com/foldrun-io/foldrun-cli/commit/a6e8e15))
