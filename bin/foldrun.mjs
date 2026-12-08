@@ -109,6 +109,16 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
   if (!handedOverFrom) /** @type {any} */ (globalThis)[ENTRY] ??= "foldrun";
 }
 
+// KODER_TOKEN and KODER_URL are koder's names for FOLDRUN_TOKEN and FOLDRUN_URL (owner, 6 Dec 2026: a
+// CloudAgent person never types foldrun; plan §4): the same meaning, and when both are set the KODER_
+// one wins (the name koder's own help and docs teach). Folded into the FOLDRUN_ name here, once, before
+// anything reads it, and taken out of the environment: every reader, and every scrub that keeps a key
+// out of an agent's commands (they remove FOLDRUN_*), then sees exactly one variable.
+{
+  const { foldKoderEnv } = await import("../src/brand-words.mjs");
+  foldKoderEnv(process.env);
+}
+
 // A newer foldrun staged by the auto-update (~/.foldrun/versions/<v>,
 // src/self-update.mjs) runs this command instead, in this same process and
 // before this copy hooks anything process-wide: it reads process.argv as
@@ -188,7 +198,12 @@ if (legacyCode && process.argv[3] !== undefined) {
 // `foldrun` is now called koder: said once, on stderr, to a person at a terminal (a script's output and
 // `--version`, which the update's own check reads, are untouched); then the same command runs. Not for
 // an older install's koder handing over (legacyCode): that person already typed koder.
-if (!asKoder && !(legacyCode && shellSaid !== "foldrun") && !["--version", "-v"].includes(String(process.argv[2])) && (process.stderr.isTTY || process.env.FOLDRUN_FORCE_TTY === "1")) {
+// The brand whose words koder prints (src/site.mjs wordsBrand: KODER_SITE, else the saved site; offline).
+const { wordsBrand } = await import("../src/site.mjs");
+const { brandWords, brandStreams, ownWordsCommand } = await import("../src/brand-words.mjs");
+let WORDS = wordsBrand();
+// A CloudAgent person never knew a program called foldrun: no rename notice for them.
+if (WORDS.id === "foldrun" && !asKoder && !(legacyCode && shellSaid !== "foldrun") && !["--version", "-v"].includes(String(process.argv[2])) && (process.stderr.isTTY || process.env.FOLDRUN_FORCE_TTY === "1")) {
   process.stderr.write("  foldrun is now called koder: the same words after koder do the same (koder alone opens the coding agent); foldrun goes in a coming release\n");
 }
 
@@ -199,12 +214,26 @@ process.on("warning", () => {});
 
 const [, , command, ...rest] = process.argv;
 
+// CloudAgent's words on everything a command prints that is koder's own (src/brand-words.mjs): help,
+// errors, sign-in, doctor, update notices, a verb's own lines. Not a command whose output is data, a
+// reply or a protocol (`code` brands its own lines itself), nor JSON. foldrun: nothing changes.
+// KODER_SITE names a brand whose live answer is missing or old: ask now, without a credential, so the
+// address a key goes to (src/site.mjs envSiteUrl) is today's (no answer kept: foldrun's, as before).
+// Not for what is offline (--version, help) or names its own address (--url, FOLDRUN_URL) (Codex).
+const OFFLINE = new Set([undefined, "--version", "-v", "--help", "-h", "help", "home", "check", "docs", "init", "update", "guide", "new", "talk"]);
+// `check --to <project>` reads the deployed copy: not offline (Codex).
+if (process.env.KODER_SITE && !process.env.FOLDRUN_URL && (!OFFLINE.has(command) || (command === "check" && rest.some((a) => a === "--to" || a.startsWith("--to=")))) && !rest.some((a) => a === "--help" || a === "-h" || a === "--url" || a.startsWith("--url=")))
+  await (await import("../src/site.mjs")).liveChecked();
+// After the live check, so the links shown match where this command goes (Codex).
+WORDS = wordsBrand();
+if (ownWordsCommand(command, rest)) brandStreams(WORDS);
+
 // `foldrun update`: take the latest release now (a new major too — the
 // person asked), or `--check` only to ask. Before the imports below — but
 // not for `update --help`, which the help below answers without running it
 // (the customer bench, 20 Nov 2026: `--help` installed the update).
 if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
-  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate, notOnBun, failedFix } = await import("../src/self-update.mjs");
+  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate, notOnBun, failedFix, sourceName } = await import("../src/self-update.mjs");
   const current = ownVersion();
   // `--auto on|off`: whether foldrun keeps itself current (owner, 26 Nov 2026, FOL-335). Only the setting.
   const autoAt = rest.findIndex((a) => a === "--auto" || a.startsWith("--auto="));
@@ -240,8 +269,8 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   const r = checkAndUpdate({ current, install: !check, major: true });
   const say = {
     busy: "an update is already running — try again in a minute",
-    unreachable: `npm could not be asked for the latest foldrun: ${r.error ?? ""}`,
-    current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; npm's latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
+    unreachable: `${sourceName()} could not be asked for the latest foldrun: ${r.error ?? ""}`,
+    current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; ${sourceName()}'s latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
     available: `foldrun ${r.latest} is out (this is ${current})${r.major ? " — a major version" : ""}: foldrun update takes it`,
     failed: `updating to ${r.latest} failed: ${r.error ?? ""} — ${failedFix(String(r.error ?? ""), current)}`,
     updated: `foldrun updated ${current} → ${r.latest} — your next command runs it`,
@@ -332,8 +361,8 @@ const HELP = `foldrun — agents are just folders
                             signed in, its model calls go through the platform's model API; --own-key uses this shell's key (also eval, probe)
   foldrun eval [name]       run one eval, or all of them (--to <workspace>: the deployed evals, run on the platform; --last reads their latest results, --run <id> one run's verdict, running nothing)
   foldrun eval new <name>   a new eval in the deployed project, its agent the first one there — edit its cases, then eval <name> --to (--to)
-  foldrun eval compare <eval> --models fast,default --to <ws>  the cases under 2–4 models side by side (m:effort, --agent, --repeat, --max-usd; --list, --run <id>)
-  foldrun eval compare <eval> --models fast@writer,max:high@writer  an item's own @agent compares only that agent's steps in that setting (--agent is the default for items without one)
+  foldrun eval compare <eval> --models haiku,sonnet --to <ws>  the cases under 2–4 models side by side (m:effort, --agent, --repeat, --max-usd; --list, --run <id>)
+  foldrun eval compare <eval> --models haiku@writer,opus:high@writer  an item's own @agent compares only that agent's steps in that setting (--agent is the default for items without one)
   foldrun eval improve <eval> --to <ws>  ask the assistant for a proposed fix from the failures, wait for the draft (--no-wait)
   foldrun proposals --to <ws>            proposed fixes (--status ready, --eval) — show|apply|dismiss <id> (apply asks; --yes)
   foldrun eval grades <eval> --to <ws>   a grader's findings (trigger: runs): pass rate over --days (30), each graded run (--status fail, --limit); exit 1 on a failure
@@ -385,13 +414,14 @@ const HELP = `foldrun — agents are just folders
   foldrun sessions search <words>  find a foldrun code conversation kept on this computer by what was said in it — messages, replies, tool calls and their output (--here this folder only, --json)
   foldrun sessions share <email>   let someone into this project's shared session: invited as an editor if needed, then the line they paste (--to, --json)
   foldrun sessions join <account>/<project>  take the invite waiting for you and open that project's shared session
-  foldrun sessions shared [send "…" | pull [dir] | publish [dir] | stop]  one cloud coding agent the project's editors take turns with; every member sees every turn (--no-wait, --base, --note, --limit, --json)
+  foldrun sessions shared [all | send "…" | pull [dir] | publish [dir] | stop]  one cloud coding agent the project's editors take turns with; every member sees every turn; all: every one you can reach, in every team, with what is new since you last looked (--no-wait, --base, --note, --limit, --json)
   foldrun rerun <run-id>    run it again from a step (--from <n>) or from an agent's step (--agent <name>); --instruction "…" tells that step something else this once; --wait
   foldrun rerun --status failed [--since 24h] [--until 2h] [--flow f]  rerun every run a filter matches, from --from <n> (default 1) — lists, asks (--dry-run, --to)
   foldrun rerun <run-id> <run-id>…  rerun several (runs/bulk), from --from <n> (default 1) — lists, asks once (--dry-run, --yes)
   foldrun observe           where the account fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <workspace> in full, --since <days>, --json)
   foldrun usage             what the account consumed, and what it was charged week by week (--days <n>, --json)
   foldrun usage --session [id]  where one foldrun code conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
+  foldrun usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
   foldrun usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   foldrun usage compute     cores, GiB and disk its running steps may hold — the account, each project, each live run — what they hold now, and the steps waiting for room (--json)
   foldrun usage meters      what the period used, meter by meter: vCPU, RAM, step disk, storage, network with quantity, rate and credits, the plan fee, each step size, the two credit pots, and tokens by provider and model — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -426,10 +456,13 @@ const HELP = `foldrun — agents are just folders
   foldrun account clear compute <vcpu|memory|disk>…  drop just those figures of the account's pool · clear notify <email|url>: drop one channel, the other and the events kept
   foldrun account export    everything the platform holds about the account as one JSON file (owner only; --file <path>, --force)
   foldrun account limits    what the plan lets the account hold (projects, members, API keys, scheduled flows, shortest schedule, A2A publishing, accounts you own): each plan's figure and what is in use (--json)
+  foldrun account connections  the same for every project you may see, each row naming its project (--json); --in: the team's ways in
   foldrun account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in foldrun code)
   foldrun workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   foldrun workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
+  foldrun workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   foldrun workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
+  foldrun workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   foldrun notify test       send one test notification from a project and say what happened (--to <workspace>)
   foldrun webhooks deliveries  the notify: webhooks a project sent, newest first — status, attempts, last answer (--failed, --status <s>, --event <e>, --limit, --offset, --to)
   foldrun webhooks redeliver <id>  send one delivery again now, same X-Foldrun-Delivery id; exits 1 when refused (--to)
@@ -478,15 +511,16 @@ const HELP = `foldrun — agents are just folders
   foldrun version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
-  foldrun login             sign this machine in from the browser (--token <key> to skip it); on a platform with its own API address the calls go there, pages stay on the dashboard
+  foldrun login             sign this machine in from the browser (--token <key> to skip it); on a platform with its own API address the calls go there, pages stay on the dashboard; --with github|gitlab signs in with GitHub or GitLab's device code instead (where the platform offers it)
   foldrun login <site> --url <address>
                             open a browser, sign in to that site by hand, and store the
                             session: cookies, storage and the browser identity it needs
   foldrun logout            forget this machine's key, and revoke it where allowed
   foldrun whoami            who you are on the platform: account, role, projects
-  foldrun signup status     can a stranger sign up on the platform: free sign-up, paid sign-up, and the plans sold while paid is in effect — the open /v1/signup, no key sent (--url, --json; exits 1 when it does not answer)
+  foldrun signup status     can a stranger sign up on the platform: free sign-up, paid sign-up, the places left, and the plans sold while paid is in effect — the open /v1/signup, no key sent (--url, --json; exits 1 when it does not answer)
+  foldrun signup waitlist <email>  join the sign-up waiting list while sign-up is full or closed: a sign-up link is mailed when a place opens — the open /v1/signup/waitlist, no key sent (--url, --json)
   foldrun me                the person this machine is signed in as: name, address, timezone (--json)
-  foldrun me name <first> [last]   set your name (--clear for none) · foldrun me timezone <zone|auto>   the zone you read times in
+  foldrun me name <first> [last]   set your name (--clear for none) · foldrun me timezone <zone|auto>   the zone you read times in · foldrun me sign-ins   your GitHub and GitLab sign-ins
   foldrun team              who is in the account: role, the projects each may open, when they joined (--json)
   foldrun team invite [email]  invite someone (--role viewer|editor|admin, default editor; --workspaces a,b or --all; --no-send): prints the link, once. Your own foldrun login, never a key made by hand; an owner's sign-in here acts as admin, so an admin invite is the browser's
   foldrun team role <email|id> <role>   change a member's role (viewer, editor, admin); their keys above it stop
@@ -497,6 +531,7 @@ Signing in
   foldrun team invites resend <id>   mail a pending invite again (once in ten minutes)
   foldrun team invites link <id>     print a pending invite's copy link, to hand over yourself
   foldrun team invites mine          the invites waiting on you; join <id> or decline <id> answers one
+  foldrun team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
   foldrun onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
   foldrun preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   foldrun doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
@@ -563,6 +598,8 @@ Options
   --since <days>            observe, triggers: the window in days (observe default 7 as the account Observe page, observe --to 30 as a project's; triggers 7); observe takes --days too
   --until <span|date>       stop, rerun (bulk): only runs started before then — 2h ago, or a date; usage meters: the period's last UTC day (YYYY-MM-DD)
   --verdict <v>             runs: only completed runs whose summary leads with it — good, bad, quiet, blocked (comma-separated)
+  --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
+  --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
@@ -600,7 +637,7 @@ Options
   --isolated                agent link: with --subagent, sandbox: own on the worker — each job runs in its own sandbox with its own tools, secrets and network
   --backup <id>             backups request: the snapshot to restore from, as foldrun backups lists it (optional — --at names the point either way)
   --description "<text>"    agent link: what a --subagent is for, when its file has no description:; agent new --platform: its one line
-  --model <tier>            agent new --platform: fast, default or max
+  --model <model>           agent new --platform: haiku, sonnet, opus, fable (latest), opus-5.5, or an id
   --pattern <p>             flow new --platform: pipeline (default), review-loop, fan-out, debate or router
   --template <t>            tool new --platform, source new, library new: a transport (script, http, mcp, graphql, websocket, grpc) or a gallery entry to start from
   --list                    agent import: list what could be imported, import nothing
@@ -642,7 +679,7 @@ Options
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
-  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --events <a,b>            account set notify: failed, awaiting-approval, completed; webhooks subscriptions add, set: the events it takes (asking, * too)
   --failed                  webhooks deliveries: only the ones that gave up
@@ -769,7 +806,7 @@ if (!command || command === "--help" || command === "-h") {
 // `--value` as the account's argument and stored an empty secret; `--force
 // ./dir` swallowed the directory. A flag followed by another flag is also
 // boolean, so an unlisted switch at least does not eat its neighbour.
-const BOOLEAN_FLAGS = new Set(["asyncapi", "fixed-tools", "stream", "ws", "rotate-secret", "here", "ask", "no-sandbox", "local-only", "apply", "read-only", "account", "follow", "force", "oauth2", "wait", "watch", "print", "dry-run", "help", "no-browser", "local", "test", "flat", "yes", "platform", "json", "forever", "all", "check", "new-client", "quiet", "off", "can-ask", "preview", "csv", "failed", "starter", "history", "list", "library", "clear", "security", "changed", "write-baseline", "no-baseline", "rules", "calls", "tree", "tool-error", "stop", "last", "no-pkce", "generate-key", "device", "write", "dpop", "export", "isolated", "no-wait", "dismissed", "unread", "team", "started", "mine", "none", "a2a", "gateway", "claude-code", "login", "unreachable", "public-card", "private-card", "return-immediately", "online", "overwrite", "no-send", "event-wait", "with-client", "use", "clear-name", "clear-description", "clear-examples", "clear-accept-risk", "clear-address", "clear-email", "clear-abn", "no-task", "empty", "plain", "no-beep", "require-customer", "no-write", "verbose", "waiting", "sent", "include-messages", "take", "home", "continue", "cloud", "model-access", "no-limit", "own-key", "no-resources", "fresh"]);
+const BOOLEAN_FLAGS = new Set(["asyncapi", "fixed-tools", "stream", "ws", "rotate-secret", "here", "ask", "no-sandbox", "local-only", "apply", "read-only", "account", "follow", "force", "oauth2", "wait", "watch", "print", "dry-run", "help", "no-browser", "local", "test", "flat", "yes", "platform", "json", "forever", "all", "check", "new-client", "quiet", "off", "can-ask", "preview", "csv", "failed", "starter", "history", "list", "library", "clear", "security", "changed", "write-baseline", "no-baseline", "rules", "calls", "tree", "tool-error", "stop", "last", "no-pkce", "generate-key", "device", "write", "dpop", "export", "isolated", "no-wait", "dismissed", "unread", "team", "started", "mine", "none", "a2a", "gateway", "claude-code", "login", "unreachable", "public-card", "private-card", "return-immediately", "online", "overwrite", "no-send", "event-wait", "with-client", "use", "clear-name", "clear-description", "clear-examples", "clear-accept-risk", "clear-address", "clear-email", "clear-abn", "no-task", "empty", "plain", "no-beep", "require-customer", "no-write", "verbose", "waiting", "sent", "include-messages", "take", "home", "continue", "cloud", "model-access", "no-limit", "own-key", "no-resources", "fresh", "in", "existing"]);
 // Flags said more than once collect into a list: `--tag a --tag b`.
 const REPEATABLE = new Set(["tag", "expect", "header", "site", "add", "remove", "rule", "authorize-param", "example", "accept-risk"]);
 /** Flags that become a list only when given more than once (FOL-163 `--file`). */
@@ -969,7 +1006,7 @@ try {
 } catch (err) {
   // The whole chain, not the top: "fetch failed" is the top, and the
   // ECONNREFUSED underneath it is the part that says what to do.
-  console.error(`\n  ${explain(err)}\n`);
+  console.error(`\n  ${brandWords(explain(err), WORDS)}\n`);
   await exitDrained(1);
 }
 } // else: no staged copy runs the command (the hand-over above)

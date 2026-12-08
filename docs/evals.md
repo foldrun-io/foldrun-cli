@@ -8,7 +8,7 @@ stops being a guess.
 ---
 name: writer-quality
 agent: writer            # or `flow: publish`
-model: fast              # the judge's model, not the agent's
+model: haiku             # the judge's model, not the agent's
 ---
 
 ## mentions the audience
@@ -93,7 +93,7 @@ name: digest-quality
 flow: weekly-digest      # or agent: writer — that agent's steps, in any flow
 trigger: runs
 sample: 25               # percent of finished runs graded
-model: fast              # the judge
+model: haiku             # the judge
 ---
 
 ## cites its sources
@@ -191,9 +191,9 @@ show|apply|dismiss <id> --to <workspace>`. The API: `POST
 
 ## Comparing models
 
-"Could this step run on the fast model?" is answered from the cases you
+"Could this step run on the smallest model?" is answered from the cases you
 already have. **Compare models** on an eval's card runs every case under two
-to four settings — a model (`fast`, `default`, `max`, or a model id), an
+to four settings — a model (`haiku`, `sonnet`, `opus`, `fable`, a pinned version or a model id), an
 effort, and for a flow eval either every step or one agent's — and puts them
 side by side: how many passed, what the runs and their judges cost, the cost
 and time per run, and each case under each setting, so you see where they
@@ -221,7 +221,7 @@ differ.
 
 It runs on the platform and can take as long as its runs do; leave the page
 and come back. From the CLI: `foldrun eval compare <eval> --models
-fast,default,max --to <workspace>` (`--models fast:low,max:high` for
+haiku,sonnet,opus --to <workspace>` (`--models haiku:low,opus:high` for
 efforts, `--agent <name>`, `--repeat 3`, `--max-usd 10`; `--list` and `--run
 <id>` read the kept ones). The API is `POST …/evals/<eval>/compare`, then
 `GET …/compare?run=<id>`. A grader (`trigger: runs`) has no cases, so it

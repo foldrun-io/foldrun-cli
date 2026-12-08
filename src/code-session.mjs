@@ -23,7 +23,7 @@ export { toolTitle, toolTag };
 export const CODE_GROUPS = [
   { group: "Where & how", commands: [
     ["/where [local|local+cloud|cloud|send <task>|web here|cloud]", "where this session works (and web here|cloud: where the agent's web search, fetch and browse run — the cloud by default): this computer only (the agent sends nothing to the cloud), this computer with agents in the cloud, or the cloud (on a copy; you apply what comes back) — send <task> sends one task to the cloud and you stay where you are"],
-    ["/model [<model>|effort <level>|thinking on|off|theme auto|dark|light|theme accent <colour>]", "the model and how it thinks (theme accent: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb): Default, Max, Fast or any model behind foldrun's proxy (/model deepseek/deepseek-chat sets it straight away); effort: how hard it thinks — low, medium, high, xhigh, max, or default (the model's own), the effort: line of the agent's file, here and in the cloud; thinking on|off: a summary of its thinking above each reply, in teal italics (off by default, remembered for you on this computer; /export --thinking writes it too); theme auto|dark|light: the colours of your message's band — auto follows the terminal (COLORFGBG), dark or light sets it"],
+    ["/model [<model>|effort <level>|thinking on|off|theme auto|dark|light|theme accent <colour>]", "the model and how it thinks (theme accent: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb): Sonnet, Opus, Fable, Haiku (each the latest; opus-5.5 pins one) or any model behind foldrun's proxy (/model deepseek/deepseek-chat sets it straight away); effort: how hard it thinks — low, medium, high, xhigh, max, or default (the model's own), the effort: line of the agent's file, here and in the cloud; thinking on|off: a summary of its thinking above each reply, in teal italics (off by default, remembered for you on this computer; /export --thinking writes it too); theme auto|dark|light: the colours of your message's band — auto follows the terminal (COLORFGBG), dark or light sets it"],
   ] },
   { group: "Give it a job", commands: [
     ["/plan <task>", "the agent reads and says how it would do it — nothing is changed or run (this computer)"],
@@ -48,7 +48,7 @@ export const CODE_GROUPS = [
     ["/queue [rm <n>|clear]", "messages waiting for the turn to end — while a turn runs, type one and press Tab; they are sent in order, each after the turn before it finished"],
   ] },
   { group: "Status", commands: [
-    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|line on|off|jobs on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the account — reports: whether a crash is sent to the foldrun team at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
+    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|line on|off|box on|off|jobs on|off|attribution on|off|recap on|off|bell on|off]", "this session: turns, model, where it works, the account — reports: whether a crash is sent to the foldrun team at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; box on|off: the session box under the prompt, about 90% of the width — project, model, plan used, tokens, cost and your last message, kept up to date while a turn runs (on by default; off: the status line as before); jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
     ["/sessions [list|jobs [stop <n>]|send <id> <text>|read|trust <id>|untrust <id>]", "jobs: what runs now, numbered — each sub-agent (here or in the cloud), cloud job and background command, where it runs and for how long; jobs stop <n> stops one agent or cloud job while the turn goes on; then this session's cloud jobs, each with its run id, state, age and last event, and where a patch that did not apply was kept; this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
@@ -70,7 +70,7 @@ export const SHARED_WINDOW_REFUSED = ["/where", "/model", "/plan", "/goal", "/re
 export function sharedWindowAllows(/** @type {string} */ name, /** @type {string} */ rest = "") {
   const r = String(rest ?? "").trim();
   if (name === "/sessions") return r === "";
-  if (name === "/status") return r === "" || /^(?:line|jobs|tips|compact|attribution)(?:\s+(?:on|off))?$/i.test(r);
+  if (name === "/status") return r === "" || /^(?:line|box|jobs|tips|compact|attribution)(?:\s+(?:on|off))?$/i.test(r);
   // `/status tips on|off` reaches the code as #cost: a setting of the person, not of the conversation.
   if (name === "#cost") return /^tips(?:\s+(?:on|off))?$/i.test(r);
   return ["#shared", "/resume", "#new", "#search", "/help", "/quit", "#usage"].includes(name);
@@ -109,8 +109,8 @@ export const COMMAND_LINE = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/;
 /**
  * What a /command typed while a turn runs does (FOL-380) — this is the one list. It is never sent to the agent:
  * - "beside": it runs now, beside the turn. Only what reads and shows (/help, /status, /sessions but send, /queue,
- *   /todos and /goal alone), or a setting of your own screen (/status
- *   line|tips|jobs). Nothing here asks a question, opens a list, changes what the running turn reads (the
+ *   /todos and /goal alone), a setting of your own screen (/status line|tips|jobs), or a setting typed in full
+ *   (/model <model>, /model effort|thinking|theme <value>, /permissions bypass|strict|relaxed|cloud ask|bypass). Nothing here asks a question, opens a list, changes what the running turn reads (the
  *   approval for a web call reads /where web: it waits), or runs git over the folder — a blocked event loop
  *   starves the sandbox's proxy, so /diff, /where and /status context wait (Codex).
  * - "after": held in the session's queue and run as typed once the turn has finished, like a queued message
@@ -136,6 +136,17 @@ export function commandDuringTurn(line, known) {
   if (name === "/sessions") return /^(?:send(?:\s|$)|trust\s+\S)/i.test(rest) ? "after" : "beside";
   if (["/help", "/queue"].includes(name)) return "beside";
   if ((name === "/todos" || name === "/goal") && !rest) return "beside";
+  // Settings typed in full run now, as Claude Code's do (owner, 6 Dec 2026: "the commands should work not waiting
+  // for prompt like claude code"): none asks a question or opens a list. /model <model> writes the agent's file,
+  // which the next turn reads; effort, thinking and theme are the session's own; /permissions bypass|strict|relaxed
+  // and cloud ask|bypass are read at each tool call, so they hold from the next one. Typed alone they open a list,
+  // and /model second and the rest of /permissions (sandbox off asks first) wait for the turn's end.
+  if (name === "/model") {
+    const [w0 = "", w1 = ""] = rest.toLowerCase().split(/\s+/);
+    if (["effort", "thinking", "theme"].includes(w0)) return w1 ? "beside" : "after";
+    return w0 && w0 !== "second" ? "beside" : "after";
+  }
+  if (name === "/permissions") return /^(?:bypass|strict|relaxed|cloud\s+(?:ask|bypass))$/i.test(rest) ? "beside" : "after";
   return "after";
 }
 
@@ -163,7 +174,7 @@ export const CODE_TIPS = [
  * @param {{ thinking?: boolean, localOnly?: boolean, mode?: string, sandboxOff?: boolean, strict?: boolean,
  *   past?: Array<{ said: string, at?: string, onlyThere?: boolean, lastStatus?: string }>, turns?: Array<{ turn: number, label: string }>,
  *   todos?: Array<{ content: string, status?: string }>, queue?: string[], mcp?: Array<{ name: string, state: string, source?: string }>,
- *   explained?: boolean, tips?: boolean, compact?: boolean, repo?: boolean, line?: boolean, patch?: string, effort?: string, auto?: boolean, update?: string }} st
+ *   explained?: boolean, tips?: boolean, compact?: boolean, repo?: boolean, line?: boolean, box?: boolean, patch?: string, effort?: string, auto?: boolean, update?: string }} st
  * @returns {{ title: string, subtitle: string, choices: Array<{ v: string, name: string, note: string, ask?: string, optional?: boolean, path?: boolean }>, tick: string | null, start: string, numbered?: boolean, search?: { prefix: string, name: string, note: string, hint: string } } | null}
  */
 
@@ -196,7 +207,7 @@ export function commandMenu(name, st) {
         title: "The model",
         subtitle: "/model <model> · effort <level> · second <provider/model> · thinking on|off types it straight away",
         choices: [
-          { v: "/model", name: "Model…", note: "Default, Max, Fast or any model behind foldrun's proxy" },
+          { v: "/model", name: "Model…", note: "Sonnet, Opus, Fable, Haiku or any model behind foldrun's proxy" },
           { v: "/model effort", name: "How hard it thinks…", note: st.effort ? `now ${st.effort === "default" ? "the model's own" : st.effort}` : "low to max, or the model's own" },
           { v: st.thinking === true ? "/model thinking off" : "/model thinking on", name: st.thinking === true ? "Hide its thinking" : "Show its thinking", note: st.thinking === true ? "replies only" : "a summary, in teal italics, above each reply" },
           { v: "/model second", name: "A second opinion…", note: "another provider's model debates and reviews code when the agent asks" },
@@ -308,7 +319,7 @@ export function commandMenu(name, st) {
       // One command for what the session is, has spent and holds (FOL-263: /cost, /usage, /context went in).
       return {
         title: "This session",
-        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · line on|off · jobs on|off · attribution on|off · recap on|off types it straight away",
+        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · line on|off · box on|off · jobs on|off · attribution on|off · recap on|off · bell on|off types it straight away",
         choices: [
           { v: "/status", name: "The session", note: "turns, model, where it works, the account" },
           { v: "/status cost", name: "What it spent", note: "turns here and in the cloud" },
@@ -321,6 +332,9 @@ export function commandMenu(name, st) {
           { v: st.jobs === false ? "/status jobs on" : "/status jobs off", name: st.jobs === false ? "Background jobs on" : "Background jobs off", note: "a row each, with a spinner, under the working line" },
           { v: st.attribution === false ? "/status attribution on" : "/status attribution off", name: st.attribution === false ? "koder's mark on" : "koder's mark off", note: "Co-Authored-By: koder on commits, a koder line on pull requests and issues" },
           { v: st.recap === false ? "/status recap on" : "/status recap off", name: st.recap === false ? "Recap on" : "Recap off", note: "where it stood, when you come back to a conversation" },
+          { v: st.bell === false ? "/status bell on" : "/status bell off", name: st.bell === false ? "Sound on" : "Sound off", note: "the terminal's bell when koder asks you something during a turn" },
+          // The session box (6 Dec 2026). Last, so the rows before keep their numbers.
+          { v: st.box === false ? "/status box on" : "/status box off", name: st.box === false ? "Session box on" : "Session box off", note: "project, model, plan used, cost and your last message, under the prompt and the working line" },
         ],
         tick: null,
         start: "/status",
@@ -1548,10 +1562,10 @@ export function trimConversation(list, maxBytes = 1_500_000) {
   return [];
 }
 
-/** The tiers foldrun's agents name, as the model the engine asks the gateway for. */
+/** The model the engine is asked for: what the agent names (a family, a
+ *  pinned version or an id — core's engine resolves them), sonnet unset. */
 export function localModelOf(/** @type {string | null} */ v) {
-  const tier = { fast: "haiku", default: "sonnet", max: "opus" }[String(v ?? "default")];
-  return tier ?? String(v);
+  return v == null || String(v).trim() === "" ? "sonnet" : String(v);
 }
 
 /** What the agent is told when it works in the person's own folder. */
@@ -1748,7 +1762,7 @@ export const sameName = (/** @type {string} */ a, /** @type {string} */ b) =>
 
 const prefsFile = () => path.join(configDir(), "code-prefs.json");
 
-/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", accent?: string, tips?: boolean, idleCompact?: boolean, statusLine?: boolean, jobs?: boolean, attribution?: boolean, recap?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, commandMaxMs?: number, background?: boolean, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
+/** @typedef {{ thinking?: boolean, theme?: "dark" | "light", accent?: string, tips?: boolean, idleCompact?: boolean, statusLine?: boolean, box?: boolean, jobs?: boolean, attribution?: boolean, recap?: boolean, bell?: boolean, agentSkills?: boolean, webAsk?: boolean, cloudAsk?: boolean, turnSteps?: number | null, resources?: string, commandMaxMs?: number, background?: boolean, permissions?: "bypass" | "strict", files?: Partial<Record<"image" | "audio" | "video" | "document", "text" | "only" | "show">> }} CodePrefs */
 
 /** Only the kinds and choices foldrun knows, from a file a person may have edited. @param {unknown} v */
 function filesPref(v) {
@@ -1840,7 +1854,7 @@ export function setCrashReports(on) {
 export function readCodePrefs() {
   try {
     const doc = JSON.parse(fs.readFileSync(prefsFile(), "utf8"));
-    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(typeof doc.accent === "string" && /^(#?[0-9a-f]{3}|#?[0-9a-f]{6}|[a-z]{1,12})$/i.test(doc.accent) ? { accent: doc.accent.toLowerCase() } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.idleCompact === false ? { idleCompact: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.recap === false ? { recap: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && ((doc.turnSteps >= 5 && doc.turnSteps <= 99999) || doc.turnSteps === 0) ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(Number.isInteger(doc.commandMaxMs) && doc.commandMaxMs >= COMMAND_MS_MIN && doc.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: doc.commandMaxMs } : {}), ...(doc.background === false ? { background: false } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc.thinking === true ? { thinking: true } : {}), ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}), ...(typeof doc.accent === "string" && /^(#?[0-9a-f]{3}|#?[0-9a-f]{6}|[a-z]{1,12})$/i.test(doc.accent) ? { accent: doc.accent.toLowerCase() } : {}), ...(doc.tips === false ? { tips: false } : {}), ...(doc.idleCompact === false ? { idleCompact: false } : {}), ...(doc.statusLine === false ? { statusLine: false } : {}), ...(doc.box === false ? { box: false } : {}), ...(doc.jobs === false ? { jobs: false } : {}), ...(doc.attribution === false ? { attribution: false } : {}), ...(doc.recap === false ? { recap: false } : {}), ...(doc.bell === false ? { bell: false } : {}), ...(doc.agentSkills === false ? { agentSkills: false } : {}), ...(doc.webAsk === true ? { webAsk: true } : {}), ...(doc.cloudAsk === true ? { cloudAsk: true } : {}), ...(Number.isInteger(doc.turnSteps) && ((doc.turnSteps >= 5 && doc.turnSteps <= 99999) || doc.turnSteps === 0) ? { turnSteps: doc.turnSteps } : {}), ...(typeof doc.resources === "string" && /^[\w=.,\s]{1,60}$/.test(doc.resources) ? { resources: doc.resources } : {}), ...(Number.isInteger(doc.commandMaxMs) && doc.commandMaxMs >= COMMAND_MS_MIN && doc.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: doc.commandMaxMs } : {}), ...(doc.background === false ? { background: false } : {}), ...(doc.permissions === "bypass" || doc.permissions === "strict" ? { permissions: doc.permissions } : {}), ...filesPref(doc.files) } : {};
   } catch {
     return {};
   }
@@ -1850,7 +1864,7 @@ export function readCodePrefs() {
 export function writeCodePrefs(prefs) {
   try {
     fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(typeof prefs.accent === "string" && prefs.accent !== "mono" ? { accent: prefs.accent } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.idleCompact === false ? { idleCompact: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.recap === false ? { recap: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && ((prefs.turnSteps >= 5 && prefs.turnSteps <= 99999) || prefs.turnSteps === 0) ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(typeof prefs.commandMaxMs === "number" && Number.isInteger(prefs.commandMaxMs) && prefs.commandMaxMs >= COMMAND_MS_MIN && prefs.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: prefs.commandMaxMs } : {}), ...(prefs.background === false ? { background: false } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(prefsFile(), `${JSON.stringify({ ...(prefs.thinking === true ? { thinking: true } : {}), ...(prefs.theme === "dark" || prefs.theme === "light" ? { theme: prefs.theme } : {}), ...(typeof prefs.accent === "string" && prefs.accent !== "mono" ? { accent: prefs.accent } : {}), ...(prefs.tips === false ? { tips: false } : {}), ...(prefs.idleCompact === false ? { idleCompact: false } : {}), ...(prefs.statusLine === false ? { statusLine: false } : {}), ...(prefs.box === false ? { box: false } : {}), ...(prefs.jobs === false ? { jobs: false } : {}), ...(prefs.attribution === false ? { attribution: false } : {}), ...(prefs.recap === false ? { recap: false } : {}), ...(prefs.bell === false ? { bell: false } : {}), ...(prefs.agentSkills === false ? { agentSkills: false } : {}), ...(prefs.webAsk === true ? { webAsk: true } : {}), ...(prefs.cloudAsk === true ? { cloudAsk: true } : {}), ...(typeof prefs.turnSteps === "number" && Number.isInteger(prefs.turnSteps) && ((prefs.turnSteps >= 5 && prefs.turnSteps <= 99999) || prefs.turnSteps === 0) ? { turnSteps: prefs.turnSteps } : {}), ...(typeof prefs.resources === "string" ? { resources: prefs.resources } : {}), ...(typeof prefs.commandMaxMs === "number" && Number.isInteger(prefs.commandMaxMs) && prefs.commandMaxMs >= COMMAND_MS_MIN && prefs.commandMaxMs <= COMMAND_MS_MAX ? { commandMaxMs: prefs.commandMaxMs } : {}), ...(prefs.background === false ? { background: false } : {}), ...(prefs.permissions === "bypass" || prefs.permissions === "strict" ? { permissions: prefs.permissions } : {}), ...filesPref(prefs.files) }, null, 2)}\n`, { mode: 0o600 });
     return true;
   } catch {
     return false;
@@ -1944,4 +1958,61 @@ export function marginLines(text, width = Infinity) {
   }
   while (out.length && out[out.length - 1] === "") out.pop();
   return out;
+}
+
+/**
+ * The line a fresh session shows when this folder has a conversation from the last day (FOL-744, tester 5 Dec 2026):
+ * a plain start is a new conversation, and "continue" typed into it reaches a model that knows nothing of the last
+ * one. Null when there is none that recent, or its time cannot be read.
+ * @param {Array<{ said?: unknown, at?: unknown }> | undefined} past newest first
+ * @param {number} now
+ */
+export function lastHereLine(past, now) {
+  const last = Array.isArray(past) ? past[0] : undefined;
+  const at = typeof last?.at === "string" ? Date.parse(last.at) : NaN;
+  if (!last || !Number.isFinite(at) || now - at < 0 || now - at > 86_400_000) return null;
+  const said = String(last.said ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!said) return null;
+  const mins = Math.round((now - at) / 60_000);
+  const when = mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+  const name = [...said].length > 48 ? `${[...said].slice(0, 47).join("")}…` : said;
+  return `a new conversation · your last one here, "${name}" (${when}), is one /resume away`;
+}
+
+/**
+ * A key that starts a new line in the prompt rather than sending it (FOL-746, tester 5 Dec 2026): Option/Alt+Enter
+ * (ESC then Return, where the terminal sends Option as Meta), Shift+ or Alt+Enter as terminals with extended keys
+ * report them (CSI u, xterm's modifyOtherKeys), and Ctrl+J (a lone line feed: Enter itself sends a carriage return in
+ * raw mode), which works in every terminal. Only a read that is exactly that key: a paste never matches.
+ * @param {string} chunk
+ */
+export function newlineKey(chunk) {
+  return /^(?:\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~)$/.test(chunk);
+}
+
+/** The new-line keys newlineKey reads, as they appear inside a read. */
+const NEWLINE_KEYS = /\u001b\r|\u001b\n|\n|\u001b\[13;[23]u|\u001b\[27;[23];13~/g;
+
+/**
+ * A read that holds new-line keys among plain typing (a terminal or ssh may join quick keys into one read, Codex):
+ * the same bytes with each key made "end of line, \\, Enter" (Ctrl-E \\ CR), which readline takes as a line that goes
+ * on — or null when there is no such key, or anything else in the read is not plain text (a Return, another escape
+ * sequence or control byte: a paste without marks, an arrow), which then reaches readline as it came. Bytes, not
+ * text: a character cut between two reads is put together by the prompt's own decoder (Codex).
+ * @param {Buffer} data
+ * @returns {Buffer | null}
+ */
+export function newlineKeys(data) {
+  const text = data.toString("latin1");
+  const parts = text.split(NEWLINE_KEYS);
+  if (parts.length < 2) return null;
+  for (const part of parts) {
+    for (let i = 0; i < part.length; i++) {
+      const b = part.charCodeAt(i);
+      if (b < 0x20 || b === 0x7f) return null;
+      // C1 controls are U+0080–U+009F: two bytes in UTF-8, 0xC2 then 0x80–0x9F.
+      if (b === 0xc2 && i + 1 < part.length && part.charCodeAt(i + 1) >= 0x80 && part.charCodeAt(i + 1) <= 0x9f) return null;
+    }
+  }
+  return Buffer.from(parts.join("\u0005\\\r"), "latin1");
 }

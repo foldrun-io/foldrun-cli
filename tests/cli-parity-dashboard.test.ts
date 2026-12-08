@@ -42,7 +42,7 @@ trigger: manual
    retry: 1
 3. [[editor]] — tighten it
 `;
-const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\nmodel: fast\ntools: [write]\n---\n\nYou are the ${name}.\n`;
+const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\nmodel: haiku\ntools: [write]\n---\n\nYou are the ${name}.\n`;
 
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-parity2-")), "acme");
@@ -81,11 +81,11 @@ function platformDesk() {
 
 test("flow set writes what the step editor writes: options, the instruction, key= clears", () => {
   const { root, ws } = desk();
-  const r = run(root, ["flow", "set", "publish", "--step", "writer", "model=max", "timeout=900", "verify=judge: cites a source", "limits={web.search: 10}", "retry=", "instruction=draft it twice"]);
+  const r = run(root, ["flow", "set", "publish", "--step", "writer", "model=opus", "timeout=900", "verify=judge: cites a source", "limits={web.search: 10}", "retry=", "instruction=draft it twice"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const want = updateFlowStep(updateFlowStepInstruction(FLOW, 1, "draft it twice"), 1, { model: "max", timeout: "900", verify: "judge: cites a source", limits: "{web.search: 10}", retry: null });
+  const want = updateFlowStep(updateFlowStepInstruction(FLOW, 1, "draft it twice"), 1, { model: "opus", timeout: "900", verify: "judge: cites a source", limits: "{web.search: 10}", retry: null });
   assert.equal(flowOf(ws), want);
-  assert.match(flowOf(ws), /2\. \[\[writer\]\] — draft it twice\n   model: max/);
+  assert.match(flowOf(ws), /2\. \[\[writer\]\] — draft it twice\n   model: opus/);
   assert.doesNotMatch(flowOf(ws), /retry/);
   assert.match(r.stdout, /set step 2 · writer/);
 });

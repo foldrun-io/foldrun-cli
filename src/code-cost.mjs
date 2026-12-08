@@ -25,6 +25,8 @@ import { usd as fmtUsd } from "./money.mjs";
  *   calls: number,
  *   read: number, cacheRead: number, cacheWrite: number, output: number,
  *   costUsd?: number,
+ *   listUsd?: number,
+ *   provider?: string,
  *   paidBy: string,
  *   at: string,
  *   gapMs?: number,
@@ -38,6 +40,8 @@ import { usd as fmtUsd } from "./money.mjs";
  * `costUsd` only where the platform said it (a cloud run): the run's cost
  * as its record holds it, which is not always what the account was charged
  * (a step on the account's own model key is its provider's to bill).
+ * `listUsd`: the provider's list price for the row's tokens, as the platform metered its calls (with `costUsd`
+ * then the platform's charge for them, 6 Dec 2026); absent where the platform was not asked or did not answer.
  * `before`: how much the last call of the turn before left in the cache;
  * `firstRead`: how much of it this turn's first call read back.
  * `tid`: the parent turn the row belongs to, where two terminals' turns got the same number.
@@ -271,6 +275,8 @@ function cleanRow(/** @type {any} */ r) {
   /** @type {CostRow} */
   const row = { kind: r.kind, turn: Math.round(num(r.turn)), calls: Math.round(num(r.calls)), read: num(r.read), cacheRead: num(r.cacheRead), cacheWrite: num(r.cacheWrite), output: num(r.output), paidBy: typeof r.paidBy === "string" ? r.paidBy.slice(0, 120) : "", at: typeof r.at === "string" ? r.at.slice(0, 40) : "" };
   if (typeof r.costUsd === "number" && Number.isFinite(r.costUsd) && r.costUsd >= 0) row.costUsd = r.costUsd;
+  if (typeof r.listUsd === "number" && Number.isFinite(r.listUsd) && r.listUsd >= 0) row.listUsd = r.listUsd;
+  if (typeof r.provider === "string" && /^[a-z0-9-]{1,40}$/.test(r.provider)) row.provider = r.provider;
   if (typeof r.label === "string") row.label = r.label.slice(0, 120);
   if (typeof r.model === "string") row.model = r.model.slice(0, 120);
   if (typeof r.run === "string") row.run = r.run.slice(0, 120);
@@ -447,6 +453,82 @@ export function estimateUsd(/** @type {CostRow} */ row, /** @type {Price} */ car
   const fresh = Math.max(0, row.read - row.cacheRead - row.cacheWrite);
   const per = 1 / 1_000_000;
   return (fresh * p.inputPerMTok + row.cacheWrite * (p.cacheWritePerMTok ?? p.inputPerMTok * 1.25) + row.cacheRead * (p.cacheReadPerMTok ?? p.inputPerMTok * 0.1) + row.output * p.outputPerMTok) * per;
+}
+
+/**
+ * The session so far, for the status line: the share of input read from the cache, what koder was charged or
+ * estimated, and what the same tokens come to at the provider's own list price (the platform's listed price divided
+ * by its margin, `rates.margin`) — an estimate, as Claude Code's own cache use is not known here. A row with no price
+ * is left out of both money figures and counted in `unpriced`. `claudeOnly`: every priced row was on Anthropic's
+ * models, so that list price is what Claude Code would pay; else it is the providers' own list price.
+ * @param {CostRow[]} rows @param {any} rates
+ */
+export function sessionStats(rows, rates) {
+  const margin = typeof rates?.rates?.margin === "number" && rates.rates.margin >= 1 ? rates.rates.margin : typeof rates?.margin === "number" && rates.margin >= 1 ? rates.margin : 1;
+  const scale = (/** @type {Price} */ c) => ({ ...c, inputPerMTok: c.inputPerMTok / margin, outputPerMTok: c.outputPerMTok / margin, cacheReadPerMTok: c.cacheReadPerMTok == null ? c.cacheReadPerMTok : c.cacheReadPerMTok / margin, cacheWritePerMTok: c.cacheWritePerMTok == null ? c.cacheWritePerMTok : c.cacheWritePerMTok / margin, ...(c.over ? { over: { ...c.over, inputPerMTok: c.over.inputPerMTok / margin, outputPerMTok: c.over.outputPerMTok / margin, cacheReadPerMTok: c.over.cacheReadPerMTok == null ? c.over.cacheReadPerMTok : c.over.cacheReadPerMTok / margin, cacheWritePerMTok: c.over.cacheWritePerMTok == null ? c.over.cacheWritePerMTok : c.over.cacheWritePerMTok / margin } } : {}) });
+  let read = 0, cached = 0, koder = 0, claude = 0, unpriced = 0;
+  /** Whether every priced row ran on Anthropic's models: only then is the list price Claude Code's (Codex). */
+  let claudeOnly = true;
+  // The price card's provider decides where it names one (openrouter/claude-… is OpenRouter's price); the name only where it does not.
+  const isClaude = (/** @type {string} */ m, /** @type {any} */ card) => (typeof card?.provider === "string" ? card.provider === "anthropic" : /(^|\/)claude-/.test(m));
+  for (const r of rows) {
+    read += r.read;
+    cached += r.cacheRead;
+    // A cloud run that used several models keeps them in one field ("a, b") with one set of tokens (Codex): priced
+    // at the cheapest of them when every one has a price — the comparison is never made to look better than it is.
+    // The list is cut at 120 characters by cloudRow: a full one may hide a model, so it is not priced (Codex). The
+    // tokens of several calls are summed in one row, so a longer prompt's card (over:) is not used for them (Codex).
+    const names = typeof r.model === "string" && r.model.length < 120 ? r.model.split(/,\s*/).filter(Boolean) : [];
+    const cards = names.map((m) => { const c = priceOf(rates, m); if (!c) return null; const { over: _over, ...base } = /** @type {any} */ (c); return /** @type {Price} */ (base); });
+    const one = priceOf(rates, r.model);
+    const card = one ?? (names.length > 1 && cards.every(Boolean) ? /** @type {Price[]} */ (cards).reduce((a, b) => (estimateUsd(r, b) < estimateUsd(r, a) ? b : a)) : null);
+    if (r.costUsd !== undefined) koder += r.costUsd;
+    else if (card) koder += estimateUsd(r, card);
+    // The platform's own list price for the row's calls, where it was read: no estimate (6 Dec 2026).
+    if (r.listUsd !== undefined) {
+      claude += r.listUsd;
+      if (r.provider ? r.provider !== "anthropic" : !isClaude(String(r.model ?? ""), one)) claudeOnly = false;
+    } else if (card) {
+      claude += estimateUsd(r, scale(card));
+      if (!(one ? isClaude(String(r.model), one) : names.every((m, k) => isClaude(m, cards[k])))) claudeOnly = false;
+    } else unpriced++;
+  }
+  const fromPlatform = rows.length > 0 && rows.every((r) => r.listUsd !== undefined && r.costUsd !== undefined);
+  return { hit: read > 0 ? Math.round((cached / read) * 100) : null, koderUsd: koder, claudeUsd: claude, unpriced, margin, claudeOnly, fromPlatform };
+}
+
+/**
+ * The platform's figures for a turn's rows (6 Dec 2026, owner: "platform shows the cost it needs to be pulled from
+ * platform"): each call's charge and list price, from GET /v1/account/usage/calls, added to the row of its model —
+ * the same name first, then the same name without its date, or the one row when the turn had one. Only when every
+ * call has ended and was priced exactly (none `open` or `estimated`), each finds its row, and the calls cover every
+ * row's own count; else the rows are left as they were and keep the estimate (a call with no id — one through a
+ * server-tool round — would otherwise be counted as nothing).
+ * @param {CostRow[]} rows
+ * @param {{ model: string, provider?: string, status: string, listUsd: number, chargedUsd: number }[]} calls
+ * @returns {boolean} whether the figures were added
+ */
+export function applyCallCosts(rows, calls) {
+  if (!rows.length || !Array.isArray(calls) || !calls.length) return false;
+  if (calls.some((c) => !c || c.status !== "closed" || typeof c.listUsd !== "number" || typeof c.chargedUsd !== "number")) return false;
+  const bare = (/** @type {unknown} */ m) => String(m ?? "").replace(/[-@]20\d{6}$/, "");
+  /** @type {Map<CostRow, { list: number, charged: number, n: number, providers: Set<string> }>} */
+  const add = new Map();
+  for (const c of calls) {
+    const row = rows.length === 1 ? rows[0] : (rows.find((r) => r.model === c.model) ?? rows.find((r) => typeof r.model === "string" && bare(r.model) === bare(c.model)));
+    if (!row) return false;
+    const was = add.get(row) ?? { list: 0, charged: 0, n: 0, providers: new Set() };
+    if (typeof c.provider === "string") was.providers.add(c.provider);
+    add.set(row, { list: was.list + c.listUsd, charged: was.charged + c.chargedUsd, n: was.n + 1, providers: was.providers });
+  }
+  if (rows.some((r) => (add.get(r)?.n ?? 0) !== r.calls)) return false;
+  for (const [row, x] of add) {
+    row.listUsd = Math.round(x.list * 1e6) / 1e6;
+    row.costUsd = Math.round(x.charged * 1e6) / 1e6;
+    // One provider for every call of the row: named, so the label is right with no price list (Codex).
+    if (x.providers.size === 1) row.provider = [...x.providers][0];
+  }
+  return true;
 }
 
 /** A row's weight where it has no cost at all: its tokens at the usual ratios. */

@@ -39,7 +39,7 @@ export interface Fake {
  * a command that probes for a run gets the answer it would really get.
  */
 export function serve(
-  routes: Record<string, (body: string, query: URLSearchParams) => unknown>,
+  routes: Record<string, (body: string, query: URLSearchParams, headers: http.IncomingHttpHeaders) => unknown>,
   opts: { headers?: Record<string, string> } = {},
 ): Promise<Fake> {
   const seen: Seen[] = [];
@@ -60,7 +60,7 @@ export function serve(
           return;
         }
         // A route may answer later (a promise): a slow platform, for tests of what happens meanwhile.
-        void Promise.resolve(route(body, query)).then((answer: any) => {
+        void Promise.resolve(route(body, query, req.headers)).then((answer: any) => {
         if (answer && typeof answer === "object" && "__stream" in answer) {
           res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
           res.flushHeaders();

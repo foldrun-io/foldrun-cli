@@ -3,6 +3,7 @@
 // short name for `foldrun code`, but another program of that name exists (a
 // Python coding CLI on PyPI); on a machine with both, the first on PATH
 // wins. The checks say which one that is, and how to fix it.
+import { keepLiteral } from "./brand-words.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -94,10 +95,12 @@ function isFoldrunKoder(/** @type {string} */ file) {
 /** One line for a check: ok, and what to print. */
 export function koderLine(env = process.env, platform = process.platform, own = OWN_KODER) {
   const k = koderOnPath(env, platform, own);
-  if (k.found === null) return { ok: true, text: "not on PATH — `foldrun code` works the same" };
+  // `foldrun code` is the program to run when koder is missing or another one's: kept as written on CloudAgent (Codex).
+  const fallback = keepLiteral("`foldrun code`", { id: "other" });
+  if (k.found === null) return { ok: true, text: `not on PATH — ${fallback} works the same` };
   if (k.ours) return { ok: true, text: "the short name for `foldrun code`" };
   return {
     ok: false,
-    text: `${k.found} is another program called koder, found first on PATH — use \`foldrun code\`, or put npm's global folder (\`npm prefix -g\`) ahead of it on PATH`,
+    text: `${keepLiteral(k.found, { id: "other" })} is another program called koder, found first on PATH — use ${fallback}, or put npm's global folder (\`npm prefix -g\`) ahead of it on PATH`,
   };
 }

@@ -10,9 +10,9 @@ and `foldrun init` gives you a project that runs on your machine. The
 account is for running it somewhere that is not your laptop, on a schedule,
 with a team.
 
-**Which models does it use?** Whatever you point it at. `model:` takes a
-tier — `fast`, `default`, `max` — and the platform resolves the tier to a
-model. Bring your own key for any provider that speaks the Anthropic or the
+**Which models does it use?** Whatever you point it at. `model:` names a
+model family — `fable`, `opus`, `sonnet`, `haiku` — and a bare family name is
+that family's latest; `opus-5.5` pins a version. Bring your own key for any provider that speaks the Anthropic or the
 Chat Completions API — once for the whole account in Settings → Models
 (`foldrun account model set`), or per project or agent with a `provider:`
 block — and the platform bills you nothing for those tokens. On a hosted

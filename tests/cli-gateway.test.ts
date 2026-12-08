@@ -6,6 +6,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at, cli } from "./fake-platform.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// The status line's command depends on which koder is on PATH (commands.mjs statusLineCommand): this
+// package's own, first, so the suite does not depend on what this computer has installed (Codex).
+{
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "gw-path-"));
+  fs.symlinkSync(path.join(import.meta.dirname, "..", "bin", "koder.mjs"), path.join(bin, "koder"));
+  process.env.PATH = [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter);
+}
 
 test("keys create --gateway posts { purpose: gateway, credential: account, capUsd, dailyUsd } and prints the key once, with the Claude Code lines", async () => {
   const s = await serve({
@@ -20,7 +31,7 @@ test("keys create --gateway posts { purpose: gateway, credential: account, capUs
   assert.match(r.out, /export ANTHROPIC_BASE_URL=https:\/\/gateway\.example\.test/);
   assert.match(r.out, /export ANTHROPIC_AUTH_TOKEN=<key>/, "the auth token: an API key makes Claude Code ask, with No preselected");
   assert.doesNotMatch(r.out, /ANTHROPIC_API_KEY/);
-  assert.match(r.out, /"statusLine": \{ "type": "command", "command": "foldrun gateway status-line" \}/);
+  assert.match(r.out, /"statusLine": \{ "type": "command", "command": "koder gateway status-line" \}/);
   assert.match(r.out, /opens the gateway only/);
 });
 
@@ -138,9 +149,6 @@ test("keys --help names --gateway", async () => {
 // `--claude-code` (11 Nov 2026): the key goes straight into Claude Code's
 // user settings, so nothing is copied by hand. CLAUDE_CONFIG_DIR points the
 // CLI at a temporary folder here.
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
 const gw = () => ({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }) });
 const inDir = (url: string, dir: string, ...args: string[]) => cli([...args, "--url", url, "--token", "k"], { env: { CLAUDE_CONFIG_DIR: dir } });
@@ -158,8 +166,8 @@ test("keys create --gateway --claude-code writes the URL and key into a new Clau
   assert.equal(record.settings, path.resolve(file));
   assert.equal(record.baseUrl, "https://gateway.example.test");
   assert.doesNotMatch(JSON.stringify(record), /fr_gw_cc_secret/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_gw_cc_secret" }, statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 60 } });
-  assert.match(r.out, /statusLine: foldrun gateway status-line/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_gw_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.match(r.out, /statusLine: koder gateway status-line/);
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.match(r.out, /Claude Code now runs on it/);
   assert.doesNotMatch(r.out, /export ANTHROPIC_API_KEY/, "no lines to copy when the file was written");
@@ -179,10 +187,28 @@ test("--claude-code keeps every other setting, drops a competing ANTHROPIC_API_K
     model: "opus",
     permissions: { allow: ["Bash(ls)"] },
     env: { FOO: "1", ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_gw_cc_secret" },
-    statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 60 },
+    statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 },
   });
   assert.equal(fs.readFileSync(`${file}.before-foldrun`, "utf8"), before);
   assert.match(r.out, /removed from that env block: ANTHROPIC_API_KEY/);
+});
+
+test("--claude-code moves the status line written before (foldrun gateway status-line) to koder's, keeping the rest of it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
+  const file = path.join(dir, "settings.json");
+  fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 30, padding: 1 } }));
+  const s = await serve(gw());
+  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).statusLine, { type: "command", command: "koder gateway status-line", refreshInterval: 30, padding: 1 });
+  // Someone else's status line is theirs: untouched.
+  fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: "my-line" } }));
+  const s2 = await serve(gw());
+  const r2 = await inDir(s2.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  s2.close();
+  assert.equal(r2.code, 0, r2.out);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).statusLine, { type: "command", command: "my-line" });
 });
 
 test("--claude-code refuses a settings file it cannot safely rewrite, before any key is made", async () => {
@@ -239,7 +265,7 @@ test("--claude-code writes from the file as it is after the key is made, so a ch
   const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_gw_cc_secret" }, statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 60 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_gw_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
 });
 
 test("--claude-code: a file broken after the key is made is left alone, and the lines to copy are printed", async () => {

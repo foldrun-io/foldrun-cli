@@ -229,7 +229,8 @@ finishes.
 
 The account's pause holds every project, and only the account's resume
 lifts it; a project paused on its own stays paused when the account
-resumes. Who paused and why is on the page, on every dashboard page while
+resumes. The account's pause holds its gateway keys too: a coding agent
+on `ANTHROPIC_BASE_URL` is refused with 423 until the resume. Who paused and why is on the page, on every dashboard page while
 the account is paused, and in the audit log (`workspace.paused`,
 `account.resumed`, …). A scheduled fire inside a pause is not reported as a
 missed schedule. The pause is the platform's record, not a file, so a
@@ -263,6 +264,13 @@ The test is not "is it important", it is **who reads it next**. A value
 regenerated every run is `storage/`; a value accumulated across runs is
 `state/`. From an agent, write `workspace/storage/x.md` and
 `workspace/state/x.md` — the older `../../storage/x.md` is the same place. See [Storage and sharing](storage-and-sharing).
+
+In the dashboard, a project's state files are under **Data → State** in its
+sidebar, where you read, fix and make them. **Data → State** in the team
+sidebar lists every project's together, with the project beside each file; a
+file opens in its own project. A member limited to some projects sees only
+theirs. From the CLI, `foldrun source ls state --to <project>` lists one
+project's, and `foldrun source cat state/<file> --to <project>` reads one.
 
 ## What a deploy touches
 

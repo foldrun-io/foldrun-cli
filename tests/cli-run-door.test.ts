@@ -90,7 +90,7 @@ test("end to end: the model API sees the sign-in as a bearer; the run itself hol
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-ws-"));
   fs.mkdirSync(path.join(ws, "agents/a"), { recursive: true });
   fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nname: desk\n---\n");
-  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: says done\nmodel: fast\n---\n\nSay done.\n");
+  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: says done\nmodel: haiku\n---\n\nSay done.\n");
   try {
     const r = await cli(["run", "a", "--workspace", ws, "--url", s.url, "--token", "sign-in-token"], {
       env: { ANTHROPIC_API_KEY: "sk-shell", FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-data-")), FOLDRUN_EXECUTOR: "sandbox" },

@@ -14,6 +14,7 @@ import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
 import { spawnSync, execFile } from "node:child_process";
+import { agentRulesBlock } from "../src/guide.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
@@ -608,10 +609,46 @@ test("a change of blank lines alone is a change: deploy sends it (Codex)", async
   p.accountMd.content = "---\ntimezone: UTC\n---\n\nexample:\n\n    a\n    b\n";
   fs.writeFileSync(path.join(root, "AGENTS.md"), "---\ntimezone: UTC\n---\n\nexample:\n\n    a\n\n\n    b\n");
   try {
-    const r = await foldrunAsync(root, "deploy", "--url", p.url, "--token", "k");
+    const r = await foldrunAsync(root, "deploy", "--yes", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /AGENTS\.md \(account\) sent/);
     assert.equal(p.accountMd.content, fs.readFileSync(path.join(root, "AGENTS.md"), "utf8"));
+  } finally {
+    p.close();
+  }
+});
+
+// FOL-328: `foldrun check` writes the CLI's block alone into a new folder; a deploy
+// of it once replaced the account's own AGENTS.md (cloudhost's Persian persona).
+test("deploy never replaces the account's own AGENTS.md unasked: a folder holding only the CLI's block sends nothing; a different one needs --yes or a terminal (FOL-328)", async () => {
+  const mine = "---\ntimezone: Asia/Tehran\n---\n\n# The account's own context\n\nAnswer in Persian.\n";
+  const p = await fakePlatform();
+  p.accountMd.route = true;
+  p.accountMd.content = mine;
+  try {
+    const blockOnly = path.join(tmp(), "blockonly");
+    foldrun("init", blockOnly);
+    fs.writeFileSync(path.join(blockOnly, "AGENTS.md"), agentRulesBlock() + "\n");
+    const a = await foldrunAsync(blockOnly, "deploy", "--yes", "--url", p.url, "--token", "k");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.match(a.stdout, /AGENTS\.md \(account\) not sent — this folder's AGENTS\.md holds only the CLI's block/);
+    assert.equal(p.accountMd.puts.length, 0);
+    assert.equal(p.accountMd.content, mine);
+
+    const other = account();
+    fs.writeFileSync(path.join(other, "AGENTS.md"), "# a different file\n");
+    const dry = await foldrunAsync(other, "deploy", "--dry-run", "--url", p.url, "--token", "k");
+    assert.match(dry.stdout, /would be updated — it differs from the account's own, and a deploy asks first/);
+    const refused = await foldrunAsync(other, "deploy", "--url", p.url, "--token", "k");
+    assert.notEqual(refused.status, 0, "no terminal, no --yes: refused");
+    assert.match(refused.stdout, /AGENTS\.md \(account\) not sent — it differs from the account's own and this is not a terminal: pass --yes/);
+    assert.equal(p.accountMd.puts.length, 0);
+    assert.equal(p.accountMd.content, mine, "the account's file is as it was");
+
+    const yes = await foldrunAsync(other, "deploy", "--yes", "--url", p.url, "--token", "k");
+    assert.equal(yes.status, 0, yes.stdout + yes.stderr);
+    assert.match(yes.stdout, /AGENTS\.md \(account\) sent/);
+    assert.equal(p.accountMd.puts.length, 1);
   } finally {
     p.close();
   }

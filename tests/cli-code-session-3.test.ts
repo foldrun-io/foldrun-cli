@@ -446,6 +446,8 @@ test("a message typed during a turn that is wider than the screen wraps onto mor
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
     },
   });
+  // The status line off: it is drawn under the input during a turn, and this test reads the input rows to the frame's end.
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ statusLine: false, box: false }));
   const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-tw", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", COLUMNS: "80" });
   // No spaces, so a row's own leading spaces are only the indent.
   const long = Array.from({ length: 190 }, (_, i) => String.fromCharCode(97 + (i % 26)) + (i % 26 === 25 ? "|" : "")).join("");
@@ -509,6 +511,8 @@ test("an input line held to one row on a short screen marks what is cut below it
     "POST /v1/messages": () => (++n === 1 ? sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 6; echo slept" } }]) : sse([{ type: "text", text: "Finished." }])),
   });
   // 11 rows: room for one row of the input line only.
+  // The status line off: it is drawn under the input during a turn, and this test reads the input rows to the frame's end.
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ statusLine: false, box: false }));
   const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-t1", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", PTY_SIZE: "80x11" });
   try {
     let at = await t.until(/\w ❯ /);

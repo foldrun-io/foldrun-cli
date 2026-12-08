@@ -256,8 +256,10 @@ test("code: the coder carries koder's mark; one still as foldrun code made it be
   assert.doesNotMatch(mark, /claude|anthropic/i, "never another product in koder's mark (CLAUDE.md elsewhere is a file to read)");
   // What released foldrun code wrote, copied from git history (Codex): not derived from the list under test.
   const written = (day: string) => fs.readFileSync(new URL(`./fixtures/coder-agent-${day}.md`, import.meta.url), "utf8");
-  assert.equal(CODER_AGENTS_BEFORE.length, 2);
-  for (const [stored, wants] of [[written("2026-11-24"), true], [written("2026-11-27"), true], [`${written("2026-11-27")}\n- My own rule.\n`, false]] as const) {
+  assert.equal(CODER_AGENTS_BEFORE.length, 3);
+  // An edited coder on a retired tier word (FOL-753): only its model: line moves, to the family.
+  const editedOld = `${written("2026-12-06")}\n- My own rule.\n`;
+  for (const [stored, wants] of [[written("2026-11-24"), [CODER_AGENT]], [written("2026-11-27"), [CODER_AGENT]], [written("2026-12-06"), [CODER_AGENT]], [`${CODER_AGENT}\n- My own rule.\n`, []], [editedOld, [editedOld.replace("\nmodel: default\n", "\nmodel: sonnet\n")]], [editedOld.replace("\nmodel: default\n", "\nmodel: fast#v2\n"), []], [editedOld.replace("\nmodel: default\n", "\nmodel: &m default\neffort_note: *m\n"), []], [editedOld.replace("\nmodel: default\n", "\nmodel: default\n\n  deployment\n"), []], [editedOld.replace("\nmodel: default\n", "\nmodel: default\n  # routing note\n"), []]] as const) {
     const d = repo(BASE);
     const puts: string[] = [];
     const s = await serve({
@@ -273,7 +275,7 @@ test("code: the coder carries koder's mark; one still as foldrun code made it be
     t.after(() => s.close());
     const r = await at(s.url, "code", d, "--to", "desk", "--task", "x", "--yes");
     assert.equal(r.code, 0, r.out);
-    assert.deepEqual(puts, wants ? [CODER_AGENT] : [], wants ? "brought up to date" : "the person's edits are theirs");
+    assert.deepEqual(puts, wants, wants.length ? "brought up to date" : "the person's edits are theirs");
   }
 });
 

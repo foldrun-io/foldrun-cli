@@ -738,3 +738,185 @@ test("shared send: the profile switched during the baseline read — the POST st
     }
   }
 });
+
+// FOL-689: joining another team's shared session with the person's own sign-in — no second login.
+const teamPlatform = async (opts: { secondKeyAnswers?: boolean } = {}) => {
+  const who = (h: any) => String(h?.authorization ?? "");
+  return serve({
+    "/v1/me/invites": () => ({ invites: [{ id: "i9", account: "acme", role: "editor" }] }),
+    "POST /v1/me/invites/i9": () => ({ account: "acme", role: "editor" }),
+    "/v1/me": (_b, _q, h) =>
+      who(h).includes("fr_api_acme") ? (opts.secondKeyAnswers === false ? failing(401, { error: "invalid API key" }) : { account: "acme", actor: { id: "k2", kind: "key" } }) : { account: "mine", actor: { id: "k1", kind: "key" } },
+    "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["desk"], expiresAt: null }),
+    "/v1/workspaces/desk/shared-agent": () => STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a login page", status: "done", answer: "added it", revision: 1, at: "2026-12-02T10:00:00Z" }]),
+    "DELETE /v1/keys": () => ({ ok: true }),
+  });
+};
+const homeWith = (url: string, extra: Record<string, unknown> = {}) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "mine", profiles: { mine: { url, token: "fr_api_mine", account: "mine", email: "bijan@example.com", minted: true }, ...extra } }), { mode: 0o600 });
+  return home;
+};
+const readCreds = (home: string) => JSON.parse(fs.readFileSync(path.join(home, "credentials.json"), "utf8"));
+
+test("join another team (FOL-689): a sign-in there is made from this one, kept beside it, and the session read with it", async () => {
+  const s = await teamPlatform();
+  const home = homeWith(s.url);
+  const cfg = fs.mkdtempSync(path.join(os.tmpdir(), "cfg-"));
+  const r = await cli(["sessions", "join", "acme/desk"], { cwd: fs.mkdtempSync(path.join(os.tmpdir(), "join-")), env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: cfg } });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const mint = s.seen.find((x) => x.method === "POST" && x.url === "/v1/cli/team");
+  assert.ok(mint, "asked for a sign-in in acme");
+  assert.equal(JSON.parse(mint.body).team, "acme");
+  assert.match(String(mint.headers.authorization), /fr_api_mine/, "asked with this machine's own sign-in");
+  const read = s.seen.find((x) => x.url === "/v1/workspaces/desk/shared-agent");
+  assert.match(String(read?.headers.authorization), /fr_api_acme_new/, "the session is read as acme, never as the own team");
+  const creds = readCreds(home);
+  assert.equal(creds.current, "mine", "the person's own team stays the current one");
+  const kept = Object.values(creds.profiles).find((p: any) => p.account === "acme") as any;
+  assert.equal(kept.token, "fr_api_acme_new");
+  assert.equal(kept.from, "mine");
+  assert.match(r.out, /signed in to acme with your own sign-in/);
+  assert.match(r.out, /shared session of acme\/desk/, "the session is named with its team");
+  assert.match(r.out, /add a login page/);
+  const joined = JSON.parse(fs.readFileSync(path.join(cfg, "shared-joined.json"), "utf8"));
+  assert.deepEqual(Object.values(joined).map((j: any) => `${j.account}/${j.project}:${j.profile}`), [`acme/desk:${Object.keys(creds.profiles).find((n) => creds.profiles[n].account === "acme")}`]);
+});
+
+test("join again: the sign-in already kept for that team is used, no new one made; a dead one is replaced", async () => {
+  for (const alive of [true, false]) {
+    const s = await teamPlatform({ secondKeyAnswers: alive });
+    const home = homeWith(s.url, { acme: { url: s.url, token: "fr_api_acme_old", account: "acme", email: "bijan@example.com", minted: true, from: "mine" } });
+    const r = await cli(["sessions", "join", "acme/desk"], { env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")) } });
+    s.close();
+    assert.equal(r.code, 0, r.out);
+    const minted = s.seen.some((x) => x.url === "/v1/cli/team");
+    assert.equal(minted, !alive, alive ? "the live one is reused" : "a dead one is replaced");
+    assert.equal(readCreds(home).profiles.acme.token, alive ? "fr_api_acme_old" : "fr_api_acme_new", "the same profile, not a second one");
+    assert.equal(Object.keys(readCreds(home).profiles).length, 2);
+  }
+});
+
+test("logout of the own sign-in signs out of the teams joined from it, and forgets their sessions", async () => {
+  const s = await teamPlatform();
+  const cfg = fs.mkdtempSync(path.join(os.tmpdir(), "cfg-"));
+  const home = homeWith(s.url, { acme: { url: s.url, token: "fr_api_acme_old", account: "acme", email: "bijan@example.com", minted: true, from: "mine" }, other: { url: s.url, token: "fr_api_other", account: "other", email: "bijan@example.com" } });
+  fs.writeFileSync(path.join(cfg, "shared-joined.json"), JSON.stringify({ [`${s.url}|acme/desk`]: { url: s.url, account: "acme", project: "desk", profile: "acme", at: "x" } }));
+  const r = await cli(["logout"], { env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: cfg } });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(Object.keys(readCreds(home).profiles), ["other"], "a profile not made from it stays");
+  assert.equal(s.seen.filter((x) => x.method === "DELETE" && x.url === "/v1/keys").length, 2, "both keys revoked");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cfg, "shared-joined.json"), "utf8")), {});
+});
+
+test("join another team: another person's sign-in of that team on this computer is never touched; a failure other than a refusal makes nothing", async () => {
+  const s = await teamPlatform();
+  const home = homeWith(s.url, { acme: { url: s.url, token: "fr_api_acme_ana", account: "acme", email: "ana@example.com", minted: true } });
+  const r = await cli(["sessions", "join", "acme/desk"], { env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")) } });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const creds = readCreds(home);
+  assert.equal(creds.profiles.acme.token, "fr_api_acme_ana", "Ana's sign-in is left as it was");
+  assert.equal(creds.profiles.acme.from, undefined);
+  const mine = Object.entries(creds.profiles).find(([n, p]: any) => n !== "acme" && p.account === "acme") as any;
+  assert.ok(mine, "Bijan's own is a profile of its own");
+  assert.equal(mine[1].token, "fr_api_acme_new");
+
+  // Bijan's own acme sign-in exists, and the platform fails (500) asking about it: nothing is minted or replaced.
+  const t = await serve({
+    "/v1/me/invites": () => ({ invites: [] }),
+    "/v1/me": (_b, _q, h) => (String(h?.authorization ?? "").includes("fr_api_acme_old") ? failing(500, { error: "boom" }) : { account: "mine", actor: { id: "k1", kind: "key" } }),
+    "POST /v1/cli/team": () => ({ key: "fr_api_acme_new", team: "acme", email: "bijan@example.com", role: "editor" }),
+  });
+  const home2 = homeWith(t.url, { acme: { url: t.url, token: "fr_api_acme_old", account: "acme", email: "bijan@example.com", minted: true, from: "mine" } });
+  const r2 = await cli(["sessions", "join", "acme/desk"], { env: { FOLDRUN_HOME: home2, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")), FOLDRUN_RETRIES: "0" } });
+  t.close();
+  assert.notEqual(r2.code, 0, r2.out);
+  assert.ok(!t.seen.some((x) => x.url === "/v1/cli/team"), "no sign-in made on a failure that is not a refusal");
+  assert.equal(readCreds(home2).profiles.acme.token, "fr_api_acme_old");
+});
+
+test("sharedView (FOL-688): joins since the oldest turn shown go among the turns in time order; a new join is said once", async () => {
+  const { sharedView } = await import("../src/shared-session.mjs");
+  const out: string[] = [];
+  const view = sharedView({ c: noColour, plainText: plain, print: (l: string) => out.push(l) });
+  const t1 = { id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "first", status: "done", answer: "ok", revision: 1, at: "2026-12-08T10:00:00Z" };
+  const t2 = { id: "t2", kind: "turn", by: "Ana", mine: false, prompt: "second", status: "done", answer: "ok", revision: 2, at: "2026-12-08T10:10:00Z" };
+  const old = { by: "Old", mine: false, at: "2026-12-01T00:00:00Z" };
+  const bijan = { by: "Bijan", mine: false, at: "2026-12-08T10:05:00Z" };
+  view.history({ ...STATE([t1, t2]), members: [old, bijan] }, 10);
+  const text = out.join("\n");
+  assert.ok(!/Old joined/.test(text), "a join before the oldest turn shown is not listed");
+  assert.ok(text.indexOf("first") < text.indexOf("Bijan joined") && text.indexOf("Bijan joined") < text.indexOf("second"), text);
+  out.length = 0;
+  const sara = { by: "Sara", mine: false, at: "2026-12-08T10:20:00Z" };
+  view.state({ ...STATE([t1, t2]), members: [old, bijan, sara] });
+  view.state({ ...STATE([t1, t2]), members: [old, bijan, sara] });
+  assert.deepEqual(out, ["  Sara joined"]);
+  out.length = 0;
+  view.state({ ...STATE([t1, t2]), members: [old, bijan, { ...sara, by: "Sara Karimi" }] });
+  assert.deepEqual(out, [], "a member who renamed is not joined again");
+  view.state({ ...STATE([t1, t2]), members: [old, bijan, sara, { by: "me@x.io", mine: true, at: "2026-12-08T10:30:00Z" }] });
+  assert.deepEqual(out, ["  you joined"]);
+});
+
+test("sharedNotices (FOL-688): one line for what others did — joined, started, ended with its revision, published; never the reader's own", async () => {
+  const { sharedNotices } = await import("../src/shared-session.mjs");
+  const before = {
+    members: [{ by: "Ana", mine: false, at: "a" }],
+    turns: [
+      { id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "x", status: "running" },
+      { id: "t2", kind: "turn", by: "Bijan", mine: false, prompt: "y", status: "waiting" },
+      { id: "t3", kind: "turn", by: "me", mine: true, prompt: "z", status: "waiting" },
+    ],
+  };
+  const after = {
+    members: [{ by: "Ana", mine: false, at: "a" }, { by: "Sara", mine: false, at: "b" }, { by: "me", mine: true, at: "c" }],
+    turns: [
+      { id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "x", status: "done", revision: 4 },
+      { id: "t2", kind: "turn", by: "Bijan", mine: false, prompt: "style the header\nmore", status: "running" },
+      { id: "t3", kind: "turn", by: "me", mine: true, prompt: "z", status: "running" },
+      { id: "p1", kind: "publish", by: "Sara", mine: false, status: "done", revision: 5 },
+    ],
+  };
+  assert.deepEqual(sharedNotices(before, after, plain), [
+    "Sara joined",
+    "Ana's turn ended → revision 4",
+    "Bijan started a turn: style the header",
+    "Sara published code → revision 5",
+  ]);
+  assert.deepEqual(sharedNotices(after, after, plain), [], "nothing new, nothing said");
+});
+
+test("shared all (FOL-688): every shared session the person can reach, in every team, with what is new — no project needed", async () => {
+  const sessions = [
+    { team: "acme", project: "web", current: false, revision: 3, busy: null, lastAt: "2026-12-08T10:00:00Z", joinedAt: "x", seenAt: "y", unseen: 3, unseenBy: ["Bijan", "Ana"] },
+    { team: "mine", project: "desk", current: true, revision: 0, busy: { by: "Sara", mine: false }, lastAt: null, joinedAt: null, seenAt: null, unseen: 0, unseenBy: [] },
+  ];
+  const s = await serve({ "GET /v1/me/shared": () => ({ sessions }) });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "shared-all-"));
+  const r = await cli(["sessions", "shared", "all", "--url", s.url, "--token", "k"], { cwd: home });
+  const j = await cli(["sessions", "shared", "all", "--json", "--url", s.url, "--token", "k"], { cwd: home });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /acme\/web — 3 new since you last looked from Bijan, Ana · revision 3/);
+  assert.match(r.out, /mine\/desk \(this team\) — Sara's turn is running/);
+  assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("[\n"), j.out.lastIndexOf("]") + 1)), sessions);
+});
+
+test("shared (FOL-688): reading the history is a look, and who joined is listed", async () => {
+  const s = await serve({
+    "/v1/me": () => ME,
+    "GET /v1/workspaces/desk/shared-agent": () => ({ ...STATE([]), members: [{ by: "Ana", mine: false, at: "a" }, { by: "me@x.io", mine: true, at: "b" }] }),
+    "POST /v1/workspaces/desk/shared-agent/seen": () => ({ ok: true, joined: false, joinedAt: null, seenBefore: null }),
+  });
+  const r = await at(s.url, "sessions", "shared", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /joined: Ana, you/);
+  const look = s.seen.find((x) => x.method === "POST" && x.url === "/v1/workspaces/desk/shared-agent/seen");
+  assert.ok(look, "a look was marked");
+  assert.deepEqual(JSON.parse(look!.body), {}, "reading is a look, not a join");
+});

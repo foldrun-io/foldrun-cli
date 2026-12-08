@@ -12,9 +12,10 @@ const ok = { enabled: true, headless: false, interactive: true, hasHistory: true
 
 test("fire time: ttl - 5 min, half of a short ttl", () => {
   assert.equal(IDLE_COMPACT_TOKENS, 20_000);
-  assert.equal(idleFireAt(1000, CACHE_TTL_MS), 1000 + 55 * MIN);
+  assert.equal(idleFireAt(1000, CACHE_TTL_MS), 1000 + 3.5 * MIN, "five minutes: a minute and a half before it");
+  assert.equal(idleFireAt(1000, 60 * MIN), 1000 + 55 * MIN);
   assert.equal(idleFireAt(1000, 10 * MIN), 1000 + 5 * MIN);
-  assert.equal(idleFireAt(1000, 4000), 3000);
+  assert.equal(idleFireAt(1000, 4000), 1000 + 4000 - 1500, "a test's 4 s: a margin of a quarter, one and a half of it before");
   assert.equal(idleTtlMs({ FOLDRUN_CODE_CACHE_TTL_MS: "4000" }), 4000);
   assert.equal(idleTtlMs({}), CACHE_TTL_MS);
 });
@@ -22,12 +23,12 @@ test("fire time: ttl - 5 min, half of a short ttl", () => {
 test("delay: from now, 0 when due, null when expired, done, small or unmeasured", () => {
   const m = { at: 10_000 };
   const tokens = 30_000;
-  assert.equal(idleDelay({ measure: m, tokens, now: 10_000, ttlMs: 4000 }), 2000);
+  assert.equal(idleDelay({ measure: m, tokens, now: 10_000, ttlMs: 4000 }), 2500);
   assert.equal(idleDelay({ measure: m, tokens, now: 12_500, ttlMs: 4000 }), 0);
   assert.equal(idleDelay({ measure: m, tokens, now: 14_000, ttlMs: 4000 }), null);
   assert.equal(idleDelay({ measure: m, tokens, now: 10_000, ttlMs: 4000, doneFor: 10_000 }), null);
   assert.equal(idleDelay({ measure: m, tokens: 19_999, now: 10_000, ttlMs: 4000 }), null);
-  assert.equal(idleDelay({ measure: m, tokens: 20_000, now: 10_000, ttlMs: 4000 }), 2000);
+  assert.equal(idleDelay({ measure: m, tokens: 20_000, now: 10_000, ttlMs: 4000 }), 2500);
   assert.equal(idleDelay({ measure: null, tokens, now: 0, ttlMs: 4000 }), null);
 });
 
@@ -675,4 +676,22 @@ test("lock loops (4): the budget is checked before every later attempt", async (
     assert.equal(ran, false);
     assert.equal(calls, 1, "one attempt only");
   }
+});
+
+test("the summary kept aside is offered only after the cache really expired, on the conversation it summarised, at a terminal (6 Dec 2026)", async () => {
+  const { asideOffer, asideQuestion, asideChoice } = await import("../src/code-idle-compact.mjs");
+  const aside = { text: "what we did", heldHash: "h1", at: 10 * MIN };
+  const base = { aside, hash: "h1", now: 16 * MIN, ttlMs: 5 * MIN, interactive: true };
+  assert.equal(asideOffer(base), true);
+  assert.equal(asideOffer({ ...base, now: 14 * MIN }), false, "back before the summary's own call let the cache go: nothing asked");
+  assert.equal(asideOffer({ ...base, hash: "h2" }), false, "the conversation moved on: the summary is not of it");
+  assert.equal(asideOffer({ ...base, interactive: false }), false);
+  assert.equal(asideOffer({ ...base, aside: null }), false);
+  const q = asideQuestion({ minutes: 12, fullTokens: 120_000, fullCost: "$0.36", summaryTokens: 9_000, summaryCost: "$0.03" });
+  assert.match(q[0], /^back after 12 min: the cache has expired, so this message reads the conversation again — about 120k tokens \(~\$0\.36\)\.$/);
+  assert.match(q[1], /about 9k tokens \(~\$0\.03\)/);
+  assert.equal(asideChoice("s"), "summary");
+  assert.equal(asideChoice(" Summary "), "summary");
+  assert.equal(asideChoice(""), "continue", "Enter keeps the conversation");
+  assert.equal(asideChoice("no"), "continue");
 });

@@ -6,8 +6,8 @@
 // src/koder-args.mjs, applied by bin/foldrun.mjs. The work itself is done by bin/foldrun.mjs, in this process, so the two can never
 // drift; it is told it runs as koder (no rename notice, help spelled `koder`).
 //
-// Only `--version` is answered here, and it names foldrun, so this koder is easy to tell apart from
-// another program of the same name on PATH.
+// Only `--version` is answered here, and it names the brand (foldrun, or CloudAgent on a CloudAgent
+// computer), so this koder is easy to tell apart from another program of the same name on PATH.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -15,6 +15,9 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// KODER_TOKEN, KODER_URL … are koder's names for FOLDRUN_TOKEN, FOLDRUN_URL … (src/brand-words.mjs): folded
+// before anything here reads the environment (bin/foldrun.mjs folds again; a second fold finds nothing).
+(await import("../src/brand-words.mjs")).foldKoderEnv(process.env);
 const args = process.argv.slice(2);
 
 if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
@@ -35,7 +38,14 @@ if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
   } catch {
     /* the installed number */
   }
-  console.log(`koder (foldrun) ${v}`.trim());
+  // The brand it belongs to (KODER_SITE, else the saved site; offline): a CloudAgent computer reads CloudAgent.
+  let brand = "foldrun";
+  try {
+    brand = (await import("../src/site.mjs")).wordsBrand().name;
+  } catch {
+    /* foldrun's */
+  }
+  console.log(`koder (${brand}) ${v}`.trim());
   process.exit(0);
 }
 

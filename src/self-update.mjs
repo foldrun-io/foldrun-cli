@@ -85,6 +85,83 @@ export function setAutoUpdate(/** @type {boolean} */ on, env = process.env) {
   writeJsonOrThrow(settingFile(env), { ...readJson(settingFile(env)), auto: on });
 }
 
+// ------------------------------------------------------------- where releases come from
+//
+// npm's registry (`foldrun@latest`), unless this copy was installed from a site's own package
+// (cloudagent.ir/install.sh, owner 6 Dec 2026: npm is unreliable from Iran, and its package name is
+// foldrun's): the installer writes install.json in the config folder, { source, prefix }, and the
+// daily check then follows that same source — its koder.json names the version, the file and its
+// sha256 (scripts/bundle.mjs), and the file is installed offline, every dependency inside it.
+// A source is used only when it is in UPDATE_SOURCES (a written file cannot send koder elsewhere);
+// FOLDRUN_TEST_UPDATE_SOURCE adds a loopback one, for the tests.
+
+/** The sites a bundle install may update from. */
+export const UPDATE_SOURCES = Object.freeze(["https://cloudagent.ir/koder"]);
+const LOOPBACK_SOURCE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/[A-Za-z0-9/_-]*$/;
+const installFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).config), "install.json");
+
+/** What the installer recorded, when it names an approved source: { source, prefix? }; else null (npm). */
+export function bundleInstall(env = process.env, pkgRoot = PKG_ROOT) {
+  const j = readJson(installFile(env));
+  const source = typeof j.source === "string" ? j.source.replace(/\/+$/, "") : "";
+  const test = env.FOLDRUN_TEST_UPDATE_SOURCE;
+  const ok = UPDATE_SOURCES.includes(source) || (typeof test === "string" && test.replace(/\/+$/, "") === source && LOOPBACK_SOURCE.test(source));
+  if (!ok || typeof j.prefix !== "string" || !path.isAbsolute(j.prefix)) return null;
+  // The record is the copy the installer put in its prefix: another copy on this computer (an npm global
+  // one) sharing the config folder keeps updating from npm (Codex).
+  const prefix = j.prefix;
+  if (![path.join(prefix, "lib", "node_modules", "foldrun"), path.join(prefix, "node_modules", "foldrun")].some((d) => copyId(d) === copyId(pkgRoot))) return null;
+  // And the copy there is still the site's package (scripts/bundle.mjs marks it), not npm's put over it (Codex).
+  if (!fs.existsSync(path.join(pkgRoot, "koder-bundle.json"))) return null;
+  return { source, prefix };
+}
+
+/** Where release notes and errors say a version comes from: the source's host, or npm. */
+export const sourceName = (env = process.env) => {
+  const b = bundleInstall(env);
+  return b ? new URL(b.source).host : "npm";
+};
+
+/** A small script node runs to fetch one URL: no redirect followed (the site answers itself), a size
+ *  limit counted as the bytes arrive (Codex), bytes to a file (printing their sha256) or text to stdout. */
+const FETCH_ONE = `const [url, out, max] = process.argv.slice(1);
+const res = await fetch(url, { redirect: "error", headers: { accept: out ? "application/octet-stream" : "application/json" } });
+if (res.status !== 200) { console.error("HTTP " + res.status + " from " + new URL(url).host); process.exit(1); }
+const fs = await import("node:fs"), hash = (await import("node:crypto")).createHash("sha256");
+const fd = out ? fs.openSync(out, "wx", 0o600) : null;
+const parts = [];
+let size = 0;
+for await (const chunk of res.body ?? []) {
+  size += chunk.length;
+  if (size > Number(max)) { console.error("too large"); if (fd !== null) { fs.closeSync(fd); fs.rmSync(out, { force: true }); } process.exit(1); }
+  if (fd !== null) { fs.writeSync(fd, chunk); hash.update(chunk); } else parts.push(chunk);
+}
+if (fd !== null) { fs.closeSync(fd); console.log(hash.digest("hex")); }
+else process.stdout.write(Buffer.concat(parts).toString("utf8"));`;
+
+/** GET `url` in a child (this module is synchronous), bounded; to `out` when given. */
+function fetchOne(/** @type {string} */ url, /** @type {string} */ out, /** @type {number} */ max, /** @type {number} */ timeoutMs) {
+  /** @type {NodeJS.ProcessEnv} */
+  const clean = {};
+  for (const [k, v] of Object.entries(process.env)) if (!/^FOLDRUN_/i.test(k)) clean[k] = v;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", FETCH_ONE, url, out, String(max)], { encoding: "utf8", cwd: os.homedir(), timeout: timeoutMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: clean });
+  if (r.status !== 0 || r.error) return { ok: false, out: "", err: (String(r.stderr || r.error?.message || `exit ${r.status}`).trim().split("\n").pop() ?? "").slice(0, 300) };
+  return { ok: true, out: String(r.stdout ?? "").trim(), err: "" };
+}
+
+/** The source's koder.json, checked: { version, file, sha256 }, or { error }. */
+export function bundleManifest(/** @type {string} */ source) {
+  const got = fetchOne(`${source}/koder.json`, "", 64 * 1024, 30_000);
+  if (!got.ok) return { error: got.err || "no answer" };
+  try {
+    const j = JSON.parse(got.out);
+    if (!VERSION.test(String(j.version)) || j.file !== `koder-${j.version}.tgz` || !/^[0-9a-f]{64}$/.test(String(j.sha256))) return { error: `${new URL(source).host} answered something that is not a release` };
+    return { version: String(j.version), file: String(j.file), sha256: String(j.sha256) };
+  } catch {
+    return { error: `${new URL(source).host} answered something that is not a release` };
+  }
+}
+
 /** Set by the global copy for the staged one it hands over to. */
 export const HANDED_OVER = "FOLDRUN_HANDED_OVER_FROM";
 
@@ -235,7 +312,12 @@ export const notOnBun = (r) =>
 export const NOT_ON_BUN = "does not run on Bun";
 
 /** The way out after a failed update: by hand, or — when the release does not run on Bun — one that does. */
-export const failedFix = (/** @type {string} */ error, /** @type {string} */ running) => (String(error).includes(NOT_ON_BUN) ? bunInstall(running) : "npm i -g foldrun@latest installs it by hand");
+export const failedFix = (/** @type {string} */ error, /** @type {string} */ running, env = process.env, pkgRoot = PKG_ROOT) => {
+  if (String(error).includes(NOT_ON_BUN)) return bunInstall(running);
+  // A copy the site installed is put right by the site's installer, never npm's (that would replace it, Codex).
+  const b = bundleInstall(env, pkgRoot);
+  return b ? `the installer at ${new URL(b.source).origin}/install.sh installs it by hand` : "npm i -g foldrun@latest installs it by hand";
+};
 
 /** How to install a release that runs on Bun: this one (which does, since it runs there) or newer — never just "@latest", which could be an older one (Codex). */
 export const bunInstall = (/** @type {string} */ v) => `npm i -g foldrun@${v} (or a newer release) installs one that does`;
@@ -566,6 +648,8 @@ function npm(/** @type {string[]} */ args, /** @type {number} */ timeoutMs, env 
  *  a version a project pins in its own node_modules). */
 export function isGlobalInstall(pkgRoot = PKG_ROOT, env = process.env) {
   if (!npmShaped(pkgRoot)) return false;
+  // A site's installer may have used a prefix of its own (npm's global folder was not writable).
+  if (bundleInstall(env, pkgRoot)) return true;
   const root = npm(["root", "-g"], 20_000, env);
   if (!root.ok || !root.out) return false;
   return copyId(path.join((root.out.split("\n").pop() ?? "").trim(), "foldrun")) === copyId(pkgRoot);
@@ -680,15 +764,34 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
     if (!says(final)) return `${version} is on disk but does not answer as foldrun ${version}`;
   } else {
     const tmp = path.join(root, `.staging-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
+    /** @type {string | null} */
+    let downloaded = null;
     try {
       fs.mkdirSync(tmp, { mode: 0o700 });
-      const got = npm(["install", "--prefix", tmp, "--ignore-scripts", "--no-save", "--no-package-lock", `foldrun@${version}`], 5 * 60_000, env);
+      const b = bundleInstall(env, pkgRoot);
+      let spec = `foldrun@${version}`;
+      if (b) {
+        // The site's own package: koder.json again (the version asked for, its file and sha256), the file
+        // fetched and checked, then installed with no registry at all.
+        const m = bundleManifest(b.source);
+        if ("error" in m) return m.error;
+        if (m.version !== version) return `${new URL(b.source).host} now offers ${m.version}, not ${version}`;
+        // Beside the staging folder, not in it: the folder becomes the version, and the archive must not stay (Codex).
+        const file = path.join(root, `.download-${process.pid}-${m.file}`);
+        downloaded = file;
+        const got = fetchOne(`${b.source}/${m.file}`, file, 200 * 1024 * 1024, 10 * 60_000);
+        if (!got.ok) return got.err || "the download failed";
+        if (got.out !== m.sha256) return `the download from ${new URL(b.source).host} does not match its sha256`;
+        spec = file;
+      }
+      const got = npm(["install", "--prefix", tmp, "--ignore-scripts", "--no-save", "--no-package-lock", ...(b ? ["--offline"] : []), spec], 5 * 60_000, env);
       if (!got.ok) return got.err || "npm install failed";
       if (!startsHere(binOf(tmp))) return `${version} ${NOT_ON_BUN}`;
       if (!says(tmp)) return `the installed copy does not answer as foldrun ${version}`;
       fs.renameSync(tmp, final);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+      if (downloaded) fs.rmSync(downloaded, { force: true });
     }
   }
   const was = readJson(activeFile(env, pkgRoot));
@@ -740,12 +843,15 @@ function checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun }) 
     const now = new Date().toISOString();
     const prev = readState(env, pkgRoot);
     const save = (/** @type {Record<string, any>} */ s) => writeState(s, env, pkgRoot);
-    const view = npm(["view", "foldrun@latest", "version"], 30_000, env);
+    const b = bundleInstall(env, pkgRoot);
+    const m = b ? bundleManifest(b.source) : null;
+    const view = m ? ("error" in m ? { ok: false, out: "", err: m.error } : { ok: true, out: m.version, err: "" }) : npm(["view", "foldrun@latest", "version"], 30_000, env);
     if (!view.ok) {
       if (install) save({ ...prev, checkedAt: now });
       return { did: "unreachable", error: view.err };
     }
     const latest = (view.out.split("\n").pop() ?? "").trim();
+    if (!VERSION.test(latest)) return { did: "unreachable", error: "no version in the answer" };
     // Measured against what runs here: the newer of the caller and the
     // active version, read under the lock — an npm answer that moved back,
     // or a caller on an older copy, never rolls the active one back (Codex).

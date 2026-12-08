@@ -12,6 +12,250 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.7.0] — 2026-12-08
+
+### New in the public API
+
+- `foldrun signup waitlist`
+
+- feat(cli): signup status shows places left; signup waitlist <email> (FOL-534) ([88d4645](https://github.com/foldrun-io/foldrun-cli/commit/88d4645))
+
+## [53.6.1] — 2026-12-08
+
+### docs
+
+- sync the bundled docs (mobile number sign-in) (#671) ([f768167](https://github.com/foldrun-io/foldrun-cli/commit/f768167))
+
+## [53.6.0] — 2026-12-08
+
+### New in the public API
+
+- `foldrun workspace repo`
+- `foldrun team git`
+- the `--branch` flag
+- the `--existing` flag
+
+- feat(cli): team git and workspace repo — a team's GitHub/GitLab connections, a project's linked repository (FOL-767 part B) (#669) ([3124f4b](https://github.com/foldrun-io/foldrun-cli/commit/3124f4b))
+
+## [53.5.0] — 2026-12-08
+
+- feat(me): foldrun me sign-ins lists your GitHub/GitLab sign-in links (#666) ([865ef50](https://github.com/foldrun-io/foldrun-cli/commit/865ef50))
+
+### docs
+
+- sync the passkey routes and sign-in from foldrun-docs (#668) ([ad917d3](https://github.com/foldrun-io/foldrun-cli/commit/ad917d3))
+
+## [53.4.0] — 2026-12-08
+
+- feat(sessions): who joined, and what is new since you last looked, in koder and sessions shared (FOL-688) (#665) ([a6e8e15](https://github.com/foldrun-io/foldrun-cli/commit/a6e8e15))
+- feat(login): `foldrun login --with github|gitlab` — GitHub's or GitLab's device sign-in (FOL-539) (#663) ([6c01a35](https://github.com/foldrun-io/foldrun-cli/commit/6c01a35))
+
+### deps
+
+- @foldrun/core 47.6.0 ([da24899](https://github.com/foldrun-io/foldrun-cli/commit/da24899))
+
+## [53.3.0] — 2026-12-08
+
+### feat
+
+- join another team's shared session with your own sign-in; /sessions shared lists every one you joined (FOL-689) (#661) ([3b562ca](https://github.com/foldrun-io/foldrun-cli/commit/3b562ca))
+
+## [53.2.8] — 2026-12-07
+
+### deps
+
+- @foldrun/core 47.5.2 ([30c3792](https://github.com/foldrun-io/foldrun-cli/commit/30c3792))
+
+## [53.2.7] — 2026-12-07
+
+- build(deps): bump the actions group with 2 updates (#656) ([884aa8c](https://github.com/foldrun-io/foldrun-cli/commit/884aa8c))
+
+### deps
+
+- @foldrun/core 47.5.1 ([491d0cf](https://github.com/foldrun-io/foldrun-cli/commit/491d0cf))
+
+## [53.2.6] — 2026-12-07
+
+### docs
+
+- sync from foldrun-docs (instructions:write, project instructions locked) (#657) ([cfeea7b](https://github.com/foldrun-io/foldrun-cli/commit/cfeea7b))
+
+## [53.2.5] — 2026-12-07
+
+### deps
+
+- @foldrun/core 47.5.0 ([bcd9726](https://github.com/foldrun-io/foldrun-cli/commit/bcd9726))
+
+### docs
+
+- bundled pages synced with foldrun-docs (api, cli, team-and-access) (#654) ([f6170d4](https://github.com/foldrun-io/foldrun-cli/commit/f6170d4))
+
+## [53.2.4] — 2026-12-07
+
+### docs
+
+- sync bundled docs (team-and-access.md, docs #172) ([b166ad2](https://github.com/foldrun-io/foldrun-cli/commit/b166ad2))
+
+## [53.2.3] — 2026-12-06
+
+### docs
+
+- bundled api.md synced with foldrun-docs (#650) ([00a7c14](https://github.com/foldrun-io/foldrun-cli/commit/00a7c14))
+
+## [53.2.2] — 2026-12-06
+
+- fix(code): a turn that threw keeps its reason in the saved conversation (FOL-361) ([d4269ac](https://github.com/foldrun-io/foldrun-cli/commit/d4269ac))
+- test(pty): a typed write that meets a killed child's closed input is not an uncaught EPIPE ([7567168](https://github.com/foldrun-io/foldrun-cli/commit/7567168))
+- fix(release): the site package drops `overrides` before packing (npm 11 EBUNDLEOVERRIDE failed 53.1.0's koder files) ([1577c46](https://github.com/foldrun-io/foldrun-cli/commit/1577c46))
+- test(cli-account): no ts-expect-error for guide.mjs, it has declarations ([f1be1b2](https://github.com/foldrun-io/foldrun-cli/commit/f1be1b2))
+- fix(deploy): the account AGENTS.md is never replaced unasked; a folder holding only the CLI's block sends nothing (FOL-328) ([f84bbd4](https://github.com/foldrun-io/foldrun-cli/commit/f84bbd4))
+
+### deps
+
+- @foldrun/core 47.4.0 ([1ce65c3](https://github.com/foldrun-io/foldrun-cli/commit/1ce65c3))
+
+### docs
+
+- bundled koder.md synced with foldrun-docs ([7dbec56](https://github.com/foldrun-io/foldrun-cli/commit/7dbec56))
+- bundled koder.md synced with foldrun-docs ([5736d82](https://github.com/foldrun-io/foldrun-cli/commit/5736d82))
+
+### test
+
+- decode the core URL as doctor does (fileURLToPath) (Codex) ([fda6893](https://github.com/foldrun-io/foldrun-cli/commit/fda6893))
+- the CloudAgent surfaces test masks the core path doctor prints (CI's sibling …/foldrun-core failed dev-deploy) ([0ac3961](https://github.com/foldrun-io/foldrun-cli/commit/0ac3961))
+
+## [53.2.1] — 2026-12-06
+
+### deps
+
+- @foldrun/core 47.2.0 ([56859d9](https://github.com/foldrun-io/foldrun-cli/commit/56859d9))
+
+## [53.2.0] — 2026-12-06
+
+- feat(koder): the session box — one wide box, always on the screen ([61e5ead](https://github.com/foldrun-io/foldrun-cli/commit/61e5ead))
+
+### docs
+
+- sync from foldrun-docs main (api.md) ([bb6af78](https://github.com/foldrun-io/foldrun-cli/commit/bb6af78))
+
+## [53.1.0] — 2026-12-06
+
+- fix(koder): Codex round 9 of slice D ([fa98221](https://github.com/foldrun-io/foldrun-cli/commit/fa98221))
+- fix(koder): Codex round 8 of slice D ([844369a](https://github.com/foldrun-io/foldrun-cli/commit/844369a))
+- fix(koder): Codex round 7 of slice D ([16bd7cc](https://github.com/foldrun-io/foldrun-cli/commit/16bd7cc))
+- fix(koder): Codex round 6 of slice D: brand an allow-list of commands, not the rest ([1f675ae](https://github.com/foldrun-io/foldrun-cli/commit/1f675ae))
+- fix(koder): Codex round 5 of slice D ([61a60d2](https://github.com/foldrun-io/foldrun-cli/commit/61a60d2))
+- fix(koder): Codex round 4 of slice D ([defde90](https://github.com/foldrun-io/foldrun-cli/commit/defde90))
+- fix(koder): Codex round 3 of slice D ([a402710](https://github.com/foldrun-io/foldrun-cli/commit/a402710))
+- fix(koder): Codex round 2 of slice D ([0528547](https://github.com/foldrun-io/foldrun-cli/commit/0528547))
+- fix(koder): Codex review of slice D ([3db1394](https://github.com/foldrun-io/foldrun-cli/commit/3db1394))
+- feat(koder): CloudAgent in koder: its API, its words, its own installer and update (slice D) ([ced0707](https://github.com/foldrun-io/foldrun-cli/commit/ced0707))
+
+### koder
+
+- session messages and dropped-file lines go through the brand sweep (marks reached the prompt); module ceilings for brand-words ([e8e989e](https://github.com/foldrun-io/foldrun-cli/commit/e8e989e))
+- the Windows site installer runs in a child scope, so irm | iex leaves the caller's error policy alone (Codex, site #3) ([c330494](https://github.com/foldrun-io/foldrun-cli/commit/c330494))
+- Codex round 10 — npm.cmd in the Windows installer; /update names the real source and the site's installer ([05e0256](https://github.com/foldrun-io/foldrun-cli/commit/05e0256))
+
+### test
+
+- doctor's `foldrun code` fallback is on the allow-list (CI has no koder on PATH) ([a1cda35](https://github.com/foldrun-io/foldrun-cli/commit/a1cda35))
+
+## [53.0.1] — 2026-12-06
+
+### deps
+
+- @foldrun/core 47.1.0 ([b8dc7df](https://github.com/foldrun-io/foldrun-cli/commit/b8dc7df))
+
+## [53.0.0] — 2026-12-06
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 47.0.0, a new major. (56dccfa)
+
+### New in the public API
+
+- `foldrun account connections`
+- `foldrun workspace connections`
+- the `--in` flag
+
+- fix(cli): connections --in refuses a project not in the answer ([3e33cc7](https://github.com/foldrun-io/foldrun-cli/commit/3e33cc7))
+- feat(cli): workspace connections and account connections (--in: the ways in) ([49a0e20](https://github.com/foldrun-io/foldrun-cli/commit/49a0e20))
+
+### deps
+
+- @foldrun/core 47.0.0 ([56dccfa](https://github.com/foldrun-io/foldrun-cli/commit/56dccfa))
+
+### test
+
+- run cli-connections in npm test ([438299e](https://github.com/foldrun-io/foldrun-cli/commit/438299e))
+
+## [52.0.0] — 2026-12-06
+
+### Breaking changes
+
+- /model fast|default|max and model: fast|default|max in an (69365a6)
+
+- fix(model): Codex r6 on the CLI slice — a quote inside a one-line flow value sends the block to the parser; no shortcut past it (FOL-753) ([c5b2e78](https://github.com/foldrun-io/foldrun-cli/commit/c5b2e78))
+- fix(model): Codex r5 on the CLI slice — the parser-free read only for a wholly plain frontmatter block (FOL-753) ([02f381e](https://github.com/foldrun-io/foldrun-cli/commit/02f381e))
+- fix(model): Codex r4 on the CLI slice — flow style, BOM, numbers and dates read as YAML does; the coder migration changes one line only (FOL-753) ([4c5e63f](https://github.com/foldrun-io/foldrun-cli/commit/4c5e63f))
+- fix(model): Codex r3 on the CLI slice — the usual model: line without a parser, anything else as YAML reads it; a coder migration only when the file reads the same but for model: (FOL-753) ([5f54002](https://github.com/foldrun-io/foldrun-cli/commit/5f54002))
+- feat(koder): ↑/↓ move between the lines of a message in the prompt (#634) ([ed43813](https://github.com/foldrun-io/foldrun-cli/commit/ed43813))
+- fix(model): Codex r2 on the CLI slice — model: read as YAML reads it (plain line without a parser), pins looked up as their id, Enter on the ticked family writes nothing (FOL-753) ([05c3778](https://github.com/foldrun-io/foldrun-cli/commit/05c3778))
+- fix(model): Codex r1 on the CLI slice — one retired-word check everywhere a model goes out, strict coder migration, pins checked as their id (FOL-753) ([30c8208](https://github.com/foldrun-io/foldrun-cli/commit/30c8208))
+- feat(koder): idle compaction keeps its summary aside; back after the cache expired, you choose (#632) ([56ff7a8](https://github.com/foldrun-io/foldrun-cli/commit/56ff7a8))
+
+### docs
+
+- sync (FOL-753 docs #157, #158) ([02ebca6](https://github.com/foldrun-io/foldrun-cli/commit/02ebca6))
+- sync (FOL-753 cli.md examples) ([a78e973](https://github.com/foldrun-io/foldrun-cli/commit/a78e973))
+
+### model
+
+- koder and the CLI name models by family — sonnet, opus, fable, haiku; fast/default/max refused (FOL-753) ([69365a6](https://github.com/foldrun-io/foldrun-cli/commit/69365a6))
+
+## [51.8.0] — 2026-12-06
+
+### New in the public API
+
+- the `--ids` flag
+
+- feat(koder): status line shows what each request cost, from the platform (#631) ([5bd496d](https://github.com/foldrun-io/foldrun-cli/commit/5bd496d))
+- fix(code): status line prices a cloud run on several models, and calls another provider's price its list price ([70254fd](https://github.com/foldrun-io/foldrun-cli/commit/70254fd))
+- feat(code): the status line stays under the input line during a turn, shows koder's cost, settings run mid-turn; cache five minutes ([90f7ea1](https://github.com/foldrun-io/foldrun-cli/commit/90f7ea1))
+
+### deps
+
+- @foldrun/core 45.3.0 ([9c65b32](https://github.com/foldrun-io/foldrun-cli/commit/9c65b32))
+
+### koder status line
+
+- cache share, koder cost vs Claude Code's prices, what runs now ([d59035d](https://github.com/foldrun-io/foldrun-cli/commit/d59035d))
+
+## [51.7.1] — 2026-12-06
+
+### docs
+
+- sync — State on the team sidebar (foldrun-docs #148) ([e267236](https://github.com/foldrun-io/foldrun-cli/commit/e267236))
+
+## [51.7.0] — 2026-12-05
+
+- fix(code): a CR LF cut across two reads stays one Return, not Ctrl+J (Codex) ([138f395](https://github.com/foldrun-io/foldrun-cli/commit/138f395))
+- fix(code): every new-line key in a read, the text after it kept on the new line; the bell when ask_person shows a choice list (Codex) ([cd06760](https://github.com/foldrun-io/foldrun-cli/commit/cd06760))
+- fix(code): a new-line key's text goes through the prompt's UTF-8 decoder; one typing pause before a question's bell (Codex) ([30e14c2](https://github.com/foldrun-io/foldrun-cli/commit/30e14c2))
+- fix(code): a new-line key joined with the text before it in one read; the bell on the questions that hold a turn through promptVisible (Codex) ([f2382cb](https://github.com/foldrun-io/foldrun-cli/commit/f2382cb))
+- feat(code): Option+Enter starts a new line, the bell rings when a turn waits on you, a fresh start names the last conversation ([dfae8db](https://github.com/foldrun-io/foldrun-cli/commit/dfae8db))
+
+### deps
+
+- @foldrun/core 45.2.0 (FOL-740 failure classes, hooks editable) ([c157c93](https://github.com/foldrun-io/foldrun-cli/commit/c157c93))
+
+## [51.6.1] — 2026-12-05
+
+### docs
+
+- bundle the docs change about a suspension or pause holding gateway keys ([edbde60](https://github.com/foldrun-io/foldrun-cli/commit/edbde60))
+
 ## [51.6.0] — 2026-12-05
 
 - test(light): after-turn module ceiling 83 -> 84 for core's output spool (45.1.0) ([f72b3f9](https://github.com/foldrun-io/foldrun-cli/commit/f72b3f9))

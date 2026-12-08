@@ -225,6 +225,8 @@ test("a session on a terminal: /help, !command sent with the next message, a pas
 test("the status line under the prompt (FOL-269): the conversation, its id and where it runs, broken between fields on a narrow screen; /status line off hides it, for the person", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  // The session box off: this is the status line's own test (the box is tests/cli-code-box.test.ts).
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ box: false }));
   const s = await platform();
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", FOLDRUN_NO_TICKER: "1", COLUMNS: "200", NO_COLOR: "1" });
   try {
@@ -547,7 +549,7 @@ test("a working frame is one write: its text made safe as the guard makes it, on
 test("/model: shows the agent's model; /model max changes its file's model: line, with the version it read", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  let file = '---\nname: coder\n"model": default # cheap\neffort: medium\n---\n\nYou code.\n';
+  let file = '---\nname: coder\n"model": sonnet # cheap\neffort: medium\n---\n\nYou code.\n';
   const puts: Array<{ content: string; ifMatch: unknown }> = [];
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -566,31 +568,35 @@ test("/model: shows the agent's model; /model max changes its file's model: line
     let at = await t.until(/\w ❯ /);
     // The picker: the file's model ticked, Esc keeps it, nothing written.
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/Choose a model[\s\S]*1\. Default[^\n]*✔[\s\S]*Esc to cancel/, at);
+    at = await t.until(/Choose a model[\s\S]*1\. Sonnet[^\n]*✔[\s\S]*Esc to cancel/, at);
     t.send("\x1b");
-    at = await t.until(/kept Default \(Sonnet\)/, at);
+    at = await t.until(/kept Sonnet/, at);
     assert.equal(puts.length, 0);
     at = await t.until(/\w ❯ /, at);
     t.send("/model max\r");
-    at = await t.until(/Max \(Opus\) from your next message/, at);
+    at = await t.until(/"max" is no longer a model name — name the model: `opus`/, at);
+    assert.equal(puts.length, 0, "a retired word is refused, nothing written (FOL-753)");
+    at = await t.until(/\w ❯ /, at);
+    t.send("/model Opus\r");
+    at = await t.until(/Opus from your next message/, at);
     assert.equal(puts.length, 1);
     assert.equal(puts[0]!.ifMatch, "sha-0", "written over exactly what was read");
-    assert.match(puts[0]!.content, /^model: max # cheap$/m, "a quoted key is the same key: replaced, not added beside");
+    assert.match(puts[0]!.content, /^model: opus # cheap$/m, "a quoted key is the same key: replaced, not added beside");
     assert.equal((puts[0]!.content.match(/model/g) ?? []).length, 1);
     assert.match(puts[0]!.content, /^effort: medium$/m, "the rest of the file as it was");
     at = await t.until(/\w ❯ /, at);
-    t.send("/model max\r");
-    at = await t.until(/already max/, at);
-    // ↓ then Enter in the picker: Max is ticked now, the next one is Fast.
+    t.send("/model opus\r");
+    at = await t.until(/already opus/, at);
+    // ↓ then Enter in the picker: Opus is ticked now, the next one is Fable.
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/2\. Max[^\n]*✔[\s\S]*Esc to cancel/, at);
+    at = await t.until(/2\. Opus[^\n]*✔[\s\S]*Esc to cancel/, at);
     await new Promise((r) => setTimeout(r, 100));
     // An arrow cut across two reads, the rest with Enter in one: keys, not reads.
     t.send("\x1b");
     await new Promise((r) => setTimeout(r, 5));
     t.send("[B\r");
-    at = await t.until(/Fast \(Haiku\) from your next message/, at);
-    assert.match(puts.at(-1)!.content, /^model: fast # cheap$/m);
+    at = await t.until(/Fable from your next message/, at);
+    assert.match(puts.at(-1)!.content, /^model: fable # cheap$/m);
     t.send("/model bad name!\r");
     at = await t.until(/is not a model/, at);
     t.send("/quit\r");
@@ -697,7 +703,7 @@ test("/model second (FOL-418): another provider's model for tools: [debate, revi
 test("/model effort (FOL-256, FOL-263): the effort: line of the agent's file — a picker, from /model's list too, a level straight away, default takes the line out; /status names it", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  let file = "---\nname: coder\nmodel: default\n---\n\nYou code.\n";
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
   const puts: Array<{ content: string; ifMatch: unknown; message: string }> = [];
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -726,7 +732,7 @@ test("/model effort (FOL-256, FOL-263): the effort: line of the agent's file —
     assert.equal(puts.length, 1);
     assert.equal(puts[0]!.ifMatch, "sha-0", "written over exactly what was read");
     assert.match(puts[0]!.content, /^effort: high$/m);
-    assert.match(puts[0]!.content, /^model: default$/m, "the rest of the file as it was");
+    assert.match(puts[0]!.content, /^model: sonnet$/m, "the rest of the file as it was");
     assert.match(puts[0]!.message, /effort high/);
     at = await t.until(/\w ❯ /, at);
     t.send("/model effort HIGH\r");
@@ -750,20 +756,20 @@ test("/model effort (FOL-256, FOL-263): the effort: line of the agent's file —
     at = await t.until(/effort extra high from your next message/, at);
     assert.match(puts.at(-1)!.content, /^effort: xhigh$/m);
     // The cloud runner's reading: an alias is its level; /status reads the file as it is now.
-    file = "---\nname: coder\nmodel: default\neffort: extra-high # deep\n---\n\nYou code.\n";
+    file = "---\nname: coder\nmodel: sonnet\neffort: extra-high # deep\n---\n\nYou code.\n";
     at = await alone(t, "/status", at);
     at = await t.until(/effort\s+xhigh \(\/model effort changes it\)/, at);
     // A block scalar with a blank line in it goes whole.
-    file = "---\nname: coder\neffort: |-\n\n  high\nmodel: default\n---\n\nYou code.\n";
+    file = "---\nname: coder\neffort: |-\n\n  high\nmodel: sonnet\n---\n\nYou code.\n";
     t.send("/model effort default\r");
     at = await t.until(/the model's default from your next message/, at);
-    assert.equal(puts.at(-1)!.content, "---\nname: coder\nmodel: default\n---\n\nYou code.\n");
-    file = "---\nname: coder\nmodel: default\neffort: xhigh\n---\n\nYou code.\n";
+    assert.equal(puts.at(-1)!.content, "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n");
+    file = "---\nname: coder\nmodel: sonnet\neffort: xhigh\n---\n\nYou code.\n";
     // default: the line goes, the model decides.
     t.send("/model effort default\r");
     at = await t.until(/the model's default from your next message/, at);
     assert.doesNotMatch(puts.at(-1)!.content, /effort/);
-    assert.equal(puts.at(-1)!.content, "---\nname: coder\nmodel: default\n---\n\nYou code.\n");
+    assert.equal(puts.at(-1)!.content, "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n");
     t.send("/model effort extreme\r");
     at = await t.until(/"extreme" is not an effort — low, medium, high, xhigh, max, or default/, at);
     // /model thinking on|off is the summary, and points at /model effort.
@@ -780,7 +786,7 @@ test("/model effort (FOL-256, FOL-263): the effort: line of the agent's file —
 test("token hints (FOL-262): a new model, a break past the cache's life — each once, with the size and its cost; none while the cache is warm; /status tips off stops them; /status explain lists them", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  let file = "---\nname: coder\nmodel: default\n---\nYou code.\n";
+  let file = "---\nname: coder\nmodel: sonnet\n---\nYou code.\n";
   const big = { cache_read_input_tokens: 40_000 };
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -814,10 +820,10 @@ test("token hints (FOL-262): a new model, a break past the cache's life — each
     at = await t.until(/back after 0 min: the cache has expired, so this message reads the conversation again at full price — about 40\.1k tokens \(~\$0\.12\)[\s\S]*Done\./, at, 30_000);
     at = await t.until(/\w ❯ /, at);
     // Another model: once, with the size (its own price is not known before it answers).
-    t.send("/model fast\r");
+    t.send("/model haiku\r");
     at = await t.until(/another model has no cache of this conversation: your next message reads it all at full price — about 40\.1k tokens\. /, at);
     at = await t.until(/\w ❯ /, at);
-    t.send("/model default\r");
+    t.send("/model sonnet\r");
     at = await t.until(/\w ❯ /, at);
     // Off: no more, for you.
     t.send("/status tips off\r");
@@ -843,7 +849,7 @@ test("/model effort on this computer (FOL-256): the next turn's model call carri
   assert.equal(engine.ENGINE_FEATURES?.effort, true, "the core this CLI depends on sends an effort");
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  let file = "---\nname: coder\nmodel: default\neffort: low\n---\nYou code.\n";
+  let file = "---\nname: coder\nmodel: sonnet\neffort: low\n---\nYou code.\n";
   const asked: any[] = [];
   const turns = [
     () => sse([{ type: "text", text: "First." }]),
@@ -900,7 +906,7 @@ test("/model effort on this computer (FOL-256): the next turn's model call carri
 test("/model with the platform's list (23 Nov 2026): tiers say what they run, every model behind the proxy is offered, a provider's own id finds its catalogue id, an unknown one is refused with the nearest", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  let file = "---\nname: coder\nmodel: default\n---\n\nYou code.\n";
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
   const puts: Array<{ content: string }> = [];
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -919,10 +925,10 @@ test("/model with the platform's list (23 Nov 2026): tiers say what they run, ev
   try {
     let at = await t.until(/\w ❯ /);
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/3\. Fast\s+deepseek-chat[\s\S]*deepseek\/deepseek-chat\s+DeepSeek · \$0\.28\/\$0\.42 per M · in plan[\s\S]*Esc to cancel/, at);
+    at = await t.until(/4\. Haiku\s+deepseek-chat[\s\S]*deepseek\/deepseek-chat\s+DeepSeek · \$0\.28\/\$0\.42 per M · in plan[\s\S]*Esc to cancel/, at);
     assert.doesNotMatch(t.out().slice(-2000), /openai\/gpt-x/, "a model that cannot be had now is not offered");
     t.send("\x1b");
-    at = await t.until(/kept Default/, at);
+    at = await t.until(/kept Sonnet/, at);
     t.send("/model deepseek-chat\r");
     at = await t.until(/deepseek\/deepseek-chat from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: deepseek\/deepseek-chat$/m);
@@ -942,7 +948,7 @@ test("/model with the platform's list (23 Nov 2026): tiers say what they run, ev
 test("/model on the account's own key in the cloud: names go to its endpoint as written — no list, nothing refused", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  let file = "---\nname: coder\nmodel: default\n---\n\nYou code.\n";
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
   const puts: Array<{ content: string }> = [];
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -963,12 +969,15 @@ test("/model on the account's own key in the cloud: names go to its endpoint as 
     t.send("/model my-private-deployment\r");
     at = await t.until(/my-private-deployment from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: my-private-deployment$/m);
+    const before = puts.length;
     t.send("/model cheap\r");
-    at = await t.until(/from your next message/, at);
-    assert.match(puts.at(-1)!.content, /^model: cheap$/m, "a tier synonym the runner reads passes as written");
+    at = await t.until(/"cheap" is no longer a model name — name the model: `haiku`/, at);
     t.send("/model foldrun/fast\r");
-    at = await t.until(/Fast \(Haiku\) from your next message/, at);
-    assert.match(puts.at(-1)!.content, /^model: fast$/m, "the gateway's spelling is kept as the tier word");
+    at = await t.until(/"fast" is no longer a model name/, at);
+    assert.equal(puts.length, before, "retired words, in any spelling, write nothing (FOL-753)");
+    t.send("/model opus-5.5\r");
+    at = await t.until(/opus-5\.5 from your next message/, at);
+    assert.match(puts.at(-1)!.content, /^model: opus-5\.5$/m, "a pinned version as written");
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -980,7 +989,7 @@ test("/model on the account's own key in the cloud: names go to its endpoint as 
 test("/model in the cloud under a provider: block the project's AGENTS.md sets: names go as written, as the runner sends them there", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  let file = "---\nname: coder\nmodel: default\n---\n\nYou code.\n";
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
   const puts: Array<{ content: string }> = [];
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -1012,7 +1021,7 @@ test("/model in the cloud under a provider: block the project's AGENTS.md sets: 
 test("/model in the cloud on a key that cannot read the account's AGENTS.md: cannot tell, so the name is kept as written", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  let file = "---\nname: coder\nmodel: default\n---\n\nYou code.\n";
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
   const puts: Array<{ content: string }> = [];
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -1042,10 +1051,38 @@ test("/model in the cloud on a key that cannot read the account's AGENTS.md: can
   }
 });
 
-test("catalogModel: tier words pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {
+test("frontmatterModel reads model: as YAML does, without a parser for the usual line (FOL-753)", async () => {
+  const { frontmatterModel } = await import("../src/commands.mjs");
+  const read = (fm: string) => frontmatterModel(`---\n${fm}\n---\nYou code.\n`);
+  assert.equal(read("name: c\nmodel: sonnet\neffort: low"), "sonnet");
+  assert.equal(read('"model": opus # cheap'), "opus");
+  assert.equal(read("model: fast#v2"), "fast#v2", "a # without a space is part of the id");
+  assert.equal(read("model: fast\n\n  deployment"), "fast\ndeployment", "a continued value is read whole");
+  assert.equal(read("model: |-\n  opus-5.5"), "opus-5.5");
+  assert.equal(read("  name: c\n  model: opus"), "opus", "indented keys");
+  assert.equal(read("model: null"), null, "YAML null is unset");
+  assert.equal(read('model: "null"'), "null");
+  assert.equal(read("name: c"), null);
+  assert.equal(read("{name: c, model: opus}"), "opus", "flow style");
+  assert.equal(frontmatterModel("\uFEFF---\nmodel: opus\n---\n"), "opus", "a byte-order mark");
+  assert.equal(read("model: 42"), null, "a number is no model");
+  assert.equal(read("model: 2026-12-06"), null, "nor a date");
+  assert.equal(read('description: "one\nmodel: opus\nthree"'), null, "a line inside a quoted value is no key");
+  assert.equal(read("model: 1e3"), null);
+  assert.equal(read("model: 0b101"), null);
+  assert.equal(read('model: "4o"'), "4o", "a quoted id starting with a digit");
+  assert.equal(read('name: coder\nenv: {NOTE: "start}\nmodel: opus\nend: text"}'), null, "inside a quoted string of a flow map");
+  assert.equal(read('"mo\\u0064el": opus'), "opus", "an escaped key");
+});
+
+test("catalogModel: families and pins pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {
   const { catalogModel } = await import("../src/commands.mjs");
   const cat = { catalog: CATALOG.foldrunModels.catalog, tiers: {} };
-  assert.equal(catalogModel("max", cat), "max");
+  assert.equal(catalogModel("Opus", cat), "opus");
+  assert.equal(catalogModel("fable", cat), "fable");
+  assert.equal(catalogModel("opus-5.5", cat), "opus-5.5", "a listed pin, as written");
+  assert.throws(() => catalogModel("opus-4.1", cat), /not a model behind foldrun's proxy/, "an unlisted pin, as its full id would be");
+  assert.throws(() => catalogModel("max", cat), /not a model behind foldrun's proxy/, "a retired word is no family (FOL-753)");
   assert.equal(catalogModel("DeepSeek/deepseek-chat", cat), "deepseek/deepseek-chat");
   assert.equal(catalogModel("claude-opus-5-5", cat), "anthropic/claude-opus-5-5");
   assert.throws(() => catalogModel("mistral/large", cat), /not a model behind foldrun's proxy/);
@@ -1303,6 +1340,8 @@ test("typing during a turn: ←/→, Home/End, Ctrl-A/Ctrl-E, Backspace and Dele
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  // The status line off: it is drawn under the input during a turn, and this test reads the cursor's place on the input row.
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ statusLine: false, box: false }));
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", url, "--token", "k"], home, { TERM: "xterm-256color" });
   const pause = (ms = 150) => new Promise((r) => setTimeout(r, ms));
   /** The last whole frame drawn so far whose input line shows `typed`. */
@@ -1567,9 +1606,9 @@ test("local mode helpers: names, tiers, call summaries, inside the folder, the f
   assert.equal(projectNameFor("/x/2026 site"), "code-2026-site");
   assert.equal(projectNameFor("/x/___"), "code-project");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  assert.equal(localModelOf("fast"), "haiku");
+  assert.equal(localModelOf("haiku"), "haiku");
   assert.equal(localModelOf(null), "sonnet");
-  assert.equal(localModelOf("max"), "opus");
+  assert.equal(localModelOf("opus-5.5"), "opus-5.5", "the engine resolves a pin");
   assert.equal(localModelOf("claude-sonnet-5-5"), "claude-sonnet-5-5");
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-local-")));
   assert.equal(localCallSummary("Write", { file_path: path.join(d, "src/a.ts") }, d), "src/a.ts");
@@ -2004,7 +2043,7 @@ test("--local: foldrun's own agent; the sign-in is the model key, nothing made o
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: fast\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
@@ -2559,7 +2598,7 @@ for (const [code, title] of [["pro", "Pro"], ["starter", "Starter"]]) test(`--lo
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: FAST\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: HAIKU\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
     // The wallet cannot be read: the plan is asked all the same (Codex review).
     "GET /v1/billing/coding-plan": () => ({ plan: { plan: code, periodEnd: "2026-12-20T00:00:00Z", extraUsage: false }, allowance: { windows: [], extraUsage: false, room: true, freeAt: null } }),

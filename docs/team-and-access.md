@@ -11,7 +11,7 @@ whose supervisors cannot see what the agents did is not supervised.
 |---|---|
 | **viewer** | read everything — projects, runs and their output, files, history, usage |
 | **editor** | + edit files, upload, deploy (to a project that exists — a deploy that makes one is an admin's), push; run, stop, re-run, approve and promote runs; test tools |
-| **admin** | + create and delete projects; delete a run from history; write secrets and connect credentials; mint keys; invite, re-role and remove editors and viewers |
+| **admin** | + create and delete projects; delete a run from history; write secrets and connect credentials; mint keys; invite, re-role and remove editors and viewers; change the **instructions** (below) |
 | **owner** | + billing; make and unmake admins; transfer the account |
 
 There is exactly one owner: the account's creator until they transfer it.
@@ -23,6 +23,21 @@ promote peers is an owner with extra steps.
 
 A refused call answers `403` with the role that was needed.
 
+### Instructions are an admin's
+
+What the team or a project tells every agent and every coding agent is
+one permission, `instructions:write`, held by admins and the owner:
+
+- the account's `AGENTS.md` (`PUT /v1/account/agents-md`);
+- the text of a project's `AGENTS.md` (below);
+- the shared **library** — skills, knowledge, tools, hooks, scripts and the
+  rest of `library/`: creating, writing or deleting one, installing from the
+  gallery, and moving a project's file to shared.
+
+An editor still writes everything else in a project: its agents, flows,
+skills, knowledge and files. A refused call is a `403` that says admin is
+needed; the dashboard hides or greys out the controls.
+
 ### A project's policy is an admin's
 
 The keys in a project's `AGENTS.md` that set policy for the whole
@@ -32,10 +47,18 @@ project — `budget`, `compute`, `notify`, `network_enforce`, `telemetry`,
 flow's `a2a:`, which decides whether outside agents may call it ([A2A](a2a)) — need
 the **admin** role to change, whichever way the file is written: the
 project's settings, a save in the editor (`PUT …/source`), `foldrun deploy`,
-an import, or a restore to an older point. An editor still edits the rest of
-`AGENTS.md` — its prose and every other key — and may deploy, import or
-restore anything that leaves those keys as they are; a change to one of them
-is refused with a `403` that names the key, and nothing is written. Removing
+an import, or a restore to an older point. So does the **text of a
+project's `AGENTS.md`** (below the frontmatter): it is the project's
+instructions, which every agent and every coding agent on the project reads,
+so only an admin changes it. The block the CLI keeps there for coding tools
+(between `<!-- BEGIN:foldrun-agent-rules -->` and its end marker) is not part
+of it — no agent reads it from the platform (the runner strips it, and a
+coding tool reads the copy in the person's own checkout) — and line endings
+do not count. An editor still edits every other key
+and may deploy, import or restore anything that leaves those keys and that
+text as they are; a change to a key is refused with a `403` that names the
+key, a change to the text with a `403` whose `code` is
+`instructions_locked`, and nothing is written. Removing
 the file, or saving one whose frontmatter does not parse, drops the keys, so
 it counts as a change too. A dry run (deploy, import, restore) is not
 refused.
@@ -116,6 +139,32 @@ Each revocation is in the audit log as `member.invite_revoked`;
 `inviteId`. A decline is `member.invite_declined`, an invite that ran out
 unused `member.invite_expired`, a resend `member.invite_resent` and a copied
 link `member.invite_link_copied`.
+
+## Sign-up seats and the waiting list
+
+On the hosted platform new teams may be let in a few at a time. The operator
+sets how many more people may sign up (the seats); each new team made through
+the sign-up page takes one, and the page shows how many places are left. An
+invite to a team never takes a seat.
+
+When the seats are used up, or sign-up is closed, the sign-up page takes an
+email address for the waiting list instead, and mails a note with its place in
+line. When the operator adds seats they go to the waiting list first, oldest
+first: each person gets an email with a sign-up link that holds a place for
+7 days. The link works for that person, on that site (foldrun or CloudAgent),
+until the date in the email. A link not used by then passes its place to the
+next person at the operator's next addition. Seats past the end of the list are
+open to anyone. Someone holding an offer who signs up another way, or joins a
+team by invite, uses no second place: the held one goes back. The emails come in
+the language of the page the address was left on (English or Persian).
+
+A self-hosted install keeps no waiting list: when its sign-up is closed, the
+page says to ask whoever runs it.
+
+From a terminal: `foldrun signup status` shows whether sign-up is open and how
+many places are left; `foldrun signup waitlist <email>` joins the list. Over
+the API: `GET /v1/signup` (`seatsLeft`, `waitlist`) and
+`POST /v1/signup/waitlist` ([API](api)).
 
 ## API keys
 
@@ -239,6 +288,54 @@ one of them, which signs that device out without touching the others.
 Changing your password or email signs out every other session, and says
 how many. Sign-
 ins, key use and role changes are written to the account's audit log.
+
+## Signing in with GitHub or GitLab
+
+Where the platform's operator has registered them, the sign-in and sign-up
+pages offer **Continue with GitHub** and **Continue with GitLab**, and the
+CLI offers `foldrun login --with github` (or `gitlab`). foldrun and
+CloudAgent each use their own registration, chosen by the address you are
+on; a provider that is not registered is simply not shown.
+
+- foldrun reads only your **primary, verified** email address and the
+  provider's id for you, then hands the provider's token back at once: it
+  is never kept. An address the provider has not verified is refused.
+- **A new address** signs up: your team is made (its brand is the site you
+  are on), the address counts as confirmed, and the provider account is
+  linked to your login. This is the browser's only; the CLI signs in.
+- **An address that already has a login here** is never signed in on the
+  provider's word alone. The first time, you are asked to sign in once with
+  the code mailed to that address, in the same browser; that links the
+  provider account, and from then on the provider signs you in (even after
+  you change the address at the provider).
+- Two-step sign-in still applies: with an authenticator on, you are asked
+  for its code after the provider, in the browser or in the terminal.
+- A sign-in this way shows as `github` or `gitlab` under Profile →
+  Sessions, and `identity.linked` in the audit log records each link.
+- `foldrun login --with gitlab` asks the platform, which asks GitLab with
+  the application's secret: the secret never reaches your machine. Only a
+  login already linked signs in from the terminal.
+  Every terminal signed in this way is mailed to your address: a device
+  code approved for someone else gives them a key, so a mail you did not
+  expect means revoke that key.
+- A password reset ends every GitHub and GitLab link (`identity.unlinked`);
+  link again by signing in with the provider and the emailed code.
+- **Profile → Security → Signed in with GitHub or GitLab** lists your links
+  (`foldrun me sign-ins` in the terminal) and removes one. Removing is done
+  signed in, in the browser: a key, even your own `foldrun login`, never
+  changes how you sign in. Any link may go where the platform can mail you a
+  sign-in code, since that code is always a way back in; an install that
+  cannot mail one keeps your last link. Removing a link also signs out your
+  other sessions that signed in through that provider (the browser you use
+  stays signed in). Each removal is `identity.unlinked` in the audit log. Your team's connected repositories are a
+  separate grant and are not touched.
+
+The operator's side — the settings `auth.github_client_id`,
+`auth.gitlab_client_id` (and their `_cloudagent` twins, `auth.gitlab_url`
+for a self-managed GitLab) and the secrets beside them — is in
+[Environment](environment). The callback to register is
+`https://<dashboard>/auth/github/callback` (or `/auth/gitlab/callback`),
+with the device flow switched on.
 
 ## Appearance
 

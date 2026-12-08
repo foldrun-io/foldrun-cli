@@ -12,20 +12,25 @@
 //   4. After a sign-in, the server's word about the team's home brand corrects it (saved for next time).
 //
 // A brand with no API address in src/routes.mjs (BRAND_APIS) is not open: every step above lands on
-// foldrun.io instead, and no credential goes anywhere new. cloudagent.ir's list is empty until the
-// owner names its hosts.
+// foldrun.io instead, and no credential goes anywhere new. A brand that is open but not LIVE yet
+// (cloudagent.ir before the owner's prod day: api.cloudagent.ir does not answer) keeps its name, words
+// and links, while its sign-in goes to foldrun's address, the same platform (`brandLive`); nobody is
+// sent to a name that does not answer.
 
+import { foldKoderEnv } from "./brand-words.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { foldrunDirs } from "./dirs.mjs";
-import { BRAND_APIS, DASHBOARDS, FRONTS, originOf } from "./routes.mjs";
+import { BRAND_APIS, DASHBOARDS, FRONTS, askVersion, originOf } from "./routes.mjs";
 
-/** What a person reads for each brand. Protocol names (FOLDRUN_* variables, the Foldrun-Version header,
- *  rule ids) stay as they are. */
+/** What a person reads for each brand (plan §4's table). Protocol names a CloudAgent person never types
+ *  (the Foldrun-Version header, rule ids, files under the config folder) stay as they are; the ones they do
+ *  type have koder's names (KODER_TOKEN, KODER_URL: src/brand-words.mjs). `install` is how the brand
+ *  installs koder; `support` where its people ask (CloudAgent's contact page until it has a mailbox). */
 export const BRANDS = Object.freeze({
-  foldrun: Object.freeze({ id: "foldrun", name: "foldrun", site: "foldrun.io", home: "https://foldrun.io", dashboard: "https://dash.foldrun.io", docs: "https://docs.foldrun.io" }),
-  cloudagent: Object.freeze({ id: "cloudagent", name: "CloudAgent", site: "cloudagent.ir", home: "https://cloudagent.ir", dashboard: "https://dash.cloudagent.ir", docs: "https://docs.cloudagent.ir" }),
+  foldrun: Object.freeze({ id: "foldrun", name: "foldrun", site: "foldrun.io", home: "https://foldrun.io", dashboard: "https://dash.foldrun.io", docs: "https://docs.foldrun.io", support: "hello@foldrun.io", install: "npm i -g foldrun@latest" }),
+  cloudagent: Object.freeze({ id: "cloudagent", name: "CloudAgent", site: "cloudagent.ir", home: "https://cloudagent.ir", dashboard: "https://dash.cloudagent.ir", docs: "https://docs.cloudagent.ir", support: "https://cloudagent.ir/contact", install: "curl -fsSL https://cloudagent.ir/install.sh | sh" }),
 });
 
 /** @typedef {keyof typeof BRANDS} BrandId */
@@ -113,6 +118,26 @@ export function saveSite(id, by, env = process.env) {
   }
 }
 
+/**
+ * What a site's own installer (scripts/install-site.sh, .ps1) records once koder is in place, through the
+ * package it just installed, so the folders are decided here (src/dirs.mjs) and nowhere else: the site,
+ * and install.json — where the package came from, so the daily update follows it (src/self-update.mjs).
+ * @param {{ site: string, source: string, prefix: string, version: string }} o
+ */
+export function recordInstall(o, env = process.env) {
+  // Called by the installers straight, not through bin/: KODER_HOME … must mean what koder will read (Codex).
+  env = { ...env };
+  foldKoderEnv(env);
+  const brand = brandOfSite(o.site);
+  if (!brand) throw new Error(`not a site koder knows: ${o.site}`);
+  if (!saveSite(brand, "installer", env)) throw new Error(`could not write ${siteFile(env)}`);
+  const file = path.join(path.dirname(siteFile(env)), "install.json");
+  const tmp = path.join(path.dirname(file), `.install.${process.pid}.${crypto.randomBytes(4).toString("hex")}`);
+  fs.writeFileSync(tmp, JSON.stringify({ source: o.source, prefix: path.resolve(o.prefix), version: o.version, at: new Date().toISOString() }) + "\n", { mode: 0o600, flag: "wx" });
+  fs.renameSync(tmp, file);
+  return { site: siteFile(env), install: file };
+}
+
 // ------------------------------------------------------------- the guess
 
 /** The system's time zone and languages, as Node and the environment say them. */
@@ -149,9 +174,99 @@ export async function reachable(origin, o = {}) {
   }
 }
 
+/** How long a brand's own API, once seen live, is taken as live without asking again. */
+export const LIVE_TTL_MS = 7 * 86_400_000;
+/** A "not live" answer is asked again sooner: prod day must reach a computer within the hour (Codex). */
+export const NOT_LIVE_TTL_MS = 3_600_000;
+
+/** brand-live.json in the state folder: when each brand's own API was last seen answering as itself. */
+const liveFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).state), "brand-live.json");
+
+/** Whether `id`'s own API was seen live within LIVE_TTL_MS (foldrun's always is). Offline. */
+export function knownLive(/** @type {string} */ id, env = process.env, now = Date.now()) {
+  if (id === "foldrun") return true;
+  if (askedNow.has(id)) return /** @type {boolean} */ (askedNow.get(id));
+  try {
+    const at = JSON.parse(fs.readFileSync(liveFile(env), "utf8"))?.[id]?.liveAt;
+    return typeof at === "number" && now - at <= LIVE_TTL_MS && at <= now + 60_000;
+  } catch {
+    return false;
+  }
+}
+
+/** What this run asked (brandLive): wins over the file. @type {Map<string, boolean>} */
+const askedNow = new Map();
+
+/** Whether a fresh answer for `id` is kept (live within LIVE_TTL_MS, not live within NOT_LIVE_TTL_MS):
+ *  when not, `liveChecked` asks. Offline. */
+export function liveKnown(/** @type {string} */ id, env = process.env, now = Date.now()) {
+  if (id === "foldrun" || askedNow.has(id)) return true;
+  try {
+    const r = JSON.parse(fs.readFileSync(liveFile(env), "utf8"))?.[id];
+    const fresh = (/** @type {unknown} */ at, /** @type {number} */ ttl) => typeof at === "number" && now - at <= ttl && at <= now + 60_000;
+    return fresh(r?.liveAt, LIVE_TTL_MS) || fresh(r?.notLiveAt, NOT_LIVE_TTL_MS);
+  } catch {
+    return false;
+  }
+}
+
+/** Before a command picks KODER_SITE's address (envSiteUrl, offline): ask once, without a credential,
+ *  whether that site's own API is live, when the kept answer is missing or old — so a fresh CI machine or
+ *  a week-old answer does not send a key to the fallback address after prod day (Codex). Never throws. */
+export async function liveChecked(env = process.env, o = {}) {
+  let b;
+  try {
+    b = envSite(env);
+  } catch {
+    return;
+  }
+  if (!b || b === "foldrun" || !brandOpen(b) || liveKnown(b, env)) return;
+  await brandLive(b, { ...o, env, seconds: 4 }).catch(() => false);
+}
+
+function noteLive(/** @type {string} */ id, /** @type {boolean} */ live, env = process.env, now = Date.now()) {
+  const file = liveFile(env);
+  try {
+    /** @type {Record<string, any>} */
+    let all = {};
+    try {
+      all = JSON.parse(fs.readFileSync(file, "utf8")) ?? {};
+    } catch {}
+    all[id] = live ? { liveAt: now } : { notLiveAt: now };
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const tmp = path.join(path.dirname(file), `.brand-live.${process.pid}.${crypto.randomBytes(4).toString("hex")}`);
+    fs.writeFileSync(tmp, JSON.stringify(all) + "\n", { mode: 0o600, flag: "wx" });
+    fs.renameSync(tmp, file);
+  } catch {
+    /* not kept: asked again next time */
+  }
+}
+
+/**
+ * Whether a brand's own API answers as itself, asked now (and kept for `knownLive`): foldrun's always does;
+ * another brand's only when its main address's /v1/version, asked without a credential, names that same
+ * address as its API (discovery by host, prod-day step 0 of the plan's runbook). No DNS (before prod
+ * day), a firewall's refusal (Arvan's rule while the names are restricted), an answer naming foldrun's
+ * addresses: not live.
+ * @param {string} id @param {{ apis?: Apis, fetchImpl?: typeof fetch, seconds?: number, env?: NodeJS.ProcessEnv }} [o]
+ */
+export async function brandLive(id, o = {}) {
+  if (id === "foldrun") return true;
+  /** @type {Apis} */
+  const apis = o.apis ?? OWN_APIS;
+  if (!brandOpen(id, apis)) return false;
+  const main = /** @type {string} */ (apis[id][0]);
+  const answer = await askVersion(o.fetchImpl ?? fetch, main, o.seconds ?? 6);
+  const live = originOf(answer?.urls?.api) === main;
+  // Kept for this run too: a state folder that cannot be written must not decide where a key goes (Codex).
+  if (!o.fetchImpl) askedNow.set(id, live);
+  noteLive(id, live, o.env);
+  return live;
+}
+
 /**
  * The guess when nothing names a site. Asks the network only when CloudAgent is open (has an API address
- * in routes.mjs): today it is not, so this is foldrun.io at once, offline.
+ * in routes.mjs), and only whether foldrun.io answers (then CloudAgent's addresses); offline after that.
  * @param {{ apis?: Record<string, readonly string[]>, fronts?: Record<string, readonly string[]>, probe?: (origin: string) => Promise<boolean>, hints?: { tz: string, langs: string[] } }} [o]
  * @returns {Promise<{ brand: BrandId, why: string }>}
  */
@@ -210,11 +325,25 @@ export async function resolveSite(o = {}) {
   return pick(g.brand, "guess", g.why);
 }
 
-/** KODER_SITE as an address, for the places that read FOLDRUN_URL: where a sign-in to that site starts.
+/** KODER_SITE as an address, for the places that read FOLDRUN_URL: where a sign-in to that site starts —
+ *  foldrun's address while that site's own API has not been seen live (`knownLive`; the same platform).
  *  Undefined when it is not set. Throws on a site koder does not know. */
 export function envSiteUrl(env = process.env) {
   const b = envSite(env);
-  return b ? platformOf(b) : undefined;
+  return b ? platformOf(knownLive(usable(b), env) ? b : "foldrun") : undefined;
+}
+
+/** The brand whose words koder prints, offline: KODER_SITE, else the saved site (the installer's, or the
+ *  last sign-in's home brand), else foldrun. A brand not open in this release reads as foldrun. */
+export function wordsBrand(env = process.env) {
+  /** @type {BrandId | null} */
+  let b = null;
+  try {
+    b = envSite(env);
+  } catch {}
+  b ??= readSavedSite(env)?.brand ?? null;
+  const u = usable(b);
+  return u === "foldrun" ? BRANDS.foldrun : { ...BRANDS[u], live: knownLive(u, env) };
 }
 
 /**
