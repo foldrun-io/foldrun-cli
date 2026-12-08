@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.7.0] — 2026-12-08
+
+### New in the public API
+
+- `foldrun signup waitlist`
+
+- feat(cli): signup status shows places left; signup waitlist <email> (FOL-534) ([88d4645](https://github.com/foldrun-io/foldrun-cli/commit/88d4645))
+
 ## [53.6.1] — 2026-12-08
 
 ### docs
