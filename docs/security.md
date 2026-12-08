@@ -370,6 +370,18 @@ Signing in, in particular:
   in once with the code mailed to it, in the same browser, so adding your
   address to someone else's GitHub account gets them nothing; the
   two-step code is still asked ([Team and access](team-and-access#signing-in-with-github-or-gitlab));
+- a passkey signs you in with your device's own lock (fingerprint, face or
+  PIN) and no address typed. Add one in Profile → Passkeys; each is made for
+  the site you add it on (foldrun's and CloudAgent's dashboards each have
+  their own) and kept as a public key only. Every use asks the device for
+  your fingerprint, face or PIN, so a passkey counts as two factors and no
+  two-step code follows it. Adding or removing one needs a sign-in in the
+  last ten minutes, and each change is mailed to you. A challenge is used
+  once, lives five minutes, and is answered only from the browser that asked
+  for it; a passkey whose counter goes back (a copied device) is refused.
+  A password reset removes every passkey, as it unlinks GitHub and GitLab,
+  so one added by whoever had the account is gone; losing every passkey
+  loses nothing: the emailed code still signs you in;
 - a password reset mails at most three links an hour to one address (the
   links sent in place of a code count too), and
   one caller can use at most a small share of the install's hourly reset
