@@ -3126,18 +3126,18 @@ const busyBudget = () => {
   return Number.isFinite(n) && n >= 0 ? n : 90;
 };
 
-/**
- * Is this answer the door's "come back later" (code busy_account or
- * busy_install, nothing started)? How long it asks to wait, else null. Reads
- * a copy of the body, so the real answer is still whole for the caller.
- * @param {Response} res @returns {Promise<{ seconds: number } | null>}
- */
 /** @param {any} body */
 const isDoorBusy = (body) => {
   const code = body?.code ?? body?.error?.code;
   return code === "busy_account" || code === "busy_install";
 };
 
+/**
+ * Is this answer the door's "come back later" (code busy_account or
+ * busy_install, nothing started)? How long it asks to wait, else null. Reads
+ * a copy of the body, so the real answer is still whole for the caller.
+ * @param {Response} res @returns {Promise<{ seconds: number } | null>}
+ */
 export async function doorBusy(res) {
   if (res.status !== 429 && res.status !== 503) return null;
   let body;
@@ -3146,8 +3146,7 @@ export async function doorBusy(res) {
   } catch {
     return null;
   }
-  const code = body?.code ?? body?.error?.code;
-  if (code !== "busy_account" && code !== "busy_install") return null;
+  if (!isDoorBusy(body)) return null;
   const header = Number(res.headers.get("retry-after") ?? body?.retry_after);
   return { seconds: Number.isFinite(header) && header >= 0 ? Math.min(Math.ceil(header), 60) : 3 };
 }
