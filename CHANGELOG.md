@@ -12,6 +12,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.8.0] — 2026-12-08
+
+- fix(admission): the busy-door helper's doc sits on the helper it describes (FOL-477) ([ac67f7c](https://github.com/foldrun-io/foldrun-cli/commit/ac67f7c))
+- feat(admission): the CLI and koder wait out a busy door and send the same request again (FOL-477) ([5e8575d](https://github.com/foldrun-io/foldrun-cli/commit/5e8575d))
+
 ## [53.7.0] — 2026-12-08
 
 ### New in the public API
