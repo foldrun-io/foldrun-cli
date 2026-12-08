@@ -323,3 +323,177 @@ test("/model theme light, a restart, /model theme auto: the theme is gone and an
     s.close();
   }
 });
+
+// ---------------------------------------------------------------- the band in the person's own colour (tester Hosein, 8 Dec 2026)
+
+test("a band in the person's own colour: grey #969696 with dark text, a dark colour with light text, the theme's grey without one", () => {
+  const grey = bandRows([{ mark: "❯", text: "hi" }], 80, { band: [150, 150, 150] })[0]!;
+  assert.ok(grey.startsWith(`${ESC}[48;5;102;38;5;234m`), `grey band, dark text: ${JSON.stringify(grey)}`);
+  const greyTrue = bandRows([{ mark: "❯", text: "hi" }], 80, { band: [150, 150, 150], trueColour: true })[0]!;
+  assert.ok(greyTrue.startsWith(`${ESC}[48;2;150;150;150;38;2;30;34;46m`), "true colour: the exact colour");
+  const navy = bandRows([{ mark: "❯", text: "hi" }], 80, { band: [20, 30, 90], light: true })[0]!;
+  assert.match(navy, /^\u001b\[48;5;17;38;5;255m/, "a dark band gets light text, whatever the theme");
+  assert.ok(bandRows([{ mark: "❯", text: "hi" }], 80, { band: null })[0]!.startsWith(`${ESC}[48;5;236;`), "no colour: the dark theme's grey");
+  // #747474 is drawn as the cube's #878787 in 256 colours: dark text reads better there, light text on the exact colour (Codex).
+  assert.ok(bandRows([{ mark: "❯", text: "hi" }], 80, { band: [0x74, 0x74, 0x74] })[0]!.startsWith(`${ESC}[48;5;102;38;5;234m`));
+  assert.ok(bandRows([{ mark: "❯", text: "hi" }], 80, { band: [0x74, 0x74, 0x74], trueColour: true })[0]!.startsWith(`${ESC}[48;2;116;116;116;38;2;236;238;244m`));
+});
+
+test("an accent the same as the person's band leaves the mark in the band's text colour, so it stays visible (Codex r3)", async () => {
+  const { allowAccent } = await import("../src/terminal.mjs");
+  allowAccent([167, 139, 250]);
+  try {
+    assert.match(bandRows([{ mark: "❯", text: "hi" }], 80, { band: [167, 139, 250] })[0]!, /\u001b\[38;5;234m❯/, "violet on violet: the mark in the dark text");
+    assert.match(bandRows([{ mark: "❯", text: "hi" }], 80, {})[0]!, /\u001b\[38;5;141m❯/, "on the theme's grey the accent stays");
+  } finally {
+    allowAccent(null);
+  }
+});
+
+test("/permissions strict asks before the agent keeps a colour change; reading them is not asked (display_settings, Codex r3)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ tips: false }));
+  const asked: any[] = [];
+  const turns = [
+    () => sseToolUse("s0", "display_settings", { change: "" }),
+    () => sseToolUse("s1", "display_settings", { change: "band #969696" }),
+    () => sse([{ type: "text", text: "Done asking." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-ts568/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-ts568", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", NO_COLOR: "1", TERM: "xterm-256color" });
+  try {
+    let at = await t.until(PROMPT);
+    t.send("/permissions strict\r");
+    at = await t.until(/asked too/, at);
+    at = await t.until(PROMPT, at);
+    t.send("make my messages grey\r");
+    at = await t.until(/allow\? \[y\]es/, at, 30_000);
+    assert.equal(asked.length, 2, "the read went through unasked; the change waits for the person");
+    t.send("n\r");
+    at = await t.until(/Done asking\./, at, 30_000);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).band, undefined, "a no keeps nothing");
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
+test("a script's turn without --yes reads koder's colours but does not change them (display_settings)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ tips: false }));
+  const asked: any[] = [];
+  const turns = [
+    () => sseToolUse("p1", "display_settings", { change: "band #969696" }),
+    () => sseToolUse("p2", "display_settings", { change: "" }),
+    () => sse([{ type: "text", text: "Left as they were." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-ts568/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-ts568", "-p", "make my messages grey", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", NO_COLOR: "1" });
+  try {
+    await t.until(/Left as they were\./, 0, 30_000);
+    assert.equal(await t.done, 0);
+    const result = (n: number) => JSON.stringify((asked[n]?.messages ?? []).at(-1));
+    assert.match(result(1), /This turn changes nothing \(a script's turn without --yes\)/);
+    assert.match(result(2), /colours: auto/, "reading them is still allowed");
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")), { tips: false }, "nothing kept");
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
+test("/model lists the colours, typed alone or with a word", async () => {
+  const { commandMenu } = await import("../src/code-session.mjs");
+  const m = commandMenu("/model", {}) as any;
+  const row = m.choices.find((x: any) => x.v === "/model theme ");
+  assert.ok(row, "a Colours… row in /model's list");
+  assert.match(row.name, /Colours/);
+  assert.ok(row.ask, "it asks for the rest");
+});
+
+function sseToolUse(id: string, name: string, input: unknown) {
+  const ev = (e: Record<string, unknown>) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
+  let out = ev({ type: "message_start", message: { id: "m", model: "claude-sonnet-test", usage: { input_tokens: 100, output_tokens: 1 } } });
+  out += ev({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id, name, input: {} } });
+  out += ev({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } });
+  out += ev({ type: "content_block_stop", index: 0 });
+  out += ev({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 5 } });
+  out += ev({ type: "message_stop" });
+  return raw(out, "text/event-stream");
+}
+
+test("koder knows its commands and changes its own colours when asked (display_settings): colours only, the next message on the new band", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ tips: false }));
+  const asked: any[] = [];
+  const turns = [
+    () => sseToolUse("d1", "display_settings", { change: "band #969696" }),
+    () => sseToolUse("d2", "display_settings", { change: "permissions bypass" }),
+    () => sse([{ type: "text", text: "Your messages are grey now." }]),
+    () => sse([{ type: "text", text: "Seen it." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-ts568/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const prefs = () => JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8"));
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-ts568", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", NO_COLOR: "", COLORTERM: "", COLORFGBG: "15;0" });
+  try {
+    let at = await t.until(PROMPT);
+    t.send("make my messages grey\r");
+    at = await t.until(/Your messages are grey now\./, at, 30_000);
+    at = await t.until(PROMPT, at);
+    const system = JSON.stringify(asked[0].system ?? "");
+    assert.match(system, /\/model theme auto\|dark\|light/, "the turn's prompt names koder's own colour command");
+    assert.match(system, /display_settings/);
+    assert.ok((asked[0].tools ?? []).some((x: any) => x.name === "display_settings"), "offered to the model");
+    const result = (n: number) => JSON.stringify((asked[n]?.messages ?? []).at(-1));
+    assert.match(result(1), /band: #969696 behind your messages/);
+    assert.match(result(2), /not a colour|\/model theme/, "anything but colours is refused");
+    assert.deepEqual(prefs(), { tips: false, band: "#969696" }, "kept, and nothing else changed");
+    t.send("and now?\r");
+    at = await t.until(/Seen it\./, at, 30_000);
+    const sent = t.out().split(/\r?\n/).filter((r) => strip(r).includes("and now?") && r.includes(`${ESC}[48;5;102;38;5;234m`));
+    assert.equal(sent.length, 1, "the next message is drawn on the grey band, dark text");
+    t.send("/model theme band off\r");
+    at = await t.until(/band: the theme's own grey again/, at);
+    assert.deepEqual(prefs(), { tips: false });
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});

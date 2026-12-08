@@ -376,6 +376,42 @@ const BAND = {
   light: { cube: "48;5;254", true: "48;2;232;234;240", text: { cube: "38;5;234", true: "38;2;30;34;46" } },
 };
 
+/**
+ * The band in the person's own colour (`/model theme band #rrggbb`, tester Hosein, 8 Dec 2026): that background, and
+ * the band's dark or light text, whichever has more contrast (WCAG) with the colour the terminal really draws — the
+ * exact one in true colour, its cube cell in 256 colours, each against the text that mode really draws (Codex).
+ * @param {[number, number, number]} rgb
+ */
+export function ownBand(rgb) {
+  const [r, g, bl] = /** @type {[number, number, number]} */ (rgb.map((v) => Math.max(0, Math.min(255, Math.round(v)))));
+  const lin = (/** @type {number} */ v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const lum = (/** @type {number[]} */ [a, b, c]) => 0.2126 * lin(/** @type {number} */ (a)) + 0.7152 * lin(/** @type {number} */ (b)) + 0.0722 * lin(/** @type {number} */ (c));
+  const contrast = (/** @type {number[]} */ x, /** @type {number[]} */ y) => { const [p, q] = [lum(x), lum(y)].sort((m, n) => n - m); return (/** @type {number} */ (p) + 0.05) / (/** @type {number} */ (q) + 0.05); };
+  // The cube's six levels per channel, and the two text colours as each mode draws them (true colour; 255 and 234 on the grey ramp).
+  const LEVEL = [0, 95, 135, 175, 215, 255];
+  const fg = rgbSgr([r, g, bl], false);
+  const n = Number(fg.slice("38;5;".length)) - 16;
+  const cubeRgb = [LEVEL[Math.floor(n / 36)], LEVEL[Math.floor(n / 6) % 6], LEVEL[n % 6]].map(Number);
+  const TEXT = { dark: { true: [30, 34, 46], cube: [28, 28, 28] }, light: { true: [236, 238, 244], cube: [238, 238, 238] } };
+  const pick = (/** @type {"true" | "cube"} */ k, /** @type {number[]} */ bg) => (contrast(TEXT.dark[k], bg) >= contrast(TEXT.light[k], bg) ? BAND.light.text[k] : BAND.dark.text[k]);
+  return { cube: `48;5;${16 + n}`, true: `48;2;${r};${g};${bl}`, text: { cube: pick("cube", cubeRgb), true: pick("true", [r, g, bl]) } };
+}
+
+/** The colour a terminal draws for `rgb`: itself in true colour, its cube cell in 256 colours. */
+function drawnRgb(/** @type {[number, number, number]} */ rgb, /** @type {boolean} */ trueColour) {
+  if (trueColour) return rgb;
+  const LEVEL = [0, 95, 135, 175, 215, 255];
+  const n = Number(rgbSgr(rgb, false).slice("38;5;".length)) - 16;
+  return /** @type {[number, number, number]} */ ([LEVEL[Math.floor(n / 36)], LEVEL[Math.floor(n / 6) % 6], LEVEL[n % 6]].map(Number));
+}
+/** Whether a mark in `accent` would be hard to see on `band` as the terminal draws both (contrast under 2:1). */
+function accentHidden(/** @type {[number, number, number]} */ accent, /** @type {[number, number, number]} */ band, /** @type {boolean} */ trueColour) {
+  const lin = (/** @type {number} */ v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const lum = (/** @type {number[]} */ [a, b, c]) => 0.2126 * lin(/** @type {number} */ (a)) + 0.7152 * lin(/** @type {number} */ (b)) + 0.0722 * lin(/** @type {number} */ (c));
+  const [p, q] = [lum(drawnRgb(accent, trueColour)), lum(drawnRgb(band, trueColour))].sort((m, n) => n - m);
+  return (/** @type {number} */ (p) + 0.05) / (/** @type {number} */ (q) + 0.05) < 2;
+}
+
 /** Text with every escape sequence and control character taken out, a newline or tab as a space. */
 const bare = (/** @type {unknown} */ t) => String(t ?? "").replace(UNSAFE, "").replace(/[\t\n]/g, " ");
 
@@ -384,15 +420,16 @@ const bare = (/** @type {unknown} */ t) => String(t ?? "").replace(UNSAFE, "").r
  * on it, its mark (❯ ┃) in violet. The rows are cut by cells, graphemes whole, never past the width.
  * @param {Array<{ mark?: string, text: string }>} rows plain text; anything that is not is made so here
  * @param {number} columns
- * @param {{ light?: boolean, trueColour?: boolean }} [look]
+ * @param {{ light?: boolean, trueColour?: boolean, band?: [number, number, number] | null }} [look] `band`: the person's own colour, over light/dark
  * @returns {string[]}
  */
 export function bandRows(rows, columns, look = {}) {
-  const b = BAND[look.light ? "light" : "dark"];
+  const b = look.band ? ownBand(look.band) : BAND[look.light ? "light" : "dark"];
   const k = look.trueColour ? "true" : "cube";
   const width = Math.max(1, Math.floor(columns) || 80);
   // The mark in the accent, or the band's own text colour in black and white (Codex).
-  const violet = accentRgb ? rgbSgr(accentRgb, look.trueColour === true) : b.text[k];
+  // On the person's own band an accent too close to it would hide the mark: then the band's text colour (Codex r3).
+  const violet = accentRgb && !(look.band && accentHidden(accentRgb, look.band, look.trueColour === true)) ? rgbSgr(accentRgb, look.trueColour === true) : b.text[k];
   return rows.map(({ mark, text }) => {
     const m = mark ? bare(mark) : "";
     // The mark's cells come from the same budget sentRows wraps by (bandLead): "  ❯ ", a compact "❯ ", or none.
@@ -412,7 +449,7 @@ export function bandRows(rows, columns, look = {}) {
  * raw path writeFrame uses. Nothing else gets here: the guard still removes every background from the rest.
  * @param {Array<{ mark?: string, text: string }>} rows
  * @param {number} columns
- * @param {{ light?: boolean, trueColour?: boolean }} [look]
+ * @param {{ light?: boolean, trueColour?: boolean, band?: [number, number, number] | null }} [look]
  * @param {Guardable} [stream]
  */
 export function writeBand(rows, columns, look = {}, stream = process.stdout) {
