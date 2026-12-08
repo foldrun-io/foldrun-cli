@@ -9601,7 +9601,8 @@ async function platformStatusCmd(flags) {
  */
 async function signupCmd(positional, flags) {
   const verb = positional[0] ?? "status";
-  if (verb !== "status") throw new Error(`signup: unknown verb "${verb}" — status`);
+  if (verb === "waitlist") return signupWaitlist(positional[1], flags);
+  if (verb !== "status") throw new Error(`signup: unknown verb "${verb}" — status, waitlist`);
   const url = remoteUrl(flags) ?? DEFAULT_PLATFORM;
   let res;
   try {
@@ -9629,7 +9630,9 @@ async function signupCmd(positional, flags) {
   console.log(`\n  ${c.bold("sign-up")}  ${c.dim(url)}\n`);
   console.log(`  free  ${door(body.free)}`);
   console.log(`  paid  ${door(body.paid)}`);
-  if (!body.free && !body.paid) console.log(`\n  ${c.dim("new account registration is closed — invites still work")}`);
+  // Places left under a seats limit (FOL-534); an older platform says nothing of them.
+  if (typeof body.seatsLeft === "number") console.log(`  places left  ${body.seatsLeft}`);
+  if (!body.free && !body.paid) console.log(`\n  ${c.dim(body.waitlist ? `new account registration is closed or full — join the waiting list: foldrun signup waitlist <email>` : "new account registration is closed — invites still work")}`);
   if (body.plans.length) {
     console.log(`\n  ${c.dim("plans")}`);
     for (const p of body.plans) {
@@ -9641,6 +9644,39 @@ async function signupCmd(positional, flags) {
   }
   console.log();
   return 0;
+}
+
+/**
+ * `foldrun signup waitlist <email>` — join the sign-up waiting list while
+ * sign-up is full or closed (FOL-534): the open POST /v1/signup/waitlist,
+ * no key sent. The platform answers the same for any address; a sign-up
+ * link is mailed when a place opens. 409: sign-up is open, sign up instead.
+ */
+async function signupWaitlist(email, flags) {
+  if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error(`signup waitlist: an email address — foldrun signup waitlist you@example.com`);
+  const url = remoteUrl(flags) ?? DEFAULT_PLATFORM;
+  let res;
+  try {
+    res = await remoteFetch(appFor(url), "/v1/signup/waitlist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) }, { seconds: timeoutSeconds(flags) });
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    if (flags.json === true) console.log(JSON.stringify({ url, error }, null, 2));
+    else console.log(`\n  ${c.red("✗")} ${url} did not answer (${error})\n`);
+    return 1;
+  }
+  /** @type {any} */
+  const body = await res.json().catch(() => null);
+  if (flags.json === true) {
+    console.log(JSON.stringify(res.ok ? body : { url, status: res.status, error: body?.error ?? null }, null, 2));
+    return res.ok ? 0 : 1;
+  }
+  if (res.ok) {
+    console.log(`\n  ${c.green("✓")} on the waiting list — a sign-up link is mailed to ${email} when a place opens\n`);
+    return 0;
+  }
+  const why = res.status === 409 ? `sign-up is open — sign up at ${url}/signup` : (body?.error ?? `HTTP ${res.status}`);
+  console.log(`\n  ${c.red("✗")} ${why}\n`);
+  return 1;
 }
 
 /**
