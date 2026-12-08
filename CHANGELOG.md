@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.3.0] — 2026-12-08
+
+### feat
+
+- join another team's shared session with your own sign-in; /sessions shared lists every one you joined (FOL-689) (#661) ([3b562ca](https://github.com/foldrun-io/foldrun-cli/commit/3b562ca))
+
 ## [53.2.8] — 2026-12-07
 
 ### deps
