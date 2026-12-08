@@ -364,6 +364,12 @@ Signing in, in particular:
   there confirms it (and ends any other session on the account). The code replaces the password, not the second
   factor: with two-step sign-in on, you are still asked for that code.
   Profile → Sessions shows which way each session signed in;
+- signing in with GitHub or GitLab reads only the provider's verified
+  primary address and its id for you, and revokes the provider's token at
+  once. An address that already has a login is linked only after you sign
+  in once with the code mailed to it, in the same browser, so adding your
+  address to someone else's GitHub account gets them nothing; the
+  two-step code is still asked ([Team and access](team-and-access#signing-in-with-github-or-gitlab));
 - a password reset mails at most three links an hour to one address (the
   links sent in place of a code count too), and
   one caller can use at most a small share of the install's hourly reset
