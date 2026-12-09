@@ -1460,10 +1460,18 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.match(modelRows("sonnet", dsTier).choices.find((x: any) => x.v === "haiku")!.note, /not usable here: paused/);
   // Codex r27: the operator's credential is not foldrun's models: a platform refusing those (one not foldrun's own)
   // does not refuse Claude on it, here or in the cloud.
-  const operator = { runsOn: "platform", ownKeys: false, foldrunModels: { providers: [], catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false } })], refused: "foldrun's models are offered on foldrun's own platform only" } };
+  // A platform not foldrun's own lists no prices: there the operator's Claude is not refused.
+  const operator = { runsOn: "platform", ownKeys: false, foldrunModels: { providers: [], catalog: [], refused: "foldrun's models are offered on foldrun's own platform only" } };
   assert.equal(catalogModel("opus", modelListFrom(operator, "local").cat!), "opus");
-  assert.equal(modelListFrom(operator, "local").cat!.catalog[0]!.available, true);
   assert.equal(catalogModel("opus", modelListFrom(operator, "cloud").cat!), "opus");
+  // Codex r29: on foldrun's own platform the operator's key is admitted on the account's standing: refused with it.
+  const operatorHosted = { ...operator, foldrunModels: { ...operator.foldrunModels, refused: "paused", catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false } })] } };
+  assert.equal(modelListFrom(operatorHosted, "local").cat!.catalog[0]!.available, false);
+  assert.throws(() => catalogModel("opus", modelListFrom(operatorHosted, "local").cat!), /paused/);
+  // With own keys off and no refusal, the operator's credential serves Claude whatever the supply key says.
+  assert.equal(modelListFrom({ ...operatorHosted, foldrunModels: { ...operatorHosted.foldrunModels, refused: null } }, "local").cat!.catalog[0]!.available, true);
+  // An empty list still refuses a name on another provider for a refused account.
+  assert.throws(() => catalogModel("openai/gpt-5", modelListFrom(operator, "local").cat!), /openai\/gpt-5 is not available here: foldrun's models are offered/);
   // Codex r28: from this computer an account on its own cloud key still calls through foldrun's keys: refused.
   assert.equal(modelListFrom({ ...refused, runsOn: "account", ownKeys: true }, "local").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, false);
   // A saved bare name no prefix sends elsewhere stays on the route: its refusal is said on its row.
