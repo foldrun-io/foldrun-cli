@@ -1394,6 +1394,10 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(modelRows("opus-5.5", down).choices[0]!.note, "this agent's model · not usable here: deepseek is withdrawn");
   const empty = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, catalog: [], providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }] } }, "cloud").cat!;
   assert.throws(() => catalogModel("opus-5.5", empty), /opus-5.5 is not available here: deepseek is withdrawn/);
+  // A pin's row that still says usable does not lift the route's refusal (Codex r22).
+  const rowUp = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }], catalog: [row("deepseek", "claude-opus-5-5")] } }, "cloud").cat!;
+  assert.throws(() => catalogModel("opus-5.5", rowUp), /deepseek is withdrawn/);
+  assert.match(modelRows("opus-5.5", rowUp).choices[0]!.note, /this agent's model · not usable here: deepseek is withdrawn/);
   const both = modelListFrom({ ...withDs, foldrunModels: { ...withDs.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }], catalog: [row("deepseek", "deepseek-chat", { available: false })] } }, "cloud").cat!;
   assert.equal(both.catalog[0]!.blocked, "deepseek is withdrawn");
   // Codex r20: on this computer an account refused is refused for a family too, its row saying so.
@@ -1464,9 +1468,13 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(modelListFrom({ ...answer, ownKeys: false }, "cloud").ownKeys, false);
   // On this computer too, a subscriber's Claude may go on its login: untouched (Codex).
   assert.equal(modelListFrom({ ...refused, runsOn: "subscription" }, "local").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
-  // On this computer the platform's api fields decide, nothing guessed from the cloud route (Codex).
-  const subLocal = modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false } })] } }, "local").cat!;
-  assert.equal(subLocal.catalog[0]!.available, false);
+  // On this computer the platform's api fields decide (Codex), but Claude on the subscription goes on its login through
+  // the API too, whatever api.available (a key here) says, its payer not told (Codex r22).
+  const apiOff = { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false } })] };
+  const subLocal = modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: apiOff }, "local").cat!;
+  assert.equal(subLocal.catalog[0]!.available, true);
+  assert.equal(subLocal.catalog[0]!.payer, null);
+  assert.equal(modelListFrom({ ...answer, foldrunModels: apiOff }, "local").cat!.catalog[0]!.available, false);
   // Codex r15: refused to the account, a pin here is refused too; a tier already qualified is not qualified twice.
   const refusedLocal = modelListFrom({ ...refused, runsOn: "foldrun" }, "local").cat!;
   assert.throws(() => catalogModel("opus-5.5", refusedLocal), /opus-5\.5 is not available here: foldrun's models are paused/);
