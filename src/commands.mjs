@@ -22931,9 +22931,9 @@ async function codeModel(url, flags, ws, agent, want, s) {
     const picked = await pickModel(now, cat, about);
     // Enter on the saved model still says what blocks it, by the row the list showed for it; nothing is written (Codex).
     // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
-    const saved = picked && picked === now && !(MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) && !cat?.route) ? catalogEntry(now, cat) : undefined;
+    const saved = picked && picked === now ? (MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? familyRow(now, cat) : catalogEntry(now, cat)) : undefined;
     // A saved pin with no row, or a family on a refused route: checked as typing it would be (Codex).
-    if (picked && picked === now && !saved && (PINNED_FAMILY.test(now) || ((cat?.route || cat?.refused) && MODEL_CHOICES.some((x) => x.v === now.toLowerCase())))) catalogModel(now, cat);
+    if (picked && picked === now && !saved && cat?.refused && (PINNED_FAMILY.test(now) || MODEL_CHOICES.some((x) => x.v === now.toLowerCase()))) catalogModel(now, cat);
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
@@ -23211,13 +23211,20 @@ const PROVIDER_ALIASES = { anthropic: "anthropic", claude: "anthropic", deepseek
  * what the proxy refuses would only fail the next message. No list (an
  * older platform): as written, and the gateway decides.
  */
+/** The row a family's availability is read from: on a known cloud route its model there; on this computer only a
+ *  plan's tier on another provider than Anthropic, which a Claude login cannot serve (Codex). */
+function familyRow(/** @type {string} */ want, /** @type {ProxyCatalog | null | undefined} */ cat) {
+  const m = cat ? catalogEntry(want, cat) : undefined;
+  return cat?.route || (m && m.provider !== "anthropic") ? m : undefined;
+}
+
 export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog | null} */ cat) {
   // A family is written lower-case; a pinned version (opus-5.5) as typed. A family whose model here the platform
   // names and says is not usable is refused as that model is (Codex); one with no known model passes as before.
   if (MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) {
     // Only on a known cloud route: on this computer a plan's family may be served another way than the key the
     // availability is about (a signed-in login), so the gateway decides there (Codex).
-    const m = cat?.route ? catalogEntry(want, cat) : undefined;
+    const m = familyRow(want, cat);
     // Refused to the account on the route a family takes (the account's supply): said, whatever its row (Codex).
     // On this computer too: the account's refusal is not one model's, so it waits for no gateway to resolve the family (Codex).
     if (cat?.refused) throw new Error(`${want.toLowerCase()} is not available here: ${cat.refused} — pick another with /model`);
@@ -23526,7 +23533,7 @@ export function modelRows(now, cat) {
     // is not usable says so, as /model <family> then refuses it (Codex).
     // On this computer a family may be served another way than the key the row is about (a signed-in login): its
     // availability and payer are the model row's, not the family's, so only what it runs is said (Codex).
-    const sure = Boolean(cat?.route);
+    const sure = Boolean(cat?.route) || Boolean(m && familyRow(t.v, cat));
     // The account refused on the route the family takes: said with no row too, as /model <family> refuses it (Codex).
     const routeRefused = cat?.refused ?? null;
     const blocked = sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : routeRefused ? `not usable here: ${routeRefused}` : "";

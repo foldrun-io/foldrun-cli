@@ -1400,6 +1400,12 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   const localRefused = modelListFrom(refused, "local").cat!;
   assert.throws(() => catalogModel("opus", localRefused), /opus is not available here: foldrun's models are paused/);
   assert.match(modelRows("sonnet", localRefused).choices.find((x: any) => x.v === "opus")!.note, /not usable here: foldrun's models are paused/);
+  // Codex r21: on a plan on this computer, a tier on another provider is that provider's row (no Claude login can
+  // serve it); a Claude tier is left to the gateway.
+  const plan = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" }, default: { id: "anthropic/claude-small", provider: "anthropic", model: "claude-small" } }, catalog: [...answer.foldrunModels.catalog, row("deepseek", "deepseek-chat", { api: { available: false, covered: false, reason: "deepseek is off" } })] } }, "local", true).cat!;
+  assert.throws(() => catalogModel("haiku", plan), /haiku runs deepseek\/deepseek-chat here, which is not available: deepseek is off/);
+  assert.match(modelRows("sonnet", plan).choices.find((x: any) => x.v === "haiku")!.note, /not usable here: deepseek is off/);
+  assert.equal(catalogModel("sonnet", plan), "sonnet");
   assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
   // A family on the refused supply: refused too, whatever its row (Codex).
   assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);
