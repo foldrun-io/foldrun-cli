@@ -23,7 +23,7 @@ export { toolTitle, toolTag };
 export const CODE_GROUPS = [
   { group: "Where & how", commands: [
     ["/where [local|local+cloud|cloud|send <task>|web here|cloud]", "where this session works (and web here|cloud: where the agent's web search, fetch and browse run — the cloud by default): this computer only (the agent sends nothing to the cloud), this computer with agents in the cloud, or the cloud (on a copy; you apply what comes back) — send <task> sends one task to the cloud and you stay where you are"],
-    ["/model [<model>|effort <level>|thinking on|off|theme auto|dark|light|theme accent <colour>]", "the model and how it thinks (theme accent: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb): Sonnet, Opus, Fable, Haiku (each the latest; opus-5.5 pins one) or any model behind foldrun's proxy (/model deepseek/deepseek-chat sets it straight away); effort: how hard it thinks — low, medium, high, xhigh, max, or default (the model's own), the effort: line of the agent's file, here and in the cloud; thinking on|off: a summary of its thinking above each reply, in teal italics (off by default, remembered for you on this computer; /export --thinking writes it too); theme auto|dark|light: the colours of your message's band — auto follows the terminal (COLORFGBG), dark or light sets it"],
+    ["/model [<model>|effort <level>|thinking on|off|second <provider/model>]", "the model and its settings: Sonnet, Opus, Fable, Haiku (each the latest; opus-5.5 pins one) or any model behind foldrun's proxy (/model deepseek/deepseek-chat sets it straight away); effort: how hard it thinks — low, medium, high, xhigh, max, or default (the model's own), the effort: line of the agent's file, here and in the cloud; thinking on|off: a summary of its thinking above each reply, in teal italics (off by default, remembered for you on this computer; /export --thinking writes it too); second: another provider's model for a second opinion"],
   ] },
   { group: "Give it a job", commands: [
     ["/plan <task>", "the agent reads and says how it would do it — nothing is changed or run (this computer)"],
@@ -52,6 +52,9 @@ export const CODE_GROUPS = [
     ["/sessions [list|jobs [stop <n>]|send <id> <text>|read|trust <id>|untrust <id>]", "jobs: what runs now, numbered — each sub-agent (here or in the cloud), cloud job and background command, where it runs and for how long; jobs stop <n> stops one agent or cloud job while the turn goes on; then this session's cloud jobs, each with its run id, state, age and last event, and where a patch that did not apply was kept; this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
+    // /theme: the owner's word, 9 Dec 2026 ("move customization under /theme remove it from under /model the /model is
+    // for model selection and its setting"): koder's colours left /model for a command of their own.
+    ["/theme [auto|dark|light|band <colour>|off|accent <colour>|mono]", "koder's colours: auto|dark|light — the band behind your messages (auto follows the terminal, COLORFGBG); band <colour>: that colour behind your messages instead (#rrggbb or a name; band off is the theme's grey again); accent <colour>: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb. Typed alone: a list"],
     ["/help [feedback <text>|bug <text>]", "these commands — feedback: your words to the foldrun team; bug: your words with koder's own record of this session's last turns (times, steps, errors — never your messages, files or commands)"],
     ["/update [now|check|auto on|off|restart]", "foldrun itself: now takes the latest release (a new major too) and starts again on this conversation; check only asks; auto on|off is whether it updates itself once a day; restart starts again on this folder, place, account, agent and conversation (typed during a turn, now and restart wait for it to end)"],
     ["/quit", "leave — exit or quit typed alone too (Ctrl-D too)"],
@@ -64,7 +67,7 @@ export const CODE_COMMANDS = CODE_GROUPS.flatMap((g) => g.commands);
 // While the window is the shared session, only these top-level commands run; every other one is refused.
 // A command added to CODE_COMMANDS is in neither list until someone decides (a test checks that each is in one).
 export const SHARED_WINDOW_ALLOWED = ["/sessions", "/resume", "/help", "/status", "/quit"];
-export const SHARED_WINDOW_REFUSED = ["/where", "/model", "/plan", "/goal", "/review", "/init", "/permissions", "/setup", "/diff", "/undo", "/rename", "/compact", "/export", "/todos", "/queue", "/update"];
+export const SHARED_WINDOW_REFUSED = ["/where", "/model", "/plan", "/goal", "/review", "/init", "/permissions", "/setup", "/diff", "/undo", "/rename", "/compact", "/export", "/todos", "/queue", "/update", "/theme"];
 
 /** Whether the final command name (after the alias block) may run in the shared session's window. */
 export function sharedWindowAllows(/** @type {string} */ name, /** @type {string} */ rest = "") {
@@ -138,14 +141,15 @@ export function commandDuringTurn(line, known) {
   if ((name === "/todos" || name === "/goal") && !rest) return "beside";
   // Settings typed in full run now, as Claude Code's do (owner, 6 Dec 2026: "the commands should work not waiting
   // for prompt like claude code"): none asks a question or opens a list. /model <model> writes the agent's file,
-  // which the next turn reads; effort, thinking and theme are the session's own; /permissions bypass|strict|relaxed
+  // which the next turn reads; effort and thinking are the session's own, and /theme <word> too; /permissions bypass|strict|relaxed
   // and cloud ask|bypass are read at each tool call, so they hold from the next one. Typed alone they open a list,
   // and /model second and the rest of /permissions (sandbox off asks first) wait for the turn's end.
   if (name === "/model") {
     const [w0 = "", w1 = ""] = rest.toLowerCase().split(/\s+/);
-    if (["effort", "thinking", "theme"].includes(w0)) return w1 ? "beside" : "after";
+    if (["effort", "thinking"].includes(w0)) return w1 ? "beside" : "after";
     return w0 && w0 !== "second" ? "beside" : "after";
   }
+  if (name === "/theme") return rest.trim() ? "beside" : "after";
   if (name === "/permissions") return /^(?:bypass|strict|relaxed|cloud\s+(?:ask|bypass))$/i.test(rest) ? "beside" : "after";
   return "after";
 }
@@ -205,17 +209,31 @@ export function commandMenu(name, st) {
       // The model, how hard it thinks, and whether its thinking shows: one command (FOL-263, owner).
       return {
         title: "The model",
-        subtitle: "/model <model> · effort <level> · second <provider/model> · thinking on|off · theme … types it straight away",
+        subtitle: "/model <model> · effort <level> · second <provider/model> · thinking on|off types it straight away",
         choices: [
           { v: "/model", name: "Model…", note: "Sonnet, Opus, Fable, Haiku or any model behind foldrun's proxy" },
           { v: "/model effort", name: "How hard it thinks…", note: st.effort ? `now ${st.effort === "default" ? "the model's own" : st.effort}` : "low to max, or the model's own" },
           { v: st.thinking === true ? "/model thinking off" : "/model thinking on", name: st.thinking === true ? "Hide its thinking" : "Show its thinking", note: st.thinking === true ? "replies only" : "a summary, in teal italics, above each reply" },
           { v: "/model second", name: "A second opinion…", note: "another provider's model debates and reviews code when the agent asks" },
-          // The colours are /model's too (tester Hosein, 8 Dec 2026: he looked here and found only models).
-          { v: "/model theme ", name: "Colours…", note: "your messages' band (auto, dark, light or band #rrggbb) and the accent", ask: "auto, dark, light, band <colour> or accent <colour>" },
         ],
         tick: null,
         start: "/model",
+      };
+    case "/theme":
+      // koder's colours, a command of their own (owner, 9 Dec 2026): /model is the model and its settings.
+      return {
+        title: "koder's colours",
+        subtitle: "/theme auto|dark|light · band <colour>|off · accent <colour>|mono types it straight away",
+        choices: [
+          { v: "/theme auto", name: "Auto", note: "the band behind your messages follows the terminal" },
+          { v: "/theme dark", name: "Dark", note: "a dark band behind your messages" },
+          { v: "/theme light", name: "Light", note: "a light band behind your messages" },
+          { v: "/theme band ", name: "Band colour…", note: "any colour behind your messages (#rrggbb or a name), or off", ask: "#rrggbb, a colour name, or off" },
+          { v: "/theme accent ", name: "Accent…", note: "koder's one colour, or mono (black and white)", ask: "mono, violet, cyan, blue, teal, green, amber, orange, yellow, pink, red or #rrggbb" },
+        ],
+        // The theme in use is ticked, and the cursor starts on it, as typing /theme alone said it.
+        tick: `/theme ${["dark", "light"].includes(st.theme) ? st.theme : "auto"}`,
+        start: `/theme ${["dark", "light"].includes(st.theme) ? st.theme : "auto"}`,
       };
     case "/setup":
       // What the agent reads and reaches here: one command (FOL-263; owner's yes to /setup, 24 Nov 2026).
@@ -465,7 +483,7 @@ export function commandMenu(name, st) {
 }
 
 /** The commands that open a list when typed alone (FOL-259), as /help marks them. */
-export const MENU_COMMANDS = ["/where", "/model", "/permissions", "/setup", "/undo", "/resume", "/export", "/todos", "/status", "/sessions", "/help", "/update"];
+export const MENU_COMMANDS = ["/where", "/model", "/permissions", "/setup", "/undo", "/resume", "/export", "/todos", "/status", "/sessions", "/help", "/update", "/theme"];
 
 /** @param {{ steers?: boolean, extra?: Array<{ name: string, hint?: string, desc: string }> }} [o] steers: Enter sends into a running turn (foldrun's own loop, FOL-213); extra: the folder's own commands and skills. */
 /**

@@ -346,8 +346,10 @@ test("a command typed alone opens one list (FOL-259): every choice is a line the
       if (x.ask) assert.ok(x.v.endsWith(" "), `${cmd}: ${x.v} is a line still to finish`);
     }
   }
-  // /model: the model, how hard it thinks, its thinking shown or not (the choice is the other one), and its colours.
-  assert.deepEqual(commandMenu("/model", { thinking: false })!.choices.map((x) => x.v), ["/model", "/model effort", "/model thinking on", "/model second", "/model theme "], "and its colours (tester Hosein, 8 Dec 2026)");
+  // /model: the model, how hard it thinks, its thinking shown or not (the choice is the other one) — no colours: they
+  // are /theme's (owner, 9 Dec 2026: "the /model is for model selection and its setting").
+  assert.deepEqual(commandMenu("/model", { thinking: false })!.choices.map((x) => x.v), ["/model", "/model effort", "/model thinking on", "/model second"]);
+  assert.deepEqual(commandMenu("/theme", {})!.choices.map((x) => x.v), ["/theme auto", "/theme dark", "/theme light", "/theme band ", "/theme accent "]);
   assert.equal(commandMenu("/model", { thinking: true })!.choices[2]!.v, "/model thinking off");
   // /setup: what the agent reads and reaches; its MCP servers are a list of their own.
   assert.deepEqual(commandMenu("/setup", {})!.choices.map((x) => x.v), ["/setup instructions", "/setup skills", "/setup agents", "/setup mcp", "/setup hooks", "/setup dirs", "/setup dirs ", "/setup check"]);

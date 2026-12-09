@@ -23,7 +23,8 @@ const LOCKED = [
   "/status", "/sessions",
   // App
   // /update: the owner's yes, 26 Nov 2026 (FOL-335) — it took /restart
-  "/help", "/update", "/quit",
+  // /theme: the owner's word, 9 Dec 2026 ("move customization under /theme remove it from under /model") — koder's colours
+  "/theme", "/help", "/update", "/quit",
 ];
 
 const WHY = "a new top-level command needs the owner's yes (CLAUDE.md, Related options are one command, LOCKED); add it as an option of an existing command instead";
@@ -41,5 +42,5 @@ test("foldrun code's top-level commands are the locked list — nothing added, n
 test("every command is in one of /help's groups, and every command with a list is one of them", () => {
   assert.deepEqual(CODE_GROUPS.map((g) => g.group), ["Where & how", "Give it a job", "What it can use", "Changes", "Conversations", "Status", "App"]);
   for (const m of MENU_COMMANDS) assert.ok(LOCKED.includes(m), `${m} opens a list but is not a command`);
-  assert.equal(LOCKED.length, 21);
+  assert.equal(LOCKED.length, 22);
 });

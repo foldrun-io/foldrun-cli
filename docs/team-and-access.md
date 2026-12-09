@@ -350,7 +350,7 @@ The API is `GET` / `PATCH /v1/me/preferences` with `{ theme }`
 (from the CLI, `foldrun preferences set theme dark`; `system` and `light`
 the same way). This is the
 dashboard's theme. koder, the coding agent in your terminal, has colours of
-its own: `/model theme` sets the band behind your messages (`auto`, `dark`,
+its own: `/theme` sets the band behind your messages (`auto`, `dark`,
 `light`, or any colour with `band #rrggbb`) and its accent, and on a turn on this
 computer koder changes them itself when you ask it
 ([koder's commands](koder#where-and-how-it-works)).
