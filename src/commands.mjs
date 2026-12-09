@@ -23491,15 +23491,17 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   // The cursor starts at `start` when it is given (a command's list: what it did typed alone), else at the tick.
   const first = Math.max(0, all.findIndex((x) => x.v === (start === undefined ? tick : start)));
   let at = first;
-  const fit = (/** @type {string} */ t) => clipCells(t, (process.stdout.columns || 80) - 3);
-  const searchRoom = () => Math.max(1, (process.stdout.columns || 80) - 1 - displayWidth("  ⌕ "));
+  // One width for the rows and the sample: the prompt's own (a pty that reports 0 columns: COLUMNS), so nothing wraps past the rows counted (Codex).
+  const cols = () => tagColumns() || process.stdout.columns || 80;
+  const fit = (/** @type {string} */ t) => clipCells(t, cols() - 3);
+  const searchRoom = () => Math.max(1, cols() - 1 - displayWidth("  ⌕ "));
   /** The preview's rows for the row under the cursor, each one screen row (none when there is no preview). */
   const sample = () => {
     if (!preview || !choices[at]) return [];
     // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
     const p = ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
     // A screen too short for the list and the sample: the list alone (Codex).
-    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, tagColumns() || process.stdout.columns || 80) ? p : [];
+    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, cols()) ? p : [];
   };
   const rows = (/** @type {number} */ below = 0) => {
     const width = Math.max(...choices.map((x) => x.name.length));
@@ -23520,7 +23522,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
         // One screen row each, so redrawing goes up exactly as far (Codex).
         // The tick stays on a narrow screen: the note is what is cut (FOL-261).
         const mark = x.v === tick ? "  ✔" : "";
-        const line = `${clipCells(`${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}   ${x.note}`, (process.stdout.columns || 80) - 5 - mark.length)}${mark}`;
+        const line = `${clipCells(`${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}   ${x.note}`, cols() - 5 - mark.length)}${mark}`;
         // One accent, on the chosen row only; the others plain names with grey notes, never dimmed to unreadable
         // (owner, 2 Dec 2026: "more clear … settings … the slash commands").
         const namePart = `${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}`;
@@ -30986,7 +30988,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // A file name is a file name: "copy" or "--thinking" typed there is not the command's word (Codex).
           chosen = `${picked}${choice.path === true && /^(copy$|-)/i.test(more) ? `./${more}` : more}`;
-        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && process.env.KODER_ACCENT !== undefined)) chosen = key; // an accent from KODER_ACCENT alone: Enter saves it (Codex)
+        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && picked.slice("/theme accent ".length).toLowerCase() !== String(readCodePrefs().accent ?? "mono").toLowerCase())) chosen = key; // the accent in use but not the one kept (KODER_ACCENT, another session's save): Enter keeps it (Codex)
         const again = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/.exec(chosen.trim());
         name = again ? /** @type {string} */ (again[1]).toLowerCase() : name;
         rest = again ? (again[2] ?? "").trim() : "";

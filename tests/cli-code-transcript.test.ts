@@ -444,9 +444,11 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       }
       // Band…, Accent…, line, box, jobs, then the bell's row: said, never rung. On the way, the box's and the job rows'
       // own rows were drawn as they would be (Codex): the box off shows the status line, job rows off only the agent's.
-      assert.match(t.out().slice(at), /Session box off[\s\S]*how it would look[\s\S]*new conversation · code-1a2b · sonnet/);
-      assert.match(t.out().slice(at), /Job rows off[\s\S]*how it would look[\s\S]*working 0:12[^⠋]*⠋ Agent · explore/);
+      // Waited for the bell's row first, so every frame before it has been drawn (Codex).
+      const browsed = at;
       at = await t.until(/Sound off[\s\S]*how it would look[\s\S]*no bell when koder needs you/, at);
+      assert.match(t.out().slice(browsed), /Session box off[\s\S]*how it would look[\s\S]*new conversation · code-1a2b · sonnet/);
+      assert.match(t.out().slice(browsed), /Job rows off[\s\S]*how it would look[\s\S]*working 0:12[^⠋]*⠋ Agent · explore/);
       await pause();
       t.send(ESC);
       at = await t.until(/nothing changed/, at);
