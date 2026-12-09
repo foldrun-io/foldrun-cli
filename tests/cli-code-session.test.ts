@@ -1458,6 +1458,12 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   const dsTier = modelListFrom({ ...localPlanAnswer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...localPlanAnswer.foldrunModels, refused: "paused", codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" } } } }, "local", true).cat!;
   assert.throws(() => catalogModel("haiku", dsTier), /haiku is not available here: paused/);
   assert.match(modelRows("sonnet", dsTier).choices.find((x: any) => x.v === "haiku")!.note, /not usable here: paused/);
+  // Codex r27: the operator's credential is not foldrun's models: a platform refusing those (one not foldrun's own)
+  // does not refuse Claude on it, here or in the cloud.
+  const operator = { runsOn: "platform", ownKeys: false, foldrunModels: { providers: [], catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false } })], refused: "foldrun's models are offered on foldrun's own platform only" } };
+  assert.equal(catalogModel("opus", modelListFrom(operator, "local").cat!), "opus");
+  assert.equal(modelListFrom(operator, "local").cat!.catalog[0]!.available, true);
+  assert.equal(catalogModel("opus", modelListFrom(operator, "cloud").cat!), "opus");
   // A Claude pin there stays on the login: not refused for the account (only for not being listed at all).
   assert.throws(() => catalogModel("opus-5.5", dsTier), (e: any) => !/paused/.test(e.message) && /not a model behind/.test(e.message));
   // The platform's own key carries the own-key policy; a row saying nothing of coverage says no payer.

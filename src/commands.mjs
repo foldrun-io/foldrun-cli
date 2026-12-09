@@ -22934,7 +22934,9 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
     const saved = picked && picked === now ? (MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? familyRow(now, cat) : catalogEntry(now, cat)) : undefined;
     // A saved pin or family on a refused route, with a row or not: checked as typing it would be (Codex).
-    if (picked && picked === now && (cat?.refused || cat?.accountRefused) && (onRoutePin(now) || MODEL_CHOICES.some((x) => x.v === now.toLowerCase()))) catalogModel(now, cat);
+    // Only the route's refusal: a saved name is kept, never checked as a new one would be (Codex).
+    const why = picked && picked === now ? routeRefusal(now, cat) : null;
+    if (why) throw new Error(`${MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? now.toLowerCase() : now} is not available here: ${why} — pick another with /model`);
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
@@ -23117,7 +23119,10 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // Only an account on its subscription sends Claude to its login (platform onSubscription, which an explicitly chosen
   // supply provider turns off; modelSupplyFor): every other call, Anthropic's too, is on the refused keys (Codex).
   // On this computer the login serves a subscriber's Claude only where own keys are off (gateway-door; Codex).
-  const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || r.runsOn !== "subscription" || (mode === "local" && r.ownKeys !== false);
+  // The operator's credential (runsOn "platform") is not foldrun's models: its Claude is the gateway's to admit (a
+  // platform that is not foldrun's own refuses foldrun's models while its operator serves Claude; Codex).
+  const onFoldrunKeys = r.runsOn === "foldrun" || (mode === "local" && (r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys !== false);
+  const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || onFoldrunKeys;
   if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (said(m.reason) ?? (mode === "local" ? null : providerReason[m.provider]) ?? refused) } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
@@ -23148,7 +23153,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // where own keys are off, which the rows above already say; Codex).
   const route = mode === "local" ? "anthropic" : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
   // The account refused foldrun's models on the route a pin would take here, kept for a pin with no row (Codex).
-  const pinRefused = refused && (r.runsOn !== "subscription" || (mode === "local" && r.ownKeys !== false)) ? refused : null;
+  const pinRefused = refused && onFoldrunKeys ? refused : null;
   // The account's own provider in the cloud not to be had (withdrawn, its key gone): a family and a bare pin follow
   // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
   const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
@@ -23232,6 +23237,15 @@ function familyRow(/** @type {string} */ want, /** @type {ProxyCatalog | null | 
   return cat?.route || (m && m.provider !== "anthropic") ? m : undefined;
 }
 
+/** What refuses a family or a bare Claude pin on its route, whatever its row: the route's refusal, else for a family
+ *  the account's, when its tier is another provider's that no login serves (Codex). */
+function routeRefusal(/** @type {string} */ want, /** @type {ProxyCatalog | null | undefined} */ cat) {
+  const fam = MODEL_CHOICES.find((x) => x.v === want.toLowerCase());
+  if (!fam) return onRoutePin(want) ? cat?.refused ?? null : null;
+  const tier = familyRuns(fam, cat);
+  return cat?.refused ?? (cat?.accountRefused && tier && tier.provider !== "anthropic" ? cat.accountRefused : null);
+}
+
 export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog | null} */ cat) {
   // A family is written lower-case; a pinned version (opus-5.5) as typed. A family whose model here the platform
   // names and says is not usable is refused as that model is (Codex); one with no known model passes as before.
@@ -23241,8 +23255,7 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     const m = familyRow(want, cat);
     // Refused to the account on the route a family takes (the account's supply): said, whatever its row (Codex).
     // On this computer too: the account's refusal is not one model's, so it waits for no gateway to resolve the family (Codex).
-    const tierOf = familyRuns(/** @type {any} */ (MODEL_CHOICES.find((x) => x.v === want.toLowerCase())), cat);
-    const refusedHere = cat?.refused ?? (cat?.accountRefused && tierOf && tierOf.provider !== "anthropic" ? cat.accountRefused : null);
+    const refusedHere = routeRefusal(want, cat);
     if (refusedHere) throw new Error(`${want.toLowerCase()} is not available here: ${refusedHere} — pick another with /model`);
     if (m && !m.available) throw new Error(`${want.toLowerCase()} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     return want.toLowerCase();
