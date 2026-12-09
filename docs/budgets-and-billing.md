@@ -130,6 +130,20 @@ claim that does not exist, no node that matches and none being added)
 still fails. On a self-hosted Docker install there is no room gate, so nothing
 waits.
 
+The wait for a machine is said the moment the cluster says it (9 Dec 2026;
+until then nothing was said for the first three minutes): the run page
+shows *Waiting for a machine with room*, with since when, and it is gone
+once the sandbox is placed. Where the cluster adds machines itself and
+says so on the sandbox, it is refined to *Starting a machine for it* once
+one is being added, or *Shared capacity is full* when the pool is at its
+size cap; elsewhere (or where the platform may not read those words) it
+stays *Waiting for a machine with room*, whatever the reason. The run
+(`GET …/runs/<id>`, its stream and a waited `202`) carries it on the step
+as `placementWait: { kind, since }`, `kind` being `placement`, `machine`
+or `capacity`; a step waiting for room carries `roomWait`. A waited `202`
+gives both on every step, `null` when it is not waiting; the run and its
+stream may leave either out, which means the same.
+
 ### How many runs may wait
 
 Waiting is the rule, but not without end. An account may have a limited
