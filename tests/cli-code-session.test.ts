@@ -1404,6 +1404,10 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(modelListFrom({ ...answer, ownKeys: false }, "cloud").ownKeys, false);
   // On this computer too, a subscriber's Claude may go on its login: untouched (Codex).
   assert.equal(modelListFrom({ ...refused, runsOn: "subscription" }, "local").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+  // A subscriber's Claude with no API key here: usable on the login (Codex).
+  const subLocal = modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: true } })] } }, "local").cat!;
+  assert.equal(subLocal.catalog[0]!.available, true);
+  assert.equal(catalogModel("anthropic/claude-mid", subLocal), "anthropic/claude-mid");
   // A row with no title shows its provider's id, never "undefined" (Codex).
   assert.match(modelRows("sonnet", modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ id: "anthropic/claude-x", provider: "anthropic", model: "claude-x", available: true, covered: false }] } }, "cloud").cat!).choices.find((x: any) => x.v === "anthropic/claude-x")!.note, /^anthropic · /);
   // Claude on the account's subscription is not that route: untouched.

@@ -22929,6 +22929,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
       about = block === "yes" ? (list.ownKeys === false ? "this agent's own provider: block is refused: own keys are off here" : "this agent has its own provider: block: names go to it unchecked") : "its own provider: block could not be read: names are kept unchecked";
     }
     const picked = await pickModel(now, cat, about);
+    // Enter on the saved model still says what blocks it, as typing it would; nothing is written (Codex).
+    if (picked && picked === now) catalogModel(now, cat);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
       return;
@@ -22959,7 +22961,10 @@ async function codeModel(url, flags, ws, agent, want, s) {
   // Checked against the proxy's list — a family (any case) or a pinned
   // version passes as written — unless the agent runs on a provider: block
   // of its own in the cloud (Codex review).
-  if (s?.mode !== "local" && cat && (await ownProviderBlock(url, flags, ws, raw)) !== "no") cat = null;
+  const typedBlock = s?.mode !== "local" && (cat || (list.own && !list.none)) ? await ownProviderBlock(url, flags, ws, raw) : "no";
+  if (typedBlock !== "no") cat = null;
+  // The agent's own block refused (own keys off): said on the typed path too, as the list says it (Codex).
+  if (typedBlock === "yes" && list.ownKeys === false) console.log(`  ${c.dim("this agent's own provider: block is refused: own keys are off here")}`);
   want = catalogModel(want, cat);
   // Typed with no list to check it against: said, so a name the platform will refuse is not a surprise (9 Dec 2026).
   // No cloud provider at all is said for a family too: no name can run then (Codex).
@@ -23087,7 +23092,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
   // the providers' reasons are about the cloud steps' supply, so none is borrowed for a turn here.
   // A row with no `api` keeps its old yes/no, but no cloud payer or reason is said for a turn here (Codex).
-  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
+  // A subscriber's Claude here goes on its login when the API has no key for it: usable as its cloud row says (Codex).
+  const login = (/** @type {any} */ m) => r.runsOn === "subscription" && m.provider === "anthropic" && m.available === true;
+  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true || login(m), covered: m.api.covered, payer: m.api.payer, reason: m.api.available === true || !login(m) ? m.api.reason : undefined, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
