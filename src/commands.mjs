@@ -22910,6 +22910,9 @@ async function codeModel(url, flags, ws, agent, want, s) {
   // Why there is no list, said where the list would be (owner's yes, 9 Dec 2026): it could not be read, the account
   // runs on its own provider key, or the agent has a provider: block of its own.
   // The way out first, so a narrow row cuts the error, not what to do (Codex).
+  // What the picker found of an own provider: block, so a later read that fails does not undo a known answer (Codex).
+  /** @type {string | null} */
+  let pickedBlock = null;
   let about = list.failed ? `other models: Esc, then /model <id> · the list of models could not be read (${list.failed})` : list.own ?? "";
   if (!want && codeInteractive && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
     // A list to choose from, as Claude Code's /model (19 Nov 2026).
@@ -22923,6 +22926,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // The agent's own file unread is "cannot tell" too, never an empty file (Codex).
     // Checked on the account's or platform's own key too: an agent's block wins over either (Codex).
     const block = s?.mode !== "local" && (cat || (list.own && !list.none)) ? (cur ? await ownProviderBlock(url, flags, ws, String(cur.content ?? "")) : "unknown") : "no";
+    pickedBlock = block;
     if (block !== "no") {
       cat = null;
       // Said apart: a block that is there, and one that could not be read (a key scoped to projects, a file that does
@@ -22971,7 +22975,9 @@ async function codeModel(url, flags, ws, agent, want, s) {
   // Decided again from the file just read and the platform's list, not from what the picker's own read left (a read
   // that failed there would skip the check here; Codex).
   cat = list.cat;
-  const typedBlock = s?.mode !== "local" && (cat || (list.own && !list.none)) ? await ownProviderBlock(url, flags, ws, raw) : "no";
+  const readBlock = s?.mode !== "local" && (cat || (list.own && !list.none)) ? await ownProviderBlock(url, flags, ws, raw) : "no";
+  // Chosen from a list the picker had checked: a read that cannot tell now keeps that answer (Codex).
+  const typedBlock = readBlock === "unknown" && pickedBlock === "no" ? "no" : readBlock;
   if (typedBlock !== "no") cat = null;
   // The agent's own block refused (own keys off): said on the typed path too, as the list says it (Codex).
   if (typedBlock === "yes" && list.ownKeys === false) console.log(`  ${c.dim("this agent's own provider: block is refused: own keys are off here")}`);
