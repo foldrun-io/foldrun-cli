@@ -23496,8 +23496,8 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   // The cursor starts at `start` when it is given (a command's list: what it did typed alone), else at the tick.
   const first = Math.max(0, all.findIndex((x) => x.v === (start === undefined ? tick : start)));
   let at = first;
-  // One width for the rows and the sample: the prompt's own (a pty that reports 0 columns: COLUMNS), so nothing wraps past the rows counted (Codex).
-  const cols = () => tagColumns() || process.stdout.columns || 80;
+  // The lists' width as always (a pty that reports 0 columns: 80, whatever COLUMNS says); the sample is cut to it.
+  const cols = () => process.stdout.columns || 80;
   const fit = (/** @type {string} */ t) => clipCells(t, cols() - 3);
   const searchRoom = () => Math.max(1, cols() - 1 - displayWidth("  ⌕ "));
   /** The preview's rows for the row under the cursor, each one screen row (none when there is no preview). */
