@@ -568,7 +568,7 @@ test("/model: shows the agent's model; /model max changes its file's model: line
     let at = await t.until(/\w ❯ /);
     // The picker: the file's model ticked, Esc keeps it, nothing written.
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/Choose a model[\s\S]*1\. Sonnet[^\n]*✔[\s\S]*Esc to cancel/, at);
+    at = await t.until(/Choose a model[\s\S]*Sonnet\s+latest[^\n]*✔[\s\S]*Esc to cancel/, at);
     t.send("\x1b");
     at = await t.until(/kept Sonnet/, at);
     assert.equal(puts.length, 0);
@@ -589,7 +589,7 @@ test("/model: shows the agent's model; /model max changes its file's model: line
     at = await t.until(/already opus/, at);
     // ↓ then Enter in the picker: Opus is ticked now, the next one is Fable.
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/2\. Opus[^\n]*✔[\s\S]*Esc to cancel/, at);
+    at = await t.until(/Opus\s+latest[^\n]*✔[\s\S]*Esc to cancel/, at);
     await new Promise((r) => setTimeout(r, 100));
     // An arrow cut across two reads, the rest with Enter in one: keys, not reads.
     t.send("\x1b");
@@ -925,18 +925,87 @@ test("/model with the platform's list (23 Nov 2026): tiers say what they run, ev
   try {
     let at = await t.until(/\w ❯ /);
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/4\. Haiku\s+deepseek-chat[\s\S]*deepseek\/deepseek-chat\s+DeepSeek · \$0\.28\/\$0\.42 per M · in plan[\s\S]*Esc to cancel/, at);
-    assert.doesNotMatch(t.out().slice(-2000), /openai\/gpt-x/, "a model that cannot be had now is not offered");
+    // The families first, marked latest, each with what it runs and who pays; then every usable model, grouped by
+    // provider; the one not usable here folded into one row (owner's yes, 9 Dec 2026).
+    at = await t.until(/Haiku\s+latest · deepseek-chat · plan credit[\s\S]*anthropic\/claude-opus-5-5\s+Anthropic · plan credit[\s\S]*deepseek\/deepseek-chat\s+DeepSeek · plan credit[\s\S]*Unavailable here \(1\)[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(-2000), /openai\/gpt-x/, "folded until searched");
+    // Typing searches every model, the folded ones too; the row under the cursor shows its price.
+    for (const ch of "gpt") {
+      await new Promise((r) => setTimeout(r, 60));
+      t.send(ch);
+    }
+    at = await t.until(/⌕ gpt[\s\S]*openai\/gpt-x\s+OpenAI · plan credit · not usable here[^\n]*\n[\s\S]*\$2 in \/ \$8 out per M tokens/, at);
+    await new Promise((r) => setTimeout(r, 100));
+    // Chosen from the list, it is refused by the check /model <id> uses: nothing written.
+    t.send("\r");
+    at = await t.until(/openai\/gpt-x is not available here — pick another with \/model/, at);
+    assert.equal(puts.length, 0);
+    at = await t.until(/\w ❯ /, at);
+    at = await alone(t, "/model", at);
+    at = await t.until(/Choose a model/, at);
     t.send("\x1b");
     at = await t.until(/kept Sonnet/, at);
     t.send("/model deepseek-chat\r");
     at = await t.until(/deepseek\/deepseek-chat from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: deepseek\/deepseek-chat$/m);
     t.send("/model openai/gpt-x\r");
-    at = await t.until(/not available on this platform right now/, at);
+    at = await t.until(/openai\/gpt-x is not available here — pick another/, at);
     t.send("/model claude-opus-9\r");
     at = await t.until(/not a model behind foldrun's proxy — did you mean anthropic\/claude-opus-5-5/, at);
     assert.equal(puts.length, 1, "nothing written for a refused name");
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
+test("/model's list (owner's yes, 9 Dec 2026): the fold opens the models not usable here; a list that cannot be read is said, and a typed name is then kept unchecked", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
+  const puts: Array<{ content: string }> = [];
+  let down = false;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: file, sha256: `sha-${puts.length}` }),
+    [`PUT ${WS}/source`]: (b) => {
+      const body = JSON.parse(String(b));
+      puts.push(body);
+      file = body.content;
+      return { ok: true };
+    },
+    ["GET /v1/account/model"]: () => (down ? failing(500, { error: "the model list is resting" }) : CATALOG),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
+  try {
+    let at = await t.until(/\w ❯ /);
+    at = await alone(t, "/model", at);
+    at = await t.until(/Unavailable here \(1\)[\s\S]*Esc to cancel/, at);
+    // ↑ from Sonnet is the last row, the fold; Enter lists what it holds.
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\x1b[A");
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\r");
+    at = await t.until(/Not usable here[\s\S]*openai\/gpt-x\s+OpenAI · plan credit · not usable here/, at);
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\r");
+    at = await t.until(/openai\/gpt-x is not available here — pick another with \/model/, at);
+    assert.equal(puts.length, 0, "refused as /model openai/gpt-x is");
+    at = await t.until(/\w ❯ /, at);
+    // The list cannot be read: said in the list, and a typed name is kept as typed, not checked.
+    down = true;
+    at = await alone(t, "/model", at);
+    // The way out first, so an 80-column row cuts the error rather than it (Codex r25).
+    at = await t.until(/other models: Esc, then \/model <id> · the list of models could not be read \([\s\S]*Sonnet\s+latest[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/kept Sonnet/, at);
+    t.send("/model mistral/large\r");
+    at = await t.until(/could not be read \([^)]*\): mistral\/large is kept as typed, not checked[\s\S]*mistral\/large from your next message/, at);
+    assert.match(puts.at(-1)!.content, /^model: mistral\/large$/m);
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -978,6 +1047,16 @@ test("/model on the account's own key in the cloud: names go to its endpoint as 
     t.send("/model opus-5.5\r");
     at = await t.until(/opus-5\.5 from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: opus-5\.5$/m, "a pinned version as written");
+    // The list says the account's key; an agent's own provider: block wins over it, and is what the list says (Codex).
+    at = await alone(t, "/model", at);
+    at = await t.until(/this account runs on its own provider key: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    file = file.replace("model: opus-5.5", "model: opus-5.5\nprovider:\n  name: mine");
+    at = await alone(t, "/model", at);
+    at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -1018,6 +1097,80 @@ test("/model in the cloud under a provider: block the project's AGENTS.md sets: 
   }
 });
 
+test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or behind a BOM is the agent's own; no cloud provider is said for a family too (Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
+  let agentsMd: string | null = null;
+  let accountMd = "";
+  let runsOn = "foldrun";
+  const puts: Array<{ content: string }> = [];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: (_b, q) => {
+      // Missing, as the source endpoint answers it: 400 "file not found: AGENTS.md" (Codex).
+      if (q.get("path") === "AGENTS.md") return agentsMd === null ? { __status: 400, body: { error: "file not found: AGENTS.md" } } : { path: "AGENTS.md", content: agentsMd };
+      if (q.get("path") === "project.md") return { path: "project.md", content: "---\nprovider:\n  name: mine\n---\n" };
+      return { path: "agents/coder/agent.md", content: file, sha256: `sha-${puts.length}` };
+    },
+    [`PUT ${WS}/source`]: (b) => {
+      const body = JSON.parse(String(b));
+      puts.push(body);
+      file = body.content;
+      return { ok: true };
+    },
+    ["GET /v1/account/model"]: () => ({ ...CATALOG, runsOn, ownKeys: true }),
+    ["GET /v1/account/agents-md"]: () => ({ content: accountMd }),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
+  try {
+    let at = await t.until(/\w ❯ /);
+    at = await alone(t, "/model", at);
+    at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    // AGENTS.md there, behind a BOM: it is the project's file, and its block counts.
+    agentsMd = "\uFEFF---\nprovider:\n  name: mine\n---\n";
+    at = await alone(t, "/model", at);
+    at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    // An empty provider: is none (the runner reads null as unset): the list stands (Codex).
+    agentsMd = "---\nprovider:\n---\n";
+    at = await alone(t, "/model", at);
+    at = await t.until(/Choose a model[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(at - 1500), /own provider: block/);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    // The project's empty provider: masks the account's (core workspaceFrontmatter spreads project over account; Codex r18).
+    accountMd = "---\nprovider:\n  name: mine\n---\n";
+    at = await alone(t, "/model", at);
+    at = await t.until(/Choose a model[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(at - 1500), /own provider: block/);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    accountMd = "";
+    // Opened with ---yaml, the runner reads no frontmatter: no block, the list stands (Codex).
+    agentsMd = "---yaml\nprovider:\n  name: mine\n---\n";
+    at = await alone(t, "/model", at);
+    at = await t.until(/Choose a model[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(at - 1500), /own provider: block/);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    // No cloud provider: said when a family is typed too.
+    runsOn = "none";
+    t.send("/model opus\r");
+    at = await t.until(/this account has no cloud provider; only an agent's own provider: block runs[\s\S]*Opus from your next message/, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
 test("/model in the cloud on a key that cannot read the account's AGENTS.md: cannot tell, so the name is kept as written", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
@@ -1041,8 +1194,15 @@ test("/model in the cloud on a key that cannot read the account's AGENTS.md: can
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/model my-private-deployment\r");
-    at = await t.until(/my-private-deployment from your next message/, at);
+    // Said before the name is kept, as the list says it (Codex r20).
+    at = await t.until(/its own provider: block could not be read: my-private-deployment is kept as typed, not checked[\s\S]*my-private-deployment from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: my-private-deployment$/m);
+    // The list says it could not tell, never that the agent has a provider: block (Codex).
+    at = await alone(t, "/model", at);
+    at = await t.until(/its own provider: block could not be read: names are kept unchecked[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(at - 2000), /this agent has its own provider: block/);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -1073,6 +1233,399 @@ test("frontmatterModel reads model: as YAML does, without a parser for the usual
   assert.equal(read('model: "4o"'), "4o", "a quoted id starting with a digit");
   assert.equal(read('name: coder\nenv: {NOTE: "start}\nmodel: opus\nend: text"}'), null, "inside a quoted string of a flow map");
   assert.equal(read('"mo\\u0064el": opus'), "opus", "an escaped key");
+});
+
+test("modelListFrom: who pays and what blocks a model, only in the platform's words; why there is no list (owner's yes, 9 Dec 2026)", async () => {
+  const { modelListFrom } = await import("../src/commands.mjs");
+  const answer = {
+    runsOn: "foldrun", supply: "deepseek",
+    foldrunModels: {
+      providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }, { name: "gemini", available: false, reason: "gemini is not available on this platform right now", tiers: {} }],
+      catalog: [
+        { id: "deepseek/deepseek-chat", provider: "deepseek", providerTitle: "DeepSeek", model: "deepseek-chat", inputPerMTok: 0.28, outputPerMTok: 0.42, available: true, covered: false, api: { available: false, covered: false } },
+        { id: "gemini/gemini-x", provider: "gemini", providerTitle: "Google Gemini", model: "gemini-x", inputPerMTok: 1, outputPerMTok: 2, available: false, covered: true },
+        { id: "openai/gpt-x", provider: "openai", providerTitle: "OpenAI", model: "gpt-x", inputPerMTok: 2, outputPerMTok: 8, available: false, covered: false },
+      ],
+    },
+  };
+  const { cat, failed, own } = modelListFrom(answer, "cloud");
+  assert.equal(failed, null);
+  assert.equal(own, null);
+  const by = Object.fromEntries(cat!.catalog.map((m: any) => [m.id, m]));
+  assert.equal(by["deepseek/deepseek-chat"].payer, "pay as you go", "not covered: pay as you go");
+  assert.equal(by["gemini/gemini-x"].payer, "plan credit", "covered: plan credit");
+  assert.equal(by["deepseek/deepseek-chat"].blocked, null, "usable: nothing blocks it");
+  assert.equal(by["gemini/gemini-x"].blocked, "gemini is not available on this platform right now", "its provider's own reason");
+  assert.equal(by["openai/gpt-x"].blocked, null, "no reason sent: none said");
+  assert.doesNotMatch(JSON.stringify(cat), /top-up|in plan/i, "never a label the platform did not send");
+  // On this computer: what foldrun's API reaches and pays for.
+  const local = modelListFrom(answer, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!;
+  assert.equal(local.available, false);
+  // Its payer is the API's own too, never the cloud steps' label (Codex): covered for steps, not through the API.
+  const steps = { ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ ...answer.foldrunModels.catalog[1], available: true, covered: true, payer: "plan credit", api: { available: true, covered: false } }] } };
+  assert.equal(modelListFrom(steps, "local").cat!.catalog[0]!.payer, "pay as you go");
+  assert.equal(modelListFrom(steps, "cloud").cat!.catalog[0]!.payer, "plan credit");
+  // A provider's reason is about the cloud steps: not borrowed for a turn on this computer.
+  const gem = { ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ ...answer.foldrunModels.catalog[1], api: { available: false, covered: false } }] } };
+  assert.equal(modelListFrom(gem, "local").cat!.catalog[0]!.blocked, null);
+  // A reason with line breaks is one row (Codex).
+  const multi = { ...answer, foldrunModels: { ...answer.foldrunModels, providers: [{ name: "gemini", reason: "first line\nsecond line" }], catalog: [answer.foldrunModels.catalog[1]] } };
+  assert.equal(modelListFrom(multi, "cloud").cat!.catalog[0]!.blocked, "first line second line");
+  // FOL-753's list may send models with their own reason and payer: read as sent, no rewrite here.
+  const later = modelListFrom({ runsOn: "foldrun", foldrunModels: { models: [{ id: "kimi/k3", provider: "kimi", providerTitle: "Kimi", model: "k3", inputPerMTok: 1, outputPerMTok: 1, available: false, covered: false, reason: "turned off in the console", payer: "top-ups" }] } }, "cloud").cat!.catalog[0]!;
+  assert.equal(later.blocked, "turned off in the console");
+  assert.equal(later.payer, "top-ups");
+  // No list: an account on its own key in the cloud is said; a missing list is said as one.
+  assert.match(String(modelListFrom({ runsOn: "account", foldrunModels: answer.foldrunModels }, "cloud").own), /own provider key/);
+  assert.equal(modelListFrom({ runsOn: "account", foldrunModels: answer.foldrunModels }, "cloud").cat, null);
+  assert.ok(modelListFrom({ runsOn: "account", foldrunModels: answer.foldrunModels }, "local").cat, "on this computer a turn goes through foldrun's API anyway");
+  assert.match(String(modelListFrom({ runsOn: "foldrun" }, "cloud").failed), /no model list/);
+  // Nothing runs the account's models in the cloud: said, and the list stands for nothing (Codex).
+  const none = modelListFrom({ runsOn: "none", foldrunModels: answer.foldrunModels }, "cloud");
+  assert.equal(none.cat, null);
+  assert.equal(none.none, true);
+  assert.match(String(none.own), /this account has no cloud provider; only an agent's own provider: block runs/, "the account's default, an agent's own block aside (Codex)");
+  // An answer with no runsOn: in the cloud the route is not known, so the list checks nothing, and says so (Codex).
+  const unsaid = modelListFrom({ foldrunModels: answer.foldrunModels }, "cloud");
+  assert.equal(unsaid.cat, null);
+  assert.match(String(unsaid.own), /did not say how this account's models run/);
+  assert.match(String(modelListFrom({ foldrunModels: {} }, "cloud").failed), /no model list/, "no list at all: said as such");
+  // On this computer a row without `api` says no cloud payer or reason (Codex).
+  const legacy = modelListFrom({ foldrunModels: { ...answer.foldrunModels, catalog: [answer.foldrunModels.catalog[1]] } }, "local").cat!.catalog[0]!;
+  assert.equal(legacy.payer, null);
+  assert.equal(legacy.blocked, null);
+});
+
+test("modelRows: the four families first, marked latest; usable models grouped by provider; the rest folded and searchable; the saved choice ticked exactly", async () => {
+  const { modelRows, modelListFrom } = await import("../src/commands.mjs");
+  const cat = modelListFrom({
+    runsOn: "foldrun", supply: "deepseek",
+    foldrunModels: {
+      providers: [{ name: "deepseek", available: true, reason: null, tiers: { fast: "deepseek-chat" } }, { name: "gemini", available: false, reason: "gemini is resting", tiers: {} }],
+      catalog: [
+        { id: "anthropic/claude-opus-5-5", provider: "anthropic", providerTitle: "Anthropic", model: "claude-opus-5-5", inputPerMTok: 15, outputPerMTok: 75, available: true, covered: true },
+        { id: "deepseek/deepseek-chat", provider: "deepseek", providerTitle: "DeepSeek", model: "deepseek-chat", inputPerMTok: 0.28, outputPerMTok: 0.42, available: true, covered: false },
+        { id: "anthropic/claude-haiku-5-5", provider: "anthropic", providerTitle: "Anthropic", model: "claude-haiku-5-5", inputPerMTok: 1, outputPerMTok: 5, available: true, covered: true },
+        { id: "gemini/gemini-x", provider: "gemini", providerTitle: "Google Gemini", model: "gemini-x", inputPerMTok: 1, outputPerMTok: 2, available: false, covered: true },
+      ],
+    },
+  }, "cloud").cat;
+  const r = modelRows("opus", cat);
+  assert.deepEqual(r.choices.map((x: any) => x.v), ["sonnet", "opus", "fable", "haiku", "anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5", "deepseek/deepseek-chat", "\u0000unavailable"], "families, then by provider, then the fold");
+  for (const x of r.choices.slice(0, 4)) assert.match(x.note, /^latest/);
+  assert.match(r.choices[3]!.note, /^latest · deepseek-chat · pay as you go · /, "Haiku runs deepseek-chat here, paid as you go");
+  assert.equal(r.choices.at(-1)!.name, "Unavailable here (1)");
+  assert.equal(r.tick, "opus");
+  assert.equal(r.choices.filter((x: any) => x.v === r.tick).length, 1);
+  // The price is the cursor row's only; the note says who pays.
+  const ds = r.choices.find((x: any) => x.v === "deepseek/deepseek-chat")!;
+  assert.equal(ds.note, "DeepSeek · pay as you go");
+  assert.equal(ds.more, "$0.28 in / $0.42 out per M tokens");
+  // Folded: what blocks it, in the platform's words; searchable with the rest.
+  assert.deepEqual(r.unavailable.map((x: any) => [x.v, x.note]), [["gemini/gemini-x", "Google Gemini · plan credit · not usable here: gemini is resting"]], "not usable, said on the row itself (Codex)");
+  assert.ok(r.search.some((x: any) => x.v === "gemini/gemini-x"));
+  // A pinned version is its own row, ticked; Opus (the latest) is not.
+  const pin = modelRows("opus-5.5", cat);
+  assert.equal(pin.tick, "opus-5.5");
+  assert.equal(pin.choices[0]!.v, "opus-5.5");
+  assert.ok(pin.choices.some((x: any) => x.v === "opus"), "Opus stays a row of its own");
+  assert.equal(pin.choices.filter((x: any) => x.v === "opus-5.5").length, 1);
+  // A family in any case is that family; a saved model not usable here is shown at the top with why.
+  assert.equal(modelRows("HAIKU", cat).tick, "haiku");
+  const gone = modelRows("gemini/gemini-x", cat);
+  assert.equal(gone.choices[0]!.v, "gemini/gemini-x");
+  assert.match(gone.choices[0]!.note, /^this agent's model · Google Gemini · plan credit · not usable here: gemini is resting$/);
+  assert.equal(gone.search.filter((x: any) => x.v === "gemini/gemini-x").length, 1);
+  // No list: the families and the saved model, nothing more.
+  assert.deepEqual(modelRows("sonnet", null).choices.map((x: any) => x.v), ["sonnet", "opus", "fable", "haiku"]);
+  assert.doesNotMatch(JSON.stringify([r, pin, gone]), /top-up|in plan/i);
+});
+
+test("/model's list, Codex round 2: families resolved as the runner does, the account's refusal, a family's model not usable, a pin's own row", async () => {
+  const { modelListFrom, modelRows, catalogModel } = await import("../src/commands.mjs");
+  const row = (provider: string, model: string, extra: Record<string, unknown> = {}) => ({ id: `${provider}/${model}`, provider, providerTitle: provider, model, inputPerMTok: 1, outputPerMTok: 2, available: true, covered: false, ...extra });
+  // opus= wins over max, fable runs on max when the map names no fable= (core supplyFamilyModels).
+  const answer = {
+    runsOn: "foldrun", supply: "anthropic",
+    foldrunModels: {
+      providers: [{ name: "anthropic", available: true, reason: null, tiers: { max: "claude-big", opus: "claude-opus-x", default: "claude-mid", fast: "claude-small" } }],
+      catalog: [row("anthropic", "claude-big", { inputPerMTok: 9, outputPerMTok: 9 }), row("anthropic", "claude-opus-x", { inputPerMTok: 5, outputPerMTok: 25 }), row("anthropic", "claude-mid"), row("anthropic", "claude-small", { available: false }), row("anthropic", "claude-opus-5-5", { inputPerMTok: 15, outputPerMTok: 75, covered: true })],
+    },
+  };
+  const cat = modelListFrom(answer, "cloud").cat!;
+  const r = modelRows("opus-5.5", cat);
+  const opus = r.choices.find((x: any) => x.v === "opus")!;
+  assert.match(opus.note, /^latest · claude-opus-x · /, "opus at what opus= names");
+  assert.equal(opus.more, "$5 in / $25 out per M tokens");
+  assert.match(r.choices.find((x: any) => x.v === "fable")!.note, /^latest · claude-big · /, "fable on max");
+  // haiku's model here is not usable: said on its row, and /model haiku refused as the row is.
+  assert.match(r.choices.find((x: any) => x.v === "haiku")!.note, /not usable here/);
+  assert.throws(() => catalogModel("haiku", cat), /haiku runs anthropic\/claude-small here, which is not available/);
+  assert.equal(catalogModel("sonnet", cat), "sonnet");
+  // A family with no known model passes as before.
+  assert.equal(catalogModel("fable", null), "fable");
+  // The saved pin: its own spelling, ticked, with the price and payer of the model it runs as.
+  assert.equal(r.choices[0]!.v, "opus-5.5");
+  assert.match(r.choices[0]!.note, /^this agent's model · anthropic · plan credit$/);
+  assert.equal(r.choices[0]!.more, "$15 in / $75 out per M tokens");
+  // The account refused foldrun's models: nothing usable on the platform's keys, its reason said.
+  const refused = { ...answer, foldrunModels: { ...answer.foldrunModels, refused: "foldrun's models are paused for this account" } };
+  // Another provider's rows on the platform's keys: refused, the reason said. Anthropic's may go on a subscriber's
+  // login, which the answer does not say: left as sent (Codex).
+  const withDs = { ...refused, supply: "deepseek", foldrunModels: { ...refused.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: { fast: "deepseek-chat" } }], catalog: [...refused.foldrunModels.catalog, row("deepseek", "deepseek-chat")] } };
+  const rc = modelListFrom(withDs, "cloud").cat!;
+  const ds = rc.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!;
+  assert.equal(ds.available, false);
+  assert.equal(ds.blocked, "foldrun's models are paused for this account");
+  assert.throws(() => catalogModel("deepseek/deepseek-chat", rc), /paused for this account/);
+  // An explicitly chosen provider turns the subscription off (platform onSubscription): Anthropic's rows are on the
+  // refused keys too (Codex r18).
+  assert.equal(rc.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, false);
+  // On the subscription, Claude stays on its login: left as sent.
+  assert.equal(modelListFrom({ ...refused, runsOn: "subscription" }, "cloud").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+  // The account's own provider withdrawn (good standing): a family and a bare pin are refused with its reason, a
+  // model named with another provider is not (Codex r18).
+  const down = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }] } }, "cloud").cat!;
+  assert.throws(() => catalogModel("sonnet", down), /sonnet is not available here: deepseek is withdrawn/);
+  assert.throws(() => catalogModel("opus-5.5", down), /deepseek is withdrawn/);
+  assert.match(modelRows("haiku", down).choices.find((x: any) => x.v === "sonnet")!.note, /not usable here: deepseek is withdrawn/);
+  assert.equal(catalogModel("anthropic/claude-mid", down), "anthropic/claude-mid");
+  // Codex r19: a saved pin with no row says the route's refusal; an empty list still refuses a pin on it; a row
+  // already blocked keeps its provider's reason under an account refusal.
+  assert.equal(modelRows("opus-5.5", down).choices[0]!.note, "this agent's model · not usable here: deepseek is withdrawn");
+  const empty = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, catalog: [], providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }] } }, "cloud").cat!;
+  assert.throws(() => catalogModel("opus-5.5", empty), /opus-5.5 is not available here: deepseek is withdrawn/);
+  // A pin's row that still says usable does not lift the route's refusal (Codex r22).
+  const rowUp = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }], catalog: [row("deepseek", "claude-opus-5-5")] } }, "cloud").cat!;
+  assert.throws(() => catalogModel("opus-5.5", rowUp), /deepseek is withdrawn/);
+  assert.match(modelRows("opus-5.5", rowUp).choices[0]!.note, /this agent's model · not usable here: deepseek is withdrawn/);
+  // The full spelling with no provider runs on the route too (Codex r24).
+  assert.equal(modelRows("claude-opus-5-5", down).choices[0]!.note, "this agent's model · not usable here: deepseek is withdrawn");
+  assert.throws(() => catalogModel("claude-opus-5-5", down), /deepseek is withdrawn/);
+  const both = modelListFrom({ ...withDs, foldrunModels: { ...withDs.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }], catalog: [row("deepseek", "deepseek-chat", { available: false })] } }, "cloud").cat!;
+  assert.equal(both.catalog[0]!.blocked, "deepseek is withdrawn");
+  // Codex r20: on this computer an account refused is refused for a family too, its row saying so.
+  const localRefused = modelListFrom(refused, "local").cat!;
+  assert.throws(() => catalogModel("opus", localRefused), /opus is not available here: foldrun's models are paused/);
+  assert.match(modelRows("sonnet", localRefused).choices.find((x: any) => x.v === "opus")!.note, /not usable here: foldrun's models are paused/);
+  // Codex r21, r25: on a plan on this computer, a tier is its row's, on another provider or on Anthropic (whose row
+  // already says a subscription's login where own keys are off).
+  const plan = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" }, default: { id: "anthropic/claude-small", provider: "anthropic", model: "claude-small" } }, catalog: [...answer.foldrunModels.catalog, row("deepseek", "deepseek-chat", { api: { available: false, covered: false, reason: "deepseek is off" } })] } }, "local", true).cat!;
+  assert.throws(() => catalogModel("haiku", plan), /haiku runs deepseek\/deepseek-chat here, which is not available: deepseek is off/);
+  assert.match(modelRows("sonnet", plan).choices.find((x: any) => x.v === "haiku")!.note, /not usable here: deepseek is off/);
+  assert.throws(() => catalogModel("sonnet", plan), /sonnet runs anthropic\/claude-small here, which is not available/);
+  // A local pin is Anthropic's row (the gateway sends a bare Claude id there), the full spelling too (Codex r25).
+  const apiPin = modelListFrom({ ...answer, ownKeys: true, foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-opus-5-5", { api: { available: false, covered: false } }), row("deepseek", "claude-opus-5-5", { api: { available: true, covered: false } })] } }, "local").cat!;
+  assert.throws(() => catalogModel("opus-5.5", apiPin), /opus-5.5 runs anthropic\/claude-opus-5-5 here, which is not available/);
+  assert.throws(() => catalogModel("claude-opus-5-5", apiPin), /runs anthropic\/claude-opus-5-5 here, which is not available/);
+  // In the cloud on DeepSeek the full spelling stays on DeepSeek, as the short pin does, never moved to Anthropic's row.
+  const dsCloud = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
+  // ... and with only Anthropic listing it there, the bare id is refused with its qualified id, never sent to DeepSeek
+  // as is nor moved silently (Codex r38).
+  assert.throws(() => catalogModel("claude-opus-5-5", dsCloud), /claude-opus-5-5 is not served by deepseek here — write anthropic\/claude-opus-5-5 to run it there/);
+  assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
+  // A family on the refused supply: refused too, whatever its row (Codex).
+  assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);
+  // The family row says it too, with no row of its own (Codex r17).
+  assert.match(modelRows("sonnet", rc).choices.find((x: any) => x.v === "opus")!.note, /not usable here: foldrun's models are paused/);
+  // Anthropic as the account's cloud supply is the platform's key: its models are refused too (Codex r17).
+  const onAnthropic = modelListFrom({ ...refused, supply: "anthropic" }, "cloud").cat!;
+  assert.equal(onAnthropic.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, false);
+  assert.throws(() => catalogModel("anthropic/claude-mid", onAnthropic), /paused for this account/);
+  // A bare pin stays on the account's supply: on DeepSeek, Anthropic's price is not quoted for opus-5.5 (Codex).
+  const onDeepseek = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
+  assert.equal(modelRows("opus-5.5", onDeepseek).choices[0]!.note, "this agent's model");
+  // On this computer a pin is Anthropic's row, where the gateway sends a bare Claude id (Codex r25).
+  assert.match(modelRows("opus-5.5", modelListFrom(answer, "local").cat!).choices[0]!.note, /^this agent's model · Anthropic|^this agent's model · anthropic/);
+  // A saved bare name of another provider's model stays on the route: OpenAI's row is not quoted on DeepSeek (Codex).
+  const withGpt = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [...answer.foldrunModels.catalog, row("openai", "large-v2")] } }, "cloud").cat!;
+  assert.equal(modelRows("large-v2", withGpt).choices[0]!.note, "this agent's model");
+  // A known prefix names its provider, as the runner reads it: gpt-5 on a DeepSeek account is OpenAI's (Codex).
+  const gpt5 = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [...answer.foldrunModels.catalog, row("openai", "gpt-5", { inputPerMTok: 1.25, outputPerMTok: 10 })] } }, "cloud").cat!;
+  const g = modelRows("gpt-5", gpt5);
+  assert.equal(g.choices[0]!.v, "gpt-5");
+  assert.equal(g.choices[0]!.more, "$1.25 in / $10 out per M tokens");
+  // Codex r7, r39: a pin is checked on its route only: Anthropic's row is not its row on DeepSeek; with only Anthropic
+  // listing it there, it is refused with the qualified id (the bare id would go to DeepSeek).
+  const anthropicDown = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [row("anthropic", "claude-opus-5-5", { available: false })] } }, "cloud").cat!;
+  // ... and that row not usable either: said so, never sent to an id that would be refused too (Codex r40).
+  assert.throws(() => catalogModel("opus-5.5", anthropicDown), /opus-5.5 is not served by deepseek here, and anthropic\/claude-opus-5-5 is not available/);
+  // On this computer a family is its tier's row: refused off the login (Codex r25); on the subscription's login (own
+  // keys off) Anthropic's row is usable whatever the key says, so it passes.
+  const localPlanAnswer = { ...answer, foldrunModels: { ...answer.foldrunModels, codeTiers: { fast: { id: "anthropic/claude-small", provider: "anthropic", model: "claude-small" } }, catalog: [row("anthropic", "claude-small", { api: { available: false, covered: true } })] } };
+  assert.throws(() => catalogModel("haiku", modelListFrom(localPlanAnswer, "local", true).cat!), /haiku runs anthropic\/claude-small here, which is not available/);
+  const localPlan = modelListFrom({ ...localPlanAnswer, runsOn: "subscription", ownKeys: false }, "local", true).cat!;
+  assert.equal(catalogModel("haiku", localPlan), "haiku");
+  // The operator's credential (runsOn platform, own keys off) serves Claude from here as the login does (Codex r26).
+  assert.equal(catalogModel("haiku", modelListFrom({ ...localPlanAnswer, runsOn: "platform", ownKeys: false }, "local", true).cat!), "haiku");
+  // On the login, a refused account's tier on another provider is refused, with no price row too (Codex r26).
+  const dsTier = modelListFrom({ ...localPlanAnswer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...localPlanAnswer.foldrunModels, refused: "paused", codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" } } } }, "local", true).cat!;
+  assert.throws(() => catalogModel("haiku", dsTier), /haiku is not available here: paused/);
+  assert.match(modelRows("sonnet", dsTier).choices.find((x: any) => x.v === "haiku")!.note, /not usable here: paused/);
+  // Codex r27: the operator's credential is not foldrun's models: a platform refusing those (one not foldrun's own)
+  // does not refuse Claude on it, here or in the cloud.
+  // A platform not foldrun's own lists no prices: there the operator's Claude is not refused.
+  const operator = { runsOn: "platform", ownKeys: false, foldrunModels: { providers: [], catalog: [], refused: "foldrun's models are offered on foldrun's own platform only" } };
+  assert.equal(catalogModel("opus", modelListFrom(operator, "local").cat!), "opus");
+  assert.equal(catalogModel("opus", modelListFrom(operator, "cloud").cat!), "opus");
+  // Codex r29: on foldrun's own platform the operator's key is admitted on the account's standing: refused with it.
+  const operatorHosted = { ...operator, foldrunModels: { ...operator.foldrunModels, refused: "paused", catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false } })] } };
+  assert.equal(modelListFrom(operatorHosted, "local").cat!.catalog[0]!.available, false);
+  assert.throws(() => catalogModel("opus", modelListFrom(operatorHosted, "local").cat!), /paused/);
+  // With own keys off and no refusal, the operator's credential serves Claude whatever the supply key says.
+  assert.equal(modelListFrom({ ...operatorHosted, foldrunModels: { ...operatorHosted.foldrunModels, refused: null } }, "local").cat!.catalog[0]!.available, true);
+  // Codex r30: an explicit denial on the operator's credential refuses it, with no prices too; a qualified Anthropic
+  // name on refused keys is refused with an empty list; a row already blocked keeps its own reason when chosen.
+  assert.throws(() => catalogModel("opus", modelListFrom({ ...operator, foldrunModels: { ...operator.foldrunModels, refused: "account suspended" } }, "local").cat!), /account suspended/);
+  assert.throws(() => catalogModel("anthropic/claude-opus-5-5", modelListFrom({ runsOn: "foldrun", supply: "anthropic", foldrunModels: { providers: [], catalog: [], refused: "paused" } }, "cloud").cat!), /paused/);
+  assert.throws(() => catalogModel("deepseek/deepseek-chat", both), /deepseek is withdrawn/);
+  // Codex r31: a bare name with no row on a refused route is refused typed, as its row says; a saved qualified id
+  // with no row says the account's refusal.
+  const emptyRefused = modelListFrom({ runsOn: "foldrun", supply: "deepseek", foldrunModels: { providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [], refused: "paused" } }, "cloud").cat!;
+  assert.throws(() => catalogModel("large-v2", emptyRefused), /large-v2 is not available here: paused/);
+  // A bare name another provider lists uniquely is that row, not the withdrawn route's (Codex r32).
+  const uniq = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }, { name: "openai", available: true, reason: null, tiers: {} }], catalog: [row("openai", "large-v2")] } }, "cloud").cat!;
+  assert.equal(catalogModel("large-v2", uniq), "openai/large-v2");
+  assert.equal(modelRows("openai/gpt-5", { ...rc, catalog: rc.catalog.filter((m: any) => m.id !== "openai/gpt-5") }).choices[0]!.note, "this agent's model · not usable here: foldrun's models are paused for this account");
+  // An empty list still refuses a name on another provider for a refused account.
+  assert.throws(() => catalogModel("openai/gpt-5", modelListFrom(operator, "local").cat!), /openai\/gpt-5 is not available here: foldrun's models are offered/);
+  // Codex r28: from this computer an account on its own cloud key still calls through foldrun's keys: refused.
+  assert.equal(modelListFrom({ ...refused, runsOn: "account", ownKeys: true }, "local").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, false);
+  // A saved bare name no prefix sends elsewhere stays on the route: its refusal is said on its row.
+  assert.equal(modelRows("large-v2", down).choices[0]!.note, "this agent's model · not usable here: deepseek is withdrawn");
+  // A Claude pin there stays on the login: not refused for the account (only for not being listed at all).
+  assert.throws(() => catalogModel("opus-5.5", dsTier), (e: any) => !/paused/.test(e.message) && /not a model behind/.test(e.message));
+  // The platform's own key carries the own-key policy; a row saying nothing of coverage says no payer.
+  assert.equal(modelListFrom({ runsOn: "platform", ownKeys: false }, "cloud").ownKeys, false);
+  const noCover = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ id: "anthropic/claude-mid", provider: "anthropic", providerTitle: "Anthropic", model: "claude-mid", available: true }] } }, "cloud").cat!;
+  assert.equal(noCover.catalog[0]!.payer, null);
+  // Codex r8: the platform's own id first (kimi/k3, not moonshot/k3); an unknown route is unchecked, not "no provider";
+  // a local family says what it runs, not the model row's payer or availability.
+  const kimi = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [row("kimi", "k3")] } }, "cloud").cat!;
+  assert.equal(catalogModel("kimi/k3", kimi), "kimi/k3");
+  assert.match(String(modelListFrom({ runsOn: "elsewhere", ownKeys: false }, "cloud").own), /a way of running models this koder does not know: names are kept unchecked/);
+  assert.equal(modelListFrom({ runsOn: "elsewhere" }, "cloud").none, undefined);
+  const haiku = modelRows("sonnet", localPlan).choices.find((x: any) => x.v === "haiku")!;
+  assert.match(haiku.note, /^latest · claude-small · the quickest/);
+  // Codex r9: a partial long-prompt card prices nothing extra and never stops the list; an unknown route keeps the policy.
+  const partialOver = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { available: false, over: { overPromptTokens: 200000 } })] } }, "cloud").cat!;
+  assert.equal(modelRows("sonnet", partialOver).unavailable[0]!.more, "$1 in / $2 out per M tokens");
+  assert.equal(modelListFrom({ runsOn: "elsewhere", ownKeys: false }, "cloud").ownKeys, false);
+  assert.equal(modelListFrom({ foldrunModels: { catalog: [] }, ownKeys: false }, "cloud").ownKeys, false);
+  // The same for the full bare id; anthropic/… is Anthropic's (Codex).
+  assert.equal(modelRows("claude-opus-5-5", onDeepseek).choices[0]!.note, "this agent's model");
+  const qualified = modelRows("anthropic/claude-opus-5-5", onDeepseek);
+  assert.equal(qualified.tick, "anthropic/claude-opus-5-5");
+  assert.match(qualified.choices.find((x: any) => x.v === qualified.tick)!.note, /^anthropic · plan credit/);
+  // A row without its model's name is left out, never thrown on (Codex).
+  const partial = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [...answer.foldrunModels.catalog, { id: "x/y", provider: "x" }] } }, "cloud").cat!;
+  assert.equal(partial.catalog.some((m: any) => m.id === "x/y"), false);
+  assert.doesNotThrow(() => modelRows("some-unlisted-name", partial));
+  // Own keys off: no cloud provider means turns fail whatever the model; an own block cannot help (Codex).
+  assert.match(String(modelListFrom({ runsOn: "none", ownKeys: false }, "cloud").own), /its cloud turns fail whatever the model/);
+  assert.equal(modelListFrom({ ...answer, ownKeys: false }, "cloud").ownKeys, false);
+  // On this computer too, a subscriber's Claude may go on its login: untouched (Codex).
+  assert.equal(modelListFrom({ ...refused, runsOn: "subscription", ownKeys: false }, "local").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+  // Where own keys are on, the gateway does not take the login for a call from here: the refusal stands (Codex r24).
+  assert.equal(modelListFrom({ ...refused, runsOn: "subscription", ownKeys: true }, "local").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, false);
+  // On this computer the platform's api fields decide (Codex), but Claude on the subscription goes on its login through
+  // the API too, whatever api.available (a key here) says, its payer not told (Codex r22).
+  const apiOff = { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false } })] };
+  const subLocal = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: apiOff }, "local").cat!;
+  assert.equal(subLocal.catalog[0]!.available, true);
+  assert.equal(subLocal.catalog[0]!.payer, null);
+  // A second opinion may go on the login pool, metered (Codex r33): the row stays usable for it.
+  assert.equal(subLocal.catalog[0]!.secondAvailable ?? subLocal.catalog[0]!.available, true);
+  // Codex r32: the key's payer kept for a second opinion; a refused account refuses the second opinion on the login's
+  // rows too, the primary left usable.
+  const keyOn = { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { api: { available: true, covered: false } })] };
+  const subKey = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: keyOn }, "local").cat!.catalog[0]!;
+  assert.equal(subKey.secondPayer, "pay as you go");
+  assert.equal(subKey.secondAvailable ?? subKey.available, true);
+  // Codex r34: on the operator's credential a second opinion needs the key; a payer is quoted only where the key serves.
+  const opSecond = modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: apiOff }, "local").cat!.catalog[0]!;
+  assert.equal(opSecond.available, true);
+  assert.equal(opSecond.secondAvailable, false);
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...apiOff, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: true } })] } }, "local").cat!.catalog[0]!.secondPayer, null);
+  // Codex r35: in the cloud a second opinion is the API's to serve (a key with no tier map); a full id keeps the
+  // platform's spelling.
+  assert.equal(modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [row("deepseek", "deepseek-chat", { available: false, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondAvailable, true);
+  const dsCloudRow = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [row("deepseek", "claude-opus-5-5")] } }, "cloud").cat!;
+  assert.equal(catalogModel("CLAUDE-OPUS-5-5", dsCloudRow), "claude-opus-5-5");
+  // Codex r36: the login pool serves a second opinion only where own keys are off.
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: true, foldrunModels: apiOff }, "cloud").cat!.catalog[0]!.secondAvailable, false);
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: apiOff }, "cloud").cat!.catalog[0]!.secondAvailable, true);
+  // Codex r39: Anthropic withdrawn (not offered) is not lifted by the login or the operator's credential.
+  const withdrawn = { ...apiOff, providers: [{ name: "anthropic", available: false, reason: "anthropic is not offered on this platform", tiers: {} }] };
+  // A second opinion here is metered: withdrawn, not offered (Codex r42).
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.secondAvailable, false);
+  // ... but a subscription's login serves its Claude within the plan whatever the offer (Codex r41).
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.available, true);
+  assert.equal(modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.available, false);
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "cloud").cat!.catalog[0]!.secondAvailable, false);
+  // Codex r40-r41: on this computer a family off a plan goes to Anthropic: withdrawn, refused off the login; a plan's
+  // tier elsewhere is not, and its row says the same as choosing it.
+  assert.throws(() => catalogModel("opus", modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: withdrawn }, "local").cat!), /opus is not available here: anthropic is not offered/);
+  assert.equal(catalogModel("opus", modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!), "opus");
+  const wdPlan = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...withdrawn, codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" } }, catalog: [...withdrawn.catalog, row("deepseek", "deepseek-chat", { api: { available: true, covered: false } })] } }, "local", true).cat!;
+  assert.equal(catalogModel("haiku", wdPlan), "haiku");
+  const wdPlanOp = modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: { ...withdrawn, codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" } }, catalog: [...withdrawn.catalog, row("deepseek", "deepseek-chat", { api: { available: true, covered: false } })] } }, "local", true).cat!;
+  assert.equal(catalogModel("haiku", wdPlanOp), "haiku");
+  assert.doesNotMatch(modelRows("sonnet", wdPlanOp).choices.find((x: any) => x.v === "haiku")!.note, /not usable here/);
+  // Codex r44: a model the platform turned off by name stays off on the login; no cloud provider says the refusal.
+  const offByName = { ...apiOff, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false, reason: "turned off in the console" } })] };
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: offByName }, "local").cat!.catalog[0]!.available, false);
+  // ... nor offered for a second opinion (Codex r45).
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: offByName }, "cloud").cat!.catalog[0]!.secondAvailable, false);
+  assert.match(String(modelListFrom({ runsOn: "none", ownKeys: false, foldrunModels: { providers: [], catalog: [], refused: "account suspended" } }, "cloud").own), /no cloud provider now \(account suspended\)/);
+  // Codex r47: a model turned off on its row is not offered for a second opinion either; no list still keeps the
+  // account's refusal; a withdrawn provider's reason stays on a local row.
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...apiOff, catalog: [row("anthropic", "claude-mid", { available: false, reason: "turned off in the console", api: { available: false, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondAvailable, false);
+  const noList = modelListFrom({ runsOn: "foldrun", supply: "deepseek", foldrunModels: { providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], refused: "account suspended" } }, "cloud");
+  assert.equal(noList.failed, "the platform sent no model list");
+  assert.throws(() => catalogModel("opus", noList.cat), /opus is not available here: account suspended/);
+  assert.equal(modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.blocked, "anthropic is not offered on this platform");
+  // In the cloud too a second opinion's payer is the API's, not the steps' (Codex r33).
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { covered: true, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondPayer, "pay as you go");
+  // A qualified name on the withdrawn route's own provider is refused with no row (Codex r33).
+  assert.throws(() => catalogModel("deepseek/custom", empty), /deepseek is withdrawn/);
+  const subRefused = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...keyOn, refused: "paused" } }, "local").cat!.catalog[0]!;
+  assert.equal(subRefused.available, true);
+  assert.equal(subRefused.secondAvailable, false);
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: true, foldrunModels: apiOff }, "local").cat!.catalog[0]!.available, false, "own keys on: the API fields stand (Codex r24)");
+  assert.equal(modelListFrom({ ...answer, foldrunModels: apiOff }, "local").cat!.catalog[0]!.available, false);
+  // Codex r15: refused to the account, a pin here is refused too; a tier already qualified is not qualified twice.
+  const refusedLocal = modelListFrom({ ...refused, runsOn: "foldrun" }, "local").cat!;
+  assert.throws(() => catalogModel("opus-5.5", refusedLocal), /opus-5\.5 is not available here: foldrun's models are paused/);
+  const qualifiedTier = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, providers: [{ name: "anthropic", available: true, reason: null, tiers: { fast: "anthropic/claude-small" } }] } }, "cloud").cat!;
+  assert.equal(qualifiedTier.tiers.fast!.id, "anthropic/claude-small");
+  assert.match(modelRows("sonnet", qualifiedTier).choices.find((x: any) => x.v === "haiku")!.note, /not usable here/);
+  // A row with no title shows its provider's id, never "undefined" (Codex).
+  assert.match(modelRows("sonnet", modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ id: "anthropic/claude-x", provider: "anthropic", model: "claude-x", available: true, covered: false }] } }, "cloud").cat!).choices.find((x: any) => x.v === "anthropic/claude-x")!.note, /^anthropic · /);
+  // Claude on the account's subscription is not that route: untouched.
+  const sub = modelListFrom({ ...refused, runsOn: "subscription" }, "cloud").cat!;
+  assert.equal(sub.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+});
+
+test("modelListOf: an answer of an unexpected shape never fails /model (Codex)", async () => {
+  const { modelListOf } = await import("../src/commands.mjs");
+  const s = await serve({ ["GET /v1/account/model"]: () => ({ runsOn: "foldrun", supply: "deepseek", foldrunModels: { providers: { deepseek: {} }, catalog: [{ id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat", available: true }] } }) });
+  try {
+    const list = await modelListOf(s.url, { token: "k" }, "cloud");
+    // providers not a list: read past, the catalogue still offered, nothing thrown.
+    assert.equal(list.failed, null);
+    assert.equal(list.cat!.catalog.length, 1);
+  } finally {
+    s.close();
+  }
+});
+
+test("catalogModel refuses a model not usable here with what blocks it, for a typed name and a chosen row alike", async () => {
+  const { catalogModel, modelListFrom } = await import("../src/commands.mjs");
+  const cat = modelListFrom({ runsOn: "foldrun", foldrunModels: { providers: [{ name: "gemini", reason: "gemini is resting" }], catalog: [{ id: "gemini/gemini-x", provider: "gemini", providerTitle: "Google Gemini", model: "gemini-x", inputPerMTok: 1, outputPerMTok: 2, available: false, covered: true }] } }, "cloud").cat;
+  assert.throws(() => catalogModel("gemini/gemini-x", cat), /gemini\/gemini-x is not available here: gemini is resting — pick another with \/model/);
+  // The provider's own id, with no provider: the same answer, the reason with it (Codex).
+  assert.throws(() => catalogModel("gemini-x", cat), /gemini\/gemini-x is not available here: gemini is resting — pick another with \/model/);
 });
 
 test("catalogModel: families and pins pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {

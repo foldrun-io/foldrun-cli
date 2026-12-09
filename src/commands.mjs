@@ -22905,7 +22905,15 @@ async function codeModel(url, flags, ws, agent, want, s) {
   // Every model behind foldrun's proxy (23 Nov 2026): the platform's list,
   // or null on one that has none, where the three tiers are the choice.
   if (s?.mode === "local") await codingPlanOf(s).catch(() => null);
-  let cat = await proxyCatalog(url, flags, s?.mode, Boolean(s?.onPlan));
+  const list = await modelListOf(url, flags, s?.mode, Boolean(s?.onPlan));
+  let cat = list.cat;
+  // Why there is no list, said where the list would be (owner's yes, 9 Dec 2026): it could not be read, the account
+  // runs on its own provider key, or the agent has a provider: block of its own.
+  // The way out first, so a narrow row cuts the error, not what to do (Codex).
+  // What the picker found of an own provider: block, so a later read that fails does not undo a known answer (Codex).
+  /** @type {string | null} */
+  let pickedBlock = null;
+  let about = list.failed ? `other models: Esc, then /model <id> · the list of models could not be read (${list.failed})` : list.own ?? "";
   if (!want && codeInteractive && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
     // A list to choose from, as Claude Code's /model (19 Nov 2026).
     const cur = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(file)}`).catch(() => null);
@@ -22915,8 +22923,26 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // An agent with a provider: block of its own — in its file, or inherited
     // from its project's or the account's AGENTS.md — runs on it in the
     // cloud: its names are its endpoint's, not the proxy's (Codex review).
-    if (s?.mode !== "local" && cat && (await ownProviderBlock(url, flags, ws, String(cur?.content ?? "")))) cat = null;
-    const picked = await pickModel(now, cat);
+    // The agent's own file unread is "cannot tell" too, never an empty file (Codex).
+    // Checked on the account's or platform's own key too: an agent's block wins over either (Codex).
+    // With no cloud provider and own keys off, a block in the file is what a save is refused for: looked for too (Codex).
+    const block = s?.mode !== "local" && (cat || (list.own && (!list.none || list.ownKeys === false))) ? (cur ? await ownProviderBlock(url, flags, ws, String(cur.content ?? "")) : "unknown") : "no";
+    pickedBlock = block;
+    if (block !== "no") {
+      cat = null;
+      // Said apart: a block that is there, and one that could not be read (a key scoped to projects, a file that does
+      // not parse), where the name is only kept unchecked (Codex); and a block own keys being off refuses (ownKeys).
+      about = block === "yes" ? (list.ownKeys === false ? "this agent's own provider: block is refused: own keys are off here" : "this agent has its own provider: block: names go to it unchecked") : "its own provider: block could not be read: names are kept unchecked";
+    }
+    const picked = await pickModel(now, cat, about);
+    // Enter on the saved model still says what blocks it, by the row the list showed for it; nothing is written (Codex).
+    // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
+    const saved = picked && picked === now ? (MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? familyRow(now, cat) : catalogEntry(now, cat)) : undefined;
+    // A saved pin or family on a refused route, with a row or not: checked as typing it would be (Codex).
+    // Only the route's refusal: a saved name is kept, never checked as a new one would be (Codex).
+    const why = picked && picked === now && !(saved && !onRouteName(now) && !MODEL_CHOICES.some((x) => x.v === now.toLowerCase())) ? routeRefusal(now, cat) : null;
+    if (why) throw new Error(`${MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? now.toLowerCase() : now} is not available here: ${why} — pick another with /model`);
+    if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
       return;
@@ -22927,6 +22953,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // What a turn actually ran on — the file's model: may be a tier or an
     // alias the platform resolves, so the run record is the honest answer.
     console.log(`  ${c.dim("model")}  ${s?.model ? `${plainText(shortModel(s.model))} ${c.dim("(the last message)")}` : c.dim("set by the agent until you choose one")}`);
+    if (about) console.log(`  ${c.dim(about)}`);
     console.log(`  ${c.dim(`/model sonnet · opus · fable · haiku (each the latest; opus-5.5 pins)${cat?.catalog.length ? " · or any model behind foldrun's proxy, as provider/model" : ""} changes it from your next message`)}\n`);
     return;
   }
@@ -22946,8 +22973,22 @@ async function codeModel(url, flags, ws, agent, want, s) {
   // Checked against the proxy's list — a family (any case) or a pinned
   // version passes as written — unless the agent runs on a provider: block
   // of its own in the cloud (Codex review).
-  if (s?.mode !== "local" && cat && (await ownProviderBlock(url, flags, ws, raw))) cat = null;
+  // Decided again from the file just read and the platform's list, not from what the picker's own read left (a read
+  // that failed there would skip the check here; Codex).
+  cat = list.cat;
+  const readBlock = s?.mode !== "local" && (cat || (list.own && (!list.none || list.ownKeys === false))) ? await ownProviderBlock(url, flags, ws, raw) : "no";
+  // Chosen from a list the picker had checked: a read that cannot tell now keeps that answer (Codex).
+  const typedBlock = readBlock === "unknown" && pickedBlock === "no" ? "no" : readBlock;
+  if (typedBlock !== "no") cat = null;
+  // The agent's own block refused (own keys off): said on the typed path too, as the list says it (Codex).
+  if (typedBlock === "yes" && list.ownKeys === false) console.log(`  ${c.dim("this agent's own provider: block is refused: own keys are off here")}`);
+  // Not to be told (a key that cannot read the inherited file): said, as the list says it, before a name is kept (Codex).
+  else if (typedBlock === "unknown") console.log(`  ${c.dim(`its own provider: block could not be read: ${plainText(want)} is kept as typed, not checked`)}`);
   want = catalogModel(want, cat);
+  // Typed with no list to check it against: said, so a name the platform will refuse is not a surprise (9 Dec 2026).
+  // No cloud provider at all is said for a family too: no name can run then (Codex).
+  if (list.none && (list.ownKeys === false || MODEL_CHOICES.some((x) => x.v === want.toLowerCase()))) console.log(`  ${c.dim(`${list.own}`)}`);
+  else if ((list.failed || list.none) && !MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) console.log(`  ${c.dim(`${list.failed ? `the list of models could not be read (${list.failed})` : list.own}: ${plainText(want)} is kept as typed, not checked`)}`);
   const { setFrontmatterScalar } = await patterns();
   const next = setFrontmatterScalar(raw, "model", want);
   if (next === raw) {
@@ -22982,13 +23023,18 @@ const MODEL_CHOICES = [
 function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ cat = null) {
   const t = MODEL_CHOICES.find((x) => x.v === String(v).toLowerCase());
   if (!t) return plainText(shortModel(v));
-  const runs = t.tier ? cat?.tiers?.[t.tier]?.model : undefined;
+  const runs = familyRuns(t, cat)?.model;
   return runs ? `${t.name} (${plainText(runs)})` : t.name;
 }
 
 /**
- * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean } }} CatalogModel
- * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined> }} ProxyCatalog
+ * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string, secondAvailable?: boolean, secondPayer?: string | null }} CatalogModel
+ *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
+ *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
+ * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, refused?: string | null, accountRefused?: string | null, anthropicRefused?: string | null }} ProxyCatalog
+ * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean, ownKeys?: boolean }} ModelList
+ *   `cat` null: no list to check names against (`failed` says why it could not be read; `own` that the turn's names go
+ *   to the account's own provider key as written).
  */
 
 /**
@@ -23001,33 +23047,217 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
  * provider's own tiers (none listed: Claude's, as the labels say).
  */
 export async function proxyCatalog(/** @type {any} */ url, /** @type {any} */ flags, /** @type {string | undefined} */ mode = "cloud", onPlan = false) {
+  return (await modelListOf(url, flags, mode, onPlan)).cat;
+}
+
+/**
+ * Every model foldrun has turned on, as /model lists them (owner's yes, 9 Dec 2026), read from today's
+ * GET /v1/account/model; and why there is no list when there is none — a read that failed, or (in the cloud) an account
+ * on its own provider key. Each model carries who pays and what blocks it, ONLY in words the platform sends: `covered`
+ * is plan credit, else pay as you go; a model it cannot run here is blocked by its own `reason` when it sends one
+ * (FOL-753's catalogue), else its provider's `reason` (foldrunModels.providers), else nothing — never a word made up
+ * here. FOL-753 (the console's on/off list) can send `models` with `reason`, `payer` and `latest` beside or instead of
+ * `catalog`; this reads either, so the picker needs no rewrite. Gaps today, for FOL-753: no per-model on/off or reason
+ * (only per provider and per account), no "latest" per model (the four families are koder's own list, and the tier map
+ * has no Fable), and the payer is one boolean (no top-up-only payer for the models the 6 Dec plan moves to top-ups).
+ * @returns {Promise<ModelList>}
+ */
+export async function modelListOf(/** @type {any} */ url, /** @type {any} */ flags, /** @type {string | undefined} */ mode = "cloud", onPlan = false) {
+  /** @type {any} */
+  let r;
   try {
-    const r = await remoteCall(url, flags, "/v1/account/model");
-    const fm = r?.foldrunModels;
-    if (!fm || !Array.isArray(fm.catalog)) return null;
-    if (mode !== "local" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") return null;
-    /** @type {CatalogModel[]} */
-    let catalog = fm.catalog.filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id));
-    // On this computer a turn goes through foldrun's API with the account's
-    // key: what that pays for and reaches, not the cloud steps' logins.
-    if (mode === "local") catalog = catalog.map((m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered === true } : m));
-    /** @type {ProxyCatalog["tiers"]} */
-    const tiers = {};
-    // On this computer the gateway's tier map stands behind a turn only on a
-    // plan (the engine is given it then: PLAN_TIERS); else Claude's tiers.
-    if (mode === "local") Object.assign(tiers, onPlan && fm.codeTiers && typeof fm.codeTiers === "object" ? fm.codeTiers : {});
-    else if (r.runsOn === "foldrun" && typeof r.supply === "string") {
-      const p = (fm.providers ?? []).find((/** @type {any} */ x) => x?.name === r.supply);
-      for (const [t, m] of Object.entries(p?.tiers ?? {})) if (typeof m === "string") tiers[t] = { id: `${r.supply}/${m}`, provider: r.supply, model: m };
-    }
-    return { catalog, tiers };
-  } catch {
-    return null;
+    r = await remoteCall(url, flags, "/v1/account/model");
+  } catch (err) {
+    return { cat: null, failed: rowText(explain(err)), own: null };
   }
+  // An answer of a shape this CLI cannot read is a list that could not be read, never a failed /model (Codex).
+  try {
+    return modelListFrom(r, mode, onPlan);
+  } catch {
+    return { cat: null, failed: "the platform's model list is not in a shape this koder reads", own: null };
+  }
+}
+
+/** Text for one screen row: plain, every run of white space (a line break too) one space. */
+const rowText = (/** @type {unknown} */ t) => plainText(String(t ?? "")).replace(/\s+/g, " ").trim();
+
+/** modelListOf's reading of the answer, alone (tests give it answers). @param {any} r @returns {ModelList} */
+export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud", onPlan = false) {
+  const fm = r?.foldrunModels;
+  const rows = Array.isArray(fm?.models) ? fm.models : fm?.catalog;
+  // In the cloud an account on its own key sends a name to its own endpoint as written: no list stands for it.
+  // An answer that says nothing of runsOn is read on, as a list or its absence (Codex).
+  // An answer that says nothing of how the account's models run in the cloud: a list stands for nothing there (Codex).
+  if (mode !== "local" && fm && Array.isArray(rows) && typeof r?.runsOn !== "string") return { cat: null, failed: null, own: "the platform did not say how this account's models run: names are kept unchecked", ownKeys: r?.ownKeys !== false };
+  if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") {
+    if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
+    if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
+    // A route this koder does not know: names unchecked, nothing said to fail (Codex).
+    if (r.runsOn !== "none") return { cat: null, failed: null, own: "the platform names a way of running models this koder does not know: names are kept unchecked", ownKeys: r.ownKeys !== false };
+    // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex),
+    // unless the agent brings a provider: block of its own and own keys are allowed (ownKeys).
+    // The platform's reason when it sends one (an account refused), one row of it (Codex).
+    const why = typeof fm?.refused === "string" && fm.refused.trim() ? rowText(fm.refused) : null;
+    return { cat: null, failed: null, own: r.ownKeys === false ? `this account has no cloud provider now${why ? ` (${why})` : ""}: its cloud turns fail whatever the model` : `this account has no cloud provider${why ? ` (${why})` : ""}; only an agent's own provider: block runs`, none: true, ownKeys: r.ownKeys !== false };
+  }
+  if (!fm) return { cat: null, failed: "the platform sent no model list", own: null };
+  // No list of models (an older platform): the names are unchecked, but what it said of the account and its route
+  // (a refusal, a provider withdrawn) still stands (Codex).
+  const noList = !Array.isArray(rows);
+  // One row each: a reason with a line break in it would draw past the rows the picker counts (Codex).
+  const said = (/** @type {unknown} */ x) => (typeof x === "string" && x.trim() ? rowText(x) : null);
+  /** @type {Record<string, string | null>} */
+  const providerReason = Object.fromEntries((Array.isArray(fm.providers) ? fm.providers : []).filter((/** @type {any} */ p) => p && typeof p.name === "string").map((/** @type {any} */ p) => [p.name, said(p.reason)]));
+  /** @type {CatalogModel[]} */
+  // A row is read only with the fields the list uses (an id and its model's name), so a partial row is left out, never thrown on (Codex).
+  let catalog = (noList ? [] : rows).filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id) && typeof m.model === "string" && typeof m.provider === "string");
+  // Anthropic withdrawn from the platform (not offered), told from a missing key by the platform's own words for it
+  // (providerUnavailable; FOL-753 has no code for it yet): no login or operator credential lifts that (Codex).
+  const anthropicRow = (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === "anthropic");
+  const anthropicWithdrawn = Boolean(anthropicRow && anthropicRow.available === false && typeof anthropicRow.reason === "string" && /is not offered on this platform/.test(anthropicRow.reason));
+  // Who pays for a second opinion: a metered call through the API, so the API's payer only, never the steps', and
+  // only where that key serves it (otherwise a login pool's metered call, whose payer is not sent; Codex).
+  // And whether one can be had: the API's word where it gives one (a key serves a named model with no tier map), a
+  // subscriber's Claude on the login pool too; else the row's own (Codex).
+  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && r.ownKeys === false && m.provider === "anthropic" && !anthropicWithdrawn && !said(m.api.reason) && !said(m.reason)) } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
+  // On this computer a turn goes through foldrun's API with the account's
+  // key: what that pays for and reaches, not the cloud steps' logins.
+  // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
+  // the providers' reasons are about the cloud steps' supply, so none is borrowed for a turn here.
+  // A row with no `api` keeps its old yes/no, but no cloud payer or reason is said for a turn here (Codex).
+  // The platform's `api` fields are what a turn here can use and who pays for it; nothing else is guessed (Codex).
+  // Claude on the account's subscription goes on its login through the API too (platform modelSupplyFor), which
+  // `api.available` (a key set here) does not say: not refused for that, and who pays is not told (Codex). The gateway
+  // takes that route only where own keys are off (gateway-door: `!ownModelKeysOn()`); else the API fields stand.
+  // The operator's own credential (runsOn "platform", the console's lever) serves its Claude the same way, on the same
+  // condition (gateway-door accountRoute "operator"; Codex).
+  // A subscription's login serves its Claude within the plan whatever the platform's own offer (accountRoute "login");
+  // the operator's credential goes through metered admission, which a withdrawn provider fails (Codex).
+  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" && !(m.api && typeof m.api === "object" && typeof m.api.reason === "string" && m.api.reason.trim()) && !(typeof m.reason === "string" && m.reason.trim()) ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn && !said(m.api?.reason) && !said(m.reason)) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
+  // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
+  // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
+  const refused = said(fm.refused);
+  // On this computer too a subscriber's Claude call may go on its login, not the refused keys (Codex).
+  // Only an account on its subscription sends Claude to its login (platform onSubscription, which an explicitly chosen
+  // supply provider turns off; modelSupplyFor): every other call, Anthropic's too, is on the refused keys (Codex).
+  // On this computer the login serves a subscriber's Claude only where own keys are off (gateway-door; Codex).
+  // The operator's credential (runsOn "platform") is not foldrun's models: its Claude is the gateway's to admit (a
+  // platform that is not foldrun's own refuses foldrun's models while its operator serves Claude; Codex).
+  // From this computer every call goes through foldrun's gateway (an account's own cloud key too: localKeyFor), so
+  // only a subscription's login or the operator's credential, where own keys are off, is not on foldrun's keys (Codex).
+  // The operator's key is admitted on the account's standing too (gateway admitCall), so its Claude rows are refused
+  // with it; a platform that is not foldrun's own lists no rows to refuse (Codex).
+  const onFoldrunKeys = mode === "local" ? !(r.runsOn === "subscription" && r.ownKeys === false) : r.runsOn === "foldrun";
+  const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || onFoldrunKeys;
+  // A second opinion goes on the platform's key whatever the login, so the refusal is its refusal (Codex).
+  if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, secondAvailable: false, reason: m.available === true ? refused : (said(m.reason) ?? (mode === "local" ? null : providerReason[m.provider]) ?? refused) } : { ...m, secondAvailable: false }));
+  catalog = catalog.map((/** @type {any} */ m) => ({
+    ...m,
+    available: m.available === true,
+    covered: m.covered === true,
+    // Who pays only from what the platform said: its payer, else its covered yes or no; neither, nothing (Codex).
+    payer: m.payUnknown ? null : said(m.payer) ?? (typeof m.covered === "boolean" ? (m.covered ? "plan credit" : "pay as you go") : null),
+    // On this computer a provider's reason only when it is withdrawn (not offered), which the API shares; a missing tier
+    // map is the cloud steps' (Codex).
+    blocked: m.available === true ? null : said(m.reason) ?? (m.local ? (providerReason[m.provider] && /is not offered on this platform/.test(String(providerReason[m.provider])) ? providerReason[m.provider] : null) : providerReason[m.provider] ?? null),
+  }));
+  /** @type {ProxyCatalog["tiers"]} */
+  const tiers = {};
+  // On this computer the gateway's tier map stands behind a turn only on a
+  // plan (the engine is given it then: PLAN_TIERS); else Claude's tiers.
+  if (mode === "local") Object.assign(tiers, onPlan && fm.codeTiers && typeof fm.codeTiers === "object" ? fm.codeTiers : {});
+  else if (r.runsOn === "foldrun" && typeof r.supply === "string") {
+    const p = (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply);
+    // A tier may name its model already qualified (deepseek/deepseek-chat, kept so by core supplyModelName; Codex).
+    for (const [t, m] of Object.entries(p?.tiers ?? {})) if (typeof m === "string") {
+      const own = m.startsWith(`${r.supply}/`) ? m.slice(r.supply.length + 1) : m;
+      tiers[t] = { id: `${r.supply}/${own}`, provider: r.supply, model: own };
+    }
+    // Each family as the runner resolves it (core supplyFamilyModels): its own id first, else its tier's, so
+    // opus is quoted at what `opus=` names, not `max`, and fable at `fable=` or `max` (Codex).
+    for (const [f, t] of Object.entries(SUPPLY_TIER_OF_FAMILY)) if (!tiers[f] && tiers[t]) tiers[f] = tiers[t];
+  }
+  // The provider a bare Claude pin (opus-5.5) runs on: the account's supply in the cloud, Anthropic on its
+  // subscription; on this computer Anthropic, where the gateway sends a bare Claude id (on the subscription's login
+  // where own keys are off, which the rows above already say; Codex).
+  const route = mode === "local" ? "anthropic" : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
+  // The account refused foldrun's models on the route a pin would take here, kept for a pin with no row (Codex).
+  // A pin or family on the operator's credential: refused with the account, unless the refusal is only that this
+  // install is not foldrun's own (Codex).
+  const operatorHere = mode === "local" && r.runsOn === "platform" && r.ownKeys === false;
+  // The platform's refusal of foldrun's models on an install that is not foldrun's own is said in its own words
+  // (platform describeAccountModel, FOL-753 has no code for it yet): the operator's Claude is not that (Codex).
+  const notFoldrunsOwn = Boolean(refused && /foldrun's own platform only/.test(refused));
+  const pinRefused = refused && onFoldrunKeys && !(operatorHere && notFoldrunsOwn) ? refused : null;
+  // The account's own provider in the cloud not to be had (withdrawn, its key gone): a family and a bare pin follow
+  // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
+  const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
+  // On this computer the route is Anthropic: withdrawn there, the same (Codex).
+  const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : mode === "local" && anthropicWithdrawn && !(r.runsOn === "subscription" && r.ownKeys === false) ? said(anthropicRow.reason) : null;
+  // The account's refusal as sent, for a family whose tier is another provider's (no login serves that; Codex).
+  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused, anthropicRefused: pinRefused }, failed: noList ? "the platform sent no model list" : null, own: null, ownKeys: r.ownKeys !== false };
+}
+
+/** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
+ *  SUPPLY_TIER_OF_FAMILY, FOL-753). */
+const SUPPLY_TIER_OF_FAMILY = { fable: "max", opus: "max", sonnet: "default", haiku: "fast" };
+
+/** What a family runs here, when the platform's map says: the family's own entry (cloud, resolved as the runner
+ *  does), else its tier's (this computer's code tiers). */
+const familyRuns = (/** @type {{ v: string, tier: string | null }} */ t, /** @type {ProxyCatalog | null | undefined} */ cat) => cat?.tiers?.[t.v] ?? (t.tier ? cat?.tiers?.[t.tier] : undefined);
+
+/** The catalogue row a saved or typed name runs as, without refusing: a family through the map, a short pin as its
+ *  full Claude id, an id (a provider's other names too), a provider's own id one provider has. */
+function catalogEntry(/** @type {string} */ want, /** @type {ProxyCatalog | null | undefined} */ cat) {
+  const catalog = cat?.catalog ?? [];
+  const fam = MODEL_CHOICES.find((x) => x.v === want.toLowerCase());
+  if (fam) {
+    const runs = familyRuns(fam, cat);
+    return runs ? catalog.find((m) => m.id === runs.id) : undefined;
+  }
+  const pin = PINNED_FAMILY.exec(want);
+  if (pin) {
+    // A bare pin stays on the route's provider; no known route, no row to quote.
+    const route = cat?.route;
+    const full = `claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`;
+    return route ? catalog.find((m) => m.provider === route && m.model.toLowerCase() === full) : undefined;
+  }
+  const lower = want.toLowerCase();
+  const slash = lower.indexOf("/");
+  const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;
+  // The platform's own id as it sent it first (`kimi/k3`), then its provider's other names (Codex).
+  const exact = catalog.find((m) => m.id.toLowerCase() === lower) ?? catalog.find((m) => m.id.toLowerCase() === asked);
+  if (exact || slash > 0) return exact;
+  // A saved bare name runs where the runner sends it (core namedSupplyModel): a known prefix names its provider
+  // (gpt-… OpenAI), else it stays on the route's provider (a Claude id too; Codex); no known route, no row to quote.
+  const by = modelPrefixProvider(lower) ?? cat?.route;
+  return by ? catalog.find((m) => m.provider === by && m.model.toLowerCase() === lower) : undefined;
+}
+
+/** The provider a bare model name's prefix names, as core's prefixProvider (model-supply.ts) reads it. */
+function modelPrefixProvider(/** @type {string} */ m) {
+  if (m.startsWith("deepseek-")) return "deepseek";
+  if (m.startsWith("kimi-") || m.startsWith("moonshot-")) return "moonshot";
+  if (m.startsWith("gpt-") || /^o\d/.test(m)) return "openai";
+  if (m.startsWith("gemini-")) return "gemini";
+  if (m.startsWith("glm-")) return "zai";
+  if (m.startsWith("qwen")) return "qwen";
+  if (m.startsWith("minimax-")) return "minimax";
+  if (m.startsWith("mimo-")) return "mimo";
+  return null;
 }
 
 /** A pinned Claude version as core reads it: opus-5.5, claude-opus-5-5, … */
 const PINNED_FAMILY = /^(fable|opus|sonnet|haiku)-(\d+)(?:[.-](\d+))?(?:-(\d{8}))?$/i;
+
+/** A Claude version named without a provider (`opus-5.5`, `claude-opus-5-5`): it runs on the account's route, so a
+ *  refusal of that route is its refusal (Codex). */
+const onRoutePin = (/** @type {string} */ name) => PINNED_FAMILY.test(name) || (!name.includes("/") && /^claude-(?:fable|opus|sonnet|haiku)-/i.test(name));
+
+/** A saved name the runner keeps on the account's route: a bare Claude pin, or any bare name no known prefix sends
+ *  elsewhere (core namedSupplyModel; Codex). */
+const onRouteName = (/** @type {string} */ name) => onRoutePin(name) || (!name.includes("/") && !modelPrefixProvider(name.toLowerCase()) && !MODEL_CHOICES.some((x) => x.v === name.toLowerCase()));
 
 /** A provider name as `provider/model` may spell it — core's list
  *  (model-supply.ts PROVIDER_ALIASES), which the runner and the gateway read. */
@@ -23041,24 +23271,114 @@ const PROVIDER_ALIASES = { anthropic: "anthropic", claude: "anthropic", deepseek
  * what the proxy refuses would only fail the next message. No list (an
  * older platform): as written, and the gateway decides.
  */
+/** The row a family's availability is read from: on a known cloud route its model there; on this computer only a
+ *  plan's tier on another provider than Anthropic, which a Claude login cannot serve (Codex). */
+function familyRow(/** @type {string} */ want, /** @type {ProxyCatalog | null | undefined} */ cat) {
+  const m = cat ? catalogEntry(want, cat) : undefined;
+  return cat?.route || (m && m.provider !== "anthropic") ? m : undefined;
+}
+
+/** A bare Claude id the route's provider does not list, which another does: the qualified id to write when one is
+ *  usable, else what blocks them (Codex). */
+function notOnRoute(/** @type {string} */ want, /** @type {string} */ full, /** @type {ProxyCatalog} */ cat) {
+  const alts = cat.catalog.filter((x) => x.model.toLowerCase() === full);
+  if (!alts.length) return;
+  const ok = alts.find((x) => x.available);
+  if (ok) throw new Error(`${want} is not served by ${plainText(String(cat.route))} here — write ${ok.id} to run it there`);
+  throw new Error(`${want} is not served by ${plainText(String(cat.route))} here, and ${alts[0].id} is not available${alts[0].blocked ? `: ${alts[0].blocked}` : ""} — pick another with /model`);
+}
+
+/** What refuses a family or a bare Claude pin on its route, whatever its row: the route's refusal, else for a family
+ *  the account's, when its tier is another provider's that no login serves (Codex). */
+function routeRefusal(/** @type {string} */ want, /** @type {ProxyCatalog | null | undefined} */ cat) {
+  const fam = MODEL_CHOICES.find((x) => x.v === want.toLowerCase());
+  if (!fam) {
+    // A name with its provider (written or by a known prefix): the account's refusal off Anthropic, the refused keys'
+    // on it; a bare name on the route: the route's (Codex).
+    const lw = want.toLowerCase();
+    const sl = lw.indexOf("/");
+    const prov = sl > 0 ? /** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lw.slice(0, sl)] ?? lw.slice(0, sl) : modelPrefixProvider(lw);
+    // A name on the route's own provider takes the route's refusal too (its provider withdrawn; Codex).
+    if (prov) return (prov === "anthropic" ? cat?.anthropicRefused : cat?.accountRefused) ?? (prov === cat?.route ? cat?.refused : null) ?? null;
+    return onRouteName(want) ? cat?.refused ?? null : null;
+  }
+  const tier = familyRuns(fam, cat);
+  // A tier on another provider than the route's (a plan's on this computer) is that provider's name (Codex).
+  if (tier && cat?.route && tier.provider !== cat.route) return (tier.provider === "anthropic" ? cat?.anthropicRefused : cat?.accountRefused) ?? null;
+  return cat?.refused ?? (cat?.accountRefused && tier && tier.provider !== "anthropic" ? cat.accountRefused : null);
+}
+
 export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog | null} */ cat) {
-  // A family is written lower-case; a pinned version (opus-5.5) as typed.
-  if (MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) return want.toLowerCase();
+  // A family is written lower-case; a pinned version (opus-5.5) as typed. A family whose model here the platform
+  // names and says is not usable is refused as that model is (Codex); one with no known model passes as before.
+  if (MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) {
+    // Only on a known cloud route: on this computer a plan's family may be served another way than the key the
+    // availability is about (a signed-in login), so the gateway decides there (Codex).
+    const m = familyRow(want, cat);
+    // Refused to the account on the route a family takes (the account's supply): said, whatever its row (Codex).
+    // On this computer too: the account's refusal is not one model's, so it waits for no gateway to resolve the family (Codex).
+    const refusedHere = routeRefusal(want, cat);
+    if (refusedHere) throw new Error(`${want.toLowerCase()} is not available here: ${refusedHere} — pick another with /model`);
+    if (m && !m.available) throw new Error(`${want.toLowerCase()} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
+    return want.toLowerCase();
+  }
+  // A name on a provider no login or operator serves (not Anthropic) is on foldrun's keys: the account's refusal is
+  // its refusal, with an empty list too (Codex).
+  {
+    const lw = want.toLowerCase();
+    const sl = lw.indexOf("/");
+    const prov = sl > 0 ? /** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lw.slice(0, sl)] ?? lw.slice(0, sl) : modelPrefixProvider(lw);
+    // A row of its own says its own reason, below; this is for a name with none (Codex).
+    // A bare name one provider lists is that row (resolved below), not the route's (Codex).
+    const listed = cat?.catalog.some((m) => m.id.toLowerCase() === lw || m.id.toLowerCase() === `${prov}/${sl > 0 ? lw.slice(sl + 1) : lw}` || (sl < 0 && !onRoutePin(want) && m.model.toLowerCase() === lw));
+    // A bare name on the route too, with no row (Codex).
+    const why = listed ? null : prov || onRouteName(want) ? routeRefusal(want, cat) : null;
+    if (why) throw new Error(`${want} is not available here: ${why} — pick another with /model`);
+  }
+  // A pin on a refused route is refused with no price row too, as its family is (Codex).
+  // A bare pin runs on the route, so its refusal stands whatever the pin's row says (Codex).
+  if (onRoutePin(want) && cat?.refused) throw new Error(`${want} is not available here: ${cat.refused} — pick another with /model`);
   if (!cat?.catalog.length) return want;
   // A short pin is checked as the full id it runs as, the same answer as
   // claude-opus-5-5 typed out; kept as the person wrote it.
+  // A short pin is checked as the model it runs as on the route (catalogEntry, as the list shows it, Codex): refused
+  // when that row is not usable; kept as the person wrote it, and left to the gateway when the route has no row.
   const pin = PINNED_FAMILY.exec(want);
   if (pin) {
-    catalogModel(`claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`, cat);
+    const m = catalogEntry(want, cat);
+    if (m && !m.available) throw new Error(`${want} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
+    if (m || !cat?.catalog.length) return want;
+    // Refused to the account outright: a pin too, whatever its route (Codex).
+    if (cat.refused) throw new Error(`${want} is not available here: ${cat.refused} — pick another with /model`);
+    // A pin no provider lists is refused as its full id would be; one another provider lists is the gateway's to
+    // decide, never refused on that provider's row.
+    const full = `claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`;
+    // On a known route a pin is sent there as written (core namedSupplyModel: a bare Claude id stays on the account's
+    // provider): one only another provider lists is refused with its qualified id, as its full spelling is (Codex).
+    if (cat.route) notOnRoute(want, full, cat);
+    if (!cat.catalog.some((x) => x.model.toLowerCase() === full)) catalogModel(full, cat);
     return want;
   }
   const lower = want.toLowerCase();
+  // The full spelling with no provider (claude-opus-5-5) runs where the short pin does, on the route: its row there
+  // decides, and one another provider lists is kept as typed, never moved to that provider (Codex).
+  if (onRoutePin(want) && cat.route) {
+    const m = cat.catalog.find((x) => x.provider === cat.route && x.model.toLowerCase() === lower);
+    if (m && !m.available) throw new Error(`${want} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
+    // Written as the platform spells it: a full Claude id goes to the provider as written (core resolveModel; Codex).
+    if (m) return m.model;
+    // Only another provider lists it: the bare id would go to the route's provider, which does not; its qualified id
+    // is said instead (Codex).
+    notOnRoute(want, lower, cat);
+  }
   const slash = lower.indexOf("/");
   // `kimi/kimi-k2` is `moonshot/kimi-k2`: the provider's other names.
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;
-  const exact = cat.catalog.find((m) => m.id.toLowerCase() === asked);
+  // The platform's own id as it sent it first (`kimi/k3`), then its provider's other names (Codex).
+  const exact = cat.catalog.find((m) => m.id.toLowerCase() === lower) ?? cat.catalog.find((m) => m.id.toLowerCase() === asked);
   if (exact) {
-    if (!exact.available) throw new Error(`${exact.id} is not available on this platform right now — pick another with /model`);
+    // The one availability check, for a name typed and a row chosen from /model's list alike.
+    if (!exact.available) throw new Error(`${exact.id} is not available here${exact.blocked ? `: ${exact.blocked}` : ""} — pick another with /model`);
     return exact.id;
   }
   // A provider's own id, with no provider: its catalogue id when one
@@ -23067,6 +23387,8 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
   if (slash < 0) {
     const bare = cat.catalog.filter((m) => m.model.toLowerCase() === lower);
     if (bare.length === 1 && bare[0].available) return bare[0].id;
+    // The same check as the id written out and the row chosen from the list, its reason with it (Codex).
+    if (bare.length === 1) throw new Error(`${bare[0].id} is not available here${bare[0].blocked ? `: ${bare[0].blocked}` : ""} — pick another with /model`);
   }
   const word = lower.split("/").pop() ?? lower;
   const near = cat.catalog
@@ -23083,7 +23405,9 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
  *  its file, else its project's AGENTS.md, else the account's (the
  *  runner's order)? A read that fails counts as none. */
 async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags, /** @type {string} */ ws, /** @type {string} */ agentText) {
-  if (await frontmatterHas(agentText, "provider")) return true;
+  let projectHad = false;
+  const own = await frontmatterHas(agentText, "provider");
+  if (own !== false && own !== "cleared") return own === true ? "yes" : "unknown";
   // Not there (404) is none; a read that is refused or fails (a key scoped
   // to projects cannot read the account's file) is "cannot tell", and the
   // name is then kept as written, as before the list (Codex review).
@@ -23091,22 +23415,34 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
     try {
       return String((await remoteCall(url, flags, at))?.content ?? "");
     } catch (err) {
-      if (err instanceof HttpError && err.status === 404) return "";
+      // Not there: a 404, or the source endpoint's 400 "file not found: <path>" (core readWorkspaceFile; Codex).
+      if (err instanceof HttpError && (err.status === 404 || (err.status === 400 && /file not found/i.test(String(err.message))))) return undefined;
       return null;
     }
   };
-  for (const at of [`/v1/workspaces/${enc(ws)}/source?path=AGENTS.md`, "/v1/account/agents-md"]) {
+  // The project's AGENTS.md, else its project.md (the runner's order, core readAgentsMdKeys; Codex), then the account's.
+  for (const at of [`/v1/workspaces/${enc(ws)}/source?path=AGENTS.md`, `/v1/workspaces/${enc(ws)}/source?path=project.md`, "/v1/account/agents-md"]) {
+    if (at.endsWith("project.md") && projectHad) continue;
     const text = await read(at);
-    if (text === null || (await frontmatterHas(text, "provider"))) return true;
+    // An AGENTS.md that is there, empty or not, is the project's file: project.md is then not read.
+    if (at.endsWith("AGENTS.md") && text !== undefined) projectHad = true;
+    const has = text === null ? null : text === undefined ? false : await frontmatterHas(text, "provider");
+    if (has !== false && has !== "cleared") return has === true ? "yes" : "unknown";
+    // The project's `provider: null` is spread over the account's keys (core workspaceFrontmatter): none (Codex).
+    if (has === "cleared" && at !== "/v1/account/agents-md") return "no";
   }
-  return false;
+  return "no";
 }
 
 /** Whether a file's frontmatter sets this key at its top, read with the
  *  YAML parser core reads it with (any indentation YAML allows). A block
- *  that does not parse counts as setting it: cannot tell. */
+ *  that does not parse is null: cannot tell; a key there with no value (null, `~`, empty) is "cleared".
+ *  @returns {Promise<boolean | null | "cleared">} */
 async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ key) {
-  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+  // A BOM is read past; only a bare `---` opens frontmatter the runner reads (core bareOpener: `---yaml` is refused
+  // there, so a block behind it is none; Codex).
+  text = String(text).replace(/^\uFEFF/, "");
+  const block = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
   if (block === undefined) return false;
   /** @type {any} */
   let parse = null;
@@ -23116,13 +23452,16 @@ async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ 
     // An install without the parser beside it: the top keys by hand — the
     // first key's indentation is the top level's (Codex review, round 5).
     const indent = /^([ \t]*)\S/m.exec(block)?.[1] ?? "";
-    return new RegExp(`^${indent}["']?${key}["']?[ \t]*:`, "m").test(block);
+    if (new RegExp(`^${indent}["']?${key}["']?[ \t]*:[ \t]*(?:(?:null|~|"")[ \t]*)?(?:#.*)?$(?!\\r?\\n${indent}[ \t]+\\S)`, "m").test(block)) return "cleared";
+    return new RegExp(`^${indent}["']?${key}["']?[ \t]*:[ \t]*(?:(?!(?:null|~)[ \t]*(?:#|$))[^\\s#]|\\r?\\n${indent}[ \t]+\\S)`, "m").test(block);
   }
   try {
     const data = parse(text, {}).data;
-    return Boolean(data && typeof data === "object" && Object.hasOwn(data, key));
+    // Set to something: an empty `provider:` (null) is none, as the runner reads it (front.provider ?? …; Codex).
+    if (!data || typeof data !== "object" || !(key in data)) return false;
+    return data[key] === null || data[key] === undefined || data[key] === "" ? "cleared" : true;
   } catch {
-    return true;
+    return null;
   }
 }
 
@@ -23287,30 +23626,80 @@ function effortLabel(/** @type {string} */ v) {
   return v === "default" ? "the model's default" : `effort ${(EFFORT_CHOICES.find((x) => x.v === v)?.name ?? v).toLowerCase()}`;
 }
 
+/** The row that folds the models not usable here (choosing it lists them). */
+const UNAVAILABLE_ROW = "\u0000unavailable";
+
 /**
- * The model picker: ↑/↓ (or j/k) to move, 1–n or Enter to choose, Esc, q
- * or Ctrl-C to keep what is there. Drawn in place; on the way out it folds
- * to nothing, and the caller says what happened.
+ * /model's rows (owner's yes, 9 Dec 2026), pure so tests read them: Sonnet, Opus, Fable and Haiku first, each marked
+ * latest; then every model foldrun has turned on that can be used here, grouped by provider; the ones that cannot fold
+ * into one row, "Unavailable here (N)". Each says who pays and, folded, what blocks it — only in the platform's words
+ * (modelListFrom): nothing is said for a field it does not send. The price is `more`, shown on the row under the
+ * cursor. The saved choice is ticked exactly: `opus` and a pinned `opus-5.5` are two rows (the pin, not in the list, is
+ * a row of its own at the top). `search` is every row, the folded ones too: typing searches them all.
+ * @param {string} now @param {ProxyCatalog | null} cat
+ * @returns {{ choices: Array<{ v: string, name: string, note: string, more?: string }>, unavailable: Array<{ v: string, name: string, note: string, more?: string }>, search: Array<{ v: string, name: string, note: string, more?: string }>, tick: string }}
+ */
+export function modelRows(now, cat) {
+  const money = (/** @type {number} */ n) => `$${n >= 1 || n === 0 ? n.toFixed(2).replace(/\.00$/, "") : n.toFixed(2)}`;
+  const price = (/** @type {CatalogModel} */ m) => (Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)} in / ${money(m.outputPerMTok)} out per M tokens${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : undefined);
+  const catalog = cat?.catalog ?? [];
+  // The families: what each runs here when the platform's tier map says, and who pays for that model then.
+  const families = MODEL_CHOICES.map((t) => {
+    const runs = familyRuns(t, cat);
+    const m = runs ? catalog.find((x) => x.id === runs.id) : undefined;
+    const what = t.note.split(" · ").slice(1).join(" · ");
+    // Who pays before the description, so a narrow screen cuts the description, not the payer; a model here that
+    // is not usable says so, as /model <family> then refuses it (Codex).
+    // On this computer a family may be served another way than the key the row is about (a signed-in login): its
+    // availability and payer are the model row's, not the family's, so only what it runs is said (Codex).
+    const sure = Boolean(cat?.route) || Boolean(m && familyRow(t.v, cat));
+    // The account refused on the route the family takes: said with no row too, as /model <family> refuses it (Codex).
+    // The same refusal choosing it would meet (Codex).
+    const routeRefused = routeRefusal(t.v, cat);
+    // The route's refusal first, as /model <family> says it first (Codex).
+    const blocked = routeRefused ? `not usable here: ${routeRefused}` : sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : "";
+    return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", sure ? m?.payer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
+  });
+  // Grouped by provider, in the order the platform lists the providers' first models; each in its own order.
+  const order = [...new Set(catalog.map((m) => m.provider))];
+  const sorted = [...catalog].sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
+  // A row not usable here says so itself, so a search that mixes both kinds still tells them apart (Codex).
+  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), m.payer ?? "", m.available ? "" : `not usable here${m.blocked ? `: ${m.blocked}` : ""}`].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
+  const usable = sorted.filter((m) => m.available).map(row);
+  const unavailable = sorted.filter((m) => !m.available).map(row);
+  // A family in any case is that family (`HAIKU` ticks Haiku); anything else exactly as saved.
+  const tick = MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? now.toLowerCase() : now;
+  const listed = [...families, ...usable];
+  // The saved model when no usable row is it: a row of its own at the top (a pin, an older id, one not usable here).
+  // A pin (opus-5.5) shows the row of the model it runs as, its price, payer and reason, under its own spelling (Codex).
+  const entry = catalogEntry(tick, cat);
+  const meta = entry ? row(entry) : null;
+  // A row of its own says its own reason; a name on the route says the route's over it; one with no row, the refusal
+  // that covers it (Codex).
+  const savedWhy = meta && !onRouteName(tick) ? null : routeRefusal(tick, cat);
+  const own = listed.some((x) => x.v === tick) ? [] : [meta && !savedWhy ? { ...meta, v: tick, name: plainText(shortModel(tick)), note: `this agent's model · ${meta.note}` } : { v: tick, name: plainText(shortModel(tick)), note: savedWhy ? `this agent's model · not usable here: ${savedWhy}` : "this agent's model" }];
+  const fold = unavailable.length ? [{ v: UNAVAILABLE_ROW, name: `Unavailable here (${unavailable.length})`, note: "turned on, but not usable here; Enter lists them" }] : [];
+  return { choices: [...own, ...listed, ...fold], unavailable, search: [...own, ...listed, ...unavailable.filter((x) => x.v !== tick)], tick };
+}
+
+/**
+ * The model picker (owner's yes, 9 Dec 2026): modelRows in a list, typing searching every model; the folded row
+ * opens the models not usable here. Whatever is chosen goes through catalogModel, the check `/model <id>` uses, so a
+ * model the list shows as not usable is refused the same way. `about` says why there is no list, when there is none.
  * @returns {Promise<string | null>}
  */
-function pickModel(/** @type {string} */ now, /** @type {ProxyCatalog | null} */ cat = null) {
-  const money = (/** @type {number} */ n) => `$${n >= 1 || n === 0 ? n.toFixed(2).replace(/\.00$/, "") : n.toFixed(2)}`;
-  // The tiers first, each with what it runs here; then every model behind
-  // foldrun's proxy that can be had now (23 Nov 2026).
-  const tiers = MODEL_CHOICES.map((t) => {
-    const runs = t.tier ? cat?.tiers?.[t.tier]?.model : undefined;
-    return runs ? { ...t, note: `${plainText(runs)} · ${t.note.split(" · ").slice(1).join(" · ")}` } : t;
+async function pickModel(/** @type {string} */ now, /** @type {ProxyCatalog | null} */ cat = null, about = "") {
+  const r = modelRows(now, cat);
+  const picked = await pickOne({
+    title: "Choose a model",
+    subtitle: about || "from your next message on; kept for this project · type to search every model",
+    choices: r.choices,
+    tick: r.tick,
+    numbered: false,
+    search: { hint: "type to search every model, those not usable here too", all: r.search },
   });
-  const models = (cat?.catalog ?? []).filter((m) => m.available).map((m) => ({
-    v: m.id,
-    name: plainText(m.id),
-    note: `${plainText(m.providerTitle)} · ${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${m.over ? `, ${overNote(m.over, money)}` : ""} · ${m.covered ? "in plan" : "pay as you go"}`,
-  }));
-  const all = [...tiers, ...models];
-  // A family in any case is that family (`HAIKU` ticks Haiku).
-  if (MODEL_CHOICES.some((x) => x.v === now.toLowerCase())) now = now.toLowerCase();
-  const choices = all.some((x) => x.v === now) ? all : [{ v: now, name: plainText(shortModel(now)), note: "this agent's own model" }, ...all];
-  return pickOne({ title: "Choose a model", subtitle: "from your next message on; kept for this project", choices, tick: now });
+  if (picked !== UNAVAILABLE_ROW) return picked;
+  return pickOne({ title: "Not usable here", subtitle: "turned on by foldrun, but this account or this computer cannot use them now", choices: r.unavailable, tick: r.tick, numbered: false });
 }
 
 /**
@@ -23377,7 +23766,9 @@ async function codeSecond(url, flags, ws, agent, want, s) {
   const firstTier = tierOf(firstModel);
   // A short pin is looked up as the id it runs as (opus-5.5 → claude-opus-5-5).
   const firstId = (await modelNames()).resolveModel(firstModel);
-  const firstEntry = (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? cat?.catalog.find((m) => m.model === firstId) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
+  // A family resolved as /model's list resolves it (its own id, else its tier's; Codex), then the old tier word.
+  const firstFamily = MODEL_CHOICES.find((x) => x.v === String(firstModel).toLowerCase());
+  const firstEntry = (firstFamily ? familyRuns(firstFamily, cat) : undefined) ?? (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? catalogEntry(firstModel, cat) ?? cat?.catalog.find((m) => m.model === firstId) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
   // A tier the list does not map (a local session off a plan): the model the last message ran on.
   const served = typeof s?.model === "string" && s.model ? (providerOfName(s.model) ?? (/^claude/i.test(s.model) ? "anthropic" : null)) : null;
   const firstProvider = firstEntry?.provider ?? providerOfName(firstModel) ?? (firstModel.includes("/") ? firstModel.split("/")[0] : served);
@@ -23395,8 +23786,10 @@ async function codeSecond(url, flags, ws, agent, want, s) {
     tools = granted.length ? granted : ["debate", "review"];
   } else if (codeInteractive && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
     const money = (/** @type {number} */ n) => `$${n >= 1 || n === 0 ? n.toFixed(2).replace(/\.00$/, "") : n.toFixed(2)}`;
-    const others = (cat?.catalog ?? []).filter((m) => m.available && m.provider !== firstProvider);
-    if (!others.length) {
+    // Under the account's refusal a second opinion is refused on the login's rows too (secondAvailable; Codex).
+    const others = (cat?.catalog ?? []).filter((m) => (m.secondAvailable ?? m.available) && m.provider !== firstProvider);
+    // With one set, None stays to take it away, even when nothing could replace it (Codex).
+    if (!others.length && !nowModel) {
       console.log(`  ${c.dim(`no model of another provider${firstProvider ? ` than ${plainText(firstProvider)}` : ""} can be had here now — /model second <provider/model> sets one by name`)}\n`);
       return false;
     }
@@ -23404,12 +23797,16 @@ async function codeSecond(url, flags, ws, agent, want, s) {
       title: "A second opinion",
       subtitle: "debates an idea or reviews the code when the agent asks; only what it sends goes to that provider; its tokens are billed as any model's",
       choices: [
-        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: `${plainText(m.providerTitle)} · ${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${m.over ? `, ${overNote(m.over, money)}` : ""} · ${m.covered ? "in plan" : "pay as you go"}` })),
+        // The one set, when the list does not have it (unreadable, or not to be had now): a row to keep it, so Enter at
+        // once changes nothing (Codex).
+        ...(nowModel && !others.some((m) => m.id === nowModel) ? [{ v: nowModel, name: plainText(nowModel), note: "this agent's second opinion" }] : []),
+        // A price only when the platform sends one, and who pays in the list's own words (Codex).
+        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : "", m.secondPayer ?? ""].filter(Boolean).join(" · ") })),
         { v: "-", name: "None", note: "no second opinion" },
       ],
       tick: nowModel ?? "-",
     });
-    if (picked === null) {
+    if (picked === null || (picked === nowModel && !others.some((m) => m.id === nowModel))) {
       console.log(`  ${c.dim(`kept ${nowModel ? plainText(nowModel) : "none"}`)}\n`);
       return false;
     }
@@ -23485,7 +23882,9 @@ async function codeSecond(url, flags, ws, agent, want, s) {
  * (/resume find …, what was said in them); Backspace takes a letter back, Esc empties the line, then cancels.
  * `preview` (/theme's list, owner 9 Dec 2026): rows drawn under the list for the row the cursor is on, again at every
  * move — what that choice would look like. It only draws: nothing is kept until Enter, and Esc keeps nothing.
- * @param {{ title: string, subtitle?: string, choices: Array<{ v: string, name: string, note: string }>, tick?: string | null, start?: string, signal?: AbortSignal, numbered?: boolean, search?: { prefix: string, name: string, note: string, hint: string }, preview?: (v: string) => string[] }} o
+ * `search.all` (/model's list, 9 Dec 2026): typing searches these rows instead — the folded ones too — with no first
+ *   row of its own when `search.prefix` is not given. A row's `more` is shown on the row under the cursor only.
+ * @param {{ title: string, subtitle?: string, choices: Array<{ v: string, name: string, note: string, more?: string }>, tick?: string | null, start?: string, signal?: AbortSignal, numbered?: boolean, search?: { prefix?: string, name?: string, note?: string, hint: string, all?: Array<{ v: string, name: string, note: string, more?: string }> }, preview?: (v: string) => string[] }} o
  * @returns {Promise<string | null>}
  */
 function pickOne({ title, subtitle = "", choices: all, tick = null, start = undefined, signal = undefined, search = undefined, numbered = true, preview = undefined }) {
@@ -23495,7 +23894,21 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   // The rows holding every word typed, the search of what was said in them first (owner, 28 Nov 2026).
   const filter = () => {
     const words = searchWords(query);
-    choices = !words.length || !search ? all : [{ v: `${search.prefix}${query.trim()}`, name: `${search.name} “${query.trim()}”`, note: search.note }, ...all.filter((x) => words.every((w) => `${x.name} ${x.note}`.toLowerCase().includes(w)))];
+    const pool = search?.all ?? all;
+    // A list whose own rows are found by the full pool (the models) is searched by value too; /resume's by what it shows (Codex).
+    const found = pool.filter((x) => words.every((w) => `${x.name} ${x.note}${search?.all ? ` ${x.v}` : ""}`.toLowerCase().includes(w)));
+    // The models: a row that is the name typed first, then one whose name or id holds it, then one only its note does,
+    // so a version searched is not a family whose note names it (Codex).
+    if (search?.all && words.length) {
+      const q = query.trim().toLowerCase();
+      const rank = (/** @type {{ v: string, name: string }} */ x) => {
+        const v = String(x.v).toLowerCase();
+        if (v === q || v.endsWith(`/${q}`) || String(x.name).toLowerCase() === q) return 0;
+        return words.every((w) => `${x.name} ${x.v}`.toLowerCase().includes(w)) ? 1 : 2;
+      };
+      found.sort((a, b) => rank(a) - rank(b));
+    }
+    choices = !words.length || !search ? all : search.prefix === undefined ? found : [{ v: `${search.prefix}${query.trim()}`, name: `${search.name} “${query.trim()}”`, note: search.note ?? "" }, ...found];
     // Nothing searched (cleared with Esc, Backspace or Ctrl-U): the list as it opened, Enter doing what it did then (Codex).
     at = words.length ? 0 : first;
   };
@@ -23507,6 +23920,8 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   const cols = () => Math.min(process.stdout.columns || 80, tagColumns() || process.stdout.columns || 80);
   const fit = (/** @type {string} */ t) => clipCells(t, cols() - 3);
   const searchRoom = () => Math.max(1, cols() - 1 - displayWidth("  ⌕ "));
+  /** A list whose rows carry `more`: one line under it for the cursor row's, always drawn so the frame keeps its height. */
+  const details = [...all, ...(search?.all ?? [])].some((x) => x.more);
   /** The preview's rows for the row under the cursor, each one screen row (none when there is no preview). */
   const sample = () => {
     if (!preview || !choices[at]) return [];
@@ -23519,7 +23934,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
     const width = Math.max(...choices.map((x) => x.name.length));
     // A list taller than the terminal shows a window that follows the
     // cursor (the whole catalogue of models is longer than a screen).
-    const room = Math.max(3, (process.stdout.rows || 24) - (subtitle ? 8 : 7) - (search ? 1 : 0) - below);
+    const room = Math.max(3, (process.stdout.rows || 24) - (subtitle ? 8 : 7) - (search ? 1 : 0) - (details ? 1 : 0) - below);
     const from = choices.length <= room ? 0 : Math.min(Math.max(0, at - Math.floor(room / 2)), choices.length - room);
     const to = Math.min(choices.length, from + room);
     return [
@@ -23544,6 +23959,8 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
         return i === at ? `  ${c.cyan("❯")} ${c.bold(c.cyan(name))}${c.cyan(note)}` : `    ${c.white(name)}${c.grey(note)}`;
       }),
       ...(to < choices.length ? [`    ${c.dim(`↓ ${choices.length - to} more`)}`] : []),
+      // The row under the cursor's `more` (a model's price) on a line of its own, so no note can push it off (Codex).
+      ...(details ? [`  ${c.dim(fit(choices[at]?.more ?? ""))}`] : []),
       "",
       `  ${c.dim(fit(search ? `type to search · ↑↓ to move · Enter to choose · Esc to ${query ? "clear" : "cancel"}` : "↑↓ to move · Enter to choose · Esc to cancel"))}`,
     ];
