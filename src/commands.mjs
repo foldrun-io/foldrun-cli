@@ -23105,11 +23105,15 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   /** @type {CatalogModel[]} */
   // A row is read only with the fields the list uses (an id and its model's name), so a partial row is left out, never thrown on (Codex).
   let catalog = rows.filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id) && typeof m.model === "string" && typeof m.provider === "string");
+  // Anthropic withdrawn from the platform (not offered), told from a missing key by the platform's own words for it
+  // (providerUnavailable; FOL-753 has no code for it yet): no login or operator credential lifts that (Codex).
+  const anthropicRow = (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === "anthropic");
+  const anthropicWithdrawn = Boolean(anthropicRow && anthropicRow.available === false && typeof anthropicRow.reason === "string" && /is not offered on this platform/.test(anthropicRow.reason));
   // Who pays for a second opinion: a metered call through the API, so the API's payer only, never the steps', and
   // only where that key serves it (otherwise a login pool's metered call, whose payer is not sent; Codex).
   // And whether one can be had: the API's word where it gives one (a key serves a named model with no tier map), a
   // subscriber's Claude on the login pool too; else the row's own (Codex).
-  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && r.ownKeys === false && m.provider === "anthropic") } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
+  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && r.ownKeys === false && m.provider === "anthropic" && !anthropicWithdrawn) } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
   // On this computer a turn goes through foldrun's API with the account's
   // key: what that pays for and reaches, not the cloud steps' logins.
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
@@ -23121,7 +23125,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // takes that route only where own keys are off (gateway-door: `!ownModelKeysOn()`); else the API fields stand.
   // The operator's own credential (runsOn "platform", the console's lever) serves its Claude the same way, on the same
   // condition (gateway-door accountRoute "operator"; Codex).
-  if (mode === "local" && (r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  if (mode === "local" && (r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys === false && !anthropicWithdrawn) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
@@ -23326,6 +23330,10 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     // A pin no provider lists is refused as its full id would be; one another provider lists is the gateway's to
     // decide, never refused on that provider's row.
     const full = `claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`;
+    // On a known route a pin is sent there as written (core namedSupplyModel: a bare Claude id stays on the account's
+    // provider): one only another provider lists is refused with its qualified id, as its full spelling is (Codex).
+    const elsewhere = cat.route ? cat.catalog.find((x) => x.model.toLowerCase() === full) : undefined;
+    if (elsewhere) throw new Error(`${want} is not served by ${plainText(cat.route)} here — write ${elsewhere.id} to run it there`);
     if (!cat.catalog.some((x) => x.model.toLowerCase() === full)) catalogModel(full, cat);
     return want;
   }
