@@ -225,8 +225,9 @@ export function themePreview(line) {
   const { look, note } = themeLook(line, now);
   // The width the prompt itself uses (a pty that reports 0 columns: COLUMNS), so the box shows where it would (Codex).
   const columns = tagColumns() || process.stdout.columns || 80;
-  // The message and the reply at the transcript's width, as printSent and the answer draw them (Codex).
-  const tw = process.stdout.columns || 80;
+  // The message and the reply at the transcript's width, as printSent and the answer draw them (Codex), but never
+  // wider than the list's screen (a pty that reports 0 columns, COLUMNS narrower): no row wraps past those counted.
+  const tw = Math.min(process.stdout.columns || 80, columns);
   const tint = (/** @type {unknown} */ x) => (look.accent === "mono" ? String(x) : paint(rgbSgr(look.accent, trueColour))(x));
   const message = "add a dark mode switch to the settings page";
   // TERM=dumb draws no band and no box (the message stays as typed): the sample shows it so (Codex).
@@ -23500,9 +23501,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   const searchRoom = () => Math.max(1, cols() - 1 - displayWidth("  ⌕ "));
   /** The preview's rows for the row under the cursor, each one screen row (none when there is no preview). */
   const sample = () => {
-    // No sample where the transcript is wider than the list's screen (a pty that reports 0 columns, COLUMNS
-    // narrower than 80): its rows would wrap past the rows counted (Codex).
-    if (!preview || !choices[at] || (process.stdout.columns || 80) > cols()) return [];
+    if (!preview || !choices[at]) return [];
     // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
     const p = ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
     // A screen too short for the list and the sample: the list alone (Codex).
