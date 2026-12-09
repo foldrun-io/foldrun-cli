@@ -180,7 +180,13 @@ test("compute at once is said to be on shared machines; called a ceiling only wh
   const s = await serve({ "/v1/account/limits": () => doc(true) });
   const r = await at(s.url, "account", "limits");
   s.close();
-  assert.match(r.out, /a ceiling, up to that figure at once, on shared machines/);
+  assert.match(r.out, /vCPU at once is a ceiling, up to that figure at once, on shared machines/);
+  assert.doesNotMatch(r.out, /memory at once/, "only the figures the answer holds are named (Codex r2)");
+  const unl = await serve({ "/v1/account/limits": () => ({ ...doc(true), limits: [{ ...doc(true).limits[0], allowed: "unlimited" }] }) });
+  const u = await at(unl.url, "account", "limits");
+  unl.close();
+  assert.match(u.out, /on shared machines/);
+  assert.doesNotMatch(u.out, /ceiling/, "no figure is no ceiling (Codex r2)");
   const off = await serve({ "/v1/account/limits": () => doc(false) });
   const o = await at(off.url, "account", "limits");
   off.close();

@@ -35753,7 +35753,13 @@ async function accountLimitsCmd(url, rest, flags) {
   const over = rows.filter((x) => x.over).map((x) => x.name);
   if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
   if ((r.limits ?? []).some((l) => l.waits === true)) console.log(`\n  ${c.dim("past an “at once” limit new work waits for one of yours to finish; it never fails")}`);
-  if ((r.limits ?? []).some((l) => l.name === "compute_vcpu")) console.log(`  ${c.dim(r.on ? "vCPU and memory at once are a ceiling, up to that figure at once, on shared machines: not machines set aside, so a step may wait for one to start on (not charged)" : "steps run on shared machines, not machines set aside: a step may wait for one to start on (not charged)")}`);
+  // Compute at once is a ceiling on shared machines, never machines set aside (owner, 9 Dec 2026, after the burst
+  // test). Called a ceiling only for a figure that holds: limits on and a number allowed (Codex r1, r2).
+  const pools = (r.limits ?? []).filter((l) => l.name === "compute_vcpu" || l.name === "compute_memory_gib");
+  if (pools.length) {
+    const held = r.on ? pools.filter((l) => typeof l.allowed === "number").map((l) => (l.name === "compute_vcpu" ? "vCPU" : "memory")) : [];
+    console.log(`  ${c.dim(held.length ? `${held.join(" and ")} at once ${held.length > 1 ? "are" : "is"} a ceiling, up to that figure at once, on shared machines: not machines set aside, so a step may wait for one to start on (not charged)` : "steps run on shared machines, not machines set aside: a step may wait for one to start on (not charged)")}`);
+  }
   if ((r.limits ?? []).some((l) => l.name === "run_minutes")) console.log(`  ${c.dim("a run past its active time is stopped; time it is parked (an approval, a wait:, room to start) is not counted")}`);
   if ((r.limits ?? []).some((l) => l.display === true)) console.log(`  ${c.dim("history, backups and the audit log are kept at least this long; nothing is deleted because of the plan")}`);
   // End customers (slice 1b): recorded only, or a new one past the figure refused.
