@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.0.1] — 2026-12-09
+
+### docs
+
+- synced from foldrun-docs 73a631c (placementWait, roomWait) ([393bee0](https://github.com/foldrun-io/foldrun-cli/commit/393bee0))
+
 ## [54.0.0] — 2026-12-09
 
 ### Breaking changes
