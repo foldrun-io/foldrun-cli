@@ -79,7 +79,8 @@ function launcherTarget(/** @type {string} */ p) {
     const text = fs.readFileSync(p, "utf8");
     if (!text.startsWith("#!")) return undefined;
     // The target quoted (spaces allowed) or bare (Codex: a path with a space in it).
-    const m = /exec\s+(?:"[^"]+"|'[^']+'|\S+)\s+(?:"([^"]+[\\/]bin[\\/]koder\.mjs)"|'([^']+[\\/]bin[\\/]koder\.mjs)'|([^"'\s]+[\\/]bin[\\/]koder\.mjs))/.exec(text);
+    // A line starting with exec, never a word in a comment (Codex).
+    const m = /^\s*exec\s+(?:"[^"]+"|'[^']+'|\S+)\s+(?:"([^"]+[\\/]bin[\\/]koder\.mjs)"|'([^']+[\\/]bin[\\/]koder\.mjs)'|([^"'\s]+[\\/]bin[\\/]koder\.mjs))/m.exec(text);
     return m ? m[1] ?? m[2] ?? m[3] : undefined;
   } catch {
     return undefined;
@@ -119,6 +120,25 @@ export function koderUsable() {
 }
 /** Whether foldrun is on PATH as a program that runs (not a folder, not a file without the execute bit; Codex). */
 let foldrunOk = /** @type {boolean | undefined} */ (undefined);
+let foldrunFile = "";
+const PKG = real(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
+/** The package folder a command file runs: its own when it links to bin/*.mjs, else a launcher's target's. */
+const pkgOf = (/** @type {string} */ f, /** @type {string} */ mjs) => {
+  const r = real(f);
+  if (path.basename(r) === mjs) return real(path.join(path.dirname(r), ".."));
+  const text = (() => { try { return fs.statSync(f).size <= 4096 ? fs.readFileSync(f, "utf8") : ""; } catch { return ""; } })();
+  const esc = mjs.replace(".", "\\.");
+  const m = new RegExp(`^\\s*exec\\s+\\S+\\s+["']?([^"'\\s]+[\\\\/]bin[\\\\/]${esc})`, "m").exec(text);
+  const win = new RegExp(`"%(?:~)?dp0%?\\\\?([^"]*node_modules\\\\foldrun\\\\bin\\\\${esc})"`, "i").exec(text);
+  const t = m ? m[1].replace(/^\$\{?basedir\}?/, path.dirname(f)) : win ? path.join(path.dirname(f), win[1]) : "";
+  return t ? real(path.join(path.dirname(t), "..")) : "";
+};
+/** Whether the foldrun on PATH is this very installation (unknown counts as yes: no other copy proven). */
+export function foldrunIsThisCopy() {
+  if (!foldrunRuns() || !foldrunFile) return false;
+  const p = pkgOf(foldrunFile, "foldrun.mjs");
+  return !p || p === PKG;
+}
 export function foldrunRuns() {
   if (foldrunOk !== undefined) return foldrunOk;
   const dirs = String(process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
@@ -157,7 +177,10 @@ export function foldrunRuns() {
   };
   for (const d of dirs) for (const n of names) {
     const f = path.join(d, n);
-    if (runnable(f)) return (foldrunOk = ours(f));
+    if (runnable(f)) {
+      foldrunFile = f;
+      return (foldrunOk = ours(f));
+    }
   }
   return (foldrunOk = false);
 }
@@ -202,6 +225,7 @@ export function thisCopyInvocation() {
 export function koderIsThisCopy() {
   const k = koderOnPath();
   if (!k.found) return false;
-  const target = real(launcherTarget(String(k.found)) ?? String(k.found));
-  return real(path.join(path.dirname(target), "..")) === real(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
+  // npm's Windows shim and others resolved to their package; unknown counts as this copy (Codex).
+  const p = pkgOf(String(k.found), "koder.mjs");
+  return !p || p === PKG;
 }

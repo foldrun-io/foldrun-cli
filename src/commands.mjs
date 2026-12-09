@@ -36,16 +36,20 @@ import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
-import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
+import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
 
 /** The status line's command: koder's, unless another program called koder comes first on PATH — then
  *  foldrun's, which still works and is still ours (Codex). */
 function statusLineCommand() {
-  // Another program called koder first (or an old one): foldrun's, as always, never someone else's program on every
-  // refresh (Codex); no koder and no foldrun: koder's, the name the brand's setup installs.
-  return koderUsable() ? STATUS_LINE_COMMAND : koderOnPath().found || foldrunRuns() ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
+  // As before FOL-777: koder's when ours and new enough; else foldrun's when a koder is there or any foldrun is on
+  // PATH (a version manager's shim too, Codex); else koder's.
+  if (koderUsable()) return STATUS_LINE_COMMAND;
+  if (koderOnPath().found) return OLD_STATUS_LINE_COMMAND;
+  const dirs = String(process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
+  const names = process.platform === "win32" ? ["foldrun.cmd", "foldrun.exe", "foldrun.ps1", "foldrun"] : ["foldrun"];
+  return dirs.some((d) => names.some((n) => fs.existsSync(path.join(d, n)))) ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
 }
 /** The status line's command as printed: foldrun's, when chosen, passes CloudAgent's words as written (Codex). */
 const shownStatusLine = () => {
@@ -3497,7 +3501,9 @@ function updateNotice(res) {
     // A site's install too: its updater reads the source and prefix it was installed from (Codex).
     // Neither command on PATH (a checkout run by path): the brand's installer, which npm's line becomes (Codex).
     // `koder update` only when that koder is this installation (another one would update itself, Codex).
-    const how = words.id === "foldrun" || (!koderUsable() && !foldrunRuns()) ? "npm i -g foldrun@latest" : koderUsable() && !koderIsThisCopy() ? `${keepData(thisCopyInvocation())} update` : `${ownExe()} update`;
+    // The command that names another installation (a koder or foldrun of another copy) would update that one (Codex).
+    const otherCopy = koderUsable() ? !koderIsThisCopy() : foldrunRuns() && !foldrunIsThisCopy();
+    const how = words.id === "foldrun" || (!koderUsable() && !foldrunRuns()) ? "npm i -g foldrun@latest" : otherCopy ? `${keepData(thisCopyInvocation())} update` : `${ownExe()} update`;
     // Branded before the colour, then kept: a colour code before "foldrun" hides it from the stream's branding (Codex).
     const line = brandWords(`foldrun ${latest} is out (this is ${CLI_VERSION})${platform ? `, released with platform ${platform}` : ""} — ${how}`, words);
     console.error(`  ${c.dim(streamWords() ? keepData(line) : line)}`);
