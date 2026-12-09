@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.9.2] — 2026-12-09
+
+### docs
+
+- sync docs_read and koder pages from foldrun-docs ([9d8e24e](https://github.com/foldrun-io/foldrun-cli/commit/9d8e24e))
+
 ## [53.9.1] — 2026-12-08
 
 ### deps
