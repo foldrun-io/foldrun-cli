@@ -225,14 +225,16 @@ export function themePreview(line) {
   const { look, note } = themeLook(line, now);
   // The width the prompt itself uses (a pty that reports 0 columns: COLUMNS), so the box shows where it would (Codex).
   const columns = tagColumns() || process.stdout.columns || 80;
+  // The message and the reply at the transcript's width, as printSent and the answer draw them (Codex).
+  const tw = process.stdout.columns || 80;
   const tint = (/** @type {unknown} */ x) => (look.accent === "mono" ? String(x) : paint(rgbSgr(look.accent, trueColour))(x));
   const message = "add a dark mode switch to the settings page";
   // TERM=dumb draws no band and no box (the message stays as typed): the sample shows it so (Codex).
   const dumb = process.env.TERM === "dumb";
-  const sent = colour && !dumb && columns >= BAND_MIN_COLUMNS
-    ? bandRows(sentRows(message, columns), columns, { light: isLightTerminal(look.theme), trueColour, band: look.band, accent: look.accent === "mono" ? null : look.accent })
-    : sentBlock(message, columns, { mark: tint, text: (x) => c.bold(x) });
-  const reply = formatAnswer("Done: the switch is in `src/settings.tsx`, and the tests pass.", columns, { ...ANSWER_STYLE, cyan: tint }).split("\n");
+  const sent = colour && !dumb && tw >= BAND_MIN_COLUMNS
+    ? bandRows(sentRows(message, tw), tw, { light: isLightTerminal(look.theme), trueColour, band: look.band, accent: look.accent === "mono" ? null : look.accent })
+    : sentBlock(message, tw, { mark: tint, text: (x) => c.bold(x) });
+  const reply = formatAnswer("Done: the switch is in `src/settings.tsx`, and the tests pass.", tw, { ...ANSWER_STYLE, cyan: tint }).split("\n");
   const fit = (/** @type {string} */ t) => clipCells(t, columns - 3);
   // The screen's own rows, shown as they would be on the line, box and job rows (Codex): what stays under the prompt —
   // the session box where it is on and fits, else the status line while that is on — and the rows under the working
@@ -23498,7 +23500,9 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   const searchRoom = () => Math.max(1, cols() - 1 - displayWidth("  ⌕ "));
   /** The preview's rows for the row under the cursor, each one screen row (none when there is no preview). */
   const sample = () => {
-    if (!preview || !choices[at]) return [];
+    // No sample where the transcript is wider than the list's screen (a pty that reports 0 columns, COLUMNS
+    // narrower than 80): its rows would wrap past the rows counted (Codex).
+    if (!preview || !choices[at] || (process.stdout.columns || 80) > cols()) return [];
     // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
     const p = ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
     // A screen too short for the list and the sample: the list alone (Codex).
@@ -30989,7 +30993,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // A file name is a file name: "copy" or "--thinking" typed there is not the command's word (Codex).
           chosen = `${picked}${choice.path === true && /^(copy$|-)/i.test(more) ? `./${more}` : more}`;
-        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && JSON.stringify(accentColour(picked.slice("/theme accent ".length))) !== JSON.stringify(accentColour(readCodePrefs().accent) ?? "mono"))) chosen = key; // the accent in use but not the one kept (KODER_ACCENT, another session's save): Enter keeps it (Codex)
+        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && JSON.stringify(accentColour(picked.slice("/theme accent ".length))) !== JSON.stringify(accentColour(readCodePrefs().accent) ?? "mono")) && !(key === "/theme band" && JSON.stringify(picked === "/theme band off" ? null : accentColour(picked.slice("/theme band ".length))) !== JSON.stringify(bandColour()))) chosen = key; // the band too: another session may have saved another since the list opened (Codex) // the accent in use but not the one kept (KODER_ACCENT, another session's save): Enter keeps it (Codex)
         const again = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/.exec(chosen.trim());
         name = again ? /** @type {string} */ (again[1]).toLowerCase() : name;
         rest = again ? (again[2] ?? "").trim() : "";
@@ -31033,7 +31037,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/status" && w0 === "context" && !after) [name, rest] = ["#context", ""];
       // How koder looks and sounds is /theme (owner, 9 Dec 2026): the old spelling is said, and changes nothing.
       else if (name === "/status" && ["line", "box", "jobs", "bell"].includes(w0)) {
-        say(`use /theme ${w0} ${/^(on|off)$/i.test(after) ? after.toLowerCase() : "on|off"}`);
+        // In a shared window, what /theme would refuse there (the bell) is refused now, not after a second try (Codex).
+        if (s.shared && !sharedWindowAllows("#theme", `${w0}${after ? ` ${after}` : ""}`)) refuseFrozen();
+        else say(`use /theme ${w0} ${/^(on|off)$/i.test(after) ? after.toLowerCase() : "on|off"}`);
         continue;
       }
       // Feedback and bug reports to the foldrun team (owner, 4 Dec 2026): options of /help and /status, no new command.

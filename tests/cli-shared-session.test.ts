@@ -487,6 +487,9 @@ test("the shared window's commands are one decided list: every koder command is 
   for (const n of [...SHARED_WINDOW_ALLOWED, ...SHARED_WINDOW_REFUSED]) assert.ok(names.includes(n), `${n} is not a command any more`);
   // The private conversation's own forms are refused even under an allowed command.
   for (const [n, r] of [["#send", "code-x hi"], ["#messages", ""], ["#trust", "trust code-x"], ["#thread", "code-x"], ["#jobs", ""], ["#cost", ""], ["#context", ""], ["/export", "x.md"], ["/rename", "x"], ["/where", "cloud"], ["/sessions", "jobs"], ["/status", "line off"], ["#theme", "dark"], ["#theme", ""], ["#theme", "bell off"], ["#theme", "accent teal"]]) assert.equal(sharedWindowAllows(n, r), false, `${n} ${r}`);
+  // /status bell off's redirect in a shared window: refused at once, as /theme bell off would be (Codex).
+  const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
+  assert.match(src, /if \(s\.shared && !sharedWindowAllows\("#theme", `\$\{w0\}\$\{after \? ` \$\{after\}` : ""\}`\)\) refuseFrozen\(\);/);
   for (const [n, r] of [["/sessions", ""], ["#shared", "shared pull"], ["/resume", "1"], ["#new", ""], ["#search", "x"], ["/help", ""], ["/quit", ""], ["/status", ""], ["#theme", "line off"], ["#theme", "box on"], ["#theme", "jobs"], ["#usage", ""]]) assert.equal(sharedWindowAllows(n, r), true, `${n} ${r}`);
 });
 
