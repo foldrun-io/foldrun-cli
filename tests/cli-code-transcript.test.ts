@@ -386,6 +386,11 @@ test("/theme's sample rows each fit one screen row, at 40 columns and wider, so 
     Object.defineProperty(process.stdout, "columns", { value: 45, configurable: true, writable: true });
     const narrow = themePreview("/theme box off").map((r: string) => strip(r)).join("\n");
     for (const f of ["new conversation", "cache 4:58", "$0.04"]) assert.ok(narrow.includes(f), `${f} kept at 45 columns: ${narrow}`);
+    // TERM=dumb rings no bell: Sound on says so (Codex).
+    process.env.TERM = "dumb";
+    assert.match(themePreview("/theme bell on").map((r: string) => strip(r)).join("\n"), /TERM=dumb rings no bell; sound on is kept/);
+    process.env.TERM = "xterm-256color";
+    assert.doesNotMatch(themePreview("/theme bell on").map((r: string) => strip(r)).join("\n"), /rings no bell/);
     for (const cols of [40, 41, 60, 100]) {
       Object.defineProperty(process.stdout, "columns", { value: cols, configurable: true, writable: true });
       for (const menu of ["/theme", "/theme band", "/theme accent"]) {

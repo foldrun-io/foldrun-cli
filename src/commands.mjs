@@ -258,7 +258,8 @@ export function themePreview(line) {
     "",
     ...reply,
     ...(under.length ? ["", ...under] : []),
-    ...(note ? [`  ${c.grey(fit(note))}`] : []),
+    // TERM=dumb rings no bell (ringForQuestion): the sample says so rather than promise one (Codex).
+    ...(note ? [`  ${c.grey(fit(dumb && word === "bell" && look.bell ? "TERM=dumb rings no bell; sound on is kept" : note))}`] : []),
   ];
 }
 
@@ -30988,7 +30989,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // A file name is a file name: "copy" or "--thinking" typed there is not the command's word (Codex).
           chosen = `${picked}${choice.path === true && /^(copy$|-)/i.test(more) ? `./${more}` : more}`;
-        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && picked.slice("/theme accent ".length).toLowerCase() !== String(readCodePrefs().accent ?? "mono").toLowerCase())) chosen = key; // the accent in use but not the one kept (KODER_ACCENT, another session's save): Enter keeps it (Codex)
+        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && JSON.stringify(accentColour(picked.slice("/theme accent ".length))) !== JSON.stringify(accentColour(readCodePrefs().accent) ?? "mono"))) chosen = key; // the accent in use but not the one kept (KODER_ACCENT, another session's save): Enter keeps it (Codex)
         const again = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/.exec(chosen.trim());
         name = again ? /** @type {string} */ (again[1]).toLowerCase() : name;
         rest = again ? (again[2] ?? "").trim() : "";
