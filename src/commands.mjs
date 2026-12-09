@@ -23887,6 +23887,17 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
     const pool = search?.all ?? all;
     // A list whose own rows are found by the full pool (the models) is searched by value too; /resume's by what it shows (Codex).
     const found = pool.filter((x) => words.every((w) => `${x.name} ${x.note}${search?.all ? ` ${x.v}` : ""}`.toLowerCase().includes(w)));
+    // The models: a row that is the name typed first, then one whose name or id holds it, then one only its note does,
+    // so a version searched is not a family whose note names it (Codex).
+    if (search?.all && words.length) {
+      const q = query.trim().toLowerCase();
+      const rank = (/** @type {{ v: string, name: string }} */ x) => {
+        const v = String(x.v).toLowerCase();
+        if (v === q || v.endsWith(`/${q}`) || String(x.name).toLowerCase() === q) return 0;
+        return words.every((w) => `${x.name} ${x.v}`.toLowerCase().includes(w)) ? 1 : 2;
+      };
+      found.sort((a, b) => rank(a) - rank(b));
+    }
     choices = !words.length || !search ? all : search.prefix === undefined ? found : [{ v: `${search.prefix}${query.trim()}`, name: `${search.name} “${query.trim()}”`, note: search.note ?? "" }, ...found];
     // Nothing searched (cleared with Esc, Backspace or Ctrl-U): the list as it opened, Enter doing what it did then (Codex).
     at = words.length ? 0 : first;
