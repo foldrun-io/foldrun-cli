@@ -22932,8 +22932,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // Enter on the saved model still says what blocks it, by the row the list showed for it; nothing is written (Codex).
     // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
     const saved = picked && picked === now && !(MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) && !cat?.route) ? catalogEntry(now, cat) : undefined;
-    // A saved pin with no row, the account refused: said as typing it would (Codex).
-    if (picked && picked === now && !saved && PINNED_FAMILY.test(now)) catalogModel(now, cat);
+    // A saved pin with no row, or a family on a refused route: checked as typing it would be (Codex).
+    if (picked && picked === now && !saved && (PINNED_FAMILY.test(now) || (cat?.route && MODEL_CHOICES.some((x) => x.v === now.toLowerCase())))) catalogModel(now, cat);
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
@@ -23102,9 +23102,11 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
   // On this computer too a subscriber's Claude call may go on its login, not the refused keys (Codex).
-  // Anthropic's models may go on a subscriber's login whatever the account's supply (core modelSupplyFor), which the
-  // answer does not say: the refusal is not put on them (Codex).
-  const governs = (/** @type {any} */ m) => m.provider !== "anthropic";
+  // Anthropic's models may go on a subscriber's login when the account's supply is another provider (core
+  // modelSupplyFor), which the answer does not say: the refusal is not put on them then. With Anthropic itself the
+  // account's cloud supply, its models are on the platform's key, so refused (Codex).
+  const anthropicOnPlatform = mode !== "local" && r.runsOn === "foldrun" && r.supply === "anthropic";
+  const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || anthropicOnPlatform;
   if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (m.reason ?? refused) } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
@@ -23210,7 +23212,7 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     // availability is about (a signed-in login), so the gateway decides there (Codex).
     const m = cat?.route ? catalogEntry(want, cat) : undefined;
     // Refused to the account on the route a family takes (the account's supply): said, whatever its row (Codex).
-    if (cat?.route && cat.refused && cat.route !== "anthropic") throw new Error(`${want.toLowerCase()} is not available here: ${cat.refused} — pick another with /model`);
+    if (cat?.route && cat.refused) throw new Error(`${want.toLowerCase()} is not available here: ${cat.refused} — pick another with /model`);
     if (m && !m.available) throw new Error(`${want.toLowerCase()} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     return want.toLowerCase();
   }
@@ -23510,7 +23512,9 @@ export function modelRows(now, cat) {
     // On this computer a family may be served another way than the key the row is about (a signed-in login): its
     // availability and payer are the model row's, not the family's, so only what it runs is said (Codex).
     const sure = Boolean(cat?.route);
-    const blocked = sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : "";
+    // The account refused on the route the family takes: said with no row too, as /model <family> refuses it (Codex).
+    const routeRefused = sure && cat?.refused ? cat.refused : null;
+    const blocked = sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : routeRefused ? `not usable here: ${routeRefused}` : "";
     return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", sure ? m?.payer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
   });
   // Grouped by provider, in the order the platform lists the providers' first models; each in its own order.

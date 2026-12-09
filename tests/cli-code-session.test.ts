@@ -1371,6 +1371,12 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
   // A family on the refused supply: refused too, whatever its row (Codex).
   assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);
+  // The family row says it too, with no row of its own (Codex r17).
+  assert.match(modelRows("sonnet", rc).choices.find((x: any) => x.v === "opus")!.note, /not usable here: foldrun's models are paused/);
+  // Anthropic as the account's cloud supply is the platform's key: its models are refused too (Codex r17).
+  const onAnthropic = modelListFrom({ ...refused, supply: "anthropic" }, "cloud").cat!;
+  assert.equal(onAnthropic.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, false);
+  assert.throws(() => catalogModel("anthropic/claude-mid", onAnthropic), /paused for this account/);
   // A bare pin stays on the account's supply: on DeepSeek, Anthropic's price is not quoted for opus-5.5 (Codex).
   const onDeepseek = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
   assert.equal(modelRows("opus-5.5", onDeepseek).choices[0]!.note, "this agent's model");
