@@ -217,7 +217,7 @@ const c = {
  * note on what the line does. Reads the preferences, never writes them: browsing keeps nothing.
  * @param {string} line @returns {string[]}
  */
-function themePreview(line) {
+export function themePreview(line) {
   const prefs = readCodePrefs();
   const band = prefs.band ? accentColour(prefs.band) : null;
   /** @type {import("./code-session.mjs").ThemeLook} */
@@ -239,7 +239,7 @@ function themePreview(line) {
   const under = !["line", "box", "jobs"].includes(word)
     ? []
     : word === "jobs"
-      ? [`  ${c.dim("⠋ working 0:12")}`, ...(look.jobs ? [`    ${c.grey(fit("⠋ Run · npm test · 3.2s · sandbox"))}`] : []), `    ${c.grey(fit("⠋ Agent · explore: read the tests · 8s · here"))}`]
+      ? [`  ${c.dim("⠋ working 0:12")}`, ...(look.jobs ? [`    ${c.grey(clipCells("⠋ Run · npm test · 3.2s · sandbox", columns - 5))}`] : []), `    ${c.grey(clipCells("⠋ Agent · explore: read the tests · 8s · here", columns - 5))}`]
       : look.box && columns >= BOX_MIN_COLS
         ? boxLayout({ title: `◆ ${koderFrom()}`, fields: ["project desk", ...status], cols: columns, maxRows: 2 }).map((r) => c.grey(r.text))
         : look.line

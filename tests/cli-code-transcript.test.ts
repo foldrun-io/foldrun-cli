@@ -372,6 +372,25 @@ test("sampleFits: the sample shows only where the list's own rows and three choi
   assert.equal(sampleFits(40, 8, 7, 9, 40), true);
 });
 
+test("/theme's sample rows each fit one screen row, at 40 columns and wider, so the redraw clears them all (Codex)", async () => {
+  const { themePreview } = await import("../src/commands.mjs");
+  const { commandMenu } = await import("../src/code-session.mjs");
+  const was = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+  try {
+    for (const cols of [40, 41, 60, 100]) {
+      Object.defineProperty(process.stdout, "columns", { value: cols, configurable: true, writable: true });
+      for (const menu of ["/theme", "/theme band", "/theme accent"]) {
+        for (const x of commandMenu(menu, {})!.choices) {
+          for (const row of themePreview(x.v).flatMap((r: string) => r.split("\n"))) assert.ok(displayWidth(strip(row)) <= cols - 1, `${cols} columns, ${x.v}: ${JSON.stringify(strip(row))}`);
+        }
+      }
+    }
+  } finally {
+    if (was) Object.defineProperty(process.stdout, "columns", was);
+    else delete (process.stdout as any).columns;
+  }
+});
+
 test("bandRows takes an accent for the sample, over the one in use: the mark in it, or the band's own text colour for mono", () => {
   const violet = bandRows([{ mark: "❯", text: "hi" }], 40, { accent: [167, 139, 250] })[0]!;
   assert.match(violet, new RegExp(`${ESC}\\[${rgbSgr([167, 139, 250], false)}m❯`));
