@@ -888,10 +888,12 @@ function checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun }) 
  * once a day — start the check in a detached child. Never throws.
  * @param {string} current
  */
-export function autoUpdate(current, { env = process.env, write = (/** @type {string} */ s) => void process.stderr.write(s) } = {}) {
+export function autoUpdate(current, { env = process.env, write = (/** @type {string} */ s) => void process.stderr.write(s), announce = true } = {}) {
   try {
     if (!npmShaped(PKG_ROOT)) return;
-    if (process.stderr.isTTY || env.FOLDRUN_FORCE_TTY === "1") {
+    // `announce: false` (a sign-in whose brand is not known yet): the check still starts; the once-only
+    // announcement waits for the next command (FOL-777, Codex).
+    if (announce && (process.stderr.isTTY || env.FOLDRUN_FORCE_TTY === "1")) {
       const line = announcement(current, env);
       if (line) write(`  ${line}\n`);
     }

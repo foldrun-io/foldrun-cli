@@ -200,7 +200,7 @@ if (legacyCode && process.argv[3] !== undefined) {
 // an older install's koder handing over (legacyCode): that person already typed koder.
 // The brand whose words koder prints (src/site.mjs wordsBrand: KODER_SITE, else the saved site; offline).
 const { wordsBrand } = await import("../src/site.mjs");
-const { brandWords, brandStreams, ownWordsCommand } = await import("../src/brand-words.mjs");
+const { brandWords, brandStreams, ownWordsCommand, streamWords, keepData } = await import("../src/brand-words.mjs");
 let WORDS = wordsBrand();
 // A CloudAgent person never knew a program called foldrun: no rename notice for them.
 if (WORDS.id === "foldrun" && !asKoder && !(legacyCode && shellSaid !== "foldrun") && !["--version", "-v"].includes(String(process.argv[2])) && (process.stderr.isTTY || process.env.FOLDRUN_FORCE_TTY === "1")) {
@@ -289,10 +289,21 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
 // anywhere on the line (`foldrun deploy --help`, `update -h`: docs/cli.md,
 // "not help or the version flags"; Codex, 20 Nov 2026).
 const askedHelp = rest.includes("--help") || rest.includes("-h");
-if (command && !askedHelp && !["--help", "-h", "help", "--version", "-v"].includes(command)) {
+// Said in the computer's brand, whether or not the command's own output is branded (FOL-777, Codex). `login` waits
+// for its words to be read (below): a sign-in to the platform says none, since its brand may be learnt only at its
+// end and an announcement is said once (its update check still starts); a site login (`login <site>`) says it as
+// any command.
+const updateNow = async (announce = true) => {
   const { autoUpdate } = await import("../src/self-update.mjs");
-  autoUpdate(ownVersion());
-}
+  const { foldrunNeeded, thisCopyCommand, koderUsable, koderIsThisCopy, thisCopyInvocation } = await import("../src/koder-path.mjs");
+  // The command in it names the executable that works here: koder's, foldrun's when only that runs, or this copy by
+  // its path when someone else owns koder (Codex).
+  // A koder of another installation would update itself, not this one (Codex): this copy by its path then.
+  const exe = () => (koderUsable() && !koderIsThisCopy() ? thisCopyInvocation() : foldrunNeeded() ? "foldrun" : thisCopyCommand());
+  const kept = (/** @type {string} */ s) => (WORDS.id !== "foldrun" && exe() ? s.replace(/\bfoldrun(?= update\b)/g, () => keepData(exe())) : s);
+  autoUpdate(ownVersion(), { announce, write: (/** @type {string} */ s) => void process.stderr.write(streamWords() ? kept(s) : brandWords(kept(s), WORDS)) });
+};
+if (command && command !== "login" && !askedHelp && !["--help", "-h", "help", "--version", "-v"].includes(command)) await updateNow();
 
 // `foldrun --version`: the package's own number and nothing else — no core,
 // no network, no account. Before every import below, so it stays instant.
@@ -856,6 +867,8 @@ for (let i = 0; i < rest.length; i++) {
   else if (LIST_WHEN_REPEATED.has(name) && typeof value === "string" && flags[name] !== undefined && flags[name] !== true) flags[name] = [...(Array.isArray(flags[name]) ? flags[name] : [flags[name]]), value];
   else flags[name] = value;
 }
+// The same test as login's dispatch: a site named, a site login (above).
+if (command === "login" && !askedHelp) await updateNow(positional.length > 0);
 
 if (promptLater && flags.task === undefined && !(flags.help === true || rest.includes("-h"))) {
   const { promptFromWords } = await import("../src/code-args.mjs");
@@ -1006,7 +1019,11 @@ try {
 } catch (err) {
   // The whole chain, not the top: "fetch failed" is the top, and the
   // ECONNREFUSED underneath it is the part that says what to do.
-  console.error(`\n  ${brandWords(explain(err), WORDS)}\n`);
+  // One branding pass, so kept words stay kept: the stream's own when it is wrapped (Codex).
+  // A pinned install the platform asked for (a version, not @latest) is kept as written: the brand's installer
+  // would fetch the latest.
+  const said = explain(err).replace(/npm i -g foldrun@(?:<[^>]*>|\d[\w.+-]*)/g, (m) => keepData(m));
+  console.error(`\n  ${streamWords() ? said : brandWords(said, WORDS)}\n`);
   await exitDrained(1);
 }
 } // else: no staged copy runs the command (the hand-over above)
