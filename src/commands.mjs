@@ -9761,7 +9761,7 @@ async function signupCmd(positional, flags) {
     console.log(`\n  ${c.dim("plans")}`);
     for (const p of body.plans) {
       const price = p.price && typeof p.price.amount === "number" ? `${(p.price.amount / 100).toFixed(p.price.amount % 100 ? 2 : 0)} ${String(p.price.currency ?? "").toUpperCase()}/${p.price.interval ?? "month"}` : "—";
-      console.log(`  ${String(p.name ?? p.id).padEnd(10)} ${price.padEnd(14)} ${c.dim(`${p.credits ?? "?"} credits · ${p.vcpu ?? "?"} vCPU · ${p.memoryGiB ?? "?"} GiB${p.priority ? " · high-priority lane" : ""}`)}`);
+      console.log(`  ${String(p.name ?? p.id).padEnd(10)} ${price.padEnd(14)} ${c.dim(`${p.credits ?? "?"} credits · up to ${p.vcpu ?? "?"} vCPU · ${p.memoryGiB ?? "?"} GiB at once, on shared machines${p.priority ? " · high-priority lane" : ""}`)}`);
     }
   } else if (body.paid) {
     console.log(`\n  ${c.dim("no plans listed")}`);
@@ -34950,7 +34950,7 @@ async function usageRatesCmd(flags) {
     // One wallet (FOL-384): the account's terms say whether plan credit pays tokens too.
     console.log(`  ${c.dim(`tokens on foldrun's models: the provider's price × ${r.margin}, ${d.plan?.paysForTokens ? "from the wallet, plan credits first" : "from bought credits only"}`)}`);
   }
-  if (d.plan) console.log(`\n  ${c.bold("your plan")}  ${d.plan.name}${d.plan.status ? c.dim(` (${d.plan.status})`) : ""} · ${d.plan.storageGb} GB stored · ${d.plan.computeAtOnce.vcpu} vCPU · ${d.plan.computeAtOnce.memGiB} GiB at once`);
+  if (d.plan) console.log(`\n  ${c.bold("your plan")}  ${d.plan.name}${d.plan.status ? c.dim(` (${d.plan.status})`) : ""} · ${d.plan.storageGb} GB stored · up to ${d.plan.computeAtOnce.vcpu} vCPU · ${d.plan.computeAtOnce.memGiB} GiB at once, on shared machines`);
   if (cat) {
     // The one subscription's sizes (27 Nov 2026); the old platform plans
     // this listed are gone (FOL-396).
@@ -35753,6 +35753,13 @@ async function accountLimitsCmd(url, rest, flags) {
   const over = rows.filter((x) => x.over).map((x) => x.name);
   if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
   if ((r.limits ?? []).some((l) => l.waits === true)) console.log(`\n  ${c.dim("past an “at once” limit new work waits for one of yours to finish; it never fails")}`);
+  // Compute at once is a ceiling on shared machines, never machines set aside (owner, 9 Dec 2026, after the burst
+  // test). Called a ceiling only for a figure that holds: limits on and a number allowed (Codex r1, r2).
+  const pools = (r.limits ?? []).filter((l) => l.name === "compute_vcpu" || l.name === "compute_memory_gib");
+  if (pools.length) {
+    const held = r.on ? pools.filter((l) => typeof l.allowed === "number").map((l) => (l.name === "compute_vcpu" ? "vCPU" : "memory")) : [];
+    console.log(`  ${c.dim(held.length ? `${held.join(" and ")} at once: up to your figure (yours) at once, on shared machines: not machines set aside, so a step may wait for one to start on (not charged)` : "steps run on shared machines, not machines set aside: a step may wait for one to start on (not charged)")}`);
+  }
   if ((r.limits ?? []).some((l) => l.name === "run_minutes")) console.log(`  ${c.dim("a run past its active time is stopped; time it is parked (an approval, a wait:, room to start) is not counted")}`);
   if ((r.limits ?? []).some((l) => l.display === true)) console.log(`  ${c.dim("history, backups and the audit log are kept at least this long; nothing is deleted because of the plan")}`);
   // End customers (slice 1b): recorded only, or a new one past the figure refused.

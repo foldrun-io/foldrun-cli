@@ -394,6 +394,10 @@ GiB — or its own `resources: { disk }`). **One step, at most** is the largest
 single step the size runs. A step asking for more fails at once, before it
 starts.
 
+These figures are a ceiling, not machines set aside: Max's 16 vCPU means up
+to 16 vCPU at once, on shared machines. A step that fits the figures may
+still wait for a machine to start on; it is not charged while it waits.
+
 A step at the default size on foldrun.io (3 vCPU · 6 GiB) is bigger than
 Starter's step, so with no subscription or on Starter give each agent
 `size: small` (or `resources:` within the figures); Pro and Max run the
