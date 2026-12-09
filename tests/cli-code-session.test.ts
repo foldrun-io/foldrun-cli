@@ -1135,6 +1135,13 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
     at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
     t.send("\x1b");
     at = await t.until(/\w ❯ /, at);
+    // An empty provider: is none (the runner reads null as unset): the list stands (Codex).
+    agentsMd = "---\nprovider:\n---\n";
+    at = await alone(t, "/model", at);
+    at = await t.until(/Choose a model[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(at - 1500), /own provider: block/);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
     // Opened with ---yaml, the runner reads no frontmatter: no block, the list stands (Codex).
     agentsMd = "---yaml\nprovider:\n  name: mine\n---\n";
     at = await alone(t, "/model", at);
@@ -1408,6 +1415,12 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   // On this computer the platform's api fields decide, nothing guessed from the cloud route (Codex).
   const subLocal = modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false } })] } }, "local").cat!;
   assert.equal(subLocal.catalog[0]!.available, false);
+  // Codex r15: refused to the account, a pin here is refused too; a tier already qualified is not qualified twice.
+  const refusedLocal = modelListFrom({ ...refused, runsOn: "foldrun" }, "local").cat!;
+  assert.throws(() => catalogModel("opus-5.5", refusedLocal), /opus-5\.5 is not available here: foldrun's models are paused/);
+  const qualifiedTier = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, providers: [{ name: "anthropic", available: true, reason: null, tiers: { fast: "anthropic/claude-small" } }] } }, "cloud").cat!;
+  assert.equal(qualifiedTier.tiers.fast!.id, "anthropic/claude-small");
+  assert.match(modelRows("sonnet", qualifiedTier).choices.find((x: any) => x.v === "haiku")!.note, /not usable here/);
   // A row with no title shows its provider's id, never "undefined" (Codex).
   assert.match(modelRows("sonnet", modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ id: "anthropic/claude-x", provider: "anthropic", model: "claude-x", available: true, covered: false }] } }, "cloud").cat!).choices.find((x: any) => x.v === "anthropic/claude-x")!.note, /^anthropic · /);
   // Claude on the account's subscription is not that route: untouched.

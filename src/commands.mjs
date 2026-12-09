@@ -23014,7 +23014,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
  * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string }} CatalogModel
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
- * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null }} ProxyCatalog
+ * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, refused?: string | null }} ProxyCatalog
  * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean, ownKeys?: boolean }} ModelList
  *   `cat` null: no list to check names against (`failed` says why it could not be read; `own` that the turn's names go
  *   to the account's own provider key as written).
@@ -23117,7 +23117,11 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   if (mode === "local") Object.assign(tiers, onPlan && fm.codeTiers && typeof fm.codeTiers === "object" ? fm.codeTiers : {});
   else if (r.runsOn === "foldrun" && typeof r.supply === "string") {
     const p = (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply);
-    for (const [t, m] of Object.entries(p?.tiers ?? {})) if (typeof m === "string") tiers[t] = { id: `${r.supply}/${m}`, provider: r.supply, model: m };
+    // A tier may name its model already qualified (deepseek/deepseek-chat, kept so by core supplyModelName; Codex).
+    for (const [t, m] of Object.entries(p?.tiers ?? {})) if (typeof m === "string") {
+      const own = m.startsWith(`${r.supply}/`) ? m.slice(r.supply.length + 1) : m;
+      tiers[t] = { id: `${r.supply}/${own}`, provider: r.supply, model: own };
+    }
     // Each family as the runner resolves it (core supplyFamilyModels): its own id first, else its tier's, so
     // opus is quoted at what `opus=` names, not `max`, and fable at `fable=` or `max` (Codex).
     for (const [f, t] of Object.entries(SUPPLY_TIER_OF_FAMILY)) if (!tiers[f] && tiers[t]) tiers[f] = tiers[t];
@@ -23125,7 +23129,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // The provider a bare Claude pin (opus-5.5) runs on: the account's supply in the cloud, Anthropic on its
   // subscription; on this computer it cannot be told here, so a pin's row quotes nothing (Codex).
   const route = mode === "local" ? null : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
-  return { cat: { catalog, tiers, route }, failed: null, own: null, ownKeys: r.ownKeys !== false };
+  // The account refused foldrun's models on the route a pin would take here, kept for a pin with no row (Codex).
+  const pinRefused = refused && r.runsOn !== "subscription" ? refused : null;
+  return { cat: { catalog, tiers, route, refused: pinRefused }, failed: null, own: null, ownKeys: r.ownKeys !== false };
 }
 
 /** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
@@ -23212,6 +23218,8 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     const m = catalogEntry(want, cat);
     if (m && !m.available) throw new Error(`${want} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     if (m || !cat?.catalog.length) return want;
+    // Refused to the account outright: a pin too, whatever its route (Codex).
+    if (cat.refused) throw new Error(`${want} is not available here: ${cat.refused} — pick another with /model`);
     // A pin no provider lists is refused as its full id would be; one another provider lists is the gateway's to
     // decide, never refused on that provider's row.
     const full = `claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`;
@@ -23297,11 +23305,12 @@ async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ 
     // An install without the parser beside it: the top keys by hand — the
     // first key's indentation is the top level's (Codex review, round 5).
     const indent = /^([ \t]*)\S/m.exec(block)?.[1] ?? "";
-    return new RegExp(`^${indent}["']?${key}["']?[ \t]*:`, "m").test(block);
+    return new RegExp(`^${indent}["']?${key}["']?[ \t]*:[ \t]*(?:(?!(?:null|~)[ \t]*(?:#|$))[^\\s#]|\\r?\\n${indent}[ \t]+\\S)`, "m").test(block);
   }
   try {
     const data = parse(text, {}).data;
-    return Boolean(data && typeof data === "object" && Object.hasOwn(data, key));
+    // Set to something: an empty `provider:` (null) is none, as the runner reads it (front.provider ?? …; Codex).
+    return Boolean(data && typeof data === "object" && data[key] !== null && data[key] !== undefined && data[key] !== "");
   } catch {
     return null;
   }
