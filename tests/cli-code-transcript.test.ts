@@ -152,7 +152,7 @@ function repo(): string {
   return d;
 }
 
-function onTerminal(args: string[], home: string, extraEnv: Record<string, string> = {}) {
+function onTerminal(args: string[], home: string, extraEnv: Record<string, string | undefined> = {}) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   const env = { ...process.env };
   delete env.BASH_ENV;
@@ -425,8 +425,8 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
   const pause = () => new Promise((r) => setTimeout(r, 150));
   const DOWN = `${ESC}[B`;
   try {
-    // A colour terminal, dark (no COLORFGBG): the sample is the real band.
-    const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", COLORFGBG: "", COLORTERM: "", NO_COLOR: "", KODER_ACCENT: "" });
+    // A colour terminal, dark (no COLORFGBG): the sample is the real band. // KODER_ACCENT unset: the kept accent stands (undefined is left out of a child's env)
+    const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", COLORFGBG: "", COLORTERM: "", NO_COLOR: "", KODER_ACCENT: undefined });
     try {
       let at = await t.until(PROMPT);
       const opened = t.out().length;
@@ -525,7 +525,7 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       n.child.kill();
     }
     // TERM=dumb draws no band (the message stays as typed): the sample says so and draws none (Codex).
-    const dm = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "dumb", NO_COLOR: "", FORCE_COLOR: "1" });
+    const dm = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "dumb", NO_COLOR: "", FORCE_COLOR: "1", KODER_ACCENT: "" });
     try {
       let at = await dm.until(PROMPT);
       const opened = dm.out().length;
@@ -542,6 +542,14 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       dm.send(ESC);
       at = await dm.until(/nothing changed/, at);
       assert.doesNotMatch(dm.out().slice(opened), /\u001b\[48;/, "no band in the sample");
+      at = await dm.until(PROMPT, at);
+      // KODER_ACCENT set empty is Mono for this start, teal kept: Enter on the ticked Mono keeps Mono (Codex).
+      dm.send("/theme accent\r");
+      at = await dm.until(/Mono[^\n]*✔[\s\S]*Esc to cancel/, at);
+      await pause();
+      dm.send("\r");
+      at = await dm.until(/accent: black and white — kept for every session/, at);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).accent ?? "mono", "mono", "teal no longer kept");
       at = await dm.until(PROMPT, at);
       dm.send("/quit\r");
       assert.equal(await dm.done, 0);

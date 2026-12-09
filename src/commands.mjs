@@ -30986,7 +30986,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // A file name is a file name: "copy" or "--thinking" typed there is not the command's word (Codex).
           chosen = `${picked}${choice.path === true && /^(copy$|-)/i.test(more) ? `./${more}` : more}`;
-        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && process.env.KODER_ACCENT)) chosen = key; // an accent from KODER_ACCENT alone: Enter saves it (Codex)
+        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && process.env.KODER_ACCENT !== undefined)) chosen = key; // an accent from KODER_ACCENT alone: Enter saves it (Codex)
         const again = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/.exec(chosen.trim());
         name = again ? /** @type {string} */ (again[1]).toLowerCase() : name;
         rest = again ? (again[2] ?? "").trim() : "";
@@ -31435,7 +31435,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         say(`/theme box on|off — not ${sayData(rest.trim().slice(3).trim())}`);
         continue;
       }
-      if (!want) say(`the session box is ${prefs.box === false ? "off" : "on"} (on a terminal under ${BOX_MIN_COLS} columns the status line shows instead) · /theme box ${prefs.box === false ? "on" : "off"}`);
+      // What a narrow terminal shows instead: the status line while it is on, else nothing (Codex).
+      const narrow = prefs.statusLine === false ? `nothing under the prompt, the status line being off` : "the status line";
+      if (!want) say(`the session box is ${prefs.box === false ? "off" : "on"} (on a terminal under ${BOX_MIN_COLS} columns, ${narrow} instead) · /theme box ${prefs.box === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, box: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else {
         // Now, not at the next second's read; the tab's title with it (Codex).
@@ -31445,7 +31447,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           // The plan's use for the box now, not at the first turn (Codex); the prompt shows it at its next redraw.
           void planUseOf(s);
         } else titleOff();
-        say(want === "on" ? `session box on — under the prompt and the working line: project, model, plan used, tokens, cost and your last message (on a terminal under ${BOX_MIN_COLS} columns, the status line instead)` : "session box off — the status line under the prompt as before (/theme line on|off); for you, in every folder");
+        say(want === "on" ? `session box on — under the prompt and the working line: project, model, plan used, tokens, cost and your last message (on a terminal under ${BOX_MIN_COLS} columns, ${narrow} instead)` : `session box off — ${prefs.statusLine === false ? "nothing under the prompt: the status line is off too" : "the status line under the prompt as before"} (/theme line on|off); for you, in every folder`);
       }
       continue;
     }

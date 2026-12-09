@@ -216,8 +216,13 @@ test("/theme box off: the status line under the prompt as before, no box", { ski
     const pushes = () => t.out().split("\x1b[22;2t").length - 1;
     assert.equal(pops(), 1, "given back when the box went off");
     t.send("\x15/theme box on\r");
-    await t.until(/session box on/, at);
+    at = await t.until(/session box on[^\n]*the status line instead/, at);
     assert.equal(pushes(), 2);
+    // With the status line off, a narrow terminal shows nothing instead: said so (Codex).
+    t.send("/theme line off\r");
+    at = await t.until(/status line off/, at);
+    t.send("/theme box\r");
+    at = await t.until(/under 60 columns, nothing under the prompt, the status line being off instead/, at);
     t.send("/quit\r");
     assert.equal(await t.done, 0);
     assert.equal(pops(), 2, "given back once more at the exit");
