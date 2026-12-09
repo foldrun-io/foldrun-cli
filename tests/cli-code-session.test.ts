@@ -1470,6 +1470,11 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.throws(() => catalogModel("opus", modelListFrom(operatorHosted, "local").cat!), /paused/);
   // With own keys off and no refusal, the operator's credential serves Claude whatever the supply key says.
   assert.equal(modelListFrom({ ...operatorHosted, foldrunModels: { ...operatorHosted.foldrunModels, refused: null } }, "local").cat!.catalog[0]!.available, true);
+  // Codex r30: an explicit denial on the operator's credential refuses it, with no prices too; a qualified Anthropic
+  // name on refused keys is refused with an empty list; a row already blocked keeps its own reason when chosen.
+  assert.throws(() => catalogModel("opus", modelListFrom({ ...operator, foldrunModels: { ...operator.foldrunModels, refused: "account suspended" } }, "local").cat!), /account suspended/);
+  assert.throws(() => catalogModel("anthropic/claude-opus-5-5", modelListFrom({ runsOn: "foldrun", supply: "anthropic", foldrunModels: { providers: [], catalog: [], refused: "paused" } }, "cloud").cat!), /paused/);
+  assert.throws(() => catalogModel("deepseek/deepseek-chat", both), /deepseek is withdrawn/);
   // An empty list still refuses a name on another provider for a refused account.
   assert.throws(() => catalogModel("openai/gpt-5", modelListFrom(operator, "local").cat!), /openai\/gpt-5 is not available here: foldrun's models are offered/);
   // Codex r28: from this computer an account on its own cloud key still calls through foldrun's keys: refused.

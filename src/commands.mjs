@@ -23024,7 +23024,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
  * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string }} CatalogModel
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
- * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, refused?: string | null, accountRefused?: string | null }} ProxyCatalog
+ * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, refused?: string | null, accountRefused?: string | null, anthropicRefused?: string | null }} ProxyCatalog
  * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean, ownKeys?: boolean }} ModelList
  *   `cat` null: no list to check names against (`failed` says why it could not be read; `own` that the turn's names go
  *   to the account's own provider key as written).
@@ -23157,16 +23157,19 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // where own keys are off, which the rows above already say; Codex).
   const route = mode === "local" ? "anthropic" : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
   // The account refused foldrun's models on the route a pin would take here, kept for a pin with no row (Codex).
-  // A pin or family on the operator's credential: refused with the account where the platform is foldrun's own (it
-  // lists prices then); elsewhere the refusal is of foldrun's models, which the operator's Claude is not (Codex).
+  // A pin or family on the operator's credential: refused with the account, unless the refusal is only that this
+  // install is not foldrun's own (Codex).
   const operatorHere = mode === "local" && r.runsOn === "platform" && r.ownKeys === false;
-  const pinRefused = refused && onFoldrunKeys && !(operatorHere && !rows.length) ? refused : null;
+  // The platform's refusal of foldrun's models on an install that is not foldrun's own is said in its own words
+  // (platform describeAccountModel, FOL-753 has no code for it yet): the operator's Claude is not that (Codex).
+  const notFoldrunsOwn = Boolean(refused && /foldrun's own platform only/.test(refused));
+  const pinRefused = refused && onFoldrunKeys && !(operatorHere && notFoldrunsOwn) ? refused : null;
   // The account's own provider in the cloud not to be had (withdrawn, its key gone): a family and a bare pin follow
   // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
   const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
   const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : null;
   // The account's refusal as sent, for a family whose tier is another provider's (no login serves that; Codex).
-  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused }, failed: null, own: null, ownKeys: r.ownKeys !== false };
+  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused, anthropicRefused: pinRefused }, failed: null, own: null, ownKeys: r.ownKeys !== false };
 }
 
 /** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
@@ -23277,7 +23280,9 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     const lw = want.toLowerCase();
     const sl = lw.indexOf("/");
     const prov = sl > 0 ? /** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lw.slice(0, sl)] ?? lw.slice(0, sl) : modelPrefixProvider(lw);
-    const why = prov && prov !== "anthropic" ? cat?.accountRefused : null;
+    // A row of its own says its own reason, below; this is for a name with none (Codex).
+    const listed = cat?.catalog.some((m) => m.id.toLowerCase() === lw || m.id.toLowerCase() === `${prov}/${sl > 0 ? lw.slice(sl + 1) : lw}`);
+    const why = listed ? null : prov && prov !== "anthropic" ? cat?.accountRefused : prov === "anthropic" ? cat?.anthropicRefused : null;
     if (why) throw new Error(`${want} is not available here: ${why} — pick another with /model`);
   }
   // A pin on a refused route is refused with no price row too, as its family is (Codex).
