@@ -73,15 +73,20 @@ function launcherOf(/** @type {string} */ p) {
   return target ? isFoldrunKoder(real(target)) : false;
 }
 /** The bin/koder.mjs a small shell launcher at `p` starts, if it is one. */
-function launcherTarget(/** @type {string} */ p) {
+function launcherTarget(/** @type {string} */ p, mjs = "koder.mjs") {
   try {
     if (fs.statSync(p).size > 4096) return undefined;
     const text = fs.readFileSync(p, "utf8");
+    const e = mjs.replace(".", "\\.");
+    // npm's Windows shim: the target beside it ("%dp0%\node_modules\foldrun\bin\<mjs>", Codex).
+    const shim = new RegExp(`"%(?:~)?dp0%?\\\\?([^"]*node_modules\\\\foldrun\\\\bin\\\\${e})"`, "i").exec(text);
+    if (shim) return path.join(path.dirname(p), shim[1]);
     if (!text.startsWith("#!")) return undefined;
     // The target quoted (spaces allowed) or bare (Codex: a path with a space in it).
-    // A line starting with exec, never a word in a comment (Codex).
-    const m = /^\s*exec\s+(?:"[^"]+"|'[^']+'|\S+)\s+(?:"([^"]+[\\/]bin[\\/]koder\.mjs)"|'([^']+[\\/]bin[\\/]koder\.mjs)'|([^"'\s]+[\\/]bin[\\/]koder\.mjs))/m.exec(text);
-    return m ? m[1] ?? m[2] ?? m[3] : undefined;
+    // A line starting with exec, never a word in a comment (Codex); npm's $basedir from the launcher's folder.
+    const m = new RegExp(`^\\s*exec\\s+(?:"[^"]+"|'[^']+'|\\S+)\\s+(?:"([^"]+[\\\\/]bin[\\\\/]${e})"|'([^']+[\\\\/]bin[\\\\/]${e})'|([^"'\\s]+[\\\\/]bin[\\\\/]${e}))`, "m").exec(text);
+    const t = m ? m[1] ?? m[2] ?? m[3] : undefined;
+    return t ? t.replace(/^\$\{?basedir\}?/, path.dirname(p)) : undefined;
   } catch {
     return undefined;
   }
@@ -126,18 +131,14 @@ const PKG = real(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
 const pkgOf = (/** @type {string} */ f, /** @type {string} */ mjs) => {
   const r = real(f);
   if (path.basename(r) === mjs) return real(path.join(path.dirname(r), ".."));
-  const text = (() => { try { return fs.statSync(f).size <= 4096 ? fs.readFileSync(f, "utf8") : ""; } catch { return ""; } })();
-  const esc = mjs.replace(".", "\\.");
-  const m = new RegExp(`^\\s*exec\\s+\\S+\\s+["']?([^"'\\s]+[\\\\/]bin[\\\\/]${esc})`, "m").exec(text);
-  const win = new RegExp(`"%(?:~)?dp0%?\\\\?([^"]*node_modules\\\\foldrun\\\\bin\\\\${esc})"`, "i").exec(text);
-  const t = m ? m[1].replace(/^\$\{?basedir\}?/, path.dirname(f)) : win ? path.join(path.dirname(f), win[1]) : "";
+  const t = launcherTarget(f, mjs);
   return t ? real(path.join(path.dirname(t), "..")) : "";
 };
 /** Whether the foldrun on PATH is this very installation (unknown counts as yes: no other copy proven). */
-export function foldrunIsThisCopy() {
+export function foldrunIsThisCopy(root = PKG) {
   if (!foldrunRuns() || !foldrunFile) return false;
   const p = pkgOf(foldrunFile, "foldrun.mjs");
-  return !p || p === PKG;
+  return !p || p === real(root);
 }
 export function foldrunRuns() {
   if (foldrunOk !== undefined) return foldrunOk;
@@ -221,11 +222,12 @@ export function thisCopyInvocation() {
   const cmd = `${q(process.execPath)} ${q(process.argv[1] ?? "bin/koder.mjs")}`;
   return win ? `& ${cmd}` : cmd;
 }
-/** Whether the koder on PATH is this very installation (its package folder is ours). */
-export function koderIsThisCopy() {
+/** Whether the koder on PATH is this very installation (its package folder is `root`: the installation this copy
+ *  runs as, which after a handover is the one that handed over, Codex). */
+export function koderIsThisCopy(root = PKG) {
   const k = koderOnPath();
   if (!k.found) return false;
   // npm's Windows shim and others resolved to their package; unknown counts as this copy (Codex).
   const p = pkgOf(String(k.found), "koder.mjs");
-  return !p || p === PKG;
+  return !p || p === real(root);
 }

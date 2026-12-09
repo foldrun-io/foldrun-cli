@@ -295,11 +295,12 @@ const askedHelp = rest.includes("--help") || rest.includes("-h");
 // any command.
 const updateNow = async (announce = true) => {
   const { autoUpdate } = await import("../src/self-update.mjs");
-  const { foldrunNeeded, thisCopyCommand, koderUsable, koderIsThisCopy, thisCopyInvocation } = await import("../src/koder-path.mjs");
+  const { foldrunNeeded, thisCopyCommand, koderUsable, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } = await import("../src/koder-path.mjs");
   // The command in it names the executable that works here: koder's, foldrun's when only that runs, or this copy by
   // its path when someone else owns koder (Codex).
   // A koder of another installation would update itself, not this one (Codex): this copy by its path then.
-  const exe = () => (koderUsable() && !koderIsThisCopy() ? thisCopyInvocation() : foldrunNeeded() ? "foldrun" : thisCopyCommand());
+  const { ownerRoot } = await import("../src/self-update.mjs");
+  const exe = () => (koderUsable() ? (koderIsThisCopy(ownerRoot()) ? "" : thisCopyInvocation()) : foldrunNeeded() ? (foldrunIsThisCopy(ownerRoot()) ? "foldrun" : thisCopyInvocation()) : thisCopyCommand());
   const kept = (/** @type {string} */ s) => (WORDS.id !== "foldrun" && exe() ? s.replace(/\bfoldrun(?= update\b)/g, () => keepData(exe())) : s);
   autoUpdate(ownVersion(), { announce, write: (/** @type {string} */ s) => void process.stderr.write(streamWords() ? kept(s) : brandWords(kept(s), WORDS)) });
 };

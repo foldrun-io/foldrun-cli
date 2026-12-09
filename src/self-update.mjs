@@ -472,6 +472,8 @@ export function pruneAtStart(env = process.env, pkgRoot = PKG_ROOT, now = Date.n
 
 /** The copy this one checks, stages and announces as (tests). */
 export const actingFor = () => PKG_ROOT;
+/** The installation this copy runs as: the global copy that handed over to it, else its own folder. */
+export const ownerRoot = () => PKG_ROOT;
 /** Whether this copy is a staged update run for another installation (its launcher handed over to it). */
 export const handedOver = () => PKG_ROOT !== OWN_ROOT;
 

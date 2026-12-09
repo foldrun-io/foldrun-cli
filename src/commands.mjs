@@ -27,7 +27,7 @@ import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD, boxLayout, boxWidth, planField, BOX_MIN_COLS } from "./code-statusline.mjs";
-import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName } from "./self-update.mjs";
+import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName, ownerRoot } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats, applyCallCosts } from "./code-cost.mjs";
@@ -3502,7 +3502,7 @@ function updateNotice(res) {
     // Neither command on PATH (a checkout run by path): the brand's installer, which npm's line becomes (Codex).
     // `koder update` only when that koder is this installation (another one would update itself, Codex).
     // The command that names another installation (a koder or foldrun of another copy) would update that one (Codex).
-    const otherCopy = koderUsable() ? !koderIsThisCopy() : foldrunRuns() && !foldrunIsThisCopy();
+    const otherCopy = koderUsable() ? !koderIsThisCopy(ownerRoot()) : foldrunRuns() && !foldrunIsThisCopy(ownerRoot());
     const how = words.id === "foldrun" || (!koderUsable() && !foldrunRuns()) ? "npm i -g foldrun@latest" : otherCopy ? `${keepData(thisCopyInvocation())} update` : `${ownExe()} update`;
     // Branded before the colour, then kept: a colour code before "foldrun" hides it from the stream's branding (Codex).
     const line = brandWords(`foldrun ${latest} is out (this is ${CLI_VERSION})${platform ? `, released with platform ${platform}` : ""} — ${how}`, words);
