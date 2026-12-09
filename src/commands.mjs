@@ -2,7 +2,7 @@
 // core is imported — single-workspace mode is read at module load.
 
 import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, sharedNotices, stripQuotes, readJoined, rememberJoined, parseJoinCode } from "./shared-session.mjs";
-import { writeExact, writeControl, writeFrame, writeBand, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent } from "./terminal.mjs";
+import { writeExact, writeControl, writeFrame, writeBand, writePreview, bandRows, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
 import http from "node:http";
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
-import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows } from "./code-session.mjs";
+import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
@@ -210,6 +210,35 @@ const c = {
   // The brand sweep: bold in black and white, the accent's shades otherwise.
   sweep: (/** @type {string} */ text, /** @type {any[]} */ ...more) => (accentNow === "mono" ? paint(1)(text) : sweep(text, accentNow, accentNow, ...more.slice(2))),
 };
+
+/**
+ * /theme's sample (owner, 9 Dec 2026): a message and a reply drawn as they would be with one of the list's lines —
+ * the real band (light, dark or the person's colour), the accent, or the plain ❯ block where colours are off — and a
+ * note on what the line does. Reads the preferences, never writes them: browsing keeps nothing.
+ * @param {string} line @returns {string[]}
+ */
+function themePreview(line) {
+  const prefs = readCodePrefs();
+  const band = prefs.band ? accentColour(prefs.band) : null;
+  /** @type {import("./code-session.mjs").ThemeLook} */
+  const now = { theme: prefs.theme ?? "auto", band: Array.isArray(band) ? band : null, accent: accentNow, line: prefs.statusLine !== false, box: prefs.box !== false, jobs: prefs.jobs !== false, bell: prefs.bell !== false };
+  const { look, note } = themeLook(line, now);
+  const columns = process.stdout.columns || 80;
+  const tint = (/** @type {unknown} */ x) => (look.accent === "mono" ? String(x) : paint(rgbSgr(look.accent, trueColour))(x));
+  const message = "add a dark mode switch to the settings page";
+  const sent = colour && columns >= BAND_MIN_COLUMNS
+    ? bandRows(sentRows(message, columns), columns, { light: isLightTerminal(look.theme), trueColour, band: look.band, accent: look.accent === "mono" ? null : look.accent })
+    : sentBlock(message, columns, { mark: tint, text: (x) => c.bold(x) });
+  const reply = formatAnswer("Done: the switch is in `src/settings.tsx`, and the tests pass.", columns, { ...ANSWER_STYLE, cyan: tint }).split("\n");
+  const fit = (/** @type {string} */ t) => clipCells(t, columns - 3);
+  return [
+    `  ${c.dim(fit(colour ? "how it would look (nothing is kept until Enter)" : "how it would look, without colours: NO_COLOR or not a colour terminal (nothing is kept until Enter)"))}`,
+    ...sent,
+    "",
+    ...reply,
+    ...(note ? [`  ${c.grey(fit(note))}`] : []),
+  ];
+}
 
 // The published runtime, not a relative reach into a sibling directory. It was
 // `../../core/index.ts` — which works only inside this repo, so `npx foldrun`
@@ -18786,7 +18815,7 @@ let bellAt = 0;
 /**
  * The terminal's bell when the agent's turn waits on the person (FOL-745, tester 5 Dec 2026: "a sound so we know the
  * work is stuck"): only in an interactive session at a terminal, at most once in 5 s, never while a script runs.
- * `/status bell off` keeps it quiet.
+ * `/theme bell off` keeps it quiet.
  */
 function ringForQuestion() {
   if (!codeInteractive || !process.stdout.isTTY || process.env.TERM === "dumb") return false;
@@ -22227,7 +22256,7 @@ let tickerStatus = () => [];
 
 /**
  * Background work the turn has going, drawn as a row each under the working row (FOL-343, owner 26 Nov 2026:
- * "show background agents local or in cloud … on by default … a command to turn it off" — /status jobs off).
+ * "show background agents local or in cloud … on by default … a command to turn it off" — /theme jobs off).
  * The turn's Bash jobs lists (inside the sandbox, and bash_outside's), replaced by each turn on this computer,
  * and the cloud agents running now, by run id.
  * @type {Array<{ place: string, name?: string, jobs: Map<string, any> }>}
@@ -22503,7 +22532,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
   // the hint did not ask for — rows it cannot go back up to would stay on the screen.
   const roomy = process.env.TERM !== "dumb";
   if (!roomy) input = false;
-  // The background jobs' rows (FOL-343): on unless the person turned them off (/status jobs off).
+  // The background jobs' rows (FOL-343): on unless the person turned them off (/theme jobs off).
   const jobsOn = roomy && readCodePrefs().jobs !== false;
   const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
   const log = console.log;
@@ -22596,7 +22625,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // A blank row above the working row, and one between it and the input line (owner, 26 Nov 2026: "we
     // need to add some spaces above where we write").
     // One row per background job, each with its own spinner, under the working row (FOL-343).
-    // Agents always have their rows (owner, 4 Dec 2026: "show background agents"); /status jobs off hides the commands'.
+    // Agents always have their rows (owner, 4 Dec 2026: "show background agents"); /theme jobs off hides the commands'.
     // So is the command the turn is waiting on now (FOL-625): a foreground one, with what it last printed.
     const jobs = liveJobs().filter((j) => jobsOn || j.agent === true || j.key !== undefined);
     const jobLines = jobs.slice(0, JOB_ROWS_MAX).map((j, k) => {
@@ -22616,7 +22645,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       // The tag in the tag column, as the tool lines have it (FOL-636): counted on the full width (cols + 1).
       return fits ? padToTag(row, jw.place, cols + 1) : c.grey(clipCells(plainText(row), cols));
     });
-    if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /status jobs off hides the commands`)}`);
+    if (jobs.length > JOB_ROWS_MAX) jobLines.push(`      ${c.grey(`+${jobs.length - JOB_ROWS_MAX} more · /theme jobs off hides the commands`)}`);
     // What is queued for after the turn, a row each (newest last), so it is never only a count.
     if (queuedNow && queuedItems.length) {
       const shown = queuedItems.slice(0, QUEUE_ROWS_MAX);
@@ -23413,10 +23442,12 @@ async function codeSecond(url, flags, ws, agent, want, s) {
  * `search` (a list that can be searched, /resume's): every key typed goes into a search line instead — the
  * rows shown are those holding every word typed, under a first row that is `search.prefix` + the words
  * (/resume find …, what was said in them); Backspace takes a letter back, Esc empties the line, then cancels.
- * @param {{ title: string, subtitle?: string, choices: Array<{ v: string, name: string, note: string }>, tick?: string | null, start?: string, signal?: AbortSignal, numbered?: boolean, search?: { prefix: string, name: string, note: string, hint: string } }} o
+ * `preview` (/theme's list, owner 9 Dec 2026): rows drawn under the list for the row the cursor is on, again at every
+ * move — what that choice would look like. It only draws: nothing is kept until Enter, and Esc keeps nothing.
+ * @param {{ title: string, subtitle?: string, choices: Array<{ v: string, name: string, note: string }>, tick?: string | null, start?: string, signal?: AbortSignal, numbered?: boolean, search?: { prefix: string, name: string, note: string, hint: string }, preview?: (v: string) => string[] }} o
  * @returns {Promise<string | null>}
  */
-function pickOne({ title, subtitle = "", choices: all, tick = null, start = undefined, signal = undefined, search = undefined, numbered = true }) {
+function pickOne({ title, subtitle = "", choices: all, tick = null, start = undefined, signal = undefined, search = undefined, numbered = true, preview = undefined }) {
   holdReadyTicker();
   let choices = all;
   let query = "";
@@ -23432,11 +23463,17 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   let at = first;
   const fit = (/** @type {string} */ t) => clipCells(t, (process.stdout.columns || 80) - 3);
   const searchRoom = () => Math.max(1, (process.stdout.columns || 80) - 1 - displayWidth("  ⌕ "));
-  const rows = () => {
+  /** The preview's rows for the row under the cursor, each one screen row (none when there is no preview). */
+  const sample = () => {
+    if (!preview || !choices[at]) return [];
+    // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
+    return ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
+  };
+  const rows = (/** @type {number} */ below = 0) => {
     const width = Math.max(...choices.map((x) => x.name.length));
     // A list taller than the terminal shows a window that follows the
     // cursor (the whole catalogue of models is longer than a screen).
-    const room = Math.max(3, (process.stdout.rows || 24) - (subtitle ? 8 : 7) - (search ? 1 : 0));
+    const room = Math.max(3, (process.stdout.rows || 24) - (subtitle ? 8 : 7) - (search ? 1 : 0) - below);
     const from = choices.length <= room ? 0 : Math.min(Math.max(0, at - Math.floor(room / 2)), choices.length - room);
     const to = Math.min(choices.length, from + room);
     return [
@@ -23468,9 +23505,12 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   let drawn = 0;
   const draw = () => {
     if (drawn) writeControl(`\x1b[${drawn}A\r\x1b[J`);
-    const r = rows();
+    const p = sample();
+    const r = rows(p.length);
     console.log(r.join("\n"));
-    drawn = r.length;
+    // Past the guard: its colours are a look not kept yet; writePreview lets only colours through, never a bell.
+    if (p.length) writePreview(p);
+    drawn = r.length + p.length;
   };
   return new Promise((resolve) => {
     const decoder = new StringDecoder("utf8");
@@ -25486,7 +25526,7 @@ export async function startCloudJobs(s, job, signal, h) {
         }
         (s.cloudLog ??= []).push({ id, n, task: plainText(task), agent: String(agent), ws: String(ws), startedAt: Date.now(), state: "queued", event: detach ? (headless ? "started, detached — running on the platform" : "started, detached") : "started", context: String(s.context), ...(detach ? { detached: true } : {}) });
         started.push({ n, id, task, context: jobContext });
-        // A cloud job is an agent working in the cloud: an Agent row, shown whatever /status jobs says (4 Dec 2026).
+        // A cloud job is an agent working in the cloud: an Agent row, shown whatever /theme jobs says (4 Dec 2026).
         liveCloudRuns.set(id, { label: `cloud run #${n}${job.folder ? "" : ` (${agent})`}: ${task}`, startedAt: Date.now(), agent: true });
         // Started after the turn's stop: stopped now (the stop already sent named only the runs known then).
         if (signal.aborted && !leftRunning()) {
@@ -29696,7 +29736,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // first prompt (the read the first turn makes anyway, kept a minute).
   // The tab's title follows the project messages go to: this one, or a shared session's (Codex).
   // Set with the box, given back when it is turned off, at the exit, or when a restart hands the terminal to a new copy
-  // (which sets its own): one push, one pop, however often /status box is toggled (Codex).
+  // (which sets its own): one push, one pop, however often /theme box is toggled (Codex).
   let tabTitled = false;
   const titleable = process.stdout.isTTY && process.env.TERM !== "dumb";
   const tabTitle = () => `koder · ${plainText(s.shared ? `${s.shared.account}/${s.shared.project}` : String(ws))}`;
@@ -30816,7 +30856,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     /** What a command's list needs to know now (FOL-259): read only for the command typed. */
     const menuState = async (/** @type {string} */ cmd) => {
       if (cmd === "/model") return { thinking: readCodePrefs().thinking === true, effort: typeof s.effort === "string" ? s.effort : undefined };
-      if (cmd === "/theme") return { theme: readCodePrefs().theme ?? "auto" };
+      // How koder looks and sounds (/theme, 9 Dec 2026): the colours, and the screen settings that came from /status.
+      if (cmd.startsWith("/theme")) {
+        const p = readCodePrefs();
+        return { theme: p.theme ?? "auto", band: p.band, accent: process.env.KODER_ACCENT !== undefined ? undefined : p.accent ?? "mono", line: p.statusLine !== false, box: p.box !== false, jobs: p.jobs !== false, bell: p.bell !== false };
+      }
       if (cmd === "/update") return { auto: autoUpdateSetting().on, update: stagedUpdate(CLI_VERSION)?.version };
       // This folder's, then the project's in the cloud that it does not keep (FOL-264): numbered as /resume <n> reads them.
       if (cmd === "/resume") {
@@ -30827,7 +30871,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const last = s.applied?.at(-1);
         return { turns: rewindTurns(rewindOf(s)), patch: last ? `${last.files?.length ?? "its"} file${last.files?.length === 1 ? "" : "s"}${last.runId ? ` · run ${String(last.runId)}` : ""}` : undefined };
       }
-      if (cmd === "/status") return { recap: readCodePrefs().recap !== false, bell: readCodePrefs().bell !== false, tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), line: readCodePrefs().statusLine !== false, box: readCodePrefs().box !== false, jobs: readCodePrefs().jobs !== false, attribution: readCodePrefs().attribution !== false };
+      if (cmd === "/status") return { recap: readCodePrefs().recap !== false, tips: readCodePrefs().tips !== false, compact: idleEnabled(readCodePrefs()), attribution: readCodePrefs().attribution !== false };
       if (cmd === "/todos") return { todos: Array.isArray(s.todos) ? s.todos : [] };
       if (cmd === "/setup mcp") {
         const m = await mcpOf(s).catch(() => null);
@@ -30862,7 +30906,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // Typed alone, a command with choices opens them as /model does (FOL-259); the choice is the line it stands for.
     // Both ends a terminal: a list drawn into a redirected output would wait for a key nobody can see the question for (Codex).
     // A list a choice of a list opens in turn: /setup's MCP servers (FOL-263).
-    const listOf = (/** @type {string} */ n, /** @type {string} */ r) => (!r ? n : n === "/setup" && r.toLowerCase() === "mcp" ? "/setup mcp" : "");
+    // /theme's band and accent too: a list of colours, each shown on the sample (9 Dec 2026).
+    const listOf = (/** @type {string} */ n, /** @type {string} */ r) => (!r ? n : n === "/setup" && r.toLowerCase() === "mcp" ? "/setup mcp" : n === "/theme" && /^(band|accent)$/i.test(r) ? `/theme ${r.toLowerCase()}` : "");
     // In the shared session's window only the allowed commands run; no list opens for the others.
     if (slash && s.shared && !SHARED_WINDOW_ALLOWED.includes(name)) {
       refuseFrozen();
@@ -30876,14 +30921,16 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       console.log();
       continue;
     }
-    if (slash && !beside && listOf(name, rest) && codeInteractive && process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === "function") {
+    // In the shared session's window /theme holds only the line, the box and the job rows: no list of colours opens there.
+    if (slash && !beside && listOf(name, rest) && !(s.shared && name === "/theme") && codeInteractive && process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === "function") {
       let dropped = false;
       let key = listOf(name, rest);
       // Three hops at most: /help's list, the list of the command picked there, and one a choice of that opens (FOL-263).
       for (let hop = 0; hop < 3 && key; hop++) {
         const menu = commandMenu(key, await menuState(key));
         if (!menu) break;
-        const picked = await pickOne(menu);
+        // /theme's lists show each row on a sample message and reply as the cursor moves; only Enter keeps it.
+        const picked = await pickOne(key.startsWith("/theme") ? { ...menu, preview: themePreview } : menu);
         if (picked === null) {
           console.log(`  ${c.dim("nothing changed")}\n`);
           dropped = true;
@@ -30944,6 +30991,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/status" && w0 === "tips" && /^(on|off)?$/i.test(after)) name = "#cost";
       else if (name === "/status" && w0 === "usage" && !after) [name, rest] = ["#usage", ""];
       else if (name === "/status" && w0 === "context" && !after) [name, rest] = ["#context", ""];
+      // How koder looks and sounds is /theme (owner, 9 Dec 2026): the old spelling is said, and changes nothing.
+      else if (name === "/status" && ["line", "box", "jobs", "bell"].includes(w0)) {
+        say(`use /theme ${w0} ${/^(on|off)$/i.test(after) ? after.toLowerCase() : "on|off"}`);
+        continue;
+      }
       // Feedback and bug reports to the foldrun team (owner, 4 Dec 2026): options of /help and /status, no new command.
       else if (name === "/help" && (w0 === "feedback" || w0 === "bug")) [name, rest] = ["#feedback", `${w0} ${after}`.trim()];
       else if (name === "/status" && w0 === "reports" && /^(on|off)?$/i.test(after)) [name, rest] = ["#reports", after.toLowerCase()];
@@ -30985,8 +31037,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     // Words a command does not take are said back, never dropped (Codex).
-    if (name === "/status" && rest && !/^(?:line|box|jobs|attribution|compact|recap|bell)(?:\s+(?:on|off))?$/i.test(rest)) {
-      say(`/status has no ${sayData(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · line on|off · box on|off · jobs on|off · attribution on|off · recap on|off · bell on|off`);
+    if (name === "/status" && rest && !/^(?:attribution|compact|recap)(?:\s+(?:on|off))?$/i.test(rest)) {
+      say(`/status has no ${sayData(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · attribution on|off · recap on|off (how koder looks and sounds is /theme)`);
       continue;
     }
     if (name === "/sessions" && rest) {
@@ -31282,11 +31334,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else say(want === "on" ? "recap on — coming back to a conversation says where it stood" : "recap off — for you, in every folder");
       continue;
     }
-    if (name === "/status" && /^bell(\s|$)/i.test(rest)) {
+    if (name === "#theme" && /^bell(\s|$)/i.test(rest)) {
       // The terminal's bell when koder asks something during a turn (FOL-745): a choice of /status, as recap is.
       const want = /^bell\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
-      if (!want) say(`the sound is ${prefs.bell === false ? "off" : "on"} — the terminal's bell when koder asks you something during a turn · /status bell ${prefs.bell === false ? "on" : "off"}`);
+      if (!want) say(`the sound is ${prefs.bell === false ? "off" : "on"} — the terminal's bell when koder asks you something during a turn · /theme bell ${prefs.bell === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, bell: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else say(want === "on" ? "sound on — the terminal's bell rings when koder asks you something during a turn" : "sound off — for you, in every folder");
       continue;
@@ -31300,29 +31352,29 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else say(want === "on" ? `koder's mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with koder from ${brandNow().site}" line, from the next turn` : "koder's mark off — for you, in every folder, from the next turn");
       continue;
     }
-    if (name === "/status" && /^jobs(\s|$)/i.test(rest)) {
+    if (name === "#theme" && /^jobs(\s|$)/i.test(rest)) {
       // The background jobs' rows under the working line (FOL-343): a choice of /status, as line and tips are.
       const want = /^jobs\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
-      if (!want) say(`the background commands under the working line are ${prefs.jobs === false ? "hidden" : "shown"} (agents always show) · /status jobs ${prefs.jobs === false ? "on" : "off"}`);
+      if (!want) say(`the background commands under the working line are ${prefs.jobs === false ? "hidden" : "shown"} (agents always show) · /theme jobs ${prefs.jobs === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, jobs: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else say(want === "on" ? "background jobs shown — a row each under the working line: where it runs (here, outside the sandbox, cloud), what, for how long" : "background commands hidden (agents still show) — for you, in every folder; the agent still has them");
       continue;
     }
-    if (name === "/status" && /^line(\s|$)/i.test(rest)) {
+    if (name === "#theme" && /^line(\s|$)/i.test(rest)) {
       // The status line under the prompt (FOL-269): a choice of /status, not a command of its own.
       const want = /^line\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
-      if (!want) say(`the status line under the prompt is ${prefs.statusLine === false ? "off" : "on"} · /status line ${prefs.statusLine === false ? "on" : "off"}`);
+      if (!want) say(`the status line under the prompt is ${prefs.statusLine === false ? "off" : "on"} · /theme line ${prefs.statusLine === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, statusLine: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else say(want === "on" ? "status line on — under the prompt: the conversation, its id, model, effort, its size, the cache and where it runs" : "status line off — for you, in every folder");
       continue;
     }
-    if (name === "/status" && /^box(\s|$)/i.test(rest)) {
+    if (name === "#theme" && /^box(\s|$)/i.test(rest)) {
       // The session box (tester Hosein and the owner, 6 Dec 2026): a choice of /status, not a command of its own.
       const want = /^box\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
-      if (!want) say(`the session box is ${prefs.box === false ? "off" : "on"} · /status box ${prefs.box === false ? "on" : "off"}`);
+      if (!want) say(`the session box is ${prefs.box === false ? "off" : "on"} (on a terminal under ${BOX_MIN_COLS} columns the status line shows instead) · /theme box ${prefs.box === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, box: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else {
         // Now, not at the next second's read; the tab's title with it (Codex).
@@ -31332,7 +31384,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           // The plan's use for the box now, not at the first turn (Codex); the prompt shows it at its next redraw.
           void planUseOf(s);
         } else titleOff();
-        say(want === "on" ? "session box on — under the prompt and the working line: project, model, plan used, tokens, cost and your last message" : "session box off — the status line under the prompt as before (/status line on|off); for you, in every folder");
+        say(want === "on" ? `session box on — under the prompt and the working line: project, model, plan used, tokens, cost and your last message (on a terminal under ${BOX_MIN_COLS} columns, the status line instead)` : "session box off — the status line under the prompt as before (/theme line on|off); for you, in every folder");
       }
       continue;
     }
@@ -31950,7 +32002,18 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     if (name === "#theme") {
       // The colours (FOL-568, the accent 4 Dec, the band's own colour 9 Dec): one function, the agent's tool uses it too.
+      // A word that is neither a colour nor one of the screen settings above: all of /theme said.
+      const w = rest.toLowerCase().split(/\s+/)[0] ?? "";
+      if (w && !["auto", "dark", "light", "band", "accent"].includes(w)) {
+        say(`/theme has no ${sayData(rest)} — /theme auto|dark|light · band <colour>|off · accent <colour>|mono · line on|off · box on|off · jobs on|off · bell on|off`);
+        continue;
+      }
       say(displayChoice(rest).text);
+      // Typed alone (no list: no terminal, or the shared window): the screen settings beside the colours.
+      if (!rest) {
+        const p = readCodePrefs();
+        say(`status line ${p.statusLine === false ? "off" : "on"} · session box ${p.box === false ? "off" : "on"} · job rows ${p.jobs === false ? "off" : "on"} · sound ${p.bell === false ? "off" : "on"} · /theme line|box|jobs|bell on|off`);
+      }
       continue;
     }
     if (name === "/queue") {
@@ -33455,7 +33518,7 @@ async function readCodeMessage(state, completer, s) {
     let boxOnNow = readCodePrefs().box !== false;
     // Set or given back here too: the setting may have changed in another terminal since the last prompt (Codex).
     s.boxTitleSync?.(boxOnNow);
-    // Read again at most once a second, so /status line|box off|on typed during a turn shows at once (Codex).
+    // Read again at most once a second, so /theme line|box off|on typed during a turn shows at once (Codex).
     const lineOnFn = () => {
       if (Date.now() - lineOnAt > 1_000) {
         lineOnAt = Date.now();

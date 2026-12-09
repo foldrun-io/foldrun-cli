@@ -420,7 +420,8 @@ const bare = (/** @type {unknown} */ t) => String(t ?? "").replace(UNSAFE, "").r
  * on it, its mark (❯ ┃) in violet. The rows are cut by cells, graphemes whole, never past the width.
  * @param {Array<{ mark?: string, text: string }>} rows plain text; anything that is not is made so here
  * @param {number} columns
- * @param {{ light?: boolean, trueColour?: boolean, band?: [number, number, number] | null }} [look] `band`: the person's own colour, over light/dark
+ * @param {{ light?: boolean, trueColour?: boolean, band?: [number, number, number] | null, accent?: [number, number, number] | null }} [look] `band`: the person's own colour, over light/dark;
+ *   `accent`: an accent to draw the mark in instead of the one in use (/theme's sample: null is mono)
  * @returns {string[]}
  */
 export function bandRows(rows, columns, look = {}) {
@@ -429,7 +430,8 @@ export function bandRows(rows, columns, look = {}) {
   const width = Math.max(1, Math.floor(columns) || 80);
   // The mark in the accent, or the band's own text colour in black and white (Codex).
   // On the person's own band an accent too close to it would hide the mark: then the band's text colour (Codex r3).
-  const violet = accentRgb && !(look.band && accentHidden(accentRgb, look.band, look.trueColour === true)) ? rgbSgr(accentRgb, look.trueColour === true) : b.text[k];
+  const mark = look.accent === undefined ? accentRgb : look.accent;
+  const violet = mark && !(look.band && accentHidden(mark, look.band, look.trueColour === true)) ? rgbSgr(mark, look.trueColour === true) : b.text[k];
   return rows.map(({ mark, text }) => {
     const m = mark ? bare(mark) : "";
     // The mark's cells come from the same budget sentRows wraps by (bandLead): "  ❯ ", a compact "❯ ", or none.
@@ -455,6 +457,17 @@ export function bandRows(rows, columns, look = {}) {
 export function writeBand(rows, columns, look = {}, stream = process.stdout) {
   const out = `${bandRows(rows, columns, look).join("\n")}\n`;
   return (stream.__foldrunRawWrite ?? stream.write.bind(stream))(out);
+}
+
+/**
+ * /theme's sample under its list (owner, 9 Dec 2026): rows drawn with a look that is not the one in use yet — a band,
+ * and an accent the guard does not let through until it is kept — so they go past the guard. Only colours, bold and
+ * erase-to-end-of-line stay; every other escape and control (a bell included) is taken out, whatever the rows hold.
+ * @param {string[]} rows @param {Guardable} [stream]
+ */
+export function writePreview(rows, stream = process.stdout) {
+  const out = rows.map((r) => String(r).replace(UNSAFE, (m) => (/^\u001b\[[0-9;]*m$|^\u001b\[K$/.test(m) ? m : "")).replace(/[\t\n]/g, " "));
+  return (stream.__foldrunRawWrite ?? stream.write.bind(stream))(`${out.join("\n")}\n`);
 }
 
 /** Whether the terminal is light: COLORFGBG's last field is 7 or 15 (`auto`), or the person chose `light`. */

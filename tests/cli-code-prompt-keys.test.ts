@@ -1,5 +1,5 @@
 // koder at a real terminal (tester Hosein, 5 Dec 2026): Option+Enter / Shift+Enter / Ctrl+J start a new line in the
-// prompt (FOL-746), the bell rings when a turn waits on the person and `/status bell off` stops it (FOL-745), and a
+// prompt (FOL-746), the bell rings when a turn waits on the person and `/theme bell off` stops it (FOL-745), and a
 // fresh session in a folder worked on today says the last conversation is one /resume away (FOL-744).
 //
 //   node --test tests/cli-code-prompt-keys.test.ts
@@ -185,7 +185,7 @@ test("a character cut across two reads, then Ctrl+J: the character arrives whole
   }
 });
 
-test("the bell rings once when a turn asks allow?, and /status bell off keeps it quiet", { timeout: 90_000, skip: hasPty ? false : "no pty" }, async () => {
+test("the bell rings once when a turn asks allow?, and /theme bell off keeps it quiet", { timeout: 90_000, skip: hasPty ? false : "no pty" }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const { s } = await platform(d, { write: true });
@@ -201,7 +201,7 @@ test("the bell rings once when a turn asks allow?, and /status bell off keeps it
     await new Promise((r) => setTimeout(r, 80));
     t.send("\r");
     await t.until(/Done here\./, asked, 20_000);
-    await t.enter("/status bell off");
+    await t.enter("/theme bell off");
     await t.until(/sound off/, asked, 10_000);
     const quiet = t.out().length;
     await new Promise((r) => setTimeout(r, 5_200));

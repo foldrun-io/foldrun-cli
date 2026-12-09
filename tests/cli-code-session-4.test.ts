@@ -566,9 +566,9 @@ test("/model thinking on shows the model's summary of its thinking above the rep
     at = await t.until(/plain answer/, at, 30_000);
     at = await t.until(/\w ❯ /, at);
     assert.equal("thinking" in asked[0], false, "off by default: the request is as it was");
-    // Chosen from /model's list: its third choice is Show its thinking.
+    // Chosen from /model's list: its third choice is Show thinking summary.
     t.send("/model\r");
-    at = await t.until(/3\. Show its thinking[\s\S]*Esc to cancel/, at);
+    at = await t.until(/3\. Show thinking summary[\s\S]*Esc to cancel/, at);
     await new Promise((r) => setTimeout(r, 100));
     t.send("\x1b[B\x1b[B");
     await new Promise((r) => setTimeout(r, 100));

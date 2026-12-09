@@ -222,7 +222,7 @@ test("a session on a terminal: /help, !command sent with the next message, a pas
   }
 });
 
-test("the status line under the prompt (FOL-269): the conversation, its id and where it runs, broken between fields on a narrow screen; /status line off hides it, for the person", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+test("the status line under the prompt (FOL-269): the conversation, its id and where it runs, broken between fields on a narrow screen; /theme line off hides it, for the person (it was /status line before 9 Dec 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   // The session box off: this is the status line's own test (the box is tests/cli-code-box.test.ts).
@@ -234,12 +234,12 @@ test("the status line under the prompt (FOL-269): the conversation, its id and w
     at = await t.until(/new conversation · code-me · cloud/, at);
     t.send("/rename fix login\r");
     at = await t.until(/fix login · code-me · cloud/, at);
-    t.send("/status line off\r");
+    t.send("/theme line off\r");
     // Its answer, not the typed line: Enter is a key of its own, so the line under the typed words is drawn before it.
     at = await t.until(/status line off — for you/, at);
     await new Promise((r) => setTimeout(r, 300));
     assert.doesNotMatch(t.out().slice(at), /fix login · code-me/, `off is off: ${JSON.stringify(t.out().slice(at - 300))}`);
-    t.send("/status line on\r");
+    t.send("/theme line on\r");
     at = await t.until(/fix login · code-me · cloud/, at);
     t.send("/quit\r");
     await t.done;
@@ -250,19 +250,19 @@ test("the status line under the prompt (FOL-269): the conversation, its id and w
   assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).statusLine, undefined, "on again: nothing kept");
 });
 
-test("/status jobs off hides the background jobs' rows under the working line, for the person; on again keeps nothing (FOL-343)", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+test("/theme jobs off hides the background jobs' rows under the working line, for the person; on again keeps nothing (FOL-343)", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await platform();
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-jb", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", FOLDRUN_NO_TICKER: "1", NO_COLOR: "1", COLUMNS: "200" });
   try {
     let at = await t.until(/\w ❯ /);
-    t.send("/status jobs\r");
-    at = await t.until(/background commands under the working line are shown \(agents always show\) · \/status jobs off/, at);
-    t.send("/status jobs off\r");
+    t.send("/theme jobs\r");
+    at = await t.until(/background commands under the working line are shown \(agents always show\) · \/theme jobs off/, at);
+    t.send("/theme jobs off\r");
     at = await t.until(/background commands hidden/, at);
     assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).jobs, false, "kept for the person");
-    t.send("/status jobs on\r");
+    t.send("/theme jobs on\r");
     at = await t.until(/background jobs shown/, at);
     t.send("/quit\r");
     await t.done;
