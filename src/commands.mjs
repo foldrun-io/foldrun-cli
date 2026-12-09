@@ -223,11 +223,10 @@ export function themePreview(line) {
   /** @type {import("./code-session.mjs").ThemeLook} */
   const now = { theme: prefs.theme ?? "auto", band: Array.isArray(band) ? band : null, accent: accentNow, line: prefs.statusLine !== false, box: prefs.box !== false, jobs: prefs.jobs !== false, bell: prefs.bell !== false };
   const { look, note } = themeLook(line, now);
-  // The width the prompt itself uses (a pty that reports 0 columns: COLUMNS), so the box shows where it would (Codex).
-  const columns = tagColumns() || process.stdout.columns || 80;
-  // The message and the reply at the transcript's width, as printSent and the answer draw them (Codex), but never
-  // wider than the list's screen (a pty that reports 0 columns, COLUMNS narrower): no row wraps past those counted.
-  const tw = Math.min(process.stdout.columns || 80, columns);
+  // One width for every row of the sample: the narrower of the prompt's own (a pty that reports 0 columns: COLUMNS)
+  // and the list's (pickOne's), so no row wraps past the rows the list counts (Codex).
+  const columns = Math.min(tagColumns() || process.stdout.columns || 80, process.stdout.columns || 80);
+  const tw = columns;
   const tint = (/** @type {unknown} */ x) => (look.accent === "mono" ? String(x) : paint(rgbSgr(look.accent, trueColour))(x));
   const message = "add a dark mode switch to the settings page";
   // TERM=dumb draws no band and no box (the message stays as typed): the sample shows it so (Codex).
