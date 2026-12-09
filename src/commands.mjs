@@ -223,7 +223,8 @@ export function themePreview(line) {
   /** @type {import("./code-session.mjs").ThemeLook} */
   const now = { theme: prefs.theme ?? "auto", band: Array.isArray(band) ? band : null, accent: accentNow, line: prefs.statusLine !== false, box: prefs.box !== false, jobs: prefs.jobs !== false, bell: prefs.bell !== false };
   const { look, note } = themeLook(line, now);
-  const columns = process.stdout.columns || 80;
+  // The width the prompt itself uses (a pty that reports 0 columns: COLUMNS), so the box shows where it would (Codex).
+  const columns = tagColumns() || process.stdout.columns || 80;
   const tint = (/** @type {unknown} */ x) => (look.accent === "mono" ? String(x) : paint(rgbSgr(look.accent, trueColour))(x));
   const message = "add a dark mode switch to the settings page";
   // TERM=dumb draws no band and no box (the message stays as typed): the sample shows it so (Codex).
@@ -242,7 +243,9 @@ export function themePreview(line) {
     ? []
     : word === "jobs"
       ? [`  ${c.dim("⠋ working 0:12")}`, ...(look.jobs ? [`    ${c.grey(clipCells("⠋ Run · npm test · 3.2s · sandbox", columns - 5))}`] : []), `    ${c.grey(clipCells("⠋ Agent · explore: read the tests · 8s · here", columns - 5))}`]
-      : look.box && !dumb && columns >= BOX_MIN_COLS
+      : dumb
+        ? [`  ${c.dim("(nothing under the prompt on this terminal)")}`]
+        : look.box && columns >= BOX_MIN_COLS
         ? boxLayout({ title: `◆ ${koderFrom()}`, fields: ["project desk", ...status], cols: columns, maxRows: 2 }).map((r) => c.grey(r.text))
         : look.line
           ? wrapFields(status, columns - 3).map((r) => `  ${c.grey(r)}`) // wrapped as the live status line is (Codex)
@@ -4853,6 +4856,13 @@ const isBoxRows = (rows) => rows.length > 0 && /^\s*╭─/.test(plainText(Strin
 
 /** Whether the session box is on, read from the preferences at most once a second: the working line asks on every frame. */
 let boxPref = { at: 0, on: true };
+/** The job rows' choice (/theme jobs), read again at most once a second; set at once by the command. */
+let jobsPref = { at: 0, on: true };
+function jobsPrefOn() {
+  const now = Date.now();
+  if (now - jobsPref.at > 1_000) jobsPref = { at: now, on: readCodePrefs().jobs !== false };
+  return jobsPref.on;
+}
 function boxPrefOn() {
   const now = Date.now();
   if (now - boxPref.at > 1_000) boxPref = { at: now, on: readCodePrefs().box !== false };
@@ -22550,7 +22560,8 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
   const roomy = process.env.TERM !== "dumb";
   if (!roomy) input = false;
   // The background jobs' rows (FOL-343): on unless the person turned them off (/theme jobs off).
-  const jobsOn = roomy && readCodePrefs().jobs !== false;
+  // Read again at most once a second (jobsPrefOn), so /theme jobs off|on typed during the turn shows at once (Codex).
+  const jobsOn = () => roomy && jobsPrefOn();
   const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
   const log = console.log;
   let stopped = false;
@@ -22644,7 +22655,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
     // One row per background job, each with its own spinner, under the working row (FOL-343).
     // Agents always have their rows (owner, 4 Dec 2026: "show background agents"); /theme jobs off hides the commands'.
     // So is the command the turn is waiting on now (FOL-625): a foreground one, with what it last printed.
-    const jobs = liveJobs().filter((j) => jobsOn || j.agent === true || j.key !== undefined);
+    const jobs = liveJobs().filter((j) => jobsOn() || j.agent === true || j.key !== undefined);
     const jobLines = jobs.slice(0, JOB_ROWS_MAX).map((j, k) => {
       const spin = c.grey(frames[(frame + k * 3) % frames.length]);
       const when = tickerSecs((Date.now() - j.startedAt) / 1000);
@@ -22820,7 +22831,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
   const timer = setInterval(draw, 250);
   // A key typed shows within a few hundredths of a second, not on the next frame (owner, 26 Nov 2026).
   let lastJobs = "";
-  const jobsKey = () => (jobsOn ? liveJobs().map((j) => `${j.place}${j.name ?? ""}${j.id}${j.key ?? ""}`).join(",") : "");
+  const jobsKey = () => (jobsOn() ? liveJobs().map((j) => `${j.place}${j.name ?? ""}${j.id}${j.key ?? ""}`).join(",") : "");
   const keys = setInterval(() => {
     const k = jobsKey();
     const t = typed();
@@ -23486,7 +23497,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
     // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
     const p = ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
     // A screen too short for the list and the sample: the list alone (Codex).
-    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, process.stdout.columns || 80) ? p : [];
+    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, tagColumns() || process.stdout.columns || 80) ? p : [];
   };
   const rows = (/** @type {number} */ below = 0) => {
     const width = Math.max(...choices.map((x) => x.name.length));
@@ -31392,7 +31403,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       if (!want) say(`the background commands under the working line are ${prefs.jobs === false ? "hidden" : "shown"} (agents always show) · /theme jobs ${prefs.jobs === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, jobs: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
-      else say(want === "on" ? "background jobs shown — a row each under the working line: where it runs (here, outside the sandbox, cloud), what, for how long" : "background commands hidden (agents still show) — for you, in every folder; the agent still has them");
+      else {
+        // The running turn's rows follow at once (Codex).
+        jobsPref = { at: Date.now(), on: want === "on" };
+        say(want === "on" ? "background jobs shown — a row each under the working line: where it runs (here, outside the sandbox, cloud), what, for how long" : "background commands hidden (agents still show) — for you, in every folder; the agent still has them");
+      }
       continue;
     }
     if (name === "#theme" && /^line(\s|$)/i.test(rest)) {

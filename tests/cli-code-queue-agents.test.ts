@@ -51,7 +51,7 @@ test("sub-agents asked for in one reply run at the same time: the tool is sideBy
   assert.equal((src.match(/\$\{subTag\(job\.description\)\}/g) ?? []).length, 2, "both kinds of sub-agent tag their lines");
 });
 
-test("a running command's row shows what it last printed, and shows whatever /status jobs says (FOL-625)", async () => {
+test("a running command's row shows what it last printed, and shows whatever /theme jobs says, at once (FOL-625)", async () => {
   const { holdForeground, foregroundOutput, releaseForeground, liveJobs } = await import("../src/commands.mjs");
   holdForeground("t1", "Bash", { command: "for i in 1 2 3; do echo step $i; sleep 6; done" }, "sandbox");
   let row = liveJobs().find((j: any) => j.key === "main:t1");
@@ -66,7 +66,8 @@ test("a running command's row shows what it last printed, and shows whatever /st
   assert.equal(liveJobs().some((j: any) => j.key === "main:t1"), false);
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("../src/commands.mjs", import.meta.url), "utf8");
-  assert.match(src, /filter\(\(j\) => jobsOn \|\| j\.agent === true \|\| j\.key !== undefined\)/);
+  assert.match(src, /filter\(\(j\) => jobsOn\(\) \|\| j\.agent === true \|\| j\.key !== undefined\)/, "read on every redraw, not once at the turn's start (Codex)");
+  assert.match(src, /jobsPref = \{ at: Date\.now\(\), on: want === "on" \};/, "/theme jobs sets the running turn's choice at once");
   assert.equal((src.match(/onToolOutput: /g) ?? []).length, 2, "the turn and a sub-agent here (a sandbox: own worker gets its options as JSON: no function)");
 });
 
