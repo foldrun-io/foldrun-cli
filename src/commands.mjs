@@ -23183,7 +23183,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // The account's own provider in the cloud not to be had (withdrawn, its key gone): a family and a bare pin follow
   // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
   const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
-  const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : null;
+  // On this computer the route is Anthropic: withdrawn there, the same (Codex).
+  const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : mode === "local" && anthropicWithdrawn ? said(anthropicRow.reason) : null;
   // The account's refusal as sent, for a family whose tier is another provider's (no login serves that; Codex).
   return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused, anthropicRefused: pinRefused }, failed: null, own: null, ownKeys: r.ownKeys !== false };
 }
@@ -23267,6 +23268,16 @@ function familyRow(/** @type {string} */ want, /** @type {ProxyCatalog | null | 
   return cat?.route || (m && m.provider !== "anthropic") ? m : undefined;
 }
 
+/** A bare Claude id the route's provider does not list, which another does: the qualified id to write when one is
+ *  usable, else what blocks them (Codex). */
+function notOnRoute(/** @type {string} */ want, /** @type {string} */ full, /** @type {ProxyCatalog} */ cat) {
+  const alts = cat.catalog.filter((x) => x.model.toLowerCase() === full);
+  if (!alts.length) return;
+  const ok = alts.find((x) => x.available);
+  if (ok) throw new Error(`${want} is not served by ${plainText(String(cat.route))} here — write ${ok.id} to run it there`);
+  throw new Error(`${want} is not served by ${plainText(String(cat.route))} here, and ${alts[0].id} is not available${alts[0].blocked ? `: ${alts[0].blocked}` : ""} — pick another with /model`);
+}
+
 /** What refuses a family or a bare Claude pin on its route, whatever its row: the route's refusal, else for a family
  *  the account's, when its tier is another provider's that no login serves (Codex). */
 function routeRefusal(/** @type {string} */ want, /** @type {ProxyCatalog | null | undefined} */ cat) {
@@ -23282,6 +23293,8 @@ function routeRefusal(/** @type {string} */ want, /** @type {ProxyCatalog | null
     return onRouteName(want) ? cat?.refused ?? null : null;
   }
   const tier = familyRuns(fam, cat);
+  // A tier on another provider than the route's (a plan's on this computer) is that provider's name (Codex).
+  if (tier && cat?.route && tier.provider !== cat.route) return (tier.provider === "anthropic" ? cat?.anthropicRefused : cat?.accountRefused) ?? null;
   return cat?.refused ?? (cat?.accountRefused && tier && tier.provider !== "anthropic" ? cat.accountRefused : null);
 }
 
@@ -23332,8 +23345,7 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     const full = `claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`;
     // On a known route a pin is sent there as written (core namedSupplyModel: a bare Claude id stays on the account's
     // provider): one only another provider lists is refused with its qualified id, as its full spelling is (Codex).
-    const elsewhere = cat.route ? cat.catalog.find((x) => x.model.toLowerCase() === full) : undefined;
-    if (elsewhere) throw new Error(`${want} is not served by ${plainText(cat.route)} here — write ${elsewhere.id} to run it there`);
+    if (cat.route) notOnRoute(want, full, cat);
     if (!cat.catalog.some((x) => x.model.toLowerCase() === full)) catalogModel(full, cat);
     return want;
   }
@@ -23347,8 +23359,7 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     if (m) return m.model;
     // Only another provider lists it: the bare id would go to the route's provider, which does not; its qualified id
     // is said instead (Codex).
-    const elsewhere = cat.catalog.find((x) => x.model.toLowerCase() === lower);
-    if (elsewhere) throw new Error(`${want} is not served by ${plainText(cat.route)} here — write ${elsewhere.id} to run it there`);
+    notOnRoute(want, lower, cat);
   }
   const slash = lower.indexOf("/");
   // `kimi/kimi-k2` is `moonshot/kimi-k2`: the provider's other names.
