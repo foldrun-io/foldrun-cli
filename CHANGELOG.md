@@ -12,6 +12,69 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.3.0] — 2026-12-09
+
+### docs
+
+- synced (/model refusals) ([a1be1d7](https://github.com/foldrun-io/foldrun-cli/commit/a1be1d7))
+- synced (/model unsaid route) ([f8612ad](https://github.com/foldrun-io/foldrun-cli/commit/f8612ad))
+- synced (/model saved row, provider blocks) ([3cb8bee](https://github.com/foldrun-io/foldrun-cli/commit/3cb8bee))
+- synced (/model families) ([d87930e](https://github.com/foldrun-io/foldrun-cli/commit/d87930e))
+- synced (/model, Codex r1 on docs) ([b2c365c](https://github.com/foldrun-io/foldrun-cli/commit/b2c365c))
+- synced (/model rows say not usable here) ([e65276a](https://github.com/foldrun-io/foldrun-cli/commit/e65276a))
+- synced (/model's list, foldrun-docs model-list) ([9da3397](https://github.com/foldrun-io/foldrun-cli/commit/9da3397))
+
+### koder
+
+- /model keeps the account's refusal when the platform sends no list, a withdrawn provider's reason on a local row, and a model turned off on its row off for a second opinion (Codex r47) ([b352fc4](https://github.com/foldrun-io/foldrun-cli/commit/b352fc4))
+- /model second finds a pin's provider on its route; /model looks for a refused provider: block with no cloud provider and own keys off (Codex r46) ([3f561a4](https://github.com/foldrun-io/foldrun-cli/commit/3f561a4))
+- /model second keeps a model turned off by name off, and finds the agent's provider from a family as /model's list does (Codex r45) ([4a28cb6](https://github.com/foldrun-io/foldrun-cli/commit/4a28cb6))
+- /model keeps a model the platform turned off by name off on the login, and says the platform's refusal when there is no cloud provider (Codex r44) ([a2b2702](https://github.com/foldrun-io/foldrun-cli/commit/a2b2702))
+- /model's search puts the model typed before a family whose note names it (Codex r43); docs synced ([f74ccf6](https://github.com/foldrun-io/foldrun-cli/commit/f74ccf6))
+- /model second keeps Anthropic withdrawn on this computer too (Codex r42); docs synced ([cf8a0e3](https://github.com/foldrun-io/foldrun-cli/commit/cf8a0e3))
+- /model keeps a subscription's Claude usable on this computer when Anthropic is withdrawn (the operator's credential is not), and a family row says the refusal choosing it meets (Codex r41); docs synced ([de2b4e0](https://github.com/foldrun-io/foldrun-cli/commit/de2b4e0))
+- /model refuses a family on this computer when Anthropic is withdrawn (not a plan tier elsewhere), and suggests a qualified id only when it is usable (Codex r40); docs synced ([08662db](https://github.com/foldrun-io/foldrun-cli/commit/08662db))
+- /model refuses a short pin only another provider lists on a known route, with its qualified id; Anthropic withdrawn is not lifted by a login or the operator's credential (Codex r39) ([773c171](https://github.com/foldrun-io/foldrun-cli/commit/773c171))
+- /model refuses a bare full Claude id only another provider lists, with its qualified id; /model second keeps a row for the one set when the list lacks it (Codex r38) ([3b3eb2f](https://github.com/foldrun-io/foldrun-cli/commit/3b3eb2f))
+- /model keeps the picker's checked answer when a later read of the inherited provider: block cannot tell (Codex r37) ([045712b](https://github.com/foldrun-io/foldrun-cli/commit/045712b))
+- /model second takes the login pool only where own keys are off, and keeps None when nothing can replace the one set (Codex r36) ([88dcd18](https://github.com/foldrun-io/foldrun-cli/commit/88dcd18))
+- /model second reads the API's availability where it is sent; a full Claude id is saved as the platform spells it (Codex r35) ([52b128f](https://github.com/foldrun-io/foldrun-cli/commit/52b128f))
+- /model second needs the key on the operator's credential, and quotes a payer only where the key serves (Codex r34) ([36ebe33](https://github.com/foldrun-io/foldrun-cli/commit/36ebe33))
+- /model second keeps the login's Claude (metered) and shows the API's payer only; a qualified name on a withdrawn route's provider is refused with no row (Codex r33) ([3e171e2](https://github.com/foldrun-io/foldrun-cli/commit/3e171e2))
+- /model resolves a bare name another provider lists before the route's refusal; a second opinion keeps the key's payer and takes the account's refusal on the login's rows (Codex r32) ([0f883fc](https://github.com/foldrun-io/foldrun-cli/commit/0f883fc))
+- /model reads one refusal for a name on every path (route, provider, account), and a second opinion counts the login's rows by their key (Codex r31); docs synced ([eb9c6eb](https://github.com/foldrun-io/foldrun-cli/commit/eb9c6eb))
+- /model reads an install that is not foldrun's own from the platform's words, refuses a qualified Anthropic name on refused keys with no list, and keeps a listed row's own reason when chosen (Codex r30); docs synced ([5a5b8d5](https://github.com/foldrun-io/foldrun-cli/commit/5a5b8d5))
+- /model refuses the operator's Claude with the account on foldrun's own platform, and a name on another provider with an empty list (Codex r29); docs synced ([bd4d202](https://github.com/foldrun-io/foldrun-cli/commit/bd4d202))
+- /model counts every call from this computer as on foldrun's keys but a login or operator credential with own keys off, and says a route's refusal on a saved bare name (Codex r28); docs synced ([e702c84](https://github.com/foldrun-io/foldrun-cli/commit/e702c84))
+- /model keeps the operator's credential off foldrun's refusal, and Enter on a saved name checks only its route's refusal (Codex r27); docs synced ([91fae52](https://github.com/foldrun-io/foldrun-cli/commit/91fae52))
+- /model treats the operator's credential as the login from this computer, and refuses a refused account's family whose tier is another provider's (Codex r26); docs synced ([eef0e9d](https://github.com/foldrun-io/foldrun-cli/commit/eef0e9d))
+- /model on this computer checks pins and plan families on Anthropic's effective row, keeps claude-opus-5-5 on the route as opus-5.5, and puts the way out first when the list fails (Codex r25); docs synced ([9fe7569](https://github.com/foldrun-io/foldrun-cli/commit/9fe7569))
+- /model takes the login on this computer only where own keys are off, treats claude-opus-5-5 with no provider as a pin on the route, and says a family's route refusal first (Codex r24); docs synced ([88dfeca](https://github.com/foldrun-io/foldrun-cli/commit/88dfeca))
+- Enter on a saved pin or family checks a refused route even when it has a row (Codex r23); docs synced ([60d69fc](https://github.com/foldrun-io/foldrun-cli/commit/60d69fc))
+- /model keeps Claude usable on a subscription on this computer whatever api.available says, and a bare pin on a refused route is refused whatever its row (Codex r22); docs synced ([79b3d64](https://github.com/foldrun-io/foldrun-cli/commit/79b3d64))
+- /model reads a plan's tier on another provider on this computer, and Enter on a saved pin or family checks only a known refusal (Codex r21); docs synced ([bc47c44](https://github.com/foldrun-io/foldrun-cli/commit/bc47c44))
+- /model refuses a family on this computer when the whole account is refused, and says an unreadable inherited provider: block on the typed path (Codex r20); docs synced ([2bab173](https://github.com/foldrun-io/foldrun-cli/commit/2bab173))
+- /model refuses a pin on a refused route with no row, says it on the saved pin's row, keeps a blocked row's provider reason (Codex r19); docs synced ([15a64d4](https://github.com/foldrun-io/foldrun-cli/commit/15a64d4))
+- /model follows the platform's routes: only a subscription keeps Claude off refused keys, a withdrawn account provider refuses families and pins, the project's empty provider: masks the account's, the save check starts from the list (Codex r18) ([5d40aab](https://github.com/foldrun-io/foldrun-cli/commit/5d40aab))
+- /model refuses Anthropic's models when Anthropic is the account's cloud supply, and says a refused route on a family row and on Enter on a saved family (Codex r17) ([ac1e1c9](https://github.com/foldrun-io/foldrun-cli/commit/ac1e1c9))
+- /model puts the account's refusal on the platform's keys only (not Anthropic's, which a login may serve), on a family on that route, and on a saved pin when Enter is pressed (Codex r16) ([21fcf23](https://github.com/foldrun-io/foldrun-cli/commit/21fcf23))
+- /model refuses a pin when the account is refused, reads a qualified tier once, an empty provider: as none (Codex r15) ([da496ab](https://github.com/foldrun-io/foldrun-cli/commit/da496ab))
+- /model reads the source endpoint's 400 file not found as a missing AGENTS.md; Enter on a saved family here is the gateway's, as typed (Codex r14) ([01532f3](https://github.com/foldrun-io/foldrun-cli/commit/01532f3))
+- /model here takes availability and payer from the platform's api fields only; Enter on the saved model checks the row the list showed (Codex r13) ([2f9e785](https://github.com/foldrun-io/foldrun-cli/commit/2f9e785))
+- /model keeps a subscriber's Claude usable on its login here, checks Enter on the saved model, says an own block refused when typed (Codex r12) ([4318ee6](https://github.com/foldrun-io/foldrun-cli/commit/4318ee6))
+- /model reads frontmatter as the runner does (a bare ---, past a BOM), leaves a subscriber's Claude on its login here too, a row's provider id when it has no title (Codex r11) ([031d4fd](https://github.com/foldrun-io/foldrun-cli/commit/031d4fd))
+- /model reads the project's project.md when it has no AGENTS.md, frontmatter behind a BOM or ---yaml, and says no cloud provider for a family too (Codex r10) ([abca385](https://github.com/foldrun-io/foldrun-cli/commit/abca385))
+- /model prices a partial long-prompt card without failing, keeps the own-key policy on any route, says no cloud provider for a family too (Codex r9) ([764e6cc](https://github.com/foldrun-io/foldrun-cli/commit/764e6cc))
+- /model matches the platform's own id first, says an unknown route unchecked, a local family only what it runs (Codex r8) ([cdec6b0](https://github.com/foldrun-io/foldrun-cli/commit/cdec6b0))
+- /model leaves a local family to the gateway, checks a pin on its route, keeps the own-key policy on the platform's key, says no payer when coverage is unsaid (Codex r7) ([4bf22f8](https://github.com/foldrun-io/foldrun-cli/commit/4bf22f8))
+- /model reads a bare name's prefix as the runner does, checks an agent's own block on any own key, the second list prices only when sent and says who pays in the list's words (Codex r6) ([6a65473](https://github.com/foldrun-io/foldrun-cli/commit/6a65473))
+- /model quotes a saved bare name only on its route, no cloud payer for a turn here, an unsaid route checks nothing, /resume searched as before (Codex r5) ([f806c4f](https://github.com/foldrun-io/foldrun-cli/commit/f806c4f))
+- /model says own keys off, reads an unread agent file as cannot tell, keeps bare Claude ids on their route, leaves partial rows out (Codex r4) ([019b768](https://github.com/foldrun-io/foldrun-cli/commit/019b768))
+- /model reads an answer of any shape without failing, quotes a pin only on its route, says no cloud provider as the account's default (Codex r3) ([70a8705](https://github.com/foldrun-io/foldrun-cli/commit/70a8705))
+- /model resolves families as the runner does, applies the account's refusal, checks a family's known model, says an unreadable provider block apart, a pin's row with its model's price (Codex r2) ([0284b96](https://github.com/foldrun-io/foldrun-cli/commit/0284b96))
+- /model's list says not usable on the row, the price on its own line, nothing runs here when so (Codex r1) ([ccda89c](https://github.com/foldrun-io/foldrun-cli/commit/ccda89c))
+- /model lists every model foldrun has turned on, who pays and what blocks it ([2f4126a](https://github.com/foldrun-io/foldrun-cli/commit/2f4126a))
+
 ## [54.2.0] — 2026-12-09
 
 ### docs
