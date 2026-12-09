@@ -23108,7 +23108,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // Only an account on its subscription sends Claude to its login (platform onSubscription, which an explicitly chosen
   // supply provider turns off; modelSupplyFor): every other call, Anthropic's too, is on the refused keys (Codex).
   const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || r.runsOn !== "subscription";
-  if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (m.reason ?? refused) } : m));
+  if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (said(m.reason) ?? (mode === "local" ? null : providerReason[m.provider]) ?? refused) } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
     available: m.available === true,
@@ -23221,6 +23221,8 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     if (m && !m.available) throw new Error(`${want.toLowerCase()} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     return want.toLowerCase();
   }
+  // A pin on a refused route is refused with no price row too, as its family is (Codex).
+  if (PINNED_FAMILY.test(want) && cat?.refused && !catalogEntry(want, cat)) throw new Error(`${want} is not available here: ${cat.refused} — pick another with /model`);
   if (!cat?.catalog.length) return want;
   // A short pin is checked as the full id it runs as, the same answer as
   // claude-opus-5-5 typed out; kept as the person wrote it.
@@ -23541,7 +23543,7 @@ export function modelRows(now, cat) {
   // A pin (opus-5.5) shows the row of the model it runs as, its price, payer and reason, under its own spelling (Codex).
   const entry = catalogEntry(tick, cat);
   const meta = entry ? row(entry) : null;
-  const own = listed.some((x) => x.v === tick) ? [] : [meta ? { ...meta, v: tick, name: plainText(shortModel(tick)), note: `this agent's model · ${meta.note}` } : { v: tick, name: plainText(shortModel(tick)), note: "this agent's model" }];
+  const own = listed.some((x) => x.v === tick) ? [] : [meta ? { ...meta, v: tick, name: plainText(shortModel(tick)), note: `this agent's model · ${meta.note}` } : { v: tick, name: plainText(shortModel(tick)), note: PINNED_FAMILY.test(tick) && cat?.refused ? `this agent's model · not usable here: ${cat.refused}` : "this agent's model" }];
   const fold = unavailable.length ? [{ v: UNAVAILABLE_ROW, name: `Unavailable here (${unavailable.length})`, note: "turned on, but not usable here; Enter lists them" }] : [];
   return { choices: [...own, ...listed, ...fold], unavailable, search: [...own, ...listed, ...unavailable.filter((x) => x.v !== tick)], tick };
 }

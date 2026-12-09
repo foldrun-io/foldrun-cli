@@ -1388,6 +1388,13 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.throws(() => catalogModel("opus-5.5", down), /deepseek is withdrawn/);
   assert.match(modelRows("haiku", down).choices.find((x: any) => x.v === "sonnet")!.note, /not usable here: deepseek is withdrawn/);
   assert.equal(catalogModel("anthropic/claude-mid", down), "anthropic/claude-mid");
+  // Codex r19: a saved pin with no row says the route's refusal; an empty list still refuses a pin on it; a row
+  // already blocked keeps its provider's reason under an account refusal.
+  assert.equal(modelRows("opus-5.5", down).choices[0]!.note, "this agent's model · not usable here: deepseek is withdrawn");
+  const empty = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, catalog: [], providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }] } }, "cloud").cat!;
+  assert.throws(() => catalogModel("opus-5.5", empty), /opus-5.5 is not available here: deepseek is withdrawn/);
+  const both = modelListFrom({ ...withDs, foldrunModels: { ...withDs.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }], catalog: [row("deepseek", "deepseek-chat", { available: false })] } }, "cloud").cat!;
+  assert.equal(both.catalog[0]!.blocked, "deepseek is withdrawn");
   assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
   // A family on the refused supply: refused too, whatever its row (Codex).
   assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);
