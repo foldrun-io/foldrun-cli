@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.9.3] — 2026-12-09
+
+- fix(cli): a busy start is refused as not started, and Ctrl-C ends a busy wait at once (FOL-477 review) ([084aaf3](https://github.com/foldrun-io/foldrun-cli/commit/084aaf3))
+- fix(cli): a busy door's error names the server's time and no longer claims a wait that did not happen (FOL-477 review) ([65073d8](https://github.com/foldrun-io/foldrun-cli/commit/65073d8))
+- fix(cli): a busy door's Retry-After is waited as sent, and the retry test checks the body and the key (FOL-477 review) ([35c95d4](https://github.com/foldrun-io/foldrun-cli/commit/35c95d4))
+
 ## [53.9.2] — 2026-12-09
 
 ### docs
