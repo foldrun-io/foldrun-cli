@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.0.0] — 2026-12-09
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 48.0.0, a new major. (418457d)
+
+### deps
+
+- @foldrun/core 48.0.0 ([418457d](https://github.com/foldrun-io/foldrun-cli/commit/418457d))
+
 ## [53.10.1] — 2026-12-09
 
 ### docs
