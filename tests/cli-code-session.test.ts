@@ -1193,7 +1193,8 @@ test("/model in the cloud on a key that cannot read the account's AGENTS.md: can
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/model my-private-deployment\r");
-    at = await t.until(/my-private-deployment from your next message/, at);
+    // Said before the name is kept, as the list says it (Codex r20).
+    at = await t.until(/its own provider: block could not be read: my-private-deployment is kept as typed, not checked[\s\S]*my-private-deployment from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: my-private-deployment$/m);
     // The list says it could not tell, never that the agent has a provider: block (Codex).
     at = await alone(t, "/model", at);
@@ -1395,6 +1396,10 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.throws(() => catalogModel("opus-5.5", empty), /opus-5.5 is not available here: deepseek is withdrawn/);
   const both = modelListFrom({ ...withDs, foldrunModels: { ...withDs.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }], catalog: [row("deepseek", "deepseek-chat", { available: false })] } }, "cloud").cat!;
   assert.equal(both.catalog[0]!.blocked, "deepseek is withdrawn");
+  // Codex r20: on this computer an account refused is refused for a family too, its row saying so.
+  const localRefused = modelListFrom(refused, "local").cat!;
+  assert.throws(() => catalogModel("opus", localRefused), /opus is not available here: foldrun's models are paused/);
+  assert.match(modelRows("sonnet", localRefused).choices.find((x: any) => x.v === "opus")!.note, /not usable here: foldrun's models are paused/);
   assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
   // A family on the refused supply: refused too, whatever its row (Codex).
   assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);

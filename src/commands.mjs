@@ -22933,7 +22933,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
     const saved = picked && picked === now && !(MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) && !cat?.route) ? catalogEntry(now, cat) : undefined;
     // A saved pin with no row, or a family on a refused route: checked as typing it would be (Codex).
-    if (picked && picked === now && !saved && (PINNED_FAMILY.test(now) || (cat?.route && MODEL_CHOICES.some((x) => x.v === now.toLowerCase())))) catalogModel(now, cat);
+    if (picked && picked === now && !saved && (PINNED_FAMILY.test(now) || ((cat?.route || cat?.refused) && MODEL_CHOICES.some((x) => x.v === now.toLowerCase())))) catalogModel(now, cat);
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
@@ -22972,6 +22972,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
   if (typedBlock !== "no") cat = null;
   // The agent's own block refused (own keys off): said on the typed path too, as the list says it (Codex).
   if (typedBlock === "yes" && list.ownKeys === false) console.log(`  ${c.dim("this agent's own provider: block is refused: own keys are off here")}`);
+  // Not to be told (a key that cannot read the inherited file): said, as the list says it, before a name is kept (Codex).
+  else if (typedBlock === "unknown") console.log(`  ${c.dim(`its own provider: block could not be read: ${plainText(want)} is kept as typed, not checked`)}`);
   want = catalogModel(want, cat);
   // Typed with no list to check it against: said, so a name the platform will refuse is not a surprise (9 Dec 2026).
   // No cloud provider at all is said for a family too: no name can run then (Codex).
@@ -23217,7 +23219,8 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     // availability is about (a signed-in login), so the gateway decides there (Codex).
     const m = cat?.route ? catalogEntry(want, cat) : undefined;
     // Refused to the account on the route a family takes (the account's supply): said, whatever its row (Codex).
-    if (cat?.route && cat.refused) throw new Error(`${want.toLowerCase()} is not available here: ${cat.refused} — pick another with /model`);
+    // On this computer too: the account's refusal is not one model's, so it waits for no gateway to resolve the family (Codex).
+    if (cat?.refused) throw new Error(`${want.toLowerCase()} is not available here: ${cat.refused} — pick another with /model`);
     if (m && !m.available) throw new Error(`${want.toLowerCase()} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     return want.toLowerCase();
   }
@@ -23525,7 +23528,7 @@ export function modelRows(now, cat) {
     // availability and payer are the model row's, not the family's, so only what it runs is said (Codex).
     const sure = Boolean(cat?.route);
     // The account refused on the route the family takes: said with no row too, as /model <family> refuses it (Codex).
-    const routeRefused = sure && cat?.refused ? cat.refused : null;
+    const routeRefused = cat?.refused ?? null;
     const blocked = sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : routeRefused ? `not usable here: ${routeRefused}` : "";
     return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", sure ? m?.payer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
   });
