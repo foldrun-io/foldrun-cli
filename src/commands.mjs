@@ -23003,7 +23003,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
  * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string }} CatalogModel
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
- * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined> }} ProxyCatalog
+ * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null }} ProxyCatalog
  * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean }} ModelList
  *   `cat` null: no list to check names against (`failed` says why it could not be read; `own` that the turn's names go
  *   to the account's own provider key as written).
@@ -23042,7 +23042,12 @@ export async function modelListOf(/** @type {any} */ url, /** @type {any} */ fla
   } catch (err) {
     return { cat: null, failed: rowText(explain(err)), own: null };
   }
-  return modelListFrom(r, mode, onPlan);
+  // An answer of a shape this CLI cannot read is a list that could not be read, never a failed /model (Codex).
+  try {
+    return modelListFrom(r, mode, onPlan);
+  } catch {
+    return { cat: null, failed: "the platform's model list is not in a shape this koder reads", own: null };
+  }
 }
 
 /** Text for one screen row: plain, every run of white space (a line break too) one space. */
@@ -23058,7 +23063,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: names go to it unchecked" };
     if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked" };
     // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex).
-    return { cat: null, failed: null, own: "the platform says nothing runs this account's models in the cloud now: a turn there would be refused", none: true };
+    return { cat: null, failed: null, own: "this account has no cloud provider; only an agent's own provider: block runs", none: true };
   }
   if (!fm || !Array.isArray(rows)) return { cat: null, failed: "the platform sent no model list", own: null };
   // One row each: a reason with a line break in it would draw past the rows the picker counts (Codex).
@@ -23090,13 +23095,16 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // plan (the engine is given it then: PLAN_TIERS); else Claude's tiers.
   if (mode === "local") Object.assign(tiers, onPlan && fm.codeTiers && typeof fm.codeTiers === "object" ? fm.codeTiers : {});
   else if (r.runsOn === "foldrun" && typeof r.supply === "string") {
-    const p = (fm.providers ?? []).find((/** @type {any} */ x) => x?.name === r.supply);
+    const p = (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply);
     for (const [t, m] of Object.entries(p?.tiers ?? {})) if (typeof m === "string") tiers[t] = { id: `${r.supply}/${m}`, provider: r.supply, model: m };
     // Each family as the runner resolves it (core supplyFamilyModels): its own id first, else its tier's, so
     // opus is quoted at what `opus=` names, not `max`, and fable at `fable=` or `max` (Codex).
     for (const [f, t] of Object.entries(SUPPLY_TIER_OF_FAMILY)) if (!tiers[f] && tiers[t]) tiers[f] = tiers[t];
   }
-  return { cat: { catalog, tiers }, failed: null, own: null };
+  // The provider a bare Claude pin (opus-5.5) runs on: the account's supply in the cloud, Anthropic on its
+  // subscription; on this computer it cannot be told here, so a pin's row quotes nothing (Codex).
+  const route = mode === "local" ? null : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
+  return { cat: { catalog, tiers, route }, failed: null, own: null };
 }
 
 /** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
@@ -23117,7 +23125,12 @@ function catalogEntry(/** @type {string} */ want, /** @type {ProxyCatalog | null
     return runs ? catalog.find((m) => m.id === runs.id) : undefined;
   }
   const pin = PINNED_FAMILY.exec(want);
-  if (pin) return catalogEntry(`claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`, cat);
+  if (pin) {
+    // A bare pin stays on the route's provider; no known route, no row to quote.
+    const route = cat?.route;
+    const full = `claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`;
+    return route ? catalog.find((m) => m.provider === route && m.model.toLowerCase() === full) : undefined;
+  }
   const lower = want.toLowerCase();
   const slash = lower.indexOf("/");
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;

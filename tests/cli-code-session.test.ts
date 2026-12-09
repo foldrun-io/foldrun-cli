@@ -1198,7 +1198,7 @@ test("modelListFrom: who pays and what blocks a model, only in the platform's wo
   const none = modelListFrom({ runsOn: "none", foldrunModels: answer.foldrunModels }, "cloud");
   assert.equal(none.cat, null);
   assert.equal(none.none, true);
-  assert.match(String(none.own), /nothing runs this account's models in the cloud now/);
+  assert.match(String(none.own), /this account has no cloud provider; only an agent's own provider: block runs/, "the account's default, an agent's own block aside (Codex)");
   // An answer with no runsOn at all is read as a list (or its absence), not as an own key (Codex).
   assert.ok(modelListFrom({ foldrunModels: answer.foldrunModels }, "cloud").cat);
 });
@@ -1281,9 +1281,26 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.ok(rc.catalog.every((m: any) => !m.available && m.blocked === "foldrun's models are paused for this account"));
   assert.throws(() => catalogModel("anthropic/claude-mid", rc), /paused for this account/);
   assert.ok(modelListFrom(refused, "local").cat!.catalog.every((m: any) => !m.available), "through the API too");
+  // A bare pin stays on the account's supply: on DeepSeek, Anthropic's price is not quoted for opus-5.5 (Codex).
+  const onDeepseek = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
+  assert.equal(modelRows("opus-5.5", onDeepseek).choices[0]!.note, "this agent's model");
+  assert.equal(modelRows("opus-5.5", modelListFrom(answer, "local").cat!).choices[0]!.note, "this agent's model", "on this computer the route cannot be told");
   // Claude on the account's subscription is not that route: untouched.
   const sub = modelListFrom({ ...refused, runsOn: "subscription" }, "cloud").cat!;
   assert.equal(sub.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+});
+
+test("modelListOf: an answer of an unexpected shape never fails /model (Codex)", async () => {
+  const { modelListOf } = await import("../src/commands.mjs");
+  const s = await serve({ ["GET /v1/account/model"]: () => ({ runsOn: "foldrun", supply: "deepseek", foldrunModels: { providers: { deepseek: {} }, catalog: [{ id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat", available: true }] } }) });
+  try {
+    const list = await modelListOf(s.url, { token: "k" }, "cloud");
+    // providers not a list: read past, the catalogue still offered, nothing thrown.
+    assert.equal(list.failed, null);
+    assert.equal(list.cat!.catalog.length, 1);
+  } finally {
+    s.close();
+  }
 });
 
 test("catalogModel refuses a model not usable here with what blocks it, for a typed name and a chosen row alike", async () => {
