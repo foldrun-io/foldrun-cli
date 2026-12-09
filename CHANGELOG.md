@@ -12,6 +12,41 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.2.0] — 2026-12-09
+
+### docs
+
+- synced (runs: /theme in the shared session) ([553e374](https://github.com/foldrun-io/foldrun-cli/commit/553e374))
+- synced (/theme in the shared session) ([34bd3f3](https://github.com/foldrun-io/foldrun-cli/commit/34bd3f3))
+- synced (/theme during a turn) ([09b8eb3](https://github.com/foldrun-io/foldrun-cli/commit/09b8eb3))
+
+### koder
+
+- a list clears only the rows it drew: a terminal that clips on resize keeps the conversation above (Codex r22) ([05da435](https://github.com/foldrun-io/foldrun-cli/commit/05da435))
+- a list clears the rows its last frame takes at the current width, so a pane narrowed while it is open leaves nothing behind (Codex r21) ([f051c2e](https://github.com/foldrun-io/foldrun-cli/commit/f051c2e))
+- no /theme list on TERM=dumb, which cannot redraw it; the box sample painted by the live box's painter (Codex r20) ([608649c](https://github.com/foldrun-io/foldrun-cli/commit/608649c))
+- one width for a list and its sample, the narrower of the screen's and COLUMNS; the box sample painted as the live box (Codex r19) ([ead0ed4](https://github.com/foldrun-io/foldrun-cli/commit/ead0ed4))
+- /theme's sample laid out at one width, the narrower of the prompt's and the list's (Codex r18) ([74db4fa](https://github.com/foldrun-io/foldrun-cli/commit/74db4fa))
+- /theme's sample shown only when it fits the narrower of the list's and its own width (Codex r17) ([b3f4469](https://github.com/foldrun-io/foldrun-cli/commit/b3f4469))
+- lists keep their width as before (a pty reporting 0 columns: 80), so /resume's search line is cut as it was; the sample is cut to it ([dda2b65](https://github.com/foldrun-io/foldrun-cli/commit/dda2b65))
+- no /theme sample on TERM=dumb, which cannot erase it; the test unsets FOLDRUN_NO_TICKER (Codex r16) ([234b4d8](https://github.com/foldrun-io/foldrun-cli/commit/234b4d8))
+- /theme's box sample is laid out as the live box, with the last message; no ticker, no working line in the sample (Codex r15) ([e9a7377](https://github.com/foldrun-io/foldrun-cli/commit/e9a7377))
+- TERM=dumb's no bell is for questions only; the box's fallback names the status line's own minimum width (Codex r14) ([a5e0749](https://github.com/foldrun-io/foldrun-cli/commit/a5e0749))
+- Enter on the theme in use rechecks the saved theme; the box row's note with the status line off; the shared-window bell refusal tested on a terminal (Codex r13) ([727d264](https://github.com/foldrun-io/foldrun-cli/commit/727d264))
+- /theme's sample wraps at the narrower of the transcript and the list's screen, never hidden (Codex r12) ([13bf998](https://github.com/foldrun-io/foldrun-cli/commit/13bf998))
+- Enter on the band in use rechecks the saved band; the sample's message at the transcript's width; /status bell in a shared window refused at once (Codex r11) ([030f0ff](https://github.com/foldrun-io/foldrun-cli/commit/030f0ff))
+- Enter on the accent in use compares colours, not spellings; the sound sample on TERM=dumb says no bell rings (Codex r10) ([c959cb5](https://github.com/foldrun-io/foldrun-cli/commit/c959cb5))
+- one width for a list and its sample; Enter on the accent in use keeps it unless it is the one kept; a test waits for its frames (Codex r9) ([6cb4645](https://github.com/foldrun-io/foldrun-cli/commit/6cb4645))
+- an empty KODER_ACCENT counts as set; /theme box says what a narrow terminal shows with the status line off (Codex r8) ([650ca1d](https://github.com/foldrun-io/foldrun-cli/commit/650ca1d))
+- Enter saves an accent KODER_ACCENT alone holds; no job rows in the sample on TERM=dumb; test isolated (Codex r7) ([6885f23](https://github.com/foldrun-io/foldrun-cli/commit/6885f23))
+- /theme jobs reaches the running turn at once; the sample uses the prompt's width and shows nothing under it on TERM=dumb (Codex r6) ([a88ee3d](https://github.com/foldrun-io/foldrun-cli/commit/a88ee3d))
+- /theme's sample wraps the status line as it is drawn, and shows no band on TERM=dumb (Codex r5) ([502b1c3](https://github.com/foldrun-io/foldrun-cli/commit/502b1c3))
+- /theme's job rows fit the screen with their indent; docs synced (Codex r4) ([df4d9ae](https://github.com/foldrun-io/foldrun-cli/commit/df4d9ae))
+- /theme's sample draws the box, the status line and the job rows (Codex r3) ([3d996e3](https://github.com/foldrun-io/foldrun-cli/commit/3d996e3))
+- /theme's sample says it as it will be; colour lists unnumbered (Codex r2) ([748c02c](https://github.com/foldrun-io/foldrun-cli/commit/748c02c))
+- /theme's colour lists keep your own colour, end on Enter, fit short screens (Codex r1) ([1593eb4](https://github.com/foldrun-io/foldrun-cli/commit/1593eb4))
+- /theme is how koder looks and sounds, previewed as you move ([88226b9](https://github.com/foldrun-io/foldrun-cli/commit/88226b9))
+
 ## [54.1.0] — 2026-12-09
 
 ### docs
