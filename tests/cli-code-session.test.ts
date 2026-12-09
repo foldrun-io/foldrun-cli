@@ -1538,6 +1538,11 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   const subKey = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: keyOn }, "local").cat!.catalog[0]!;
   assert.equal(subKey.secondPayer, "pay as you go");
   assert.equal(subKey.secondAvailable ?? subKey.available, true);
+  // Codex r34: on the operator's credential a second opinion needs the key; a payer is quoted only where the key serves.
+  const opSecond = modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: apiOff }, "local").cat!.catalog[0]!;
+  assert.equal(opSecond.available, true);
+  assert.equal(opSecond.secondAvailable, false);
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...apiOff, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: true } })] } }, "local").cat!.catalog[0]!.secondPayer, null);
   // In the cloud too a second opinion's payer is the API's, not the steps' (Codex r33).
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { covered: true, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondPayer, "pay as you go");
   // A qualified name on the withdrawn route's own provider is refused with no row (Codex r33).
