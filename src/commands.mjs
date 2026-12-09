@@ -22919,12 +22919,13 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // An agent with a provider: block of its own — in its file, or inherited
     // from its project's or the account's AGENTS.md — runs on it in the
     // cloud: its names are its endpoint's, not the proxy's (Codex review).
-    const block = s?.mode !== "local" && cat ? await ownProviderBlock(url, flags, ws, String(cur?.content ?? "")) : "no";
+    // The agent's own file unread is "cannot tell" too, never an empty file (Codex).
+    const block = s?.mode !== "local" && cat ? (cur ? await ownProviderBlock(url, flags, ws, String(cur.content ?? "")) : "unknown") : "no";
     if (block !== "no") {
       cat = null;
       // Said apart: a block that is there, and one that could not be read (a key scoped to projects, a file that does
-      // not parse), where the name is only kept unchecked (Codex).
-      about = block === "yes" ? "this agent has its own provider: block: names go to it unchecked" : "its own provider: block could not be read: names are kept unchecked";
+      // not parse), where the name is only kept unchecked (Codex); and a block own keys being off refuses (ownKeys).
+      about = block === "yes" ? (list.ownKeys === false ? "this agent's own provider: block is refused: own keys are off here" : "this agent has its own provider: block: names go to it unchecked") : "its own provider: block could not be read: names are kept unchecked";
     }
     const picked = await pickModel(now, cat, about);
     if (!picked || picked === now) {
@@ -23004,7 +23005,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
  * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null }} ProxyCatalog
- * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean }} ModelList
+ * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean, ownKeys?: boolean }} ModelList
  *   `cat` null: no list to check names against (`failed` says why it could not be read; `own` that the turn's names go
  *   to the account's own provider key as written).
  */
@@ -23062,8 +23063,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") {
     if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: names go to it unchecked" };
     if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked" };
-    // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex).
-    return { cat: null, failed: null, own: "this account has no cloud provider; only an agent's own provider: block runs", none: true };
+    // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex),
+    // unless the agent brings a provider: block of its own and own keys are allowed (ownKeys).
+    return { cat: null, failed: null, own: r.ownKeys === false ? "this account has no cloud provider now: its cloud turns fail whatever the model" : "this account has no cloud provider; only an agent's own provider: block runs", none: true, ownKeys: r.ownKeys !== false };
   }
   if (!fm || !Array.isArray(rows)) return { cat: null, failed: "the platform sent no model list", own: null };
   // One row each: a reason with a line break in it would draw past the rows the picker counts (Codex).
@@ -23071,7 +23073,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   /** @type {Record<string, string | null>} */
   const providerReason = Object.fromEntries((Array.isArray(fm.providers) ? fm.providers : []).filter((/** @type {any} */ p) => p && typeof p.name === "string").map((/** @type {any} */ p) => [p.name, said(p.reason)]));
   /** @type {CatalogModel[]} */
-  let catalog = rows.filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id));
+  // A row is read only with the fields the list uses (an id and its model's name), so a partial row is left out, never thrown on (Codex).
+  let catalog = rows.filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id) && typeof m.model === "string" && typeof m.provider === "string");
   // On this computer a turn goes through foldrun's API with the account's
   // key: what that pays for and reaches, not the cloud steps' logins.
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
@@ -23104,7 +23107,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // The provider a bare Claude pin (opus-5.5) runs on: the account's supply in the cloud, Anthropic on its
   // subscription; on this computer it cannot be told here, so a pin's row quotes nothing (Codex).
   const route = mode === "local" ? null : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
-  return { cat: { catalog, tiers, route }, failed: null, own: null };
+  return { cat: { catalog, tiers, route }, failed: null, own: null, ownKeys: r.ownKeys !== false };
 }
 
 /** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
@@ -23136,6 +23139,8 @@ function catalogEntry(/** @type {string} */ want, /** @type {ProxyCatalog | null
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;
   const exact = catalog.find((m) => m.id.toLowerCase() === asked);
   if (exact || slash > 0) return exact;
+  // A bare Claude id stays on the route's provider, as a pin does (Codex); anthropic/claude-… is Anthropic's.
+  if (/^claude-/.test(lower)) return cat?.route ? catalog.find((m) => m.provider === cat.route && m.model.toLowerCase() === lower) : undefined;
   const bare = catalog.filter((m) => m.model.toLowerCase() === lower);
   return bare.length === 1 ? bare[0] : undefined;
 }

@@ -1285,6 +1285,18 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   const onDeepseek = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
   assert.equal(modelRows("opus-5.5", onDeepseek).choices[0]!.note, "this agent's model");
   assert.equal(modelRows("opus-5.5", modelListFrom(answer, "local").cat!).choices[0]!.note, "this agent's model", "on this computer the route cannot be told");
+  // The same for the full bare id; anthropic/… is Anthropic's (Codex).
+  assert.equal(modelRows("claude-opus-5-5", onDeepseek).choices[0]!.note, "this agent's model");
+  const qualified = modelRows("anthropic/claude-opus-5-5", onDeepseek);
+  assert.equal(qualified.tick, "anthropic/claude-opus-5-5");
+  assert.match(qualified.choices.find((x: any) => x.v === qualified.tick)!.note, /^anthropic · plan credit/);
+  // A row without its model's name is left out, never thrown on (Codex).
+  const partial = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [...answer.foldrunModels.catalog, { id: "x/y", provider: "x" }] } }, "cloud").cat!;
+  assert.equal(partial.catalog.some((m: any) => m.id === "x/y"), false);
+  assert.doesNotThrow(() => modelRows("some-unlisted-name", partial));
+  // Own keys off: no cloud provider means turns fail whatever the model; an own block cannot help (Codex).
+  assert.match(String(modelListFrom({ runsOn: "none", ownKeys: false }, "cloud").own), /its cloud turns fail whatever the model/);
+  assert.equal(modelListFrom({ ...answer, ownKeys: false }, "cloud").ownKeys, false);
   // Claude on the account's subscription is not that route: untouched.
   const sub = modelListFrom({ ...refused, runsOn: "subscription" }, "cloud").cat!;
   assert.equal(sub.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
