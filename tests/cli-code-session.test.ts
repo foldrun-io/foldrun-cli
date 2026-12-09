@@ -1543,6 +1543,11 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(opSecond.available, true);
   assert.equal(opSecond.secondAvailable, false);
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...apiOff, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: true } })] } }, "local").cat!.catalog[0]!.secondPayer, null);
+  // Codex r35: in the cloud a second opinion is the API's to serve (a key with no tier map); a full id keeps the
+  // platform's spelling.
+  assert.equal(modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [row("deepseek", "deepseek-chat", { available: false, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondAvailable, true);
+  const dsCloudRow = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [row("deepseek", "claude-opus-5-5")] } }, "cloud").cat!;
+  assert.equal(catalogModel("CLAUDE-OPUS-5-5", dsCloudRow), "claude-opus-5-5");
   // In the cloud too a second opinion's payer is the API's, not the steps' (Codex r33).
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { covered: true, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondPayer, "pay as you go");
   // A qualified name on the withdrawn route's own provider is refused with no row (Codex r33).

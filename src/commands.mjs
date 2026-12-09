@@ -23101,7 +23101,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   let catalog = rows.filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id) && typeof m.model === "string" && typeof m.provider === "string");
   // Who pays for a second opinion: a metered call through the API, so the API's payer only, never the steps', and
   // only where that key serves it (otherwise a login pool's metered call, whose payer is not sent; Codex).
-  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
+  // And whether one can be had: the API's word where it gives one (a key serves a named model with no tier map), a
+  // subscriber's Claude on the login pool too; else the row's own (Codex).
+  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && m.provider === "anthropic") } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
   // On this computer a turn goes through foldrun's API with the account's
   // key: what that pays for and reaches, not the cloud steps' logins.
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
@@ -23327,7 +23329,9 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
   if (onRoutePin(want) && cat.route) {
     const m = cat.catalog.find((x) => x.provider === cat.route && x.model.toLowerCase() === lower);
     if (m && !m.available) throw new Error(`${want} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
-    if (m || cat.catalog.some((x) => x.model.toLowerCase() === lower)) return want;
+    // Written as the platform spells it: a full Claude id goes to the provider as written (core resolveModel; Codex).
+    const spelt = m ?? cat.catalog.find((x) => x.model.toLowerCase() === lower);
+    if (spelt) return spelt.model;
   }
   const slash = lower.indexOf("/");
   // `kimi/kimi-k2` is `moonshot/kimi-k2`: the provider's other names.
