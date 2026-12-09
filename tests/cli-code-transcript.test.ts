@@ -542,36 +542,40 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
     } finally {
       n.child.kill();
     }
-    // TERM=dumb (Codex).
-    const dm = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "dumb", NO_COLOR: "", FORCE_COLOR: "1", KODER_ACCENT: "", FOLDRUN_NO_TICKER: undefined });
+    // TERM=dumb cannot redraw a list: /theme and /theme accent say how they stand and the words, no list, no
+    // cursor movement, no sample (Codex).
+    const dm = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "dumb", NO_COLOR: "", FORCE_COLOR: "1", KODER_ACCENT: undefined, FOLDRUN_NO_TICKER: undefined });
     try {
       let at = await dm.until(PROMPT);
       const opened = dm.out().length;
-      // TERM=dumb cannot erase a frame: the list alone, no sample to leave behind (Codex).
       dm.send("/theme\r");
-      at = await dm.until(/How koder looks and sounds[\s\S]*Esc to cancel/, at);
-      for (let i = 0; i < 3; i++) {
-        await pause();
-        dm.send(DOWN);
-      }
-      await pause();
-      dm.send(ESC);
-      at = await dm.until(/nothing changed/, at);
-      assert.doesNotMatch(dm.out().slice(opened), /how it would look|add a dark mode switch/, "no sample");
-      assert.doesNotMatch(dm.out().slice(opened), /\u001b\[48;/, "no band");
-      at = await dm.until(PROMPT, at);
-      // KODER_ACCENT set empty is Mono for this start, teal kept: Enter on the ticked Mono keeps Mono (Codex).
+      at = await dm.until(/\/theme line\|box\|jobs\|bell on\|off/, at);
       dm.send("/theme accent\r");
-      at = await dm.until(/Mono[^\n]*✔[\s\S]*Esc to cancel/, at);
-      await pause();
-      dm.send("\r");
-      at = await dm.until(/accent: black and white — kept for every session/, at);
-      assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).accent ?? "mono", "mono", "teal no longer kept");
+      at = await dm.until(/accent now: [\s\S]*\/theme accent mono\|violet/, at);
       at = await dm.until(PROMPT, at);
+      const seen = dm.out().slice(opened);
+      assert.doesNotMatch(seen, /Esc to cancel|how it would look/, "no list, no sample");
+      assert.doesNotMatch(seen, /\u001b\[\d*A/, "no cursor moved up");
       dm.send("/quit\r");
       assert.equal(await dm.done, 0);
     } finally {
       dm.child.kill();
+    }
+    // KODER_ACCENT set empty is Mono for this start, teal kept: Enter on the ticked Mono keeps Mono (Codex).
+    const em = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", NO_COLOR: "", KODER_ACCENT: "", FOLDRUN_NO_TICKER: undefined });
+    try {
+      let at = await em.until(PROMPT);
+      em.send("/theme accent\r");
+      at = await em.until(/Mono[^\n]*✔[\s\S]*Esc to cancel/, at);
+      await pause();
+      em.send("\r");
+      at = await em.until(/accent: black and white — kept for every session/, at);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).accent ?? "mono", "mono", "teal no longer kept");
+      at = await em.until(PROMPT, at);
+      em.send("/quit\r");
+      assert.equal(await em.done, 0);
+    } finally {
+      em.child.kill();
     }
   } finally {
     s.close();

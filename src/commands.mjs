@@ -251,8 +251,8 @@ export function themePreview(line) {
         ? [`  ${c.dim(fit("(nothing under the prompt on this terminal)"))}`]
         : look.box && columns >= BOX_MIN_COLS
         // As the live box lays itself out (sessionBoxRows): its version in the title, the last message asked (Codex).
-        // Painted as the live box: the title row bold in the accent, the last message in the terminal's own colour.
-        ? boxLayout({ title: `◆ ${koderFrom()} ${CLI_VERSION}`, fields: ["project desk", ...status], asked: message, cols: columns }).map((r, i) => (i === 0 ? c.bold(tint(r.text)) : r.text.includes(message.slice(0, 12)) ? r.text : c.grey(r.text)))
+        // Painted by the live box's own painter, the title in the accent being looked at (Codex).
+        ? paintBox(boxLayout({ title: `◆ ${koderFrom()} ${CLI_VERSION}`, fields: ["project desk", ...status], asked: message, cols: columns }), (t) => (look.accent === "mono" ? t : tint(t)))
         : look.line
           ? wrapFields(status, columns - 3).map((r) => `  ${c.grey(r)}`) // wrapped as the live status line is (Codex)
           : [`  ${c.dim("(nothing under the prompt)")}`];
@@ -4807,9 +4807,15 @@ export function sessionBoxRows(s, o) {
   const laid = boxLayout({ title: `◆ ${koderFrom()} ${CLI_VERSION}`, fields: fields.filter(Boolean), asked: askedNow(s), cols: o.cols });
   // A screen too short for the box and a prompt above it: the plain rows (a frame taller than the screen scrolls on every redraw).
   if (!laid.length || laid.length + 4 > o.rows) return [];
+  return paintBox(laid, (t) => c.sweep(t));
+}
+
+/** The box's rows painted (the live box and /theme's sample alike): grey frame, the title in the accent, the last
+ *  message in the terminal's own colour. @param {Array<{ kind: string, text: string, body?: string }>} laid */
+function paintBox(laid, /** @type {(t: string) => string} */ accent) {
   return laid.map((r) => {
     const body = r.body ?? "";
-    if (r.kind === "top") return `  ${c.grey("╭─")}${c.bold(c.sweep(body))}${c.grey(r.text.slice(4 + body.length))}`;
+    if (r.kind === "top") return `  ${c.grey("╭─")}${c.bold(accent(body))}${c.grey(r.text.slice(4 + body.length))}`;
     if (r.kind === "bottom") return c.grey(r.text);
     const pad = r.text.slice(4 + body.length, r.text.length - 2);
     const painted = r.kind === "asked" ? `${c.grey("❯")} ${c.white(body.slice(2))}` : body.startsWith(BYPASS_FIELD) ? `${c.red(BYPASS_FIELD)}${c.grey(body.slice(BYPASS_FIELD.length))}` : c.grey(body);
@@ -30965,18 +30971,18 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     // In the shared session's window /theme holds only the line, the box and the job rows: no list of colours opens there.
-    if (slash && !beside && listOf(name, rest) && !(s.shared && name === "/theme") && codeInteractive && process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === "function") {
+    // Nor on TERM=dumb, which cannot redraw a list: /theme says how it stands and the words that change it (Codex).
+    if (slash && !beside && listOf(name, rest) && !(s.shared && name === "/theme") && !(process.env.TERM === "dumb" && name === "/theme") && codeInteractive && process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === "function") {
       let dropped = false;
       let key = listOf(name, rest);
       // Three hops at most: /help's list, the list of the command picked there, and one a choice of that opens (FOL-263).
       for (let hop = 0; hop < 3 && key; hop++) {
         // A list reached from another (/help's) in the shared session's window: /theme's colours do not open there (Codex).
-        if (s.shared && key.startsWith("/theme")) break;
+        if ((s.shared || process.env.TERM === "dumb") && key.startsWith("/theme")) break;
         const menu = commandMenu(key, await menuState(key));
         if (!menu) break;
         // /theme's lists show each row on a sample message and reply as the cursor moves; only Enter keeps it.
-        // No sample on TERM=dumb: a terminal that cannot erase would keep every frame of it (Codex).
-        const picked = await pickOne(key.startsWith("/theme") && process.env.TERM !== "dumb" ? { ...menu, preview: themePreview } : menu);
+        const picked = await pickOne(key.startsWith("/theme") ? { ...menu, preview: themePreview } : menu);
         if (picked === null) {
           console.log(`  ${c.dim("nothing changed")}\n`);
           dropped = true;
