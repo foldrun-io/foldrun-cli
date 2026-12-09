@@ -226,7 +226,9 @@ export function themePreview(line) {
   const columns = process.stdout.columns || 80;
   const tint = (/** @type {unknown} */ x) => (look.accent === "mono" ? String(x) : paint(rgbSgr(look.accent, trueColour))(x));
   const message = "add a dark mode switch to the settings page";
-  const sent = colour && columns >= BAND_MIN_COLUMNS
+  // TERM=dumb draws no band and no box (the message stays as typed): the sample shows it so (Codex).
+  const dumb = process.env.TERM === "dumb";
+  const sent = colour && !dumb && columns >= BAND_MIN_COLUMNS
     ? bandRows(sentRows(message, columns), columns, { light: isLightTerminal(look.theme), trueColour, band: look.band, accent: look.accent === "mono" ? null : look.accent })
     : sentBlock(message, columns, { mark: tint, text: (x) => c.bold(x) });
   const reply = formatAnswer("Done: the switch is in `src/settings.tsx`, and the tests pass.", columns, { ...ANSWER_STYLE, cyan: tint }).split("\n");
@@ -240,13 +242,13 @@ export function themePreview(line) {
     ? []
     : word === "jobs"
       ? [`  ${c.dim("⠋ working 0:12")}`, ...(look.jobs ? [`    ${c.grey(clipCells("⠋ Run · npm test · 3.2s · sandbox", columns - 5))}`] : []), `    ${c.grey(clipCells("⠋ Agent · explore: read the tests · 8s · here", columns - 5))}`]
-      : look.box && columns >= BOX_MIN_COLS
+      : look.box && !dumb && columns >= BOX_MIN_COLS
         ? boxLayout({ title: `◆ ${koderFrom()}`, fields: ["project desk", ...status], cols: columns, maxRows: 2 }).map((r) => c.grey(r.text))
         : look.line
-          ? [`  ${c.grey(fit(status.join(" · ")))}`]
+          ? wrapFields(status, columns - 3).map((r) => `  ${c.grey(r)}`) // wrapped as the live status line is (Codex)
           : [`  ${c.dim("(nothing under the prompt)")}`];
   return [
-    `  ${c.dim(fit(colour ? "how it would look (nothing is kept until Enter)" : "how it would look, without colours: NO_COLOR or not a colour terminal (nothing is kept until Enter)"))}`,
+    `  ${c.dim(fit(colour && !dumb ? "how it would look (nothing is kept until Enter)" : colour ? "how it would look on this terminal (TERM=dumb: no band, no box; nothing is kept until Enter)" : "how it would look, without colours: NO_COLOR or not a colour terminal (nothing is kept until Enter)"))}`,
     ...sent,
     "",
     ...reply,

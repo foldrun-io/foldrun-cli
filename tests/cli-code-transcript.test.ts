@@ -377,6 +377,10 @@ test("/theme's sample rows each fit one screen row, at 40 columns and wider, so 
   const { commandMenu } = await import("../src/code-session.mjs");
   const was = Object.getOwnPropertyDescriptor(process.stdout, "columns");
   try {
+    // The status line on a narrow screen wraps as the live one does, every field kept (Codex).
+    Object.defineProperty(process.stdout, "columns", { value: 45, configurable: true, writable: true });
+    const narrow = themePreview("/theme box off").map((r: string) => strip(r)).join("\n");
+    for (const f of ["new conversation", "cache 4:58", "$0.04"]) assert.ok(narrow.includes(f), `${f} kept at 45 columns: ${narrow}`);
     for (const cols of [40, 41, 60, 100]) {
       Object.defineProperty(process.stdout, "columns", { value: cols, configurable: true, writable: true });
       for (const menu of ["/theme", "/theme band", "/theme accent"]) {
@@ -504,6 +508,23 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       assert.equal(await n.done, 0);
     } finally {
       n.child.kill();
+    }
+    // TERM=dumb draws no band (the message stays as typed): the sample says so and draws none (Codex).
+    const dm = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "dumb", NO_COLOR: "", FORCE_COLOR: "1" });
+    try {
+      let at = await dm.until(PROMPT);
+      const opened = dm.out().length;
+      dm.send("/theme\r");
+      at = await dm.until(/TERM=dumb: no band, no box[\s\S]*add a dark mode switch/, at);
+      await pause();
+      dm.send(ESC);
+      at = await dm.until(/nothing changed/, at);
+      assert.doesNotMatch(dm.out().slice(opened), /\u001b\[48;/, "no band in the sample");
+      at = await dm.until(PROMPT, at);
+      dm.send("/quit\r");
+      assert.equal(await dm.done, 0);
+    } finally {
+      dm.child.kill();
     }
   } finally {
     s.close();
