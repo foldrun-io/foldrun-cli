@@ -548,7 +548,7 @@ it after the calls it is making, or, about to finish, reads it and goes on;
 one it did not get to is on the line at the next prompt. Tab queues it there
 as a message of its own. A line that is a `/command` is never sent to the
 agent, here or in the cloud. With Enter, `/help`, `/status` (any of its
-choices but `context`), `/theme` with a colour or an on\|off (`/theme band` or `/theme accent` alone opens a list, so it waits), `/sessions` (but `send`), `/queue`, and `/todos` and `/goal`
+choices but `context`), `/theme` with a word (bare `/theme`, `/theme band` and `/theme accent` alone open a list, so they wait), `/sessions` (but `send`), `/queue`, and `/todos` and `/goal`
 typed alone run at once, beside the turn; a name that is no command is said
 back, as at the prompt. Every other command — `/model`, `/where`, `/diff`,
 `/compact`, `/undo`, `/resume`, `/todos add`, `/quit`, the folder's own
