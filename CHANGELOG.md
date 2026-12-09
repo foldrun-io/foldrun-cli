@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.3.1] — 2026-12-09
+
+- fix(koder): installation identity through the quote-aware launcher parser, against the installation this copy runs as (after a handover too); announcements check foldrun's too (Codex r31) ([5493363](https://github.com/foldrun-io/foldrun-cli/commit/5493363))
+- fix(koder): the status line chooses as before FOL-777; update hints check which installation a koder or foldrun is (npm's Windows shim resolved); a launcher only by its exec line (Codex r30) ([1fd041e](https://github.com/foldrun-io/foldrun-cli/commit/1fd041e))
+- fix(koder): CloudAgent's people read no foldrun: session lines, sign-in, gateway key, update notice and spend line (FOL-777) ([0764ecf](https://github.com/foldrun-io/foldrun-cli/commit/0764ecf))
+
+### deps
+
+- @foldrun/core 48.1.0 ([7f30ff9](https://github.com/foldrun-io/foldrun-cli/commit/7f30ff9))
+
 ## [54.3.0] — 2026-12-09
 
 ### docs
