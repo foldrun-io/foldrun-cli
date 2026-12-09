@@ -22909,7 +22909,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
   let cat = list.cat;
   // Why there is no list, said where the list would be (owner's yes, 9 Dec 2026): it could not be read, the account
   // runs on its own provider key, or the agent has a provider: block of its own.
-  let about = list.failed ? `the list of models could not be read (${list.failed}): Sonnet, Opus, Fable and Haiku, or type /model <id>` : list.own ?? "";
+  // The way out first, so a narrow row cuts the error, not what to do (Codex).
+  let about = list.failed ? `other models: Esc, then /model <id> · the list of models could not be read (${list.failed})` : list.own ?? "";
   if (!want && codeInteractive && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
     // A list to choose from, as Claude Code's /model (19 Nov 2026).
     const cur = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(file)}`).catch(() => null);
@@ -23141,8 +23142,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     for (const [f, t] of Object.entries(SUPPLY_TIER_OF_FAMILY)) if (!tiers[f] && tiers[t]) tiers[f] = tiers[t];
   }
   // The provider a bare Claude pin (opus-5.5) runs on: the account's supply in the cloud, Anthropic on its
-  // subscription; on this computer it cannot be told here, so a pin's row quotes nothing (Codex).
-  const route = mode === "local" ? null : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
+  // subscription; on this computer Anthropic, where the gateway sends a bare Claude id (on the subscription's login
+  // where own keys are off, which the rows above already say; Codex).
+  const route = mode === "local" ? "anthropic" : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
   // The account refused foldrun's models on the route a pin would take here, kept for a pin with no row (Codex).
   const pinRefused = refused && (r.runsOn !== "subscription" || (mode === "local" && r.ownKeys !== false)) ? refused : null;
   // The account's own provider in the cloud not to be had (withdrawn, its key gone): a family and a bare pin follow
@@ -23262,6 +23264,13 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     return want;
   }
   const lower = want.toLowerCase();
+  // The full spelling with no provider (claude-opus-5-5) runs where the short pin does, on the route: its row there
+  // decides, and one another provider lists is kept as typed, never moved to that provider (Codex).
+  if (onRoutePin(want) && cat.route) {
+    const m = cat.catalog.find((x) => x.provider === cat.route && x.model.toLowerCase() === lower);
+    if (m && !m.available) throw new Error(`${want} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
+    if (m || cat.catalog.some((x) => x.model.toLowerCase() === lower)) return want;
+  }
   const slash = lower.indexOf("/");
   // `kimi/kimi-k2` is `moonshot/kimi-k2`: the provider's other names.
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;

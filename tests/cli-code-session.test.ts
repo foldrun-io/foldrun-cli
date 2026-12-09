@@ -999,7 +999,8 @@ test("/model's list (owner's yes, 9 Dec 2026): the fold opens the models not usa
     // The list cannot be read: said in the list, and a typed name is kept as typed, not checked.
     down = true;
     at = await alone(t, "/model", at);
-    at = await t.until(/the list of models could not be read \([^)]*resting[^)]*\)[\s\S]*Sonnet\s+latest[\s\S]*Esc to cancel/, at);
+    // The way out first, so an 80-column row cuts the error rather than it (Codex r25).
+    at = await t.until(/other models: Esc, then \/model <id> · the list of models could not be read \([\s\S]*Sonnet\s+latest[\s\S]*Esc to cancel/, at);
     t.send("\x1b");
     at = await t.until(/kept Sonnet/, at);
     t.send("/model mistral/large\r");
@@ -1407,12 +1408,19 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   const localRefused = modelListFrom(refused, "local").cat!;
   assert.throws(() => catalogModel("opus", localRefused), /opus is not available here: foldrun's models are paused/);
   assert.match(modelRows("sonnet", localRefused).choices.find((x: any) => x.v === "opus")!.note, /not usable here: foldrun's models are paused/);
-  // Codex r21: on a plan on this computer, a tier on another provider is that provider's row (no Claude login can
-  // serve it); a Claude tier is left to the gateway.
+  // Codex r21, r25: on a plan on this computer, a tier is its row's, on another provider or on Anthropic (whose row
+  // already says a subscription's login where own keys are off).
   const plan = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" }, default: { id: "anthropic/claude-small", provider: "anthropic", model: "claude-small" } }, catalog: [...answer.foldrunModels.catalog, row("deepseek", "deepseek-chat", { api: { available: false, covered: false, reason: "deepseek is off" } })] } }, "local", true).cat!;
   assert.throws(() => catalogModel("haiku", plan), /haiku runs deepseek\/deepseek-chat here, which is not available: deepseek is off/);
   assert.match(modelRows("sonnet", plan).choices.find((x: any) => x.v === "haiku")!.note, /not usable here: deepseek is off/);
-  assert.equal(catalogModel("sonnet", plan), "sonnet");
+  assert.throws(() => catalogModel("sonnet", plan), /sonnet runs anthropic\/claude-small here, which is not available/);
+  // A local pin is Anthropic's row (the gateway sends a bare Claude id there), the full spelling too (Codex r25).
+  const apiPin = modelListFrom({ ...answer, ownKeys: true, foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-opus-5-5", { api: { available: false, covered: false } }), row("deepseek", "claude-opus-5-5", { api: { available: true, covered: false } })] } }, "local").cat!;
+  assert.throws(() => catalogModel("opus-5.5", apiPin), /opus-5.5 runs anthropic\/claude-opus-5-5 here, which is not available/);
+  assert.throws(() => catalogModel("claude-opus-5-5", apiPin), /runs anthropic\/claude-opus-5-5 here, which is not available/);
+  // In the cloud on DeepSeek the full spelling stays on DeepSeek, as the short pin does, never moved to Anthropic's row.
+  const dsCloud = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
+  assert.equal(catalogModel("claude-opus-5-5", dsCloud), "claude-opus-5-5");
   assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
   // A family on the refused supply: refused too, whatever its row (Codex).
   assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);
@@ -1425,7 +1433,8 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   // A bare pin stays on the account's supply: on DeepSeek, Anthropic's price is not quoted for opus-5.5 (Codex).
   const onDeepseek = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
   assert.equal(modelRows("opus-5.5", onDeepseek).choices[0]!.note, "this agent's model");
-  assert.equal(modelRows("opus-5.5", modelListFrom(answer, "local").cat!).choices[0]!.note, "this agent's model", "on this computer the route cannot be told");
+  // On this computer a pin is Anthropic's row, where the gateway sends a bare Claude id (Codex r25).
+  assert.match(modelRows("opus-5.5", modelListFrom(answer, "local").cat!).choices[0]!.note, /^this agent's model · Anthropic|^this agent's model · anthropic/);
   // A saved bare name of another provider's model stays on the route: OpenAI's row is not quoted on DeepSeek (Codex).
   const withGpt = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [...answer.foldrunModels.catalog, row("openai", "large-v2")] } }, "cloud").cat!;
   assert.equal(modelRows("large-v2", withGpt).choices[0]!.note, "this agent's model");
@@ -1437,8 +1446,11 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   // Codex r7: a pin is checked on its route only: Anthropic's row not usable does not refuse opus-5.5 on DeepSeek.
   const anthropicDown = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [row("anthropic", "claude-opus-5-5", { available: false })] } }, "cloud").cat!;
   assert.equal(catalogModel("opus-5.5", anthropicDown), "opus-5.5");
-  // On this computer a family is the gateway's to resolve (a signed-in login may serve it): never refused here.
-  const localPlan = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, codeTiers: { fast: { id: "anthropic/claude-small", provider: "anthropic", model: "claude-small" } }, catalog: [row("anthropic", "claude-small", { api: { available: false, covered: true } })] } }, "local", true).cat!;
+  // On this computer a family is its tier's row: refused off the login (Codex r25); on the subscription's login (own
+  // keys off) Anthropic's row is usable whatever the key says, so it passes.
+  const localPlanAnswer = { ...answer, foldrunModels: { ...answer.foldrunModels, codeTiers: { fast: { id: "anthropic/claude-small", provider: "anthropic", model: "claude-small" } }, catalog: [row("anthropic", "claude-small", { api: { available: false, covered: true } })] } };
+  assert.throws(() => catalogModel("haiku", modelListFrom(localPlanAnswer, "local", true).cat!), /haiku runs anthropic\/claude-small here, which is not available/);
+  const localPlan = modelListFrom({ ...localPlanAnswer, runsOn: "subscription", ownKeys: false }, "local", true).cat!;
   assert.equal(catalogModel("haiku", localPlan), "haiku");
   // The platform's own key carries the own-key policy; a row saying nothing of coverage says no payer.
   assert.equal(modelListFrom({ runsOn: "platform", ownKeys: false }, "cloud").ownKeys, false);
