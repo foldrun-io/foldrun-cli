@@ -261,8 +261,8 @@ export function themePreview(line) {
     "",
     ...reply,
     ...(under.length ? ["", ...under] : []),
-    // TERM=dumb rings no bell (ringForQuestion): the sample says so rather than promise one (Codex).
-    ...(note ? [`  ${c.grey(fit(dumb && word === "bell" && look.bell ? "TERM=dumb rings no bell; sound on is kept" : note))}`] : []),
+    // TERM=dumb rings no bell for a question (ringForQuestion; a long turn's end still may): said so (Codex).
+    ...(note ? [`  ${c.grey(fit(dumb && word === "bell" && look.bell ? "TERM=dumb: no bell for questions" : note))}`] : []),
   ];
 }
 
@@ -31444,7 +31444,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       // What a narrow terminal shows instead: the status line while it is on, else nothing (Codex).
-      const narrow = prefs.statusLine === false ? `nothing under the prompt, the status line being off` : "the status line";
+      const narrow = prefs.statusLine === false ? `nothing under the prompt, the status line being off` : "the status line (none under 23 columns)";
       if (!want) say(`the session box is ${prefs.box === false ? "off" : "on"} (on a terminal under ${BOX_MIN_COLS} columns, ${narrow} instead) · /theme box ${prefs.box === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, box: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else {
