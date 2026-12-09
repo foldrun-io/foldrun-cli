@@ -23506,7 +23506,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
     // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
     const p = ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
     // A screen too short for the list and the sample: the list alone (Codex).
-    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, cols()) ? p : [];
+    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, Math.min(cols(), tagColumns() || cols())) ? p : []; // the narrower of the list's and the sample's widths (Codex)
   };
   const rows = (/** @type {number} */ below = 0) => {
     const width = Math.max(...choices.map((x) => x.name.length));
