@@ -1557,6 +1557,8 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: apiOff }, "cloud").cat!.catalog[0]!.secondAvailable, true);
   // Codex r39: Anthropic withdrawn (not offered) is not lifted by the login or the operator's credential.
   const withdrawn = { ...apiOff, providers: [{ name: "anthropic", available: false, reason: "anthropic is not offered on this platform", tiers: {} }] };
+  // A second opinion here is metered: withdrawn, not offered (Codex r42).
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.secondAvailable, false);
   // ... but a subscription's login serves its Claude within the plan whatever the offer (Codex r41).
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.available, true);
   assert.equal(modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.available, false);
