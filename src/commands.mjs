@@ -23121,7 +23121,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // On this computer the login serves a subscriber's Claude only where own keys are off (gateway-door; Codex).
   // The operator's credential (runsOn "platform") is not foldrun's models: its Claude is the gateway's to admit (a
   // platform that is not foldrun's own refuses foldrun's models while its operator serves Claude; Codex).
-  const onFoldrunKeys = r.runsOn === "foldrun" || (mode === "local" && (r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys !== false);
+  // From this computer every call goes through foldrun's gateway (an account's own cloud key too: localKeyFor), so
+  // only a subscription's login or the operator's credential, where own keys are off, is not on foldrun's keys (Codex).
+  const onFoldrunKeys = mode === "local" ? !((r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys === false) : r.runsOn === "foldrun";
   const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || onFoldrunKeys;
   if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (said(m.reason) ?? (mode === "local" ? null : providerReason[m.provider]) ?? refused) } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
@@ -23218,6 +23220,10 @@ const PINNED_FAMILY = /^(fable|opus|sonnet|haiku)-(\d+)(?:[.-](\d+))?(?:-(\d{8})
  *  refusal of that route is its refusal (Codex). */
 const onRoutePin = (/** @type {string} */ name) => PINNED_FAMILY.test(name) || (!name.includes("/") && /^claude-(?:fable|opus|sonnet|haiku)-/i.test(name));
 
+/** A saved name the runner keeps on the account's route: a bare Claude pin, or any bare name no known prefix sends
+ *  elsewhere (core namedSupplyModel; Codex). */
+const onRouteName = (/** @type {string} */ name) => onRoutePin(name) || (!name.includes("/") && !modelPrefixProvider(name.toLowerCase()) && !MODEL_CHOICES.some((x) => x.v === name.toLowerCase()));
+
 /** A provider name as `provider/model` may spell it — core's list
  *  (model-supply.ts PROVIDER_ALIASES), which the runner and the gateway read. */
 const PROVIDER_ALIASES = { anthropic: "anthropic", claude: "anthropic", deepseek: "deepseek", moonshot: "moonshot", kimi: "moonshot", openai: "openai", gemini: "gemini", google: "gemini", zai: "zai", "z-ai": "zai", glm: "zai", zhipu: "zai", qwen: "qwen", alibaba: "qwen", minimax: "minimax", mimo: "mimo", xiaomi: "mimo" };
@@ -23241,7 +23247,7 @@ function familyRow(/** @type {string} */ want, /** @type {ProxyCatalog | null | 
  *  the account's, when its tier is another provider's that no login serves (Codex). */
 function routeRefusal(/** @type {string} */ want, /** @type {ProxyCatalog | null | undefined} */ cat) {
   const fam = MODEL_CHOICES.find((x) => x.v === want.toLowerCase());
-  if (!fam) return onRoutePin(want) ? cat?.refused ?? null : null;
+  if (!fam) return onRouteName(want) ? cat?.refused ?? null : null;
   const tier = familyRuns(fam, cat);
   return cat?.refused ?? (cat?.accountRefused && tier && tier.provider !== "anthropic" ? cat.accountRefused : null);
 }
@@ -23591,7 +23597,7 @@ export function modelRows(now, cat) {
   // A pin (opus-5.5) shows the row of the model it runs as, its price, payer and reason, under its own spelling (Codex).
   const entry = catalogEntry(tick, cat);
   const meta = entry ? row(entry) : null;
-  const own = listed.some((x) => x.v === tick) ? [] : [meta && !(onRoutePin(tick) && cat?.refused) ? { ...meta, v: tick, name: plainText(shortModel(tick)), note: `this agent's model · ${meta.note}` } : { v: tick, name: plainText(shortModel(tick)), note: onRoutePin(tick) && cat?.refused ? `this agent's model · not usable here: ${cat.refused}` : "this agent's model" }];
+  const own = listed.some((x) => x.v === tick) ? [] : [meta && !(onRouteName(tick) && cat?.refused) ? { ...meta, v: tick, name: plainText(shortModel(tick)), note: `this agent's model · ${meta.note}` } : { v: tick, name: plainText(shortModel(tick)), note: onRouteName(tick) && cat?.refused ? `this agent's model · not usable here: ${cat.refused}` : "this agent's model" }];
   const fold = unavailable.length ? [{ v: UNAVAILABLE_ROW, name: `Unavailable here (${unavailable.length})`, note: "turned on, but not usable here; Enter lists them" }] : [];
   return { choices: [...own, ...listed, ...fold], unavailable, search: [...own, ...listed, ...unavailable.filter((x) => x.v !== tick)], tick };
 }

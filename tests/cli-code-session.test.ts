@@ -1464,6 +1464,10 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(catalogModel("opus", modelListFrom(operator, "local").cat!), "opus");
   assert.equal(modelListFrom(operator, "local").cat!.catalog[0]!.available, true);
   assert.equal(catalogModel("opus", modelListFrom(operator, "cloud").cat!), "opus");
+  // Codex r28: from this computer an account on its own cloud key still calls through foldrun's keys: refused.
+  assert.equal(modelListFrom({ ...refused, runsOn: "account", ownKeys: true }, "local").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, false);
+  // A saved bare name no prefix sends elsewhere stays on the route: its refusal is said on its row.
+  assert.equal(modelRows("large-v2", down).choices[0]!.note, "this agent's model · not usable here: deepseek is withdrawn");
   // A Claude pin there stays on the login: not refused for the account (only for not being listed at all).
   assert.throws(() => catalogModel("opus-5.5", dsTier), (e: any) => !/paused/.test(e.message) && /not a model behind/.test(e.message));
   // The platform's own key carries the own-key policy; a row saying nothing of coverage says no payer.
