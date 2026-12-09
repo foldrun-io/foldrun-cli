@@ -22963,7 +22963,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
   want = catalogModel(want, cat);
   // Typed with no list to check it against: said, so a name the platform will refuse is not a surprise (9 Dec 2026).
   // No cloud provider at all is said for a family too: no name can run then (Codex).
-  if (list.none && list.ownKeys === false) console.log(`  ${c.dim(`${list.own}`)}`);
+  if (list.none && (list.ownKeys === false || MODEL_CHOICES.some((x) => x.v === want.toLowerCase()))) console.log(`  ${c.dim(`${list.own}`)}`);
   else if ((list.failed || list.none) && !MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) console.log(`  ${c.dim(`${list.failed ? `the list of models could not be read (${list.failed})` : list.own}: ${plainText(want)} is kept as typed, not checked`)}`);
   const { setFrontmatterScalar } = await patterns();
   const next = setFrontmatterScalar(raw, "model", want);
@@ -23244,6 +23244,7 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
  *  its file, else its project's AGENTS.md, else the account's (the
  *  runner's order)? A read that fails counts as none. */
 async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags, /** @type {string} */ ws, /** @type {string} */ agentText) {
+  let projectHad = false;
   const own = await frontmatterHas(agentText, "provider");
   if (own !== false) return own === true ? "yes" : "unknown";
   // Not there (404) is none; a read that is refused or fails (a key scoped
@@ -23253,13 +23254,17 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
     try {
       return String((await remoteCall(url, flags, at))?.content ?? "");
     } catch (err) {
-      if (err instanceof HttpError && err.status === 404) return "";
+      if (err instanceof HttpError && err.status === 404) return undefined;
       return null;
     }
   };
-  for (const at of [`/v1/workspaces/${enc(ws)}/source?path=AGENTS.md`, "/v1/account/agents-md"]) {
+  // The project's AGENTS.md, else its project.md (the runner's order, core readAgentsMdKeys; Codex), then the account's.
+  for (const at of [`/v1/workspaces/${enc(ws)}/source?path=AGENTS.md`, `/v1/workspaces/${enc(ws)}/source?path=project.md`, "/v1/account/agents-md"]) {
+    if (at.endsWith("project.md") && projectHad) continue;
     const text = await read(at);
-    const has = text === null ? null : await frontmatterHas(text, "provider");
+    // An AGENTS.md that is there, empty or not, is the project's file: project.md is then not read.
+    if (at.endsWith("AGENTS.md") && text !== undefined) projectHad = true;
+    const has = text === null ? null : text === undefined ? false : await frontmatterHas(text, "provider");
     if (has !== false) return has === true ? "yes" : "unknown";
   }
   return "no";
@@ -23269,7 +23274,9 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
  *  YAML parser core reads it with (any indentation YAML allows). A block
  *  that does not parse is null: cannot tell. @returns {Promise<boolean | null>} */
 async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ key) {
-  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+  // A BOM and a `---yaml` opening are frontmatter too, as the runner's parser reads them (Codex).
+  text = String(text).replace(/^\uFEFF/, "");
+  const block = /^---(?:yaml)?[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
   if (block === undefined) return false;
   /** @type {any} */
   let parse = null;

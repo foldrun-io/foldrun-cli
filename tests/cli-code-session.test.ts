@@ -1096,6 +1096,56 @@ test("/model in the cloud under a provider: block the project's AGENTS.md sets: 
   }
 });
 
+test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or behind a BOM is the agent's own; no cloud provider is said for a family too (Codex)", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
+  let agentsMd: string | null = null;
+  let runsOn = "foldrun";
+  const puts: Array<{ content: string }> = [];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: (_b, q) => {
+      if (q.get("path") === "AGENTS.md") return agentsMd === null ? { __status: 404, body: { error: "not found" } } : { path: "AGENTS.md", content: agentsMd };
+      if (q.get("path") === "project.md") return { path: "project.md", content: "---\nprovider:\n  name: mine\n---\n" };
+      return { path: "agents/coder/agent.md", content: file, sha256: `sha-${puts.length}` };
+    },
+    [`PUT ${WS}/source`]: (b) => {
+      const body = JSON.parse(String(b));
+      puts.push(body);
+      file = body.content;
+      return { ok: true };
+    },
+    ["GET /v1/account/model"]: () => ({ ...CATALOG, runsOn, ownKeys: true }),
+    ["GET /v1/account/agents-md"]: () => ({ content: "" }),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
+  try {
+    let at = await t.until(/\w ❯ /);
+    at = await alone(t, "/model", at);
+    at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    // AGENTS.md there (behind a BOM, ---yaml): it is the project's file, and its block counts.
+    agentsMd = "﻿---yaml\nprovider:\n  name: mine\n---\n";
+    at = await alone(t, "/model", at);
+    at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    // No cloud provider: said when a family is typed too.
+    runsOn = "none";
+    t.send("/model opus\r");
+    at = await t.until(/this account has no cloud provider; only an agent's own provider: block runs[\s\S]*Opus from your next message/, at);
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
 test("/model in the cloud on a key that cannot read the account's AGENTS.md: cannot tell, so the name is kept as written", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
