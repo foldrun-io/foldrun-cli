@@ -1359,10 +1359,18 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(r.choices[0]!.more, "$15 in / $75 out per M tokens");
   // The account refused foldrun's models: nothing usable on the platform's keys, its reason said.
   const refused = { ...answer, foldrunModels: { ...answer.foldrunModels, refused: "foldrun's models are paused for this account" } };
-  const rc = modelListFrom(refused, "cloud").cat!;
-  assert.ok(rc.catalog.every((m: any) => !m.available && m.blocked === "foldrun's models are paused for this account"));
-  assert.throws(() => catalogModel("anthropic/claude-mid", rc), /paused for this account/);
-  assert.ok(modelListFrom(refused, "local").cat!.catalog.every((m: any) => !m.available), "through the API too");
+  // Another provider's rows on the platform's keys: refused, the reason said. Anthropic's may go on a subscriber's
+  // login, which the answer does not say: left as sent (Codex).
+  const withDs = { ...refused, supply: "deepseek", foldrunModels: { ...refused.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: { fast: "deepseek-chat" } }], catalog: [...refused.foldrunModels.catalog, row("deepseek", "deepseek-chat")] } };
+  const rc = modelListFrom(withDs, "cloud").cat!;
+  const ds = rc.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!;
+  assert.equal(ds.available, false);
+  assert.equal(ds.blocked, "foldrun's models are paused for this account");
+  assert.throws(() => catalogModel("deepseek/deepseek-chat", rc), /paused for this account/);
+  assert.equal(rc.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+  assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
+  // A family on the refused supply: refused too, whatever its row (Codex).
+  assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);
   // A bare pin stays on the account's supply: on DeepSeek, Anthropic's price is not quoted for opus-5.5 (Codex).
   const onDeepseek = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
   assert.equal(modelRows("opus-5.5", onDeepseek).choices[0]!.note, "this agent's model");

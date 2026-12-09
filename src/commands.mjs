@@ -22932,6 +22932,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // Enter on the saved model still says what blocks it, by the row the list showed for it; nothing is written (Codex).
     // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
     const saved = picked && picked === now && !(MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) && !cat?.route) ? catalogEntry(now, cat) : undefined;
+    // A saved pin with no row, the account refused: said as typing it would (Codex).
+    if (picked && picked === now && !saved && PINNED_FAMILY.test(now)) catalogModel(now, cat);
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
@@ -23100,7 +23102,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
   // On this computer too a subscriber's Claude call may go on its login, not the refused keys (Codex).
-  const governs = (/** @type {any} */ m) => r.runsOn !== "subscription" || m.provider !== "anthropic";
+  // Anthropic's models may go on a subscriber's login whatever the account's supply (core modelSupplyFor), which the
+  // answer does not say: the refusal is not put on them (Codex).
+  const governs = (/** @type {any} */ m) => m.provider !== "anthropic";
   if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (m.reason ?? refused) } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
@@ -23205,6 +23209,8 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     // Only on a known cloud route: on this computer a plan's family may be served another way than the key the
     // availability is about (a signed-in login), so the gateway decides there (Codex).
     const m = cat?.route ? catalogEntry(want, cat) : undefined;
+    // Refused to the account on the route a family takes (the account's supply): said, whatever its row (Codex).
+    if (cat?.route && cat.refused && cat.route !== "anthropic") throw new Error(`${want.toLowerCase()} is not available here: ${cat.refused} — pick another with /model`);
     if (m && !m.available) throw new Error(`${want.toLowerCase()} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     return want.toLowerCase();
   }
