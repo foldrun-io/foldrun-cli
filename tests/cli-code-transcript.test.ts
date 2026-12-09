@@ -376,6 +376,11 @@ test("/theme's sample rows each fit one screen row, at 40 columns and wider, so 
   const { themePreview } = await import("../src/commands.mjs");
   const { commandMenu } = await import("../src/code-session.mjs");
   const was = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+  // Not the runner's own prefs or terminal (Codex): a fresh home, a plain colour terminal.
+  const env = { FOLDRUN_HOME: process.env.FOLDRUN_HOME, TERM: process.env.TERM, COLUMNS: process.env.COLUMNS };
+  process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  process.env.TERM = "xterm-256color";
+  delete process.env.COLUMNS;
   try {
     // The status line on a narrow screen wraps as the live one does, every field kept (Codex).
     Object.defineProperty(process.stdout, "columns", { value: 45, configurable: true, writable: true });
@@ -392,6 +397,8 @@ test("/theme's sample rows each fit one screen row, at 40 columns and wider, so 
   } finally {
     if (was) Object.defineProperty(process.stdout, "columns", was);
     else delete (process.stdout as any).columns;
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
   }
 });
 
@@ -504,6 +511,14 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       at = await n.until(/nothing changed/, at);
       assert.doesNotMatch(n.out().slice(opened), /\u001b\[48;/, "no background anywhere");
       at = await n.until(PROMPT, at);
+      // Teal is ticked (in use) but only KODER_ACCENT holds it: Enter on it keeps it (Codex).
+      n.send("/theme accent\r");
+      at = await n.until(/Teal[^\n]*✔[\s\S]*Esc to cancel/, at);
+      await pause();
+      n.send("\r");
+      at = await n.until(/accent: teal — kept for every session/, at);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).accent, "teal");
+      at = await n.until(PROMPT, at);
       n.send("/quit\r");
       assert.equal(await n.done, 0);
     } finally {
@@ -516,6 +531,13 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       const opened = dm.out().length;
       dm.send("/theme\r");
       at = await dm.until(/TERM=dumb: no band, no box[\s\S]*add a dark mode switch/, at);
+      // Job rows: the ticker draws none on TERM=dumb, so the sample shows none (Codex).
+      for (let i = 0; i < 6; i++) {
+        await pause();
+        dm.send(DOWN);
+      }
+      at = await dm.until(/no job rows on this terminal/, at);
+      assert.doesNotMatch(dm.out().slice(opened), /Agent · explore/);
       await pause();
       dm.send(ESC);
       at = await dm.until(/nothing changed/, at);

@@ -241,10 +241,12 @@ export function themePreview(line) {
   const status = ["new conversation", "code-1a2b", "sonnet", "12k tokens", "cache 4:58", "this computer", "$0.04"];
   const under = !["line", "box", "jobs"].includes(word)
     ? []
-    : word === "jobs"
+    : word === "jobs" && dumb
+      ? [`  ${c.dim(fit("⠋ working 0:12 (no job rows on this terminal)"))}`] // the ticker draws none on TERM=dumb (Codex)
+      : word === "jobs"
       ? [`  ${c.dim("⠋ working 0:12")}`, ...(look.jobs ? [`    ${c.grey(clipCells("⠋ Run · npm test · 3.2s · sandbox", columns - 5))}`] : []), `    ${c.grey(clipCells("⠋ Agent · explore: read the tests · 8s · here", columns - 5))}`]
       : dumb
-        ? [`  ${c.dim("(nothing under the prompt on this terminal)")}`]
+        ? [`  ${c.dim(fit("(nothing under the prompt on this terminal)"))}`]
         : look.box && columns >= BOX_MIN_COLS
         ? boxLayout({ title: `◆ ${koderFrom()}`, fields: ["project desk", ...status], cols: columns, maxRows: 2 }).map((r) => c.grey(r.text))
         : look.line
@@ -30984,7 +30986,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // A file name is a file name: "copy" or "--thinking" typed there is not the command's word (Codex).
           chosen = `${picked}${choice.path === true && /^(copy$|-)/i.test(more) ? `./${more}` : more}`;
-        } else if (picked === menu.tick && picked === menu.start) chosen = key; // the value it has: shown, as typing this list's own line says it (/theme accent's Mono too, Codex)
+        } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && process.env.KODER_ACCENT)) chosen = key; // an accent from KODER_ACCENT alone: Enter saves it (Codex)
         const again = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/.exec(chosen.trim());
         name = again ? /** @type {string} */ (again[1]).toLowerCase() : name;
         rest = again ? (again[2] ?? "").trim() : "";
