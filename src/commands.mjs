@@ -3313,7 +3313,9 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
     if (!busy || tries >= BUSY_TRIES || busyWaited + busy.seconds > busyBudget()) break;
     busyWaited += busy.seconds;
     process.stderr.write(`${c.dim(`foldrun is busy — ${method} ${target.pathname} will be sent again in ${busy.seconds}s (waited ${busyWaited}s of at most ${busyBudget()}s)`)}\n`);
-    await sleep(busy.seconds * 1000);
+    // A stop (Ctrl-C) ends the wait at once; the next attempt() then sends nothing.
+    const ended = [stop, stopBefore].filter((x) => x !== undefined);
+    await pause(busy.seconds * 1000, ended.length ? AbortSignal.any(/** @type {AbortSignal[]} */ (ended)) : undefined);
     res = await attempt();
   }
   // A 429 is retried once for any method that is safe to send twice: every
@@ -4135,6 +4137,9 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
           known();
           throw Object.assign(new HttpError(`the run this request started${e.runId ? ` (${e.runId})` : ""} was started and has since been deleted — it is not running; a new request starts it again`, e.status, e.body), { startedThenDeleted: true });
         }
+        // The door turned it away before anything (FOL-477): nothing started, and the transport already waited what
+        // its budget allows — a resend here would come before the server's Retry-After.
+        if ((e.status === 429 || e.status === 503) && isDoorBusy(e.body)) refuse(e);
         // Refused outright: nothing started (a 5xx, 429 or 408 is different — the platform may have taken it).
         if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) refuse(e);
         // A 429 says when to come back: the backoff is ours now (the transport no longer waits and retries).
