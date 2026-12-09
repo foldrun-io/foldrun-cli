@@ -1320,6 +1320,14 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(modelListFrom({ runsOn: "platform", ownKeys: false }, "cloud").ownKeys, false);
   const noCover = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ id: "anthropic/claude-mid", provider: "anthropic", providerTitle: "Anthropic", model: "claude-mid", available: true }] } }, "cloud").cat!;
   assert.equal(noCover.catalog[0]!.payer, null);
+  // Codex r8: the platform's own id first (kimi/k3, not moonshot/k3); an unknown route is unchecked, not "no provider";
+  // a local family says what it runs, not the model row's payer or availability.
+  const kimi = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [row("kimi", "k3")] } }, "cloud").cat!;
+  assert.equal(catalogModel("kimi/k3", kimi), "kimi/k3");
+  assert.match(String(modelListFrom({ runsOn: "elsewhere", ownKeys: false }, "cloud").own), /a way of running models this koder does not know: names are kept unchecked/);
+  assert.equal(modelListFrom({ runsOn: "elsewhere" }, "cloud").none, undefined);
+  const haiku = modelRows("sonnet", localPlan).choices.find((x: any) => x.v === "haiku")!;
+  assert.match(haiku.note, /^latest · claude-small · the quickest/);
   // The same for the full bare id; anthropic/… is Anthropic's (Codex).
   assert.equal(modelRows("claude-opus-5-5", onDeepseek).choices[0]!.note, "this agent's model");
   const qualified = modelRows("anthropic/claude-opus-5-5", onDeepseek);

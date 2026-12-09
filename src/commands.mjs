@@ -23066,6 +23066,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") {
     if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
     if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
+    // A route this koder does not know: names unchecked, nothing said to fail (Codex).
+    if (r.runsOn !== "none") return { cat: null, failed: null, own: "the platform names a way of running models this koder does not know: names are kept unchecked" };
     // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex),
     // unless the agent brings a provider: block of its own and own keys are allowed (ownKeys).
     return { cat: null, failed: null, own: r.ownKeys === false ? "this account has no cloud provider now: its cloud turns fail whatever the model" : "this account has no cloud provider; only an agent's own provider: block runs", none: true, ownKeys: r.ownKeys !== false };
@@ -23142,7 +23144,8 @@ function catalogEntry(/** @type {string} */ want, /** @type {ProxyCatalog | null
   const lower = want.toLowerCase();
   const slash = lower.indexOf("/");
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;
-  const exact = catalog.find((m) => m.id.toLowerCase() === asked);
+  // The platform's own id as it sent it first (`kimi/k3`), then its provider's other names (Codex).
+  const exact = catalog.find((m) => m.id.toLowerCase() === lower) ?? catalog.find((m) => m.id.toLowerCase() === asked);
   if (exact || slash > 0) return exact;
   // A saved bare name runs where the runner sends it (core namedSupplyModel): a known prefix names its provider
   // (gpt-… OpenAI), else it stays on the route's provider (a Claude id too; Codex); no known route, no row to quote.
@@ -23208,7 +23211,8 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
   const slash = lower.indexOf("/");
   // `kimi/kimi-k2` is `moonshot/kimi-k2`: the provider's other names.
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;
-  const exact = cat.catalog.find((m) => m.id.toLowerCase() === asked);
+  // The platform's own id as it sent it first (`kimi/k3`), then its provider's other names (Codex).
+  const exact = cat.catalog.find((m) => m.id.toLowerCase() === lower) ?? cat.catalog.find((m) => m.id.toLowerCase() === asked);
   if (exact) {
     // The one availability check, for a name typed and a row chosen from /model's list alike.
     if (!exact.available) throw new Error(`${exact.id} is not available here${exact.blocked ? `: ${exact.blocked}` : ""} — pick another with /model`);
@@ -23468,8 +23472,11 @@ export function modelRows(now, cat) {
     const what = t.note.split(" · ").slice(1).join(" · ");
     // Who pays before the description, so a narrow screen cuts the description, not the payer; a model here that
     // is not usable says so, as /model <family> then refuses it (Codex).
-    const blocked = m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : "";
-    return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", m?.payer ?? "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
+    // On this computer a family may be served another way than the key the row is about (a signed-in login): its
+    // availability and payer are the model row's, not the family's, so only what it runs is said (Codex).
+    const sure = Boolean(cat?.route);
+    const blocked = sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : "";
+    return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", sure ? m?.payer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
   });
   // Grouped by provider, in the order the platform lists the providers' first models; each in its own order.
   const order = [...new Set(catalog.map((m) => m.provider))];
