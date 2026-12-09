@@ -1530,14 +1530,18 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   const subLocal = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: apiOff }, "local").cat!;
   assert.equal(subLocal.catalog[0]!.available, true);
   assert.equal(subLocal.catalog[0]!.payer, null);
-  // A second opinion is not served on the login: that row counts by its key there (Codex r31).
-  assert.equal(subLocal.catalog[0]!.secondAvailable, false);
+  // A second opinion may go on the login pool, metered (Codex r33): the row stays usable for it.
+  assert.equal(subLocal.catalog[0]!.secondAvailable ?? subLocal.catalog[0]!.available, true);
   // Codex r32: the key's payer kept for a second opinion; a refused account refuses the second opinion on the login's
   // rows too, the primary left usable.
   const keyOn = { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { api: { available: true, covered: false } })] };
   const subKey = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: keyOn }, "local").cat!.catalog[0]!;
   assert.equal(subKey.secondPayer, "pay as you go");
-  assert.equal(subKey.secondAvailable, true);
+  assert.equal(subKey.secondAvailable ?? subKey.available, true);
+  // In the cloud too a second opinion's payer is the API's, not the steps' (Codex r33).
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { covered: true, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondPayer, "pay as you go");
+  // A qualified name on the withdrawn route's own provider is refused with no row (Codex r33).
+  assert.throws(() => catalogModel("deepseek/custom", empty), /deepseek is withdrawn/);
   const subRefused = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...keyOn, refused: "paused" } }, "local").cat!.catalog[0]!;
   assert.equal(subRefused.available, true);
   assert.equal(subRefused.secondAvailable, false);
