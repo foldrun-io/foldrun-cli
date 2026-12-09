@@ -3191,6 +3191,18 @@ const isDoorBusy = (body) => {
 };
 
 /**
+ * The end of a busy door's error: when to send it again — the server's own
+ * time, which may be past what the CLI waits by itself (it may not have
+ * waited at all) — and that nothing was started.
+ * @param {Response} res @param {any} body
+ */
+const busyHint = (res, body) => {
+  const after = Number(res.headers.get("retry-after") ?? body?.retry_after);
+  const when = Number.isFinite(after) && after >= 0 ? `in ${Math.ceil(after)} s` : "in a moment";
+  return ` — it is still full. Nothing was started: send it again ${when} (FOLDRUN_BUSY_WAIT=<seconds> sets how long the CLI waits by itself)`;
+};
+
+/**
  * Is this answer the door's "come back later" (code busy_account or
  * busy_install, nothing started)? How long it asks to wait, else null. Reads
  * a copy of the body, so the real answer is still whole for the caller.
@@ -3764,7 +3776,7 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry
     // reader hunting for an outage that never happened.
     // The account's waiting limit (FOL-100): the sentence says why; where
     // to see the figures is the CLI's to add.
-    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : isDoorBusy(body) ? " — the CLI waited and asked again; it is still full. Nothing was started: send it again in a minute (FOLDRUN_BUSY_WAIT=<seconds> sets how long the CLI waits)" : res.status === 429 ? rateLimitHint(res, body) : (body?.code ?? body?.error?.code) === "waiting_cap" ? " — `foldrun usage compute` shows the runs waiting and the limit" : billingRefusalHint(body);
+    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : isDoorBusy(body) ? busyHint(res, body) : res.status === 429 ? rateLimitHint(res, body) : (body?.code ?? body?.error?.code) === "waiting_cap" ? " — `foldrun usage compute` shows the runs waiting and the limit" : billingRefusalHint(body);
     // The API's error envelope ({type:"error", error:{message, code, runId}}) holds the sentence in error.message;
     // read as a string it printed "[object Object]".
     const said = typeof body?.error === "string" ? body.error : typeof body?.error?.message === "string" ? body.error.message : "";
@@ -10340,7 +10352,7 @@ async function extractAnswer(res, url, flags, apiPath) {
   }
   if (!res.ok) {
     const said = typeof body.error === "string" ? body.error : typeof body.error?.message === "string" ? body.error.message : typeof body.message === "string" ? body.message : `${apiPath.split("?")[0]} → HTTP ${res.status}`;
-    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : isDoorBusy(body) ? " — the CLI waited and asked again; it is still full. Nothing was started: send it again in a minute (FOLDRUN_BUSY_WAIT=<seconds> sets how long the CLI waits)" : res.status === 429 ? rateLimitHint(res, body) : "";
+    const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : isDoorBusy(body) ? busyHint(res, body) : res.status === 429 ? rateLimitHint(res, body) : "";
     throw new HttpError(`${said}${hint}`, res.status, body);
   }
   const h = res.headers.get("retry-after");

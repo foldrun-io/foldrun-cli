@@ -125,6 +125,21 @@ test("a busy door's retry sends the very same body, not an empty or changed one"
   assert.deepEqual(keys, [keys[0], keys[0], keys[0]], "one key throughout");
 });
 
+test("a door that asks for longer than the budget is not waited, and the message says when to send it, not that it waited", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-live": () => running,
+    "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => busy("busy_install", 600),
+  });
+  const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 1, "600 s is past the 90 s budget: asked once");
+  assert.doesNotMatch(r.out, /waited and asked again/);
+  assert.doesNotMatch(r.out, /in a minute/);
+  assert.match(r.out, /Nothing was started: send it again in 600 s/);
+});
+
 test("a Retry-After past a minute is waited as sent, inside the budget (FOL-477 review)", async () => {
   const { doorBusy } = await import("../src/commands.mjs");
   const answer = (after: number) => new Response(JSON.stringify({ error: "busy", code: "busy_install", retry_after: after }), { status: 503, headers: { "retry-after": String(after) } });
