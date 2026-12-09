@@ -289,7 +289,7 @@ test("-p on a colour terminal: the thinking stays dim, with no teal or italics, 
   assert.match(out, /The shown answer\.\r\n\r\n {2}\u001b\[38;5;78m✓\u001b\[0m \u001b\[38;5;102mdone/, "one blank line, then ✓ done, as before FOL-568");
 });
 
-test("/model theme light, a restart, /model theme auto: the theme is gone and another preference stays", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+test("/theme light, a restart, /theme auto: the theme is gone and another preference stays; /model theme is not a way to it", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ tips: false }));
@@ -301,11 +301,11 @@ test("/model theme light, a restart, /model theme auto: the theme is gone and an
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
   });
   const prefs = () => JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8"));
-  const session = async (word: string, saidRe: RegExp) => {
+  const session = async (word: string, saidRe: RegExp, line = `/theme ${word}`) => {
     const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-ts568", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", NO_COLOR: "1" });
     try {
       let at = await t.until(PROMPT);
-      t.send(`/model theme ${word}\r`);
+      t.send(`${line}\r`);
       at = await t.until(saidRe, at);
       at = await t.until(PROMPT, at);
       t.send("/quit\r");
@@ -318,6 +318,9 @@ test("/model theme light, a restart, /model theme auto: the theme is gone and an
     await session("light", /colours: light/);
     assert.deepEqual(prefs(), { tips: false, theme: "light" }, "light is kept beside the other preference");
     await session("auto", /colours: auto/);
+    // The colours left /model (owner, 9 Dec 2026): said where they are now, nothing kept, never read as a model's name.
+    await session("dark", /the colours are \/theme now/, "/model theme dark");
+    assert.deepEqual(prefs(), { tips: false }, "nothing kept from /model theme");
     assert.deepEqual(prefs(), { tips: false }, "auto drops the theme only");
   } finally {
     s.close();
@@ -426,13 +429,14 @@ test("a script's turn without --yes reads koder's colours but does not change th
   }
 });
 
-test("/model lists the colours, typed alone or with a word", async () => {
-  const { commandMenu } = await import("../src/code-session.mjs");
-  const m = commandMenu("/model", {}) as any;
-  const row = m.choices.find((x: any) => x.v === "/model theme ");
-  assert.ok(row, "a Colours… row in /model's list");
-  assert.match(row.name, /Colours/);
-  assert.ok(row.ask, "it asks for the rest");
+test("/theme lists the colours; /model lists none (owner, 9 Dec 2026)", async () => {
+  const { commandMenu, CODE_COMMANDS } = await import("../src/code-session.mjs");
+  const m = commandMenu("/theme", {}) as any;
+  assert.ok(m.choices.find((x: any) => x.v === "/theme band " && x.ask), "the band's colour is asked for");
+  assert.ok(m.choices.find((x: any) => x.v === "/theme accent " && x.ask), "the accent is asked for");
+  assert.ok(!(commandMenu("/model", {}) as any).choices.some((x: any) => /theme|colour/i.test(`${x.v} ${x.name}`)), "no colours in /model's list");
+  const model = CODE_COMMANDS.find(([n]: any) => String(n).startsWith("/model"))!;
+  assert.doesNotMatch(`${model[0]} ${model[1]}`, /theme|accent|colour/i, "nor in /model's help line");
 });
 
 function sseToolUse(id: string, name: string, input: unknown) {
@@ -476,18 +480,18 @@ test("koder knows its commands and changes its own colours when asked (display_s
     at = await t.until(/Your messages are grey now\./, at, 30_000);
     at = await t.until(PROMPT, at);
     const system = JSON.stringify(asked[0].system ?? "");
-    assert.match(system, /\/model theme auto\|dark\|light/, "the turn's prompt names koder's own colour command");
+    assert.match(system, /\/theme \(koder's colours: auto\|dark\|light/, "the turn's prompt names koder's own colour command");
     assert.match(system, /display_settings/);
     assert.ok((asked[0].tools ?? []).some((x: any) => x.name === "display_settings"), "offered to the model");
     const result = (n: number) => JSON.stringify((asked[n]?.messages ?? []).at(-1));
     assert.match(result(1), /band: #969696 behind your messages/);
-    assert.match(result(2), /not a colour|\/model theme/, "anything but colours is refused");
+    assert.match(result(2), /not a colour|\/theme/, "anything but colours is refused");
     assert.deepEqual(prefs(), { tips: false, band: "#969696" }, "kept, and nothing else changed");
     t.send("and now?\r");
     at = await t.until(/Seen it\./, at, 30_000);
     const sent = t.out().split(/\r?\n/).filter((r) => strip(r).includes("and now?") && r.includes(`${ESC}[48;5;102;38;5;234m`));
     assert.equal(sent.length, 1, "the next message is drawn on the grey band, dark text");
-    t.send("/model theme band off\r");
+    t.send("/theme band off\r");
     at = await t.until(/band: the theme's own grey again/, at);
     assert.deepEqual(prefs(), { tips: false });
     t.send("/quit\r");

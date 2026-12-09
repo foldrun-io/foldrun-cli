@@ -377,7 +377,7 @@ const BAND = {
 };
 
 /**
- * The band in the person's own colour (`/model theme band #rrggbb`, tester Hosein, 8 Dec 2026): that background, and
+ * The band in the person's own colour (`/theme band #rrggbb`, tester Hosein, 8 Dec 2026): that background, and
  * the band's dark or light text, whichever has more contrast (WCAG) with the colour the terminal really draws — the
  * exact one in true colour, its cube cell in 256 colours, each against the text that mode really draws (Codex).
  * @param {[number, number, number]} rgb
