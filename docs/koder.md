@@ -526,7 +526,11 @@ puts the list away. A message that itself starts with a slash is written `\/…`
   product. On this computer it reads these docs (`docs_read` with library
   `foldrun`, free) before it answers how foldrun does something or writes a
   flow or agent file — no command runs, so nothing is asked. A deploy stays
-  yours to ask for.
+  yours to ask for. It also knows koder's own slash commands (the list is
+  in what it is told each turn), so asked whether koder can do something —
+  a theme, a setting — it names the command to type, looks in these docs
+  before it says no, and changes its own colours when you ask
+  ([`/model theme`](#where-and-how-it-works)).
 
 The agent's reply is drawn for the terminal: bold, code and lists rendered,
 wrapped to the window, and what it already said on the way not repeated.
