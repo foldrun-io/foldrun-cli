@@ -1578,6 +1578,13 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   // ... nor offered for a second opinion (Codex r45).
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: offByName }, "cloud").cat!.catalog[0]!.secondAvailable, false);
   assert.match(String(modelListFrom({ runsOn: "none", ownKeys: false, foldrunModels: { providers: [], catalog: [], refused: "account suspended" } }, "cloud").own), /no cloud provider now \(account suspended\)/);
+  // Codex r47: a model turned off on its row is not offered for a second opinion either; no list still keeps the
+  // account's refusal; a withdrawn provider's reason stays on a local row.
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...apiOff, catalog: [row("anthropic", "claude-mid", { available: false, reason: "turned off in the console", api: { available: false, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondAvailable, false);
+  const noList = modelListFrom({ runsOn: "foldrun", supply: "deepseek", foldrunModels: { providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], refused: "account suspended" } }, "cloud");
+  assert.equal(noList.failed, "the platform sent no model list");
+  assert.throws(() => catalogModel("opus", noList.cat), /opus is not available here: account suspended/);
+  assert.equal(modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.blocked, "anthropic is not offered on this platform");
   // In the cloud too a second opinion's payer is the API's, not the steps' (Codex r33).
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { covered: true, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondPayer, "pay as you go");
   // A qualified name on the withdrawn route's own provider is refused with no row (Codex r33).

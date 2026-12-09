@@ -23100,14 +23100,17 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     const why = typeof fm?.refused === "string" && fm.refused.trim() ? rowText(fm.refused) : null;
     return { cat: null, failed: null, own: r.ownKeys === false ? `this account has no cloud provider now${why ? ` (${why})` : ""}: its cloud turns fail whatever the model` : `this account has no cloud provider${why ? ` (${why})` : ""}; only an agent's own provider: block runs`, none: true, ownKeys: r.ownKeys !== false };
   }
-  if (!fm || !Array.isArray(rows)) return { cat: null, failed: "the platform sent no model list", own: null };
+  if (!fm) return { cat: null, failed: "the platform sent no model list", own: null };
+  // No list of models (an older platform): the names are unchecked, but what it said of the account and its route
+  // (a refusal, a provider withdrawn) still stands (Codex).
+  const noList = !Array.isArray(rows);
   // One row each: a reason with a line break in it would draw past the rows the picker counts (Codex).
   const said = (/** @type {unknown} */ x) => (typeof x === "string" && x.trim() ? rowText(x) : null);
   /** @type {Record<string, string | null>} */
   const providerReason = Object.fromEntries((Array.isArray(fm.providers) ? fm.providers : []).filter((/** @type {any} */ p) => p && typeof p.name === "string").map((/** @type {any} */ p) => [p.name, said(p.reason)]));
   /** @type {CatalogModel[]} */
   // A row is read only with the fields the list uses (an id and its model's name), so a partial row is left out, never thrown on (Codex).
-  let catalog = rows.filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id) && typeof m.model === "string" && typeof m.provider === "string");
+  let catalog = (noList ? [] : rows).filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id) && typeof m.model === "string" && typeof m.provider === "string");
   // Anthropic withdrawn from the platform (not offered), told from a missing key by the platform's own words for it
   // (providerUnavailable; FOL-753 has no code for it yet): no login or operator credential lifts that (Codex).
   const anthropicRow = (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === "anthropic");
@@ -23116,7 +23119,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // only where that key serves it (otherwise a login pool's metered call, whose payer is not sent; Codex).
   // And whether one can be had: the API's word where it gives one (a key serves a named model with no tier map), a
   // subscriber's Claude on the login pool too; else the row's own (Codex).
-  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && r.ownKeys === false && m.provider === "anthropic" && !anthropicWithdrawn && !said(m.api.reason)) } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
+  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && r.ownKeys === false && m.provider === "anthropic" && !anthropicWithdrawn && !said(m.api.reason) && !said(m.reason)) } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
   // On this computer a turn goes through foldrun's API with the account's
   // key: what that pays for and reaches, not the cloud steps' logins.
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
@@ -23130,7 +23133,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // condition (gateway-door accountRoute "operator"; Codex).
   // A subscription's login serves its Claude within the plan whatever the platform's own offer (accountRoute "login");
   // the operator's credential goes through metered admission, which a withdrawn provider fails (Codex).
-  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" && !(m.api && typeof m.api === "object" && typeof m.api.reason === "string" && m.api.reason.trim()) && !(typeof m.reason === "string" && m.reason.trim()) ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn && !said(m.api?.reason)) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" && !(m.api && typeof m.api === "object" && typeof m.api.reason === "string" && m.api.reason.trim()) && !(typeof m.reason === "string" && m.reason.trim()) ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn && !said(m.api?.reason) && !said(m.reason)) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
@@ -23155,7 +23158,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     covered: m.covered === true,
     // Who pays only from what the platform said: its payer, else its covered yes or no; neither, nothing (Codex).
     payer: m.payUnknown ? null : said(m.payer) ?? (typeof m.covered === "boolean" ? (m.covered ? "plan credit" : "pay as you go") : null),
-    blocked: m.available === true ? null : said(m.reason) ?? (m.local ? null : providerReason[m.provider] ?? null),
+    // On this computer a provider's reason only when it is withdrawn (not offered), which the API shares; a missing tier
+    // map is the cloud steps' (Codex).
+    blocked: m.available === true ? null : said(m.reason) ?? (m.local ? (providerReason[m.provider] && /is not offered on this platform/.test(String(providerReason[m.provider])) ? providerReason[m.provider] : null) : providerReason[m.provider] ?? null),
   }));
   /** @type {ProxyCatalog["tiers"]} */
   const tiers = {};
@@ -23191,7 +23196,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // On this computer the route is Anthropic: withdrawn there, the same (Codex).
   const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : mode === "local" && anthropicWithdrawn && !(r.runsOn === "subscription" && r.ownKeys === false) ? said(anthropicRow.reason) : null;
   // The account's refusal as sent, for a family whose tier is another provider's (no login serves that; Codex).
-  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused, anthropicRefused: pinRefused }, failed: null, own: null, ownKeys: r.ownKeys !== false };
+  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused, anthropicRefused: pinRefused }, failed: noList ? "the platform sent no model list" : null, own: null, ownKeys: r.ownKeys !== false };
 }
 
 /** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
