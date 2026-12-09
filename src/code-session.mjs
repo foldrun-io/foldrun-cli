@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { configDir } from "./credentials.mjs";
 import { usd as fmtUsd } from "./money.mjs";
 import { bandLead, clusters, graphemeCells, cellsOf, displayWidth, clipCells, clipCellsEnd } from "./cells.mjs";
+import { ACCENT_NAMES, accentColour } from "./terminal.mjs";
 export { bandLead, cellsOf, displayWidth, clipCells, clipCellsEnd };
 import { toolTitle, toolPlace as corePlace, toolTag } from "@foldrun/core/tool-titles";
 // Every title and place comes from core's one table (FOL-608); koder has no tool of its own outside it since
@@ -48,13 +49,15 @@ export const CODE_GROUPS = [
     ["/queue [rm <n>|clear]", "messages waiting for the turn to end — while a turn runs, type one and press Tab; they are sent in order, each after the turn before it finished"],
   ] },
   { group: "Status", commands: [
-    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|line on|off|box on|off|jobs on|off|attribution on|off|recap on|off|bell on|off]", "this session: turns, model, where it works, the account — reports: whether a crash is sent to the foldrun team at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); line on|off: the status line under the prompt; box on|off: the session box under the prompt, about 90% of the width — project, model, plan used, tokens, cost and your last message, kept up to date while a turn runs (on by default; off: the status line as before); jobs on|off: a row with a spinner for each background job (here, outside the sandbox, cloud) under the working line, on by default; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
+    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the account — reports: whether a crash is sent to the foldrun team at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); recap on|off: where a conversation stood, when you come back to it; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
     ["/sessions [list|jobs [stop <n>]|send <id> <text>|read|trust <id>|untrust <id>]", "jobs: what runs now, numbered — each sub-agent (here or in the cloud), cloud job and background command, where it runs and for how long; jobs stop <n> stops one agent or cloud job while the turn goes on; then this session's cloud jobs, each with its run id, state, age and last event, and where a patch that did not apply was kept; this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
     // /theme: the owner's word, 9 Dec 2026 ("move customization under /theme remove it from under /model the /model is
-    // for model selection and its setting"): koder's colours left /model for a command of their own.
-    ["/theme [auto|dark|light|band <colour>|off|accent <colour>|mono]", "koder's colours: auto|dark|light — the band behind your messages (auto follows the terminal, COLORFGBG); band <colour>: that colour behind your messages instead (#rrggbb or a name; band off is the theme's grey again); accent <colour>: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb. Typed alone: a list"],
+    // for model selection and its setting"): koder's colours left /model for a command of their own. Later that day
+    // (the owner's yes to the /theme design): everything about how koder looks and sounds — the status line, the
+    // session box, the job rows and the bell came over from /status.
+    ["/theme [auto|dark|light|band <colour>|off|accent <colour>|mono|line on|off|box on|off|jobs on|off|bell on|off]", "how koder looks and sounds: auto|dark|light — the band behind your messages (auto follows the terminal, COLORFGBG); band <colour>: that colour behind your messages instead (#rrggbb or a name; band off is the theme's grey again); accent <colour>: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb; line on|off: the status line under the prompt; box on|off: the session box under the prompt, about 90% of the width — project, model, plan used, tokens, cost and your last message (on by default; on a terminal under 60 columns, or off, the status line instead); jobs on|off: a row with a spinner for each background command under the working line (on by default; off hides command rows, never agent rows); bell on|off: the terminal's bell when koder needs you (on by default). Typed alone: a list that shows each change on a sample message and reply as you move; Enter keeps it, Esc keeps nothing"],
     ["/help [feedback <text>|bug <text>]", "these commands — feedback: your words to the foldrun team; bug: your words with koder's own record of this session's last turns (times, steps, errors — never your messages, files or commands)"],
     ["/update [now|check|auto on|off|restart]", "foldrun itself: now takes the latest release (a new major too) and starts again on this conversation; check only asks; auto on|off is whether it updates itself once a day; restart starts again on this folder, place, account, agent and conversation (typed during a turn, now and restart wait for it to end)"],
     ["/quit", "leave — exit or quit typed alone too (Ctrl-D too)"],
@@ -66,14 +69,18 @@ export const CODE_COMMANDS = CODE_GROUPS.flatMap((g) => g.commands);
 
 // While the window is the shared session, only these top-level commands run; every other one is refused.
 // A command added to CODE_COMMANDS is in neither list until someone decides (a test checks that each is in one).
-export const SHARED_WINDOW_ALLOWED = ["/sessions", "/resume", "/help", "/status", "/quit"];
-export const SHARED_WINDOW_REFUSED = ["/where", "/model", "/plan", "/goal", "/review", "/init", "/permissions", "/setup", "/diff", "/undo", "/rename", "/compact", "/export", "/todos", "/queue", "/update", "/theme"];
+// /theme is allowed for what it took from /status that the window allowed then (line, box, jobs): the person's own
+// screen. Its colours and the bell stay out there, as they were (sharedWindowAllows).
+export const SHARED_WINDOW_ALLOWED = ["/sessions", "/resume", "/help", "/status", "/quit", "/theme"];
+export const SHARED_WINDOW_REFUSED = ["/where", "/model", "/plan", "/goal", "/review", "/init", "/permissions", "/setup", "/diff", "/undo", "/rename", "/compact", "/export", "/todos", "/queue", "/update"];
 
 /** Whether the final command name (after the alias block) may run in the shared session's window. */
 export function sharedWindowAllows(/** @type {string} */ name, /** @type {string} */ rest = "") {
   const r = String(rest ?? "").trim();
   if (name === "/sessions") return r === "";
-  if (name === "/status") return r === "" || /^(?:line|box|jobs|tips|compact|attribution)(?:\s+(?:on|off))?$/i.test(r);
+  if (name === "/status") return r === "" || /^(?:tips|compact|attribution)(?:\s+(?:on|off))?$/i.test(r);
+  // The status line, the session box and the job rows: /theme's since 9 Dec 2026, allowed as they were under /status.
+  if (name === "#theme") return /^(?:line|box|jobs)(?:\s+(?:on|off))?$/i.test(r);
   // `/status tips on|off` reaches the code as #cost: a setting of the person, not of the conversation.
   if (name === "#cost") return /^tips(?:\s+(?:on|off))?$/i.test(r);
   return ["#shared", "/resume", "#new", "#search", "/help", "/quit", "#usage"].includes(name);
@@ -112,8 +119,8 @@ export const COMMAND_LINE = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/;
 /**
  * What a /command typed while a turn runs does (FOL-380) — this is the one list. It is never sent to the agent:
  * - "beside": it runs now, beside the turn. Only what reads and shows (/help, /status, /sessions but send, /queue,
- *   /todos and /goal alone), a setting of your own screen (/status line|tips|jobs), or a setting typed in full
- *   (/model <model>, /model effort|thinking|theme <value>, /permissions bypass|strict|relaxed|cloud ask|bypass). Nothing here asks a question, opens a list, changes what the running turn reads (the
+ *   /todos and /goal alone), a setting of your own screen (/status tips, /theme line|jobs), or a setting typed in full
+ *   (/model <model>, /model effort|thinking <value>, /theme <value>, /permissions bypass|strict|relaxed|cloud ask|bypass). Nothing here asks a question, opens a list, changes what the running turn reads (the
  *   approval for a web call reads /where web: it waits), or runs git over the folder — a blocked event loop
  *   starves the sandbox's proxy, so /diff, /where and /status context wait (Codex).
  * - "after": held in the session's queue and run as typed once the turn has finished, like a queued message
@@ -149,7 +156,8 @@ export function commandDuringTurn(line, known) {
     if (["effort", "thinking"].includes(w0)) return w1 ? "beside" : "after";
     return w0 && w0 !== "second" ? "beside" : "after";
   }
-  if (name === "/theme") return rest.trim() ? "beside" : "after";
+  // /theme band and /theme accent alone open a list of colours: they wait, as /theme alone does (Codex).
+  if (name === "/theme") return rest.trim() && !/^(?:band|accent)$/i.test(rest.trim()) ? "beside" : "after";
   if (name === "/permissions") return /^(?:bypass|strict|relaxed|cloud\s+(?:ask|bypass))$/i.test(rest) ? "beside" : "after";
   return "after";
 }
@@ -202,6 +210,67 @@ export function whereChoices(repo) {
 /** /where's typed word for each way to work. */
 export const WHERE_WORD = /** @type {const} */ ({ "local-only": "local", local: "local+cloud", cloud: "cloud" });
 
+/** The named colours /theme's lists offer, as ACCENT_NAMES has them (purple is violet's other name, listed once). */
+export const THEME_COLOURS = Object.keys(ACCENT_NAMES).filter((n) => n !== "purple");
+
+/**
+ * Whether /theme's sample fits under a list on this screen (Codex): the list's own rows (title, subtitle, search line,
+ * blank lines and the hint: `fixed`) and at least three of its choices (all, when fewer) must stay, or the frame
+ * scrolls and the redraw cannot go back up over it. Too short: the list without the sample.
+ * @param {number} screenRows @param {number} fixed @param {number} sample @param {number} choices @param {number} [columns]
+ */
+export function sampleFits(screenRows, fixed, sample, choices, columns = 80) {
+  // Narrower than 40 columns the reply's rows would wrap past what is counted (formatAnswer keeps 20 cells): none (Codex).
+  return columns >= 40 && screenRows - fixed - sample >= Math.min(3, choices);
+}
+
+/** A band kept as #rrggbb, by its name when it is one of THEME_COLOURS' (so the list ticks it), else as kept. */
+export function themeColourName(/** @type {string} */ hex) {
+  const h = String(hex).toLowerCase();
+  return THEME_COLOURS.find((n) => `#${ACCENT_NAMES[/** @type {keyof typeof ACCENT_NAMES} */ (n)].map((v) => v.toString(16).padStart(2, "0")).join("")}` === h) ?? h;
+}
+
+/**
+ * @typedef {{ theme: "auto" | "dark" | "light", band: [number, number, number] | null, accent: [number, number, number] | "mono", line: boolean, box: boolean, jobs: boolean, bell: boolean }} ThemeLook
+ */
+
+/**
+ * How koder would look and sound with one of /theme's lines (owner, 9 Dec 2026: browsing the list shows each change
+ * on a sample before anything is kept): `now` with that one change, and a note on what it does. Pure: it reads and
+ * writes nothing, so moving through the list can never keep a choice — only Enter runs the line. A line that is no
+ * change (Band colour…, Other…) shows how things stand.
+ * @param {string} line a choice of /theme's lists, e.g. "/theme dark", "/theme accent teal", "/theme bell off"
+ * @param {ThemeLook} now
+ * @returns {{ look: ThemeLook, note: string }}
+ */
+export function themeLook(line, now) {
+  const [, word = "", arg = ""] = String(line).trim().toLowerCase().split(/\s+/);
+  const look = { ...now };
+  if (word === "auto" || word === "dark" || word === "light") {
+    // A band of the person's own stays over the theme (displayChoice says so too): the sample shows it, and says so (Codex).
+    const own = now.band ? ` — your band #${now.band.map((v) => v.toString(16).padStart(2, "0")).join("")} stays over it until /theme band off` : "";
+    return { look: { ...look, theme: word }, note: `${word === "auto" ? "the band follows the terminal (COLORFGBG)" : `a ${word} band behind your messages`}${own}` };
+  }
+  if (word === "band") {
+    if (!arg) return { look, note: "the band as it is now" };
+    if (arg === "off") return { look: { ...look, band: null }, note: "the theme's own grey behind your messages" };
+    const rgb = accentColour(arg);
+    return Array.isArray(rgb) ? { look: { ...look, band: rgb }, note: `${arg} behind your messages` } : { look, note: "the band as it is now" };
+  }
+  if (word === "accent") {
+    const a = arg ? accentColour(arg) : null;
+    return a ? { look: { ...look, accent: a }, note: a === "mono" ? "black and white: the terminal's own text" : `${arg}: the mark on your messages and koder's words` } : { look, note: "the accent as it is now" };
+  }
+  const on = arg === "on";
+  if (word === "line" && arg) return { look: { ...look, line: on }, note: on ? "the status line under the prompt: the conversation, model, its size, the cache and the cost" : "no status line under the prompt" };
+  // The box falls back to the status line only while that is on (statusRows): said as it will be (Codex).
+  if (word === "box" && arg) return { look: { ...look, box: on }, note: on ? `the session box under the prompt; under 60 columns ${now.line ? "the status line shows instead (none under 23)" : "nothing (the status line is off)"}` : now.line ? "the status line under the prompt instead of the box" : "nothing under the prompt: the status line is off too (/theme line on)" };
+  if (word === "jobs" && arg) return { look: { ...look, jobs: on }, note: on ? "a row for each background command under the working line" : "command rows hidden; agent rows still show" };
+  // The bell is only said: it never rings while the list is open.
+  if (word === "bell" && arg) return { look: { ...look, bell: on }, note: on ? "the terminal's bell when koder needs you (it does not ring while you choose)" : "no bell when koder needs you" };
+  return { look, note: "" };
+}
+
 export function commandMenu(name, st) {
   const clip = (/** @type {string} */ x) => String(x).replace(/\s+/g, " ").trim().slice(0, 60);
   switch (name) {
@@ -213,28 +282,60 @@ export function commandMenu(name, st) {
         choices: [
           { v: "/model", name: "Model…", note: "Sonnet, Opus, Fable, Haiku or any model behind foldrun's proxy" },
           { v: "/model effort", name: "How hard it thinks…", note: st.effort ? `now ${st.effort === "default" ? "the model's own" : st.effort}` : "low to max, or the model's own" },
-          { v: st.thinking === true ? "/model thinking off" : "/model thinking on", name: st.thinking === true ? "Hide its thinking" : "Show its thinking", note: st.thinking === true ? "replies only" : "a summary, in teal italics, above each reply" },
+          { v: st.thinking === true ? "/model thinking off" : "/model thinking on", name: st.thinking === true ? "Hide thinking summary" : "Show thinking summary", note: st.thinking === true ? "replies only" : "a summary, in teal italics, above each reply" },
           { v: "/model second", name: "A second opinion…", note: "another provider's model debates and reviews code when the agent asks" },
         ],
         tick: null,
         start: "/model",
       };
-    case "/theme":
-      // koder's colours, a command of their own (owner, 9 Dec 2026): /model is the model and its settings.
+    case "/theme": {
+      // How koder looks and sounds, a command of its own (owner, 9 Dec 2026): /model is the model and its settings.
+      // Each row is the line it stands for; moving over one shows it on a sample message and reply (themeLook), and
+      // only Enter keeps it. The theme in use is ticked, and the cursor starts on it.
+      const theme = ["dark", "light"].includes(st.theme) ? st.theme : "auto";
       return {
-        title: "koder's colours",
-        subtitle: "/theme auto|dark|light · band <colour>|off · accent <colour>|mono types it straight away",
+        title: "How koder looks and sounds",
+        subtitle: "/theme auto|dark|light · band <colour>|off · accent <colour>|mono · line|box|jobs|bell on|off types it straight away",
         choices: [
           { v: "/theme auto", name: "Auto", note: "the band behind your messages follows the terminal" },
           { v: "/theme dark", name: "Dark", note: "a dark band behind your messages" },
           { v: "/theme light", name: "Light", note: "a light band behind your messages" },
-          { v: "/theme band ", name: "Band colour…", note: "any colour behind your messages (#rrggbb or a name), or off", ask: "#rrggbb, a colour name, or off" },
-          { v: "/theme accent ", name: "Accent…", note: "koder's one colour, or mono (black and white)", ask: "mono, violet, cyan, blue, teal, green, amber, orange, yellow, pink, red or #rrggbb" },
+          { v: "/theme band", name: "Band colour…", note: st.band ? `now ${st.band}` : "any colour behind your messages, or the theme's grey" },
+          { v: "/theme accent", name: "Accent…", note: st.accent && st.accent !== "mono" ? `now ${st.accent}` : "koder's one colour; now mono (black and white)" },
+          { v: st.line === false ? "/theme line on" : "/theme line off", name: st.line === false ? "Status line on" : "Status line off", note: "the line under the prompt" },
+          { v: st.box === false ? "/theme box on" : "/theme box off", name: st.box === false ? "Session box on" : "Session box off", note: st.line === false ? "under the prompt; on a terminal under 60 columns nothing (the status line is off)" : "under the prompt; under 60 columns the status line instead (none under 23)" },
+          { v: st.jobs === false ? "/theme jobs on" : "/theme jobs off", name: st.jobs === false ? "Job rows on" : "Job rows off", note: "a row per background command; off hides command rows, not agent rows" },
+          { v: st.bell === false ? "/theme bell on" : "/theme bell off", name: st.bell === false ? "Sound on" : "Sound off", note: "the terminal's bell when koder needs you" },
         ],
-        // The theme in use is ticked, and the cursor starts on it, as typing /theme alone said it.
-        tick: `/theme ${["dark", "light"].includes(st.theme) ? st.theme : "auto"}`,
-        start: `/theme ${["dark", "light"].includes(st.theme) ? st.theme : "auto"}`,
+        tick: `/theme ${theme}`,
+        start: `/theme ${theme}`,
+        // No numbers: a digit would keep a row without showing it first, and nothing is kept before Enter (Codex).
+        numbered: false,
       };
+    }
+    case "/theme band":
+    case "/theme accent": {
+      // A colour from a list, each shown on the sample as the cursor moves; Other… asks for #rrggbb.
+      const band = name === "/theme band";
+      const now = band ? (st.band ? themeColourName(st.band) : "off") : (st.accent ?? "mono");
+      const word = band ? "band" : "accent";
+      // A colour of the person's own (#rrggbb) is a row too, first, so Enter on it keeps it (Codex).
+      const own = now !== "off" && now !== "mono" && !THEME_COLOURS.includes(now) ? [{ v: `/theme ${word} ${now}`, name: now, note: "yours, in use" }] : [];
+      return {
+        title: band ? "The band behind your messages" : "koder's accent",
+        subtitle: band ? "/theme band <colour>|off types it straight away" : "/theme accent <colour>|mono types it straight away",
+        choices: [
+          band ? { v: "/theme band off", name: "The theme's grey", note: "dark or light, as /theme says" } : { v: "/theme accent mono", name: "Mono", note: "black and white, the default" },
+          ...own,
+          ...THEME_COLOURS.map((n) => ({ v: `/theme ${band ? "band" : "accent"} ${n}`, name: n[0].toUpperCase() + n.slice(1), note: "" })),
+          { v: `/theme ${band ? "band" : "accent"} `, name: "Other…", note: "any colour, as #rrggbb", ask: "#rrggbb" },
+        ],
+        tick: `/theme ${band ? "band" : "accent"} ${now}`,
+        start: `/theme ${band ? "band" : "accent"} ${now}`,
+        // More than nine rows: no numbers, so a 1 typed towards 10 never picks the first row (Codex).
+        numbered: false,
+      };
+    }
     case "/setup":
       // What the agent reads and reaches here: one command (FOL-263; owner's yes to /setup, 24 Nov 2026).
       return {
@@ -339,7 +440,7 @@ export function commandMenu(name, st) {
       // One command for what the session is, has spent and holds (FOL-263: /cost, /usage, /context went in).
       return {
         title: "This session",
-        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · line on|off · box on|off · jobs on|off · attribution on|off · recap on|off · bell on|off types it straight away",
+        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · attribution on|off · recap on|off types it straight away (how koder looks and sounds is /theme)",
         choices: [
           { v: "/status", name: "The session", note: "turns, model, where it works, the account" },
           { v: "/status cost", name: "What it spent", note: "turns here and in the cloud" },
@@ -348,13 +449,8 @@ export function commandMenu(name, st) {
           { v: "/status context", name: "What fills the context", note: "instructions, skills, the conversation" },
           { v: st.tips === false ? "/status tips on" : "/status tips off", name: st.tips === false ? "Token hints on" : "Token hints off", note: "a line before a turn that re-reads the conversation" },
           { v: st.compact === false ? "/status compact on" : "/status compact off", name: st.compact === false ? "Idle compact on" : "Idle compact off", note: "summarise a long conversation before its cache expires, while you are away" },
-          { v: st.line === false ? "/status line on" : "/status line off", name: st.line === false ? "Status line on" : "Status line off", note: "the line under the prompt" },
-          { v: st.jobs === false ? "/status jobs on" : "/status jobs off", name: st.jobs === false ? "Background jobs on" : "Background jobs off", note: "a row each, with a spinner, under the working line" },
           { v: st.attribution === false ? "/status attribution on" : "/status attribution off", name: st.attribution === false ? "koder's mark on" : "koder's mark off", note: "Co-Authored-By: koder on commits, a koder line on pull requests and issues" },
           { v: st.recap === false ? "/status recap on" : "/status recap off", name: st.recap === false ? "Recap on" : "Recap off", note: "where it stood, when you come back to a conversation" },
-          { v: st.bell === false ? "/status bell on" : "/status bell off", name: st.bell === false ? "Sound on" : "Sound off", note: "the terminal's bell when koder asks you something during a turn" },
-          // The session box (6 Dec 2026). Last, so the rows before keep their numbers.
-          { v: st.box === false ? "/status box on" : "/status box off", name: st.box === false ? "Session box on" : "Session box off", note: "project, model, plan used, cost and your last message, under the prompt and the working line" },
         ],
         tick: null,
         start: "/status",

@@ -194,14 +194,14 @@ for (const cols of [80, 120, 200]) {
   });
 }
 
-test("/status box off: the status line under the prompt as before, no box", { skip, timeout: 90_000 }, async () => {
+test("/theme box off: the status line under the prompt as before, no box", { skip, timeout: 90_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await platform();
   try {
     const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-box", "--url", s.url, "--token", "k"], home, 100, 40);
     let at = await t.until(/desk ❯ /);
-    t.send("/status box off\r");
+    t.send("/theme box off\r");
     at = await t.until(/session box off/, at);
     at = await t.until(/desk ❯ /, at);
     await t.settle(1_200);
@@ -215,9 +215,14 @@ test("/status box off: the status line under the prompt as before, no box", { sk
     const pops = () => t.out().split("\x1b[23;2t").length - 1;
     const pushes = () => t.out().split("\x1b[22;2t").length - 1;
     assert.equal(pops(), 1, "given back when the box went off");
-    t.send("\x15/status box on\r");
-    await t.until(/session box on/, at);
+    t.send("\x15/theme box on\r");
+    at = await t.until(/session box on[^\n]*the status line \(none under 23 columns\) instead/, at);
     assert.equal(pushes(), 2);
+    // With the status line off, a narrow terminal shows nothing instead: said so (Codex).
+    t.send("/theme line off\r");
+    at = await t.until(/status line off/, at);
+    t.send("/theme box\r");
+    at = await t.until(/under 60 columns, nothing under the prompt, the status line being off instead/, at);
     t.send("/quit\r");
     assert.equal(await t.done, 0);
     assert.equal(pops(), 2, "given back once more at the exit");

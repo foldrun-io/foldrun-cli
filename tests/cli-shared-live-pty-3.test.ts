@@ -43,12 +43,14 @@ test("in a shared window, commands of the private conversation are refused, with
     let at = await t.until(/\w ❯ /);
     await t.enter("/sessions shared");
     at = await t.until(/shared · acme\/desk ❯ /, at);
-    for (const cmd of ["/export notes.md", "/rename secret", "/where cloud", "/sessions send code-x hi", "/sessions read", "/model", "/init"]) {
+    // /status bell off (the old spelling of /theme bell off, which the shared window refuses): refused at once (Codex).
+    for (const cmd of ["/export notes.md", "/rename secret", "/where cloud", "/sessions send code-x hi", "/sessions read", "/model", "/init", "/status bell off"]) {
       await t.enter(cmd);
       at = await t.until(/this window is the shared session — \/resume to your own first/, at);
       at = await t.until(/shared · acme\/desk ❯ /, at);
     }
     assert.ok(!fs.existsSync(path.join(d, "notes.md")), "nothing exported");
+    assert.equal(fs.existsSync(path.join(home, "code-prefs.json")) ? JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).bell : undefined, undefined, "the bell untouched");
     assert.equal(p.asked.length, 0, "no private turn");
     assert.ok(!s.seen.some((x: any) => /\/sessions\/.*\/messages/.test(x.url) && x.method === "POST"), "no inbox message sent");
     // What a shared window may do still runs.

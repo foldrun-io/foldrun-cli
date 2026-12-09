@@ -152,7 +152,7 @@ function repo(): string {
   return d;
 }
 
-function onTerminal(args: string[], home: string, extraEnv: Record<string, string> = {}) {
+function onTerminal(args: string[], home: string, extraEnv: Record<string, string | undefined> = {}) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   const env = { ...process.env };
   delete env.BASH_ENV;
@@ -327,6 +327,306 @@ test("/theme light, a restart, /theme auto: the theme is gone and another prefer
   }
 });
 
+// ---------------------------------------------------------------- /theme's list and its sample (owner's yes, 9 Dec 2026)
+
+test("themeLook: each of /theme's lines as a look, from how things stand, reading and writing nothing", async () => {
+  const { themeLook } = await import("../src/code-session.mjs");
+  const now = { theme: "auto", band: null, accent: "mono", line: true, box: true, jobs: true, bell: true } as const;
+  assert.equal(themeLook("/theme light", now).look.theme, "light");
+  assert.equal(themeLook("/theme dark", now).look.theme, "dark");
+  assert.deepEqual(themeLook("/theme band teal", now).look.band, [94, 196, 180]);
+  assert.equal(themeLook("/theme band off", { ...now, band: [1, 2, 3] }).look.band, null);
+  assert.deepEqual(themeLook("/theme accent #102030", now).look.accent, [16, 32, 48]);
+  assert.equal(themeLook("/theme accent mono", { ...now, accent: [1, 2, 3] }).look.accent, "mono");
+  assert.equal(themeLook("/theme line off", now).look.line, false);
+  assert.match(themeLook("/theme box off", now).note, /status line under the prompt instead/);
+  assert.match(themeLook("/theme box on", now).note, /under 60 columns the status line shows instead/, "where the box is chosen: it falls back on a narrow terminal");
+  assert.match(themeLook("/theme jobs off", now).note, /command rows hidden; agent rows still show/, "jobs off hides command rows, not agent rows");
+  assert.match(themeLook("/theme bell on", now).note, /does not ring while you choose/);
+  // Said as it will be (Codex): a band of your own stays over the theme; with the status line off the box falls back to nothing.
+  assert.match(themeLook("/theme light", { ...now, band: [150, 150, 150] }).note, /your band #969696 stays over it until \/theme band off/);
+  assert.match(themeLook("/theme box off", { ...now, line: false }).note, /nothing under the prompt: the status line is off too/);
+  assert.match(themeLook("/theme box on", { ...now, line: false }).note, /under 60 columns nothing \(the status line is off\)/);
+  // A row that is no change (a list of its own, Other…) shows how things stand.
+  assert.deepEqual(themeLook("/theme band", now).look, now);
+  assert.deepEqual(themeLook("/theme accent ", now).look, now);
+  assert.deepEqual(themeLook("/theme band nonsense", now).look, now);
+  assert.deepEqual(now, { theme: "auto", band: null, accent: "mono", line: true, box: true, jobs: true, bell: true }, "the look it was given is not changed");
+});
+
+test("writePreview: the sample's colours go past the guard, a bell or any other control never does", async () => {
+  const { writePreview } = await import("../src/terminal.mjs");
+  let got = "";
+  const stream = { write: (x: string) => ((got += x), true) } as any;
+  writePreview([`${ESC}[48;5;236;38;5;255m  ❯ hi${ESC}[K${ESC}[0m`, `ring\u0007${ESC}]0;title\u0007${ESC}[2J${ESC}[1mbold${ESC}[0m`, `${ESC}[7mreverse${ESC}[8mhidden${ESC}[38;2;1;2;3mtrue${ESC}[38;5;300mbad${ESC}[2;3mx`], stream);
+  assert.equal(got, `${ESC}[48;5;236;38;5;255m  ❯ hi${ESC}[K${ESC}[0m\nring${ESC}[1mbold${ESC}[0m\nreversehidden${ESC}[38;2;1;2;3mtruebad${ESC}[2;3mx\n`, "only the styles the sample uses: no reverse, no conceal, no colour out of range (Codex)");
+  assert.ok(!got.includes("\u0007"), "no bell");
+});
+
+test("sampleFits: the sample shows only where the list's own rows and three choices still fit (Codex)", async () => {
+  const { sampleFits } = await import("../src/code-session.mjs");
+  assert.equal(sampleFits(24, 8, 7, 9), true);
+  assert.equal(sampleFits(12, 8, 7, 9), false, "a 12-row pane: the list alone");
+  assert.equal(sampleFits(17, 8, 7, 2), true, "two choices need two rows");
+  assert.equal(sampleFits(40, 8, 7, 9, 16), false, "a 16-column pane: the reply would wrap past what is counted");
+  assert.equal(sampleFits(40, 8, 7, 9, 40), true);
+});
+
+test("/theme's sample rows each fit one screen row, at 40 columns and wider, so the redraw clears them all (Codex)", async () => {
+  const { themePreview } = await import("../src/commands.mjs");
+  const { commandMenu } = await import("../src/code-session.mjs");
+  const was = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+  // Not the runner's own prefs or terminal (Codex): a fresh home, a plain colour terminal.
+  const env = { FOLDRUN_HOME: process.env.FOLDRUN_HOME, TERM: process.env.TERM, COLUMNS: process.env.COLUMNS, FOLDRUN_NO_TICKER: process.env.FOLDRUN_NO_TICKER };
+  process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  process.env.TERM = "xterm-256color";
+  delete process.env.COLUMNS;
+  delete process.env.FOLDRUN_NO_TICKER;
+  try {
+    // The status line on a narrow screen wraps as the live one does, every field kept (Codex).
+    Object.defineProperty(process.stdout, "columns", { value: 45, configurable: true, writable: true });
+    const narrow = themePreview("/theme box off").map((r: string) => strip(r)).join("\n");
+    for (const f of ["new conversation", "cache 4:58", "$0.04"]) assert.ok(narrow.includes(f), `${f} kept at 45 columns: ${narrow}`);
+    // FOLDRUN_NO_TICKER draws no working line: the job rows' sample says so (Codex).
+    process.env.FOLDRUN_NO_TICKER = "1";
+    const quiet = themePreview("/theme jobs off").map((r: string) => strip(r)).join("\n");
+    delete process.env.FOLDRUN_NO_TICKER;
+    assert.match(quiet, /no working line and no job rows/);
+    assert.doesNotMatch(quiet, /Agent · explore/);
+    // The box as the live one: the last message asked in it (Codex).
+    Object.defineProperty(process.stdout, "columns", { value: 100, configurable: true, writable: true });
+    assert.match(themePreview("/theme box on").map((r: string) => strip(r)).join("\n"), /│[^\n]*add a dark mode switch/);
+    Object.defineProperty(process.stdout, "columns", { value: 45, configurable: true, writable: true });
+    // TERM=dumb rings no bell for a question: Sound on says so (Codex).
+    process.env.TERM = "dumb";
+    assert.match(themePreview("/theme bell on").map((r: string) => strip(r)).join("\n"), /TERM=dumb: no bell for questions/);
+    process.env.TERM = "xterm-256color";
+    assert.doesNotMatch(themePreview("/theme bell on").map((r: string) => strip(r)).join("\n"), /no bell for questions/);
+    for (const cols of [40, 41, 60, 100]) {
+      Object.defineProperty(process.stdout, "columns", { value: cols, configurable: true, writable: true });
+      for (const menu of ["/theme", "/theme band", "/theme accent"]) {
+        for (const x of commandMenu(menu, {})!.choices) {
+          for (const row of themePreview(x.v).flatMap((r: string) => r.split("\n"))) assert.ok(displayWidth(strip(row)) <= cols - 1, `${cols} columns, ${x.v}: ${JSON.stringify(strip(row))}`);
+        }
+      }
+    }
+  } finally {
+    if (was) Object.defineProperty(process.stdout, "columns", was);
+    else delete (process.stdout as any).columns;
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
+
+test("bandRows takes an accent for the sample, over the one in use: the mark in it, or the band's own text colour for mono", () => {
+  const violet = bandRows([{ mark: "❯", text: "hi" }], 40, { accent: [167, 139, 250] })[0]!;
+  assert.match(violet, new RegExp(`${ESC}\\[${rgbSgr([167, 139, 250], false)}m❯`));
+  const mono = bandRows([{ mark: "❯", text: "hi" }], 40, { accent: null })[0]!;
+  assert.match(mono, new RegExp(`${ESC}\\[38;5;255m❯`));
+});
+
+test("/theme's list shows each row on a sample as the cursor moves — the real dark and light bands, an accent — Esc keeps nothing, the bell row rings nothing, Enter keeps the row", { skip: hasPty ? false : "needs python3's pty", timeout: 150_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const kept = JSON.stringify({ tips: false });
+  fs.writeFileSync(path.join(home, "code-prefs.json"), kept);
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-tl/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+  });
+  const file = () => fs.readFileSync(path.join(home, "code-prefs.json"), "utf8");
+  const pause = () => new Promise((r) => setTimeout(r, 150));
+  const DOWN = `${ESC}[B`;
+  try {
+    // A colour terminal, dark (no COLORFGBG): the sample is the real band. // KODER_ACCENT unset: the kept accent stands (undefined is left out of a child's env)
+    const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", COLORFGBG: "", COLORTERM: "", NO_COLOR: "", KODER_ACCENT: undefined, FOLDRUN_NO_TICKER: undefined });
+    try {
+      let at = await t.until(PROMPT);
+      const opened = t.out().length;
+      t.send("/theme\r");
+      at = await t.until(/How koder looks and sounds[\s\S]*how it would look \(nothing is kept until Enter\)[\s\S]*add a dark mode switch/, at);
+      assert.match(t.out().slice(opened), new RegExp(`${ESC}\\[48;5;236;38;5;255m  [^\n]*❯[^\n]* add a dark mode switch`), "Auto on a dark terminal: the dark band");
+      await pause();
+      t.send(DOWN); // Dark
+      await pause();
+      t.send(DOWN); // Light
+      at = await t.until(new RegExp(`${ESC}\\[48;5;254;38;5;234m  [^\n]*❯[^\n]* add a dark mode switch`), at);
+      for (let i = 0; i < 6; i++) {
+        await pause();
+        t.send(DOWN);
+      }
+      // Band…, Accent…, line, box, jobs, then the bell's row: said, never rung. On the way, the box's and the job rows'
+      // own rows were drawn as they would be (Codex): the box off shows the status line, job rows off only the agent's.
+      // Waited for the bell's row first, so every frame before it has been drawn (Codex).
+      const browsed = at;
+      at = await t.until(/Sound off[\s\S]*how it would look[\s\S]*no bell when koder needs you/, at);
+      assert.match(t.out().slice(browsed), /Session box off[\s\S]*how it would look[\s\S]*new conversation · code-1a2b · sonnet/);
+      assert.match(t.out().slice(browsed), /Job rows off[\s\S]*how it would look[\s\S]*working 0:12[^⠋]*⠋ Agent · explore/);
+      await pause();
+      t.send(ESC);
+      at = await t.until(/nothing changed/, at);
+      at = await t.until(PROMPT, at);
+      assert.equal(file(), kept, "browsing kept nothing");
+      // The accent's list: moving onto Violet draws the mark in violet; Esc, and the accent in use is still mono.
+      t.send("/theme accent\r");
+      at = await t.until(/koder's accent[\s\S]*how it would look/, at);
+      // An unnumbered list (more than nine colours): a digit picks nothing (Codex). /theme's own list neither.
+      await pause();
+      t.send("1");
+      await pause();
+      assert.doesNotMatch(t.out().slice(at), /accent now|accent: /);
+      await pause();
+      t.send(DOWN);
+      at = await t.until(new RegExp(`${ESC}\\[${rgbSgr([167, 139, 250], false)}m❯`), at);
+      await pause();
+      t.send(ESC);
+      at = await t.until(/nothing changed/, at);
+      at = await t.until(PROMPT, at);
+      assert.equal(file(), kept, "browsing the accents kept nothing");
+      // Enter on the accent in use (Mono, ticked) says how it stands and ends there: /theme's list does not open (Codex).
+      t.send("/theme accent\r");
+      at = await t.until(/koder's accent/, at);
+      const before = t.out().length;
+      await pause();
+      t.send("\r");
+      at = await t.until(/accent now: mono/, at);
+      at = await t.until(PROMPT, at);
+      assert.doesNotMatch(t.out().slice(before), /How koder looks and sounds/);
+      assert.equal(file(), kept);
+      assert.ok(!t.out().slice(opened).includes("\u0007"), "no bell while choosing");
+      // Enter keeps the row under the cursor: Light.
+      t.send("/theme\r");
+      at = await t.until(/How koder looks and sounds/, at);
+      await pause();
+      t.send(DOWN);
+      await pause();
+      t.send(DOWN);
+      await pause();
+      t.send("\r");
+      at = await t.until(/colours: light/, at);
+      at = await t.until(PROMPT, at);
+      assert.deepEqual(JSON.parse(file()), { tips: false, theme: "light" });
+      t.send("/quit\r");
+      assert.equal(await t.done, 0);
+    } finally {
+      t.child.kill();
+    }
+    // No colours (NO_COLOR): the sample is the plain ❯ block, as a message is drawn there — no band at all.
+    // KODER_ACCENT set for this start: the list names the accent in use, not the kept one (Codex).
+    const n = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", NO_COLOR: "1", KODER_ACCENT: "teal" });
+    try {
+      let at = await n.until(PROMPT);
+      const opened = n.out().length;
+      n.send("/theme\r");
+      at = await n.until(/Accent…\s+now teal[\s\S]*how it would look, without colours[\s\S]*❯ add a dark mode switch/, at);
+      await pause();
+      n.send(DOWN);
+      await pause();
+      n.send(ESC);
+      at = await n.until(/nothing changed/, at);
+      assert.doesNotMatch(n.out().slice(opened), /\u001b\[48;/, "no background anywhere");
+      at = await n.until(PROMPT, at);
+      // Teal is ticked (in use) but only KODER_ACCENT holds it: Enter on it keeps it (Codex).
+      n.send("/theme accent\r");
+      at = await n.until(/Teal[^\n]*✔[\s\S]*Esc to cancel/, at);
+      await pause();
+      n.send("\r");
+      at = await n.until(/accent: teal — kept for every session/, at);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).accent, "teal");
+      at = await n.until(PROMPT, at);
+      n.send("/quit\r");
+      assert.equal(await n.done, 0);
+    } finally {
+      n.child.kill();
+    }
+    // TERM=dumb cannot redraw a list: /theme and /theme accent say how they stand and the words, no list, no
+    // cursor movement, no sample (Codex).
+    const dm = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "dumb", NO_COLOR: "", FORCE_COLOR: "1", KODER_ACCENT: undefined, FOLDRUN_NO_TICKER: undefined });
+    try {
+      let at = await dm.until(PROMPT);
+      const opened = dm.out().length;
+      dm.send("/theme\r");
+      at = await dm.until(/\/theme line\|box\|jobs\|bell on\|off/, at);
+      dm.send("/theme accent\r");
+      at = await dm.until(/accent now: [\s\S]*\/theme accent mono\|violet/, at);
+      at = await dm.until(PROMPT, at);
+      const seen = dm.out().slice(opened);
+      assert.doesNotMatch(seen, /Esc to cancel|how it would look/, "no list, no sample");
+      assert.doesNotMatch(seen, /\u001b\[\d*A/, "no cursor moved up");
+      dm.send("/quit\r");
+      assert.equal(await dm.done, 0);
+    } finally {
+      dm.child.kill();
+    }
+    // KODER_ACCENT set empty is Mono for this start, teal kept: Enter on the ticked Mono keeps Mono (Codex).
+    const em = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", NO_COLOR: "", KODER_ACCENT: "", FOLDRUN_NO_TICKER: undefined });
+    try {
+      let at = await em.until(PROMPT);
+      em.send("/theme accent\r");
+      at = await em.until(/Mono[^\n]*✔[\s\S]*Esc to cancel/, at);
+      await pause();
+      em.send("\r");
+      at = await em.until(/accent: black and white — kept for every session/, at);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).accent ?? "mono", "mono", "teal no longer kept");
+      at = await em.until(PROMPT, at);
+      em.send("/quit\r");
+      assert.equal(await em.done, 0);
+    } finally {
+      em.child.kill();
+    }
+  } finally {
+    s.close();
+  }
+});
+
+test("/status line|box|jobs|bell are /theme's now: the old spelling says where, and changes nothing; /theme line|box|jobs|bell set them", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const kept = JSON.stringify({ tips: false });
+  fs.writeFileSync(path.join(home, "code-prefs.json"), kept);
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-ts9/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+  });
+  const file = () => fs.readFileSync(path.join(home, "code-prefs.json"), "utf8");
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-ts9", "--url", s.url, "--token", "k"], home, { COLUMNS: "120", TERM: "xterm-256color", NO_COLOR: "1" });
+  try {
+    let at = await t.until(PROMPT);
+    for (const [typed, said] of [["/status bell off", /use \/theme bell off/], ["/status line off", /use \/theme line off/], ["/status box off", /use \/theme box off/], ["/status jobs on", /use \/theme jobs on/], ["/status bell", /use \/theme bell on\|off/]] as const) {
+      t.send(`${typed}\r`);
+      at = await t.until(said, at);
+      at = await t.until(PROMPT, at);
+      assert.equal(file(), kept, `${typed} changed nothing`);
+    }
+    t.send("/theme bell off\r");
+    at = await t.until(/sound off/, at);
+    t.send("/theme box off\r");
+    at = await t.until(/session box off/, at);
+    t.send("/theme line off\r");
+    at = await t.until(/status line off/, at);
+    t.send("/theme jobs off\r");
+    at = await t.until(/background commands hidden/, at);
+    assert.deepEqual(JSON.parse(file()), { tips: false, statusLine: false, box: false, jobs: false, bell: false });
+    // A word that is neither on nor off is said back; nothing is kept (Codex).
+    t.send("/theme bell of\r");
+    at = await t.until(/\/theme bell on\|off — not of/, at);
+    assert.deepEqual(JSON.parse(file()), { tips: false, statusLine: false, box: false, jobs: false, bell: false });
+    t.send("/theme nonsense\r");
+    at = await t.until(/\/theme has no nonsense — [^\n]*line on\|off · box on\|off · jobs on\|off · bell on\|off/, at);
+    t.send("/quit\r");
+    assert.equal(await t.done, 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
 // ---------------------------------------------------------------- the band in the person's own colour (tester Hosein, 8 Dec 2026)
 
 test("a band in the person's own colour: grey #969696 with dark text, a dark colour with light text, the theme's grey without one", () => {
@@ -432,8 +732,10 @@ test("a script's turn without --yes reads koder's colours but does not change th
 test("/theme lists the colours; /model lists none (owner, 9 Dec 2026)", async () => {
   const { commandMenu, CODE_COMMANDS } = await import("../src/code-session.mjs");
   const m = commandMenu("/theme", {}) as any;
-  assert.ok(m.choices.find((x: any) => x.v === "/theme band " && x.ask), "the band's colour is asked for");
-  assert.ok(m.choices.find((x: any) => x.v === "/theme accent " && x.ask), "the accent is asked for");
+  assert.ok(m.choices.find((x: any) => x.v === "/theme band"), "the band's colours are a list");
+  assert.ok(m.choices.find((x: any) => x.v === "/theme accent"), "the accent's colours are a list");
+  assert.ok((commandMenu("/theme band", {}) as any).choices.find((x: any) => x.v === "/theme band " && x.ask), "any band colour is asked for");
+  assert.ok((commandMenu("/theme accent", {}) as any).choices.find((x: any) => x.v === "/theme accent " && x.ask), "any accent is asked for");
   assert.ok(!(commandMenu("/model", {}) as any).choices.some((x: any) => /theme|colour/i.test(`${x.v} ${x.name}`)), "no colours in /model's list");
   const model = CODE_COMMANDS.find(([n]: any) => String(n).startsWith("/model"))!;
   assert.doesNotMatch(`${model[0]} ${model[1]}`, /theme|accent|colour/i, "nor in /model's help line");
@@ -480,7 +782,7 @@ test("koder knows its commands and changes its own colours when asked (display_s
     at = await t.until(/Your messages are grey now\./, at, 30_000);
     at = await t.until(PROMPT, at);
     const system = JSON.stringify(asked[0].system ?? "");
-    assert.match(system, /\/theme \(koder's colours: auto\|dark\|light/, "the turn's prompt names koder's own colour command");
+    assert.match(system, /\/theme \(how koder looks and sounds: auto\|dark\|light/, "the turn's prompt names koder's own colour command");
     assert.match(system, /display_settings/);
     assert.ok((asked[0].tools ?? []).some((x: any) => x.name === "display_settings"), "offered to the model");
     const result = (n: number) => JSON.stringify((asked[n]?.messages ?? []).at(-1));

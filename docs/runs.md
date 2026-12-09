@@ -783,7 +783,8 @@ laptop having to stay open.
   Whatever you type is a turn (no `send`, no quotes); a line that starts
   with `/` is a koder command, but only the ones that make sense there run:
   `/sessions` (its list, `share`, `join`, `shared …`), `/resume`, `/help`,
-  `/status` and `/quit`; every other command and `!command` says to
+  `/status`, `/theme line`, `/theme box`, `/theme jobs` (with or without
+  on|off) and `/quit`; every other command (the rest of `/theme` too) and `!command` says to
   `/resume` to your own conversation first. Your own conversation is left
   exactly as it was: `/resume` lists it first ("your own conversation") and
   takes you back, and lists the shared session (`shared · acme/desk`) to

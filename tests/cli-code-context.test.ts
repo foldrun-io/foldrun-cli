@@ -342,14 +342,32 @@ test("a command typed alone opens one list (FOL-259): every choice is a line the
       assert.ok(names.has(x.v.split(" ")[0]!), `${cmd}: ${x.v} is a command line`);
       // A choice that asks ends in …; so does one that opens a list of its own (/model's Model…, the owner's words).
       if (x.ask) assert.ok(x.name.endsWith("…"), `${cmd}: ${x.name} — a choice that asks ends in …`);
-      else if (x.name.endsWith("…")) assert.ok(["/model", "/model effort", "/model second"].includes(x.v), `${cmd}: ${x.name} ends in … but neither asks nor opens a list`);
+      else if (x.name.endsWith("…")) assert.ok(["/model", "/model effort", "/model second", "/theme band", "/theme accent"].includes(x.v), `${cmd}: ${x.name} ends in … but neither asks nor opens a list`);
       if (x.ask) assert.ok(x.v.endsWith(" "), `${cmd}: ${x.v} is a line still to finish`);
     }
   }
   // /model: the model, how hard it thinks, its thinking shown or not (the choice is the other one) — no colours: they
   // are /theme's (owner, 9 Dec 2026: "the /model is for model selection and its setting").
   assert.deepEqual(commandMenu("/model", { thinking: false })!.choices.map((x) => x.v), ["/model", "/model effort", "/model thinking on", "/model second"]);
-  assert.deepEqual(commandMenu("/theme", {})!.choices.map((x) => x.v), ["/theme auto", "/theme dark", "/theme light", "/theme band ", "/theme accent "]);
+  // /theme: how koder looks and sounds (9 Dec 2026): the colours, then the screen settings that came from /status —
+  // each the other way from how it stands, as /status's were. Band and accent open a list of colours of their own.
+  assert.deepEqual(commandMenu("/theme", {})!.choices.map((x) => x.v), ["/theme auto", "/theme dark", "/theme light", "/theme band", "/theme accent", "/theme line off", "/theme box off", "/theme jobs off", "/theme bell off"]);
+  assert.deepEqual(commandMenu("/theme", { line: false, box: false, jobs: false, bell: false })!.choices.slice(5).map((x) => x.v), ["/theme line on", "/theme box on", "/theme jobs on", "/theme bell on"]);
+  for (const cmd of ["/theme band", "/theme accent"]) {
+    const m = commandMenu(cmd, {})!;
+    assert.ok(m.choices.some((x) => x.v === m.tick), `${cmd}: the colour in use is ticked`);
+    assert.ok(m.choices.at(-1)!.ask && m.choices.at(-1)!.v.endsWith(" "), `${cmd}: Other… asks for #rrggbb`);
+  }
+  assert.equal(commandMenu("/theme band", { band: "#5ec4b4" })!.tick, "/theme band teal", "a kept band is ticked by its name");
+  assert.equal(commandMenu("/theme band", { band: "#123456" })!.tick, "/theme band #123456");
+  // A colour of the person's own is a row of its own, ticked and under the cursor, so Enter keeps it (Codex).
+  for (const [cmd, st, v] of [["/theme band", { band: "#123456" }, "/theme band #123456"], ["/theme accent", { accent: "#abcdef" }, "/theme accent #abcdef"]] as const) {
+    const m = commandMenu(cmd, st)!;
+    assert.ok(m.choices.some((x) => x.v === v), `${cmd}: ${v} is a choice`);
+    assert.equal(m.start, v);
+  }
+  assert.ok(!commandMenu("/theme band", { band: "#5ec4b4" })!.choices.some((x) => x.name === "#5ec4b4"), "a named colour is not listed twice");
+  assert.equal(commandMenu("/theme accent", { accent: "amber" })!.tick, "/theme accent amber");
   assert.equal(commandMenu("/model", { thinking: true })!.choices[2]!.v, "/model thinking off");
   // /setup: what the agent reads and reaches; its MCP servers are a list of their own.
   assert.deepEqual(commandMenu("/setup", {})!.choices.map((x) => x.v), ["/setup instructions", "/setup skills", "/setup agents", "/setup mcp", "/setup hooks", "/setup dirs", "/setup dirs ", "/setup check"]);

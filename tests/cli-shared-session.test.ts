@@ -486,8 +486,8 @@ test("the shared window's commands are one decided list: every koder command is 
   }
   for (const n of [...SHARED_WINDOW_ALLOWED, ...SHARED_WINDOW_REFUSED]) assert.ok(names.includes(n), `${n} is not a command any more`);
   // The private conversation's own forms are refused even under an allowed command.
-  for (const [n, r] of [["#send", "code-x hi"], ["#messages", ""], ["#trust", "trust code-x"], ["#thread", "code-x"], ["#jobs", ""], ["#cost", ""], ["#context", ""], ["/export", "x.md"], ["/rename", "x"], ["/where", "cloud"], ["/sessions", "jobs"]]) assert.equal(sharedWindowAllows(n, r), false, `${n} ${r}`);
-  for (const [n, r] of [["/sessions", ""], ["#shared", "shared pull"], ["/resume", "1"], ["#new", ""], ["#search", "x"], ["/help", ""], ["/quit", ""], ["/status", ""], ["/status", "line off"], ["#usage", ""]]) assert.equal(sharedWindowAllows(n, r), true, `${n} ${r}`);
+  for (const [n, r] of [["#send", "code-x hi"], ["#messages", ""], ["#trust", "trust code-x"], ["#thread", "code-x"], ["#jobs", ""], ["#cost", ""], ["#context", ""], ["/export", "x.md"], ["/rename", "x"], ["/where", "cloud"], ["/sessions", "jobs"], ["/status", "line off"], ["#theme", "dark"], ["#theme", ""], ["#theme", "bell off"], ["#theme", "accent teal"]]) assert.equal(sharedWindowAllows(n, r), false, `${n} ${r}`);
+  for (const [n, r] of [["/sessions", ""], ["#shared", "shared pull"], ["/resume", "1"], ["#new", ""], ["#search", "x"], ["/help", ""], ["/quit", ""], ["/status", ""], ["#theme", "line off"], ["#theme", "box on"], ["#theme", "jobs"], ["#usage", ""]]) assert.equal(sharedWindowAllows(n, r), true, `${n} ${r}`);
 });
 
 test("SSE parser: a frame ending in CR at the end of a chunk is dispatched at once; the LF that follows is not a second line", async () => {
