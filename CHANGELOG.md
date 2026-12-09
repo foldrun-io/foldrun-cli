@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.1.0] — 2026-12-09
+
+### docs
+
+- synced (/theme, foldrun-docs theme-command) ([593f5a0](https://github.com/foldrun-io/foldrun-cli/commit/593f5a0))
+
+### koder
+
+- the colours are /theme, not an option of /model ([4e3d25f](https://github.com/foldrun-io/foldrun-cli/commit/4e3d25f))
+
 ## [54.0.2] — 2026-12-09
 
 ### docs
