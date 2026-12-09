@@ -3205,8 +3205,10 @@ export async function doorBusy(res) {
     return null;
   }
   if (!isDoorBusy(body)) return null;
+  // As sent, never shortened: a retry before the server's time is turned away
+  // again and spends the budget (FOL-477 review). The budget decides whether to wait.
   const header = Number(res.headers.get("retry-after") ?? body?.retry_after);
-  return { seconds: Number.isFinite(header) && header >= 0 ? Math.min(Math.ceil(header), 60) : 3 };
+  return { seconds: Number.isFinite(header) && header >= 0 ? Math.ceil(header) : 3 };
 }
 
 /** Retry-After as milliseconds — seconds or an HTTP date — else one second, never past the timeout. */
