@@ -35758,7 +35758,7 @@ async function accountLimitsCmd(url, rest, flags) {
   const pools = (r.limits ?? []).filter((l) => l.name === "compute_vcpu" || l.name === "compute_memory_gib");
   if (pools.length) {
     const held = r.on ? pools.filter((l) => typeof l.allowed === "number").map((l) => (l.name === "compute_vcpu" ? "vCPU" : "memory")) : [];
-    console.log(`  ${c.dim(held.length ? `${held.join(" and ")} at once: the plan's figure, up to that much at once, on shared machines: not machines set aside, so a step may wait for one to start on (not charged)` : "steps run on shared machines, not machines set aside: a step may wait for one to start on (not charged)")}`);
+    console.log(`  ${c.dim(held.length ? `${held.join(" and ")} at once: up to your figure (yours) at once, on shared machines: not machines set aside, so a step may wait for one to start on (not charged)` : "steps run on shared machines, not machines set aside: a step may wait for one to start on (not charged)")}`);
   }
   if ((r.limits ?? []).some((l) => l.name === "run_minutes")) console.log(`  ${c.dim("a run past its active time is stopped; time it is parked (an approval, a wait:, room to start) is not counted")}`);
   if ((r.limits ?? []).some((l) => l.display === true)) console.log(`  ${c.dim("history, backups and the audit log are kept at least this long; nothing is deleted because of the plan")}`);
