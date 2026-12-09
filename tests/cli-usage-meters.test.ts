@@ -124,7 +124,7 @@ test("usage rates: each meter in dollars and credits, the plan, the subscription
   assert.match(r.out, /vCPU +\$0\.06 per vCPU-hour +6 credits/);
   assert.match(r.out, /traffic in +\$0\.05 per GB received +5 credits/);
   assert.match(r.out, /traffic out +\$0\.2 per GB sent +20 credits/);
-  assert.match(r.out, /your plan +Pro \(active\) · 10 GB stored · 4 vCPU · 8 GiB at once/);
+  assert.match(r.out, /your plan +Pro \(active\) · 10 GB stored · up to 4 vCPU · 8 GiB at once, on shared machines/);
   assert.doesNotMatch(r.out, /credits a month|roll over/);
   assert.match(r.out, /● Pro +\$25\/mo +5 GB/);
   assert.match(r.out, /○ Starter +\$10\/mo +2 GB/);
