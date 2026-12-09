@@ -303,7 +303,7 @@ export function commandMenu(name, st) {
           { v: "/theme band", name: "Band colour…", note: st.band ? `now ${st.band}` : "any colour behind your messages, or the theme's grey" },
           { v: "/theme accent", name: "Accent…", note: st.accent && st.accent !== "mono" ? `now ${st.accent}` : "koder's one colour; now mono (black and white)" },
           { v: st.line === false ? "/theme line on" : "/theme line off", name: st.line === false ? "Status line on" : "Status line off", note: "the line under the prompt" },
-          { v: st.box === false ? "/theme box on" : "/theme box off", name: st.box === false ? "Session box on" : "Session box off", note: "under the prompt; on a terminal under 60 columns the status line shows instead" },
+          { v: st.box === false ? "/theme box on" : "/theme box off", name: st.box === false ? "Session box on" : "Session box off", note: st.line === false ? "under the prompt; on a terminal under 60 columns nothing (the status line is off)" : "under the prompt; on a terminal under 60 columns the status line shows instead" },
           { v: st.jobs === false ? "/theme jobs on" : "/theme jobs off", name: st.jobs === false ? "Job rows on" : "Job rows off", note: "a row per background command; off hides command rows, not agent rows" },
           { v: st.bell === false ? "/theme bell on" : "/theme bell off", name: st.bell === false ? "Sound on" : "Sound off", note: "the terminal's bell when koder needs you" },
         ],
