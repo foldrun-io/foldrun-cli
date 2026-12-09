@@ -23021,7 +23021,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
 }
 
 /**
- * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string, secondAvailable?: boolean }} CatalogModel
+ * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string, secondAvailable?: boolean, secondPayer?: string | null }} CatalogModel
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
  * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, refused?: string | null, accountRefused?: string | null, anthropicRefused?: string | null }} ProxyCatalog
@@ -23110,7 +23110,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // takes that route only where own keys are off (gateway-door: `!ownModelKeysOn()`); else the API fields stand.
   // The operator's own credential (runsOn "platform", the console's lever) serves its Claude the same way, on the same
   // condition (gateway-door accountRoute "operator"; Codex).
-  if (mode === "local" && (r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, secondAvailable: m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  if (mode === "local" && (r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, secondAvailable: m.api?.available === true, secondPayer: m.api && typeof m.api === "object" ? (typeof m.api.payer === "string" && m.api.payer.trim() ? rowText(m.api.payer) : typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
@@ -23127,7 +23127,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // with it; a platform that is not foldrun's own lists no rows to refuse (Codex).
   const onFoldrunKeys = mode === "local" ? !(r.runsOn === "subscription" && r.ownKeys === false) : r.runsOn === "foldrun";
   const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || onFoldrunKeys;
-  if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, secondAvailable: false, reason: m.available === true ? refused : (said(m.reason) ?? (mode === "local" ? null : providerReason[m.provider]) ?? refused) } : m));
+  // A second opinion goes on the platform's key whatever the login, so the refusal is its refusal (Codex).
+  if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, secondAvailable: false, reason: m.available === true ? refused : (said(m.reason) ?? (mode === "local" ? null : providerReason[m.provider]) ?? refused) } : { ...m, secondAvailable: false }));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
     available: m.available === true,
@@ -23289,7 +23290,8 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     const sl = lw.indexOf("/");
     const prov = sl > 0 ? /** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lw.slice(0, sl)] ?? lw.slice(0, sl) : modelPrefixProvider(lw);
     // A row of its own says its own reason, below; this is for a name with none (Codex).
-    const listed = cat?.catalog.some((m) => m.id.toLowerCase() === lw || m.id.toLowerCase() === `${prov}/${sl > 0 ? lw.slice(sl + 1) : lw}`);
+    // A bare name one provider lists is that row (resolved below), not the route's (Codex).
+    const listed = cat?.catalog.some((m) => m.id.toLowerCase() === lw || m.id.toLowerCase() === `${prov}/${sl > 0 ? lw.slice(sl + 1) : lw}` || (sl < 0 && !onRoutePin(want) && m.model.toLowerCase() === lw));
     // A bare name on the route too, with no row (Codex).
     const why = listed ? null : prov || onRouteName(want) ? routeRefusal(want, cat) : null;
     if (why) throw new Error(`${want} is not available here: ${why} — pick another with /model`);
@@ -23747,7 +23749,7 @@ async function codeSecond(url, flags, ws, agent, want, s) {
       subtitle: "debates an idea or reviews the code when the agent asks; only what it sends goes to that provider; its tokens are billed as any model's",
       choices: [
         // A price only when the platform sends one, and who pays in the list's own words (Codex).
-        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : "", m.payer ?? ""].filter(Boolean).join(" · ") })),
+        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : "", m.secondPayer ?? m.payer ?? ""].filter(Boolean).join(" · ") })),
         { v: "-", name: "None", note: "no second opinion" },
       ],
       tick: nowModel ?? "-",

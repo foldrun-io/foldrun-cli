@@ -1479,6 +1479,9 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   // with no row says the account's refusal.
   const emptyRefused = modelListFrom({ runsOn: "foldrun", supply: "deepseek", foldrunModels: { providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [], refused: "paused" } }, "cloud").cat!;
   assert.throws(() => catalogModel("large-v2", emptyRefused), /large-v2 is not available here: paused/);
+  // A bare name another provider lists uniquely is that row, not the withdrawn route's (Codex r32).
+  const uniq = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }, { name: "openai", available: true, reason: null, tiers: {} }], catalog: [row("openai", "large-v2")] } }, "cloud").cat!;
+  assert.equal(catalogModel("large-v2", uniq), "openai/large-v2");
   assert.equal(modelRows("openai/gpt-5", { ...rc, catalog: rc.catalog.filter((m: any) => m.id !== "openai/gpt-5") }).choices[0]!.note, "this agent's model · not usable here: foldrun's models are paused for this account");
   // An empty list still refuses a name on another provider for a refused account.
   assert.throws(() => catalogModel("openai/gpt-5", modelListFrom(operator, "local").cat!), /openai\/gpt-5 is not available here: foldrun's models are offered/);
@@ -1529,6 +1532,15 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(subLocal.catalog[0]!.payer, null);
   // A second opinion is not served on the login: that row counts by its key there (Codex r31).
   assert.equal(subLocal.catalog[0]!.secondAvailable, false);
+  // Codex r32: the key's payer kept for a second opinion; a refused account refuses the second opinion on the login's
+  // rows too, the primary left usable.
+  const keyOn = { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { api: { available: true, covered: false } })] };
+  const subKey = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: keyOn }, "local").cat!.catalog[0]!;
+  assert.equal(subKey.secondPayer, "pay as you go");
+  assert.equal(subKey.secondAvailable, true);
+  const subRefused = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...keyOn, refused: "paused" } }, "local").cat!.catalog[0]!;
+  assert.equal(subRefused.available, true);
+  assert.equal(subRefused.secondAvailable, false);
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: true, foldrunModels: apiOff }, "local").cat!.catalog[0]!.available, false, "own keys on: the API fields stand (Codex r24)");
   assert.equal(modelListFrom({ ...answer, foldrunModels: apiOff }, "local").cat!.catalog[0]!.available, false);
   // Codex r15: refused to the account, a pin here is refused too; a tier already qualified is not qualified twice.
