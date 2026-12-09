@@ -30974,7 +30974,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const menu = commandMenu(key, await menuState(key));
         if (!menu) break;
         // /theme's lists show each row on a sample message and reply as the cursor moves; only Enter keeps it.
-        const picked = await pickOne(key.startsWith("/theme") ? { ...menu, preview: themePreview } : menu);
+        // No sample on TERM=dumb: a terminal that cannot erase would keep every frame of it (Codex).
+        const picked = await pickOne(key.startsWith("/theme") && process.env.TERM !== "dumb" ? { ...menu, preview: themePreview } : menu);
         if (picked === null) {
           console.log(`  ${c.dim("nothing changed")}\n`);
           dropped = true;

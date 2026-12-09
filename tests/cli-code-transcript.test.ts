@@ -442,7 +442,7 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
   const DOWN = `${ESC}[B`;
   try {
     // A colour terminal, dark (no COLORFGBG): the sample is the real band. // KODER_ACCENT unset: the kept accent stands (undefined is left out of a child's env)
-    const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", COLORFGBG: "", COLORTERM: "", NO_COLOR: "", KODER_ACCENT: undefined });
+    const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", COLORFGBG: "", COLORTERM: "", NO_COLOR: "", KODER_ACCENT: undefined, FOLDRUN_NO_TICKER: undefined });
     try {
       let at = await t.until(PROMPT);
       const opened = t.out().length;
@@ -542,24 +542,23 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
     } finally {
       n.child.kill();
     }
-    // TERM=dumb draws no band (the message stays as typed): the sample says so and draws none (Codex).
-    const dm = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "dumb", NO_COLOR: "", FORCE_COLOR: "1", KODER_ACCENT: "" });
+    // TERM=dumb (Codex).
+    const dm = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "dumb", NO_COLOR: "", FORCE_COLOR: "1", KODER_ACCENT: "", FOLDRUN_NO_TICKER: undefined });
     try {
       let at = await dm.until(PROMPT);
       const opened = dm.out().length;
+      // TERM=dumb cannot erase a frame: the list alone, no sample to leave behind (Codex).
       dm.send("/theme\r");
-      at = await dm.until(/TERM=dumb: no band, no box[\s\S]*add a dark mode switch/, at);
-      // Job rows: the ticker draws none on TERM=dumb, so the sample shows none (Codex).
-      for (let i = 0; i < 6; i++) {
+      at = await dm.until(/How koder looks and sounds[\s\S]*Esc to cancel/, at);
+      for (let i = 0; i < 3; i++) {
         await pause();
         dm.send(DOWN);
       }
-      at = await dm.until(/no job rows on this terminal/, at);
-      assert.doesNotMatch(dm.out().slice(opened), /Agent · explore/);
       await pause();
       dm.send(ESC);
       at = await dm.until(/nothing changed/, at);
-      assert.doesNotMatch(dm.out().slice(opened), /\u001b\[48;/, "no band in the sample");
+      assert.doesNotMatch(dm.out().slice(opened), /how it would look|add a dark mode switch/, "no sample");
+      assert.doesNotMatch(dm.out().slice(opened), /\u001b\[48;/, "no band");
       at = await dm.until(PROMPT, at);
       // KODER_ACCENT set empty is Mono for this start, teal kept: Enter on the ticked Mono keeps Mono (Codex).
       dm.send("/theme accent\r");
