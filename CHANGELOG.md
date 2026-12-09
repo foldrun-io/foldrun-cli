@@ -12,6 +12,23 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.10.0] — 2026-12-09
+
+### account limits
+
+- point at yours, the figure that holds the account (Codex r4) ([bda05a4](https://github.com/foldrun-io/foldrun-cli/commit/bda05a4))
+- say the plan's figure, not an enforced ceiling (Codex r3) ([80606cf](https://github.com/foldrun-io/foldrun-cli/commit/80606cf))
+- name only the compute figures that hold as ceilings (Codex r2) ([ac0e550](https://github.com/foldrun-io/foldrun-cli/commit/ac0e550))
+- call compute a ceiling only while plan limits hold it (Codex r1) ([9db3e1e](https://github.com/foldrun-io/foldrun-cli/commit/9db3e1e))
+
+### docs
+
+- synced (plan compute at once on shared machines, foldrun-docs a3e9cc9) ([f383b87](https://github.com/foldrun-io/foldrun-cli/commit/f383b87))
+
+### Plan compute at once
+
+- a ceiling on shared machines, not machines set aside ([359f186](https://github.com/foldrun-io/foldrun-cli/commit/359f186))
+
 ## [53.9.3] — 2026-12-09
 
 - fix(cli): a busy start is refused as not started, and Ctrl-C ends a busy wait at once (FOL-477 review) ([084aaf3](https://github.com/foldrun-io/foldrun-cli/commit/084aaf3))
