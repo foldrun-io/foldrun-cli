@@ -377,15 +377,26 @@ test("/theme's sample rows each fit one screen row, at 40 columns and wider, so 
   const { commandMenu } = await import("../src/code-session.mjs");
   const was = Object.getOwnPropertyDescriptor(process.stdout, "columns");
   // Not the runner's own prefs or terminal (Codex): a fresh home, a plain colour terminal.
-  const env = { FOLDRUN_HOME: process.env.FOLDRUN_HOME, TERM: process.env.TERM, COLUMNS: process.env.COLUMNS };
+  const env = { FOLDRUN_HOME: process.env.FOLDRUN_HOME, TERM: process.env.TERM, COLUMNS: process.env.COLUMNS, FOLDRUN_NO_TICKER: process.env.FOLDRUN_NO_TICKER };
   process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   process.env.TERM = "xterm-256color";
   delete process.env.COLUMNS;
+  delete process.env.FOLDRUN_NO_TICKER;
   try {
     // The status line on a narrow screen wraps as the live one does, every field kept (Codex).
     Object.defineProperty(process.stdout, "columns", { value: 45, configurable: true, writable: true });
     const narrow = themePreview("/theme box off").map((r: string) => strip(r)).join("\n");
     for (const f of ["new conversation", "cache 4:58", "$0.04"]) assert.ok(narrow.includes(f), `${f} kept at 45 columns: ${narrow}`);
+    // FOLDRUN_NO_TICKER draws no working line: the job rows' sample says so (Codex).
+    process.env.FOLDRUN_NO_TICKER = "1";
+    const quiet = themePreview("/theme jobs off").map((r: string) => strip(r)).join("\n");
+    delete process.env.FOLDRUN_NO_TICKER;
+    assert.match(quiet, /no working line and no job rows/);
+    assert.doesNotMatch(quiet, /Agent · explore/);
+    // The box as the live one: the last message asked in it (Codex).
+    Object.defineProperty(process.stdout, "columns", { value: 100, configurable: true, writable: true });
+    assert.match(themePreview("/theme box on").map((r: string) => strip(r)).join("\n"), /│[^\n]*add a dark mode switch/);
+    Object.defineProperty(process.stdout, "columns", { value: 45, configurable: true, writable: true });
     // TERM=dumb rings no bell for a question: Sound on says so (Codex).
     process.env.TERM = "dumb";
     assert.match(themePreview("/theme bell on").map((r: string) => strip(r)).join("\n"), /TERM=dumb: no bell for questions/);

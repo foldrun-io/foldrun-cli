@@ -244,14 +244,15 @@ export function themePreview(line) {
   const status = ["new conversation", "code-1a2b", "sonnet", "12k tokens", "cache 4:58", "this computer", "$0.04"];
   const under = !["line", "box", "jobs"].includes(word)
     ? []
-    : word === "jobs" && dumb
-      ? [`  ${c.dim(fit("⠋ working 0:12 (no job rows on this terminal)"))}`] // the ticker draws none on TERM=dumb (Codex)
+    : word === "jobs" && (dumb || process.env.FOLDRUN_NO_TICKER)
+      ? [`  ${c.dim(fit(process.env.FOLDRUN_NO_TICKER ? "(no working line and no job rows: FOLDRUN_NO_TICKER)" : "⠋ working 0:12 (no job rows on this terminal)"))}`] // the ticker draws none on TERM=dumb, nothing at all with FOLDRUN_NO_TICKER (Codex)
       : word === "jobs"
       ? [`  ${c.dim("⠋ working 0:12")}`, ...(look.jobs ? [`    ${c.grey(clipCells("⠋ Run · npm test · 3.2s · sandbox", columns - 5))}`] : []), `    ${c.grey(clipCells("⠋ Agent · explore: read the tests · 8s · here", columns - 5))}`]
       : dumb
         ? [`  ${c.dim(fit("(nothing under the prompt on this terminal)"))}`]
         : look.box && columns >= BOX_MIN_COLS
-        ? boxLayout({ title: `◆ ${koderFrom()}`, fields: ["project desk", ...status], cols: columns, maxRows: 2 }).map((r) => c.grey(r.text))
+        // As the live box lays itself out (sessionBoxRows): its version in the title, the last message asked (Codex).
+        ? boxLayout({ title: `◆ ${koderFrom()} ${CLI_VERSION}`, fields: ["project desk", ...status], asked: message, cols: columns }).map((r) => c.grey(r.text))
         : look.line
           ? wrapFields(status, columns - 3).map((r) => `  ${c.grey(r)}`) // wrapped as the live status line is (Codex)
           : [`  ${c.dim("(nothing under the prompt)")}`];
