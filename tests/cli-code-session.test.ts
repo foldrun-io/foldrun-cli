@@ -1101,6 +1101,7 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
   let agentsMd: string | null = null;
+  let accountMd = "";
   let runsOn = "foldrun";
   const puts: Array<{ content: string }> = [];
   const s = await serve({
@@ -1119,7 +1120,7 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
       return { ok: true };
     },
     ["GET /v1/account/model"]: () => ({ ...CATALOG, runsOn, ownKeys: true }),
-    ["GET /v1/account/agents-md"]: () => ({ content: "" }),
+    ["GET /v1/account/agents-md"]: () => ({ content: accountMd }),
     [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
   });
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
@@ -1142,6 +1143,14 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
     assert.doesNotMatch(t.out().slice(at - 1500), /own provider: block/);
     t.send("\x1b");
     at = await t.until(/\w ❯ /, at);
+    // The project's empty provider: masks the account's (core workspaceFrontmatter spreads project over account; Codex r18).
+    accountMd = "---\nprovider:\n  name: mine\n---\n";
+    at = await alone(t, "/model", at);
+    at = await t.until(/Choose a model[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(at - 1500), /own provider: block/);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    accountMd = "";
     // Opened with ---yaml, the runner reads no frontmatter: no block, the list stands (Codex).
     agentsMd = "---yaml\nprovider:\n  name: mine\n---\n";
     at = await alone(t, "/model", at);
@@ -1367,7 +1376,18 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(ds.available, false);
   assert.equal(ds.blocked, "foldrun's models are paused for this account");
   assert.throws(() => catalogModel("deepseek/deepseek-chat", rc), /paused for this account/);
-  assert.equal(rc.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+  // An explicitly chosen provider turns the subscription off (platform onSubscription): Anthropic's rows are on the
+  // refused keys too (Codex r18).
+  assert.equal(rc.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, false);
+  // On the subscription, Claude stays on its login: left as sent.
+  assert.equal(modelListFrom({ ...refused, runsOn: "subscription" }, "cloud").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+  // The account's own provider withdrawn (good standing): a family and a bare pin are refused with its reason, a
+  // model named with another provider is not (Codex r18).
+  const down = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: false, reason: "deepseek is withdrawn", tiers: {} }] } }, "cloud").cat!;
+  assert.throws(() => catalogModel("sonnet", down), /sonnet is not available here: deepseek is withdrawn/);
+  assert.throws(() => catalogModel("opus-5.5", down), /deepseek is withdrawn/);
+  assert.match(modelRows("haiku", down).choices.find((x: any) => x.v === "sonnet")!.note, /not usable here: deepseek is withdrawn/);
+  assert.equal(catalogModel("anthropic/claude-mid", down), "anthropic/claude-mid");
   assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
   // A family on the refused supply: refused too, whatever its row (Codex).
   assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);

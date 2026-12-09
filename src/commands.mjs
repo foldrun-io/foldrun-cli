@@ -22965,6 +22965,9 @@ async function codeModel(url, flags, ws, agent, want, s) {
   // Checked against the proxy's list — a family (any case) or a pinned
   // version passes as written — unless the agent runs on a provider: block
   // of its own in the cloud (Codex review).
+  // Decided again from the file just read and the platform's list, not from what the picker's own read left (a read
+  // that failed there would skip the check here; Codex).
+  cat = list.cat;
   const typedBlock = s?.mode !== "local" && (cat || (list.own && !list.none)) ? await ownProviderBlock(url, flags, ws, raw) : "no";
   if (typedBlock !== "no") cat = null;
   // The agent's own block refused (own keys off): said on the typed path too, as the list says it (Codex).
@@ -23102,11 +23105,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
   // On this computer too a subscriber's Claude call may go on its login, not the refused keys (Codex).
-  // Anthropic's models may go on a subscriber's login when the account's supply is another provider (core
-  // modelSupplyFor), which the answer does not say: the refusal is not put on them then. With Anthropic itself the
-  // account's cloud supply, its models are on the platform's key, so refused (Codex).
-  const anthropicOnPlatform = mode !== "local" && r.runsOn === "foldrun" && r.supply === "anthropic";
-  const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || anthropicOnPlatform;
+  // Only an account on its subscription sends Claude to its login (platform onSubscription, which an explicitly chosen
+  // supply provider turns off; modelSupplyFor): every other call, Anthropic's too, is on the refused keys (Codex).
+  const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || r.runsOn !== "subscription";
   if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (m.reason ?? refused) } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
@@ -23137,7 +23138,11 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   const route = mode === "local" ? null : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
   // The account refused foldrun's models on the route a pin would take here, kept for a pin with no row (Codex).
   const pinRefused = refused && r.runsOn !== "subscription" ? refused : null;
-  return { cat: { catalog, tiers, route, refused: pinRefused }, failed: null, own: null, ownKeys: r.ownKeys !== false };
+  // The account's own provider in the cloud not to be had (withdrawn, its key gone): a family and a bare pin follow
+  // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
+  const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
+  const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : null;
+  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown }, failed: null, own: null, ownKeys: r.ownKeys !== false };
 }
 
 /** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
@@ -23271,7 +23276,7 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
 async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags, /** @type {string} */ ws, /** @type {string} */ agentText) {
   let projectHad = false;
   const own = await frontmatterHas(agentText, "provider");
-  if (own !== false) return own === true ? "yes" : "unknown";
+  if (own !== false && own !== "cleared") return own === true ? "yes" : "unknown";
   // Not there (404) is none; a read that is refused or fails (a key scoped
   // to projects cannot read the account's file) is "cannot tell", and the
   // name is then kept as written, as before the list (Codex review).
@@ -23291,14 +23296,17 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
     // An AGENTS.md that is there, empty or not, is the project's file: project.md is then not read.
     if (at.endsWith("AGENTS.md") && text !== undefined) projectHad = true;
     const has = text === null ? null : text === undefined ? false : await frontmatterHas(text, "provider");
-    if (has !== false) return has === true ? "yes" : "unknown";
+    if (has !== false && has !== "cleared") return has === true ? "yes" : "unknown";
+    // The project's `provider: null` is spread over the account's keys (core workspaceFrontmatter): none (Codex).
+    if (has === "cleared" && at !== "/v1/account/agents-md") return "no";
   }
   return "no";
 }
 
 /** Whether a file's frontmatter sets this key at its top, read with the
  *  YAML parser core reads it with (any indentation YAML allows). A block
- *  that does not parse is null: cannot tell. @returns {Promise<boolean | null>} */
+ *  that does not parse is null: cannot tell; a key there with no value (null, `~`, empty) is "cleared".
+ *  @returns {Promise<boolean | null | "cleared">} */
 async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ key) {
   // A BOM is read past; only a bare `---` opens frontmatter the runner reads (core bareOpener: `---yaml` is refused
   // there, so a block behind it is none; Codex).
@@ -23313,12 +23321,14 @@ async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ 
     // An install without the parser beside it: the top keys by hand — the
     // first key's indentation is the top level's (Codex review, round 5).
     const indent = /^([ \t]*)\S/m.exec(block)?.[1] ?? "";
+    if (new RegExp(`^${indent}["']?${key}["']?[ \t]*:[ \t]*(?:(?:null|~|"")[ \t]*)?(?:#.*)?$(?!\\r?\\n${indent}[ \t]+\\S)`, "m").test(block)) return "cleared";
     return new RegExp(`^${indent}["']?${key}["']?[ \t]*:[ \t]*(?:(?!(?:null|~)[ \t]*(?:#|$))[^\\s#]|\\r?\\n${indent}[ \t]+\\S)`, "m").test(block);
   }
   try {
     const data = parse(text, {}).data;
     // Set to something: an empty `provider:` (null) is none, as the runner reads it (front.provider ?? …; Codex).
-    return Boolean(data && typeof data === "object" && data[key] !== null && data[key] !== undefined && data[key] !== "");
+    if (!data || typeof data !== "object" || !(key in data)) return false;
+    return data[key] === null || data[key] === undefined || data[key] === "" ? "cleared" : true;
   } catch {
     return null;
   }
