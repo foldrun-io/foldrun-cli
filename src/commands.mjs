@@ -22933,7 +22933,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
     const saved = picked && picked === now ? (MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? familyRow(now, cat) : catalogEntry(now, cat)) : undefined;
     // A saved pin or family on a refused route, with a row or not: checked as typing it would be (Codex).
-    if (picked && picked === now && cat?.refused && (PINNED_FAMILY.test(now) || MODEL_CHOICES.some((x) => x.v === now.toLowerCase()))) catalogModel(now, cat);
+    if (picked && picked === now && cat?.refused && (onRoutePin(now) || MODEL_CHOICES.some((x) => x.v === now.toLowerCase()))) catalogModel(now, cat);
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
@@ -23103,8 +23103,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // A row with no `api` keeps its old yes/no, but no cloud payer or reason is said for a turn here (Codex).
   // The platform's `api` fields are what a turn here can use and who pays for it; nothing else is guessed (Codex).
   // Claude on the account's subscription goes on its login through the API too (platform modelSupplyFor), which
-  // `api.available` (a key set here) does not say: not refused for that, and who pays is not told (Codex).
-  if (mode === "local" && r.runsOn === "subscription") catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  // `api.available` (a key set here) does not say: not refused for that, and who pays is not told (Codex). The gateway
+  // takes that route only where own keys are off (gateway-door: `!ownModelKeysOn()`); else the API fields stand.
+  if (mode === "local" && r.runsOn === "subscription" && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
@@ -23112,7 +23113,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // On this computer too a subscriber's Claude call may go on its login, not the refused keys (Codex).
   // Only an account on its subscription sends Claude to its login (platform onSubscription, which an explicitly chosen
   // supply provider turns off; modelSupplyFor): every other call, Anthropic's too, is on the refused keys (Codex).
-  const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || r.runsOn !== "subscription";
+  // On this computer the login serves a subscriber's Claude only where own keys are off (gateway-door; Codex).
+  const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || r.runsOn !== "subscription" || (mode === "local" && r.ownKeys !== false);
   if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (said(m.reason) ?? (mode === "local" ? null : providerReason[m.provider]) ?? refused) } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
@@ -23142,7 +23144,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // subscription; on this computer it cannot be told here, so a pin's row quotes nothing (Codex).
   const route = mode === "local" ? null : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
   // The account refused foldrun's models on the route a pin would take here, kept for a pin with no row (Codex).
-  const pinRefused = refused && r.runsOn !== "subscription" ? refused : null;
+  const pinRefused = refused && (r.runsOn !== "subscription" || (mode === "local" && r.ownKeys !== false)) ? refused : null;
   // The account's own provider in the cloud not to be had (withdrawn, its key gone): a family and a bare pin follow
   // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
   const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
@@ -23202,6 +23204,10 @@ function modelPrefixProvider(/** @type {string} */ m) {
 /** A pinned Claude version as core reads it: opus-5.5, claude-opus-5-5, … */
 const PINNED_FAMILY = /^(fable|opus|sonnet|haiku)-(\d+)(?:[.-](\d+))?(?:-(\d{8}))?$/i;
 
+/** A Claude version named without a provider (`opus-5.5`, `claude-opus-5-5`): it runs on the account's route, so a
+ *  refusal of that route is its refusal (Codex). */
+const onRoutePin = (/** @type {string} */ name) => PINNED_FAMILY.test(name) || (!name.includes("/") && /^claude-(?:fable|opus|sonnet|haiku)-/i.test(name));
+
 /** A provider name as `provider/model` may spell it — core's list
  *  (model-supply.ts PROVIDER_ALIASES), which the runner and the gateway read. */
 const PROVIDER_ALIASES = { anthropic: "anthropic", claude: "anthropic", deepseek: "deepseek", moonshot: "moonshot", kimi: "moonshot", openai: "openai", gemini: "gemini", google: "gemini", zai: "zai", "z-ai": "zai", glm: "zai", zhipu: "zai", qwen: "qwen", alibaba: "qwen", minimax: "minimax", mimo: "mimo", xiaomi: "mimo" };
@@ -23236,7 +23242,7 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
   }
   // A pin on a refused route is refused with no price row too, as its family is (Codex).
   // A bare pin runs on the route, so its refusal stands whatever the pin's row says (Codex).
-  if (PINNED_FAMILY.test(want) && cat?.refused) throw new Error(`${want} is not available here: ${cat.refused} — pick another with /model`);
+  if (onRoutePin(want) && cat?.refused) throw new Error(`${want} is not available here: ${cat.refused} — pick another with /model`);
   if (!cat?.catalog.length) return want;
   // A short pin is checked as the full id it runs as, the same answer as
   // claude-opus-5-5 typed out; kept as the person wrote it.
@@ -23540,7 +23546,8 @@ export function modelRows(now, cat) {
     const sure = Boolean(cat?.route) || Boolean(m && familyRow(t.v, cat));
     // The account refused on the route the family takes: said with no row too, as /model <family> refuses it (Codex).
     const routeRefused = cat?.refused ?? null;
-    const blocked = sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : routeRefused ? `not usable here: ${routeRefused}` : "";
+    // The route's refusal first, as /model <family> says it first (Codex).
+    const blocked = routeRefused ? `not usable here: ${routeRefused}` : sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : "";
     return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", sure ? m?.payer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
   });
   // Grouped by provider, in the order the platform lists the providers' first models; each in its own order.
@@ -23557,7 +23564,7 @@ export function modelRows(now, cat) {
   // A pin (opus-5.5) shows the row of the model it runs as, its price, payer and reason, under its own spelling (Codex).
   const entry = catalogEntry(tick, cat);
   const meta = entry ? row(entry) : null;
-  const own = listed.some((x) => x.v === tick) ? [] : [meta && !(PINNED_FAMILY.test(tick) && cat?.refused) ? { ...meta, v: tick, name: plainText(shortModel(tick)), note: `this agent's model · ${meta.note}` } : { v: tick, name: plainText(shortModel(tick)), note: PINNED_FAMILY.test(tick) && cat?.refused ? `this agent's model · not usable here: ${cat.refused}` : "this agent's model" }];
+  const own = listed.some((x) => x.v === tick) ? [] : [meta && !(onRoutePin(tick) && cat?.refused) ? { ...meta, v: tick, name: plainText(shortModel(tick)), note: `this agent's model · ${meta.note}` } : { v: tick, name: plainText(shortModel(tick)), note: onRoutePin(tick) && cat?.refused ? `this agent's model · not usable here: ${cat.refused}` : "this agent's model" }];
   const fold = unavailable.length ? [{ v: UNAVAILABLE_ROW, name: `Unavailable here (${unavailable.length})`, note: "turned on, but not usable here; Enter lists them" }] : [];
   return { choices: [...own, ...listed, ...fold], unavailable, search: [...own, ...listed, ...unavailable.filter((x) => x.v !== tick)], tick };
 }
