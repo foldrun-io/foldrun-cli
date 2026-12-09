@@ -1111,6 +1111,12 @@ test("/model in the cloud on a key that cannot read the account's AGENTS.md: can
     t.send("/model my-private-deployment\r");
     at = await t.until(/my-private-deployment from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: my-private-deployment$/m);
+    // The list says it could not tell, never that the agent has a provider: block (Codex).
+    at = await alone(t, "/model", at);
+    at = await t.until(/its own provider: block could not be read: names are kept unchecked[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(at - 2000), /this agent has its own provider: block/);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -1240,6 +1246,44 @@ test("modelRows: the four families first, marked latest; usable models grouped b
   // No list: the families and the saved model, nothing more.
   assert.deepEqual(modelRows("sonnet", null).choices.map((x: any) => x.v), ["sonnet", "opus", "fable", "haiku"]);
   assert.doesNotMatch(JSON.stringify([r, pin, gone]), /top-up|in plan/i);
+});
+
+test("/model's list, Codex round 2: families resolved as the runner does, the account's refusal, a family's model not usable, a pin's own row", async () => {
+  const { modelListFrom, modelRows, catalogModel } = await import("../src/commands.mjs");
+  const row = (provider: string, model: string, extra: Record<string, unknown> = {}) => ({ id: `${provider}/${model}`, provider, providerTitle: provider, model, inputPerMTok: 1, outputPerMTok: 2, available: true, covered: false, ...extra });
+  // opus= wins over max, fable runs on max when the map names no fable= (core supplyFamilyModels).
+  const answer = {
+    runsOn: "foldrun", supply: "anthropic",
+    foldrunModels: {
+      providers: [{ name: "anthropic", available: true, reason: null, tiers: { max: "claude-big", opus: "claude-opus-x", default: "claude-mid", fast: "claude-small" } }],
+      catalog: [row("anthropic", "claude-big", { inputPerMTok: 9, outputPerMTok: 9 }), row("anthropic", "claude-opus-x", { inputPerMTok: 5, outputPerMTok: 25 }), row("anthropic", "claude-mid"), row("anthropic", "claude-small", { available: false }), row("anthropic", "claude-opus-5-5", { inputPerMTok: 15, outputPerMTok: 75, covered: true })],
+    },
+  };
+  const cat = modelListFrom(answer, "cloud").cat!;
+  const r = modelRows("opus-5.5", cat);
+  const opus = r.choices.find((x: any) => x.v === "opus")!;
+  assert.match(opus.note, /^latest · claude-opus-x · /, "opus at what opus= names");
+  assert.equal(opus.more, "$5 in / $25 out per M tokens");
+  assert.match(r.choices.find((x: any) => x.v === "fable")!.note, /^latest · claude-big · /, "fable on max");
+  // haiku's model here is not usable: said on its row, and /model haiku refused as the row is.
+  assert.match(r.choices.find((x: any) => x.v === "haiku")!.note, /not usable here/);
+  assert.throws(() => catalogModel("haiku", cat), /haiku runs anthropic\/claude-small here, which is not available/);
+  assert.equal(catalogModel("sonnet", cat), "sonnet");
+  // A family with no known model passes as before.
+  assert.equal(catalogModel("fable", null), "fable");
+  // The saved pin: its own spelling, ticked, with the price and payer of the model it runs as.
+  assert.equal(r.choices[0]!.v, "opus-5.5");
+  assert.match(r.choices[0]!.note, /^this agent's model · anthropic · plan credit$/);
+  assert.equal(r.choices[0]!.more, "$15 in / $75 out per M tokens");
+  // The account refused foldrun's models: nothing usable on the platform's keys, its reason said.
+  const refused = { ...answer, foldrunModels: { ...answer.foldrunModels, refused: "foldrun's models are paused for this account" } };
+  const rc = modelListFrom(refused, "cloud").cat!;
+  assert.ok(rc.catalog.every((m: any) => !m.available && m.blocked === "foldrun's models are paused for this account"));
+  assert.throws(() => catalogModel("anthropic/claude-mid", rc), /paused for this account/);
+  assert.ok(modelListFrom(refused, "local").cat!.catalog.every((m: any) => !m.available), "through the API too");
+  // Claude on the account's subscription is not that route: untouched.
+  const sub = modelListFrom({ ...refused, runsOn: "subscription" }, "cloud").cat!;
+  assert.equal(sub.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
 });
 
 test("catalogModel refuses a model not usable here with what blocks it, for a typed name and a chosen row alike", async () => {
