@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [53.10.1] — 2026-12-09
+
+### docs
+
+- sync from foldrun-docs (snapshots read any tar; a run's costUsd and outcome) ([422a858](https://github.com/foldrun-io/foldrun-cli/commit/422a858))
+
 ## [53.10.0] — 2026-12-09
 
 ### account limits
