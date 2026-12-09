@@ -548,8 +548,13 @@ foldrun from the pages it carries and never asked of Context7, and it is
 free. The `topic` picks what comes back: none, the list of pages; a page's
 name (`flows`), that page (a long one: its headings and its opening); a page
 and a heading (`flows#triggers`), that part of it; anything else, the
-sections across every page that answer it best. Each names its page on
-docs.foldrun.io. `allowed_libraries: ["foldrun"]` on the tool holds every
+sections across every page that answer it best. A search reads each table
+row and list item on its own as well as each section, so the row about one
+command or field is found even in a long table; a long section then comes
+back as the rows that answered (under their own table's header, the part
+of a long row around the words asked about) rather than its opening, and
+says where the rest is (`topic "<page>#<heading>"`). "Color" finds
+"colour". Each names its page on docs.foldrun.io. `allowed_libraries: ["foldrun"]` on the tool holds every
 call to those libraries (a call for another is `invalid_tool_input`, and
 nothing runs): one to ten names or ids, refused when written any other way.
 
