@@ -110,7 +110,10 @@ not the bill; it is in each step's tooltip, and in Usage.
 
 Every page counts runs the same way. **Completed** is a run that ran to the
 end without failing, whatever it found; the rate is completed out of
-completed plus failed, and a run a person stopped is left out. What the
+completed plus failed, and a run a person stopped is left out: its `status`
+is stored as `failed`, its `outcome` (in the runs list, the run's own answer
+and its wait verdict) is `stopped`, and it sends no `failed` alert (a run the
+run length limit ended still does: its failure is a timeout). What the
 completed runs found is counted beside it: **blocked** (BLOCKED), **problem
 found** (BAD), and **nothing to do** (QUIET).
 
@@ -502,7 +505,8 @@ tests, so "what does a test run refuse" is a file and not a search.
 ## Stopping, re-running, promoting
 
 **Stop** ends the run and destroys its sandbox, not just the record. A
-stopped run is recorded as stopped; it never quietly completes.
+stopped run is recorded as stopped (its `outcome` is `stopped`, its `status`
+stays `failed`); it never quietly completes.
 
 **Re-run with an edit.** On a finished run, a step's **edit & re-run** opens
 its instruction: change it and re-run from that step, with the earlier steps
