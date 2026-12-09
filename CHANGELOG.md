@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.0.2] — 2026-12-09
+
+### docs
+
+- sync api.md — the 100 s wait cap from arrival, busy 503 with Retry-After, the run-start line, a 503 that names a run ([ee8d8bb](https://github.com/foldrun-io/foldrun-cli/commit/ee8d8bb))
+
 ## [54.0.1] — 2026-12-09
 
 ### docs
