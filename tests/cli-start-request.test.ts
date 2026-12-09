@@ -847,3 +847,34 @@ test("R6-2. a lookup that never answers is asked again with backoff until the bu
   assert.ok(p.lists.length > 1, `looked up more than once: ${p.lists.length}`);
   assert.ok(Date.now() - t0 < 5_000);
 });
+
+// ---- the door's "busy" on a start (FOL-477 review)
+
+const doorBusy = (after: string): Act => ({ status: 429, headers: { "retry-after": after }, body: { type: "error", error: { type: "rate_limit_error", message: "this account already has 2 starting runs in progress, its limit — nothing was started", code: "busy_account" }, retry_after: Number(after) } });
+
+test("busy at the door past the wait budget: one send, refused as not started — not sent again before Retry-After, not UNKNOWN", async () => {
+  const p = await platform(() => doorBusy("600"));
+  process.env.FOLDRUN_START_BUDGET_MS = "60000";
+  try {
+    const err = await startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: request() }).then(() => null, (e) => e);
+    assert.ok(err && !(err instanceof StartUnknownError), `a busy door started nothing: ${err?.message}`);
+    assert.match(String(err.message), /nothing was started/);
+    assert.equal(p.posts.length, 1, "never sent again before the server's 600 s");
+  } finally {
+    process.env.FOLDRUN_START_BUDGET_MS = "300";
+    p.close();
+  }
+});
+
+test("Ctrl-C while waiting out a busy door ends the wait at once, and nothing more is sent", async () => {
+  const stop = new AbortController();
+  const p = await platform(() => {
+    setTimeout(() => stop.abort(), 50);
+    return doorBusy("5");
+  });
+  const t0 = Date.now();
+  await startRun(p.url, flags, "desk", "coder", { task: "x" }, { request: request(), stopBefore: stop.signal }).catch(() => undefined);
+  p.close();
+  assert.ok(Date.now() - t0 < 2000, `the stop waited out the door: ${Date.now() - t0} ms`);
+  assert.equal(p.posts.length, 1);
+});

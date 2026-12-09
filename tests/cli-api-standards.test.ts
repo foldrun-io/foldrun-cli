@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { serve, at, raw, WORKSPACES } from "./fake-platform.ts";
+import { serve, at, raw, failing, WORKSPACES } from "./fake-platform.ts";
 import { API_VERSION } from "../src/commands.mjs";
 
 const running = {
@@ -98,8 +98,53 @@ test("a busy door is waited out until it opens, the same request and the same ke
   assert.equal(r.code, 0, r.out);
   const posts = s.seen.filter((x) => x.method === "POST");
   assert.equal(posts.length, 4, "three busy answers, then the one that went through");
-  assert.equal(new Set(posts.map((p) => p.headers["idempotency-key"])).size, 1, "one key throughout");
+  const keys = posts.map((p) => p.headers["idempotency-key"]);
+  assert.match(String(keys[0]), /^[0-9a-f-]{36}$/, "the first send carries a key");
+  assert.deepEqual(keys, Array(posts.length).fill(keys[0]), "one key throughout");
   assert.match(r.out, /foldrun is busy/);
+});
+
+test("a busy door's retry sends the very same body, not an empty or changed one", async () => {
+  const sent = JSON.stringify({ step: 2, instruction: "only the fix" });
+  const failed = { id: "run-old", flow: "publish", status: "failed", startedAt: "2026-09-25T00:00:00.000Z", finishedAt: "2026-09-25T00:05:00.000Z", steps: [{ agent: "writer", status: "completed" }, { agent: "publisher", status: "failed" }] };
+  let n = 0;
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-old": () => failed,
+    // Goes through only for the body first sent; any other body never does.
+    "POST /v1/workspaces/blog-desk/runs/run-old/rerun": (body) => (body !== sent ? failing(400, { error: "not the body that was sent" }) : ++n <= 2 ? busy("busy_account", 0) : { ok: true, runId: "run-new", from: "run-old", steps: 2 }),
+  });
+  const r = await at(s.url, "rerun", "run-old", "--from", "2", "--instruction", "only the fix", "--to", "blog-desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const posts = s.seen.filter((x) => x.method === "POST");
+  assert.equal(posts.length, 3, "two busy answers, then the one that went through");
+  for (const p of posts) assert.equal(p.body, sent, "each send carries the first body");
+  const keys = posts.map((p) => p.headers["idempotency-key"]);
+  assert.match(String(keys[0]), /^[0-9a-f-]{36}$/);
+  assert.deepEqual(keys, [keys[0], keys[0], keys[0]], "one key throughout");
+});
+
+test("a door that asks for longer than the budget is not waited, and the message says when to send it, not that it waited", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-live": () => running,
+    "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => busy("busy_install", 600),
+  });
+  const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 1, "600 s is past the 90 s budget: asked once");
+  assert.doesNotMatch(r.out, /waited and asked again/);
+  assert.doesNotMatch(r.out, /in a minute/);
+  assert.match(r.out, /Nothing was started: send it again in 600 s/);
+});
+
+test("a Retry-After past a minute is waited as sent, inside the budget (FOL-477 review)", async () => {
+  const { doorBusy } = await import("../src/commands.mjs");
+  const answer = (after: number) => new Response(JSON.stringify({ error: "busy", code: "busy_install", retry_after: after }), { status: 503, headers: { "retry-after": String(after) } });
+  assert.deepEqual(await doorBusy(answer(75)), { seconds: 75 }, "the server's 75 s, not 60");
+  assert.deepEqual(await doorBusy(answer(600)), { seconds: 600 }, "the setting's most; the budget decides whether to wait it");
 });
 
 test("a door that stays busy ends with a message that says nothing was started, not a rate-limit loop", async () => {
