@@ -22962,7 +22962,9 @@ async function codeModel(url, flags, ws, agent, want, s) {
   if (s?.mode !== "local" && cat && (await ownProviderBlock(url, flags, ws, raw)) !== "no") cat = null;
   want = catalogModel(want, cat);
   // Typed with no list to check it against: said, so a name the platform will refuse is not a surprise (9 Dec 2026).
-  if ((list.failed || list.none) && !MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) console.log(`  ${c.dim(`${list.failed ? `the list of models could not be read (${list.failed})` : list.own}: ${plainText(want)} is kept as typed, not checked`)}`);
+  // No cloud provider at all is said for a family too: no name can run then (Codex).
+  if (list.none && list.ownKeys === false) console.log(`  ${c.dim(`${list.own}`)}`);
+  else if ((list.failed || list.none) && !MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) console.log(`  ${c.dim(`${list.failed ? `the list of models could not be read (${list.failed})` : list.own}: ${plainText(want)} is kept as typed, not checked`)}`);
   const { setFrontmatterScalar } = await patterns();
   const next = setFrontmatterScalar(raw, "model", want);
   if (next === raw) {
@@ -23062,12 +23064,12 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // In the cloud an account on its own key sends a name to its own endpoint as written: no list stands for it.
   // An answer that says nothing of runsOn is read on, as a list or its absence (Codex).
   // An answer that says nothing of how the account's models run in the cloud: a list stands for nothing there (Codex).
-  if (mode !== "local" && fm && Array.isArray(rows) && typeof r?.runsOn !== "string") return { cat: null, failed: null, own: "the platform did not say how this account's models run: names are kept unchecked" };
+  if (mode !== "local" && fm && Array.isArray(rows) && typeof r?.runsOn !== "string") return { cat: null, failed: null, own: "the platform did not say how this account's models run: names are kept unchecked", ownKeys: r?.ownKeys !== false };
   if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") {
     if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
     if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
     // A route this koder does not know: names unchecked, nothing said to fail (Codex).
-    if (r.runsOn !== "none") return { cat: null, failed: null, own: "the platform names a way of running models this koder does not know: names are kept unchecked" };
+    if (r.runsOn !== "none") return { cat: null, failed: null, own: "the platform names a way of running models this koder does not know: names are kept unchecked", ownKeys: r.ownKeys !== false };
     // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex),
     // unless the agent brings a provider: block of its own and own keys are allowed (ownKeys).
     return { cat: null, failed: null, own: r.ownKeys === false ? "this account has no cloud provider now: its cloud turns fail whatever the model" : "this account has no cloud provider; only an agent's own provider: block runs", none: true, ownKeys: r.ownKeys !== false };
@@ -23463,7 +23465,7 @@ const UNAVAILABLE_ROW = "\u0000unavailable";
  */
 export function modelRows(now, cat) {
   const money = (/** @type {number} */ n) => `$${n >= 1 || n === 0 ? n.toFixed(2).replace(/\.00$/, "") : n.toFixed(2)}`;
-  const price = (/** @type {CatalogModel} */ m) => (Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)} in / ${money(m.outputPerMTok)} out per M tokens${m.over ? `, ${overNote(m.over, money)}` : ""}` : undefined);
+  const price = (/** @type {CatalogModel} */ m) => (Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)} in / ${money(m.outputPerMTok)} out per M tokens${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : undefined);
   const catalog = cat?.catalog ?? [];
   // The families: what each runs here when the platform's tier map says, and who pays for that model then.
   const families = MODEL_CHOICES.map((t) => {
@@ -23609,7 +23611,7 @@ async function codeSecond(url, flags, ws, agent, want, s) {
       subtitle: "debates an idea or reviews the code when the agent asks; only what it sends goes to that provider; its tokens are billed as any model's",
       choices: [
         // A price only when the platform sends one, and who pays in the list's own words (Codex).
-        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${m.over ? `, ${overNote(m.over, money)}` : ""}` : "", m.payer ?? ""].filter(Boolean).join(" · ") })),
+        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : "", m.payer ?? ""].filter(Boolean).join(" · ") })),
         { v: "-", name: "None", note: "no second opinion" },
       ],
       tick: nowModel ?? "-",

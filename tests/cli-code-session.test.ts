@@ -1328,6 +1328,11 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(modelListFrom({ runsOn: "elsewhere" }, "cloud").none, undefined);
   const haiku = modelRows("sonnet", localPlan).choices.find((x: any) => x.v === "haiku")!;
   assert.match(haiku.note, /^latest · claude-small · the quickest/);
+  // Codex r9: a partial long-prompt card prices nothing extra and never stops the list; an unknown route keeps the policy.
+  const partialOver = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { available: false, over: { overPromptTokens: 200000 } })] } }, "cloud").cat!;
+  assert.equal(modelRows("sonnet", partialOver).unavailable[0]!.more, "$1 in / $2 out per M tokens");
+  assert.equal(modelListFrom({ runsOn: "elsewhere", ownKeys: false }, "cloud").ownKeys, false);
+  assert.equal(modelListFrom({ foldrunModels: { catalog: [] }, ownKeys: false }, "cloud").ownKeys, false);
   // The same for the full bare id; anthropic/… is Anthropic's (Codex).
   assert.equal(modelRows("claude-opus-5-5", onDeepseek).choices[0]!.note, "this agent's model");
   const qualified = modelRows("anthropic/claude-opus-5-5", onDeepseek);

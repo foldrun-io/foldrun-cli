@@ -417,7 +417,8 @@ export const rowsOf = (/** @type {string} */ key) => (KEY.test(key) ? readLedger
 
 /** A longer prompt's prices in a few words, for a list: "over 100k prompt tokens $0.50/$2.50" (FOL-604). */
 export function overNote(/** @type {PromptCard | undefined} */ over, /** @type {(n: number) => string} */ money) {
-  if (!over || typeof over.overPromptTokens !== "number") return "";
+  // A card missing a rate says nothing, never a throw (Codex).
+  if (!over || typeof over.overPromptTokens !== "number" || !Number.isFinite(over.inputPerMTok) || !Number.isFinite(over.outputPerMTok)) return "";
   const k = over.overPromptTokens >= 1000 ? `${Math.round(over.overPromptTokens / 1000)}k` : String(over.overPromptTokens);
   return `over ${k} prompt tokens ${money(over.inputPerMTok)}/${money(over.outputPerMTok)}`;
 }
