@@ -23060,6 +23060,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   const rows = Array.isArray(fm?.models) ? fm.models : fm?.catalog;
   // In the cloud an account on its own key sends a name to its own endpoint as written: no list stands for it.
   // An answer that says nothing of runsOn is read on, as a list or its absence (Codex).
+  // An answer that says nothing of how the account's models run in the cloud: a list stands for nothing there (Codex).
+  if (mode !== "local" && fm && Array.isArray(rows) && typeof r?.runsOn !== "string") return { cat: null, failed: null, own: "the platform did not say how this account's models run: names are kept unchecked" };
   if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") {
     if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: names go to it unchecked" };
     if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked" };
@@ -23079,7 +23081,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // key: what that pays for and reaches, not the cloud steps' logins.
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
   // the providers' reasons are about the cloud steps' supply, so none is borrowed for a turn here.
-  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered === true, payer: m.api.payer, reason: m.api.reason, local: true } : m));
+  // A row with no `api` keeps its old yes/no, but no cloud payer or reason is said for a turn here (Codex).
+  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered === true, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
@@ -23089,7 +23092,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     ...m,
     available: m.available === true,
     covered: m.covered === true,
-    payer: said(m.payer) ?? (m.covered === true ? "plan credit" : "pay as you go"),
+    payer: m.payUnknown ? null : said(m.payer) ?? (m.covered === true ? "plan credit" : "pay as you go"),
     blocked: m.available === true ? null : said(m.reason) ?? (m.local ? null : providerReason[m.provider] ?? null),
   }));
   /** @type {ProxyCatalog["tiers"]} */
@@ -23139,10 +23142,9 @@ function catalogEntry(/** @type {string} */ want, /** @type {ProxyCatalog | null
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;
   const exact = catalog.find((m) => m.id.toLowerCase() === asked);
   if (exact || slash > 0) return exact;
-  // A bare Claude id stays on the route's provider, as a pin does (Codex); anthropic/claude-… is Anthropic's.
-  if (/^claude-/.test(lower)) return cat?.route ? catalog.find((m) => m.provider === cat.route && m.model.toLowerCase() === lower) : undefined;
-  const bare = catalog.filter((m) => m.model.toLowerCase() === lower);
-  return bare.length === 1 ? bare[0] : undefined;
+  // A saved bare name stays on the route's provider, as the runner keeps it (a Claude id, another provider's
+  // model's name alike; Codex); with no known route, no row to quote. `provider/…` is that provider's.
+  return cat?.route ? catalog.find((m) => m.provider === cat.route && m.model.toLowerCase() === lower) : undefined;
 }
 
 /** A pinned Claude version as core reads it: opus-5.5, claude-opus-5-5, … */
@@ -23667,7 +23669,8 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   const filter = () => {
     const words = searchWords(query);
     const pool = search?.all ?? all;
-    const found = pool.filter((x) => words.every((w) => `${x.name} ${x.note} ${x.v}`.toLowerCase().includes(w)));
+    // A list whose own rows are found by the full pool (the models) is searched by value too; /resume's by what it shows (Codex).
+    const found = pool.filter((x) => words.every((w) => `${x.name} ${x.note}${search?.all ? ` ${x.v}` : ""}`.toLowerCase().includes(w)));
     choices = !words.length || !search ? all : search.prefix === undefined ? found : [{ v: `${search.prefix}${query.trim()}`, name: `${search.name} “${query.trim()}”`, note: search.note ?? "" }, ...found];
     // Nothing searched (cleared with Esc, Backspace or Ctrl-U): the list as it opened, Enter doing what it did then (Codex).
     at = words.length ? 0 : first;

@@ -1199,8 +1199,15 @@ test("modelListFrom: who pays and what blocks a model, only in the platform's wo
   assert.equal(none.cat, null);
   assert.equal(none.none, true);
   assert.match(String(none.own), /this account has no cloud provider; only an agent's own provider: block runs/, "the account's default, an agent's own block aside (Codex)");
-  // An answer with no runsOn at all is read as a list (or its absence), not as an own key (Codex).
-  assert.ok(modelListFrom({ foldrunModels: answer.foldrunModels }, "cloud").cat);
+  // An answer with no runsOn: in the cloud the route is not known, so the list checks nothing, and says so (Codex).
+  const unsaid = modelListFrom({ foldrunModels: answer.foldrunModels }, "cloud");
+  assert.equal(unsaid.cat, null);
+  assert.match(String(unsaid.own), /did not say how this account's models run/);
+  assert.match(String(modelListFrom({ foldrunModels: {} }, "cloud").failed), /no model list/, "no list at all: said as such");
+  // On this computer a row without `api` says no cloud payer or reason (Codex).
+  const legacy = modelListFrom({ foldrunModels: { ...answer.foldrunModels, catalog: [answer.foldrunModels.catalog[1]] } }, "local").cat!.catalog[0]!;
+  assert.equal(legacy.payer, null);
+  assert.equal(legacy.blocked, null);
 });
 
 test("modelRows: the four families first, marked latest; usable models grouped by provider; the rest folded and searchable; the saved choice ticked exactly", async () => {
@@ -1285,6 +1292,9 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   const onDeepseek = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
   assert.equal(modelRows("opus-5.5", onDeepseek).choices[0]!.note, "this agent's model");
   assert.equal(modelRows("opus-5.5", modelListFrom(answer, "local").cat!).choices[0]!.note, "this agent's model", "on this computer the route cannot be told");
+  // A saved bare name of another provider's model stays on the route: OpenAI's row is not quoted on DeepSeek (Codex).
+  const withGpt = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [...answer.foldrunModels.catalog, row("openai", "large-v2")] } }, "cloud").cat!;
+  assert.equal(modelRows("large-v2", withGpt).choices[0]!.note, "this agent's model");
   // The same for the full bare id; anthropic/… is Anthropic's (Codex).
   assert.equal(modelRows("claude-opus-5-5", onDeepseek).choices[0]!.note, "this agent's model");
   const qualified = modelRows("anthropic/claude-opus-5-5", onDeepseek);
