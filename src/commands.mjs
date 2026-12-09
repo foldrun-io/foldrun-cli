@@ -22920,7 +22920,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // from its project's or the account's AGENTS.md — runs on it in the
     // cloud: its names are its endpoint's, not the proxy's (Codex review).
     // The agent's own file unread is "cannot tell" too, never an empty file (Codex).
-    const block = s?.mode !== "local" && cat ? (cur ? await ownProviderBlock(url, flags, ws, String(cur.content ?? "")) : "unknown") : "no";
+    // Checked on the account's or platform's own key too: an agent's block wins over either (Codex).
+    const block = s?.mode !== "local" && (cat || (list.own && !list.none)) ? (cur ? await ownProviderBlock(url, flags, ws, String(cur.content ?? "")) : "unknown") : "no";
     if (block !== "no") {
       cat = null;
       // Said apart: a block that is there, and one that could not be read (a key scoped to projects, a file that does
@@ -23142,9 +23143,23 @@ function catalogEntry(/** @type {string} */ want, /** @type {ProxyCatalog | null
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;
   const exact = catalog.find((m) => m.id.toLowerCase() === asked);
   if (exact || slash > 0) return exact;
-  // A saved bare name stays on the route's provider, as the runner keeps it (a Claude id, another provider's
-  // model's name alike; Codex); with no known route, no row to quote. `provider/…` is that provider's.
-  return cat?.route ? catalog.find((m) => m.provider === cat.route && m.model.toLowerCase() === lower) : undefined;
+  // A saved bare name runs where the runner sends it (core namedSupplyModel): a known prefix names its provider
+  // (gpt-… OpenAI), else it stays on the route's provider (a Claude id too; Codex); no known route, no row to quote.
+  const by = modelPrefixProvider(lower) ?? cat?.route;
+  return by ? catalog.find((m) => m.provider === by && m.model.toLowerCase() === lower) : undefined;
+}
+
+/** The provider a bare model name's prefix names, as core's prefixProvider (model-supply.ts) reads it. */
+function modelPrefixProvider(/** @type {string} */ m) {
+  if (m.startsWith("deepseek-")) return "deepseek";
+  if (m.startsWith("kimi-") || m.startsWith("moonshot-")) return "moonshot";
+  if (m.startsWith("gpt-") || /^o\d/.test(m)) return "openai";
+  if (m.startsWith("gemini-")) return "gemini";
+  if (m.startsWith("glm-")) return "zai";
+  if (m.startsWith("qwen")) return "qwen";
+  if (m.startsWith("minimax-")) return "minimax";
+  if (m.startsWith("mimo-")) return "mimo";
+  return null;
 }
 
 /** A pinned Claude version as core reads it: opus-5.5, claude-opus-5-5, … */
@@ -23575,7 +23590,8 @@ async function codeSecond(url, flags, ws, agent, want, s) {
       title: "A second opinion",
       subtitle: "debates an idea or reviews the code when the agent asks; only what it sends goes to that provider; its tokens are billed as any model's",
       choices: [
-        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: `${plainText(m.providerTitle)} · ${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${m.over ? `, ${overNote(m.over, money)}` : ""} · ${m.covered ? "in plan" : "pay as you go"}` })),
+        // A price only when the platform sends one, and who pays in the list's own words (Codex).
+        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${m.over ? `, ${overNote(m.over, money)}` : ""}` : "", m.payer ?? ""].filter(Boolean).join(" · ") })),
         { v: "-", name: "None", note: "no second opinion" },
       ],
       tick: nowModel ?? "-",

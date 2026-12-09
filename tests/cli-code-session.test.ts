@@ -1046,6 +1046,16 @@ test("/model on the account's own key in the cloud: names go to its endpoint as 
     t.send("/model opus-5.5\r");
     at = await t.until(/opus-5\.5 from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: opus-5\.5$/m, "a pinned version as written");
+    // The list says the account's key; an agent's own provider: block wins over it, and is what the list says (Codex).
+    at = await alone(t, "/model", at);
+    at = await t.until(/this account runs on its own provider key: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    file = file.replace("model: opus-5.5", "model: opus-5.5\nprovider:\n  name: mine");
+    at = await alone(t, "/model", at);
+    at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -1295,6 +1305,11 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   // A saved bare name of another provider's model stays on the route: OpenAI's row is not quoted on DeepSeek (Codex).
   const withGpt = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [...answer.foldrunModels.catalog, row("openai", "large-v2")] } }, "cloud").cat!;
   assert.equal(modelRows("large-v2", withGpt).choices[0]!.note, "this agent's model");
+  // A known prefix names its provider, as the runner reads it: gpt-5 on a DeepSeek account is OpenAI's (Codex).
+  const gpt5 = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [...answer.foldrunModels.catalog, row("openai", "gpt-5", { inputPerMTok: 1.25, outputPerMTok: 10 })] } }, "cloud").cat!;
+  const g = modelRows("gpt-5", gpt5);
+  assert.equal(g.choices[0]!.v, "gpt-5");
+  assert.equal(g.choices[0]!.more, "$1.25 in / $10 out per M tokens");
   // The same for the full bare id; anthropic/… is Anthropic's (Codex).
   assert.equal(modelRows("claude-opus-5-5", onDeepseek).choices[0]!.note, "this agent's model");
   const qualified = modelRows("anthropic/claude-opus-5-5", onDeepseek);
