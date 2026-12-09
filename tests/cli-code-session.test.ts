@@ -934,7 +934,7 @@ test("/model with the platform's list (23 Nov 2026): tiers say what they run, ev
       await new Promise((r) => setTimeout(r, 60));
       t.send(ch);
     }
-    at = await t.until(/⌕ gpt[\s\S]*openai\/gpt-x\s+OpenAI · plan credit · \$2 in \/ \$8 out per M tokens/, at);
+    at = await t.until(/⌕ gpt[\s\S]*openai\/gpt-x\s+OpenAI · plan credit · not usable here[^\n]*\n[\s\S]*\$2 in \/ \$8 out per M tokens/, at);
     await new Promise((r) => setTimeout(r, 100));
     // Chosen from the list, it is refused by the check /model <id> uses: nothing written.
     t.send("\r");
@@ -990,7 +990,7 @@ test("/model's list (owner's yes, 9 Dec 2026): the fold opens the models not usa
     t.send("\x1b[A");
     await new Promise((r) => setTimeout(r, 100));
     t.send("\r");
-    at = await t.until(/Not usable here[\s\S]*openai\/gpt-x\s+OpenAI · plan credit/, at);
+    at = await t.until(/Not usable here[\s\S]*openai\/gpt-x\s+OpenAI · plan credit · not usable here/, at);
     await new Promise((r) => setTimeout(r, 100));
     t.send("\r");
     at = await t.until(/openai\/gpt-x is not available here — pick another with \/model/, at);
@@ -1169,6 +1169,16 @@ test("modelListFrom: who pays and what blocks a model, only in the platform's wo
   // On this computer: what foldrun's API reaches and pays for.
   const local = modelListFrom(answer, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!;
   assert.equal(local.available, false);
+  // Its payer is the API's own too, never the cloud steps' label (Codex): covered for steps, not through the API.
+  const steps = { ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ ...answer.foldrunModels.catalog[1], available: true, covered: true, payer: "plan credit", api: { available: true, covered: false } }] } };
+  assert.equal(modelListFrom(steps, "local").cat!.catalog[0]!.payer, "pay as you go");
+  assert.equal(modelListFrom(steps, "cloud").cat!.catalog[0]!.payer, "plan credit");
+  // A provider's reason is about the cloud steps: not borrowed for a turn on this computer.
+  const gem = { ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ ...answer.foldrunModels.catalog[1], api: { available: false, covered: false } }] } };
+  assert.equal(modelListFrom(gem, "local").cat!.catalog[0]!.blocked, null);
+  // A reason with line breaks is one row (Codex).
+  const multi = { ...answer, foldrunModels: { ...answer.foldrunModels, providers: [{ name: "gemini", reason: "first line\nsecond line" }], catalog: [answer.foldrunModels.catalog[1]] } };
+  assert.equal(modelListFrom(multi, "cloud").cat!.catalog[0]!.blocked, "first line second line");
   // FOL-753's list may send models with their own reason and payer: read as sent, no rewrite here.
   const later = modelListFrom({ runsOn: "foldrun", foldrunModels: { models: [{ id: "kimi/k3", provider: "kimi", providerTitle: "Kimi", model: "k3", inputPerMTok: 1, outputPerMTok: 1, available: false, covered: false, reason: "turned off in the console", payer: "top-ups" }] } }, "cloud").cat!.catalog[0]!;
   assert.equal(later.blocked, "turned off in the console");
@@ -1178,6 +1188,13 @@ test("modelListFrom: who pays and what blocks a model, only in the platform's wo
   assert.equal(modelListFrom({ runsOn: "account", foldrunModels: answer.foldrunModels }, "cloud").cat, null);
   assert.ok(modelListFrom({ runsOn: "account", foldrunModels: answer.foldrunModels }, "local").cat, "on this computer a turn goes through foldrun's API anyway");
   assert.match(String(modelListFrom({ runsOn: "foldrun" }, "cloud").failed), /no model list/);
+  // Nothing runs the account's models in the cloud: said, and the list stands for nothing (Codex).
+  const none = modelListFrom({ runsOn: "none", foldrunModels: answer.foldrunModels }, "cloud");
+  assert.equal(none.cat, null);
+  assert.equal(none.none, true);
+  assert.match(String(none.own), /nothing runs this account's models in the cloud now/);
+  // An answer with no runsOn at all is read as a list (or its absence), not as an own key (Codex).
+  assert.ok(modelListFrom({ foldrunModels: answer.foldrunModels }, "cloud").cat);
 });
 
 test("modelRows: the four families first, marked latest; usable models grouped by provider; the rest folded and searchable; the saved choice ticked exactly", async () => {
@@ -1206,7 +1223,7 @@ test("modelRows: the four families first, marked latest; usable models grouped b
   assert.equal(ds.note, "DeepSeek · pay as you go");
   assert.equal(ds.more, "$0.28 in / $0.42 out per M tokens");
   // Folded: what blocks it, in the platform's words; searchable with the rest.
-  assert.deepEqual(r.unavailable.map((x: any) => [x.v, x.note]), [["gemini/gemini-x", "Google Gemini · plan credit · gemini is resting"]]);
+  assert.deepEqual(r.unavailable.map((x: any) => [x.v, x.note]), [["gemini/gemini-x", "Google Gemini · plan credit · not usable here: gemini is resting"]], "not usable, said on the row itself (Codex)");
   assert.ok(r.search.some((x: any) => x.v === "gemini/gemini-x"));
   // A pinned version is its own row, ticked; Opus (the latest) is not.
   const pin = modelRows("opus-5.5", cat);
@@ -1218,7 +1235,7 @@ test("modelRows: the four families first, marked latest; usable models grouped b
   assert.equal(modelRows("HAIKU", cat).tick, "haiku");
   const gone = modelRows("gemini/gemini-x", cat);
   assert.equal(gone.choices[0]!.v, "gemini/gemini-x");
-  assert.match(gone.choices[0]!.note, /^this agent's model · Google Gemini · plan credit · gemini is resting$/);
+  assert.match(gone.choices[0]!.note, /^this agent's model · Google Gemini · plan credit · not usable here: gemini is resting$/);
   assert.equal(gone.search.filter((x: any) => x.v === "gemini/gemini-x").length, 1);
   // No list: the families and the saved model, nothing more.
   assert.deepEqual(modelRows("sonnet", null).choices.map((x: any) => x.v), ["sonnet", "opus", "fable", "haiku"]);
@@ -1229,6 +1246,8 @@ test("catalogModel refuses a model not usable here with what blocks it, for a ty
   const { catalogModel, modelListFrom } = await import("../src/commands.mjs");
   const cat = modelListFrom({ runsOn: "foldrun", foldrunModels: { providers: [{ name: "gemini", reason: "gemini is resting" }], catalog: [{ id: "gemini/gemini-x", provider: "gemini", providerTitle: "Google Gemini", model: "gemini-x", inputPerMTok: 1, outputPerMTok: 2, available: false, covered: true }] } }, "cloud").cat;
   assert.throws(() => catalogModel("gemini/gemini-x", cat), /gemini\/gemini-x is not available here: gemini is resting — pick another with \/model/);
+  // The provider's own id, with no provider: the same answer, the reason with it (Codex).
+  assert.throws(() => catalogModel("gemini-x", cat), /gemini\/gemini-x is not available here: gemini is resting — pick another with \/model/);
 });
 
 test("catalogModel: families and pins pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {

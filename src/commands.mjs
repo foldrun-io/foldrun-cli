@@ -22957,7 +22957,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
   if (s?.mode !== "local" && cat && (await ownProviderBlock(url, flags, ws, raw))) cat = null;
   want = catalogModel(want, cat);
   // Typed with no list to check it against: said, so a name the platform will refuse is not a surprise (9 Dec 2026).
-  if (list.failed && !MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) console.log(`  ${c.dim(`the list of models could not be read (${list.failed}): ${plainText(want)} is kept as typed, not checked`)}`);
+  if ((list.failed || list.none) && !MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) console.log(`  ${c.dim(`${list.failed ? `the list of models could not be read (${list.failed})` : list.own}: ${plainText(want)} is kept as typed, not checked`)}`);
   const { setFrontmatterScalar } = await patterns();
   const next = setFrontmatterScalar(raw, "model", want);
   if (next === raw) {
@@ -23001,7 +23001,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
  * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined> }} ProxyCatalog
- * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null }} ModelList
+ * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean }} ModelList
  *   `cat` null: no list to check names against (`failed` says why it could not be read; `own` that the turn's names go
  *   to the account's own provider key as written).
  */
@@ -23037,32 +23037,44 @@ export async function modelListOf(/** @type {any} */ url, /** @type {any} */ fla
   try {
     r = await remoteCall(url, flags, "/v1/account/model");
   } catch (err) {
-    return { cat: null, failed: plainText(explain(err)), own: null };
+    return { cat: null, failed: rowText(explain(err)), own: null };
   }
   return modelListFrom(r, mode, onPlan);
 }
+
+/** Text for one screen row: plain, every run of white space (a line break too) one space. */
+const rowText = (/** @type {unknown} */ t) => plainText(String(t ?? "")).replace(/\s+/g, " ").trim();
 
 /** modelListOf's reading of the answer, alone (tests give it answers). @param {any} r @returns {ModelList} */
 export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud", onPlan = false) {
   const fm = r?.foldrunModels;
   const rows = Array.isArray(fm?.models) ? fm.models : fm?.catalog;
   // In the cloud an account on its own key sends a name to its own endpoint as written: no list stands for it.
-  if (mode !== "local" && r && r.runsOn !== "foldrun" && r.runsOn !== "subscription") return { cat: null, failed: null, own: r.runsOn === "account" ? "this account runs on its own provider key: a model's name goes to that provider as written" : r.runsOn === "platform" ? "this platform runs your agents on its own provider key: a model's name goes to it as written" : null };
+  // An answer that says nothing of runsOn is read on, as a list or its absence (Codex).
+  if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") {
+    if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: a model's name goes to that provider as written" };
+    if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs your agents on its own provider key: a model's name goes to it as written" };
+    // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex).
+    return { cat: null, failed: null, own: "the platform says nothing runs this account's models in the cloud now: a turn there would be refused", none: true };
+  }
   if (!fm || !Array.isArray(rows)) return { cat: null, failed: "the platform sent no model list", own: null };
-  const said = (/** @type {unknown} */ x) => (typeof x === "string" && x.trim() ? plainText(x.trim()) : null);
+  // One row each: a reason with a line break in it would draw past the rows the picker counts (Codex).
+  const said = (/** @type {unknown} */ x) => (typeof x === "string" && x.trim() ? rowText(x) : null);
   /** @type {Record<string, string | null>} */
-  const providerReason = Object.fromEntries((Array.isArray(fm.providers) ? fm.providers : []).filter((p) => p && typeof p.name === "string").map((p) => [p.name, said(p.reason)]));
+  const providerReason = Object.fromEntries((Array.isArray(fm.providers) ? fm.providers : []).filter((/** @type {any} */ p) => p && typeof p.name === "string").map((/** @type {any} */ p) => [p.name, said(p.reason)]));
   /** @type {CatalogModel[]} */
   let catalog = rows.filter((/** @type {any} */ m) => m && typeof m.id === "string" && CODE_MODEL.test(m.id));
   // On this computer a turn goes through foldrun's API with the account's
   // key: what that pays for and reaches, not the cloud steps' logins.
-  if (mode === "local") catalog = catalog.map((m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered === true } : m));
+  // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
+  // the providers' reasons are about the cloud steps' supply, so none is borrowed for a turn here.
+  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered === true, payer: m.api.payer, reason: m.api.reason, local: true } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
     available: m.available === true,
     covered: m.covered === true,
     payer: said(m.payer) ?? (m.covered === true ? "plan credit" : "pay as you go"),
-    blocked: m.available === true ? null : said(m.reason) ?? providerReason[m.provider] ?? null,
+    blocked: m.available === true ? null : said(m.reason) ?? (m.local ? null : providerReason[m.provider] ?? null),
   }));
   /** @type {ProxyCatalog["tiers"]} */
   const tiers = {};
@@ -23118,6 +23130,8 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
   if (slash < 0) {
     const bare = cat.catalog.filter((m) => m.model.toLowerCase() === lower);
     if (bare.length === 1 && bare[0].available) return bare[0].id;
+    // The same check as the id written out and the row chosen from the list, its reason with it (Codex).
+    if (bare.length === 1) throw new Error(`${bare[0].id} is not available here${bare[0].blocked ? `: ${bare[0].blocked}` : ""} — pick another with /model`);
   }
   const word = lower.split("/").pop() ?? lower;
   const near = cat.catalog
@@ -23366,7 +23380,8 @@ export function modelRows(now, cat) {
   // Grouped by provider, in the order the platform lists the providers' first models; each in its own order.
   const order = [...new Set(catalog.map((m) => m.provider))];
   const sorted = [...catalog].sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
-  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle), m.payer ?? "", m.available ? "" : m.blocked ?? ""].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
+  // A row not usable here says so itself, so a search that mixes both kinds still tells them apart (Codex).
+  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle), m.payer ?? "", m.available ? "" : `not usable here${m.blocked ? `: ${m.blocked}` : ""}`].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
   const usable = sorted.filter((m) => m.available).map(row);
   const unavailable = sorted.filter((m) => !m.available).map(row);
   // A family in any case is that family (`HAIKU` ticks Haiku); anything else exactly as saved.
@@ -23597,6 +23612,8 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   const cols = () => Math.min(process.stdout.columns || 80, tagColumns() || process.stdout.columns || 80);
   const fit = (/** @type {string} */ t) => clipCells(t, cols() - 3);
   const searchRoom = () => Math.max(1, cols() - 1 - displayWidth("  ⌕ "));
+  /** A list whose rows carry `more`: one line under it for the cursor row's, always drawn so the frame keeps its height. */
+  const details = [...all, ...(search?.all ?? [])].some((x) => x.more);
   /** The preview's rows for the row under the cursor, each one screen row (none when there is no preview). */
   const sample = () => {
     if (!preview || !choices[at]) return [];
@@ -23609,7 +23626,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
     const width = Math.max(...choices.map((x) => x.name.length));
     // A list taller than the terminal shows a window that follows the
     // cursor (the whole catalogue of models is longer than a screen).
-    const room = Math.max(3, (process.stdout.rows || 24) - (subtitle ? 8 : 7) - (search ? 1 : 0) - below);
+    const room = Math.max(3, (process.stdout.rows || 24) - (subtitle ? 8 : 7) - (search ? 1 : 0) - (details ? 1 : 0) - below);
     const from = choices.length <= room ? 0 : Math.min(Math.max(0, at - Math.floor(room / 2)), choices.length - room);
     const to = Math.min(choices.length, from + room);
     return [
@@ -23624,7 +23641,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
         // One screen row each, so redrawing goes up exactly as far (Codex).
         // The tick stays on a narrow screen: the note is what is cut (FOL-261).
         const mark = x.v === tick ? "  ✔" : "";
-        const line = `${clipCells(`${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}   ${x.note}${i === at && x.more ? ` · ${x.more}` : ""}`, cols() - 5 - mark.length)}${mark}`;
+        const line = `${clipCells(`${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}   ${x.note}`, cols() - 5 - mark.length)}${mark}`;
         // One accent, on the chosen row only; the others plain names with grey notes, never dimmed to unreadable
         // (owner, 2 Dec 2026: "more clear … settings … the slash commands").
         const namePart = `${numbered ? `${i + 1}. ` : ""}${x.name.padEnd(width)}`;
@@ -23634,6 +23651,8 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
         return i === at ? `  ${c.cyan("❯")} ${c.bold(c.cyan(name))}${c.cyan(note)}` : `    ${c.white(name)}${c.grey(note)}`;
       }),
       ...(to < choices.length ? [`    ${c.dim(`↓ ${choices.length - to} more`)}`] : []),
+      // The row under the cursor's `more` (a model's price) on a line of its own, so no note can push it off (Codex).
+      ...(details ? [`  ${c.dim(fit(choices[at]?.more ?? ""))}`] : []),
       "",
       `  ${c.dim(fit(search ? `type to search · ↑↓ to move · Enter to choose · Esc to ${query ? "clear" : "cancel"}` : "↑↓ to move · Enter to choose · Esc to cancel"))}`,
     ];
