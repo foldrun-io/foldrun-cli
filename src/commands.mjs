@@ -23469,7 +23469,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
     // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
     const p = ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
     // A screen too short for the list and the sample: the list alone (Codex).
-    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length) ? p : [];
+    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, process.stdout.columns || 80) ? p : [];
   };
   const rows = (/** @type {number} */ below = 0) => {
     const width = Math.max(...choices.map((x) => x.name.length));
@@ -23563,7 +23563,8 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
       else if (k === "\x1b[B" || k === "\x1bOB" || k === "j") at = (at + 1) % choices.length;
       else if (k === "\r" || k === "\n") return done(/** @type {{ v: string }} */ (choices[at]).v), true;
       else if (k === "\x1b" || k === "\x03" || k === "q") return done(null), true;
-      else if (/^[1-9]$/.test(k) && Number(k) <= choices.length) return done(/** @type {{ v: string }} */ (choices[Number(k) - 1]).v), true;
+      // Numbers choose only in a numbered list: an unnumbered one may hold more than nine (Codex).
+      else if (numbered && /^[1-9]$/.test(k) && Number(k) <= choices.length) return done(/** @type {{ v: string }} */ (choices[Number(k) - 1]).v), true;
       else return false;
       draw();
       return false;

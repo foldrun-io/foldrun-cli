@@ -217,10 +217,11 @@ export const THEME_COLOURS = Object.keys(ACCENT_NAMES).filter((n) => n !== "purp
  * Whether /theme's sample fits under a list on this screen (Codex): the list's own rows (title, subtitle, search line,
  * blank lines and the hint: `fixed`) and at least three of its choices (all, when fewer) must stay, or the frame
  * scrolls and the redraw cannot go back up over it. Too short: the list without the sample.
- * @param {number} screenRows @param {number} fixed @param {number} sample @param {number} choices
+ * @param {number} screenRows @param {number} fixed @param {number} sample @param {number} choices @param {number} [columns]
  */
-export function sampleFits(screenRows, fixed, sample, choices) {
-  return screenRows - fixed - sample >= Math.min(3, choices);
+export function sampleFits(screenRows, fixed, sample, choices, columns = 80) {
+  // Narrower than 40 columns the reply's rows would wrap past what is counted (formatAnswer keeps 20 cells): none (Codex).
+  return columns >= 40 && screenRows - fixed - sample >= Math.min(3, choices);
 }
 
 /** A band kept as #rrggbb, by its name when it is one of THEME_COLOURS' (so the list ticks it), else as kept. */
@@ -245,7 +246,11 @@ export function themeColourName(/** @type {string} */ hex) {
 export function themeLook(line, now) {
   const [, word = "", arg = ""] = String(line).trim().toLowerCase().split(/\s+/);
   const look = { ...now };
-  if (word === "auto" || word === "dark" || word === "light") return { look: { ...look, theme: word }, note: word === "auto" ? "the band follows the terminal (COLORFGBG)" : `a ${word} band behind your messages` };
+  if (word === "auto" || word === "dark" || word === "light") {
+    // A band of the person's own stays over the theme (displayChoice says so too): the sample shows it, and says so (Codex).
+    const own = now.band ? ` — your band #${now.band.map((v) => v.toString(16).padStart(2, "0")).join("")} stays over it until /theme band off` : "";
+    return { look: { ...look, theme: word }, note: `${word === "auto" ? "the band follows the terminal (COLORFGBG)" : `a ${word} band behind your messages`}${own}` };
+  }
   if (word === "band") {
     if (!arg) return { look, note: "the band as it is now" };
     if (arg === "off") return { look: { ...look, band: null }, note: "the theme's own grey behind your messages" };
@@ -258,7 +263,8 @@ export function themeLook(line, now) {
   }
   const on = arg === "on";
   if (word === "line" && arg) return { look: { ...look, line: on }, note: on ? "the status line under the prompt: the conversation, model, its size, the cache and the cost" : "no status line under the prompt" };
-  if (word === "box" && arg) return { look: { ...look, box: on }, note: on ? "the session box under the prompt; under 60 columns the status line shows instead" : "the status line under the prompt instead of the box" };
+  // The box falls back to the status line only while that is on (statusRows): said as it will be (Codex).
+  if (word === "box" && arg) return { look: { ...look, box: on }, note: on ? `the session box under the prompt; under 60 columns ${now.line ? "the status line shows instead" : "nothing (the status line is off)"}` : now.line ? "the status line under the prompt instead of the box" : "nothing under the prompt: the status line is off too (/theme line on)" };
   if (word === "jobs" && arg) return { look: { ...look, jobs: on }, note: on ? "a row for each background command under the working line" : "command rows hidden; agent rows still show" };
   // The bell is only said: it never rings while the list is open.
   if (word === "bell" && arg) return { look: { ...look, bell: on }, note: on ? "the terminal's bell when koder needs you (it does not ring while you choose)" : "no bell when koder needs you" };
@@ -324,6 +330,8 @@ export function commandMenu(name, st) {
         ],
         tick: `/theme ${band ? "band" : "accent"} ${now}`,
         start: `/theme ${band ? "band" : "accent"} ${now}`,
+        // More than nine rows: no numbers, so a 1 typed towards 10 never picks the first row (Codex).
+        numbered: false,
       };
     }
     case "/setup":

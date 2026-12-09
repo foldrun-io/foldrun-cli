@@ -343,6 +343,10 @@ test("themeLook: each of /theme's lines as a look, from how things stand, readin
   assert.match(themeLook("/theme box on", now).note, /under 60 columns the status line shows instead/, "where the box is chosen: it falls back on a narrow terminal");
   assert.match(themeLook("/theme jobs off", now).note, /command rows hidden; agent rows still show/, "jobs off hides command rows, not agent rows");
   assert.match(themeLook("/theme bell on", now).note, /does not ring while you choose/);
+  // Said as it will be (Codex): a band of your own stays over the theme; with the status line off the box falls back to nothing.
+  assert.match(themeLook("/theme light", { ...now, band: [150, 150, 150] }).note, /your band #969696 stays over it until \/theme band off/);
+  assert.match(themeLook("/theme box off", { ...now, line: false }).note, /nothing under the prompt: the status line is off too/);
+  assert.match(themeLook("/theme box on", { ...now, line: false }).note, /under 60 columns nothing \(the status line is off\)/);
   // A row that is no change (a list of its own, Other…) shows how things stand.
   assert.deepEqual(themeLook("/theme band", now).look, now);
   assert.deepEqual(themeLook("/theme accent ", now).look, now);
@@ -354,8 +358,8 @@ test("writePreview: the sample's colours go past the guard, a bell or any other 
   const { writePreview } = await import("../src/terminal.mjs");
   let got = "";
   const stream = { write: (x: string) => ((got += x), true) } as any;
-  writePreview([`${ESC}[48;5;236;38;5;255m  ❯ hi${ESC}[K${ESC}[0m`, `ring\u0007${ESC}]0;title\u0007${ESC}[2J${ESC}[1mbold${ESC}[0m`], stream);
-  assert.equal(got, `${ESC}[48;5;236;38;5;255m  ❯ hi${ESC}[K${ESC}[0m\nring${ESC}[1mbold${ESC}[0m\n`);
+  writePreview([`${ESC}[48;5;236;38;5;255m  ❯ hi${ESC}[K${ESC}[0m`, `ring\u0007${ESC}]0;title\u0007${ESC}[2J${ESC}[1mbold${ESC}[0m`, `${ESC}[7mreverse${ESC}[8mhidden${ESC}[38;2;1;2;3mtrue${ESC}[38;5;300mbad${ESC}[2;3mx`], stream);
+  assert.equal(got, `${ESC}[48;5;236;38;5;255m  ❯ hi${ESC}[K${ESC}[0m\nring${ESC}[1mbold${ESC}[0m\nreversehidden${ESC}[38;2;1;2;3mtruebad${ESC}[2;3mx\n`, "only the styles the sample uses: no reverse, no conceal, no colour out of range (Codex)");
   assert.ok(!got.includes("\u0007"), "no bell");
 });
 
@@ -364,6 +368,8 @@ test("sampleFits: the sample shows only where the list's own rows and three choi
   assert.equal(sampleFits(24, 8, 7, 9), true);
   assert.equal(sampleFits(12, 8, 7, 9), false, "a 12-row pane: the list alone");
   assert.equal(sampleFits(17, 8, 7, 2), true, "two choices need two rows");
+  assert.equal(sampleFits(40, 8, 7, 9, 16), false, "a 16-column pane: the reply would wrap past what is counted");
+  assert.equal(sampleFits(40, 8, 7, 9, 40), true);
 });
 
 test("bandRows takes an accent for the sample, over the one in use: the mark in it, or the band's own text colour for mono", () => {
@@ -416,6 +422,11 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       // The accent's list: moving onto Violet draws the mark in violet; Esc, and the accent in use is still mono.
       t.send("/theme accent\r");
       at = await t.until(/koder's accent[\s\S]*how it would look/, at);
+      // An unnumbered list (more than nine colours): a digit picks nothing (Codex).
+      await pause();
+      t.send("1");
+      await pause();
+      assert.doesNotMatch(t.out().slice(at), /accent now|accent: /);
       await pause();
       t.send(DOWN);
       at = await t.until(new RegExp(`${ESC}\\[${rgbSgr([167, 139, 250], false)}m❯`), at);

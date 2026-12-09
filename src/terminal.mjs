@@ -461,13 +461,28 @@ export function writeBand(rows, columns, look = {}, stream = process.stdout) {
 
 /**
  * /theme's sample under its list (owner, 9 Dec 2026): rows drawn with a look that is not the one in use yet — a band,
- * and an accent the guard does not let through until it is kept — so they go past the guard. Only colours, bold and
- * erase-to-end-of-line stay; every other escape and control (a bell included) is taken out, whatever the rows hold.
+ * and an accent the guard does not let through until it is kept — so they go past the guard. Only colours, bold, dim,
+ * italic and erase-to-end-of-line stay (previewSgr); every other escape and control (a bell included) is taken out, whatever the rows hold.
  * @param {string[]} rows @param {Guardable} [stream]
  */
 export function writePreview(rows, stream = process.stdout) {
-  const out = rows.map((r) => String(r).replace(UNSAFE, (m) => (/^\u001b\[[0-9;]*m$|^\u001b\[K$/.test(m) ? m : "")).replace(/[\t\n]/g, " "));
+  const out = rows.map((r) => String(r).replace(UNSAFE, (m) => (m === "\u001b[K" || previewSgr(m) ? m : "")).replace(/[\t\n]/g, " "));
   return (stream.__foldrunRawWrite ?? stream.write.bind(stream))(`${out.join("\n")}\n`);
+}
+
+/** One SGR the sample uses: reset, bold, dim, italic, and colours (256 or true colour, text or background). */
+function previewSgr(/** @type {string} */ m) {
+  const body = /^\u001b\[([0-9;]*)m$/.exec(m)?.[1];
+  if (body === undefined) return false;
+  const ps = body === "" ? ["0"] : body.split(";");
+  for (let i = 0; i < ps.length; i++) {
+    const p = /** @type {string} */ (ps[i]);
+    if (["0", "1", "2", "3", "22", "23", "39", "49"].includes(p)) continue;
+    if ((p === "38" || p === "48") && ps[i + 1] === "5" && /^\d{1,3}$/.test(ps[i + 2] ?? "") && Number(ps[i + 2]) <= 255) { i += 2; continue; }
+    if ((p === "38" || p === "48") && ps[i + 1] === "2" && ps.slice(i + 2, i + 5).length === 3 && ps.slice(i + 2, i + 5).every((v) => /^\d{1,3}$/.test(v) && Number(v) <= 255)) { i += 4; continue; }
+    return false;
+  }
+  return true;
 }
 
 /** Whether the terminal is light: COLORFGBG's last field is 7 or 15 (`auto`), or the person chose `light`. */
