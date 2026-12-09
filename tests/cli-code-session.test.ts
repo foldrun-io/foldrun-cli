@@ -1452,6 +1452,14 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.throws(() => catalogModel("haiku", modelListFrom(localPlanAnswer, "local", true).cat!), /haiku runs anthropic\/claude-small here, which is not available/);
   const localPlan = modelListFrom({ ...localPlanAnswer, runsOn: "subscription", ownKeys: false }, "local", true).cat!;
   assert.equal(catalogModel("haiku", localPlan), "haiku");
+  // The operator's credential (runsOn platform, own keys off) serves Claude from here as the login does (Codex r26).
+  assert.equal(catalogModel("haiku", modelListFrom({ ...localPlanAnswer, runsOn: "platform", ownKeys: false }, "local", true).cat!), "haiku");
+  // On the login, a refused account's tier on another provider is refused, with no price row too (Codex r26).
+  const dsTier = modelListFrom({ ...localPlanAnswer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...localPlanAnswer.foldrunModels, refused: "paused", codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" } } } }, "local", true).cat!;
+  assert.throws(() => catalogModel("haiku", dsTier), /haiku is not available here: paused/);
+  assert.match(modelRows("sonnet", dsTier).choices.find((x: any) => x.v === "haiku")!.note, /not usable here: paused/);
+  // A Claude pin there stays on the login: not refused for the account (only for not being listed at all).
+  assert.throws(() => catalogModel("opus-5.5", dsTier), (e: any) => !/paused/.test(e.message) && /not a model behind/.test(e.message));
   // The platform's own key carries the own-key policy; a row saying nothing of coverage says no payer.
   assert.equal(modelListFrom({ runsOn: "platform", ownKeys: false }, "cloud").ownKeys, false);
   const noCover = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ id: "anthropic/claude-mid", provider: "anthropic", providerTitle: "Anthropic", model: "claude-mid", available: true }] } }, "cloud").cat!;

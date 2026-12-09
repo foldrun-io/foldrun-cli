@@ -22934,7 +22934,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
     const saved = picked && picked === now ? (MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? familyRow(now, cat) : catalogEntry(now, cat)) : undefined;
     // A saved pin or family on a refused route, with a row or not: checked as typing it would be (Codex).
-    if (picked && picked === now && cat?.refused && (onRoutePin(now) || MODEL_CHOICES.some((x) => x.v === now.toLowerCase()))) catalogModel(now, cat);
+    if (picked && picked === now && (cat?.refused || cat?.accountRefused) && (onRoutePin(now) || MODEL_CHOICES.some((x) => x.v === now.toLowerCase()))) catalogModel(now, cat);
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
@@ -23022,7 +23022,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
  * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string }} CatalogModel
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
- * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, refused?: string | null }} ProxyCatalog
+ * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, refused?: string | null, accountRefused?: string | null }} ProxyCatalog
  * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean, ownKeys?: boolean }} ModelList
  *   `cat` null: no list to check names against (`failed` says why it could not be read; `own` that the turn's names go
  *   to the account's own provider key as written).
@@ -23106,7 +23106,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // Claude on the account's subscription goes on its login through the API too (platform modelSupplyFor), which
   // `api.available` (a key set here) does not say: not refused for that, and who pays is not told (Codex). The gateway
   // takes that route only where own keys are off (gateway-door: `!ownModelKeysOn()`); else the API fields stand.
-  if (mode === "local" && r.runsOn === "subscription" && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  // The operator's own credential (runsOn "platform", the console's lever) serves its Claude the same way, on the same
+  // condition (gateway-door accountRoute "operator"; Codex).
+  if (mode === "local" && (r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
@@ -23151,7 +23153,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
   const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
   const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : null;
-  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown }, failed: null, own: null, ownKeys: r.ownKeys !== false };
+  // The account's refusal as sent, for a family whose tier is another provider's (no login serves that; Codex).
+  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused }, failed: null, own: null, ownKeys: r.ownKeys !== false };
 }
 
 /** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
@@ -23238,7 +23241,9 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     const m = familyRow(want, cat);
     // Refused to the account on the route a family takes (the account's supply): said, whatever its row (Codex).
     // On this computer too: the account's refusal is not one model's, so it waits for no gateway to resolve the family (Codex).
-    if (cat?.refused) throw new Error(`${want.toLowerCase()} is not available here: ${cat.refused} — pick another with /model`);
+    const tierOf = familyRuns(/** @type {any} */ (MODEL_CHOICES.find((x) => x.v === want.toLowerCase())), cat);
+    const refusedHere = cat?.refused ?? (cat?.accountRefused && tierOf && tierOf.provider !== "anthropic" ? cat.accountRefused : null);
+    if (refusedHere) throw new Error(`${want.toLowerCase()} is not available here: ${refusedHere} — pick another with /model`);
     if (m && !m.available) throw new Error(`${want.toLowerCase()} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     return want.toLowerCase();
   }
@@ -23554,7 +23559,7 @@ export function modelRows(now, cat) {
     // availability and payer are the model row's, not the family's, so only what it runs is said (Codex).
     const sure = Boolean(cat?.route) || Boolean(m && familyRow(t.v, cat));
     // The account refused on the route the family takes: said with no row too, as /model <family> refuses it (Codex).
-    const routeRefused = cat?.refused ?? null;
+    const routeRefused = cat?.refused ?? (cat?.accountRefused && runs && runs.provider !== "anthropic" ? cat.accountRefused : null);
     // The route's refusal first, as /model <family> says it first (Codex).
     const blocked = routeRefused ? `not usable here: ${routeRefused}` : sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : "";
     return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", sure ? m?.payer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
