@@ -23548,21 +23548,10 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
       `  ${c.dim(fit(search ? `type to search · ↑↓ to move · Enter to choose · Esc to ${query ? "clear" : "cancel"}` : "↑↓ to move · Enter to choose · Esc to cancel"))}`,
     ];
   };
-  /** The rows last drawn, kept so a frame is cleared by the rows they take NOW: a pane narrowed while the list is
-   *  open wraps them onto more (Codex). */
-  let shown = /** @type {string[]} */ ([]);
-  const height = () => {
-    const width = Math.max(1, process.stdout.columns || 80);
-    return shown.reduce((n, t) => n + wrappedRows(t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""), width).rows, 0);
-  };
   let drawn = 0;
-  const clear = () => {
-    const up = Math.max(drawn, height());
-    // In steps of at most 99 rows (the controls the guard lets through).
-    let moves = "";
-    for (let left = up; left > 0; left -= 99) moves += `\x1b[${Math.min(99, left)}A`;
-    if (up) writeControl(`${moves}\r\x1b[J`);
-  };
+  // By the rows drawn, never more: a terminal narrowed while the list is open may clip rather than reflow them, and
+  // clearing more would erase the conversation above (Codex).
+  const clear = () => writeControl(`\x1b[${drawn}A\r\x1b[J`);
   const draw = () => {
     if (drawn) clear();
     const p = sample();
@@ -23571,7 +23560,6 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
     // Past the guard: its colours are a look not kept yet; writePreview lets only colours through, never a bell.
     if (p.length) writePreview(p);
     drawn = r.length + p.length;
-    shown = [...r, ...p].flatMap((x) => String(x).split("\n"));
   };
   return new Promise((resolve) => {
     const decoder = new StringDecoder("utf8");
