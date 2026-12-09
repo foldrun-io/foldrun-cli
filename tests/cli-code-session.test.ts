@@ -568,7 +568,7 @@ test("/model: shows the agent's model; /model max changes its file's model: line
     let at = await t.until(/\w ❯ /);
     // The picker: the file's model ticked, Esc keeps it, nothing written.
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/Choose a model[\s\S]*1\. Sonnet[^\n]*✔[\s\S]*Esc to cancel/, at);
+    at = await t.until(/Choose a model[\s\S]*Sonnet\s+latest[^\n]*✔[\s\S]*Esc to cancel/, at);
     t.send("\x1b");
     at = await t.until(/kept Sonnet/, at);
     assert.equal(puts.length, 0);
@@ -589,7 +589,7 @@ test("/model: shows the agent's model; /model max changes its file's model: line
     at = await t.until(/already opus/, at);
     // ↓ then Enter in the picker: Opus is ticked now, the next one is Fable.
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/2\. Opus[^\n]*✔[\s\S]*Esc to cancel/, at);
+    at = await t.until(/Opus\s+latest[^\n]*✔[\s\S]*Esc to cancel/, at);
     await new Promise((r) => setTimeout(r, 100));
     // An arrow cut across two reads, the rest with Enter in one: keys, not reads.
     t.send("\x1b");
@@ -925,18 +925,86 @@ test("/model with the platform's list (23 Nov 2026): tiers say what they run, ev
   try {
     let at = await t.until(/\w ❯ /);
     at = await alone(t, "/model", at); // /model's list (FOL-263): Model… opens the picker
-    at = await t.until(/4\. Haiku\s+deepseek-chat[\s\S]*deepseek\/deepseek-chat\s+DeepSeek · \$0\.28\/\$0\.42 per M · in plan[\s\S]*Esc to cancel/, at);
-    assert.doesNotMatch(t.out().slice(-2000), /openai\/gpt-x/, "a model that cannot be had now is not offered");
+    // The families first, marked latest, each with what it runs and who pays; then every usable model, grouped by
+    // provider; the one not usable here folded into one row (owner's yes, 9 Dec 2026).
+    at = await t.until(/Haiku\s+latest · deepseek-chat · plan credit[\s\S]*anthropic\/claude-opus-5-5\s+Anthropic · plan credit[\s\S]*deepseek\/deepseek-chat\s+DeepSeek · plan credit[\s\S]*Unavailable here \(1\)[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(-2000), /openai\/gpt-x/, "folded until searched");
+    // Typing searches every model, the folded ones too; the row under the cursor shows its price.
+    for (const ch of "gpt") {
+      await new Promise((r) => setTimeout(r, 60));
+      t.send(ch);
+    }
+    at = await t.until(/⌕ gpt[\s\S]*openai\/gpt-x\s+OpenAI · plan credit · \$2 in \/ \$8 out per M tokens/, at);
+    await new Promise((r) => setTimeout(r, 100));
+    // Chosen from the list, it is refused by the check /model <id> uses: nothing written.
+    t.send("\r");
+    at = await t.until(/openai\/gpt-x is not available here — pick another with \/model/, at);
+    assert.equal(puts.length, 0);
+    at = await t.until(/\w ❯ /, at);
+    at = await alone(t, "/model", at);
+    at = await t.until(/Choose a model/, at);
     t.send("\x1b");
     at = await t.until(/kept Sonnet/, at);
     t.send("/model deepseek-chat\r");
     at = await t.until(/deepseek\/deepseek-chat from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: deepseek\/deepseek-chat$/m);
     t.send("/model openai/gpt-x\r");
-    at = await t.until(/not available on this platform right now/, at);
+    at = await t.until(/openai\/gpt-x is not available here — pick another/, at);
     t.send("/model claude-opus-9\r");
     at = await t.until(/not a model behind foldrun's proxy — did you mean anthropic\/claude-opus-5-5/, at);
     assert.equal(puts.length, 1, "nothing written for a refused name");
+    t.send("/quit\r");
+    await t.done;
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
+test("/model's list (owner's yes, 9 Dec 2026): the fold opens the models not usable here; a list that cannot be read is said, and a typed name is then kept unchecked", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
+  const puts: Array<{ content: string }> = [];
+  let down = false;
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: file, sha256: `sha-${puts.length}` }),
+    [`PUT ${WS}/source`]: (b) => {
+      const body = JSON.parse(String(b));
+      puts.push(body);
+      file = body.content;
+      return { ok: true };
+    },
+    ["GET /v1/account/model"]: () => (down ? failing(500, { error: "the model list is resting" }) : CATALOG),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
+  try {
+    let at = await t.until(/\w ❯ /);
+    at = await alone(t, "/model", at);
+    at = await t.until(/Unavailable here \(1\)[\s\S]*Esc to cancel/, at);
+    // ↑ from Sonnet is the last row, the fold; Enter lists what it holds.
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\x1b[A");
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\r");
+    at = await t.until(/Not usable here[\s\S]*openai\/gpt-x\s+OpenAI · plan credit/, at);
+    await new Promise((r) => setTimeout(r, 100));
+    t.send("\r");
+    at = await t.until(/openai\/gpt-x is not available here — pick another with \/model/, at);
+    assert.equal(puts.length, 0, "refused as /model openai/gpt-x is");
+    at = await t.until(/\w ❯ /, at);
+    // The list cannot be read: said in the list, and a typed name is kept as typed, not checked.
+    down = true;
+    at = await alone(t, "/model", at);
+    at = await t.until(/the list of models could not be read \([^)]*resting[^)]*\)[\s\S]*Sonnet\s+latest[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/kept Sonnet/, at);
+    t.send("/model mistral/large\r");
+    at = await t.until(/could not be read \([^)]*\): mistral\/large is kept as typed, not checked[\s\S]*mistral\/large from your next message/, at);
+    assert.match(puts.at(-1)!.content, /^model: mistral\/large$/m);
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -1073,6 +1141,94 @@ test("frontmatterModel reads model: as YAML does, without a parser for the usual
   assert.equal(read('model: "4o"'), "4o", "a quoted id starting with a digit");
   assert.equal(read('name: coder\nenv: {NOTE: "start}\nmodel: opus\nend: text"}'), null, "inside a quoted string of a flow map");
   assert.equal(read('"mo\\u0064el": opus'), "opus", "an escaped key");
+});
+
+test("modelListFrom: who pays and what blocks a model, only in the platform's words; why there is no list (owner's yes, 9 Dec 2026)", async () => {
+  const { modelListFrom } = await import("../src/commands.mjs");
+  const answer = {
+    runsOn: "foldrun", supply: "deepseek",
+    foldrunModels: {
+      providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }, { name: "gemini", available: false, reason: "gemini is not available on this platform right now", tiers: {} }],
+      catalog: [
+        { id: "deepseek/deepseek-chat", provider: "deepseek", providerTitle: "DeepSeek", model: "deepseek-chat", inputPerMTok: 0.28, outputPerMTok: 0.42, available: true, covered: false, api: { available: false, covered: false } },
+        { id: "gemini/gemini-x", provider: "gemini", providerTitle: "Google Gemini", model: "gemini-x", inputPerMTok: 1, outputPerMTok: 2, available: false, covered: true },
+        { id: "openai/gpt-x", provider: "openai", providerTitle: "OpenAI", model: "gpt-x", inputPerMTok: 2, outputPerMTok: 8, available: false, covered: false },
+      ],
+    },
+  };
+  const { cat, failed, own } = modelListFrom(answer, "cloud");
+  assert.equal(failed, null);
+  assert.equal(own, null);
+  const by = Object.fromEntries(cat!.catalog.map((m: any) => [m.id, m]));
+  assert.equal(by["deepseek/deepseek-chat"].payer, "pay as you go", "not covered: pay as you go");
+  assert.equal(by["gemini/gemini-x"].payer, "plan credit", "covered: plan credit");
+  assert.equal(by["deepseek/deepseek-chat"].blocked, null, "usable: nothing blocks it");
+  assert.equal(by["gemini/gemini-x"].blocked, "gemini is not available on this platform right now", "its provider's own reason");
+  assert.equal(by["openai/gpt-x"].blocked, null, "no reason sent: none said");
+  assert.doesNotMatch(JSON.stringify(cat), /top-up|in plan/i, "never a label the platform did not send");
+  // On this computer: what foldrun's API reaches and pays for.
+  const local = modelListFrom(answer, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!;
+  assert.equal(local.available, false);
+  // FOL-753's list may send models with their own reason and payer: read as sent, no rewrite here.
+  const later = modelListFrom({ runsOn: "foldrun", foldrunModels: { models: [{ id: "kimi/k3", provider: "kimi", providerTitle: "Kimi", model: "k3", inputPerMTok: 1, outputPerMTok: 1, available: false, covered: false, reason: "turned off in the console", payer: "top-ups" }] } }, "cloud").cat!.catalog[0]!;
+  assert.equal(later.blocked, "turned off in the console");
+  assert.equal(later.payer, "top-ups");
+  // No list: an account on its own key in the cloud is said; a missing list is said as one.
+  assert.match(String(modelListFrom({ runsOn: "account", foldrunModels: answer.foldrunModels }, "cloud").own), /own provider key/);
+  assert.equal(modelListFrom({ runsOn: "account", foldrunModels: answer.foldrunModels }, "cloud").cat, null);
+  assert.ok(modelListFrom({ runsOn: "account", foldrunModels: answer.foldrunModels }, "local").cat, "on this computer a turn goes through foldrun's API anyway");
+  assert.match(String(modelListFrom({ runsOn: "foldrun" }, "cloud").failed), /no model list/);
+});
+
+test("modelRows: the four families first, marked latest; usable models grouped by provider; the rest folded and searchable; the saved choice ticked exactly", async () => {
+  const { modelRows, modelListFrom } = await import("../src/commands.mjs");
+  const cat = modelListFrom({
+    runsOn: "foldrun", supply: "deepseek",
+    foldrunModels: {
+      providers: [{ name: "deepseek", available: true, reason: null, tiers: { fast: "deepseek-chat" } }, { name: "gemini", available: false, reason: "gemini is resting", tiers: {} }],
+      catalog: [
+        { id: "anthropic/claude-opus-5-5", provider: "anthropic", providerTitle: "Anthropic", model: "claude-opus-5-5", inputPerMTok: 15, outputPerMTok: 75, available: true, covered: true },
+        { id: "deepseek/deepseek-chat", provider: "deepseek", providerTitle: "DeepSeek", model: "deepseek-chat", inputPerMTok: 0.28, outputPerMTok: 0.42, available: true, covered: false },
+        { id: "anthropic/claude-haiku-5-5", provider: "anthropic", providerTitle: "Anthropic", model: "claude-haiku-5-5", inputPerMTok: 1, outputPerMTok: 5, available: true, covered: true },
+        { id: "gemini/gemini-x", provider: "gemini", providerTitle: "Google Gemini", model: "gemini-x", inputPerMTok: 1, outputPerMTok: 2, available: false, covered: true },
+      ],
+    },
+  }, "cloud").cat;
+  const r = modelRows("opus", cat);
+  assert.deepEqual(r.choices.map((x: any) => x.v), ["sonnet", "opus", "fable", "haiku", "anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5", "deepseek/deepseek-chat", "\u0000unavailable"], "families, then by provider, then the fold");
+  for (const x of r.choices.slice(0, 4)) assert.match(x.note, /^latest/);
+  assert.match(r.choices[3]!.note, /^latest · deepseek-chat · pay as you go · /, "Haiku runs deepseek-chat here, paid as you go");
+  assert.equal(r.choices.at(-1)!.name, "Unavailable here (1)");
+  assert.equal(r.tick, "opus");
+  assert.equal(r.choices.filter((x: any) => x.v === r.tick).length, 1);
+  // The price is the cursor row's only; the note says who pays.
+  const ds = r.choices.find((x: any) => x.v === "deepseek/deepseek-chat")!;
+  assert.equal(ds.note, "DeepSeek · pay as you go");
+  assert.equal(ds.more, "$0.28 in / $0.42 out per M tokens");
+  // Folded: what blocks it, in the platform's words; searchable with the rest.
+  assert.deepEqual(r.unavailable.map((x: any) => [x.v, x.note]), [["gemini/gemini-x", "Google Gemini · plan credit · gemini is resting"]]);
+  assert.ok(r.search.some((x: any) => x.v === "gemini/gemini-x"));
+  // A pinned version is its own row, ticked; Opus (the latest) is not.
+  const pin = modelRows("opus-5.5", cat);
+  assert.equal(pin.tick, "opus-5.5");
+  assert.equal(pin.choices[0]!.v, "opus-5.5");
+  assert.ok(pin.choices.some((x: any) => x.v === "opus"), "Opus stays a row of its own");
+  assert.equal(pin.choices.filter((x: any) => x.v === "opus-5.5").length, 1);
+  // A family in any case is that family; a saved model not usable here is shown at the top with why.
+  assert.equal(modelRows("HAIKU", cat).tick, "haiku");
+  const gone = modelRows("gemini/gemini-x", cat);
+  assert.equal(gone.choices[0]!.v, "gemini/gemini-x");
+  assert.match(gone.choices[0]!.note, /^this agent's model · Google Gemini · plan credit · gemini is resting$/);
+  assert.equal(gone.search.filter((x: any) => x.v === "gemini/gemini-x").length, 1);
+  // No list: the families and the saved model, nothing more.
+  assert.deepEqual(modelRows("sonnet", null).choices.map((x: any) => x.v), ["sonnet", "opus", "fable", "haiku"]);
+  assert.doesNotMatch(JSON.stringify([r, pin, gone]), /top-up|in plan/i);
+});
+
+test("catalogModel refuses a model not usable here with what blocks it, for a typed name and a chosen row alike", async () => {
+  const { catalogModel, modelListFrom } = await import("../src/commands.mjs");
+  const cat = modelListFrom({ runsOn: "foldrun", foldrunModels: { providers: [{ name: "gemini", reason: "gemini is resting" }], catalog: [{ id: "gemini/gemini-x", provider: "gemini", providerTitle: "Google Gemini", model: "gemini-x", inputPerMTok: 1, outputPerMTok: 2, available: false, covered: true }] } }, "cloud").cat;
+  assert.throws(() => catalogModel("gemini/gemini-x", cat), /gemini\/gemini-x is not available here: gemini is resting — pick another with \/model/);
 });
 
 test("catalogModel: families and pins pass, ids and a provider's own id resolve, no list leaves the name to the gateway", async () => {

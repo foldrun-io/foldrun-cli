@@ -280,7 +280,7 @@ export function commandMenu(name, st) {
         title: "The model",
         subtitle: "/model <model> · effort <level> · second <provider/model> · thinking on|off types it straight away",
         choices: [
-          { v: "/model", name: "Model…", note: "Sonnet, Opus, Fable, Haiku or any model behind foldrun's proxy" },
+          { v: "/model", name: "Model…", note: "Sonnet, Opus, Fable, Haiku (the latest), then every model foldrun has turned on" },
           { v: "/model effort", name: "How hard it thinks…", note: st.effort ? `now ${st.effort === "default" ? "the model's own" : st.effort}` : "low to max, or the model's own" },
           { v: st.thinking === true ? "/model thinking off" : "/model thinking on", name: st.thinking === true ? "Hide thinking summary" : "Show thinking summary", note: st.thinking === true ? "replies only" : "a summary, in teal italics, above each reply" },
           { v: "/model second", name: "A second opinion…", note: "another provider's model debates and reviews code when the agent asks" },
