@@ -23064,8 +23064,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // An answer that says nothing of how the account's models run in the cloud: a list stands for nothing there (Codex).
   if (mode !== "local" && fm && Array.isArray(rows) && typeof r?.runsOn !== "string") return { cat: null, failed: null, own: "the platform did not say how this account's models run: names are kept unchecked" };
   if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") {
-    if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: names go to it unchecked" };
-    if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked" };
+    if (r.runsOn === "account") return { cat: null, failed: null, own: "this account runs on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
+    if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
     // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex),
     // unless the agent brings a provider: block of its own and own keys are allowed (ownKeys).
     return { cat: null, failed: null, own: r.ownKeys === false ? "this account has no cloud provider now: its cloud turns fail whatever the model" : "this account has no cloud provider; only an agent's own provider: block runs", none: true, ownKeys: r.ownKeys !== false };
@@ -23083,7 +23083,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
   // the providers' reasons are about the cloud steps' supply, so none is borrowed for a turn here.
   // A row with no `api` keeps its old yes/no, but no cloud payer or reason is said for a turn here (Codex).
-  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered === true, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
+  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
@@ -23093,7 +23093,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     ...m,
     available: m.available === true,
     covered: m.covered === true,
-    payer: m.payUnknown ? null : said(m.payer) ?? (m.covered === true ? "plan credit" : "pay as you go"),
+    // Who pays only from what the platform said: its payer, else its covered yes or no; neither, nothing (Codex).
+    payer: m.payUnknown ? null : said(m.payer) ?? (typeof m.covered === "boolean" ? (m.covered ? "plan credit" : "pay as you go") : null),
     blocked: m.available === true ? null : said(m.reason) ?? (m.local ? null : providerReason[m.provider] ?? null),
   }));
   /** @type {ProxyCatalog["tiers"]} */
@@ -23181,16 +23182,26 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
   // A family is written lower-case; a pinned version (opus-5.5) as typed. A family whose model here the platform
   // names and says is not usable is refused as that model is (Codex); one with no known model passes as before.
   if (MODEL_CHOICES.some((x) => x.v === want.toLowerCase())) {
-    const m = catalogEntry(want, cat);
+    // Only on a known cloud route: on this computer a plan's family may be served another way than the key the
+    // availability is about (a signed-in login), so the gateway decides there (Codex).
+    const m = cat?.route ? catalogEntry(want, cat) : undefined;
     if (m && !m.available) throw new Error(`${want.toLowerCase()} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     return want.toLowerCase();
   }
   if (!cat?.catalog.length) return want;
   // A short pin is checked as the full id it runs as, the same answer as
   // claude-opus-5-5 typed out; kept as the person wrote it.
+  // A short pin is checked as the model it runs as on the route (catalogEntry, as the list shows it, Codex): refused
+  // when that row is not usable; kept as the person wrote it, and left to the gateway when the route has no row.
   const pin = PINNED_FAMILY.exec(want);
   if (pin) {
-    catalogModel(`claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`, cat);
+    const m = catalogEntry(want, cat);
+    if (m && !m.available) throw new Error(`${want} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
+    if (m || !cat?.catalog.length) return want;
+    // A pin no provider lists is refused as its full id would be; one another provider lists is the gateway's to
+    // decide, never refused on that provider's row.
+    const full = `claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`;
+    if (!cat.catalog.some((x) => x.model.toLowerCase() === full)) catalogModel(full, cat);
     return want;
   }
   const lower = want.toLowerCase();

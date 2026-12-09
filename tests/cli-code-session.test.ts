@@ -1310,6 +1310,16 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   const g = modelRows("gpt-5", gpt5);
   assert.equal(g.choices[0]!.v, "gpt-5");
   assert.equal(g.choices[0]!.more, "$1.25 in / $10 out per M tokens");
+  // Codex r7: a pin is checked on its route only: Anthropic's row not usable does not refuse opus-5.5 on DeepSeek.
+  const anthropicDown = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }], catalog: [row("anthropic", "claude-opus-5-5", { available: false })] } }, "cloud").cat!;
+  assert.equal(catalogModel("opus-5.5", anthropicDown), "opus-5.5");
+  // On this computer a family is the gateway's to resolve (a signed-in login may serve it): never refused here.
+  const localPlan = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, codeTiers: { fast: { id: "anthropic/claude-small", provider: "anthropic", model: "claude-small" } }, catalog: [row("anthropic", "claude-small", { api: { available: false, covered: true } })] } }, "local", true).cat!;
+  assert.equal(catalogModel("haiku", localPlan), "haiku");
+  // The platform's own key carries the own-key policy; a row saying nothing of coverage says no payer.
+  assert.equal(modelListFrom({ runsOn: "platform", ownKeys: false }, "cloud").ownKeys, false);
+  const noCover = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ id: "anthropic/claude-mid", provider: "anthropic", providerTitle: "Anthropic", model: "claude-mid", available: true }] } }, "cloud").cat!;
+  assert.equal(noCover.catalog[0]!.payer, null);
   // The same for the full bare id; anthropic/… is Anthropic's (Codex).
   assert.equal(modelRows("claude-opus-5-5", onDeepseek).choices[0]!.note, "this agent's model");
   const qualified = modelRows("anthropic/claude-opus-5-5", onDeepseek);
