@@ -22929,8 +22929,9 @@ async function codeModel(url, flags, ws, agent, want, s) {
       about = block === "yes" ? (list.ownKeys === false ? "this agent's own provider: block is refused: own keys are off here" : "this agent has its own provider: block: names go to it unchecked") : "its own provider: block could not be read: names are kept unchecked";
     }
     const picked = await pickModel(now, cat, about);
-    // Enter on the saved model still says what blocks it, as typing it would; nothing is written (Codex).
-    if (picked && picked === now) catalogModel(now, cat);
+    // Enter on the saved model still says what blocks it, by the row the list showed for it; nothing is written (Codex).
+    const saved = picked && picked === now ? catalogEntry(now, cat) : undefined;
+    if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
       return;
@@ -23092,9 +23093,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
   // the providers' reasons are about the cloud steps' supply, so none is borrowed for a turn here.
   // A row with no `api` keeps its old yes/no, but no cloud payer or reason is said for a turn here (Codex).
-  // A subscriber's Claude here goes on its login when the API has no key for it: usable as its cloud row says (Codex).
-  const login = (/** @type {any} */ m) => r.runsOn === "subscription" && m.provider === "anthropic" && m.available === true;
-  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true || login(m), covered: m.api.covered, payer: m.api.payer, reason: m.api.available === true || !login(m) ? m.api.reason : undefined, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
+  // The platform's `api` fields are what a turn here can use and who pays for it; nothing else is guessed (Codex).
+  if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
