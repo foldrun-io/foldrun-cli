@@ -251,7 +251,8 @@ export function themePreview(line) {
         ? [`  ${c.dim(fit("(nothing under the prompt on this terminal)"))}`]
         : look.box && columns >= BOX_MIN_COLS
         // As the live box lays itself out (sessionBoxRows): its version in the title, the last message asked (Codex).
-        ? boxLayout({ title: `◆ ${koderFrom()} ${CLI_VERSION}`, fields: ["project desk", ...status], asked: message, cols: columns }).map((r) => c.grey(r.text))
+        // Painted as the live box: the title row bold in the accent, the last message in the terminal's own colour.
+        ? boxLayout({ title: `◆ ${koderFrom()} ${CLI_VERSION}`, fields: ["project desk", ...status], asked: message, cols: columns }).map((r, i) => (i === 0 ? c.bold(tint(r.text)) : r.text.includes(message.slice(0, 12)) ? r.text : c.grey(r.text)))
         : look.line
           ? wrapFields(status, columns - 3).map((r) => `  ${c.grey(r)}`) // wrapped as the live status line is (Codex)
           : [`  ${c.dim("(nothing under the prompt)")}`];
@@ -23495,8 +23496,9 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   // The cursor starts at `start` when it is given (a command's list: what it did typed alone), else at the tick.
   const first = Math.max(0, all.findIndex((x) => x.v === (start === undefined ? tick : start)));
   let at = first;
-  // The lists' width as always (a pty that reports 0 columns: 80, whatever COLUMNS says); the sample is cut to it.
-  const cols = () => process.stdout.columns || 80;
+  // One width for the list and its sample: the narrower of the screen's (a pty that reports 0 columns: 80) and the
+  // prompt's (COLUMNS there), so a narrow COLUMNS is kept and a wide one never draws past 80 (Codex).
+  const cols = () => Math.min(process.stdout.columns || 80, tagColumns() || process.stdout.columns || 80);
   const fit = (/** @type {string} */ t) => clipCells(t, cols() - 3);
   const searchRoom = () => Math.max(1, cols() - 1 - displayWidth("  ⌕ "));
   /** The preview's rows for the row under the cursor, each one screen row (none when there is no preview). */
@@ -23505,7 +23507,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
     // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
     const p = ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
     // A screen too short for the list and the sample: the list alone (Codex).
-    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, Math.min(cols(), tagColumns() || cols())) ? p : []; // the narrower of the list's and the sample's widths (Codex)
+    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length, cols()) ? p : [];
   };
   const rows = (/** @type {number} */ below = 0) => {
     const width = Math.max(...choices.map((x) => x.name.length));
