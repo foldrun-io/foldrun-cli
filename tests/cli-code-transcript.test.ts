@@ -396,7 +396,7 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
   const DOWN = `${ESC}[B`;
   try {
     // A colour terminal, dark (no COLORFGBG): the sample is the real band.
-    const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", COLORFGBG: "", COLORTERM: "" });
+    const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", COLORFGBG: "", COLORTERM: "", NO_COLOR: "", KODER_ACCENT: "" });
     try {
       let at = await t.until(PROMPT);
       const opened = t.out().length;
@@ -412,7 +412,10 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
         await pause();
         t.send(DOWN);
       }
-      // Band…, Accent…, line, box, jobs, then the bell's row: said, never rung.
+      // Band…, Accent…, line, box, jobs, then the bell's row: said, never rung. On the way, the box's and the job rows'
+      // own rows were drawn as they would be (Codex): the box off shows the status line, job rows off only the agent's.
+      assert.match(t.out().slice(at), /Session box off[\s\S]*how it would look[\s\S]*new conversation · code-1a2b · sonnet/);
+      assert.match(t.out().slice(at), /Job rows off[\s\S]*how it would look[\s\S]*working 0:12[^⠋]*⠋ Agent · explore/);
       at = await t.until(/Sound off[\s\S]*how it would look[\s\S]*no bell when koder needs you/, at);
       await pause();
       t.send(ESC);
@@ -422,7 +425,7 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       // The accent's list: moving onto Violet draws the mark in violet; Esc, and the accent in use is still mono.
       t.send("/theme accent\r");
       at = await t.until(/koder's accent[\s\S]*how it would look/, at);
-      // An unnumbered list (more than nine colours): a digit picks nothing (Codex).
+      // An unnumbered list (more than nine colours): a digit picks nothing (Codex). /theme's own list neither.
       await pause();
       t.send("1");
       await pause();

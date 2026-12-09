@@ -309,6 +309,8 @@ export function commandMenu(name, st) {
         ],
         tick: `/theme ${theme}`,
         start: `/theme ${theme}`,
+        // No numbers: a digit would keep a row without showing it first, and nothing is kept before Enter (Codex).
+        numbered: false,
       };
     }
     case "/theme band":

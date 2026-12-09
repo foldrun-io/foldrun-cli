@@ -231,11 +231,26 @@ function themePreview(line) {
     : sentBlock(message, columns, { mark: tint, text: (x) => c.bold(x) });
   const reply = formatAnswer("Done: the switch is in `src/settings.tsx`, and the tests pass.", columns, { ...ANSWER_STYLE, cyan: tint }).split("\n");
   const fit = (/** @type {string} */ t) => clipCells(t, columns - 3);
+  // The screen's own rows, shown as they would be on the line, box and job rows (Codex): what stays under the prompt —
+  // the session box where it is on and fits, else the status line while that is on — and the rows under the working
+  // line, a command's only while job rows are on (an agent's always).
+  const word = String(line).trim().toLowerCase().split(/\s+/)[1] ?? "";
+  const status = ["new conversation", "code-1a2b", "sonnet", "12k tokens", "cache 4:58", "this computer", "$0.04"];
+  const under = !["line", "box", "jobs"].includes(word)
+    ? []
+    : word === "jobs"
+      ? [`  ${c.dim("⠋ working 0:12")}`, ...(look.jobs ? [`    ${c.grey(fit("⠋ Run · npm test · 3.2s · sandbox"))}`] : []), `    ${c.grey(fit("⠋ Agent · explore: read the tests · 8s · here"))}`]
+      : look.box && columns >= BOX_MIN_COLS
+        ? boxLayout({ title: `◆ ${koderFrom()}`, fields: ["project desk", ...status], cols: columns, maxRows: 2 }).map((r) => c.grey(r.text))
+        : look.line
+          ? [`  ${c.grey(fit(status.join(" · ")))}`]
+          : [`  ${c.dim("(nothing under the prompt)")}`];
   return [
     `  ${c.dim(fit(colour ? "how it would look (nothing is kept until Enter)" : "how it would look, without colours: NO_COLOR or not a colour terminal (nothing is kept until Enter)"))}`,
     ...sent,
     "",
     ...reply,
+    ...(under.length ? ["", ...under] : []),
     ...(note ? [`  ${c.grey(fit(note))}`] : []),
   ];
 }
