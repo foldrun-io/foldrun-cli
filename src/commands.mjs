@@ -22932,8 +22932,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // Enter on the saved model still says what blocks it, by the row the list showed for it; nothing is written (Codex).
     // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
     const saved = picked && picked === now ? (MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) ? familyRow(now, cat) : catalogEntry(now, cat)) : undefined;
-    // A saved pin with no row, or a family on a refused route: checked as typing it would be (Codex).
-    if (picked && picked === now && !saved && cat?.refused && (PINNED_FAMILY.test(now) || MODEL_CHOICES.some((x) => x.v === now.toLowerCase()))) catalogModel(now, cat);
+    // A saved pin or family on a refused route, with a row or not: checked as typing it would be (Codex).
+    if (picked && picked === now && cat?.refused && (PINNED_FAMILY.test(now) || MODEL_CHOICES.some((x) => x.v === now.toLowerCase()))) catalogModel(now, cat);
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
