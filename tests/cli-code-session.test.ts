@@ -1107,7 +1107,8 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: (_b, q) => {
-      if (q.get("path") === "AGENTS.md") return agentsMd === null ? { __status: 404, body: { error: "not found" } } : { path: "AGENTS.md", content: agentsMd };
+      // Missing, as the source endpoint answers it: 400 "file not found: AGENTS.md" (Codex).
+      if (q.get("path") === "AGENTS.md") return agentsMd === null ? { __status: 400, body: { error: "file not found: AGENTS.md" } } : { path: "AGENTS.md", content: agentsMd };
       if (q.get("path") === "project.md") return { path: "project.md", content: "---\nprovider:\n  name: mine\n---\n" };
       return { path: "agents/coder/agent.md", content: file, sha256: `sha-${puts.length}` };
     },

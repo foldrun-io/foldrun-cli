@@ -22930,7 +22930,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
     }
     const picked = await pickModel(now, cat, about);
     // Enter on the saved model still says what blocks it, by the row the list showed for it; nothing is written (Codex).
-    const saved = picked && picked === now ? catalogEntry(now, cat) : undefined;
+    // A family here is the gateway's to resolve (as /model <family> is): no route, no check (Codex).
+    const saved = picked && picked === now && !(MODEL_CHOICES.some((x) => x.v === now.toLowerCase()) && !cat?.route) ? catalogEntry(now, cat) : undefined;
     if (saved && !saved.available) throw new Error(`${now} runs ${saved.id} here, which is not available${saved.blocked ? `: ${saved.blocked}` : ""} — pick another with /model`);
     if (!picked || picked === now) {
       console.log(`  ${c.dim(picked ? `still ${modelLabel(now, cat)}` : `kept ${modelLabel(now, cat)}`)}\n`);
@@ -23262,7 +23263,8 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
     try {
       return String((await remoteCall(url, flags, at))?.content ?? "");
     } catch (err) {
-      if (err instanceof HttpError && err.status === 404) return undefined;
+      // Not there: a 404, or the source endpoint's 400 "file not found: <path>" (core readWorkspaceFile; Codex).
+      if (err instanceof HttpError && (err.status === 404 || (err.status === 400 && /file not found/i.test(String(err.message))))) return undefined;
       return null;
     }
   };
