@@ -23091,7 +23091,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
-  const governs = (/** @type {any} */ m) => mode === "local" || r.runsOn !== "subscription" || m.provider !== "anthropic";
+  // On this computer too a subscriber's Claude call may go on its login, not the refused keys (Codex).
+  const governs = (/** @type {any} */ m) => r.runsOn !== "subscription" || m.provider !== "anthropic";
   if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, reason: m.available === true ? refused : (m.reason ?? refused) } : m));
   catalog = catalog.map((/** @type {any} */ m) => ({
     ...m,
@@ -23274,9 +23275,10 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
  *  YAML parser core reads it with (any indentation YAML allows). A block
  *  that does not parse is null: cannot tell. @returns {Promise<boolean | null>} */
 async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ key) {
-  // A BOM and a `---yaml` opening are frontmatter too, as the runner's parser reads them (Codex).
+  // A BOM is read past; only a bare `---` opens frontmatter the runner reads (core bareOpener: `---yaml` is refused
+  // there, so a block behind it is none; Codex).
   text = String(text).replace(/^\uFEFF/, "");
-  const block = /^---(?:yaml)?[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+  const block = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
   if (block === undefined) return false;
   /** @type {any} */
   let parse = null;
@@ -23491,7 +23493,7 @@ export function modelRows(now, cat) {
   const order = [...new Set(catalog.map((m) => m.provider))];
   const sorted = [...catalog].sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
   // A row not usable here says so itself, so a search that mixes both kinds still tells them apart (Codex).
-  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle), m.payer ?? "", m.available ? "" : `not usable here${m.blocked ? `: ${m.blocked}` : ""}`].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
+  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), m.payer ?? "", m.available ? "" : `not usable here${m.blocked ? `: ${m.blocked}` : ""}`].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
   const usable = sorted.filter((m) => m.available).map(row);
   const unavailable = sorted.filter((m) => !m.available).map(row);
   // A family in any case is that family (`HAIKU` ticks Haiku); anything else exactly as saved.
@@ -23618,7 +23620,7 @@ async function codeSecond(url, flags, ws, agent, want, s) {
       subtitle: "debates an idea or reviews the code when the agent asks; only what it sends goes to that provider; its tokens are billed as any model's",
       choices: [
         // A price only when the platform sends one, and who pays in the list's own words (Codex).
-        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : "", m.payer ?? ""].filter(Boolean).join(" · ") })),
+        ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : "", m.payer ?? ""].filter(Boolean).join(" · ") })),
         { v: "-", name: "None", note: "no second opinion" },
       ],
       tick: nowModel ?? "-",

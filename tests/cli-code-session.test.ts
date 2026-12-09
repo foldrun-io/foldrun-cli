@@ -1128,10 +1128,17 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
     at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
     t.send("\x1b");
     at = await t.until(/\w ❯ /, at);
-    // AGENTS.md there (behind a BOM, ---yaml): it is the project's file, and its block counts.
-    agentsMd = "﻿---yaml\nprovider:\n  name: mine\n---\n";
+    // AGENTS.md there, behind a BOM: it is the project's file, and its block counts.
+    agentsMd = "\uFEFF---\nprovider:\n  name: mine\n---\n";
     at = await alone(t, "/model", at);
     at = await t.until(/this agent has its own provider: block: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    t.send("\x1b");
+    at = await t.until(/\w ❯ /, at);
+    // Opened with ---yaml, the runner reads no frontmatter: no block, the list stands (Codex).
+    agentsMd = "---yaml\nprovider:\n  name: mine\n---\n";
+    at = await alone(t, "/model", at);
+    at = await t.until(/Choose a model[\s\S]*Esc to cancel/, at);
+    assert.doesNotMatch(t.out().slice(at - 1500), /own provider: block/);
     t.send("\x1b");
     at = await t.until(/\w ❯ /, at);
     // No cloud provider: said when a family is typed too.
@@ -1395,6 +1402,10 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   // Own keys off: no cloud provider means turns fail whatever the model; an own block cannot help (Codex).
   assert.match(String(modelListFrom({ runsOn: "none", ownKeys: false }, "cloud").own), /its cloud turns fail whatever the model/);
   assert.equal(modelListFrom({ ...answer, ownKeys: false }, "cloud").ownKeys, false);
+  // On this computer too, a subscriber's Claude may go on its login: untouched (Codex).
+  assert.equal(modelListFrom({ ...refused, runsOn: "subscription" }, "local").cat!.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
+  // A row with no title shows its provider's id, never "undefined" (Codex).
+  assert.match(modelRows("sonnet", modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [{ id: "anthropic/claude-x", provider: "anthropic", model: "claude-x", available: true, covered: false }] } }, "cloud").cat!).choices.find((x: any) => x.v === "anthropic/claude-x")!.note, /^anthropic · /);
   // Claude on the account's subscription is not that route: untouched.
   const sub = modelListFrom({ ...refused, runsOn: "subscription" }, "cloud").cat!;
   assert.equal(sub.catalog.find((m: any) => m.id === "anthropic/claude-mid")!.available, true);
