@@ -1557,13 +1557,19 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: apiOff }, "cloud").cat!.catalog[0]!.secondAvailable, true);
   // Codex r39: Anthropic withdrawn (not offered) is not lifted by the login or the operator's credential.
   const withdrawn = { ...apiOff, providers: [{ name: "anthropic", available: false, reason: "anthropic is not offered on this platform", tiers: {} }] };
-  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.available, false);
+  // ... but a subscription's login serves its Claude within the plan whatever the offer (Codex r41).
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.available, true);
   assert.equal(modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: withdrawn }, "local").cat!.catalog[0]!.available, false);
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "cloud").cat!.catalog[0]!.secondAvailable, false);
-  // Codex r40: on this computer a family off a plan goes to Anthropic: withdrawn, refused; a plan's tier elsewhere is not.
-  assert.throws(() => catalogModel("opus", modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!), /opus is not available here: anthropic is not offered/);
+  // Codex r40-r41: on this computer a family off a plan goes to Anthropic: withdrawn, refused off the login; a plan's
+  // tier elsewhere is not, and its row says the same as choosing it.
+  assert.throws(() => catalogModel("opus", modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: withdrawn }, "local").cat!), /opus is not available here: anthropic is not offered/);
+  assert.equal(catalogModel("opus", modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: withdrawn }, "local").cat!), "opus");
   const wdPlan = modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...withdrawn, codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" } }, catalog: [...withdrawn.catalog, row("deepseek", "deepseek-chat", { api: { available: true, covered: false } })] } }, "local", true).cat!;
   assert.equal(catalogModel("haiku", wdPlan), "haiku");
+  const wdPlanOp = modelListFrom({ ...answer, runsOn: "platform", ownKeys: false, foldrunModels: { ...withdrawn, codeTiers: { fast: { id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat" } }, catalog: [...withdrawn.catalog, row("deepseek", "deepseek-chat", { api: { available: true, covered: false } })] } }, "local", true).cat!;
+  assert.equal(catalogModel("haiku", wdPlanOp), "haiku");
+  assert.doesNotMatch(modelRows("sonnet", wdPlanOp).choices.find((x: any) => x.v === "haiku")!.note, /not usable here/);
   // In the cloud too a second opinion's payer is the API's, not the steps' (Codex r33).
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { covered: true, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondPayer, "pay as you go");
   // A qualified name on the withdrawn route's own provider is refused with no row (Codex r33).

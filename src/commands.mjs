@@ -23125,7 +23125,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // takes that route only where own keys are off (gateway-door: `!ownModelKeysOn()`); else the API fields stand.
   // The operator's own credential (runsOn "platform", the console's lever) serves its Claude the same way, on the same
   // condition (gateway-door accountRoute "operator"; Codex).
-  if (mode === "local" && (r.runsOn === "subscription" || r.runsOn === "platform") && r.ownKeys === false && !anthropicWithdrawn) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  // A subscription's login serves its Claude within the plan whatever the platform's own offer (accountRoute "login");
+  // the operator's credential goes through metered admission, which a withdrawn provider fails (Codex).
+  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
@@ -23184,7 +23186,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
   const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
   // On this computer the route is Anthropic: withdrawn there, the same (Codex).
-  const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : mode === "local" && anthropicWithdrawn ? said(anthropicRow.reason) : null;
+  const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : mode === "local" && anthropicWithdrawn && !(r.runsOn === "subscription" && r.ownKeys === false) ? said(anthropicRow.reason) : null;
   // The account's refusal as sent, for a family whose tier is another provider's (no login serves that; Codex).
   return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused, anthropicRefused: pinRefused }, failed: null, own: null, ownKeys: r.ownKeys !== false };
 }
@@ -23644,7 +23646,8 @@ export function modelRows(now, cat) {
     // availability and payer are the model row's, not the family's, so only what it runs is said (Codex).
     const sure = Boolean(cat?.route) || Boolean(m && familyRow(t.v, cat));
     // The account refused on the route the family takes: said with no row too, as /model <family> refuses it (Codex).
-    const routeRefused = cat?.refused ?? (cat?.accountRefused && runs && runs.provider !== "anthropic" ? cat.accountRefused : null);
+    // The same refusal choosing it would meet (Codex).
+    const routeRefused = routeRefusal(t.v, cat);
     // The route's refusal first, as /model <family> says it first (Codex).
     const blocked = routeRefused ? `not usable here: ${routeRefused}` : sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : "";
     return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", sure ? m?.payer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
