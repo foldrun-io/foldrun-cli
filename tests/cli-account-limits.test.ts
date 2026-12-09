@@ -173,3 +173,17 @@ test("Fable models (slice 7): a switch, Max only", async () => {
   assert.match(r.out, /Fable models\s+—\s+no\s+no\s+no\s+no\s+yes/);
   assert.doesNotMatch(r.out, /over the plan/);
 });
+
+test("compute at once is said to be on shared machines; called a ceiling only while plan limits hold it (9 Dec 2026)", async () => {
+  const c = (v: number) => ({ compute_vcpu: v });
+  const doc = (on: boolean) => ({ ...body, on, limits: [{ name: "compute_vcpu", kind: "amount", unit: "vCPU", per: "account", waits: true, allowed: 16, used: 2 }], plans: { wallet: c(2), starter: c(2), pro: c(8), max: c(16) } });
+  const s = await serve({ "/v1/account/limits": () => doc(true) });
+  const r = await at(s.url, "account", "limits");
+  s.close();
+  assert.match(r.out, /a ceiling, up to that figure at once, on shared machines/);
+  const off = await serve({ "/v1/account/limits": () => doc(false) });
+  const o = await at(off.url, "account", "limits");
+  off.close();
+  assert.match(o.out, /on shared machines/);
+  assert.doesNotMatch(o.out, /ceiling/, "a figure nothing holds the account to is not its ceiling");
+});
