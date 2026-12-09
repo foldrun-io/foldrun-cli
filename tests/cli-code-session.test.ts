@@ -1420,7 +1420,9 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.throws(() => catalogModel("claude-opus-5-5", apiPin), /runs anthropic\/claude-opus-5-5 here, which is not available/);
   // In the cloud on DeepSeek the full spelling stays on DeepSeek, as the short pin does, never moved to Anthropic's row.
   const dsCloud = modelListFrom({ ...answer, supply: "deepseek", foldrunModels: { ...answer.foldrunModels, providers: [{ name: "deepseek", available: true, reason: null, tiers: {} }] } }, "cloud").cat!;
-  assert.equal(catalogModel("claude-opus-5-5", dsCloud), "claude-opus-5-5");
+  // ... and with only Anthropic listing it there, the bare id is refused with its qualified id, never sent to DeepSeek
+  // as is nor moved silently (Codex r38).
+  assert.throws(() => catalogModel("claude-opus-5-5", dsCloud), /claude-opus-5-5 is not served by deepseek here — write anthropic\/claude-opus-5-5 to run it there/);
   assert.equal(modelListFrom(withDs, "local").cat!.catalog.find((m: any) => m.id === "deepseek/deepseek-chat")!.available, false, "through the API too");
   // A family on the refused supply: refused too, whatever its row (Codex).
   assert.throws(() => catalogModel("opus", rc), /opus is not available here: foldrun's models are paused/);

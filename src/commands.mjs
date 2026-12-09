@@ -23336,8 +23336,11 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     const m = cat.catalog.find((x) => x.provider === cat.route && x.model.toLowerCase() === lower);
     if (m && !m.available) throw new Error(`${want} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     // Written as the platform spells it: a full Claude id goes to the provider as written (core resolveModel; Codex).
-    const spelt = m ?? cat.catalog.find((x) => x.model.toLowerCase() === lower);
-    if (spelt) return spelt.model;
+    if (m) return m.model;
+    // Only another provider lists it: the bare id would go to the route's provider, which does not; its qualified id
+    // is said instead (Codex).
+    const elsewhere = cat.catalog.find((x) => x.model.toLowerCase() === lower);
+    if (elsewhere) throw new Error(`${want} is not served by ${plainText(cat.route)} here — write ${elsewhere.id} to run it there`);
   }
   const slash = lower.indexOf("/");
   // `kimi/kimi-k2` is `moonshot/kimi-k2`: the provider's other names.
@@ -23762,13 +23765,16 @@ async function codeSecond(url, flags, ws, agent, want, s) {
       title: "A second opinion",
       subtitle: "debates an idea or reviews the code when the agent asks; only what it sends goes to that provider; its tokens are billed as any model's",
       choices: [
+        // The one set, when the list does not have it (unreadable, or not to be had now): a row to keep it, so Enter at
+        // once changes nothing (Codex).
+        ...(nowModel && !others.some((m) => m.id === nowModel) ? [{ v: nowModel, name: plainText(nowModel), note: "this agent's second opinion" }] : []),
         // A price only when the platform sends one, and who pays in the list's own words (Codex).
         ...others.map((m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), Number.isFinite(m.inputPerMTok) && Number.isFinite(m.outputPerMTok) ? `${money(m.inputPerMTok)}/${money(m.outputPerMTok)} per M${overNote(m.over, money) ? `, ${overNote(m.over, money)}` : ""}` : "", m.secondPayer ?? ""].filter(Boolean).join(" · ") })),
         { v: "-", name: "None", note: "no second opinion" },
       ],
       tick: nowModel ?? "-",
     });
-    if (picked === null) {
+    if (picked === null || (picked === nowModel && !others.some((m) => m.id === nowModel))) {
       console.log(`  ${c.dim(`kept ${nowModel ? plainText(nowModel) : "none"}`)}\n`);
       return false;
     }
