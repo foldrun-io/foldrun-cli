@@ -23095,7 +23095,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     if (r.runsOn !== "none") return { cat: null, failed: null, own: "the platform names a way of running models this koder does not know: names are kept unchecked", ownKeys: r.ownKeys !== false };
     // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex),
     // unless the agent brings a provider: block of its own and own keys are allowed (ownKeys).
-    return { cat: null, failed: null, own: r.ownKeys === false ? "this account has no cloud provider now: its cloud turns fail whatever the model" : "this account has no cloud provider; only an agent's own provider: block runs", none: true, ownKeys: r.ownKeys !== false };
+    // The platform's reason when it sends one (an account refused), one row of it (Codex).
+    const why = typeof fm?.refused === "string" && fm.refused.trim() ? rowText(fm.refused) : null;
+    return { cat: null, failed: null, own: r.ownKeys === false ? `this account has no cloud provider now${why ? ` (${why})` : ""}: its cloud turns fail whatever the model` : `this account has no cloud provider${why ? ` (${why})` : ""}; only an agent's own provider: block runs`, none: true, ownKeys: r.ownKeys !== false };
   }
   if (!fm || !Array.isArray(rows)) return { cat: null, failed: "the platform sent no model list", own: null };
   // One row each: a reason with a line break in it would draw past the rows the picker counts (Codex).
@@ -23127,7 +23129,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // condition (gateway-door accountRoute "operator"; Codex).
   // A subscription's login serves its Claude within the plan whatever the platform's own offer (accountRoute "login");
   // the operator's credential goes through metered admission, which a withdrawn provider fails (Codex).
-  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" && !(m.api && typeof m.api === "object" && typeof m.api.reason === "string" && m.api.reason.trim()) && !(typeof m.reason === "string" && m.reason.trim()) ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
