@@ -22925,7 +22925,8 @@ async function codeModel(url, flags, ws, agent, want, s) {
     // cloud: its names are its endpoint's, not the proxy's (Codex review).
     // The agent's own file unread is "cannot tell" too, never an empty file (Codex).
     // Checked on the account's or platform's own key too: an agent's block wins over either (Codex).
-    const block = s?.mode !== "local" && (cat || (list.own && !list.none)) ? (cur ? await ownProviderBlock(url, flags, ws, String(cur.content ?? "")) : "unknown") : "no";
+    // With no cloud provider and own keys off, a block in the file is what a save is refused for: looked for too (Codex).
+    const block = s?.mode !== "local" && (cat || (list.own && (!list.none || list.ownKeys === false))) ? (cur ? await ownProviderBlock(url, flags, ws, String(cur.content ?? "")) : "unknown") : "no";
     pickedBlock = block;
     if (block !== "no") {
       cat = null;
@@ -22975,7 +22976,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
   // Decided again from the file just read and the platform's list, not from what the picker's own read left (a read
   // that failed there would skip the check here; Codex).
   cat = list.cat;
-  const readBlock = s?.mode !== "local" && (cat || (list.own && !list.none)) ? await ownProviderBlock(url, flags, ws, raw) : "no";
+  const readBlock = s?.mode !== "local" && (cat || (list.own && (!list.none || list.ownKeys === false))) ? await ownProviderBlock(url, flags, ws, raw) : "no";
   // Chosen from a list the picker had checked: a read that cannot tell now keeps that answer (Codex).
   const typedBlock = readBlock === "unknown" && pickedBlock === "no" ? "no" : readBlock;
   if (typedBlock !== "no") cat = null;
@@ -23762,7 +23763,7 @@ async function codeSecond(url, flags, ws, agent, want, s) {
   const firstId = (await modelNames()).resolveModel(firstModel);
   // A family resolved as /model's list resolves it (its own id, else its tier's; Codex), then the old tier word.
   const firstFamily = MODEL_CHOICES.find((x) => x.v === String(firstModel).toLowerCase());
-  const firstEntry = (firstFamily ? familyRuns(firstFamily, cat) : undefined) ?? (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? cat?.catalog.find((m) => m.model === firstId) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
+  const firstEntry = (firstFamily ? familyRuns(firstFamily, cat) : undefined) ?? (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? catalogEntry(firstModel, cat) ?? cat?.catalog.find((m) => m.model === firstId) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
   // A tier the list does not map (a local session off a plan): the model the last message ran on.
   const served = typeof s?.model === "string" && s.model ? (providerOfName(s.model) ?? (/^claude/i.test(s.model) ? "anthropic" : null)) : null;
   const firstProvider = firstEntry?.provider ?? providerOfName(firstModel) ?? (firstModel.includes("/") ? firstModel.split("/")[0] : served);
