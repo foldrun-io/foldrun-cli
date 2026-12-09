@@ -1573,7 +1573,10 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   assert.equal(catalogModel("haiku", wdPlanOp), "haiku");
   assert.doesNotMatch(modelRows("sonnet", wdPlanOp).choices.find((x: any) => x.v === "haiku")!.note, /not usable here/);
   // Codex r44: a model the platform turned off by name stays off on the login; no cloud provider says the refusal.
-  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: { ...apiOff, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false, reason: "turned off in the console" } })] } }, "local").cat!.catalog[0]!.available, false);
+  const offByName = { ...apiOff, catalog: [row("anthropic", "claude-mid", { api: { available: false, covered: false, reason: "turned off in the console" } })] };
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: offByName }, "local").cat!.catalog[0]!.available, false);
+  // ... nor offered for a second opinion (Codex r45).
+  assert.equal(modelListFrom({ ...answer, runsOn: "subscription", ownKeys: false, foldrunModels: offByName }, "cloud").cat!.catalog[0]!.secondAvailable, false);
   assert.match(String(modelListFrom({ runsOn: "none", ownKeys: false, foldrunModels: { providers: [], catalog: [], refused: "account suspended" } }, "cloud").own), /no cloud provider now \(account suspended\)/);
   // In the cloud too a second opinion's payer is the API's, not the steps' (Codex r33).
   assert.equal(modelListFrom({ ...answer, runsOn: "subscription", foldrunModels: { ...answer.foldrunModels, catalog: [row("anthropic", "claude-mid", { covered: true, api: { available: true, covered: false } })] } }, "cloud").cat!.catalog[0]!.secondPayer, "pay as you go");

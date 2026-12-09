@@ -23115,7 +23115,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // only where that key serves it (otherwise a login pool's metered call, whose payer is not sent; Codex).
   // And whether one can be had: the API's word where it gives one (a key serves a named model with no tier map), a
   // subscriber's Claude on the login pool too; else the row's own (Codex).
-  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && r.ownKeys === false && m.provider === "anthropic" && !anthropicWithdrawn) } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
+  catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && r.ownKeys === false && m.provider === "anthropic" && !anthropicWithdrawn && !said(m.api.reason)) } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
   // On this computer a turn goes through foldrun's API with the account's
   // key: what that pays for and reaches, not the cloud steps' logins.
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
@@ -23129,7 +23129,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // condition (gateway-door accountRoute "operator"; Codex).
   // A subscription's login serves its Claude within the plan whatever the platform's own offer (accountRoute "login");
   // the operator's credential goes through metered admission, which a withdrawn provider fails (Codex).
-  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" && !(m.api && typeof m.api === "object" && typeof m.api.reason === "string" && m.api.reason.trim()) && !(typeof m.reason === "string" && m.reason.trim()) ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" && !(m.api && typeof m.api === "object" && typeof m.api.reason === "string" && m.api.reason.trim()) && !(typeof m.reason === "string" && m.reason.trim()) ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn && !said(m.api?.reason)) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
@@ -23760,7 +23760,9 @@ async function codeSecond(url, flags, ws, agent, want, s) {
   const firstTier = tierOf(firstModel);
   // A short pin is looked up as the id it runs as (opus-5.5 → claude-opus-5-5).
   const firstId = (await modelNames()).resolveModel(firstModel);
-  const firstEntry = (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? cat?.catalog.find((m) => m.model === firstId) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
+  // A family resolved as /model's list resolves it (its own id, else its tier's; Codex), then the old tier word.
+  const firstFamily = MODEL_CHOICES.find((x) => x.v === String(firstModel).toLowerCase());
+  const firstEntry = (firstFamily ? familyRuns(firstFamily, cat) : undefined) ?? (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? cat?.catalog.find((m) => m.model === firstId) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
   // A tier the list does not map (a local session off a plan): the model the last message ran on.
   const served = typeof s?.model === "string" && s.model ? (providerOfName(s.model) ?? (/^claude/i.test(s.model) ? "anthropic" : null)) : null;
   const firstProvider = firstEntry?.provider ?? providerOfName(firstModel) ?? (firstModel.includes("/") ? firstModel.split("/")[0] : served);
