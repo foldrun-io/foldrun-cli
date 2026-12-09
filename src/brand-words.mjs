@@ -158,13 +158,47 @@ export function ownWordsCommand(command, args) {
  * @param {Brand} brand @param {NodeJS.WriteStream[]} [streams]
  */
 export function brandStreams(brand, streams = [process.stdout, process.stderr]) {
+  streamsAsked = true;
+  streamBrand = brand;
   if (!brand || brand.id === "foldrun") return;
+  streamsWrapped = true;
   branded = true;
   for (const stream of streams) {
+    // Each stream wrapped once, whichever call names it (Codex).
+    if (wrappedStreams.has(stream)) continue;
+    wrappedStreams.add(stream);
     const write = stream.write.bind(stream);
     /** @type {any} */
-    const branded = (/** @type {any} */ chunk, /** @type {any} */ encoding, /** @type {any} */ cb) => write(typeof chunk === "string" ? brandWords(chunk, brand) : chunk, encoding, cb);
+    const branded = (/** @type {any} */ chunk, /** @type {any} */ encoding, /** @type {any} */ cb) => write(typeof chunk === "string" && streamBrand ? brandWords(chunk, streamBrand) : chunk, encoding, cb);
     stream.write = /** @type {typeof stream.write} */ (branded);
   }
+}
+
+/** `text` marked to pass the streams' brand as written, whichever brand they are in now (a sign-in may have
+ *  changed it, rebrandStreams): an address the browser is also sent to must read the same (Codex). */
+/** The brand the streams print in now, once a command's words were wrapped (a sign-in may have changed it); else null. */
+export const streamWords = () => (streamsWrapped ? streamBrand : null);
+
+export const keepStreamLiteral = (/** @type {string} */ text) => keepLiteral(text, streamBrand);
+
+/** Whether this command asked for its words in a brand (brandStreams), the brand now, and whether the
+ *  streams are wrapped yet. */
+let streamsAsked = false;
+let streamsWrapped = false; const wrappedStreams = new WeakSet();
+/** @type {Brand | null} */
+let streamBrand = null;
+
+/**
+ * The brand a command's own words are in, changed mid-command: a sign-in learns the brand only from the
+ * address it signs in at (`koder login --url https://dash.cloudagent.ir` on a computer with no saved
+ * site printed foldrun's words, FOL-777). Only for a command that asked for its words in a brand
+ * (brandStreams); for any other it does nothing.
+ * @param {Brand} brand
+ */
+export function rebrandStreams(brand) {
+  // foldrun's words again: only for streams already wrapped (a server's answer naming foldrun, Codex).
+  if (brand?.id === "foldrun" && !streamsWrapped) return;
+  if (!streamsAsked || !brand) return;
+  brandStreams(brand);
 }
 

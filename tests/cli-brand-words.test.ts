@@ -11,6 +11,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import { pathToFileURL } from "node:url";
 import path from "node:path";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
@@ -368,4 +369,129 @@ test("foldrun's surfaces are what they were (snapshot from main)", { timeout: 60
     p.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+// FOL-777 (owner, 9 Dec 2026, recording CloudAgent's tutorial): lines koder writes itself outside the surfaces
+// above still said foldrun on a CloudAgent computer — the sign-in's model line and "`foldrun accounts` lists
+// them" (a computer with no saved site learns its brand only from the sign-in), `keys create --gateway`'s
+// `foldrun keys ls`, the update notice's `npm i -g foldrun@latest`, and the setup script's spend line
+// ("usage not available (200)": the gateway's own "CloudAgent · …" line was not read as its own).
+async function fol777Platform() {
+  return serve((req, res) => {
+    res.setHeader("content-type", "application/json");
+    // A newer release named on every answer: the update notice reads it off a response the command made anyway.
+    res.setHeader("x-foldrun-cli", "999.0.0");
+    if (req.url === "/v1/version") return void res.end(JSON.stringify({ version: "v2026.12.09.1", api: "2026-11-30", urls: {} }));
+    if (req.url?.startsWith("/v1/me")) return void res.end(JSON.stringify({ account: "cademo", role: "owner", brand: "cloudagent", modelsUrl: "https://models.example.test", actor: { email: "hello@foldrun.io", modelAccess: { models: ["sonnet"] } } }));
+    if (req.url === "/v1/keys" && req.method === "POST") return void res.end(JSON.stringify({ ok: true, key: "fr_gw_ca", id: "k1", purpose: "gateway", credential: "account", capUsd: null, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }));
+    if (req.url === "/v1/usage?format=line") return void res.end("CloudAgent · included in your plan\n");
+    res.writeHead(404);
+    res.end(JSON.stringify({ error: "not found" }));
+  });
+}
+
+test("FOL-777: a CloudAgent sign-in, gateway key, update notice and spend line say no foldrun", { skip: process.platform === "win32" && "its launchers are POSIX shell scripts (Windows shims are covered by cli-koder)", timeout: 120_000 }, async () => {
+  const home = tmp("koder-fol777-");
+  const claude = tmp("koder-fol777-claude-");
+  const p = await fol777Platform();
+  try {
+    // The CLI runs by node's own path; its PATH has the system only: no koder or foldrun of this computer's to
+    // choose between (Codex).
+    // koder of ours on PATH (a launcher, as the site's install makes), nothing else of this computer's (Codex).
+    const ownKoder = path.join(home, "own-koder");
+    fs.mkdirSync(ownKoder, { recursive: true });
+    fs.writeFileSync(path.join(ownKoder, "koder"), `#!/bin/sh\nexec "${process.execPath}" "${path.join(ROOT, "bin", "koder.mjs")}" "$@"\n`, { mode: 0o755 });
+    const env = { FOLDRUN_HOME: home, CLAUDE_CONFIG_DIR: claude, PATH: [ownKoder, "/usr/bin", "/bin"].join(path.delimiter) };
+    // No saved site: the brand comes from the sign-in (the server names it here; --url names it on dash.cloudagent.ir).
+    const signIn = await run(KODER, ["login", "--url", p.url, "--token", "fr_api_" + "2".repeat(48)], { ...env, FOLDRUN_FORCE_TTY: "1", FOLDRUN_NO_UPDATE_NOTICE: "" });
+    assert.equal(signIn.code, 0, signIn.out);
+    assert.equal(readSavedSite({ FOLDRUN_HOME: home })?.brand, "cloudagent");
+    assert.match(signIn.out, /this sign-in also calls CloudAgent's models .* — koder uses it as is/);
+    assert.match(signIn.out, /`koder accounts` lists them, `koder use \S+` switches/);
+    // What the server answered is shown as it is (an address that reads like foldrun's support stays).
+    assert.match(signIn.out, /as hello@foldrun\.io \(cademo, owner\)/);
+    const key = await run(KODER, ["keys", "create", "laptop", "--gateway", "--account", "--claude-code", "--url", p.url], { ...env, FOLDRUN_FORCE_TTY: "1", FOLDRUN_NO_UPDATE_NOTICE: "" });
+    assert.equal(key.code, 0, key.out);
+    assert.match(key.out, /`koder keys ls` shows it; `koder keys revoke k1` ends it/);
+    // npm's copy (a checkout here): koder's own update, which says itself when it cannot; a site's install: its installer.
+    // koder of ours on PATH: its own update (with neither on PATH, the brand's installer; Codex).
+    assert.match(key.out, /koder 999\.0\.0 is out \(this is [\d.]+\)[^\n]* — koder update/);
+    // Only foldrun on PATH (no koder): the commands to copy name foldrun, which runs here (Codex).
+    const onlyFoldrun = path.join(home, "only-foldrun");
+    fs.mkdirSync(onlyFoldrun);
+    fs.writeFileSync(path.join(onlyFoldrun, "foldrun"), `#!/bin/sh\nexec node "${path.join(ROOT, "bin", "foldrun.mjs")}" "$@"\n`, { mode: 0o755 });
+    const again = await run(KODER, ["login", "--url", p.url, "--token", "fr_api_" + "2".repeat(48)], { ...env, PATH: [onlyFoldrun, "/usr/bin", "/bin"].join(path.delimiter) });
+    assert.match(again.out, /`foldrun accounts` lists them, `foldrun use \S+` switches/);
+    assert.match(again.out, / — foldrun code uses it as is/);
+    assert.match(signIn.out, / — koder uses it as is/);
+    assert.match(signIn.out, /`koder accounts` lists them, `koder use \S+` switches/);
+    // The sign-in itself says no update notice (its brand may come only from its last answer).
+    assert.doesNotMatch(signIn.out, /is out/);
+    const spend = await run(KODER, ["gateway", "status-line", "--cache", "0"], { ...env, ANTHROPIC_BASE_URL: p.url, ANTHROPIC_AUTH_TOKEN: "fr_gw_ca", ANTHROPIC_API_KEY: "" });
+    assert.match(spend.out, /^CloudAgent · included in your plan/);
+    // Claude Code's status line is written as `foldrun gateway status-line` where no koder of ours comes first on
+    // this computer's PATH (claude-route.mjs): what was saved, shown as saved, and so are the keys lines (Codex).
+    const saved = JSON.parse(fs.readFileSync(path.join(claude, "settings.json"), "utf8"))?.statusLine?.command;
+    for (const [what, r] of [["sign-in", signIn], ["gateway key", key], ["spend line", spend]] as const) {
+      const left = leftovers((saved === "foldrun gateway status-line" ? r.out.replaceAll(saved, "<saved>").replace(/`foldrun (?=keys )/g, "`<the usable command> ") : r.out).replaceAll("hello@foldrun.io", "<the server's address>").replaceAll(home, "<home>").replaceAll(claude, "<claude>").replaceAll(TMP, "<tmp>"));
+      assert.deepEqual(left, [], `foldrun in the ${what}:\n${left.join("\n")}`);
+    }
+  } finally {
+    p.close();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(claude, { recursive: true, force: true });
+  }
+});
+
+test("FOL-777: the coding session's own lines the owner saw go through the session's brand, and come out with no foldrun", () => {
+  const src = fs.readFileSync(path.join(ROOT, "src/commands.mjs"), "utf8").split("\n");
+  // Each phrase, as written in the code; every line that writes it hands it to the session's words.
+  const phrases = [
+    "How much of this computer may foldrun use?",
+    "as today: foldrun may use all of it",
+    "foldrun code can make it — blank, with a coder agent",
+    "foldrun code can add one",
+    "the agent works in this folder on your foldrun plan",
+    "this account has no active foldrun subscription",
+    "your home folder holds foldrun's sign-in",
+    "to go on later: foldrun code --continue",
+    "is out — a major version, which may change what worked",
+    "after this turn foldrun updates, then starts again",
+    "stopping … (Ctrl-C again leaves foldrun code)",
+  ];
+  for (const ph of phrases) {
+    const at = src.map((l, i) => [l, i + 1] as const).filter(([l]) => l.includes(ph));
+    assert.ok(at.length > 0, `"${ph}" is no longer in commands.mjs: update this list`);
+    // The call may open up to two lines above the phrase (a wrapped template). The session's own brand choice is
+    // brandNow's, covered by the session tests; a rendered interactive session is not driven here.
+    for (const [, n] of at) assert.match(src.slice(Math.max(0, n - 3), n).join("\n"), /sessionWords\(/, `commands.mjs:${n} writes "${ph}" without the session's brand`);
+  }
+  // Every command a session line hands to sessionWords is one whose executable it can choose (SESSION_VERBS, Codex).
+  // Prose that names the product, not a command (its brand, never the executable; Codex).
+  const prose = new Set(["may", "keeps", "and", "starts", "updates", "subscription", "plan", "code", "use", "credits", "updated"]);
+  const verbs = String(src.find((l) => l.startsWith("const SESSION_VERBS"))).match(/\(\?:\(\?:([^)]*)\)/)?.[1].split("|") ?? [];
+  // say() hands its lines to sessionWords too: the hints written through it are checked the same way (Codex).
+  for (const l of src.filter((x) => /\bsay\(/.test(x)))
+    for (const [, v] of l.matchAll(/`foldrun ([a-z][a-z-]*)/g)) if (!prose.has(v)) assert.ok(verbs.includes(v), `a say() line names \`foldrun ${v}\`, not in SESSION_VERBS`);
+  assert.ok(verbs.includes("stop") && !verbs.includes("use"), String(verbs));
+  for (const l of src.filter((x) => x.includes("sessionWords(`") || x.includes('sessionWords("')))
+    for (const [, v] of l.matchAll(/foldrun ([a-z][a-z-]*)/g)) if (!prose.has(v)) assert.ok(verbs.includes(v), `a session line names \`foldrun ${v}\`, not in SESSION_VERBS`);
+  // The plan's label is made in one place, in the session's words.
+  assert.ok(!src.some((l) => /planLabel = `foldrun /.test(l)), "a plan label written as foldrun's");
+  for (const ph of phrases) assert.deepEqual(leftovers(brandWords(ph, CA)), [], ph);
+  assert.equal(brandWords(`foldrun ${"\u0001Pro\u0002"} plan`, CA), "CloudAgent Pro plan");
+  // What a session line names (a workspace, a question or run id, a conversation) is data: kept as written (Codex).
+  assert.equal(brandWords("`foldrun answer r1 --question \u0001foldrun\u0002` · runs in \u0001foldrun\u0002", CA), "`koder answer r1 --question foldrun` · runs in foldrun");
+  for (const [l, n] of src.map((l, i) => [l, i + 1] as const)) if (/sessionWords\(`/.test(l)) assert.doesNotMatch(l.slice(l.indexOf("sessionWords(`")), /\$\{plainText\(/, `commands.mjs:${n}: data in a session line goes through sayData, not plainText`);
+});
+
+test("FOL-777: with someone else's koder first and no foldrun, a hint names this copy by its runtime and path, shell-quoted (Codex)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fol777-foreign-"));
+  fs.writeFileSync(path.join(dir, "koder"), "#!/bin/sh\necho someone else\n", { mode: 0o755 });
+  const { execFileSync } = await import("node:child_process");
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", `import { thisCopyCommand, foldrunNeeded } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "src/koder-path.mjs")).href)}; console.log(JSON.stringify([thisCopyCommand(), foldrunNeeded()]));`], { env: { ...process.env, PATH: [dir, "/usr/bin", "/bin"].join(path.delimiter) }, encoding: "utf8" });
+  const [cmd, needed] = JSON.parse(out);
+  assert.equal(needed, false);
+  assert.ok(cmd.startsWith(process.platform === "win32" ? `& '${process.execPath}' '` : `'${process.execPath}' '`), cmd);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
