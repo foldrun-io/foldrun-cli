@@ -360,6 +360,13 @@ test("a command typed alone opens one list (FOL-259): every choice is a line the
   }
   assert.equal(commandMenu("/theme band", { band: "#5ec4b4" })!.tick, "/theme band teal", "a kept band is ticked by its name");
   assert.equal(commandMenu("/theme band", { band: "#123456" })!.tick, "/theme band #123456");
+  // A colour of the person's own is a row of its own, ticked and under the cursor, so Enter keeps it (Codex).
+  for (const [cmd, st, v] of [["/theme band", { band: "#123456" }, "/theme band #123456"], ["/theme accent", { accent: "#abcdef" }, "/theme accent #abcdef"]] as const) {
+    const m = commandMenu(cmd, st)!;
+    assert.ok(m.choices.some((x) => x.v === v), `${cmd}: ${v} is a choice`);
+    assert.equal(m.start, v);
+  }
+  assert.ok(!commandMenu("/theme band", { band: "#5ec4b4" })!.choices.some((x) => x.name === "#5ec4b4"), "a named colour is not listed twice");
   assert.equal(commandMenu("/theme accent", { accent: "amber" })!.tick, "/theme accent amber");
   assert.equal(commandMenu("/model", { thinking: true })!.choices[2]!.v, "/model thinking off");
   // /setup: what the agent reads and reaches; its MCP servers are a list of their own.

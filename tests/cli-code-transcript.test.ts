@@ -359,6 +359,13 @@ test("writePreview: the sample's colours go past the guard, a bell or any other 
   assert.ok(!got.includes("\u0007"), "no bell");
 });
 
+test("sampleFits: the sample shows only where the list's own rows and three choices still fit (Codex)", async () => {
+  const { sampleFits } = await import("../src/code-session.mjs");
+  assert.equal(sampleFits(24, 8, 7, 9), true);
+  assert.equal(sampleFits(12, 8, 7, 9), false, "a 12-row pane: the list alone");
+  assert.equal(sampleFits(17, 8, 7, 2), true, "two choices need two rows");
+});
+
 test("bandRows takes an accent for the sample, over the one in use: the mark in it, or the band's own text colour for mono", () => {
   const violet = bandRows([{ mark: "❯", text: "hi" }], 40, { accent: [167, 139, 250] })[0]!;
   assert.match(violet, new RegExp(`${ESC}\\[${rgbSgr([167, 139, 250], false)}m❯`));
@@ -417,6 +424,16 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       at = await t.until(/nothing changed/, at);
       at = await t.until(PROMPT, at);
       assert.equal(file(), kept, "browsing the accents kept nothing");
+      // Enter on the accent in use (Mono, ticked) says how it stands and ends there: /theme's list does not open (Codex).
+      t.send("/theme accent\r");
+      at = await t.until(/koder's accent/, at);
+      const before = t.out().length;
+      await pause();
+      t.send("\r");
+      at = await t.until(/accent now: mono/, at);
+      at = await t.until(PROMPT, at);
+      assert.doesNotMatch(t.out().slice(before), /How koder looks and sounds/);
+      assert.equal(file(), kept);
       assert.ok(!t.out().slice(opened).includes("\u0007"), "no bell while choosing");
       // Enter keeps the row under the cursor: Light.
       t.send("/theme\r");
@@ -436,12 +453,13 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       t.child.kill();
     }
     // No colours (NO_COLOR): the sample is the plain ❯ block, as a message is drawn there — no band at all.
-    const n = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", NO_COLOR: "1" });
+    // KODER_ACCENT set for this start: the list names the accent in use, not the kept one (Codex).
+    const n = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tl", "--url", s.url, "--token", "k"], home, { COLUMNS: "100", TERM: "xterm-256color", NO_COLOR: "1", KODER_ACCENT: "teal" });
     try {
       let at = await n.until(PROMPT);
       const opened = n.out().length;
       n.send("/theme\r");
-      at = await n.until(/how it would look, without colours[\s\S]*❯ add a dark mode switch/, at);
+      at = await n.until(/Accent…\s+now teal[\s\S]*how it would look, without colours[\s\S]*❯ add a dark mode switch/, at);
       await pause();
       n.send(DOWN);
       await pause();
@@ -489,6 +507,10 @@ test("/status line|box|jobs|bell are /theme's now: the old spelling says where, 
     at = await t.until(/status line off/, at);
     t.send("/theme jobs off\r");
     at = await t.until(/background commands hidden/, at);
+    assert.deepEqual(JSON.parse(file()), { tips: false, statusLine: false, box: false, jobs: false, bell: false });
+    // A word that is neither on nor off is said back; nothing is kept (Codex).
+    t.send("/theme bell of\r");
+    at = await t.until(/\/theme bell on\|off — not of/, at);
     assert.deepEqual(JSON.parse(file()), { tips: false, statusLine: false, box: false, jobs: false, bell: false });
     t.send("/theme nonsense\r");
     at = await t.until(/\/theme has no nonsense — [^\n]*line on\|off · box on\|off · jobs on\|off · bell on\|off/, at);

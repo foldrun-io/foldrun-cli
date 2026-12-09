@@ -156,7 +156,8 @@ export function commandDuringTurn(line, known) {
     if (["effort", "thinking"].includes(w0)) return w1 ? "beside" : "after";
     return w0 && w0 !== "second" ? "beside" : "after";
   }
-  if (name === "/theme") return rest.trim() ? "beside" : "after";
+  // /theme band and /theme accent alone open a list of colours: they wait, as /theme alone does (Codex).
+  if (name === "/theme") return rest.trim() && !/^(?:band|accent)$/i.test(rest.trim()) ? "beside" : "after";
   if (name === "/permissions") return /^(?:bypass|strict|relaxed|cloud\s+(?:ask|bypass))$/i.test(rest) ? "beside" : "after";
   return "after";
 }
@@ -211,6 +212,16 @@ export const WHERE_WORD = /** @type {const} */ ({ "local-only": "local", local: 
 
 /** The named colours /theme's lists offer, as ACCENT_NAMES has them (purple is violet's other name, listed once). */
 export const THEME_COLOURS = Object.keys(ACCENT_NAMES).filter((n) => n !== "purple");
+
+/**
+ * Whether /theme's sample fits under a list on this screen (Codex): the list's own rows (title, subtitle, search line,
+ * blank lines and the hint: `fixed`) and at least three of its choices (all, when fewer) must stay, or the frame
+ * scrolls and the redraw cannot go back up over it. Too short: the list without the sample.
+ * @param {number} screenRows @param {number} fixed @param {number} sample @param {number} choices
+ */
+export function sampleFits(screenRows, fixed, sample, choices) {
+  return screenRows - fixed - sample >= Math.min(3, choices);
+}
 
 /** A band kept as #rrggbb, by its name when it is one of THEME_COLOURS' (so the list ticks it), else as kept. */
 export function themeColourName(/** @type {string} */ hex) {
@@ -299,11 +310,15 @@ export function commandMenu(name, st) {
       // A colour from a list, each shown on the sample as the cursor moves; Other… asks for #rrggbb.
       const band = name === "/theme band";
       const now = band ? (st.band ? themeColourName(st.band) : "off") : (st.accent ?? "mono");
+      const word = band ? "band" : "accent";
+      // A colour of the person's own (#rrggbb) is a row too, first, so Enter on it keeps it (Codex).
+      const own = now !== "off" && now !== "mono" && !THEME_COLOURS.includes(now) ? [{ v: `/theme ${word} ${now}`, name: now, note: "yours, in use" }] : [];
       return {
         title: band ? "The band behind your messages" : "koder's accent",
         subtitle: band ? "/theme band <colour>|off types it straight away" : "/theme accent <colour>|mono types it straight away",
         choices: [
           band ? { v: "/theme band off", name: "The theme's grey", note: "dark or light, as /theme says" } : { v: "/theme accent mono", name: "Mono", note: "black and white, the default" },
+          ...own,
           ...THEME_COLOURS.map((n) => ({ v: `/theme ${band ? "band" : "accent"} ${n}`, name: n[0].toUpperCase() + n.slice(1), note: "" })),
           { v: `/theme ${band ? "band" : "accent"} `, name: "Other…", note: "any colour, as #rrggbb", ask: "#rrggbb" },
         ],

@@ -2,7 +2,7 @@
 // core is imported — single-workspace mode is read at module load.
 
 import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, sharedNotices, stripQuotes, readJoined, rememberJoined, parseJoinCode } from "./shared-session.mjs";
-import { writeExact, writeControl, writeFrame, writeBand, writePreview, bandRows, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent } from "./terminal.mjs";
+import { writeExact, writeControl, writeFrame, writeBand, writePreview, bandRows, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent, ACCENT_NAMES } from "./terminal.mjs";
 import dns from "node:dns";
 import fs from "node:fs";
 import http from "node:http";
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
-import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook } from "./code-session.mjs";
+import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
@@ -23467,7 +23467,9 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
   const sample = () => {
     if (!preview || !choices[at]) return [];
     // Each row fits the screen already (themePreview cuts them): split at line ends so the redraw counts every one.
-    return ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
+    const p = ["", ...preview(/** @type {{ v: string }} */ (choices[at]).v).flatMap((r) => String(r).split("\n"))];
+    // A screen too short for the list and the sample: the list alone (Codex).
+    return sampleFits(process.stdout.rows || 24, (subtitle ? 8 : 7) + (search ? 1 : 0), p.length, choices.length) ? p : [];
   };
   const rows = (/** @type {number} */ below = 0) => {
     const width = Math.max(...choices.map((x) => x.name.length));
@@ -30859,7 +30861,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // How koder looks and sounds (/theme, 9 Dec 2026): the colours, and the screen settings that came from /status.
       if (cmd.startsWith("/theme")) {
         const p = readCodePrefs();
-        return { theme: p.theme ?? "auto", band: p.band, accent: process.env.KODER_ACCENT !== undefined ? undefined : p.accent ?? "mono", line: p.statusLine !== false, box: p.box !== false, jobs: p.jobs !== false, bell: p.bell !== false };
+        // The accent in use (KODER_ACCENT's at this start, else the kept one): by its name when it has one (Codex).
+        const inUse = accentNow === "mono" ? "mono" : (Object.keys(ACCENT_NAMES).find((n) => n !== "purple" && ACCENT_NAMES[/** @type {keyof typeof ACCENT_NAMES} */ (n)].every((v, i) => v === /** @type {number[]} */ (accentNow)[i])) ?? `#${accentNow.map((v) => v.toString(16).padStart(2, "0")).join("")}`);
+        return { theme: p.theme ?? "auto", band: p.band, accent: inUse, line: p.statusLine !== false, box: p.box !== false, jobs: p.jobs !== false, bell: p.bell !== false };
       }
       if (cmd === "/update") return { auto: autoUpdateSetting().on, update: stagedUpdate(CLI_VERSION)?.version };
       // This folder's, then the project's in the cloud that it does not keep (FOL-264): numbered as /resume <n> reads them.
@@ -30927,6 +30931,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       let key = listOf(name, rest);
       // Three hops at most: /help's list, the list of the command picked there, and one a choice of that opens (FOL-263).
       for (let hop = 0; hop < 3 && key; hop++) {
+        // A list reached from another (/help's) in the shared session's window: /theme's colours do not open there (Codex).
+        if (s.shared && key.startsWith("/theme")) break;
         const menu = commandMenu(key, await menuState(key));
         if (!menu) break;
         // /theme's lists show each row on a sample message and reply as the cursor moves; only Enter keeps it.
@@ -30949,7 +30955,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // A file name is a file name: "copy" or "--thinking" typed there is not the command's word (Codex).
           chosen = `${picked}${choice.path === true && /^(copy$|-)/i.test(more) ? `./${more}` : more}`;
-        } else if (picked === menu.tick && picked === menu.start) chosen = picked.split(" ")[0] ?? picked; // the value it has: shown, as typed alone
+        } else if (picked === menu.tick && picked === menu.start) chosen = key; // the value it has: shown, as typing this list's own line says it (/theme accent's Mono too, Codex)
         const again = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/.exec(chosen.trim());
         name = again ? /** @type {string} */ (again[1]).toLowerCase() : name;
         rest = again ? (again[2] ?? "").trim() : "";
@@ -31338,6 +31344,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The terminal's bell when koder asks something during a turn (FOL-745): a choice of /status, as recap is.
       const want = /^bell\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
+      // A word that is neither on nor off is said back, never read as asking how it stands (Codex).
+      if (!want && rest.trim().toLowerCase() !== "bell") {
+        say(`/theme bell on|off — not ${sayData(rest.trim().slice(4).trim())}`);
+        continue;
+      }
       if (!want) say(`the sound is ${prefs.bell === false ? "off" : "on"} — the terminal's bell when koder asks you something during a turn · /theme bell ${prefs.bell === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, bell: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else say(want === "on" ? "sound on — the terminal's bell rings when koder asks you something during a turn" : "sound off — for you, in every folder");
@@ -31356,6 +31367,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The background jobs' rows under the working line (FOL-343): a choice of /status, as line and tips are.
       const want = /^jobs\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
+      // A word that is neither on nor off is said back, never read as asking how it stands (Codex).
+      if (!want && rest.trim().toLowerCase() !== "jobs") {
+        say(`/theme jobs on|off — not ${sayData(rest.trim().slice(4).trim())}`);
+        continue;
+      }
       if (!want) say(`the background commands under the working line are ${prefs.jobs === false ? "hidden" : "shown"} (agents always show) · /theme jobs ${prefs.jobs === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, jobs: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else say(want === "on" ? "background jobs shown — a row each under the working line: where it runs (here, outside the sandbox, cloud), what, for how long" : "background commands hidden (agents still show) — for you, in every folder; the agent still has them");
@@ -31365,6 +31381,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The status line under the prompt (FOL-269): a choice of /status, not a command of its own.
       const want = /^line\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
+      // A word that is neither on nor off is said back, never read as asking how it stands (Codex).
+      if (!want && rest.trim().toLowerCase() !== "line") {
+        say(`/theme line on|off — not ${sayData(rest.trim().slice(4).trim())}`);
+        continue;
+      }
       if (!want) say(`the status line under the prompt is ${prefs.statusLine === false ? "off" : "on"} · /theme line ${prefs.statusLine === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, statusLine: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else say(want === "on" ? "status line on — under the prompt: the conversation, its id, model, effort, its size, the cache and where it runs" : "status line off — for you, in every folder");
@@ -31374,6 +31395,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The session box (tester Hosein and the owner, 6 Dec 2026): a choice of /status, not a command of its own.
       const want = /^box\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
+      // A word that is neither on nor off is said back, never read as asking how it stands (Codex).
+      if (!want && rest.trim().toLowerCase() !== "box") {
+        say(`/theme box on|off — not ${sayData(rest.trim().slice(3).trim())}`);
+        continue;
+      }
       if (!want) say(`the session box is ${prefs.box === false ? "off" : "on"} (on a terminal under ${BOX_MIN_COLS} columns the status line shows instead) · /theme box ${prefs.box === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, box: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
       else {
