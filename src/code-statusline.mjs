@@ -154,7 +154,7 @@ export function boxLayout(o) {
  * "1,240 credits left". Without the wallet (a project-scoped member is not shown it, an older platform): "plan Pro · credit
  * 7% used", else "plan Pro · month 42% used", the window nearest its limit. Null when the platform said nothing.
  * @param {any} u
- * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, paygOff?: unknown } | null} [wallet]
+ * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, paygOff?: unknown, walletOnly?: unknown } | null} [wallet]
  */
 export function planField(u, wallet = null) {
   const cr = u?.credits && typeof u.credits === "object" ? u.credits : null;
@@ -174,12 +174,13 @@ export function planField(u, wallet = null) {
   // Whether pay as you go would pay is the platform's answer (`payg`, its limit and the money there), not the switch:
   // the switch alone says only "plan used up" (Codex).
   const payg = wallet && typeof wallet.payg === "boolean" ? wallet.payg : null;
-  const noRoom = cr?.allowance && cr.allowance.room === false ? (payg === true ? "plan used up · pay as you go" : payg === null && cr.allowance.extraUsage === true ? "plan used up" : "limit reached") : "";
+  const noRoom = cr?.allowance && cr.allowance.room === false ? (payg === true ? "plan used up · pay as you go" : payg === null && cr.allowance.extraUsage === true ? "plan used up" : "plan limit reached") : "";
   if (total !== null) {
     // Rounded down: never more than there is.
     const left = rate ? `${Math.floor(total * rate + 1e-9).toLocaleString("en-US")} credits left` : `$${total.toFixed(2)} left`;
     // On the wallet alone with pay as you go off, nothing paid runs: said first (Codex).
-    const off = !name && wallet && wallet.paygOff === true ? "pay as you go off" : "";
+    // The wallet alone at its monthly limit (or no money free) stops too (Codex).
+    const off = !name && wallet ? (wallet.paygOff === true ? "pay as you go off" : wallet.walletOnly === true && wallet.payg === false ? "limit reached" : "") : "";
     return [name, off, noRoom, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : ""].filter(Boolean).join(" · ");
   }
   if (!name && !top && creditPct === null) return null;

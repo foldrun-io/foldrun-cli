@@ -415,10 +415,10 @@ test("planField with the wallet: the plan, the credits left (rounded down), each
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [], credit } } }, wallet), "Pro · 12,400 credits left");
   const week = { name: "week", usedPct: 40, capped: true };
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [week, { name: "month", usedPct: 4 }], credit } } }, wallet), "Pro · 12,400 credits left · weekly cap 40%", "the month is the credit's, not a cap");
-  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ ...week, usedPct: 100 }], credit, room: false } } }, wallet), "Pro · limit reached · 12,400 credits left · weekly cap 100%");
+  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ ...week, usedPct: 100 }], credit, room: false } } }, wallet), "Pro · plan limit reached · 12,400 credits left · weekly cap 100%");
   const paid = { credits: { plan: { name: "Pro" }, allowance: { windows: [{ ...week, usedPct: 100 }], credit, room: false, extraUsage: true } } };
   assert.equal(planField(paid, { ...wallet, payg: true }), "Pro · plan used up · pay as you go · 12,400 credits left · weekly cap 100%", "the wallet will carry on");
-  assert.equal(planField(paid, { ...wallet, payg: false }), "Pro · limit reached · 12,400 credits left · weekly cap 100%", "the switch is on, but it would not pay (its limit, no money): a stop (Codex)");
+  assert.equal(planField(paid, { ...wallet, payg: false }), "Pro · plan limit reached · 12,400 credits left · weekly cap 100%", "the switch is on, but it would not pay (its limit, no money): a stop (Codex)");
   assert.equal(planField(paid, null), "plan Pro · plan used up · credit 4% used · weekly cap 100%", "not known whether it would pay: said as used up only");
   // No rate: dollars. No wallet total (a project-scoped member): the plan alone, as before, with its caps.
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [], credit } } }, { totalUsd: 12.5, creditsPerUsd: null }), "Pro · $12.50 left");
@@ -427,6 +427,8 @@ test("planField with the wallet: the plan, the credits left (rounded down), each
   assert.equal(planField({}, wallet), "12,400 credits left");
   assert.equal(planField({}, null), null);
   assert.equal(planField({}, { ...wallet, paygOff: true }), "pay as you go off · 12,400 credits left", "the wallet alone, nothing paid runs (Codex)");
+  assert.equal(planField({}, { ...wallet, walletOnly: true, payg: false }), "limit reached · 12,400 credits left", "the wallet alone at its monthly limit (Codex)");
+  assert.equal(planField({}, { ...wallet, walletOnly: true, payg: true }), "12,400 credits left");
   // A plan with no credit set: its own windows, not caps.
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ name: "month", usedPct: 42 }] } } }, wallet), "Pro · 12,400 credits left · month 42%");
 });
