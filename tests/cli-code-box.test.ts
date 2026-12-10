@@ -409,6 +409,21 @@ test("a plan with credit shows the credit used, as billing does; its windows onl
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ name: "month", usedPct: 15 }] } } }), "plan Pro · month 15% used");
 });
 
+test("planField with the wallet: the plan, the credits left (rounded down), each cap holding the credit, and no room said", () => {
+  const credit = { usd: 500, usedUsd: 20, leftUsd: 480 };
+  const wallet = { totalUsd: 124.009, creditsPerUsd: 100 };
+  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [], credit } } }, wallet), "Pro · 12,400 credits left");
+  const week = { name: "week", usedPct: 40, capped: true };
+  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [week, { name: "month", usedPct: 4 }], credit } } }, wallet), "Pro · 12,400 credits left · weekly cap 40%", "the month is the credit's, not a cap");
+  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ ...week, usedPct: 100 }], credit, room: false } } }, wallet), "Pro · 12,400 credits left · weekly cap 100% · limit reached");
+  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ ...week, usedPct: 100 }], credit, room: false, extraUsage: true } } }, wallet), "Pro · 12,400 credits left · weekly cap 100%", "the wallet carries on: not a stop");
+  // No rate: dollars. No wallet total (a project-scoped member): the plan alone, as before, with its caps.
+  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [], credit } } }, { totalUsd: 12.5, creditsPerUsd: null }), "Pro · $12.50 left");
+  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [week], credit } } }, { creditsPerUsd: 100 }), "plan Pro · credit 4% used · weekly cap 40%");
+  // A plan with no credit set: its own windows, not caps.
+  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ name: "month", usedPct: 42 }] } } }, wallet), "Pro · 12,400 credits left · month 42%");
+});
+
 test("the box's message is kept with each turn and with a left conversation's recap, so --continue and /resume show it as it was (Codex)", async () => {
   const { askedNow, recapSnapOf, cleanRecapSnap } = await import("../src/commands.mjs");
   const long = "a".repeat(400);

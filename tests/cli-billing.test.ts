@@ -111,7 +111,7 @@ test("billing names the subscription the account works under (23 Nov 2026): the 
   });
   const n = await at(none.url, "billing");
   none.close();
-  assert.match(n.out, /no active subscription — new work is refused until one starts: foldrun billing plan pro/);
+  assert.match(n.out, /no active subscription — new work is refused until one starts: koder billing plan pro/);
   // A platform that sells none: nothing about a subscription.
   const off = await serve({ "/v1/billing": () => ({ enabled: true, balanceUsd: 1, entries: [] }) });
   const o = await at(off.url, "billing");
@@ -156,11 +156,11 @@ test("billing extra-usage on --limit sends the switch and the cap", async () => 
 
 test("each billing refusal code says what to do next (FOL-235)", async () => {
   const cases: Record<string, RegExp> = {
-    subscription_required: /foldrun billing plan pro/,
-    allowance_used: /foldrun billing extra-usage on --limit/,
+    subscription_required: /koder billing plan pro/,
+    allowance_used: /koder billing extra-usage on --limit/,
     extra_usage_cap: /--no-limit/,
-    extra_usage_unfunded: /foldrun billing top-up/,
-    pay_as_you_go_off: /foldrun billing pay-as-you-go on/,
+    extra_usage_unfunded: /koder billing top-up/,
+    pay_as_you_go_off: /koder billing pay-as-you-go on/,
     model_not_in_plan: /extra-usage on/,
     billing_unreadable: /nothing was charged/,
   };
@@ -286,7 +286,7 @@ test("plan renewal (FOL-452): billing plans says who pays it, the grace is said,
   const card = await at(s.url, "billing", "plans");
   assert.match(card.out, /renewal\s+\$25\.00: your wallet holds \$5\.00, your saved card pays the rest/);
   view = { ...base, plan: live, entitlement: sub, renewal: renewal({ cardBackup: false }) };
-  assert.match((await at(s.url, "billing", "plans")).out, /no card pays the rest — `foldrun billing top-up <usd>` before then/);
+  assert.match((await at(s.url, "billing", "plans")).out, /no card pays the rest — `koder billing top-up <usd>` before then/);
   view = { ...base, plan: { ...live, status: "ended", renew: false }, entitlement: { kind: "none" }, renewal: renewal({ state: "failed", graceUntil: "2026-12-23T00:00:00Z" }) };
   assert.match((await at(s.url, "billing", "plans")).out, /your Pro plan could not renew: your wallet is short of \$25\.00\. Top up by 2026-12-23 00:00 UTC/);
   const stop = await at(s.url, "billing", "plan", "cancel", "--yes");
@@ -328,7 +328,7 @@ test("billing says which pot pays what once plan credit pays Claude only, and al
   assert.match(r.out, /pays for Claude/);
   assert.match(r.out, /topped up \$7\.00 · pays for tools, cloud runs/);
   assert.match(r.out, /extra usage off — past the plan's credit Claude waits for the reset; tools, cloud runs and other models run from top-ups/);
-  assert.match(r.out, /top up: foldrun billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
+  assert.match(r.out, /top up: koder billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
 });
 
 test("billing shows credits where the platform sends its rate; a scoped caller sees the rule without a top-up amount (owner, 3 Dec 2026; Codex r3)", async () => {
@@ -376,8 +376,8 @@ test("billing wallet and billing plans show the plan's credit as money (FOL-585)
 
 test("wallet_only_unfunded (10 Dec 2026): a model paid from top-ups only points at a top-up, in either refusal shape", async () => {
   const { billingRefusalHint } = await import("../src/commands.mjs");
-  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups, not your plan.*foldrun billing top-up/);
-  assert.match(billingRefusalHint({ error: { code: "wallet_only_unfunded" } }), /foldrun billing top-up/);
+  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups, not your plan.*koder billing top-up/);
+  assert.match(billingRefusalHint({ error: { code: "wallet_only_unfunded" } }), /koder billing top-up/);
 });
 
 test("a koder session refused for a wallet-only model says the top-up command (Codex review)", async () => {
@@ -386,6 +386,6 @@ test("a koder session refused for a wallet-only model says the top-up command (C
   const s: Record<string, unknown> = { url: "https://api.example.com" };
   const said = engineModelError(new Error(`the model endpoint answered 402: ${body}`), s);
   assert.match(String(said), /top-ups only/);
-  assert.match(String(said), /foldrun billing top-up/);
+  assert.match(String(said), /koder billing top-up/);
   assert.doesNotMatch(String(said), /this key's limit/);
 });

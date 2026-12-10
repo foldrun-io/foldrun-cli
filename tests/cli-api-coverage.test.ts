@@ -393,7 +393,7 @@ test("billing credit is retired (FOL-94): it sends nothing and points at top-up"
   const r = await at(s.url, "billing", "credit", "20", "--note", "dev credit");
   s.close();
   assert.equal(r.code, 1);
-  assert.match(r.out, /not added by hand.*foldrun billing top-up <usd>/);
+  assert.match(r.out, /not added by hand.*koder billing top-up <usd>/);
   assert.deepEqual(writes(s), [], "no request");
 });
 
