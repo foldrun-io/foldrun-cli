@@ -19,6 +19,13 @@
 //   - the address Claude Code handed the status line is the file's (else a
 //     shell variable or managed settings set it, and they are not ours), and
 //     no managed-settings file sets it;
+//   - never off a front onto the main address (10 Dec 2026, a tester in
+//     Iran: with a VPN on, /v1/version saw a foreign caller and named the
+//     main address; the line moved Claude Code there, and with the VPN off
+//     every call froze, "gateway not reachable"). A front that answers works
+//     from anywhere, so leaving one gains nothing; one that does not answer
+//     is left as before, and a move from one listed front to another (the
+//     owner's front-change procedure, step 3) still happens;
 //   - the file did not change while we looked: one writer at a time (a lock
 //     file), read fresh under the lock, the whole text compared, written to
 //     an owner-only temp file and renamed. Any doubt: skipped.
@@ -178,7 +185,11 @@ export async function checkClaudeRoute(o) {
   const g = groupOf(apiOf(handed));
   // A dashboard address is asked of its API first: the dashboard is not a gateway (Codex review).
   const first = apiOf(handed);
-  const answer = /** @type {any} */ ((await askVersion(doFetch, first, 3)) ?? (first !== handed ? await askVersion(doFetch, handed, 3) : null) ?? (g && g.main !== first ? await askVersion(doFetch, g.main, 3) : null));
+  // Which address answered is kept: a front is held to only when it answered itself (Codex review).
+  let answeredBy = first;
+  let answer = /** @type {any} */ (await askVersion(doFetch, first, 3));
+  if (!answer && first !== handed) answer = /** @type {any} */ (await askVersion(doFetch, (answeredBy = handed), 3));
+  if (!answer && g && g.main !== first) answer = /** @type {any} */ (await askVersion(doFetch, (answeredBy = g.main), 3));
   if (!answer) {
     note({ ok: false, from: handed });
     return { said: pending };
@@ -186,8 +197,19 @@ export async function checkClaudeRoute(o) {
   const notice = answer.notice && typeof answer.notice.message === "string" ? answer.notice : null;
   const want = originOf(answer.urls?.gateway ?? answer.urls?.api);
   const named = new Set([answer.urls?.gateway, answer.urls?.api, ...(Array.isArray(answer.urls?.fronts) ? answer.urls.fronts : [])].map(originOf).filter(Boolean));
-  if (!want || want === handed || !named.has(want) || !approved(handed, want)) {
-    note({ ok: true, from: handed, notice, ...(want === handed ? {} : last?.moved ? { moved: last.moved } : {}) });
+  // On a listed front that answered from here, stay on it: never moved back
+  // to the main address (header). Whether the API lists it is not asked: a
+  // caller seen abroad (a VPN) is sent no fronts at all (Codex review). A
+  // front that does not answer — withdrawn, deleted, or blocked from here —
+  // is left for the main address, as before.
+  const onFront = !!g && handed !== g.main && g.members.includes(handed) && answeredBy === handed;
+  const toMain = !!g && want === g.main;
+  if (!want || want === handed || !named.has(want) || !approved(handed, want) || (onFront && toMain)) {
+    // A pending move is kept only while it still belongs to this address
+    // and leads elsewhere (Codex review: no "restart to move" to where
+    // Claude Code already is).
+    const stillPending = last?.moved && last.from === handed && last.moved !== handed;
+    note({ ok: true, from: handed, notice, ...(want === handed ? {} : stillPending ? { moved: last.moved } : {}) });
     return { said: want === handed ? "" : pending, notice };
   }
   const moved = moveSettings({ ...o, from: handed, to: want, now, handedKey, handedApiKey: !!o.env.ANTHROPIC_API_KEY });

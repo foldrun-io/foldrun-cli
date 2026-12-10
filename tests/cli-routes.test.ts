@@ -204,6 +204,41 @@ test("Claude Code: our own settings (the record) move to the named front, the re
   assert.equal(asked, 1);
 });
 
+test("Claude Code: a setting on the front is never moved back to the main address, whatever /v1/version says (10 Dec 2026, a tester in Iran with a VPN on)", async () => {
+  const onFront = { ...ours, env: { ...ours.env, ANTHROPIC_BASE_URL: FRONT } };
+  const { dir, file } = claudeHome(onFront);
+  cc.writeOwnership(dir, { file, baseUrl: FRONT, key: KEY });
+  const before = fs.readFileSync(file, "utf8");
+  // Seen as a foreign caller (the VPN): the API names the main address and, as
+  // the server does for a caller abroad, no fronts at all (Codex review).
+  const foreign = (async () => json({ urls: { api: MAIN, gateway: MAIN } })) as typeof fetch;
+  const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: foreign, managed: [], force: true });
+  assert.equal(r.moved, undefined);
+  assert.equal(r.said, "", "nothing to say: staying on the front is not news");
+  assert.equal(fs.readFileSync(file, "utf8"), before, "left on the front");
+});
+
+test("Claude Code: a front that does not answer from here (withdrawn, deleted or blocked) is left for the main address that does (Codex review)", async () => {
+  const onFront = { ...ours, env: { ...ours.env, ANTHROPIC_BASE_URL: FRONT } };
+  const { dir, file } = claudeHome(onFront);
+  cc.writeOwnership(dir, { file, baseUrl: FRONT, key: KEY });
+  const mainOnly = (async (url: string | URL) => (String(url).startsWith(FRONT) ? Promise.reject(new Error("timeout")) : json({ urls: { api: MAIN, gateway: MAIN, fronts: [FRONT] } }))) as typeof fetch;
+  const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: mainOnly, managed: [], force: true });
+  assert.equal(r.moved, MAIN);
+});
+
+test("Claude Code: after a move to the front and a restart, no stale 'restart to move' comes back (Codex review)", async () => {
+  const { dir, file } = claudeHome(ours);
+  cc.writeOwnership(dir, { file, baseUrl: MAIN, key: KEY });
+  assert.equal((await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: MAIN }, fetchImpl: named, managed: [] })).moved, FRONT);
+  // Restarted on the front; seen as foreign now, the API names main and still lists the front.
+  const foreign = (async () => json({ urls: { api: MAIN, gateway: MAIN, fronts: [FRONT] } })) as typeof fetch;
+  const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: foreign, managed: [], force: true });
+  assert.equal(r.said, "");
+  const again = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: foreign, managed: [], now: Date.now() + 1000 });
+  assert.doesNotMatch(again.said, /takes effect at the next Claude Code start/);
+});
+
 test("Claude Code: a legacy install moves only on clear evidence", async () => {
   const legacy = claudeHome(ours);
   assert.equal((await cc.checkClaudeRoute({ ...legacy, env: { ANTHROPIC_BASE_URL: MAIN }, fetchImpl: named, managed: [] })).moved, FRONT, "our status line, a listed address, a foldrun key");
