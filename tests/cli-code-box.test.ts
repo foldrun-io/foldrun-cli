@@ -426,6 +426,7 @@ test("planField with the wallet: the plan, the credits left (rounded down), each
   // An account on its wallet alone.
   assert.equal(planField({}, wallet), "12,400 credits left");
   assert.equal(planField({}, null), null);
+  assert.equal(planField({}, { ...wallet, paygOff: true }), "pay as you go off · 12,400 credits left", "the wallet alone, nothing paid runs (Codex)");
   // A plan with no credit set: its own windows, not caps.
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ name: "month", usedPct: 42 }] } } }, wallet), "Pro · 12,400 credits left · month 42%");
 });

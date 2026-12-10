@@ -4813,7 +4813,8 @@ export function sessionBoxRows(s, o) {
   // (Codex); the shared destination whole, as wide as a field may be.
   const label = all[0] ? (s.shared ? all[0] : clipCells(all[0], Math.max(16, Math.floor((boxWidth(o.cols) - 4) / 3)))) : null;
   const rest = [...(label ? [label] : []), ...all.slice(1).filter(money).reverse(), ...all.slice(1).filter((f) => !money(f))];
-  const plan = typeof s.planUse === "string" && s.planUse ? s.planUse : null;
+  // Another team's shared project: that team pays, so this account's plan and credits are not shown under it (Codex).
+  const plan = typeof s.planUse === "string" && s.planUse && !(s.shared && s.shared.account !== s.account) ? s.planUse : null;
   const fields = s.shared
     ? [...rest, ...(plan ? [plan] : [])]
     : [
@@ -24563,7 +24564,11 @@ async function planUseOf(s) {
 /** The wallet figures GET /v1/billing/coding-plan carries for the session box (totalUsd, payg, creditsPerUsd), or null. */
 function walletOfPlanRead(/** @type {any} */ got) {
   const w = got?.wallet;
-  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, creditsPerUsd: w.creditsPerUsd } : null;
+  // An account billing does not charge (exempt) has no credits to count (Codex).
+  if (got?.entitlement?.kind === "exempt") return null;
+  // No plan: the wallet pays only with pay as you go on; off, every paid turn waits, and the box says so (Codex).
+  const off = !got?.plan && got?.extraUsage && typeof got.extraUsage === "object" && got.extraUsage.on !== true;
+  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, creditsPerUsd: w.creditsPerUsd, ...(off ? { paygOff: true } : {}) } : null;
 }
 
 async function codingPlanRead(/** @type {any} */ s, fresh = false) {
