@@ -12,6 +12,20 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.4.0] — 2026-12-10
+
+- fix(code): a session refused for a wallet-only model says the top-up command (Codex round 1) ([af34916](https://github.com/foldrun-io/foldrun-cli/commit/af34916))
+- feat(billing): the hint for wallet_only_unfunded — a model paid from top-ups only ([c6db05f](https://github.com/foldrun-io/foldrun-cli/commit/c6db05f))
+
+### deps
+
+- @foldrun/core 48.2.0 ([05be7ed](https://github.com/foldrun-io/foldrun-cli/commit/05be7ed))
+
+### docs
+
+- sync the bundled docs ([6ec8f3d](https://github.com/foldrun-io/foldrun-cli/commit/6ec8f3d))
+- sync the bundled docs (wallet-only models) ([ec70d4e](https://github.com/foldrun-io/foldrun-cli/commit/ec70d4e))
+
 ## [54.3.2] — 2026-12-10
 
 ### deps
