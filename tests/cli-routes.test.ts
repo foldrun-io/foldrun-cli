@@ -215,6 +215,22 @@ test("Claude Code: a setting on the front is never moved back to the main addres
   assert.equal(r.moved, undefined);
   assert.equal(r.said, "", "nothing to say: staying on the front is not news");
   assert.equal(fs.readFileSync(file, "utf8"), before, "left on the front");
+  // A front the API no longer names (withdrawn): the setting moves to the main address (Codex review).
+  const withdrawn = (async () => json({ urls: { api: MAIN, gateway: MAIN, fronts: [] } })) as typeof fetch;
+  const w = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: withdrawn, managed: [], force: true });
+  assert.equal(w.moved, MAIN);
+});
+
+test("Claude Code: after a move to the front and a restart, no stale 'restart to move' comes back (Codex review)", async () => {
+  const { dir, file } = claudeHome(ours);
+  cc.writeOwnership(dir, { file, baseUrl: MAIN, key: KEY });
+  assert.equal((await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: MAIN }, fetchImpl: named, managed: [] })).moved, FRONT);
+  // Restarted on the front; seen as foreign now, the API names main and still lists the front.
+  const foreign = (async () => json({ urls: { api: MAIN, gateway: MAIN, fronts: [FRONT] } })) as typeof fetch;
+  const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: foreign, managed: [], force: true });
+  assert.equal(r.said, "");
+  const again = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: foreign, managed: [], now: Date.now() + 1000 });
+  assert.doesNotMatch(again.said, /takes effect at the next Claude Code start/);
 });
 
 test("Claude Code: a legacy install moves only on clear evidence", async () => {

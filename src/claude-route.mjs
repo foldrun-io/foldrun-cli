@@ -192,11 +192,17 @@ export async function checkClaudeRoute(o) {
   const notice = answer.notice && typeof answer.notice.message === "string" ? answer.notice : null;
   const want = originOf(answer.urls?.gateway ?? answer.urls?.api);
   const named = new Set([answer.urls?.gateway, answer.urls?.api, ...(Array.isArray(answer.urls?.fronts) ? answer.urls.fronts : [])].map(originOf).filter(Boolean));
-  // On a front, stay on one: never moved back to the main address (header).
-  const onFront = !!g && handed !== g.main && g.members.includes(handed);
+  // On a front the API still names, stay on it: never moved back to the
+  // main address (header). A front the API no longer names is left as
+  // before (Codex review: a withdrawn front must not trap a setting).
+  const onFront = !!g && handed !== g.main && g.members.includes(handed) && named.has(handed);
   const toMain = !!g && want === g.main;
   if (!want || want === handed || !named.has(want) || !approved(handed, want) || (onFront && toMain)) {
-    note({ ok: true, from: handed, notice, ...(want === handed ? {} : last?.moved ? { moved: last.moved } : {}) });
+    // A pending move is kept only while it still belongs to this address
+    // and leads elsewhere (Codex review: no "restart to move" to where
+    // Claude Code already is).
+    const stillPending = last?.moved && last.from === handed && last.moved !== handed;
+    note({ ok: true, from: handed, notice, ...(want === handed ? {} : stillPending ? { moved: last.moved } : {}) });
     return { said: want === handed ? "" : pending, notice };
   }
   const moved = moveSettings({ ...o, from: handed, to: want, now, handedKey, handedApiKey: !!o.env.ANTHROPIC_API_KEY });
