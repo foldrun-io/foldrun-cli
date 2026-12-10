@@ -4229,7 +4229,7 @@ export function billingRefusalHint(body) {
     extra_usage_unfunded: "add credit with `foldrun billing top-up <usd>`; extra usage is paid from your balance",
     pay_as_you_go_off: "turn it on with `foldrun billing pay-as-you-go on` (`--limit <usd>` caps a month), or choose a plan: `foldrun billing plans`",
     model_not_in_plan: "choose a model the plan covers, or `foldrun billing extra-usage on --limit <usd>` to pay for this one from your balance",
-    wallet_only_unfunded: "it is paid from wallet top-ups, not your plan's credit: `foldrun billing top-up <usd>` (from $5), or Billing in the dashboard",
+    wallet_only_unfunded: "it is paid from wallet top-ups, not your plan's credit: `foldrun billing top-up <usd>`, or Billing in the dashboard",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
   const h = /** @type {Record<string, string>} */ (hints)[code];
@@ -11415,15 +11415,19 @@ async function billingCmd(flags) {
   // Which pot pays what (FOL-753 M3): plan credit pays Claude, top-ups pay
   // the rest; an older platform, or the older rule, sends null.
   const claudeOnly = body.paysFrom && Array.isArray(body.paysFrom.plan);
+  // The top-ups' own balance when the platform sends it (the wallet's total
+  // holds grants too; Codex review).
+  const topped = claudeOnly && typeof body.paysFrom.toppedUpUsd === "number" ? body.paysFrom.toppedUpUsd : balance;
+  const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${usd(body.paysFrom.minTopUpUsd)})` : "";
   if (credit) {
     console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${claudeOnly ? "pays for Claude · " : ""}${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
-    console.log(`    topped up ${usd(balance)} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models; Claude past the plan with pay as you go on" : "· spent after the plan credit, with pay as you go on")}`);
+    console.log(`    topped up ${usd(topped)} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models; Claude past the plan with pay as you go on" : "· spent after the plan credit, with pay as you go on")}`);
   } else if (claudeOnly) {
-    console.log(`    topped up ${usd(balance)} ${c.dim("· pays for tools, cloud runs, storage and models other than Claude")}`);
+    console.log(`    topped up ${usd(topped)} ${c.dim("· pays for tools, cloud runs, storage and models other than Claude")}`);
   }
   // The easy way to add money, always beside the wallet (owner, 10 Dec 2026:
   // "we should see the wallet and an easy way to top up").
-  if (body.enabled) console.log(`    ${c.dim("top up:")} ${c.cyan("foldrun billing top-up <usd>")} ${c.dim(`(from $5) · or ${String(appFor(url)).replace(/\/+$/, "")}/dashboard/billing`)}`);
+  if (body.enabled) console.log(`    ${c.dim("top up:")} ${c.cyan("foldrun billing top-up <usd>")} ${c.dim(`${least ? `${least.trim()} · ` : ""}or ${String(appFor(url)).replace(/\/+$/, "")}/dashboard/billing`)}`);
   if (body.enabled) {
     const e = sub?.entitlement;
     if (p) {
@@ -11435,13 +11439,13 @@ async function billingCmd(flags) {
       if (typeof sub.allowance?.storageGb === "number") console.log(`    storage ${sub.allowance.storageGb} GB included ${c.dim("· beyond it, by the GB-month")}`);
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent` : "";
-      console.log(`    extra usage ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a period` : " · no cap beyond the balance"}${spent}` : c.dim("off — past the allowance new work waits for the reset")}`);
+      console.log(`    extra usage ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a period` : " · no cap beyond the balance"}${spent}` : c.dim(claudeOnly ? "off — past the plan's credit Claude waits for the reset; tools, cloud runs and other models run from top-ups" : "off — past the allowance new work waits for the reset")}`);
     } else if (e?.kind === "active" && e.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): pay as you go for everything.
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent this month` : "";
       console.log(`  ${c.green("●")} pay as you go ${c.dim("— no plan, your wallet pays for models, compute and tools")}`);
-      console.log(`    ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a month` : " · no cap beyond the balance"}${spent}` : c.amber("off — nothing new runs until foldrun billing pay-as-you-go on, or a plan")}`);
+      console.log(`    ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a month` : " · no cap beyond the balance"}${spent}` : (claudeOnly ? c.amber("off — Claude waits for foldrun billing pay-as-you-go on, or a plan; tools, cloud runs and other models run from top-ups") : c.amber("off — nothing new runs until foldrun billing pay-as-you-go on, or a plan"))}`);
     } else if (e?.kind === "none") {
       console.log(`  ${c.amber("!")} no active subscription ${c.dim("— new work is refused until one starts: foldrun billing plan pro")}`);
     }
