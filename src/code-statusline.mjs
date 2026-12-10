@@ -179,8 +179,8 @@ export function planField(u, wallet = null) {
     // Rounded down: never more than there is.
     const left = rate ? `${Math.floor(total * rate + 1e-9).toLocaleString("en-US")} credits left` : `$${total.toFixed(2)} left`;
     // On the wallet alone with pay as you go off, nothing paid runs: said first (Codex).
-    // The wallet alone at its monthly limit (or no money free) stops too (Codex).
-    const off = !name && wallet ? (wallet.paygOff === true ? "pay as you go off" : wallet.walletOnly === true && wallet.payg === false ? "limit reached" : "") : "";
+    // The wallet alone with pay as you go off: said. Any other limit there is admission's to say, not the box's (Codex).
+    const off = !name && wallet && wallet.paygOff === true ? "pay as you go off" : "";
     return [name, off, noRoom, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : ""].filter(Boolean).join(" · ");
   }
   if (!name && !top && creditPct === null) return null;

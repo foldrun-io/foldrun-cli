@@ -4814,8 +4814,9 @@ export function sessionBoxRows(s, o) {
   const label = all[0] ? (s.shared ? all[0] : clipCells(all[0], Math.max(16, Math.floor((boxWidth(o.cols) - 4) / 3)))) : null;
   const rest = [...(label ? [label] : []), ...all.slice(1).filter(money).reverse(), ...all.slice(1).filter((f) => !money(f))];
   // Another team's shared project: that team pays, so this account's plan and credits are not shown under it (Codex).
+  // (A key session cannot switch teams, so an unknown own account is the key's own: shown.)
   const own = typeof s.account?.pinned?.account === "string" && s.account.pinned.account ? s.account.pinned.account : null;
-  const plan = typeof s.planUse === "string" && s.planUse && !(s.shared && (own === null || s.shared.account !== own)) ? s.planUse : null;
+  const plan = typeof s.planUse === "string" && s.planUse && !(s.shared && own !== null && s.shared.account !== own) ? s.planUse : null;
   const fields = s.shared
     ? [...rest, ...(plan ? [plan] : [])]
     : [
@@ -24569,7 +24570,9 @@ function walletOfPlanRead(/** @type {any} */ got) {
   if (got?.entitlement?.kind === "exempt") return null;
   // The wallet alone (no plan, or an ended plan's record beside a wallet-only account): it pays only with pay as you
   // go on; off, every paid turn waits, and the box says so (Codex).
-  const walletOnly = got?.extraUsage?.wallet === true || !got?.plan || !got?.allowance;
+  // Wallet-only only as the platform says it (extraUsage.wallet), never from a missing plan: no subscription is not a
+  // wallet limit (Codex).
+  const walletOnly = got?.extraUsage?.wallet === true;
   const off = walletOnly && got?.extraUsage && typeof got.extraUsage === "object" && got.extraUsage.on !== true;
   return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, creditsPerUsd: w.creditsPerUsd, ...(off ? { paygOff: true } : {}), ...(walletOnly ? { walletOnly: true } : {}) } : null;
 }
