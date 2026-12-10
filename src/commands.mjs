@@ -24547,7 +24547,8 @@ async function planUseOf(s) {
     if (seq !== s.planUseSeq) return;
     const was = s.planUse;
     s.planWallet = wallet && typeof wallet === "object" && wallet.enabled !== false ? { totalUsd: wallet.totalUsd, creditsPerUsd: wallet.creditsPerUsd } : null;
-    s.planUse = plan && room ? planField({ credits: { plan: { name: planTitle(plan.plan).slice(0, 20) }, allowance: room } }, s.planWallet) : null;
+    // No plan: an account on its wallet alone still sees what is left (Codex).
+    s.planUse = plan && room ? planField({ credits: { plan: { name: planTitle(plan.plan).slice(0, 20) }, allowance: room } }, s.planWallet) : planField({}, s.planWallet);
     if (s.planUse !== was) s.boxRefresh?.();
   } catch (err) {
     // No plan here, said for certain: the field goes (Codex). Anything else (not reachable now): kept as it was.
@@ -24597,9 +24598,13 @@ async function codingPlanRead(/** @type {any} */ s, fresh = false) {
   const plan = got?.plan && typeof got.plan === "object" ? got.plan : null;
   const room = got?.allowance && typeof got.allowance === "object" ? got.allowance : null;
   if (!plan || !room) {
-    // A plan that ended: its name goes from the turn line with it (Codex).
+    // A plan that ended: its name goes from the turn line with it (Codex). The wallet alone stays (Codex).
     if (s.onPlan) s.planLabel = null;
-    if (mine()) s.planUse = null;
+    if (mine()) {
+      const was = s.planUse;
+      s.planUse = planField({}, s.planWallet ?? null);
+      if (s.planUse !== was) s.boxRefresh?.();
+    }
     s.codingPlan = null;
     s.onPlan = false;
     return null;

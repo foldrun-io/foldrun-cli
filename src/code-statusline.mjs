@@ -149,8 +149,9 @@ export function boxLayout(o) {
 /**
  * The plan's use as one field, from GET /v1/billing/coding-plan, and with GET /v1/billing's wallet when it was read:
  * "Pro · 12,400 credits left · weekly cap 40%" — the plan, what the wallet may still spend (its top-ups and the plan's
- * credit, in credits where the platform sets a rate), each cap that holds the plan's credit, and "limit reached" when
- * there is no room. Without the wallet (a project-scoped member is not shown it, an older platform): "plan Pro · credit
+ * credit, in credits where the platform sets a rate), each cap that holds the plan's credit, and "limit reached" first
+ * when there is no room ("plan used up · pay as you go" when the wallet carries on). An account on its wallet alone:
+ * "1,240 credits left". Without the wallet (a project-scoped member is not shown it, an older platform): "plan Pro · credit
  * 7% used", else "plan Pro · month 42% used", the window nearest its limit. Null when the platform said nothing.
  * @param {any} u
  * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown } | null} [wallet]
@@ -168,13 +169,15 @@ export function planField(u, wallet = null) {
   const top = creditPct === null ? windows.sort((/** @type {any} */ a, /** @type {any} */ b) => b.usedPct - a.usedPct)[0] : null;
   const total = wallet && typeof wallet.totalUsd === "number" && Number.isFinite(wallet.totalUsd) ? Math.max(0, wallet.totalUsd) : null;
   const rate = wallet && typeof wallet.creditsPerUsd === "number" && wallet.creditsPerUsd > 0 ? wallet.creditsPerUsd : null;
-  const noRoom = cr?.allowance && cr.allowance.room === false && cr.allowance.extraUsage !== true ? "limit reached" : "";
+  // No room left in the plan: said first, so a narrow box never cuts it off (Codex). With pay as you go on, the
+  // wallet may still pay — said as that, not as a stop and not as nothing (Codex).
+  const noRoom = cr?.allowance && cr.allowance.room === false ? (cr.allowance.extraUsage === true ? "plan used up · pay as you go" : "limit reached") : "";
   if (total !== null) {
     // Rounded down: never more than there is.
     const left = rate ? `${Math.floor(total * rate + 1e-9).toLocaleString("en-US")} credits left` : `$${total.toFixed(2)} left`;
-    return [name, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : "", noRoom].filter(Boolean).join(" · ");
+    return [name, noRoom, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : ""].filter(Boolean).join(" · ");
   }
   if (!name && !top && creditPct === null) return null;
   const used = creditPct !== null ? `credit ${pct(creditPct)}% used` : top ? `${top.name} ${pct(top.usedPct)}% used` : "";
-  return [name ? `plan ${name}` : "plan", used, ...caps, noRoom].filter(Boolean).join(" · ");
+  return [name ? `plan ${name}` : "plan", noRoom, used, ...caps].filter(Boolean).join(" · ");
 }
