@@ -231,6 +231,26 @@ test("the storage a plan includes is a line in `billing` and `billing plans` (27
   assert.doesNotMatch(o.out, /GB included/);
 });
 
+test("with a plan credit, `billing` prints each cap below it (FOL-776 slice 2), and no line for a window that is not capped", async () => {
+  const live = { plan: "pro", status: "active", renew: true, periodEnd: "2026-12-20T00:00:00Z" };
+  const s = await serve({
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 5, entries: [] }),
+    "/v1/billing/coding-plan": () => ({
+      prices: { starter: 10, pro: 25, max: 125 }, available: { starter: true, pro: true, max: true }, balanceUsd: 5, plan: live,
+      allowance: { windows: [{ name: "month", usedPct: 30, resetsAt: "2026-12-20T00:00:00Z" }, { name: "week", usedPct: 80, resetsAt: "2026-12-14T00:00:00Z", capped: true }], credit: { usd: 500, usedUsd: 150, leftUsd: 350, endsAt: "2026-12-20T00:00:00Z" } },
+      extraUsage: { on: false, capUsd: null }, entitlement: { kind: "active", source: "subscription", plan: "pro" },
+    }),
+  });
+  const a = await at(s.url, "billing");
+  const p = await at(s.url, "billing", "plans");
+  s.close();
+  assert.equal(a.code, 0, a.out);
+  assert.match(a.out, /weekly cap 80% used · resets 2026-12-14/);
+  assert.match(p.out, /weekly cap\s+80% used · resets 2026-12-14 00:00 UTC/);
+  assert.doesNotMatch(p.out, /monthly cap/);
+  assert.doesNotMatch(a.out, /monthly cap/, "the month is the credit itself here: no second line");
+});
+
 test("a wallet-only account (FOL-385): billing and billing plans say it pays as it goes, and pay-as-you-go speaks of a month", async () => {
   const wallet = { kind: "active", plan: "wallet", source: "wallet", paidThrough: null, renews: false };
   const base = { prices: { starter: 10, pro: 25, max: 120 }, available: { starter: true, pro: true, max: true }, balanceUsd: 20, plan: null, allowance: null, entitlement: wallet };
