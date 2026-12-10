@@ -11473,7 +11473,7 @@ async function billingCmd(flags) {
   console.log();
   // A line's amount in credits where the rate is sent (a tenth kept under
   // ten, so a small charge does not read as nothing; Codex r4).
-  const row = (/** @type {number} */ n) => (rate ? moneyAt(Math.abs(n), rate, { tenths: true }) : fmtUsd(Math.abs(n), 4));
+  const row = (/** @type {number} */ n) => (rate ? (n !== 0 && Math.abs(n * rate) < 0.05 ? "<0.1 credit" : moneyAt(Math.abs(n), rate, { tenths: true })) : fmtUsd(Math.abs(n), 4));
   const w = {
     when: Math.max(...recent.map((e) => when(e.t).length)),
     kind: Math.max(...recent.map((e) => String(e.kind).length)),
