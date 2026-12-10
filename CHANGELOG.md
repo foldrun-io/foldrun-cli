@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.6.2] — 2026-12-10
+
+### fix
+
+- the status line keeps Claude Code on the Iran front when the front is silent and the main address answers ([3bf0095](https://github.com/foldrun-io/foldrun-cli/commit/3bf0095))
+
 ## [54.6.1] — 2026-12-10
 
 ### docs
