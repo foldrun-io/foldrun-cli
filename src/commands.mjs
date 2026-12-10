@@ -11440,6 +11440,10 @@ async function billingCmd(flags) {
       for (const w of (credit ? [] : sub.allowance?.windows ?? []).filter((/** @type {any} */ w) => w.usedPct != null)) {
         console.log(`    ${w.name === "month" ? "this month" : "this week"} ${w.usedPct}% of the allowance used ${c.dim(`· resets ${String(w.resetsAt).slice(0, 10)}`)}`);
       }
+      // With a plan credit, the plan's caps below it (FOL-776 slice 2): a line each.
+      for (const w of (credit ? sub.allowance?.windows ?? [] : []).filter((/** @type {any} */ w) => w.capped && w.usedPct != null)) {
+        console.log(`    ${w.name === "month" ? "monthly" : "weekly"} cap ${w.usedPct}% used ${c.dim(`· resets ${String(w.resetsAt).slice(0, 10)}`)}`);
+      }
       // The storage the plan includes (27 Nov 2026); an older platform does not say.
       if (typeof sub.allowance?.storageGb === "number") console.log(`    storage ${sub.allowance.storageGb} GB included ${c.dim("· beyond it, by the GB-month")}`);
       const x = sub.extraUsage;
@@ -37927,6 +37931,10 @@ async function billingPlansCmd(verb, arg, flags) {
       if (pc && typeof pc.usd === "number") console.log(`  ${pad("plan credit", 14)} ${usd(pc.leftUsd)} left of ${usd(pc.usd)} ${c.dim(`· ${usd(pc.usedUsd)} spent · unused credit ends ${String(pc.endsAt).slice(0, 10)}`)}`);
       for (const w of pc && typeof pc.usd === "number" ? [] : sub.allowance?.windows ?? []) {
         console.log(`  ${pad(w.name === "month" ? "this month" : "this week", 14)} ${w.usedPct == null ? c.dim("counted, no limit") : `${w.usedPct}% used`} ${c.dim(`· resets ${String(w.resetsAt).slice(0, 16).replace("T", " ")} UTC`)}`);
+      }
+      // The plan's caps below its credit (FOL-776 slice 2).
+      for (const w of pc && typeof pc.usd === "number" ? (sub.allowance?.windows ?? []).filter((/** @type {any} */ w) => w.capped && w.usedPct != null) : []) {
+        console.log(`  ${pad(w.name === "month" ? "monthly cap" : "weekly cap", 14)} ${w.usedPct}% used ${c.dim(`· resets ${String(w.resetsAt).slice(0, 16).replace("T", " ")} UTC`)}`);
       }
       if (typeof sub.allowance?.storageGb === "number") console.log(`  ${pad("storage", 14)} ${sub.allowance.storageGb} GB included ${c.dim("· beyond it, by the GB-month")}`);
       const x = sub.extraUsage;
