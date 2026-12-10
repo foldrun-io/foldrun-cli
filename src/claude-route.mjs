@@ -191,7 +191,10 @@ export async function checkClaudeRoute(o) {
   const g = groupOf(apiOf(handed));
   // A dashboard address is asked of its API first: the dashboard is not a gateway (Codex review).
   const first = apiOf(handed);
-  const answer = /** @type {any} */ ((await askVersion(doFetch, first, 3)) ?? (first !== handed ? await askVersion(doFetch, handed, 3) : null) ?? (g && g.main !== first ? await askVersion(doFetch, g.main, 3) : null));
+  // Any answer that is not one (a 200 of false, 0 or "") is silence: the next address is asked (Codex review).
+  let answer = /** @type {any} */ (await askVersion(doFetch, first, 3));
+  if (!answer && first !== handed) answer = /** @type {any} */ (await askVersion(doFetch, handed, 3));
+  if (!answer && g && g.main !== first) answer = /** @type {any} */ (await askVersion(doFetch, g.main, 3));
   if (!answer) {
     note({ ok: false, from: handed });
     return { said: pending };

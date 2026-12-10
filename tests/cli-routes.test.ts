@@ -259,6 +259,11 @@ test("Claude Code: from a front that does not answer, a move to another listed f
     const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: oldFront }, fetchImpl: doFetch, managed: [], force: true });
     assert.equal(r.moved, newFront);
     assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).env.ANTHROPIC_BASE_URL, newFront);
+    // A 200 whose body is no answer (false) is silence too: the main address is still asked (Codex review).
+    const h2 = claudeHome({ ...ours, env: { ...ours.env, ANTHROPIC_BASE_URL: oldFront } });
+    cc.writeOwnership(h2.dir, { file: h2.file, baseUrl: oldFront, key: KEY });
+    const falsy = (async (url: string | URL) => (String(url).startsWith(oldFront) ? json(false) : json({ urls: { api: newFront, gateway: newFront, fronts: [newFront] } }))) as typeof fetch;
+    assert.equal((await cc.checkClaudeRoute({ ...h2, env: { ANTHROPIC_BASE_URL: oldFront }, fetchImpl: falsy, managed: [], force: true })).moved, newFront);
   } finally {
     if (prev === undefined) delete process.env.FOLDRUN_TEST_FRONTS;
     else process.env.FOLDRUN_TEST_FRONTS = prev;
