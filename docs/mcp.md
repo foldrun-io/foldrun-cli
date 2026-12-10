@@ -80,8 +80,8 @@ claude mcp add --transport http foldrun https://<your platform>/v1/mcp \
   --header "Authorization: Bearer fr_api_..."
 ```
 
-**MCP** shows this install's
-address and the same lines.
+**Connected apps** (under *In* in the team sidebar) shows this install's
+address and the same lines, above the apps already connected.
 
 ## Connected apps
 
