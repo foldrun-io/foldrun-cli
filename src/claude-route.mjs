@@ -19,6 +19,12 @@
 //   - the address Claude Code handed the status line is the file's (else a
 //     shell variable or managed settings set it, and they are not ours), and
 //     no managed-settings file sets it;
+//   - never off a front onto the main address (10 Dec 2026, a tester in
+//     Iran: with a VPN on, /v1/version saw a foreign caller and named the
+//     main address; the line moved Claude Code there, and with the VPN off
+//     every call froze, "gateway not reachable"). A front works from
+//     anywhere, so leaving one gains nothing; a move from one listed front
+//     to another (the owner's front-change procedure, step 3) still happens;
 //   - the file did not change while we looked: one writer at a time (a lock
 //     file), read fresh under the lock, the whole text compared, written to
 //     an owner-only temp file and renamed. Any doubt: skipped.
@@ -186,7 +192,10 @@ export async function checkClaudeRoute(o) {
   const notice = answer.notice && typeof answer.notice.message === "string" ? answer.notice : null;
   const want = originOf(answer.urls?.gateway ?? answer.urls?.api);
   const named = new Set([answer.urls?.gateway, answer.urls?.api, ...(Array.isArray(answer.urls?.fronts) ? answer.urls.fronts : [])].map(originOf).filter(Boolean));
-  if (!want || want === handed || !named.has(want) || !approved(handed, want)) {
+  // On a front, stay on one: never moved back to the main address (header).
+  const onFront = !!g && handed !== g.main && g.members.includes(handed);
+  const toMain = !!g && want === g.main;
+  if (!want || want === handed || !named.has(want) || !approved(handed, want) || (onFront && toMain)) {
     note({ ok: true, from: handed, notice, ...(want === handed ? {} : last?.moved ? { moved: last.moved } : {}) });
     return { said: want === handed ? "" : pending, notice };
   }
