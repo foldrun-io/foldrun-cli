@@ -12,6 +12,17 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.5.0] — 2026-12-10
+
+### billing
+
+- Codex round 5 — no nonzero amount shown as 0; tests free of the local credits rate ([cbdbd2a](https://github.com/foldrun-io/foldrun-cli/commit/cbdbd2a))
+- Codex round 4 — one credits rate, tenths under ten, ledger rows in credits ([ce42e35](https://github.com/foldrun-io/foldrun-cli/commit/ce42e35))
+- Codex round 3, and amounts in credits ([19e5ef5](https://github.com/foldrun-io/foldrun-cli/commit/19e5ef5))
+- Codex round 2 on the Claude-only payer rule ([e64d95b](https://github.com/foldrun-io/foldrun-cli/commit/e64d95b))
+- Codex review fixes on the Claude-only payer rule ([f9b718b](https://github.com/foldrun-io/foldrun-cli/commit/f9b718b))
+- say which pot pays what, and always show how to top up beside the wallet ([169b57e](https://github.com/foldrun-io/foldrun-cli/commit/169b57e))
+
 ## [54.4.1] — 2026-12-10
 
 ### docs
