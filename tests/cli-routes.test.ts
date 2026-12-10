@@ -221,6 +221,15 @@ test("Claude Code: a setting on the front is never moved back to the main addres
   assert.equal(w.moved, MAIN);
 });
 
+test("Claude Code: a front that does not answer from here is left for the main address that does (Codex review)", async () => {
+  const onFront = { ...ours, env: { ...ours.env, ANTHROPIC_BASE_URL: FRONT } };
+  const { dir, file } = claudeHome(onFront);
+  cc.writeOwnership(dir, { file, baseUrl: FRONT, key: KEY });
+  const mainOnly = (async (url: string | URL) => (String(url).startsWith(FRONT) ? Promise.reject(new Error("timeout")) : json({ urls: { api: MAIN, gateway: MAIN, fronts: [FRONT] } }))) as typeof fetch;
+  const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: mainOnly, managed: [], force: true });
+  assert.equal(r.moved, MAIN);
+});
+
 test("Claude Code: after a move to the front and a restart, no stale 'restart to move' comes back (Codex review)", async () => {
   const { dir, file } = claudeHome(ours);
   cc.writeOwnership(dir, { file, baseUrl: MAIN, key: KEY });
