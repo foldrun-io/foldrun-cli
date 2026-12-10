@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.6.1] — 2026-12-10
+
+### docs
+
+- sync the bundled docs (cli.md) ([93bdbec](https://github.com/foldrun-io/foldrun-cli/commit/93bdbec))
+
 ## [54.6.0] — 2026-12-10
 
 - feat(billing): billing and billing plans show the plan's weekly or monthly cap below its credit (FOL-776 slice 2) ([de3b40c](https://github.com/foldrun-io/foldrun-cli/commit/de3b40c))
