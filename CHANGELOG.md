@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.5.1] — 2026-12-10
+
+### fix
+
+- stay on a listed front that answers from here, whatever fronts the API lists (Codex review: a caller abroad is sent none) ([a97c0ed](https://github.com/foldrun-io/foldrun-cli/commit/a97c0ed))
+- hold to the front only when it answered itself (Codex review) ([b3e604b](https://github.com/foldrun-io/foldrun-cli/commit/b3e604b))
+- a withdrawn front is still left; no stale restart notice (Codex review) ([8f43f44](https://github.com/foldrun-io/foldrun-cli/commit/8f43f44))
+- the status line never moves Claude Code off the Iran front back to the main address ([30fd4dd](https://github.com/foldrun-io/foldrun-cli/commit/30fd4dd))
+
 ## [54.5.0] — 2026-12-10
 
 ### billing
