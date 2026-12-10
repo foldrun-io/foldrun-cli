@@ -416,7 +416,10 @@ test("planField with the wallet: the plan, the credits left (rounded down), each
   const week = { name: "week", usedPct: 40, capped: true };
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [week, { name: "month", usedPct: 4 }], credit } } }, wallet), "Pro · 12,400 credits left · weekly cap 40%", "the month is the credit's, not a cap");
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ ...week, usedPct: 100 }], credit, room: false } } }, wallet), "Pro · limit reached · 12,400 credits left · weekly cap 100%");
-  assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [{ ...week, usedPct: 100 }], credit, room: false, extraUsage: true } } }, wallet), "Pro · plan used up · pay as you go · 12,400 credits left · weekly cap 100%", "the wallet may carry on: not a stop, not nothing");
+  const paid = { credits: { plan: { name: "Pro" }, allowance: { windows: [{ ...week, usedPct: 100 }], credit, room: false, extraUsage: true } } };
+  assert.equal(planField(paid, { ...wallet, payg: true }), "Pro · plan used up · pay as you go · 12,400 credits left · weekly cap 100%", "the wallet will carry on");
+  assert.equal(planField(paid, { ...wallet, payg: false }), "Pro · limit reached · 12,400 credits left · weekly cap 100%", "the switch is on, but it would not pay (its limit, no money): a stop (Codex)");
+  assert.equal(planField(paid, null), "plan Pro · plan used up · credit 4% used · weekly cap 100%", "not known whether it would pay: said as used up only");
   // No rate: dollars. No wallet total (a project-scoped member): the plan alone, as before, with its caps.
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [], credit } } }, { totalUsd: 12.5, creditsPerUsd: null }), "Pro · $12.50 left");
   assert.equal(planField({ credits: { plan: { name: "Pro" }, allowance: { windows: [week], credit } } }, { creditsPerUsd: 100 }), "plan Pro · credit 4% used · weekly cap 40%");

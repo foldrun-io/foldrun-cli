@@ -24539,14 +24539,12 @@ async function planUseOf(s) {
   try {
     // As the session's own account: another sign-in under this profile meanwhile is not read here (Codex).
     // Quiet: a sign-in renewed by this read says nothing over the prompt (Codex).
-    const asMe = { ...pinnedFlags(s.flags ?? {}, s.account), quiet: true };
-    // The wallet beside it, for what is left in credits: not offered or not answered, the field says the plan alone.
-    const [got, wallet] = await Promise.all([remoteCall(s.url, asMe, "/v1/billing/coding-plan"), remoteCall(s.url, asMe, "/v1/billing").catch(() => null)]);
+    const got = await remoteCall(s.url, { ...pinnedFlags(s.flags ?? {}, s.account), quiet: true }, "/v1/billing/coding-plan");
     const plan = got?.plan && typeof got.plan === "object" ? got.plan : null;
     const room = got?.allowance && typeof got.allowance === "object" ? got.allowance : null;
     if (seq !== s.planUseSeq) return;
     const was = s.planUse;
-    s.planWallet = wallet && typeof wallet === "object" && wallet.enabled !== false ? { totalUsd: wallet.totalUsd, creditsPerUsd: wallet.creditsPerUsd } : null;
+    s.planWallet = walletOfPlanRead(got);
     // No plan: an account on its wallet alone still sees what is left (Codex).
     s.planUse = plan && room ? planField({ credits: { plan: { name: planTitle(plan.plan).slice(0, 20) }, allowance: room } }, s.planWallet) : planField({}, s.planWallet);
     if (s.planUse !== was) s.boxRefresh?.();
@@ -24560,6 +24558,12 @@ async function planUseOf(s) {
     s.planUseAt = Date.now();
     s.planUseReading = false;
   }
+}
+
+/** The wallet figures GET /v1/billing/coding-plan carries for the session box (totalUsd, payg, creditsPerUsd), or null. */
+function walletOfPlanRead(/** @type {any} */ got) {
+  const w = got?.wallet;
+  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, creditsPerUsd: w.creditsPerUsd } : null;
 }
 
 async function codingPlanRead(/** @type {any} */ s, fresh = false) {
@@ -24592,6 +24596,8 @@ async function codingPlanRead(/** @type {any} */ s, fresh = false) {
     return fresh ? undefined : s.codingPlan ?? null;
   }
   s.planReadAt = Date.now();
+  // The wallet in this same answer (an account-wide caller): never an older read's, which may hold an ended plan's credit (Codex).
+  s.planWallet = walletOfPlanRead(got);
   // The one decision every door asks (23 Nov 2026): none means new work is
   // refused 402 subscription_required, whatever the wallet holds.
   s.entitlement = got?.entitlement && typeof got.entitlement === "object" ? got.entitlement : null;
