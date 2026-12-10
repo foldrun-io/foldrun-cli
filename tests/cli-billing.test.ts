@@ -297,6 +297,19 @@ test("billing shows the plan's credit in the wallet as money (FOL-585): the wall
   assert.doesNotMatch(r.out, /of the allowance used/);
 });
 
+test("billing says which pot pays what once plan credit pays Claude only, and always shows how to top up (FOL-753 M3; owner, 10 Dec 2026)", async () => {
+  const s = await serve({
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 7, entries: [], paysFrom: { plan: ["claude"], topUps: ["tools", "compute", "network", "storage", "other-models"], paygMeans: "claude-past-plan" }, planCredit: { plan: "pro", usd: 500, usedUsd: 10, leftUsd: 490, endsAt: "2027-01-01T00:00:00Z", nextUsd: 500 }, totalUsd: 497 }),
+    "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: {}, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
+  });
+  const r = await at(s.url, "billing");
+  s.close();
+  assert.match(r.out, /wallet \$497\.00/);
+  assert.match(r.out, /pays for Claude/);
+  assert.match(r.out, /topped up \$7\.00 · pays for tools, cloud runs/);
+  assert.match(r.out, /top up: foldrun billing top-up <usd> \(from \$5\) · or .*\/dashboard\/billing/);
+});
+
 test("billing takes /v1/billing's own plan credit and total over adding them up (FOL-585, Codex)", async () => {
   const s = await serve({
     // The platform's total (it may know what the CLI does not, e.g. a credit
@@ -329,7 +342,7 @@ test("billing wallet and billing plans show the plan's credit as money (FOL-585)
 
 test("wallet_only_unfunded (10 Dec 2026): a model paid from top-ups only points at a top-up, in either refusal shape", async () => {
   const { billingRefusalHint } = await import("../src/commands.mjs");
-  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups only.*foldrun billing top-up/);
+  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups, not your plan.*foldrun billing top-up/);
   assert.match(billingRefusalHint({ error: { code: "wallet_only_unfunded" } }), /foldrun billing top-up/);
 });
 

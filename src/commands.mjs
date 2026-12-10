@@ -4229,7 +4229,7 @@ export function billingRefusalHint(body) {
     extra_usage_unfunded: "add credit with `foldrun billing top-up <usd>`; extra usage is paid from your balance",
     pay_as_you_go_off: "turn it on with `foldrun billing pay-as-you-go on` (`--limit <usd>` caps a month), or choose a plan: `foldrun billing plans`",
     model_not_in_plan: "choose a model the plan covers, or `foldrun billing extra-usage on --limit <usd>` to pay for this one from your balance",
-    wallet_only_unfunded: "this model is paid from wallet top-ups only, never your plan: `foldrun billing top-up <usd>`",
+    wallet_only_unfunded: "it is paid from wallet top-ups, not your plan's credit: `foldrun billing top-up <usd>` (from $5), or Billing in the dashboard",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
   const h = /** @type {Record<string, string>} */ (hints)[code];
@@ -11412,10 +11412,18 @@ async function billingCmd(flags) {
   const credit = body.planCredit && typeof body.planCredit.usd === "number" ? body.planCredit : p && sub?.allowance?.credit && typeof sub.allowance.credit.usd === "number" ? sub.allowance.credit : null;
   const wallet = typeof body.totalUsd === "number" ? body.totalUsd : balance + (credit ? credit.leftUsd : 0);
   console.log(`\n  ${wallet > 0 ? c.green("✓") : c.red("✗")} wallet ${c.bold(fmtUsd(wallet, 2))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
+  // Which pot pays what (FOL-753 M3): plan credit pays Claude, top-ups pay
+  // the rest; an older platform, or the older rule, sends null.
+  const claudeOnly = body.paysFrom && Array.isArray(body.paysFrom.plan);
   if (credit) {
-    console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
-    console.log(`    topped up ${usd(balance)} ${c.dim("· spent after the plan credit, with pay as you go on")}`);
+    console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${claudeOnly ? "pays for Claude · " : ""}${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
+    console.log(`    topped up ${usd(balance)} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models; Claude past the plan with pay as you go on" : "· spent after the plan credit, with pay as you go on")}`);
+  } else if (claudeOnly) {
+    console.log(`    topped up ${usd(balance)} ${c.dim("· pays for tools, cloud runs, storage and models other than Claude")}`);
   }
+  // The easy way to add money, always beside the wallet (owner, 10 Dec 2026:
+  // "we should see the wallet and an easy way to top up").
+  if (body.enabled) console.log(`    ${c.dim("top up:")} ${c.cyan("foldrun billing top-up <usd>")} ${c.dim(`(from $5) · or ${String(appFor(url)).replace(/\/+$/, "")}/dashboard/billing`)}`);
   if (body.enabled) {
     const e = sub?.entitlement;
     if (p) {
