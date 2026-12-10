@@ -4229,7 +4229,7 @@ export function billingRefusalHint(body) {
     extra_usage_unfunded: "add credit with `foldrun billing top-up <usd>`; extra usage is paid from your balance",
     pay_as_you_go_off: "turn it on with `foldrun billing pay-as-you-go on` (`--limit <usd>` caps a month), or choose a plan: `foldrun billing plans`",
     model_not_in_plan: "choose a model the plan covers, or `foldrun billing extra-usage on --limit <usd>` to pay for this one from your balance",
-    wallet_only_unfunded: "this model is paid from wallet top-ups only, never your plan: `foldrun billing top-up <usd>`",
+    wallet_only_unfunded: "it is paid from wallet top-ups, not your plan's credit: `foldrun billing top-up <usd>`, or Billing in the dashboard",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
   const h = /** @type {Record<string, string>} */ (hints)[code];
@@ -11397,7 +11397,10 @@ async function billingCmd(flags) {
   const body = await remoteCall(url, flags, "/v1/billing");
   const balance = Number(body.balanceUsd ?? 0);
   const entries = body.entries ?? [];
-  const usd = (/** @type {unknown} */ n) => fmtUsd(Number(n ?? 0), 2);
+  // In credits where the platform sends its rate (owner, 3 Dec 2026: every
+  // surface shows credits, 1 credit = $0.01); an older platform: dollars.
+  const rate = typeof body.creditsPerUsd === "number" && body.creditsPerUsd > 0 ? body.creditsPerUsd : null;
+  const usd = (/** @type {unknown} */ n) => (rate ? moneyAt(Number(n ?? 0), rate) : fmtUsd(Number(n ?? 0), 2));
 
   // The subscription the account works under (23 Nov 2026), where the
   // platform sells one; a platform without it says nothing here.
@@ -11411,11 +11414,25 @@ async function billingCmd(flags) {
   // CLI does not; the plan's view is for an older platform that sends none.
   const credit = body.planCredit && typeof body.planCredit.usd === "number" ? body.planCredit : p && sub?.allowance?.credit && typeof sub.allowance.credit.usd === "number" ? sub.allowance.credit : null;
   const wallet = typeof body.totalUsd === "number" ? body.totalUsd : balance + (credit ? credit.leftUsd : 0);
-  console.log(`\n  ${wallet > 0 ? c.green("✓") : c.red("✗")} wallet ${c.bold(fmtUsd(wallet, 2))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
+  console.log(`\n  ${wallet > 0 ? c.green("✓") : c.red("✗")} wallet ${c.bold(usd(wallet))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
+  // Which pot pays what (FOL-753 M3): plan credit pays Claude, top-ups pay
+  // the rest; an older platform, or the older rule, sends null.
+  const claudeOnly = body.paysFrom && Array.isArray(body.paysFrom.plan);
+  // The top-ups' own balance when the platform sends it (the wallet's total
+  // holds grants too; Codex review).
+  const topped = claudeOnly ? (typeof body.paysFrom.toppedUpUsd === "number" ? body.paysFrom.toppedUpUsd : null) : balance;
+  const toppedText = topped === null ? "top-ups" : `topped up ${usd(topped)}`;
+  // `top-up` takes dollars; its least shown in both where credits are on.
+  const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${fmtUsd(body.paysFrom.minTopUpUsd, 2)}${rate ? ` = ${moneyAt(body.paysFrom.minTopUpUsd, rate)}` : ""})` : "";
   if (credit) {
-    console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
-    console.log(`    topped up ${usd(balance)} ${c.dim("· spent after the plan credit, with pay as you go on")}`);
+    console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${claudeOnly ? "pays for Claude · " : ""}${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
+    console.log(`    ${toppedText} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models; Claude past the plan with pay as you go on" : "· spent after the plan credit, with pay as you go on")}`);
+  } else if (claudeOnly) {
+    console.log(`    ${toppedText} ${c.dim("· pay for tools, cloud runs, storage and models other than Claude")}`);
   }
+  // The easy way to add money, always beside the wallet (owner, 10 Dec 2026:
+  // "we should see the wallet and an easy way to top up").
+  if (body.enabled) console.log(`    ${c.dim("top up:")} ${c.cyan("foldrun billing top-up <usd>")} ${c.dim(`${least ? `${least.trim()} · ` : ""}or ${String(appFor(url, flags)).replace(/\/+$/, "")}/dashboard/billing`)}`);
   if (body.enabled) {
     const e = sub?.entitlement;
     if (p) {
@@ -11427,13 +11444,13 @@ async function billingCmd(flags) {
       if (typeof sub.allowance?.storageGb === "number") console.log(`    storage ${sub.allowance.storageGb} GB included ${c.dim("· beyond it, by the GB-month")}`);
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent` : "";
-      console.log(`    extra usage ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a period` : " · no cap beyond the balance"}${spent}` : c.dim("off — past the allowance new work waits for the reset")}`);
+      console.log(`    extra usage ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a period` : " · no cap beyond the balance"}${spent}` : c.dim(claudeOnly ? "off — past the plan's credit Claude waits for the reset; tools, cloud runs and other models run from top-ups" : "off — past the allowance new work waits for the reset")}`);
     } else if (e?.kind === "active" && e.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): pay as you go for everything.
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent this month` : "";
       console.log(`  ${c.green("●")} pay as you go ${c.dim("— no plan, your wallet pays for models, compute and tools")}`);
-      console.log(`    ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a month` : " · no cap beyond the balance"}${spent}` : c.amber("off — nothing new runs until foldrun billing pay-as-you-go on, or a plan")}`);
+      console.log(`    ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a month` : " · no cap beyond the balance"}${spent}` : (claudeOnly ? c.amber("off — Claude waits for foldrun billing pay-as-you-go on, or a plan; tools, cloud runs and other models run from top-ups") : c.amber("off — nothing new runs until foldrun billing pay-as-you-go on, or a plan"))}`);
     } else if (e?.kind === "none") {
       console.log(`  ${c.amber("!")} no active subscription ${c.dim("— new work is refused until one starts: foldrun billing plan pro")}`);
     }
@@ -11454,10 +11471,13 @@ async function billingCmd(flags) {
   }
 
   console.log();
+  // A line's amount in credits where the rate is sent (a tenth kept under
+  // ten, so a small charge does not read as nothing; Codex r4).
+  const row = (/** @type {number} */ n) => (rate ? (n !== 0 && Math.abs(n * rate) < 0.05 ? "<0.1 credit" : moneyAt(Math.abs(n), rate, { tenths: true })) : fmtUsd(Math.abs(n), 4));
   const w = {
     when: Math.max(...recent.map((e) => when(e.t).length)),
     kind: Math.max(...recent.map((e) => String(e.kind).length)),
-    usd: Math.max(...recent.map((e) => fmtUsd(Number(e.usd ?? 0), 4).length)),
+    usd: Math.max(...recent.map((e) => row(Number(e.usd ?? 0)).length)),
   };
   for (const e of recent) {
     const usd = Number(e.usd ?? 0);
@@ -11466,7 +11486,7 @@ async function billingCmd(flags) {
     const about = e.flow ? `${e.workspace}/${e.flow}${e.runId ? c.dim(` ${e.runId}`) : ""}` : (e.note ?? "");
     console.log(
       `  ${usd < 0 ? c.red("−") : usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(pad(when(e.t), w.when))}  ${pad(e.kind ?? "", w.kind)}  ` +
-        `${pad(fmtUsd(Math.abs(usd), 4), w.usd)}  ${firstLine(about, 70)}`,
+        `${pad(row(usd), w.usd)}  ${firstLine(about, 70)}`,
     );
   }
   console.log(`\n  ${c.dim(`${entries.length} entr${entries.length === 1 ? "y" : "ies"} on the ledger — --limit <n> shows more of them`)}\n`);
