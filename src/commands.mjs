@@ -4229,6 +4229,7 @@ export function billingRefusalHint(body) {
     extra_usage_unfunded: "add credit with `foldrun billing top-up <usd>`; extra usage is paid from your balance",
     pay_as_you_go_off: "turn it on with `foldrun billing pay-as-you-go on` (`--limit <usd>` caps a month), or choose a plan: `foldrun billing plans`",
     model_not_in_plan: "choose a model the plan covers, or `foldrun billing extra-usage on --limit <usd>` to pay for this one from your balance",
+    wallet_only_unfunded: "this model is paid from wallet top-ups only, never your plan: `foldrun billing top-up <usd>`",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
   const h = /** @type {Record<string, string>} */ (hints)[code];
@@ -24295,7 +24296,7 @@ async function engineRoute(s, engineKey) {
 }
 
 
-function engineModelError(/** @type {unknown} */ err, s) {
+export function engineModelError(/** @type {unknown} */ err, s) {
   // A call the relay gave up on (FOL-402): it may have been done; the next one goes elsewhere.
   const stalled = s.modelRelay?.takeStall?.();
   if (stalled) return s.modelRelay.text(stalled);
@@ -24325,6 +24326,8 @@ function engineModelError(/** @type {unknown} */ err, s) {
     // The allowance ran out while the turn worked: what it did is in the conversation, so after the reset it carries on, not starts again (FOL-252).
     if (code === "allowance_used") s.allowanceStop = { sent: true };
   }
+  // A model paid from wallet top-ups only: the one command that fixes it (Codex review).
+  if (status === 402 && code === "wallet_only_unfunded") return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
   if (status === 402) return `the gateway would not pay for this: ${said} — your credits: ${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing · this key's limit: foldrun keys ls`;
   if (status === 401 || (status === 403 && (code === "no_model_grant" || /has no model access/.test(said)))) {
     // The sign-in itself: asked about again next turn — its model access may

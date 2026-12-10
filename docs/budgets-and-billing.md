@@ -643,6 +643,33 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
 - **Your own key costs no credits.** The Usage page's Tokens tab lists those
   calls at 0 credits so you can still see what was used.
 
+### Models paid from top-ups only
+
+Some models are paid **only from what you topped up** in the wallet, at the
+price list — never from a plan's credit or its allowance: today OpenAI's
+models and Amazon Bedrock's (the console setting
+`models.supply.wallet_only`). Your subscription pays for Claude; these are
+extra.
+
+- **With a top-up balance** the model is offered and each call is metered
+  and charged to the top-ups: these calls are a statement line of their own
+  per run or job, apart from your other model calls. No pay-as-you-go
+  switch is needed: choosing the model is the choice. Before a call, the
+  top-ups, less what is already held for work in flight, must cover its
+  **upper bound** — its input counted generously and all of the output it
+  asks for (`max_tokens`) — not only its estimate; what is charged is what
+  it used. A smaller `max_tokens` needs less room. A monthly pay-as-you-go
+  limit you set still applies.
+- **With no top-up balance** — plan credit alone does not count — a call is
+  refused with `402 wallet_only_unfunded`, saying the model is paid from
+  top-ups only and how to top up (`foldrun billing top-up <usd>`). The same
+  code answers a call the top-ups cannot cover beside work in flight, and a
+  key whose wallet budget is 0 (it spends plan credit only: give it a wallet
+  budget on the API keys page — a top-up does not help that key). The
+  model list (`GET /v1/account/model`, koder's `/model`, Settings → Models)
+  shows it as not usable here, with the same reason, and **wallet top-ups**
+  as who pays.
+
 ## Prompt caching
 
 Every step's model calls are cached by prefix, on the provider's side: a

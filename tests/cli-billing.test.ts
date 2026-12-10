@@ -326,3 +326,19 @@ test("billing wallet and billing plans show the plan's credit as money (FOL-585)
   assert.match(p.out, /plan credit\s+\$371\.30 left of \$400\.00/);
   assert.doesNotMatch(p.out, /% used/);
 });
+
+test("wallet_only_unfunded (10 Dec 2026): a model paid from top-ups only points at a top-up, in either refusal shape", async () => {
+  const { billingRefusalHint } = await import("../src/commands.mjs");
+  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups only.*foldrun billing top-up/);
+  assert.match(billingRefusalHint({ error: { code: "wallet_only_unfunded" } }), /foldrun billing top-up/);
+});
+
+test("a koder session refused for a wallet-only model says the top-up command (Codex review)", async () => {
+  const { engineModelError } = await import("../src/commands.mjs");
+  const body = JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "foldrun's models: bedrock/us.amazon.ergo-1.0 paid from wallet top-ups only, never from a plan", code: "wallet_only_unfunded" } });
+  const s: Record<string, unknown> = { url: "https://api.example.com" };
+  const said = engineModelError(new Error(`the model endpoint answered 402: ${body}`), s);
+  assert.match(String(said), /top-ups only/);
+  assert.match(String(said), /foldrun billing top-up/);
+  assert.doesNotMatch(String(said), /this key's limit/);
+});
