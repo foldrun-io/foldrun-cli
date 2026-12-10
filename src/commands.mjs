@@ -11397,7 +11397,10 @@ async function billingCmd(flags) {
   const body = await remoteCall(url, flags, "/v1/billing");
   const balance = Number(body.balanceUsd ?? 0);
   const entries = body.entries ?? [];
-  const usd = (/** @type {unknown} */ n) => fmtUsd(Number(n ?? 0), 2);
+  // In credits where the platform sends its rate (owner, 3 Dec 2026: every
+  // surface shows credits, 1 credit = $0.01); an older platform: dollars.
+  const rate = typeof body.creditsPerUsd === "number" && body.creditsPerUsd > 0 ? body.creditsPerUsd : null;
+  const usd = (/** @type {unknown} */ n) => (rate ? moneyAt(Number(n ?? 0), rate) : fmtUsd(Number(n ?? 0), 2));
 
   // The subscription the account works under (23 Nov 2026), where the
   // platform sells one; a platform without it says nothing here.
@@ -11411,19 +11414,21 @@ async function billingCmd(flags) {
   // CLI does not; the plan's view is for an older platform that sends none.
   const credit = body.planCredit && typeof body.planCredit.usd === "number" ? body.planCredit : p && sub?.allowance?.credit && typeof sub.allowance.credit.usd === "number" ? sub.allowance.credit : null;
   const wallet = typeof body.totalUsd === "number" ? body.totalUsd : balance + (credit ? credit.leftUsd : 0);
-  console.log(`\n  ${wallet > 0 ? c.green("✓") : c.red("✗")} wallet ${c.bold(fmtUsd(wallet, 2))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
+  console.log(`\n  ${wallet > 0 ? c.green("✓") : c.red("✗")} wallet ${c.bold(usd(wallet))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
   // Which pot pays what (FOL-753 M3): plan credit pays Claude, top-ups pay
   // the rest; an older platform, or the older rule, sends null.
   const claudeOnly = body.paysFrom && Array.isArray(body.paysFrom.plan);
   // The top-ups' own balance when the platform sends it (the wallet's total
   // holds grants too; Codex review).
-  const topped = claudeOnly && typeof body.paysFrom.toppedUpUsd === "number" ? body.paysFrom.toppedUpUsd : balance;
-  const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${usd(body.paysFrom.minTopUpUsd)})` : "";
+  const topped = claudeOnly ? (typeof body.paysFrom.toppedUpUsd === "number" ? body.paysFrom.toppedUpUsd : null) : balance;
+  const toppedText = topped === null ? "top-ups" : `topped up ${usd(topped)}`;
+  // `top-up` takes dollars; its least shown in both where credits are on.
+  const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${fmtUsd(body.paysFrom.minTopUpUsd, 2)}${rate ? ` = ${moneyAt(body.paysFrom.minTopUpUsd, rate)}` : ""})` : "";
   if (credit) {
     console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${claudeOnly ? "pays for Claude · " : ""}${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
-    console.log(`    topped up ${usd(topped)} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models; Claude past the plan with pay as you go on" : "· spent after the plan credit, with pay as you go on")}`);
+    console.log(`    ${toppedText} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models; Claude past the plan with pay as you go on" : "· spent after the plan credit, with pay as you go on")}`);
   } else if (claudeOnly) {
-    console.log(`    topped up ${usd(topped)} ${c.dim("· pays for tools, cloud runs, storage and models other than Claude")}`);
+    console.log(`    ${toppedText} ${c.dim("· pay for tools, cloud runs, storage and models other than Claude")}`);
   }
   // The easy way to add money, always beside the wallet (owner, 10 Dec 2026:
   // "we should see the wallet and an easy way to top up").

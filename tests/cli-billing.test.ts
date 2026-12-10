@@ -311,6 +311,19 @@ test("billing says which pot pays what once plan credit pays Claude only, and al
   assert.match(r.out, /top up: foldrun billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
 });
 
+test("billing shows credits where the platform sends its rate; a scoped caller sees the rule without a top-up amount (owner, 3 Dec 2026; Codex r3)", async () => {
+  const s = await serve({
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 57, entries: [], creditsPerUsd: 100, paysFrom: { plan: ["claude"], topUps: ["tools"], paygMeans: "claude-past-plan", minTopUpUsd: 5 } }),
+    "/v1/billing/coding-plan": () => null,
+  });
+  const r = await at(s.url, "billing");
+  s.close();
+  assert.match(r.out, /wallet 5,700 credits/);
+  assert.match(r.out, /top-ups · pay for tools/);
+  assert.doesNotMatch(r.out, /topped up/);
+  assert.match(r.out, /\(from \$5\.00 = 500 credits\)/);
+});
+
 test("billing takes /v1/billing's own plan credit and total over adding them up (FOL-585, Codex)", async () => {
   const s = await serve({
     // The platform's total (it may know what the CLI does not, e.g. a credit
