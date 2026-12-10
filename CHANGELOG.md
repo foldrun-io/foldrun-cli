@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.3.2] — 2026-12-10
+
+### deps
+
+- @foldrun/core 48.1.1 ([6cd0f30](https://github.com/foldrun-io/foldrun-cli/commit/6cd0f30))
+
 ## [54.3.1] — 2026-12-09
 
 - fix(koder): installation identity through the quote-aware launcher parser, against the installation this copy runs as (after a handover too); announcements check foldrun's too (Codex r31) ([5493363](https://github.com/foldrun-io/foldrun-cli/commit/5493363))
