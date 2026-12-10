@@ -11471,10 +11471,13 @@ async function billingCmd(flags) {
   }
 
   console.log();
+  // A line's amount in credits where the rate is sent (a tenth kept under
+  // ten, so a small charge does not read as nothing; Codex r4).
+  const row = (/** @type {number} */ n) => (rate ? moneyAt(Math.abs(n), rate, { tenths: true }) : fmtUsd(Math.abs(n), 4));
   const w = {
     when: Math.max(...recent.map((e) => when(e.t).length)),
     kind: Math.max(...recent.map((e) => String(e.kind).length)),
-    usd: Math.max(...recent.map((e) => fmtUsd(Number(e.usd ?? 0), 4).length)),
+    usd: Math.max(...recent.map((e) => row(Number(e.usd ?? 0)).length)),
   };
   for (const e of recent) {
     const usd = Number(e.usd ?? 0);
@@ -11483,7 +11486,7 @@ async function billingCmd(flags) {
     const about = e.flow ? `${e.workspace}/${e.flow}${e.runId ? c.dim(` ${e.runId}`) : ""}` : (e.note ?? "");
     console.log(
       `  ${usd < 0 ? c.red("−") : usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(pad(when(e.t), w.when))}  ${pad(e.kind ?? "", w.kind)}  ` +
-        `${pad(fmtUsd(Math.abs(usd), 4), w.usd)}  ${firstLine(about, 70)}`,
+        `${pad(row(usd), w.usd)}  ${firstLine(about, 70)}`,
     );
   }
   console.log(`\n  ${c.dim(`${entries.length} entr${entries.length === 1 ? "y" : "ies"} on the ledger — --limit <n> shows more of them`)}\n`);
