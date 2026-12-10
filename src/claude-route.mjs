@@ -22,9 +22,10 @@
 //   - never off a front onto the main address (10 Dec 2026, a tester in
 //     Iran: with a VPN on, /v1/version saw a foreign caller and named the
 //     main address; the line moved Claude Code there, and with the VPN off
-//     every call froze, "gateway not reachable"). A front works from
-//     anywhere, so leaving one gains nothing; a move from one listed front
-//     to another (the owner's front-change procedure, step 3) still happens;
+//     every call froze, "gateway not reachable"). A front that answers works
+//     from anywhere, so leaving one gains nothing; one that does not answer
+//     is left as before, and a move from one listed front to another (the
+//     owner's front-change procedure, step 3) still happens;
 //   - the file did not change while we looked: one writer at a time (a lock
 //     file), read fresh under the lock, the whole text compared, written to
 //     an owner-only temp file and renamed. Any doubt: skipped.
@@ -196,10 +197,12 @@ export async function checkClaudeRoute(o) {
   const notice = answer.notice && typeof answer.notice.message === "string" ? answer.notice : null;
   const want = originOf(answer.urls?.gateway ?? answer.urls?.api);
   const named = new Set([answer.urls?.gateway, answer.urls?.api, ...(Array.isArray(answer.urls?.fronts) ? answer.urls.fronts : [])].map(originOf).filter(Boolean));
-  // On a front the API still names, stay on it: never moved back to the
-  // main address (header). A front the API no longer names is left as
-  // before (Codex review: a withdrawn front must not trap a setting).
-  const onFront = !!g && handed !== g.main && g.members.includes(handed) && named.has(handed) && answeredBy === handed;
+  // On a listed front that answered from here, stay on it: never moved back
+  // to the main address (header). Whether the API lists it is not asked: a
+  // caller seen abroad (a VPN) is sent no fronts at all (Codex review). A
+  // front that does not answer — withdrawn, deleted, or blocked from here —
+  // is left for the main address, as before.
+  const onFront = !!g && handed !== g.main && g.members.includes(handed) && answeredBy === handed;
   const toMain = !!g && want === g.main;
   if (!want || want === handed || !named.has(want) || !approved(handed, want) || (onFront && toMain)) {
     // A pending move is kept only while it still belongs to this address

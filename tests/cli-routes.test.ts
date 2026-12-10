@@ -209,19 +209,16 @@ test("Claude Code: a setting on the front is never moved back to the main addres
   const { dir, file } = claudeHome(onFront);
   cc.writeOwnership(dir, { file, baseUrl: FRONT, key: KEY });
   const before = fs.readFileSync(file, "utf8");
-  // Seen as a foreign caller (the VPN): the API names the main address.
-  const foreign = (async () => json({ urls: { api: MAIN, gateway: MAIN, fronts: [FRONT] } })) as typeof fetch;
+  // Seen as a foreign caller (the VPN): the API names the main address and, as
+  // the server does for a caller abroad, no fronts at all (Codex review).
+  const foreign = (async () => json({ urls: { api: MAIN, gateway: MAIN } })) as typeof fetch;
   const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: foreign, managed: [], force: true });
   assert.equal(r.moved, undefined);
   assert.equal(r.said, "", "nothing to say: staying on the front is not news");
   assert.equal(fs.readFileSync(file, "utf8"), before, "left on the front");
-  // A front the API no longer names (withdrawn): the setting moves to the main address (Codex review).
-  const withdrawn = (async () => json({ urls: { api: MAIN, gateway: MAIN, fronts: [] } })) as typeof fetch;
-  const w = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: withdrawn, managed: [], force: true });
-  assert.equal(w.moved, MAIN);
 });
 
-test("Claude Code: a front that does not answer from here is left for the main address that does (Codex review)", async () => {
+test("Claude Code: a front that does not answer from here (withdrawn, deleted or blocked) is left for the main address that does (Codex review)", async () => {
   const onFront = { ...ours, env: { ...ours.env, ANTHROPIC_BASE_URL: FRONT } };
   const { dir, file } = claudeHome(onFront);
   cc.writeOwnership(dir, { file, baseUrl: FRONT, key: KEY });
