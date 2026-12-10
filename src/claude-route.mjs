@@ -23,9 +23,15 @@
 //     Iran: with a VPN on, /v1/version saw a foreign caller and named the
 //     main address; the line moved Claude Code there, and with the VPN off
 //     every call froze, "gateway not reachable"). A front that answers works
-//     from anywhere, so leaving one gains nothing; one that does not answer
-//     is left as before, and a move from one listed front to another (the
-//     owner's front-change procedure, step 3) still happens;
+//     from anywhere, so leaving one gains nothing. Nor is one left because
+//     it did not answer and the main address did (11 Dec 2026: the real
+//     front always names itself, so the move above came from this road —
+//     with a VPN on, the front's 3 s ask failed and the main address,
+//     seeing a caller abroad, named itself). A front that is silent from
+//     here is no sign that the main address works from Iran; the owner's
+//     front-change procedure keeps the old front running until users have
+//     moved, and a move from one listed front to another (its step 3)
+//     still happens, whichever address answered;
 //   - the file did not change while we looked: one writer at a time (a lock
 //     file), read fresh under the lock, the whole text compared, written to
 //     an owner-only temp file and renamed. Any doubt: skipped.
@@ -185,11 +191,7 @@ export async function checkClaudeRoute(o) {
   const g = groupOf(apiOf(handed));
   // A dashboard address is asked of its API first: the dashboard is not a gateway (Codex review).
   const first = apiOf(handed);
-  // Which address answered is kept: a front is held to only when it answered itself (Codex review).
-  let answeredBy = first;
-  let answer = /** @type {any} */ (await askVersion(doFetch, first, 3));
-  if (!answer && first !== handed) answer = /** @type {any} */ (await askVersion(doFetch, (answeredBy = handed), 3));
-  if (!answer && g && g.main !== first) answer = /** @type {any} */ (await askVersion(doFetch, (answeredBy = g.main), 3));
+  const answer = /** @type {any} */ ((await askVersion(doFetch, first, 3)) ?? (first !== handed ? await askVersion(doFetch, handed, 3) : null) ?? (g && g.main !== first ? await askVersion(doFetch, g.main, 3) : null));
   if (!answer) {
     note({ ok: false, from: handed });
     return { said: pending };
@@ -197,12 +199,12 @@ export async function checkClaudeRoute(o) {
   const notice = answer.notice && typeof answer.notice.message === "string" ? answer.notice : null;
   const want = originOf(answer.urls?.gateway ?? answer.urls?.api);
   const named = new Set([answer.urls?.gateway, answer.urls?.api, ...(Array.isArray(answer.urls?.fronts) ? answer.urls.fronts : [])].map(originOf).filter(Boolean));
-  // On a listed front that answered from here, stay on it: never moved back
-  // to the main address (header). Whether the API lists it is not asked: a
-  // caller seen abroad (a VPN) is sent no fronts at all (Codex review). A
-  // front that does not answer — withdrawn, deleted, or blocked from here —
-  // is left for the main address, as before.
-  const onFront = !!g && handed !== g.main && g.members.includes(handed) && answeredBy === handed;
+  // On a listed front, stay on it: never moved back to the main address
+  // (header). Whether the API lists it is not asked: a caller seen abroad
+  // (a VPN) is sent no fronts at all (Codex review). Nor whether the front
+  // itself answered: with a VPN on, the front's ask can fail while the main
+  // address answers and names itself (11 Dec 2026).
+  const onFront = !!g && handed !== g.main && g.members.includes(handed);
   const toMain = !!g && want === g.main;
   if (!want || want === handed || !named.has(want) || !approved(handed, want) || (onFront && toMain)) {
     // A pending move is kept only while it still belongs to this address

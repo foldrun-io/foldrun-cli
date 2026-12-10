@@ -218,13 +218,51 @@ test("Claude Code: a setting on the front is never moved back to the main addres
   assert.equal(fs.readFileSync(file, "utf8"), before, "left on the front");
 });
 
-test("Claude Code: a front that does not answer from here (withdrawn, deleted or blocked) is left for the main address that does (Codex review)", async () => {
-  const onFront = { ...ours, env: { ...ours.env, ANTHROPIC_BASE_URL: FRONT } };
-  const { dir, file } = claudeHome(onFront);
-  cc.writeOwnership(dir, { file, baseUrl: FRONT, key: KEY });
-  const mainOnly = (async (url: string | URL) => (String(url).startsWith(FRONT) ? Promise.reject(new Error("timeout")) : json({ urls: { api: MAIN, gateway: MAIN, fronts: [FRONT] } }))) as typeof fetch;
-  const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: mainOnly, managed: [], force: true });
-  assert.equal(r.moved, MAIN);
+test("Claude Code: a front that does not answer from here while the main address does is not left for it (11 Dec 2026, a VPN on in Iran: the real cause)", async () => {
+  // The real front always names itself (it stamps x-foldrun-front), so the
+  // move of 8-10 Dec came from this road: the front's ask failed and the
+  // main address, seeing a caller abroad, named itself. 54.6.1 still moved.
+  const silent: Record<string, () => Promise<Response>> = {
+    timeout: () => Promise.reject(Object.assign(new Error("This operation was aborted"), { name: "AbortError" })),
+    refused: () => Promise.reject(new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) })),
+    "no name": () => Promise.reject(new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }) })),
+    "403": async () => new Response("<h1>403 ERROR</h1>", { status: 403 }),
+  };
+  for (const [how, front] of Object.entries(silent)) {
+    for (const mainSays of [{ api: MAIN, gateway: MAIN }, { api: MAIN, gateway: MAIN, fronts: [FRONT] }]) {
+      const onFront = { ...ours, env: { ...ours.env, ANTHROPIC_BASE_URL: FRONT } };
+      const { dir, file } = claudeHome(onFront);
+      cc.writeOwnership(dir, { file, baseUrl: FRONT, key: KEY });
+      const before = fs.readFileSync(file, "utf8");
+      const asked: string[] = [];
+      const doFetch = (async (url: string | URL) => {
+        asked.push(String(url));
+        return String(url).startsWith(FRONT) ? front() : json({ urls: mainSays });
+      }) as typeof fetch;
+      const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: FRONT }, fetchImpl: doFetch, managed: [], force: true });
+      assert.deepEqual(asked, [`${FRONT}/v1/version`, `${MAIN}/v1/version`], `${how}: the front, then the main address, were asked`);
+      assert.equal(r.moved, undefined, `${how}, main says ${JSON.stringify(mainSays)}: not moved`);
+      assert.doesNotMatch(r.said, /moved to/, how);
+      assert.equal(fs.readFileSync(file, "utf8"), before, `${how}: left on the front`);
+    }
+  }
+});
+
+test("Claude Code: from a front that does not answer, a move to another listed front the main address names still happens (the front-change procedure, step 3)", async () => {
+  const [main, oldFront, newFront] = ["http://127.0.0.1:1", "http://127.0.0.1:2", "http://127.0.0.1:3"];
+  const prev = process.env.FOLDRUN_TEST_FRONTS;
+  process.env.FOLDRUN_TEST_FRONTS = JSON.stringify({ [main]: [oldFront, newFront] });
+  try {
+    const { dir, file } = claudeHome({ ...ours, env: { ...ours.env, ANTHROPIC_BASE_URL: oldFront } });
+    cc.writeOwnership(dir, { file, baseUrl: oldFront, key: KEY });
+    const doFetch = (async (url: string | URL) => (String(url).startsWith(oldFront) ? Promise.reject(new Error("timeout")) : json({ urls: { api: newFront, gateway: newFront, fronts: [newFront] } }))) as typeof fetch;
+    const r = await cc.checkClaudeRoute({ dir, file, env: { ANTHROPIC_BASE_URL: oldFront }, fetchImpl: doFetch, managed: [], force: true });
+    assert.equal(r.moved, newFront);
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).env.ANTHROPIC_BASE_URL, newFront);
+  } finally {
+    if (prev === undefined) delete process.env.FOLDRUN_TEST_FRONTS;
+    else process.env.FOLDRUN_TEST_FRONTS = prev;
+  }
 });
 
 test("Claude Code: after a move to the front and a restart, no stale 'restart to move' comes back (Codex review)", async () => {
