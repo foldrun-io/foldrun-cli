@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.4.1] — 2026-12-10
+
+### docs
+
+- sync bundled docs (MCP setup on Connected apps; Outgoing webhooks) ([d9c5165](https://github.com/foldrun-io/foldrun-cli/commit/d9c5165))
+
 ## [54.4.0] — 2026-12-10
 
 - fix(code): a session refused for a wallet-only model says the top-up command (Codex round 1) ([af34916](https://github.com/foldrun-io/foldrun-cli/commit/af34916))
