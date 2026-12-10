@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.6.3] — 2026-12-10
+
+### fix
+
+- a 200 that is no answer still asks the next address (Codex review) ([ab85fc0](https://github.com/foldrun-io/foldrun-cli/commit/ab85fc0))
+
 ## [54.6.2] — 2026-12-10
 
 ### fix
