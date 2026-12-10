@@ -326,3 +326,9 @@ test("billing wallet and billing plans show the plan's credit as money (FOL-585)
   assert.match(p.out, /plan credit\s+\$371\.30 left of \$400\.00/);
   assert.doesNotMatch(p.out, /% used/);
 });
+
+test("wallet_only_unfunded (10 Dec 2026): a model paid from top-ups only points at a top-up, in either refusal shape", async () => {
+  const { billingRefusalHint } = await import("../src/commands.mjs");
+  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups only.*foldrun billing top-up/);
+  assert.match(billingRefusalHint({ error: { code: "wallet_only_unfunded" } }), /foldrun billing top-up/);
+});

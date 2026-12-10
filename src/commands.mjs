@@ -4229,6 +4229,7 @@ export function billingRefusalHint(body) {
     extra_usage_unfunded: "add credit with `foldrun billing top-up <usd>`; extra usage is paid from your balance",
     pay_as_you_go_off: "turn it on with `foldrun billing pay-as-you-go on` (`--limit <usd>` caps a month), or choose a plan: `foldrun billing plans`",
     model_not_in_plan: "choose a model the plan covers, or `foldrun billing extra-usage on --limit <usd>` to pay for this one from your balance",
+    wallet_only_unfunded: "this model is paid from wallet top-ups only, never your plan: `foldrun billing top-up <usd>`",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
   const h = /** @type {Record<string, string>} */ (hints)[code];
