@@ -16580,8 +16580,10 @@ function setRemotesText(raw, list) {
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
   const lines = raw.split(eol);
   const line = list.length ? `remotes: ${JSON.stringify(list)}` : null;
-  if (lines[0]?.trim() !== "---") return line ? ["---", line, "---", ...lines].join(eol) : raw;
-  const close = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  // The header's fences are at the start of a line: an indented --- inside a description is text (Codex).
+  const fence = (l) => l !== undefined && /^---\s*$/.test(l);
+  if (!fence(lines[0])) return line ? ["---", line, "---", ...lines].join(eol) : raw;
+  const close = lines.findIndex((l, i) => i > 0 && fence(l));
   if (close < 0) return raw;
   const at = lines.findIndex((l, i) => i > 0 && i < close && /^remotes\s*:/.test(l));
   if (at < 0) {
@@ -16590,8 +16592,17 @@ function setRemotesText(raw, list) {
   }
   // Its value only: indented lines and list items. A blank line or a
   // top-level comment after it belongs to what follows (Codex).
+  // Blank lines and comments between two of its entries are inside it.
+  const part = (l) => /^\s+\S/.test(l) || /^-(\s|$)/.test(l);
+  const filler = (l) => /^\s*$/.test(l) || /^\s*#/.test(l);
   let end = at + 1;
-  while (end < close && (/^\s+\S/.test(lines[end]) || /^-(\s|$)/.test(lines[end]))) end++;
+  for (;;) {
+    while (end < close && part(lines[end])) end++;
+    let next = end;
+    while (next < close && filler(lines[next])) next++;
+    if (next > end && next < close && part(lines[next])) end = next;
+    else break;
+  }
   lines.splice(at, end - at, ...(line ? [line] : []));
   return lines.join(eol);
 }
@@ -16611,7 +16622,10 @@ async function agentRemoteCmd(name, add, flags, layout) {
   const rel = `agents/${name}/agent.md`;
   if (!desk.files.has(rel)) throw new Error(`no agent "${name}" in ${desk.label}`);
   const raw = desk.files.get(rel);
-  const was = (await effectiveFront(raw)).remotes;
+  const front = await effectiveFront(raw);
+  // A header that does not parse reads as {}: its remotes: would look absent and be overwritten (Codex).
+  if (/^---\s*$/m.test(raw) && !Object.keys(front).length) throw new Error(`${rel}: its frontmatter does not parse — \`foldrun check\` says where; nothing written`);
+  const was = front.remotes;
   // What cannot be carried over as it is is refused, never dropped (as the platform's PATCH).
   if (was !== undefined && was !== null && !Array.isArray(was)) throw new Error(`${rel}: remotes: is not a list — edit the file itself`);
   const current = Array.isArray(was) ? was : [];
@@ -16620,7 +16634,9 @@ async function agentRemoteCmd(name, add, flags, layout) {
   const rest = current.filter((r) => !(typeof r.name === "string" && r.name.trim() === remote));
   /** @type {Record<string, string>} */
   const entry = { name: remote, card };
-  if (typeof flags.secret === "string" && flags.secret.trim()) entry.secret = flags.secret.trim();
+  // A --secret given with no name would drop the remote's token silently (Codex).
+  if (flags.secret !== undefined && (typeof flags.secret !== "string" || !flags.secret.trim())) throw new Error("--secret takes a vault secret NAME");
+  if (typeof flags.secret === "string") entry.secret = flags.secret.trim();
   if (typeof flags.description === "string" && flags.description.trim()) entry.description = flags.description.trim();
   if (!add && rest.length === current.length) {
     console.log(`\n  ${c.dim(`${name} has no remote ${remote} — nothing to remove`)}\n`);
@@ -16638,6 +16654,8 @@ async function agentRemoteCmd(name, add, flags, layout) {
   if (JSON.stringify(back ?? []) !== JSON.stringify(list)) throw new Error(`${rel}: remotes: would not read back as asked — edit the file itself`);
   console.log(`\n  ${c.bold(name)} ${c.dim(`· ${add ? "add" : "remove"} remote ${remote} · ${desk.label}`)}\n`);
   await printDiff(rel, raw, next);
+  const used = await flowsUsing(desk, name);
+  if (used.length > 1) console.log(`  ${c.amber("!")} ${c.dim(`${rel} is used by ${used.length} flows (${used.join(", ")}) — the change reaches every one of them`)}`);
   console.log();
   const added = await problemsAdded(desk, [[rel, next]]);
   if (reportAdded(added)) {

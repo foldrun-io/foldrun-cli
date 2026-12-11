@@ -77,3 +77,16 @@ test("--remote keeps a comment after the list, refuses a plain-http card and mix
   assert.match(mixed.stdout + mixed.stderr, /--remote goes alone/);
   assert.equal(fs.readFileSync(file("lead"), "utf8"), before);
 });
+
+test("--remote: a comment between entries stays inside the list; a bare --secret is refused (Codex)", () => {
+  const { root, file } = desk();
+  fs.writeFileSync(file("lead"), "---\nname: lead\ndescription: The lead.\nremotes:\n  - name: a\n    card: https://a.example.com/card.json\n\n# the second\n  - name: b\n    card: https://b.example.com/card.json\ntools: [read]\n---\n\nYou lead.\n");
+  const off = cli(root, ["agent", "unlink", "lead", "--remote", "a"]);
+  assert.equal(off.status, 0, off.stdout + off.stderr);
+  const text = fs.readFileSync(file("lead"), "utf8");
+  assert.match(text, /^remotes: \[\{"name":"b","card":"https:\/\/b\.example\.com\/card\.json"\}\]$/m);
+  assert.doesNotMatch(text, /- name: b/);
+  const bare = cli(root, ["agent", "link", "lead", "--remote", "b", "--card", "https://b.example.com/card.json", "--secret"]);
+  assert.notEqual(bare.status, 0);
+  assert.match(bare.stdout + bare.stderr, /--secret takes/);
+});
