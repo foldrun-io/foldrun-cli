@@ -1,0 +1,60 @@
+// `foldrun agent link <agent> --remote <name> --card <url>` and `unlink --remote`:
+// one outside A2A agent in its remotes:, the same line the platform PATCH writes.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const ROOT = path.join(import.meta.dirname, "..");
+const CLI = path.join(ROOT, "bin/foldrun.mjs");
+const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
+
+const LEAD = `---\nname: lead\ndescription: The lead.\nmodel: haiku\ntools: [read]\n---\n\nYou are the lead.\n`;
+const READER = `---\nname: reader\nmodel: haiku\ntools: [code]\n---\n\nYou read.\n`;
+
+function desk() {
+  const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-link-remote-")), "acme");
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  const ws = path.join(root, "workspaces/main");
+  for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
+  const file = (a: string) => path.join(ws, "agents", a, "agent.md");
+  for (const [a, text] of [["lead", LEAD], ["reader", READER]]) {
+    fs.mkdirSync(path.dirname(file(a)), { recursive: true });
+    fs.writeFileSync(file(a), text);
+  }
+  return { root, file };
+}
+
+const cli = (cwd: string, args: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { cwd, encoding: "utf8", env: ENV });
+
+
+test("--remote adds an outside agent to remotes:, replaces it by name, and unlink takes it out", () => {
+  const { root, file } = desk();
+  const add = cli(root, ["agent", "link", "lead", "--remote", "checker", "--card", "https://agents.example.com/.well-known/agent-card.json", "--secret", "CHECK_TOKEN"]);
+  assert.equal(add.status, 0, add.stdout + add.stderr);
+  let text = fs.readFileSync(file("lead"), "utf8");
+  assert.match(text, /^remotes: \[\{"name":"checker","card":"https:\/\/agents\.example\.com\/\.well-known\/agent-card\.json","secret":"CHECK_TOKEN"\}\]$/m);
+  assert.match(text, /tools: \[read\]/);
+
+  const again = cli(root, ["agent", "link", "lead", "--remote", "checker", "--card", "https://other.example.com/card.json"]);
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  text = fs.readFileSync(file("lead"), "utf8");
+  assert.equal((text.match(/"checker"/g) ?? []).length, 1);
+  assert.match(text, /other\.example\.com/);
+
+  const off = cli(root, ["agent", "unlink", "lead", "--remote", "checker"]);
+  assert.equal(off.status, 0, off.stdout + off.stderr);
+  assert.doesNotMatch(fs.readFileSync(file("lead"), "utf8"), /remotes:/);
+});
+
+test("--remote without --card is refused and writes nothing", () => {
+  const { root, file } = desk();
+  const before = fs.readFileSync(file("lead"), "utf8");
+  const r = cli(root, ["agent", "link", "lead", "--remote", "checker"]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /--card is required/);
+  assert.equal(fs.readFileSync(file("lead"), "utf8"), before);
+});

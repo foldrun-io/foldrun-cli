@@ -16573,6 +16573,77 @@ async function agentImportCmd(positional, flags, layout) {
   return 0;
 }
 
+/** The text with `remotes:` written as one flow line (JSON is YAML), or
+ *  removed for an empty list; the rest as it was. The platform's PATCH
+ *  writes the same line (foldrun-web agents/[agent]/route.ts setRemotes). */
+function setRemotesText(raw, list) {
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  const lines = raw.split(eol);
+  const line = list.length ? `remotes: ${JSON.stringify(list)}` : null;
+  if (lines[0]?.trim() !== "---") return line ? ["---", line, "---", ...lines].join(eol) : raw;
+  const close = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  if (close < 0) return raw;
+  const at = lines.findIndex((l, i) => i > 0 && i < close && /^remotes\s*:/.test(l));
+  if (at < 0) {
+    if (line) lines.splice(close, 0, line);
+    return lines.join(eol);
+  }
+  let end = at + 1;
+  while (end < close && (/^\s+\S|^\s*$|^\s*#/.test(lines[end]) || /^-(\s|$)/.test(lines[end]))) end++;
+  lines.splice(at, end - at, ...(line ? [line] : []));
+  return lines.join(eol);
+}
+
+/**
+ * `foldrun agent link <agent> --remote <name> --card <url> [--secret NAME]
+ * [--description "…"]`, and `unlink <agent> --remote <name>`: one outside A2A
+ * agent in its `remotes:` list. An entry of the same name is replaced.
+ */
+async function agentRemoteCmd(name, add, flags, layout) {
+  const usage = `\`foldrun agent ${add ? "link" : "unlink"} <agent> --remote <name>${add ? " --card <https URL of its agent card> [--secret NAME] [--description \"…\"]" : ""}\``;
+  const remote = String(flags.remote).trim();
+  if (!name || !remote) throw new Error(usage);
+  const card = typeof flags.card === "string" ? flags.card.trim() : "";
+  if (add && !card) throw new Error(`${usage} — --card is required`);
+  const desk = await openDesk(flags, layout, `agent ${add ? "link" : "unlink"} ${name}`);
+  const rel = `agents/${name}/agent.md`;
+  if (!desk.files.has(rel)) throw new Error(`no agent "${name}" in ${desk.label}`);
+  const raw = desk.files.get(rel);
+  const was = (await effectiveFront(raw)).remotes;
+  const current = Array.isArray(was) ? was.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : [];
+  const rest = current.filter((r) => r.name !== remote);
+  /** @type {Record<string, string>} */
+  const entry = { name: remote, card };
+  if (typeof flags.secret === "string" && flags.secret.trim()) entry.secret = flags.secret.trim();
+  if (typeof flags.description === "string" && flags.description.trim()) entry.description = flags.description.trim();
+  if (!add && rest.length === current.length) {
+    console.log(`\n  ${c.dim(`${name} has no remote ${remote} — nothing to remove`)}\n`);
+    return 0;
+  }
+  const next = setRemotesText(raw, add ? [...rest, entry] : rest);
+  console.log(`\n  ${c.bold(name)} ${c.dim(`· ${add ? "add" : "remove"} remote ${remote} · ${desk.label}`)}\n`);
+  await printDiff(rel, raw, next);
+  console.log();
+  const added = await problemsAdded(desk, [[rel, next]]);
+  if (reportAdded(added)) {
+    console.log(`\n  ${c.red("✗")} refused — \`foldrun check\` would report that, so nothing was written\n`);
+    return 1;
+  }
+  if (flags["dry-run"] === true) {
+    console.log(`  ${c.dim("--dry-run: nothing written")}\n`);
+    return 0;
+  }
+  if (desk.platform) {
+    const body = add ? { remote: { action: "add", ...entry } } : { remote: { action: "remove", name: remote } };
+    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify(body) });
+  } else {
+    assertUnchanged(desk, rel, raw);
+    writeIfUnchanged(desk, rel, raw, next);
+  }
+  console.log(`  ${c.green("✓")} ${rel} ${c.dim(desk.platform ? `in ${desk.ws} — a revision on the platform` : "— `foldrun deploy` ships it")}\n`);
+  return 0;
+}
+
 /**
  * `foldrun agent link <agent> --subagent <worker> [--isolated] | --consult <agent> |
  * --can-ask`, and `unlink` — an agent's team, edited in its frontmatter
@@ -16582,6 +16653,7 @@ async function agentLinkCmd(positional, flags, layout) {
   const verb = positional[0];
   const add = verb === "link";
   const name = positional[1];
+  if (typeof flags.remote === "string") return agentRemoteCmd(name, add, flags, layout);
   const usage = `\`foldrun agent ${verb} <agent> --subagent <worker> [--isolated] | --consult <agent> | --can-ask\``;
   if (!name) throw new Error(usage);
   const picked = [
