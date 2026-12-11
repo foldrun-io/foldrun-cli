@@ -218,9 +218,9 @@ foldrun keys service ls --to sales           # its keys, who issued each, when t
 foldrun keys service disable acme --to sales  # every key it owns stops now
 ```
 
-In the dashboard: the project's **In → Service accounts**. A2A keys people
-made before service accounts are listed there too, marked legacy; they work
-as before and still end with their person. The API:
+In the dashboard: the project's **In → Service accounts**. A2A keys without a
+service account are listed there too, apart; each works until revoked or
+expired, and one a person made also ends when they leave. The API:
 `/v1/workspaces/<ws>/service-accounts` and `POST /v1/keys { serviceAccount,
 workspace, flows }` ([api](api#flows)).
 

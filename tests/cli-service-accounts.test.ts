@@ -19,7 +19,7 @@ test("keys service ls --to lists each account with its keys, and the legacy A2A 
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /acme\s+sa_1\s+made by ana@example\.com/);
   assert.match(r.out, /k1\s+fr_a2a_abc…\s+acme\s+leads · issued by ana@example\.com · expires 2027-03-11 · last used never/);
-  assert.match(r.out, /A2A keys made by people/);
+  assert.match(r.out, /A2A keys without a service account/);
   assert.match(r.out, /k0 .*old bot .*by bo@example\.com/);
 });
 
@@ -94,4 +94,15 @@ test("keys create --service without --a2a is refused before any request (it woul
   assert.notEqual(r.code, 0);
   assert.match(r.out, /--service goes with --a2a/);
   assert.equal(s.seen.length, 0);
+});
+
+test("keys create --service refuses --forever and an empty --expires before any request", async () => {
+  const s = await serve({ "/v1/workspaces/desk/service-accounts": list(), "POST /v1/keys": () => ({ ok: true }) });
+  const a = await at(s.url, "keys", "create", "p", "--a2a", "--to", "desk", "--flows", "leads", "--service", "acme", "--forever");
+  const b = await at(s.url, "keys", "create", "p", "--a2a", "--to", "desk", "--flows", "leads", "--service", "acme", "--expires");
+  const posts = s.seen.filter((x) => x.method === "POST");
+  s.close();
+  assert.notEqual(a.code, 0);
+  assert.notEqual(b.code, 0);
+  assert.equal(posts.length, 0);
 });

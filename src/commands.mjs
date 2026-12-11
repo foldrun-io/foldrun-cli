@@ -8419,13 +8419,14 @@ async function keysServiceCmd(url, positional, flags) {
     console.log("");
     if (!serviceAccounts.length) console.log(`  ${c.dim(`no service accounts in ${flags.to} — ${ownExe()} keys service add <name> --to ${flags.to}`)}`);
     for (const sa of serviceAccounts) {
-      console.log(`  ${sa.disabledAt ? c.red("disabled") : c.green("live    ")}  ${c.bold(sa.name)}  ${c.dim(sa.id)}${c.dim(`  made by ${sa.createdBy}`)}${sa.description ? c.dim(`  · ${sa.description}`) : ""}`);
-      for (const k of sa.keys) console.log(`            ${k.id}  ${k.prefix}…  ${k.label}  ${c.dim(`${k.flows.join(",")} · issued by ${k.issuedBy ?? "?"} · expires ${day(k.expiresAt)} · last used ${day(k.lastUsedAt)}`)}${k.replacedBy ? c.yellow(`  rotated → ${k.replacedBy} — rotate that one, not this`) : ""}`);
+      // What other people typed (a description, a label) is printed as one plain line: no line breaks or terminal controls (Codex).
+      console.log(`  ${sa.disabledAt ? c.red("disabled") : c.green("live    ")}  ${c.bold(oneLine(sa.name))}  ${c.dim(oneLine(sa.id))}${c.dim(`  made by ${oneLine(sa.createdBy)}`)}${sa.description ? c.dim(`  · ${oneLine(sa.description)}`) : ""}`);
+      for (const k of sa.keys) console.log(`            ${oneLine(k.id)}  ${oneLine(k.prefix)}…  ${oneLine(k.label)}  ${c.dim(`${oneLine(k.flows.join(","))} · issued by ${oneLine(k.issuedBy ?? "?")} · expires ${day(k.expiresAt)} · last used ${day(k.lastUsedAt)}`)}${k.replacedBy ? c.yellow(`  rotated → ${k.replacedBy} — rotate that one, not this`) : ""}`);
       if (!sa.keys.length && !sa.disabledAt) console.log(`            ${c.dim(`no live keys — ${ownExe()} keys create <label> --a2a --to ${flags.to} --flows <flow,…> --service ${sa.name}`)}`);
     }
     if (legacyA2aKeys.length) {
-      console.log(`\n  ${c.yellow("A2A keys made by people")} ${c.dim("(before service accounts: each ends with the person who made it)")}`);
-      for (const k of legacyA2aKeys) console.log(`            ${k.id}  ${k.prefix}…  ${k.label}  ${c.dim(`${k.flows.join(",")} · by ${k.issuedBy ?? "?"}`)}`);
+      console.log(`\n  ${c.yellow("A2A keys without a service account")} ${c.dim("(one a person made ends when they leave)")}`);
+      for (const k of legacyA2aKeys) console.log(`            ${oneLine(k.id)}  ${oneLine(k.prefix)}…  ${oneLine(k.label)}  ${c.dim(`${oneLine(k.flows.join(","))} · by ${oneLine(k.issuedBy ?? "?")}`)}`);
     }
     console.log("");
     return 0;
@@ -8484,6 +8485,8 @@ async function keysCreateA2a(url, label, flags) {
   const body = { label, purpose: "a2a", workspace: flags.to, flows };
   // A service account's key (In/Out S2): the project's, not yours — it outlives you, at most 90 days.
   if (flags.service !== undefined && (typeof flags.service !== "string" || !flags.service)) throw new Error(`--service takes a service account's name — \`${ownExe()} keys service ls --to ${flags.to}\``);
+  // A service key's lifetime is the account's rule (90 days at most): a flag that cannot be honoured is refused, never dropped (Codex).
+  if (typeof flags.service === "string" && (flags.forever === true || flags.expires === true)) throw new Error("a service account's key lives 90 days at most: --expires 30d (or a number of days up to 90), not --forever or an empty --expires");
   /** @type {{ id: string, name: string } | null} */
   const service = typeof flags.service === "string" ? await findServiceAccount(url, flags, flags.to, flags.service) : null;
   // A service mint leaves purpose out: an API from before service accounts then refuses `workspace` rather than minting a person's A2A key (Codex).
