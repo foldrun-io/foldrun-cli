@@ -17209,6 +17209,8 @@ async function flowShowCmd(positional, flags, layout) {
   console.log(`\n  ${p.bold(f.name)}  ${p.dim(`${rel} · ${desk.label}`)}`);
   console.log(`  ${p.dim("trigger")}  ${trigger}${extras.length ? p.dim(`  · ${extras.join(" · ")}`) : ""}`);
   for (const x of atFlow) console.log(`  ${mark(x)}`);
+  // FOL-792: a deployed copy brings its project's files only, not the account's AGENTS.md or library.
+  if (desk.platform) console.log(`  ${p.dim("hook may ask: from this project's hooks only; the account's AGENTS.md and library hooks are not read here")}`);
 
   // A run: step's one call is its command, as Bash: only hooks that match Bash can hold it.
   const askingChip = (s) => {
