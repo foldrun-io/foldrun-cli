@@ -16581,7 +16581,7 @@ function setRemotesText(raw, list) {
   const lines = raw.split(eol);
   const line = list.length ? `remotes: ${JSON.stringify(list)}` : null;
   // The header's fences are at the start of a line: an indented --- inside a description is text (Codex).
-  const fence = (l) => l !== undefined && /^---\s*$/.test(l);
+  const fence = (l) => l !== undefined && /^\uFEFF?---\s*$/.test(l);
   if (!fence(lines[0])) return line ? ["---", line, "---", ...lines].join(eol) : raw;
   const close = lines.findIndex((l, i) => i > 0 && fence(l));
   if (close < 0) return raw;
@@ -16603,6 +16603,8 @@ function setRemotesText(raw, list) {
     if (next > end && next < close && part(lines[next])) end = next;
     else break;
   }
+  // Any # inside the list as written may be a comment: refused rather than lost (Codex).
+  if (lines.slice(at, end).some((l) => l.includes("#"))) return null;
   lines.splice(at, end - at, ...(line ? [line] : []));
   return lines.join(eol);
 }
@@ -16624,7 +16626,8 @@ async function agentRemoteCmd(name, add, flags, layout) {
   const raw = desk.files.get(rel);
   const front = await effectiveFront(raw);
   // A header that does not parse reads as {}: its remotes: would look absent and be overwritten (Codex).
-  if (/^---\s*$/m.test(raw) && !Object.keys(front).length) throw new Error(`${rel}: its frontmatter does not parse — \`foldrun check\` says where; nothing written`);
+  const header = /^\uFEFF?---\s*\r?\n([\s\S]*?)\r?\n---\s*(\r?\n|$)/.exec(raw)?.[1] ?? "";
+  if (header.replace(/^\s*#.*$/gm, "").trim() && !Object.keys(front).length) throw new Error(`${rel}: its frontmatter does not parse — \`foldrun check\` says where; nothing written`);
   const was = front.remotes;
   // What cannot be carried over as it is is refused, never dropped (as the platform's PATCH).
   if (was !== undefined && was !== null && !Array.isArray(was)) throw new Error(`${rel}: remotes: is not a list — edit the file itself`);
@@ -16648,6 +16651,7 @@ async function agentRemoteCmd(name, add, flags, layout) {
   const { problems } = readRemotes(list);
   if (problems.length) throw new Error(problems.join(" "));
   const next = setRemotesText(raw, list);
+  if (next === null) throw new Error(`${rel}: remotes: has comments inside it that a rewrite would lose — edit the file itself`);
   // Read back: the edit did what it says, or nothing is written (a key spelled
   // another way, "remotes":, would be missed by the line edit).
   const back = (await effectiveFront(next)).remotes;
@@ -16687,7 +16691,7 @@ async function agentLinkCmd(positional, flags, layout) {
   const add = verb === "link";
   const name = positional[1];
   if (typeof flags.remote === "string") {
-    if (typeof flags.subagent === "string" || typeof flags.consult === "string" || flags["can-ask"] === true || flags.isolated === true) {
+    if (flags.subagent !== undefined || flags.consult !== undefined || flags["can-ask"] !== undefined || flags.isolated !== undefined) {
       throw new Error("--remote goes alone: not with --subagent, --consult, --can-ask or --isolated");
     }
     return agentRemoteCmd(name, add, flags, layout);

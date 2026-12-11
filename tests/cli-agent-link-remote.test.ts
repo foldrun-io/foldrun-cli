@@ -78,9 +78,15 @@ test("--remote keeps a comment after the list, refuses a plain-http card and mix
   assert.equal(fs.readFileSync(file("lead"), "utf8"), before);
 });
 
-test("--remote: a comment between entries stays inside the list; a bare --secret is refused (Codex)", () => {
+test("--remote: a comment inside the list is refused, never lost; blank lines between entries are inside it; a bare --secret is refused (Codex)", () => {
   const { root, file } = desk();
-  fs.writeFileSync(file("lead"), "---\nname: lead\ndescription: The lead.\nremotes:\n  - name: a\n    card: https://a.example.com/card.json\n\n# the second\n  - name: b\n    card: https://b.example.com/card.json\ntools: [read]\n---\n\nYou lead.\n");
+  const commented = "---\nname: lead\ndescription: The lead.\nremotes:\n  - name: a\n    card: https://a.example.com/card.json\n\n# the second\n  - name: b\n    card: https://b.example.com/card.json\ntools: [read]\n---\n\nYou lead.\n";
+  fs.writeFileSync(file("lead"), commented);
+  const refused = cli(root, ["agent", "unlink", "lead", "--remote", "a"]);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stdout + refused.stderr, /comments inside it/);
+  assert.equal(fs.readFileSync(file("lead"), "utf8"), commented);
+  fs.writeFileSync(file("lead"), commented.replace("# the second\n", ""));
   const off = cli(root, ["agent", "unlink", "lead", "--remote", "a"]);
   assert.equal(off.status, 0, off.stdout + off.stderr);
   const text = fs.readFileSync(file("lead"), "utf8");
