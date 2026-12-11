@@ -39343,11 +39343,13 @@ async function vocabularyCmd(flags, layout) {
 }
 
 /**
- * The In/Out doors read from the deployed files (owner, 6 Dec 2026), as the
- * dashboard's Ways in, Remote agents, MCP servers and APIs & services pages
- * show them. `foldrun workspace connections` (one project, --to) and
- * `foldrun account connections` (every project you may see); `--in` prints
- * the ways in instead. Names, hosts and paths only, never a secret's value.
+ * In and Out as the dashboard shows them (In/Out S1, FOL-786; direction is
+ * who starts the call). `foldrun workspace connections` (one project, --to)
+ * and `foldrun account connections` (every project you may see) print Out:
+ * what the agents call (MCP servers, Remote agents, APIs & services). `--in`
+ * prints In: the team's API endpoints, then each project's Flow endpoints
+ * (webhook, email, A2A) with the checks at each door. Names, hosts and paths
+ * only, never a secret or a token (`foldrun flow hook <flow>` prints a hook's URL).
  */
 async function connectionsCmd(url, flags, ws) {
   if (flags.in === true) {
@@ -39361,16 +39363,26 @@ async function connectionsCmd(url, flags, ws) {
       console.log(JSON.stringify({ ...w, projects }, null, 2));
       return 0;
     }
-    console.log(`\n  ${c.bold("Ways in")}`);
-    console.log(`  REST API   ${w.api}`);
-    console.log(`  OpenAPI    ${w.openapi}`);
-    console.log(`  MCP        ${w.mcp}`);
+    console.log(`\n  ${c.bold("API endpoints")}`);
+    console.log(`  REST API    ${w.api}`);
+    console.log(`  OpenAPI     ${w.openapi}`);
+    console.log(`  MCP         ${w.mcp}`);
+    if (w.socket) console.log(`  run socket  ${w.socket}`);
+    if (w.messages) console.log(`  model API   ${w.messages}  ${c.dim("(one model call, never an agent run)")}`);
     for (const p of projects) {
-      console.log(`\n  ${c.bold(p.project)}`);
-      console.log(`    run socket  ${p.socket}`);
-      if (p.webhooks.length) console.log(`    webhook     ${p.webhooks.join(", ")} ${c.dim("(foldrun flow hook <flow> prints the URL)")}`);
-      if (p.email.length) console.log(`    email       ${p.email.join(", ")}`);
-      for (const a of p.a2a) console.log(`    a2a         ${a.flow}  ${a.card}${a.published ? "" : c.dim("  not published")}`);
+      console.log(`\n  ${c.bold(p.project)}  ${c.dim("flow endpoints")}`);
+      // A platform from before S1 answers names only (webhooks, email, a2a).
+      const rows = p.endpoints ?? [
+        ...(p.webhooks ?? []).map((flow) => ({ flow, door: "webhook", url: "", filter: false, signature: null, hooks: [] })),
+        ...(p.email ?? []).map((flow) => ({ flow, door: "email", url: "", filter: false, signature: null, hooks: [] })),
+        ...(p.a2a ?? []).map((a) => ({ flow: a.flow, door: "a2a", url: a.card, filter: false, signature: null, hooks: [], published: a.published })),
+      ];
+      if (!rows.length) console.log(`    ${c.dim("none: a flow gets one with trigger: webhook, trigger: email or a2a: publish: true")}`);
+      for (const e of rows) {
+        const checks = [e.signature ? `signature ${e.signature}` : "", e.filter ? "filter" : "", ...(e.hooks ?? []).map((h) => `hook ${h}`), e.door === "a2a" ? (e.published ? "published" : "not published") : ""].filter(Boolean);
+        console.log(`    ${pad(e.door, 8)} ${e.flow}  ${e.url}${checks.length ? c.dim(`  ${checks.join(" · ")}`) : ""}`);
+      }
+      if (rows.some((e) => e.door !== "a2a")) console.log(`    ${c.dim("foldrun flow hook <flow> prints the URL with its token; an email flow's inbox takes the same token")}`);
     }
     console.log();
     return 0;
@@ -39388,8 +39400,8 @@ async function connectionsCmd(url, flags, ws) {
     for (const r of rows) console.log(`    ${line(r)}`);
   };
   console.log(`\n  ${c.bold(ws ?? "Every project")}  ${c.dim("what the agents reach out to")}`);
-  section("Remote agents", v.remotes ?? [], (r) => `${where(r)}${r.name}  ${r.card}${r.secret ? c.dim(`  secret ${r.secret}`) : ""}  ${c.dim("·")} ${who(r.agents)}`);
   section("MCP servers", v.mcpServers ?? [], (m) => `${where(m)}${m.name}  ${m.transport}  ${m.target}${m.authenticated ? c.dim("  sends credentials") : ""}  ${c.dim("·")} ${who(m.agents)}`);
+  section("Remote agents", v.remotes ?? [], (r) => `${where(r)}${r.name}  ${r.card}${r.secret ? c.dim(`  secret ${r.secret}`) : ""}  ${c.dim("·")} ${who(r.agents)}`);
   section("APIs & services", v.apis ?? [], (a) => `${where(a)}${a.name}  ${a.kind}  ${a.target}  ${c.dim(a.methods.join(" "))}  ${c.dim("·")} ${who(a.agents)}`);
   section("Sites added to the network", v.sites ?? [], (s) => `${where(s)}${s.host}  ${c.dim("·")} ${s.from.join(", ")}`);
   console.log();

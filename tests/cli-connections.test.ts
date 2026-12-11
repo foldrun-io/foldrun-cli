@@ -45,7 +45,7 @@ test("account connections name each project; --json is the document", async () =
   assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))), team);
 });
 
-test("--in: the ways in, every project for the account, one project for the workspace", async () => {
+test("--in against a platform from before S1 (names only): every project for the account, one for the workspace", async () => {
   const s = await serve({ "/v1/account/ways-in": () => ways });
   const all = await at(s.url, "account", "connections", "--in");
   const one = await at(s.url, "workspace", "connections", "--to", "ops", "--in");
@@ -64,4 +64,40 @@ test("workspace connections --in for a project not in the answer is an error", a
   s.close();
   assert.equal(r.code, 1);
   assert.match(r.out, /no project nope/);
+});
+
+// In/Out S1 (FOL-786): the team's API endpoints, then each project's Flow
+// endpoints with the checks at each door; never a token.
+const waysS1 = {
+  ...ways,
+  socket: "wss://api.example.test/v1/workspaces/<project>/socket",
+  messages: "https://api.example.test/v1/messages",
+  projects: [{
+    ...ways.projects[0],
+    endpoints: [
+      { flow: "hook", door: "webhook", url: "https://api.example.test/v1/hooks/acme/desk/hook", filter: true, signature: "github", hooks: ["check-sender"] },
+      { flow: "triage", door: "a2a", url: "https://dash.example.test/a2a/acme/desk/flows/triage/.well-known/agent-card.json", filter: false, signature: null, hooks: [], published: true },
+    ],
+  }],
+};
+
+test("--in: API endpoints, then each project's flow endpoints with their checks", async () => {
+  const s = await serve({ "/v1/account/ways-in": () => waysS1 });
+  const r = await at(s.url, "account", "connections", "--in");
+  s.close();
+  assert.match(r.out, /API endpoints/);
+  assert.match(r.out, /run socket\s+wss:\/\/api\.example\.test\/v1\/workspaces\/<project>\/socket/);
+  assert.match(r.out, /model API\s+https:\/\/api\.example\.test\/v1\/messages\s+\(one model call, never an agent run\)/);
+  assert.match(r.out, /desk\s+flow endpoints/);
+  assert.match(r.out, /webhook\s+hook\s+https:\/\/api\.example\.test\/v1\/hooks\/acme\/desk\/hook\s+signature github · filter · hook check-sender/);
+  assert.match(r.out, /a2a\s+triage\s+\S+\s+published/);
+  assert.match(r.out, /foldrun flow hook <flow> prints the URL with its token/);
+  assert.doesNotMatch(r.out, /token=/);
+});
+
+test("Out lists MCP servers, then Remote agents, then APIs & services, as the dashboard does", async () => {
+  const s = await serve({ "/v1/workspaces/desk/connections": () => project });
+  const r = await at(s.url, "workspace", "connections", "--to", "desk");
+  s.close();
+  assert.ok(r.out.indexOf("MCP servers") < r.out.indexOf("Remote agents") && r.out.indexOf("Remote agents") < r.out.indexOf("APIs & services"), r.out);
 });
