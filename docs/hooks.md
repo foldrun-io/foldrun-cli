@@ -43,6 +43,10 @@ description: Refuses force pushes and skipped git hooks.
 Why this hook exists, for the next person who reads it.
 ```
 
+The dashboard's editor suggests these fields, and the values `on:` takes, as
+you type in a `hook.md` (in `hooks/` and `library/hooks/`); `foldrun check`
+reads them from the same list.
+
 | `on:` | when | it can |
 |---|---|---|
 | `tool.call` | before a tool runs | allow it, refuse it, or rewrite its input |

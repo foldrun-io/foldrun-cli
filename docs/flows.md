@@ -92,6 +92,11 @@ begins.
 
 ## Every step option
 
+These are all of them: the flow parser reads exactly this list (one list in
+`@foldrun/core`, `frontmatter-fields.ts`), and the dashboard's editor
+suggests each one as you type on the indented line under a step. An indented
+`word: …` that is not one of them is part of the step's instruction.
+
 | option | |
 |---|---|
 | `when:` | run only if the **previous group's** result has a line **beginning** with this marker — non-exclusive, every match runs. `when: rows of <path>` runs only if that CSV has a data row |
@@ -117,7 +122,7 @@ begins.
 | `preview:` | what the gate shows: paths under `storage/` (a `workspace/storage/` prefix is accepted), comma-separated, globs allowed — `draft/*.mdx, draft/images/*.webp`; at most 12 files |
 | `wait:` | `3d` (`s`/`m`/`h`/`d`, capped at 30 days) or `event` — the run page shows the event URL and can release it with a payload, recorded as released by you (approve with `payload`) |
 | `on-fail:` | another agent takes the step over, with the failure as context — and, for a gated step, the person's approval and answer, which it acts within. The rescuer owes what the step owed: its `verify:`, its `output:`, and a `loop:` step's `until:` marker (a loop that runs out of cycles goes to its rescuer too). A `verify:` that accepts `BLOCKED` never fails, so it never reaches the rescuer. A step refused by the model supply itself — a spent usage window, a credential refused — is not handed to a rescuer on the same supply (the same `provider:`, or both on the project's): it would be refused the same way, and the issue is filed as the cap or the credential |
-| `delegate:` | the step's agent picks who runs next, from this set |
+| `delegate:` | who the step's agent may hand follow-up work to, at most 5: the step runs on its own agent, ends its reply naming its picks (or none), and they run next |
 | `run:` | the step runs this shell command in its agent's sandbox and calls **no model** — see [Command steps](#command-steps) |
 | `context: inputs` | the step is handed its instruction and the files its `inputs:` names, not the earlier steps' results or data (`all`, the default, hands them on) — see [Reusing an answer](#reusing-an-answer) |
 | `inputs:` | the project files the step works from, `workspace/…` paths or globs, comma-separated, or `none` — named in its prompt, and pinned by `reuse:` |
