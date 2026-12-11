@@ -12,6 +12,23 @@ edited by a person.
 
 <!-- releases -->
 
+## [55.0.0] — 2026-12-11
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 50.0.0, a new major. (cf02ba3)
+
+- feat(approve): --gate decides a call a hook holds for a person (FOL-167) ([119efa8](https://github.com/foldrun-io/foldrun-cli/commit/119efa8))
+
+### deps
+
+- @foldrun/core 50.0.0 ([cf02ba3](https://github.com/foldrun-io/foldrun-cli/commit/cf02ba3))
+- @foldrun/core 49.1.0 ([19bf95d](https://github.com/foldrun-io/foldrun-cli/commit/19bf95d))
+
+### docs
+
+- sync from foldrun-docs (FOL-791 step options, hook.md completions) ([c8403f8](https://github.com/foldrun-io/foldrun-cli/commit/c8403f8))
+
 ## [54.10.0] — 2026-12-11
 
 - feat(connections): say when a flow's start hooks are broken ([103dc10](https://github.com/foldrun-io/foldrun-cli/commit/103dc10))
