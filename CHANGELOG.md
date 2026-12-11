@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.10.0] — 2026-12-11
+
+- feat(connections): say when a flow's start hooks are broken ([103dc10](https://github.com/foldrun-io/foldrun-cli/commit/103dc10))
+- feat(hook): start hooks — hook add --on start, hook test in the engine, check takes them anywhere ([61c752c](https://github.com/foldrun-io/foldrun-cli/commit/61c752c))
+
+### deps
+
+- @foldrun/core 49.0.0 (start hooks) ([189c317](https://github.com/foldrun-io/foldrun-cli/commit/189c317))
+
 ## [54.9.0] — 2026-12-11
 
 ### New in the public API
