@@ -449,9 +449,11 @@ so nothing is reported twice.
 loaded, because the model chooses skills by their descriptions.
 
 Every field these four rules know is listed, with its type and values, in one
-place in `@foldrun/core` (`frontmatter-fields.ts`). The editor's completions
-come from the same list, so what the editor suggests and what `check`
-accepts cannot drift apart.
+place in `@foldrun/core` (`frontmatter-fields.ts`), and so is every option a
+flow step takes (`retry:`, `verify:`, `each:` …). The editor's completions
+come from the same list (agents, AGENTS.md, flows and their step options,
+tools, skills, evals and hooks, library copies included), so what the editor
+suggests and what `check` and the flow parser accept cannot drift apart.
 
 ### config/output-fitted
 
