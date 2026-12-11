@@ -39531,7 +39531,7 @@ async function connectionsCmd(url, flags, ws) {
       ];
       if (!rows.length) console.log(`    ${c.dim("none: a flow gets one with trigger: webhook, trigger: email or a2a: publish: true")}`);
       for (const e of rows) {
-        const checks = [e.signature ? `signature ${e.signature}` : "", e.filter ? "filter" : "", ...(e.hooks ?? []).map((h) => `hook ${h}`), ...(e.startHooks ?? []).map((h) => `start hook ${h}`), e.door === "a2a" ? (e.published ? "published" : "not published") : ""].filter(Boolean);
+        const checks = [e.signature ? `signature ${e.signature}` : "", e.filter ? "filter" : "", ...(e.hooks ?? []).map((h) => `hook ${h}`), ...(e.startHooks ?? []).map((h) => `start hook ${h}`), e.startHooksProblem ? "start hooks broken: every start is refused" : "", e.door === "a2a" ? (e.published ? "published" : "not published") : ""].filter(Boolean);
         console.log(`    ${pad(e.door, 8)} ${e.flow}  ${e.url}${checks.length ? c.dim(`  ${checks.join(" · ")}`) : ""}`);
       }
       if (rows.some((e) => e.door !== "a2a")) console.log(`    ${c.dim("foldrun flow hook <flow> prints the URL with its token (an email flow's inbox URL too)")}`);
