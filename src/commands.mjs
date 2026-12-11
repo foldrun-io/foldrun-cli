@@ -8252,6 +8252,8 @@ async function keysCmd(positional, flags) {
   if (verb === "create" || verb === "new") {
     if (!arg) throw new Error("what is the key for? foldrun keys create <label>");
     if (flags.a2a === true && flags.gateway === true) throw new Error("--a2a or --gateway, not both");
+    // `--service=acme` is not read as --service (the parser takes `--flag value`): refused, never a person's key minted instead (Codex).
+    if (Object.keys(flags).some((f) => f.startsWith("service="))) throw new Error("write --service <name>, not --service=<name>");
     // A service account owns A2A keys only: without --a2a this would mint a person's wider key (Codex).
     if (flags.service !== undefined && flags.a2a !== true) throw new Error("--service goes with --a2a: a service account's key is an A2A key — keys create <label> --a2a --to <project> --flows <flow,…> --service <name>");
     if (flags["claude-code"] === true && flags.gateway !== true) throw new Error("--claude-code goes with --gateway: only a gateway key runs Claude Code");
@@ -8418,7 +8420,7 @@ async function keysServiceCmd(url, positional, flags) {
     if (!serviceAccounts.length) console.log(`  ${c.dim(`no service accounts in ${flags.to} — ${ownExe()} keys service add <name> --to ${flags.to}`)}`);
     for (const sa of serviceAccounts) {
       console.log(`  ${sa.disabledAt ? c.red("disabled") : c.green("live    ")}  ${c.bold(sa.name)}  ${c.dim(sa.id)}${c.dim(`  made by ${sa.createdBy}`)}${sa.description ? c.dim(`  · ${sa.description}`) : ""}`);
-      for (const k of sa.keys) console.log(`            ${k.id}  ${k.prefix}…  ${k.label}  ${c.dim(`${k.flows.join(",")} · issued by ${k.issuedBy ?? "?"} · expires ${day(k.expiresAt)} · last used ${day(k.lastUsedAt)}`)}`);
+      for (const k of sa.keys) console.log(`            ${k.id}  ${k.prefix}…  ${k.label}  ${c.dim(`${k.flows.join(",")} · issued by ${k.issuedBy ?? "?"} · expires ${day(k.expiresAt)} · last used ${day(k.lastUsedAt)}`)}${k.replacedBy ? c.yellow(`  rotated → ${k.replacedBy} — rotate that one, not this`) : ""}`);
       if (!sa.keys.length && !sa.disabledAt) console.log(`            ${c.dim(`no live keys — ${ownExe()} keys create <label> --a2a --to ${flags.to} --flows <flow,…> --service ${sa.name}`)}`);
     }
     if (legacyA2aKeys.length) {
@@ -8430,6 +8432,7 @@ async function keysServiceCmd(url, positional, flags) {
   }
   if (!name) throw new Error(`which service account? ${ownExe()} keys service ${verb} <name> --to ${flags.to}`);
   if (verb === "add" || verb === "create" || verb === "new") {
+    if (flags.description === true) throw new Error("--description takes the text: --description \"what this partner is\"");
     const body = { name, ...(typeof flags.description === "string" ? { description: flags.description } : {}) };
     const { serviceAccount: sa } = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify(body) });
     console.log(`\n  ${c.green("✓")} ${c.bold(sa.name)}  ${c.dim(sa.id)}  ${c.dim(`a service account of ${flags.to}`)}`);
@@ -8477,12 +8480,17 @@ async function keysCreateA2a(url, label, flags) {
   if (typeof flags.to !== "string" || !flags.to) throw new Error("which project? `foldrun keys create <label> --a2a --to <workspace> --flows <flow,…>`");
   const flows = typeof flags.flows === "string" ? [...new Set(flags.flows.split(",").map((f) => f.trim()).filter(Boolean))] : [];
   if (!flows.length) throw new Error(`which flows may it call? --flows <flow,…> — \`foldrun a2a ls --to ${flags.to}\` lists what ${flags.to} publishes`);
+  /** @type {{ label: string, purpose?: string, workspace: string, flows: string[], [k: string]: unknown }} */
   const body = { label, purpose: "a2a", workspace: flags.to, flows };
   // A service account's key (In/Out S2): the project's, not yours — it outlives you, at most 90 days.
   if (flags.service !== undefined && (typeof flags.service !== "string" || !flags.service)) throw new Error(`--service takes a service account's name — \`${ownExe()} keys service ls --to ${flags.to}\``);
   /** @type {{ id: string, name: string } | null} */
   const service = typeof flags.service === "string" ? await findServiceAccount(url, flags, flags.to, flags.service) : null;
-  if (service) body.serviceAccount = service.id;
+  // A service mint leaves purpose out: an API from before service accounts then refuses `workspace` rather than minting a person's A2A key (Codex).
+  if (service) {
+    body.serviceAccount = service.id;
+    delete body.purpose;
+  }
   if (flags["max-tasks"] !== undefined) {
     const n = Number(flags["max-tasks"]);
     if (!Number.isInteger(n) || n < 1 || n > 100) throw new Error("--max-tasks takes a whole number from 1 to 100 — how many tasks the key may have open at once (default 10)");

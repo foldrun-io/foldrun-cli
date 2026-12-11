@@ -54,7 +54,7 @@ test("keys create --a2a --service names the account by id in the mint", async ()
   const mint = s.seen.find((x) => x.method === "POST")!;
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(mint.body), { label: "acme key", purpose: "a2a", workspace: "desk", flows: ["leads"], serviceAccount: "sa_1" });
+  assert.deepEqual(JSON.parse(mint.body), { label: "acme key", workspace: "desk", flows: ["leads"], serviceAccount: "sa_1" });
   assert.match(r.out, /belongs to acme, a service account of desk/);
   assert.match(r.out, /Rotate it before 2027-03-11/);
 });
