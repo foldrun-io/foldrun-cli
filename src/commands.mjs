@@ -16588,8 +16588,10 @@ function setRemotesText(raw, list) {
     if (line) lines.splice(close, 0, line);
     return lines.join(eol);
   }
+  // Its value only: indented lines and list items. A blank line or a
+  // top-level comment after it belongs to what follows (Codex).
   let end = at + 1;
-  while (end < close && (/^\s+\S|^\s*$|^\s*#/.test(lines[end]) || /^-(\s|$)/.test(lines[end]))) end++;
+  while (end < close && (/^\s+\S/.test(lines[end]) || /^-(\s|$)/.test(lines[end]))) end++;
   lines.splice(at, end - at, ...(line ? [line] : []));
   return lines.join(eol);
 }
@@ -16610,8 +16612,12 @@ async function agentRemoteCmd(name, add, flags, layout) {
   if (!desk.files.has(rel)) throw new Error(`no agent "${name}" in ${desk.label}`);
   const raw = desk.files.get(rel);
   const was = (await effectiveFront(raw)).remotes;
-  const current = Array.isArray(was) ? was.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : [];
-  const rest = current.filter((r) => r.name !== remote);
+  // What cannot be carried over as it is is refused, never dropped (as the platform's PATCH).
+  if (was !== undefined && was !== null && !Array.isArray(was)) throw new Error(`${rel}: remotes: is not a list — edit the file itself`);
+  const current = Array.isArray(was) ? was : [];
+  if (current.some((r) => !r || typeof r !== "object" || Array.isArray(r))) throw new Error(`${rel}: remotes: holds an entry that is not {name, card, …} — edit the file itself`);
+  // Named as the runner names them: trimmed.
+  const rest = current.filter((r) => !(typeof r.name === "string" && r.name.trim() === remote));
   /** @type {Record<string, string>} */
   const entry = { name: remote, card };
   if (typeof flags.secret === "string" && flags.secret.trim()) entry.secret = flags.secret.trim();
@@ -16620,7 +16626,16 @@ async function agentRemoteCmd(name, add, flags, layout) {
     console.log(`\n  ${c.dim(`${name} has no remote ${remote} — nothing to remove`)}\n`);
     return 0;
   }
-  const next = setRemotesText(raw, add ? [...rest, entry] : rest);
+  const list = add ? [...rest, entry] : rest;
+  // Checked as a run reads the list, before anything is shown or written.
+  const { readRemotes } = await import("@foldrun/core/a2a-remotes");
+  const { problems } = readRemotes(list);
+  if (problems.length) throw new Error(problems.join(" "));
+  const next = setRemotesText(raw, list);
+  // Read back: the edit did what it says, or nothing is written (a key spelled
+  // another way, "remotes":, would be missed by the line edit).
+  const back = (await effectiveFront(next)).remotes;
+  if (JSON.stringify(back ?? []) !== JSON.stringify(list)) throw new Error(`${rel}: remotes: would not read back as asked — edit the file itself`);
   console.log(`\n  ${c.bold(name)} ${c.dim(`· ${add ? "add" : "remove"} remote ${remote} · ${desk.label}`)}\n`);
   await printDiff(rel, raw, next);
   console.log();
@@ -16653,7 +16668,12 @@ async function agentLinkCmd(positional, flags, layout) {
   const verb = positional[0];
   const add = verb === "link";
   const name = positional[1];
-  if (typeof flags.remote === "string") return agentRemoteCmd(name, add, flags, layout);
+  if (typeof flags.remote === "string") {
+    if (typeof flags.subagent === "string" || typeof flags.consult === "string" || flags["can-ask"] === true || flags.isolated === true) {
+      throw new Error("--remote goes alone: not with --subagent, --consult, --can-ask or --isolated");
+    }
+    return agentRemoteCmd(name, add, flags, layout);
+  }
   const usage = `\`foldrun agent ${verb} <agent> --subagent <worker> [--isolated] | --consult <agent> | --can-ask\``;
   if (!name) throw new Error(usage);
   const picked = [

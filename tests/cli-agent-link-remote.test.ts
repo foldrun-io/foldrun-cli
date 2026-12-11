@@ -58,3 +58,22 @@ test("--remote without --card is refused and writes nothing", () => {
   assert.match(r.stdout + r.stderr, /--card is required/);
   assert.equal(fs.readFileSync(file("lead"), "utf8"), before);
 });
+
+test("--remote keeps a comment after the list, refuses a plain-http card and mixed modes (Codex)", () => {
+  const { root, file } = desk();
+  fs.writeFileSync(file("lead"), "---\nname: lead\ndescription: The lead.\nremotes:\n  - name: ' old '\n    card: https://old.example.com/card.json\n\n# what it may use\ntools: [read]\n---\n\nYou lead.\n");
+  const off = cli(root, ["agent", "unlink", "lead", "--remote", "old"]);
+  assert.equal(off.status, 0, off.stdout + off.stderr);
+  const text = fs.readFileSync(file("lead"), "utf8");
+  assert.doesNotMatch(text, /remotes:/);
+  assert.match(text, /# what it may use\ntools: \[read\]/);
+
+  const before = fs.readFileSync(file("lead"), "utf8");
+  const http = cli(root, ["agent", "link", "lead", "--remote", "x", "--card", "http://plain.example.com/card.json"]);
+  assert.notEqual(http.status, 0);
+  assert.match(http.stdout + http.stderr, /https/);
+  const mixed = cli(root, ["agent", "link", "lead", "--remote", "x", "--card", "https://a.example.com/card.json", "--subagent", "reader"]);
+  assert.notEqual(mixed.status, 0);
+  assert.match(mixed.stdout + mixed.stderr, /--remote goes alone/);
+  assert.equal(fs.readFileSync(file("lead"), "utf8"), before);
+});
