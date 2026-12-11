@@ -17162,11 +17162,12 @@ async function flowShowCmd(positional, flags, layout) {
   const { f, agents, asking, problems } = await inTree(desk, desk.files, async (dir) => {
     const { listAgents, parseFlow, askingStepHooks } = await core();
     const agents = listAgents("default", "workspace");
+    const f0 = parseFlow(path.basename(rel), desk.files.get(rel));
     return {
-      f: parseFlow(path.basename(rel), desk.files.get(rel)),
+      f: f0,
       agents,
       // FOL-792: which step hooks of each agent may hold a call for a person (`can: [ask]`).
-      asking: new Map(agents.map((a) => [a.name, askingStepHooks("default", "workspace", a.name)])),
+      asking: new Map([...new Set(f0.steps.filter((s) => !s.subflow).map((s) => s.agent))].map((a) => [a, askingStepHooks("default", "workspace", a)])),
       problems: (await checkProblems(dir, flags)).problems,
     };
   });
@@ -17209,13 +17210,18 @@ async function flowShowCmd(positional, flags, layout) {
   console.log(`  ${p.dim("trigger")}  ${trigger}${extras.length ? p.dim(`  · ${extras.join(" · ")}`) : ""}`);
   for (const x of atFlow) console.log(`  ${mark(x)}`);
 
+  // A run: step's one call is its command, as Bash: only hooks that match Bash can hold it.
+  const askingChip = (s) => {
+    const names = s.subflow ? [] : (asking.get(s.agent) ?? []).filter((h) => s.run === undefined || h.bash).map((h) => h.name);
+    return names.length ? p.amber(`hook may ask: ${names.join(", ")}`) : null;
+  };
   const chips = (s) =>
     [
       // run: (FOL-667) — the command first: it is what the step does, and no model is called.
       s.run !== undefined ? `run: ${firstLine(s.run, 40)}` : null,
       s.approve ? p.amber("approve") : null,
       // FOL-792: a hook may hold one of this step's tool calls for a person (the sandbox waits, billed).
-      !s.subflow && asking.get(s.agent)?.length ? p.amber(`hook may ask: ${asking.get(s.agent).join(", ")}`) : null,
+      askingChip(s),
       s.optional ? "optional" : null,
       s.when ? `when: ${s.when}` : null,
       s.case !== undefined ? `case: ${s.case}` : null,
