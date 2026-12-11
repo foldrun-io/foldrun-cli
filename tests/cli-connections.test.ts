@@ -77,7 +77,8 @@ const waysS1 = {
   projects: [{
     ...ways.projects[0],
     endpoints: [
-      { flow: "hook", door: "webhook", url: "https://api.example.test/v1/hooks/acme/desk/hook", filter: true, signature: "github", hooks: ["check-sender"] },
+      { flow: "hook", door: "webhook", url: "https://api.example.test/v1/hooks/acme/desk/hook", filter: true, signature: "github", hooks: ["check-sender"], startHooks: ["office-hours"] },
+      { flow: "ghost", door: "email", url: "https://api.example.test/v1/inbox/acme/desk/ghost", filter: false, signature: null, hooks: [], startHooks: [], startHooksProblem: "no hook named x" },
       { flow: "triage", door: "a2a", url: "https://dash.example.test/a2a/acme/desk/flows/triage/.well-known/agent-card.json", filter: false, signature: null, hooks: [], published: true },
     ],
   }],
@@ -91,7 +92,8 @@ test("--in: API endpoints, then each project's flow endpoints with their checks"
   assert.match(r.out, /run socket\s+wss:\/\/api\.example\.test\/v1\/workspaces\/<project>\/socket/);
   assert.match(r.out, /model API\s+https:\/\/api\.example\.test\/v1\/messages\s+\(one model call, never an agent run\)/);
   assert.match(r.out, /desk\s+flow endpoints/);
-  assert.match(r.out, /webhook\s+hook\s+https:\/\/api\.example\.test\/v1\/hooks\/acme\/desk\/hook\s+signature github · filter · hook check-sender/);
+  assert.match(r.out, /webhook\s+hook\s+https:\/\/api\.example\.test\/v1\/hooks\/acme\/desk\/hook\s+signature github · filter · hook check-sender · start hook office-hours/);
+  assert.match(r.out, /email\s+ghost\s+\S+\s+start hooks broken: every start is refused/);
   assert.match(r.out, /a2a\s+triage\s+\S+\s+published/);
   assert.match(r.out, /foldrun flow hook <flow> prints the URL with its token/);
   assert.doesNotMatch(r.out, /token=/);
