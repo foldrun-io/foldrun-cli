@@ -145,6 +145,13 @@ started (they may still reject it). It is decided with
 ([API](api)), or `foldrun approve <run-id> --gate <id>`. `…/answer` refuses
 it: typed text never approves a call.
 
+Where a hook may ask is visible before any run: the flow canvas marks every
+step whose agent runs such a hook ("hook may ask for approval", the hook
+names on hover), and `foldrun flow show <flow>` prints `[hook may ask: …]` on
+those steps. A hook reaches a step from the agent's `hooks:`, the project's
+AGENTS.md or the account's, so a hook named once in AGENTS.md marks every
+step.
+
 The difference is where it waits. A `!` gate parks the run before the step
 starts, with no sandbox, free while it waits. An ask comes mid-step, so the
 step's sandbox stays up and is billed while it waits, as for a question an
