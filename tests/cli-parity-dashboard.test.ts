@@ -536,7 +536,7 @@ test("billing plans / plan / cancel / resume / pay-as-you-go / top-up / card —
   for (const r of [up, cancel, resume, on, nolimit, off, top]) assert.equal(r.code, 0, r.out);
   assert.match(up.out, /on Max — \$53\.33 from your balance/);
   assert.equal(old.code, 1);
-  assert.match(old.out, /not sold any more[\s\S]*foldrun billing plan starter[\s\S]*plan pro/);
+  assert.match(old.out, /not sold any more[\s\S]*koder billing plan starter[\s\S]*plan pro/);
   assert.match(cancel.out, /stops on 2026-12-20/);
   assert.match(on.out, /pay as you go on, up to \$30\.00 a period/);
   assert.match(nolimit.out, /no limit beyond the balance/);
@@ -569,7 +569,7 @@ test("pay as you go needs a plan or a wallet payment (FOL-385)", async () => {
   const payg = await at(s.url, "billing", "pay-as-you-go", "on", "--yes");
   s.close();
   assert.equal(payg.code, 1);
-  assert.match(payg.out, /pay as you go needs a plan, or a payment in your wallet .*`foldrun billing plan pro` starts a plan, `foldrun billing top-up <usd>`/);
+  assert.match(payg.out, /pay as you go needs a plan, or a payment in your wallet .*`koder billing plan pro` starts a plan, `koder billing top-up <usd>`/);
   assert.deepEqual(writes(s).map((w) => [w.method, w.url, w.body]), [["PATCH", "/v1/billing/coding-plan", { extraUsage: true }]]);
 });
 

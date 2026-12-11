@@ -184,7 +184,7 @@ test("--local on a foldrun Pro plan past its allowance, extra usage off: the lim
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/used your foldrun Pro allowance — it resets [^;]+; top up and turn on pay as you go to carry on from your balance: foldrun billing pay-as-you-go on \(or \S+\/dashboard\/billing\)\r?\n/, at);
+      at = await t.until(/used your foldrun Pro allowance — it resets [^;]+; top up and turn on pay as you go to carry on from your balance: koder billing pay-as-you-go on \(or \S+\/dashboard\/billing\)\r?\n/, at);
       // The offer to wait in this session (FOL-252): a no hands back.
       at = await t.until(/wait here and carry on at [^\n]*\? \[y\/N\]/, at);
       t.send("n\r");
@@ -439,7 +439,7 @@ test("--local with no foldrun subscription (23 Nov 2026): said before the turn, 
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/no active foldrun subscription — start one with foldrun billing plan pro \(or Billing → Plans\), then try again\r?\n/, at);
+      at = await t.until(/no active foldrun subscription — start one with koder billing plan pro \(or Billing → Plans\), then try again\r?\n/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       await t.done;

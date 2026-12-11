@@ -34,7 +34,7 @@ test("one GET; each limit, what is in use, every plan's figure, the account's ma
   assert.match(r.out, /shortest schedule\s+—\s+every 60 min\s+every 60 min\s+every 60 min\s+every 5 min\s+every 1 min/);
   assert.match(r.out, /publish over A2A\s+0\s+no\s+no\s+no\s+yes\s+yes/);
   assert.match(r.out, /over the plan in projects/);
-  assert.match(r.out, /foldrun billing plans/);
+  assert.match(r.out, /koder billing plans/);
 });
 
 test("--json is the document; limits not switched on and no plans sold are said", async () => {
@@ -99,7 +99,7 @@ test("anything after limits is refused before any request", async () => {
   const r = await at(s.url, "account", "limits", "set");
   s.close();
   assert.notEqual(r.code, 0);
-  assert.match(r.out, /foldrun billing plans/);
+  assert.match(r.out, /koder billing plans/);
   assert.equal(s.seen.length, 0);
 });
 

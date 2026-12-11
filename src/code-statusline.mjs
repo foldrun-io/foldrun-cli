@@ -147,20 +147,43 @@ export function boxLayout(o) {
 }
 
 /**
- * The plan's use as one field, from GET /v1/billing/coding-plan: "plan Pro · credit 7% used" for a plan with credit,
- * else "plan Pro · month 42% used", the window nearest its limit; "plan Pro" alone when nothing is limited; null when
- * the platform said nothing of a plan.
+ * The plan's use as one field, from GET /v1/billing/coding-plan, and with GET /v1/billing's wallet when it was read:
+ * "Pro · 12,400 credits left · weekly cap 40%" — the plan, what the wallet may still spend (its top-ups and the plan's
+ * credit, in credits where the platform sets a rate), each cap that holds the plan's credit, and "limit reached" first
+ * when there is no room ("plan used up · pay as you go" when the wallet carries on). An account on its wallet alone:
+ * "1,240 credits left". Without the wallet (a project-scoped member is not shown it, an older platform): "plan Pro · credit
+ * 7% used", else "plan Pro · month 42% used", the window nearest its limit. Null when the platform said nothing.
  * @param {any} u
+ * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, paygOff?: unknown, walletOnly?: unknown } | null} [wallet]
  */
-export function planField(u) {
+export function planField(u, wallet = null) {
   const cr = u?.credits && typeof u.credits === "object" ? u.credits : null;
   const name = typeof cr?.plan?.name === "string" ? cr.plan.name.replace(/[\x00-\x1f\x7f-\x9f]/g, "").trim().slice(0, 24) : "";
   const windows = Array.isArray(cr?.allowance?.windows) ? cr.allowance.windows.filter((/** @type {any} */ w) => Number.isInteger(w?.usedPct) && typeof w?.name === "string" && /^[a-z]{1,12}$/.test(w.name)) : [];
   // A plan with credit counts in it (the wallet's), as `billing` shows it: its windows only for a plan without (Codex).
   const credit = cr?.allowance?.credit;
   const creditPct = credit && typeof credit.usd === "number" && credit.usd > 0 && typeof credit.usedUsd === "number" ? Math.round((credit.usedUsd / credit.usd) * 100) : null;
+  const pct = (/** @type {number} */ n) => Math.max(0, Math.min(999, n));
+  // The caps that hold the plan's credit (weekly, monthly; the platform marks them `capped`).
+  const caps = creditPct !== null ? windows.filter((/** @type {any} */ w) => w.capped === true).map((/** @type {any} */ w) => `${w.name === "week" ? "weekly" : w.name === "month" ? "monthly" : w.name} cap ${pct(w.usedPct)}%`) : [];
   const top = creditPct === null ? windows.sort((/** @type {any} */ a, /** @type {any} */ b) => b.usedPct - a.usedPct)[0] : null;
+  const total = wallet && typeof wallet.totalUsd === "number" && Number.isFinite(wallet.totalUsd) ? Math.max(0, wallet.totalUsd) : null;
+  const rate = wallet && typeof wallet.creditsPerUsd === "number" && wallet.creditsPerUsd > 0 ? wallet.creditsPerUsd : null;
+  // No room left in the plan: said first, so a narrow box never cuts it off (Codex). With pay as you go on, the
+  // wallet may still pay — said as that, not as a stop and not as nothing (Codex).
+  // Whether pay as you go would pay is the platform's answer (`payg`, its limit and the money there), not the switch:
+  // the switch alone says only "plan used up" (Codex).
+  const payg = wallet && typeof wallet.payg === "boolean" ? wallet.payg : null;
+  const noRoom = cr?.allowance && cr.allowance.room === false ? (payg === true ? "plan used up · pay as you go" : payg === null && cr.allowance.extraUsage === true ? "plan used up" : "plan limit reached") : "";
+  if (total !== null) {
+    // Rounded down: never more than there is.
+    const left = rate ? `${Math.floor(total * rate + 1e-9).toLocaleString("en-US")} credits left` : `$${total.toFixed(2)} left`;
+    // On the wallet alone with pay as you go off, nothing paid runs: said first (Codex).
+    // The wallet alone with pay as you go off: said. Any other limit there is admission's to say, not the box's (Codex).
+    const off = !name && wallet && wallet.paygOff === true ? "pay as you go off" : "";
+    return [name, off, noRoom, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : ""].filter(Boolean).join(" · ");
+  }
   if (!name && !top && creditPct === null) return null;
-  const used = creditPct !== null ? `credit ${Math.max(0, Math.min(999, creditPct))}% used` : top ? `${top.name} ${Math.max(0, Math.min(999, top.usedPct))}% used` : "";
-  return [name ? `plan ${name}` : "plan", used].filter(Boolean).join(" · ");
+  const used = creditPct !== null ? `credit ${pct(creditPct)}% used` : top ? `${top.name} ${pct(top.usedPct)}% used` : "";
+  return [name ? `plan ${name}` : "plan", noRoom, used, ...caps].filter(Boolean).join(" · ");
 }
