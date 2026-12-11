@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.8.1] — 2026-12-11
+
+### docs
+
+- sync bundled docs (#724) ([11fdf5e](https://github.com/foldrun-io/foldrun-cli/commit/11fdf5e))
+
 ## [54.8.0] — 2026-12-11
 
 ### New in the public API
