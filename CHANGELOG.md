@@ -12,6 +12,17 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.9.0] — 2026-12-11
+
+### New in the public API
+
+- `foldrun keys service ls`
+- the `--service` flag
+
+### keys service
+
+- a project's service accounts from the terminal (#726) ([c226f5a](https://github.com/foldrun-io/foldrun-cli/commit/c226f5a))
+
 ## [54.8.1] — 2026-12-11
 
 ### docs
