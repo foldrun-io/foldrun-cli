@@ -233,6 +233,18 @@ test("flow show draws the groups, the chips and each agent's team — plain text
   assert.equal(r.status, 1, "a flow with a check error exits 1");
 });
 
+test("flow show marks a step whose agent runs a hook that may ask a person (FOL-792)", () => {
+  const { root, ws } = desk();
+  fs.mkdirSync(path.join(ws, "hooks/deletes"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "hooks/deletes/hook.md"), "---\non: tool.call\ntool: Bash\ncan: [ask]\n---\nAsks before a delete.\n");
+  fs.writeFileSync(path.join(ws, "hooks/deletes/run.mjs"), 'console.log("{}")\n');
+  const file = path.join(ws, "agents/editor/agent.md");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^---\n/, "---\nhooks: [deletes]\n"));
+  const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "flow", "show", "publish"], { encoding: "utf8", cwd: root, env: { ...ENV, NO_COLOR: "1" } });
+  assert.match(r.stdout, /editor\s+.*\[hook may ask: deletes\]/);
+  assert.doesNotMatch(r.stdout, /researcher\s+.*hook may ask/, "an agent without the hook is not marked");
+});
+
 // ---------------------------------------------------------------- on a platform
 
 function platformDesk() {

@@ -17159,11 +17159,14 @@ async function flowShowCmd(positional, flags, layout) {
   if (!flow) throw new Error("which flow? `foldrun flow show <flow>` (--to <workspace> for the deployed one)");
   const desk = await openDesk(flags, layout, `flow show ${flow}`, flow);
   const rel = await flowFileOf(desk, flow);
-  const { f, agents, problems } = await inTree(desk, desk.files, async (dir) => {
-    const { listAgents, parseFlow } = await core();
+  const { f, agents, asking, problems } = await inTree(desk, desk.files, async (dir) => {
+    const { listAgents, parseFlow, askingStepHooks } = await core();
+    const agents = listAgents("default", "workspace");
     return {
       f: parseFlow(path.basename(rel), desk.files.get(rel)),
-      agents: listAgents("default", "workspace"),
+      agents,
+      // FOL-792: which step hooks of each agent may hold a call for a person (`can: [ask]`).
+      asking: new Map(agents.map((a) => [a.name, askingStepHooks("default", "workspace", a.name)])),
       problems: (await checkProblems(dir, flags)).problems,
     };
   });
@@ -17211,6 +17214,8 @@ async function flowShowCmd(positional, flags, layout) {
       // run: (FOL-667) — the command first: it is what the step does, and no model is called.
       s.run !== undefined ? `run: ${firstLine(s.run, 40)}` : null,
       s.approve ? p.amber("approve") : null,
+      // FOL-792: a hook may hold one of this step's tool calls for a person (the sandbox waits, billed).
+      !s.subflow && asking.get(s.agent)?.length ? p.amber(`hook may ask: ${asking.get(s.agent).join(", ")}`) : null,
       s.optional ? "optional" : null,
       s.when ? `when: ${s.when}` : null,
       s.case !== undefined ? `case: ${s.case}` : null,
