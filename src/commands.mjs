@@ -17050,7 +17050,7 @@ async function flowShowCmd(positional, flags, layout) {
 }
 
 /**
- * `foldrun flow hook <flow>` — the flow's webhook URL as it is now, changing
+ * `foldrun flow hook <flow>` — the flow's webhook URL (an email flow's inbox URL) as it is now, changing
  * nothing. Before this the only way to learn it from here was rotate-hook,
  * which broke the URL whoever was already posting to it had.
  */
@@ -17071,7 +17071,7 @@ async function flowHookCmd(positional, flags, layout) {
 }
 
 /**
- * `foldrun flow rotate-hook <flow>` — a new webhook URL for one flow. The
+ * `foldrun flow rotate-hook <flow>` — a new webhook or inbox URL for one flow. The
  * old one stops working the moment this returns, so it asks first.
  */
 async function rotateHookCmd(positional, flags, layout) {
@@ -39371,6 +39371,7 @@ async function connectionsCmd(url, flags, ws) {
     if (w.messages) console.log(`  model API   ${w.messages}  ${c.dim("(one model call, never an agent run)")}`);
     for (const p of projects) {
       console.log(`\n  ${c.bold(p.project)}  ${c.dim("flow endpoints")}`);
+      if (p.socket) console.log(`    ${pad("socket", 8)} ${p.socket}`);
       // A platform from before S1 answers names only (webhooks, email, a2a).
       const rows = p.endpoints ?? [
         ...(p.webhooks ?? []).map((flow) => ({ flow, door: "webhook", url: "", filter: false, signature: null, hooks: [] })),
@@ -39382,7 +39383,7 @@ async function connectionsCmd(url, flags, ws) {
         const checks = [e.signature ? `signature ${e.signature}` : "", e.filter ? "filter" : "", ...(e.hooks ?? []).map((h) => `hook ${h}`), e.door === "a2a" ? (e.published ? "published" : "not published") : ""].filter(Boolean);
         console.log(`    ${pad(e.door, 8)} ${e.flow}  ${e.url}${checks.length ? c.dim(`  ${checks.join(" · ")}`) : ""}`);
       }
-      if (rows.some((e) => e.door !== "a2a")) console.log(`    ${c.dim("foldrun flow hook <flow> prints the URL with its token; an email flow's inbox takes the same token")}`);
+      if (rows.some((e) => e.door !== "a2a")) console.log(`    ${c.dim("foldrun flow hook <flow> prints the URL with its token (an email flow's inbox URL too)")}`);
     }
     console.log();
     return 0;

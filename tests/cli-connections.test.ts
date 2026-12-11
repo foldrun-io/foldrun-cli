@@ -55,6 +55,8 @@ test("--in against a platform from before S1 (names only): every project for the
   assert.match(all.out, /webhook\s+hook/);
   assert.match(all.out, /a2a\s+triage\s+\S+\s+not published/);
   assert.match(one.out, /email\s+inbox/);
+  // Each project's own run socket, against a platform from before S1 too.
+  assert.match(one.out, /socket\s+wss:\/\/api\.example\.test\/v1\/workspaces\/ops\/socket/);
   assert.doesNotMatch(one.out, /desk/);
 });
 
