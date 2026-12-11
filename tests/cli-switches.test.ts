@@ -18,7 +18,7 @@ test("every switch the CLI reads as `flags.x === true` is in BOOLEAN_FLAGS, so i
   assert.ok(list, "BOOLEAN_FLAGS is where this test reads it");
   const switches = new Set(JSON.parse(`[${list}]`));
   // These take an optional value, or `=== true` only catches a missing one.
-  const takesValue = new Set(["stale", "path", "payload"]);
+  const takesValue = new Set(["stale", "path", "payload", "description", "expires"]);
   const src = fs.readFileSync(path.join(ROOT, "src/commands.mjs"), "utf8") + bin;
   const read = new Set([...src.matchAll(/flags(?:\.([a-zA-Z]+)|\["([a-z-]+)"\])\s*===\s*true/g)].map((m) => (m[1] ?? m[2]).replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`)));
   const missing = [...read].filter((n) => !switches.has(n) && !takesValue.has(n));
