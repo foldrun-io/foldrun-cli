@@ -12,6 +12,20 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.8.0] — 2026-12-11
+
+### New in the public API
+
+- the `--remote` flag
+- the `--secret` flag
+
+- feat(connections): --in prints API endpoints and each project's flow endpoints (#723) ([dfcfb61](https://github.com/foldrun-io/foldrun-cli/commit/dfcfb61))
+- feat(agent): agent link --remote adds or removes an outside A2A agent (#721) ([ae9e0d7](https://github.com/foldrun-io/foldrun-cli/commit/ae9e0d7))
+
+### deps
+
+- @foldrun/core 48.2.1 ([37ec7d7](https://github.com/foldrun-io/foldrun-cli/commit/37ec7d7))
+
 ## [54.7.0] — 2026-12-11
 
 - fix(code): only the platform's wallet-only flag; no limit claimed for the wallet alone; a key session keeps its own plan field (Codex) ([4250f48](https://github.com/foldrun-io/foldrun-cli/commit/4250f48))
