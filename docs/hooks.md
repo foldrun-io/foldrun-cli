@@ -4,8 +4,9 @@ A hook is your own code at the points every step passes through: before a
 tool runs, after it ran, when a step starts and when it ends. It can refuse
 a call, rewrite it, add context, or rewrite the reply, and it does the same
 thing on every model: Claude, or any other provider through the translator.
-A **delivery hook** is the other kind: your code at a flow's webhook, before
-any run exists ([Delivery hooks](#delivery-hooks)).
+A **delivery hook** is your code at a flow's webhook, before any run exists
+([Delivery hooks](#delivery-hooks)), and a **start hook** is asked before any
+new run is made, at every door ([Start hooks](#start-hooks)).
 
 ```
 workspaces/<name>/hooks/no-force-push/
@@ -33,7 +34,7 @@ rather than run without its hooks.
 
 ```markdown
 ---
-on: tool.call            # tool.call | tool.result | step.start | step.end | delivery
+on: tool.call            # tool.call | tool.result | step.start | step.end | delivery | start
 tool: Bash               # which tools; Write|Edit, mcp__*, a short name like web
 timeout: 30              # seconds, 1-120 (30 for tool.call/step.start, 60 otherwise)
 description: Refuses force pushes and skipped git hooks.
@@ -49,6 +50,7 @@ Why this hook exists, for the next person who reads it.
 | `step.start` | before the model starts | add context to the task, or refuse the step |
 | `step.end` | after the reply | see it, or replace it |
 | `delivery` | a webhook arrives, before any run (a flow's `hooks:`) | refuse it, answer the sender as it expects, start the run — see [Delivery hooks](#delivery-hooks) |
+| `start` | before any new run is made, at every door | allow it or refuse it — see [Start hooks](#start-hooks) |
 
 ## run.mjs
 
@@ -258,7 +260,10 @@ filesystem, no network, no `process`, no `import` of anything, at most 64 MB
 and its timeout (one second unless `timeout:` says up to three). A hook that
 throws, runs out of time or memory, or answers anything else **refuses the
 delivery**: a broken guard is not an open door. So does a name in `hooks:`
-that resolves to nothing, or to a hook that is not `on: delivery`.
+that resolves to nothing, or to a step hook. A start hook named there is
+not a delivery hook: it is asked where the run is made
+([Start hooks](#start-hooks)), and a flow whose `hooks:` name only start
+hooks has no delivery hooks (a GET to it is still `405`).
 
 A flow with delivery hooks takes a body of at most 5 MB (`413` past it) and
 300 deliveries a minute (`429`). An account runs at most two delivery hooks
@@ -274,6 +279,113 @@ those sites alone, and a hook's reply goes to whoever called), nor is the
 platform's mail sender or a structured secret (an OAuth grant, a file, SSH):
 store the signing key under its own name. A Test never reads the vault:
 it uses the values you type into the sample's `secrets`.
+
+## Start hooks
+
+A hook with `on: start` is asked before **any new run** is made, whatever
+door it comes through: the REST API (the dashboard and the CLI use it), an
+AI app over MCP, the run socket, an outside agent over A2A, a webhook, an
+email, and a WebSocket or event stream the platform holds for a flow. A
+re-run asks too, one run or many (`…/runs/bulk`, each item its own answer).
+It answers `{ allow: true }` and the run is made, or `{ refuse: "why" }`
+and nothing is: no run, no charge, and the caller hears your sentence.
+
+Turn one on by naming it in `hooks:`, the same list step hooks use:
+
+| named in | asked before |
+|---|---|
+| the account's `AGENTS.md` | every new run in every project |
+| a project's `AGENTS.md` | every new run in that project |
+| a flow's frontmatter | each new run of that flow, whatever its `trigger:` |
+| an agent's `agent.md` | each direct run of that agent (`POST …/agents/<agent>/run`, `foldrun agent run`) |
+
+Every one that applies is asked, in that order, each name once; the first
+refusal ends it. A name that resolves to nothing, or to a hook that does not
+parse, **refuses the start** rather than let it through unchecked. In the
+lists a step reads, a start hook is not a step hook: it never runs inside a
+step, and it does not stop a step being reused.
+
+```markdown
+---
+on: start
+timeout: 1            # seconds, 1 to 3 (and 3 for every start hook together)
+description: Only the partner's service account may start runs over A2A.
+---
+```
+
+```js
+// hooks/a2a-partner-only/run.mjs
+export default function (start) {
+  if (start.door === "a2a" && start.caller.serviceAccount !== "sa_partner") {
+    return { refuse: "this flow takes A2A work from our partner only" };
+  }
+  return { allow: true };
+}
+```
+
+### What it reads
+
+| field | |
+|---|---|
+| `door` | `rest`, `mcp`, `socket` (the run socket), `a2a`, `webhook`, `email`, `stream` (a WebSocket or event stream the platform holds) |
+| `account`, `project` | where the run would be made |
+| `target` | `{ kind: "flow" \| "agent", name }` |
+| `caller` | `{ kind, id?, email?, label?, serviceAccount? }`, as the door authenticated it: `person` (signed in, or their own `foldrun login` key), `api-key`, `app` (an OAuth app or an MCP connection), `service-account` or `a2a-key` (an A2A key, owned by a service account or by a person), `flow-token` (a webhook's or inbox's token: no person), `unattributed` (a debounced burst, or a message on a held stream) |
+| `task` | what the run is told, at most 16 KB; `taskTruncated: true` when it was cut. A webhook's task is its body as the run sees it (after a delivery hook's `input:`); an email's is the message; an A2A task's is its text and data |
+| `inputs` | the storage paths the run is handed |
+| `test` | a test run |
+| `customer` | the end customer named, when there is one |
+| `rerunOf`, `from` | a re-run: the run it repeats, and the step it starts from |
+| `collapsed` | a debounced burst: how many deliveries it holds |
+
+The email's From line is in its `task`, never in `caller`: anyone can write
+any From line.
+
+### When it is asked, and when not
+
+- **After the door's own checks** (who is calling, may they, which flow or
+  agent) and **before the run exists**. A start the door refuses anyway
+  (a bad key, a flow that does not exist, a filter that does not match) never
+  reaches it.
+- **Once per start.** A retry of a start already made is answered with its
+  run before any start hook is asked: the same `Idempotency-Key` or
+  `request` id, an A2A `messageId` already served, a webhook or email
+  delivery the flow's `idempotency:` has seen. A start a hook **refused** is
+  not kept for its key: the same key may try again, and the hooks are asked
+  again.
+- **A debounced burst** is asked once, when it fires, with the burst's
+  collapsed task; a refusal lets the burst go (nobody is waiting on the
+  line), busy tries it again on the next minute.
+- **Not asked:** scheduled runs, a flow started by another flow (chained or
+  `[[flow:x]]`), steps resuming after an approval or a wait, reads and
+  streams, `/v1/messages`, eval runs, and turns of the project's shared
+  coding agent.
+
+### What the caller hears
+
+| door | refused | busy (too many hooks running) |
+|---|---|---|
+| REST, MCP, the run socket | `403` `{ "code": "start_refused", "error": "refused by the start hook <name>: <why> — nothing was started" }` | `503` `start_hooks_busy`, `Retry-After` |
+| A2A | a JSON-RPC error, reason `PERMISSION_DENIED`, with the same sentence | reason `BUSY` |
+| webhook, email | `403` with the sentence; the delivery log says `hook-refused` | `503`, `Retry-After` |
+| bulk re-run | that item `ok: false`, `code: "start_refused"` | `code: "start_hooks_busy"` |
+
+A hook that throws, runs out of time or answers anything else refuses with
+`it failed (…)` in place of a reason. Every refusal is in the account's audit
+log as `run.start_refused` (door, target, hook, reason).
+
+### Where it runs
+
+Where delivery hooks run: on foldrun's servers, in the sandboxed JavaScript
+engine, with no filesystem, no network, no `process`, no `import` and **no
+secrets** (`secrets:` on a start hook is refused). One second each unless
+`timeout:` says up to three, and three seconds for all of a start's hooks
+together. It shares an account's share of the engine with its delivery
+hooks; past it the caller is told busy, never refused.
+
+`foldrun hook add <name> --on start` makes one; `foldrun hook test <name>`
+runs it here on a sample start (`--event` for your own), and the dashboard's
+Test on the Hooks page does the same on the server.
 
 ## Two in the library to copy
 

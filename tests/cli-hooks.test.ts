@@ -56,7 +56,7 @@ test("hook add scaffolds hook.md + run.mjs; ls lists workspace and library hooks
   assert.match(w.out, /audit\s+step\.end · library/);
 
   // Wrong --on, --tool on a step event, an existing name: refused, nothing written.
-  assert.match((await run(root, "hook", "add", "x", "--on", "run.end")).out, /--on takes tool\.call, tool\.result, step\.start, step\.end, delivery — not "run\.end"/);
+  assert.match((await run(root, "hook", "add", "x", "--on", "run.end")).out, /--on takes tool\.call, tool\.result, step\.start, step\.end, delivery, start — not "run\.end"/);
   assert.match((await run(root, "hook", "add", "x", "--on", "step.start", "--tool", "Bash")).out, /--tool only means something on tool\.call and tool\.result/);
   assert.match((await run(root, "hook", "add", "guard", "--on", "tool.call")).out, /refusing to overwrite/);
   assert.ok(!fs.existsSync(path.join(ws, "hooks/x")));
@@ -217,4 +217,38 @@ test("a delivery hook: add scaffolds the door contract; test runs it in the door
   assert.match(check.out, /door is a delivery hook \(on: delivery\)/);
   assert.match(check.out, /delivery hooks run only at a webhook's door/);
   assert.doesNotMatch(check.out, /flows\/in\.md.*hooks:/);
+});
+
+test("a start hook: add scaffolds its contract; test runs it in the engine; check takes it in a flow, an agent and AGENTS.md", async () => {
+  const { root, ws } = account();
+  const add = await run(root, "hook", "add", "gate", "--on", "start");
+  assert.equal(add.code, 0, add.out);
+  const md = fs.readFileSync(path.join(ws, "hooks/gate/hook.md"), "utf8");
+  assert.match(md, /^---\non: start\ntimeout: 1/);
+  assert.doesNotMatch(md, /secrets:/);
+  assert.match(fs.readFileSync(path.join(ws, "hooks/gate/run.mjs"), "utf8"), /return \{ allow: true \}/);
+  const t = await run(root, "hook", "test", "gate");
+  assert.equal(t.code, 0, t.out);
+  assert.match(t.out, /✓ gate\s+start · main/);
+  assert.match(t.out, /run\s+made/);
+
+  fs.writeFileSync(path.join(ws, "hooks/gate/run.mjs"), 'export default (s) => s.door === "a2a" ? { refuse: "not over A2A" } : { allow: true }');
+  const no = await run(root, "hook", "test", "gate", "--event", '{"door":"a2a","task":"x","caller":{"kind":"a2a-key"},"target":{"kind":"flow","name":"f"}}');
+  assert.equal(no.code, 0, no.out);
+  assert.match(no.out, /refused\s+not over A2A/);
+  fs.writeFileSync(path.join(ws, "hooks/gate/run.mjs"), "export default () => { throw new Error('nope') }");
+  const boom = await run(root, "hook", "test", "gate");
+  assert.equal(boom.code, 1, boom.out);
+  assert.match(boom.out, /the start is refused/);
+
+  // A start hook may be named anywhere: a flow of any trigger, an agent, AGENTS.md.
+  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: Does a thing.\nhooks: [gate]\n---\n\nYou do it.\n");
+  fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nhooks: [gate]\n---\n# main\n");
+  fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "flows/cron.md"), "---\ntrigger: manual\nhooks: [gate]\n---\n\n1. [[a]] — handle it\n");
+  const check = await run(root, "check");
+  assert.doesNotMatch(check.out, /gate/);
+  // secrets: on a start hook is refused by its definition.
+  fs.writeFileSync(path.join(ws, "hooks/gate/hook.md"), "---\non: start\nsecrets: [KEY]\n---\n");
+  assert.match((await run(root, "check")).out, /a start hook takes no secrets/);
 });
