@@ -878,6 +878,13 @@ always allowed — stopping something needs no second opinion. An API key
 carries a role but no address, so a key passes this rule and only an
 `approvers:` list constrains it.
 
+The same rules decide a call a `tool.call` hook holds mid-step with
+`can: [ask]` ([hooks](hooks#ask-a-person)), with one more: a key made by hand
+cannot decide it, only a person (signed in, or their own `foldrun login`).
+Use `!` when the decision can be made before the step starts (the run parks,
+free); a hook's ask when it depends on the exact call (the sandbox waits,
+billed).
+
 `approve_within: 2d` stops a gate waiting forever. The deadline is stamped
 when the gate opens, not when the run started, so it means two days from
 being asked. Past it the gate is **rejected** and the run fails, which is

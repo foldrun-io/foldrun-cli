@@ -37,6 +37,7 @@ rather than run without its hooks.
 on: tool.call            # tool.call | tool.result | step.start | step.end | delivery | start
 tool: Bash               # which tools; Write|Edit, mcp__*, a short name like web
 timeout: 30              # seconds, 1-120 (30 for tool.call/step.start, 60 otherwise)
+can: [ask]               # tool.call only: it may hand a call to a person (see Ask a person)
 description: Refuses force pushes and skipped git hooks.
 ---
 
@@ -49,7 +50,7 @@ reads them from the same list.
 
 | `on:` | when | it can |
 |---|---|---|
-| `tool.call` | before a tool runs | allow it, refuse it, or rewrite its input |
+| `tool.call` | before a tool runs | allow it, refuse it, rewrite its input, or ask a person ([`can: [ask]`](#ask-a-person)) |
 | `tool.result` | after a tool ran | see the input and the result; leave a note on the trail |
 | `step.start` | before the model starts | add context to the task, or refuse the step |
 | `step.end` | after the reply | see it, or replace it |
@@ -84,9 +85,9 @@ for a job started with `run_in_background`, through `stdin`.
 
 | event | answer |
 |---|---|
-| `tool.call` | `{}` or `{"decision":"allow"}` lets it through; `{"decision":"deny","reason":"…"}` refuses it (the model reads the reason); `{"input":{…}}` replaces the tool's whole input |
+| `tool.call` | `{}` or `{"decision":"allow"}` lets it through; `{"decision":"deny","reason":"…"}` refuses it (the model reads the reason); `{"input":{…}}` replaces the tool's whole input; `{"decision":"ask","reason":"…"}` holds it for a person, only with `can: [ask]` ([Ask a person](#ask-a-person)) |
 | `tool.result` | `{}`, or `{"note":"…"}` for the trail |
-| `step.start` | `{"context":"…"}` is added to the task; exit 2 refuses the step |
+| `step.start` | `{"context":"…"}` is added to the task; `{"decision":"deny","reason":"…"}` or exit 2 refuses the step |
 | `step.end` | `{"reply":"…"}` replaces the reply |
 
 Exit code 2 refuses too, with what the hook printed to stderr as the reason,
@@ -102,7 +103,63 @@ on, because what it was watching has already happened.
 
 When several hooks match one call they run in order. The first refusal ends
 it, and a rewrite is handed to the next hook, so the most restrictive answer
-wins.
+wins. An `ask` does not end the chain: the hooks after it still run and may
+still refuse, and a refusal wins over the ask.
+
+The whole chain has a time limit of its own, the sum of its hooks' timeouts
+(plus the approval wait when one may ask). Past it the call is refused,
+never let through.
+
+## Ask a person
+
+A `tool.call` hook may hand one call to a person instead of deciding it,
+when its `hook.md` says `can: [ask]`:
+
+```markdown
+---
+on: tool.call
+tool: Bash
+can: [ask]
+description: Deploys to prod wait for a person.
+---
+```
+
+```js
+if (/\bdeploy\.sh\s+prod\b/.test(cmd)) {
+  console.log(JSON.stringify({ decision: "ask", reason: "deploys to prod" }));
+}
+```
+
+The step stops at that call and waits. foldrun asks a person: the run page,
+the approvals banner, the inbox and `foldrun approvals` show the call (for
+Bash, the command; for Write, the path and size) and the hook's reason.
+Approving runs exactly the call that was asked about, once. Rejecting tells
+the agent no, with the reason if one was given, and the step carries on.
+Nobody deciding in time is a no.
+
+It is the same approval as a flow's `!` gate, with the same rules: a person
+decides it (signed in, or their own `foldrun login`; never a key made by
+hand), the flow's `approvers:` list holds, and nobody approves a run they
+started (they may still reject it). It is decided with
+`POST /v1/workspaces/<ws>/runs/<id>/approve` and `{"decision", "gate": <id>}`
+([API](api)), or `foldrun approve <run-id> --gate <id>`. `…/answer` refuses
+it: typed text never approves a call.
+
+The difference is where it waits. A `!` gate parks the run before the step
+starts, with no sandbox, free while it waits. An ask comes mid-step, so the
+step's sandbox stays up and is billed while it waits, as for a question an
+agent asks (`tools: [ask]`); the wait comes out of the same per-step
+allowance (30 minutes unless the step says otherwise), and the step's own
+clock stops while it waits. A decision that can be made before the step
+starts belongs in the flow as `!`; an ask is for a decision that depends on
+the exact call.
+
+The call and the hook's name the approval shows are what the step's sandbox
+reported, and the run page says so. Locally (`foldrun run`), the terminal
+asks, and only typing `approve` approves; with no terminal, or when the flow
+names `approvers:`, nothing approves locally and the call is refused. A hook
+without `can: [ask]` that answers `ask` refuses the call, and `foldrun check`
+refuses `can: [ask]` on any hook but a `tool.call` one.
 
 ## What a hook can reach
 
@@ -131,7 +188,7 @@ a `tool.call` hook uses a provider's own search.
 
 ## On the run page
 
-Every refusal, rewrite, added context and failure is a line on the step's
+Every refusal, rewrite, ask, added context and failure is a line on the step's
 trail (`hook no-force-push denied Bash: force push — use --force-with-lease`)
 and a badge on the run page. The project's Hooks page lists its hooks and
 what each one refused or rewrote lately.

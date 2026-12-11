@@ -142,6 +142,107 @@ test("approvals --to keeps one workspace's gates", async () => {
   assert.doesNotMatch(r.out, /run-bbb/);
 });
 
+// FOL-167: a tool.call hook with can: [ask] holds one call for a person.
+const held = {
+  kind: "question",
+  id: "q_held1",
+  workspace: "blog-desk",
+  runId: "run-live",
+  flow: "publish",
+  agent: "publisher",
+  step: 0,
+  question: "Approve this Bash call?\nrun: ./deploy.sh prod\n\nAsked by hook prod-guard: deploys to prod",
+  askedAt: "2026-09-16T01:05:00.000Z",
+  approval: { tool: "Bash", hooks: ["prod-guard"] },
+};
+
+test("approvals lists a call a hook holds as an approval, with the gate id to decide it", async () => {
+  const s = await serve({ "/v1/approvals": () => ({ approvals: [], questions: [held] }) });
+  const r = await at(s.url, "approvals");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /run-live/);
+  assert.match(r.out, /a Bash call, held by hook prod-guard/);
+  assert.match(r.out, /run: \.\/deploy\.sh prod/);
+  assert.match(r.out, /foldrun approve run-live --gate q_held1/);
+  assert.doesNotMatch(r.out, /foldrun answer/, "it is not a question to type into");
+});
+
+test("approve --gate: refused on a pipe without --yes; with --yes it posts the gate id alone", async () => {
+  const routes = {
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/approvals": () => ({ approvals: [], questions: [held] }),
+    "POST /v1/workspaces/blog-desk/runs/run-live/approve": () => ({ ok: true, decision: "approve", gate: "q_held1", steps: [0] }),
+  };
+  const s1 = await serve(routes);
+  const no = await at(s1.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1");
+  s1.close();
+  assert.equal(no.code, 1, no.out);
+  assert.equal(s1.seen.filter((x) => x.method === "POST").length, 0, "nothing was approved");
+
+  const s = await serve(routes);
+  const r = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--yes");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /lets this one call run/);
+  assert.match(r.out, /approved — the call runs/);
+  assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "POST")!.body), { decision: "approve", gate: "q_held1" });
+});
+
+test("reject --gate sends the note as the reason and needs no confirmation; an unknown gate posts nothing", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/approvals": () => ({ approvals: [], questions: [held] }),
+    "POST /v1/workspaces/blog-desk/runs/run-live/approve": () => ({ ok: true, decision: "reject", gate: "q_held1", steps: [0] }),
+  });
+  const r = await at(s.url, "reject", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--note", "not on a Friday");
+  const bad = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_nope", "--yes");
+  const mixed = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--raise", "3", "--yes");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "POST")!.body), { decision: "reject", gate: "q_held1", reason: "not on a Friday" });
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.out, /no call waiting on approval q_nope/);
+  assert.notEqual(mixed.code, 0);
+  assert.match(mixed.out, /goes with neither --step, --raise/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 1, "only the reject was posted");
+});
+
+test("a held call is shown exactly: spaces kept, control characters escaped, not dropped", async () => {
+  const odd = { ...held, question: "Approve this Bash call?\nrun: mv 'release  notes' x\u001b[2Ky" };
+  const s = await serve({ "/v1/approvals": () => ({ approvals: [], questions: [odd] }) });
+  const r = await at(s.url, "approvals");
+  s.close();
+  assert.match(r.out, /mv 'release {2}notes' x\\x1b\[2Ky/);
+});
+
+test("answer refuses a held call by its id, and never picks one on its own", async () => {
+  const plain = { ...held, id: "q_plain", question: "Which list?", approval: undefined };
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/approvals": () => ({ approvals: [], questions: [held, plain] }),
+    "POST /v1/workspaces/blog-desk/runs/run-live/answer": () => ({ ok: true, answer: "the second" }),
+  });
+  const named = await at(s.url, "answer", "run-live", "--question", "q_held1", "yes", "--to", "blog-desk");
+  const auto = await at(s.url, "answer", "run-live", "the second", "--to", "blog-desk");
+  s.close();
+  assert.notEqual(named.code, 0);
+  assert.match(named.out, /foldrun approve run-live --gate q_held1/);
+  assert.equal(auto.code, 0, auto.out);
+  const posts = s.seen.filter((x) => x.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(JSON.parse(posts[0].body).question, "q_plain", "the held call is passed over");
+});
+
+test("--gate with --step is refused before anything is posted", async () => {
+  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/approvals": () => ({ approvals: [], questions: [held] }) });
+  const r = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--step", "2", "--yes");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /neither --step/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
+});
+
 // ------------------------------------------------------ approve and reject
 
 test("approve without --yes on a pipe refuses, and posts nothing", async () => {
@@ -473,4 +574,16 @@ test("without a platform they say which door to open, rather than failing at a f
   const r = await cli(["approvals"]);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /`foldrun approvals` reads a running platform/);
+});
+
+test("approve --gate with --note is refused (an approved call carries no guidance); a typed \\t and a tab look different", async () => {
+  const odd = { ...held, question: "run: cat 'a\\tb' 'a\tb'" };
+  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/approvals": () => ({ approvals: [], questions: [odd] }) });
+  const r = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--note", "only staging", "--yes");
+  const list = await at(s.url, "approvals");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /--note does not reach the agent/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
+  assert.match(list.out, /cat 'a\\\\tb' 'a\\tb'/);
 });
