@@ -425,6 +425,13 @@ sent the request twice. The model never sees the card URL or the token.
   polling apart from sending.
 - Test runs send nothing.
 
+Add one without editing the file: the dashboard's **Remote agents** page
+(**Add remote agent**: the project, the agent, a name, the card URL and an
+optional secret), `foldrun agent link <agent> --remote <name> --card <url>
+[--secret NAME]` (`foldrun agent unlink <agent> --remote <name>` takes it out), or `PATCH
+/v1/workspaces/<ws>/agents/<agent>` with `{ remote }` ([API](api)). Only the
+agent's `remotes:` line changes.
+
 Every field and rule is in [agents](agents#calling-an-outside-agent-remotes).
 
 ## Limits

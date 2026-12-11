@@ -337,8 +337,8 @@ const HELP = `foldrun — agents are just folders
   foldrun code [dir] -p "<task>"  a script's one turn (the short form of --task; flags may come between -p and the task, and a long or many-line task is never taken as the folder): --cloud sends a copy, --local runs here in the sandbox asking nothing (changes and commands only with --yes); --output-format text | json (one result object) | stream-json (one JSON event per line: system, message, tool_call, tool_result, error, result), --input-format stream-json (turns from stdin, one {"type":"user","text":"…"} per line); stdout holds only JSON, what a person reads goes to stderr; --yes applies the patch (cloud) or lets it change files (here)
   foldrun code [dir]        code with an agent on the platform: each message sends the folder (a snapshot), the agent works on it in its own sandbox, and you apply the patch it hands back after git apply --check (--to — made, with its coder agent, after a yes when it does not exist; --agent <name> (default coder, added on first use with a yes), --task "…" one turn and exit, --yes send the folder and apply without asking, --test, --context <id>, --continue the last conversation of this folder, --verbose the platform's notes on each step too, --no-beep no bell when a long turn ends, --include-messages with --task: include the session messages waiting for the conversation)
   foldrun agent run <name> --no-task  run it with no instruction, on its own prompt alone — the dashboard's Run (--to, --wait, --test)
-  foldrun agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none)
-  foldrun agent unlink <agent>  take one away: --subagent <name>, --consult <name> or --can-ask
+  foldrun agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]
+  foldrun agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   foldrun agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
   foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
@@ -646,9 +646,11 @@ Options
   --subagent <name>         agent link, agent unlink: a worker it delegates to (subagents:)
   --consult <name>          agent link, agent unlink: a colleague it asks (agents:)
   --can-ask                 agent link, agent unlink: ask in its tools — it may ask you mid-step
+  --remote <name>           agent link, agent unlink: an outside A2A agent in its remotes: (link: with --card, --secret)
   --isolated                agent link: with --subagent, sandbox: own on the worker — each job runs in its own sandbox with its own tools, secrets and network
   --backup <id>             backups request: the snapshot to restore from, as foldrun backups lists it (optional — --at names the point either way)
-  --description "<text>"    agent link: what a --subagent is for, when its file has no description:; agent new --platform: its one line
+  --description "<text>"    agent link: what a --subagent is for, when its file has no description:; agent new --platform: its one line; agent link --remote: what the remote does
+  --secret <NAME>           agent link --remote: a vault secret NAME sent to the remote as a bearer token
   --model <model>           agent new --platform: haiku, sonnet, opus, fable (latest), opus-5.5, or an id
   --pattern <p>             flow new --platform: pipeline (default), review-loop, fan-out, debate or router
   --template <t>            tool new --platform, source new, library new: a transport (script, http, mcp, graphql, websocket, grpc) or a gallery entry to start from
@@ -753,7 +755,7 @@ Options
   --claude-code             keys create --gateway: also write the gateway URL and the key into Claude Code's settings (~/.claude/settings.json, or $CLAUDE_CONFIG_DIR) — nothing to copy
   --opus, --sonnet, --haiku <model>  keys set <id>: which model that Claude Code tier runs on with a gateway key (e.g. openai/gpt-6; - clears it)
   --key-env <NAME>          a2a call, a2a status, a2a cancel, a2a card: the environment variable holding the A2A key (default FOLDRUN_A2A_KEY) — a key is never taken on the command line
-  --card <url>              a2a status, a2a cancel: the agent card of the agent that holds the task
+  --card <url>              a2a status, a2a cancel: the agent card of the agent that holds the task; agent link --remote: the https URL of its agent card
   --stream                  a2a call, a2a status: follow the task live over server-sent events (SendStreamingMessage, SubscribeToTask) when the agent's card says it streams
 
 Platform options (deploy, invoke, secrets, logs, keys)

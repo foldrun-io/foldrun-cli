@@ -16573,6 +16573,114 @@ async function agentImportCmd(positional, flags, layout) {
   return 0;
 }
 
+/** The text with `remotes:` written as one flow line (JSON is YAML), or
+ *  removed for an empty list; the rest as it was. The platform's PATCH
+ *  writes the same line (foldrun-web agents/[agent]/route.ts setRemotes). */
+function setRemotesText(raw, list) {
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  const lines = raw.split(eol);
+  const line = list.length ? `remotes: ${JSON.stringify(list)}` : null;
+  // The header's fences are at the start of a line: an indented --- inside a description is text (Codex).
+  const fence = (l) => l !== undefined && /^\uFEFF?---\s*$/.test(l);
+  if (!fence(lines[0])) return line ? ["---", line, "---", ...lines].join(eol) : raw;
+  const close = lines.findIndex((l, i) => i > 0 && fence(l));
+  if (close < 0) return raw;
+  const at = lines.findIndex((l, i) => i > 0 && i < close && /^remotes\s*:/.test(l));
+  if (at < 0) {
+    if (line) lines.splice(close, 0, line);
+    return lines.join(eol);
+  }
+  // Its value only: indented lines and list items. A blank line or a
+  // top-level comment after it belongs to what follows (Codex).
+  // Blank lines and comments between two of its entries are inside it.
+  const part = (l) => /^\s+\S/.test(l) || /^-(\s|$)/.test(l);
+  const filler = (l) => /^\s*$/.test(l) || /^\s*#/.test(l);
+  let end = at + 1;
+  for (;;) {
+    while (end < close && part(lines[end])) end++;
+    let next = end;
+    while (next < close && filler(lines[next])) next++;
+    if (next > end && next < close && part(lines[next])) end = next;
+    else break;
+  }
+  // Any # inside the list as written may be a comment: refused rather than lost (Codex).
+  if (lines.slice(at, end).some((l) => l.includes("#"))) return null;
+  lines.splice(at, end - at, ...(line ? [line] : []));
+  return lines.join(eol);
+}
+
+/**
+ * `foldrun agent link <agent> --remote <name> --card <url> [--secret NAME]
+ * [--description "…"]`, and `unlink <agent> --remote <name>`: one outside A2A
+ * agent in its `remotes:` list. An entry of the same name is replaced.
+ */
+async function agentRemoteCmd(name, add, flags, layout) {
+  const usage = `\`foldrun agent ${add ? "link" : "unlink"} <agent> --remote <name>${add ? " --card <https URL of its agent card> [--secret NAME] [--description \"…\"]" : ""}\``;
+  const remote = String(flags.remote).trim();
+  if (!name || !remote) throw new Error(usage);
+  const card = typeof flags.card === "string" ? flags.card.trim() : "";
+  if (add && !card) throw new Error(`${usage} — --card is required`);
+  const desk = await openDesk(flags, layout, `agent ${add ? "link" : "unlink"} ${name}`);
+  const rel = `agents/${name}/agent.md`;
+  if (!desk.files.has(rel)) throw new Error(`no agent "${name}" in ${desk.label}`);
+  const raw = desk.files.get(rel);
+  const front = await effectiveFront(raw);
+  // A header that does not parse reads as {}: its remotes: would look absent and be overwritten (Codex).
+  const header = /^\uFEFF?---\s*\r?\n([\s\S]*?)\r?\n---\s*(\r?\n|$)/.exec(raw)?.[1] ?? "";
+  if (header.replace(/^\s*#.*$/gm, "").trim() && !Object.keys(front).length) throw new Error(`${rel}: its frontmatter does not parse — \`foldrun check\` says where; nothing written`);
+  const was = front.remotes;
+  // What cannot be carried over as it is is refused, never dropped (as the platform's PATCH).
+  if (was !== undefined && was !== null && !Array.isArray(was)) throw new Error(`${rel}: remotes: is not a list — edit the file itself`);
+  const current = Array.isArray(was) ? was : [];
+  if (current.some((r) => !r || typeof r !== "object" || Array.isArray(r))) throw new Error(`${rel}: remotes: holds an entry that is not {name, card, …} — edit the file itself`);
+  // Named as the runner names them: trimmed.
+  const rest = current.filter((r) => !(typeof r.name === "string" && r.name.trim() === remote));
+  /** @type {Record<string, string>} */
+  const entry = { name: remote, card };
+  // A --secret given with no name would drop the remote's token silently (Codex).
+  if (flags.secret !== undefined && (typeof flags.secret !== "string" || !flags.secret.trim())) throw new Error("--secret takes a vault secret NAME");
+  if (typeof flags.secret === "string") entry.secret = flags.secret.trim();
+  if (typeof flags.description === "string" && flags.description.trim()) entry.description = flags.description.trim();
+  if (!add && rest.length === current.length) {
+    console.log(`\n  ${c.dim(`${name} has no remote ${remote} — nothing to remove`)}\n`);
+    return 0;
+  }
+  const list = add ? [...rest, entry] : rest;
+  // Checked as a run reads the list, before anything is shown or written.
+  const { readRemotes } = await import("@foldrun/core/a2a-remotes");
+  const { problems } = readRemotes(list);
+  if (problems.length) throw new Error(problems.join(" "));
+  const next = setRemotesText(raw, list);
+  if (next === null) throw new Error(`${rel}: remotes: has comments inside it that a rewrite would lose — edit the file itself`);
+  // Read back: the edit did what it says, or nothing is written (a key spelled
+  // another way, "remotes":, would be missed by the line edit).
+  const back = (await effectiveFront(next)).remotes;
+  if (JSON.stringify(back ?? []) !== JSON.stringify(list)) throw new Error(`${rel}: remotes: would not read back as asked — edit the file itself`);
+  console.log(`\n  ${c.bold(name)} ${c.dim(`· ${add ? "add" : "remove"} remote ${remote} · ${desk.label}`)}\n`);
+  await printDiff(rel, raw, next);
+  const used = await flowsUsing(desk, name);
+  if (used.length > 1) console.log(`  ${c.amber("!")} ${c.dim(`${rel} is used by ${used.length} flows (${used.join(", ")}) — the change reaches every one of them`)}`);
+  console.log();
+  const added = await problemsAdded(desk, [[rel, next]]);
+  if (reportAdded(added)) {
+    console.log(`\n  ${c.red("✗")} refused — \`foldrun check\` would report that, so nothing was written\n`);
+    return 1;
+  }
+  if (flags["dry-run"] === true) {
+    console.log(`  ${c.dim("--dry-run: nothing written")}\n`);
+    return 0;
+  }
+  if (desk.platform) {
+    const body = add ? { remote: { action: "add", ...entry } } : { remote: { action: "remove", name: remote } };
+    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify(body) });
+  } else {
+    assertUnchanged(desk, rel, raw);
+    writeIfUnchanged(desk, rel, raw, next);
+  }
+  console.log(`  ${c.green("✓")} ${rel} ${c.dim(desk.platform ? `in ${desk.ws} — a revision on the platform` : "— `foldrun deploy` ships it")}\n`);
+  return 0;
+}
+
 /**
  * `foldrun agent link <agent> --subagent <worker> [--isolated] | --consult <agent> |
  * --can-ask`, and `unlink` — an agent's team, edited in its frontmatter
@@ -16582,6 +16690,12 @@ async function agentLinkCmd(positional, flags, layout) {
   const verb = positional[0];
   const add = verb === "link";
   const name = positional[1];
+  if (typeof flags.remote === "string") {
+    if (flags.subagent !== undefined || flags.consult !== undefined || flags["can-ask"] !== undefined || flags.isolated !== undefined) {
+      throw new Error("--remote goes alone: not with --subagent, --consult, --can-ask or --isolated");
+    }
+    return agentRemoteCmd(name, add, flags, layout);
+  }
   const usage = `\`foldrun agent ${verb} <agent> --subagent <worker> [--isolated] | --consult <agent> | --can-ask\``;
   if (!name) throw new Error(usage);
   const picked = [
