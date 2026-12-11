@@ -12,6 +12,19 @@ edited by a person.
 
 <!-- releases -->
 
+## [54.7.0] — 2026-12-11
+
+- fix(code): only the platform's wallet-only flag; no limit claimed for the wallet alone; a key session keeps its own plan field (Codex) ([4250f48](https://github.com/foldrun-io/foldrun-cli/commit/4250f48))
+- fix(code): own team's shared project keeps the plan field; the wallet alone at its limit says so; plan limit wording (Codex) ([83bda1f](https://github.com/foldrun-io/foldrun-cli/commit/83bda1f))
+- fix(code): no credits under another team's shared project; exempt shows none; pay as you go off said (Codex) ([10405a5](https://github.com/foldrun-io/foldrun-cli/commit/10405a5))
+- fix(code): the box takes the wallet from the plan read itself (no ledger read, no ended plan's credit); pay as you go only when it would pay (Codex) ([989316f](https://github.com/foldrun-io/foldrun-cli/commit/989316f))
+- fix(code): a wallet-only account sees its credits; no room said first; pay as you go said as such (Codex) ([f285601](https://github.com/foldrun-io/foldrun-cli/commit/f285601))
+- feat(code): the session box shows credits left and the caps; billing hints say koder billing ([4883b96](https://github.com/foldrun-io/foldrun-cli/commit/4883b96))
+
+### docs
+
+- bundled copy synced ([2457f92](https://github.com/foldrun-io/foldrun-cli/commit/2457f92))
+
 ## [54.6.3] — 2026-12-10
 
 ### fix
