@@ -554,6 +554,8 @@ Signing in
   foldrun use <name>        act as one of them from here on
   foldrun keys ls           the account's API keys: created, last used, expires, scope, and which are a machine's CLI sign-in (they renew themselves) — also create <label> [--expires 90d], rotate <id> [--grace 1h], revoke <id>
   foldrun keys create <label> --a2a --to <ws> --flows a,b  a key for an OUTSIDE agent: it opens /a2a for those published flows and no platform route (--max-tasks N open at once, default 10; --expires); shown once
+  foldrun keys service ls --to <ws>   the project's service accounts: identities it owns for a partner's keys, so a key outlives the person who made it (add <name>, disable <name>, rm <name>: disable and rm revoke its keys)
+  foldrun keys create <label> --a2a --to <ws> --flows a,b --service <name>   an A2A key owned by that service account, not by you (90 days at most; rotate it with keys rotate)
   foldrun keys set <id> --sonnet openai/gpt-6   which model a gateway key runs each Claude Code tier on (--opus, --haiku; - clears one, --clear all)
   foldrun keys set <id> --customer required|optional  whether every run (API key) or gateway call (gateway key) with it must name an end customer — create one that requires it with keys create … --require-customer
   foldrun keys create <label> --gateway   a key for a CODING agent (Claude Code: ANTHROPIC_BASE_URL + this key) — paid by your foldrun plan, then your account's own terms (the next plan, or the wallet); opens no platform route; an admin of every project; shown once. One kind of key, whatever made it (the dashboard, foldrun login and the setup script make the same)

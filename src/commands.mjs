@@ -8190,6 +8190,8 @@ function noticeLine(/** @type {any} */ n) {
  *   keys delete <id>                 revoked (if live) and gone from the list
  *   keys create <label> --expires 90d  it stops working in 90 days (30d, 365d, never)
  *   keys create <label> --a2a --to <ws> --flows a,b [--max-tasks N]  a key for an outside agent: /a2a only
+ *   keys create <label> --a2a --to <ws> --flows a,b --service <name>  …owned by the project's service account: it outlives you (90 days at most)
+ *   keys service ls|add|disable|rm [<name>] --to <ws>  the project's service accounts (disable/rm revoke their keys)
  *   keys create <label> --gateway   a coding agent's key (Claude Code): the gateway only, paid by the foldrun plan, then the account's own terms.
  *                                    One kind of key, whatever made it (2 Dec 2026): the dashboard, `foldrun login` and the setup script make the same
  *   keys create <label> --gateway --cap <usd> [--daily <usd>]  …held to limits of its own: a key that serves end customers, or an
@@ -8390,7 +8392,68 @@ async function keysCmd(positional, flags) {
     return 0;
   }
   if (verb === "set") return keysSetModels(url, arg, flags);
-  throw new Error(`keys: unknown verb "${verb}" — ls, create, set, rotate, revoke`);
+  if (verb === "service") return keysServiceCmd(url, positional.slice(1), flags);
+  throw new Error(`keys: unknown verb "${verb}" — ls, create, set, rotate, revoke, service`);
+}
+
+/**
+ * `foldrun keys service ls|add|disable|rm --to <ws>` — a project's service
+ * accounts (In/Out S2): identities the project owns for a partner's keys, so
+ * a key does not end when the person who made it leaves or changes their
+ * password. Their keys are A2A keys today: `keys create <label> --a2a --to
+ * <ws> --flows a,b --service <name>`. `keys rotate` and `keys revoke` take
+ * their ids as for any key. Only a person who manages the project (your own
+ * `foldrun login`, not an API key made by hand).
+ */
+async function keysServiceCmd(url, positional, flags) {
+  const [verb = "ls", name] = positional;
+  if (typeof flags.to !== "string" || !flags.to) throw new Error("which project? `foldrun keys service " + verb + (name ? ` ${name}` : "") + " --to <project>`");
+  const base = `/v1/workspaces/${encodeURIComponent(flags.to)}/service-accounts`;
+  if (verb === "ls" || verb === "list") {
+    const { serviceAccounts, legacyA2aKeys } = await remoteCall(url, flags, base);
+    const day = (iso) => (iso ? iso.slice(0, 10) : "never");
+    console.log("");
+    if (!serviceAccounts.length) console.log(`  ${c.dim(`no service accounts in ${flags.to} — foldrun keys service add <name> --to ${flags.to}`)}`);
+    for (const sa of serviceAccounts) {
+      console.log(`  ${sa.disabledAt ? c.red("disabled") : c.green("live    ")}  ${c.bold(sa.name)}  ${c.dim(sa.id)}${c.dim(`  made by ${sa.createdBy}`)}${sa.description ? c.dim(`  · ${sa.description}`) : ""}`);
+      for (const k of sa.keys) console.log(`            ${k.id}  ${k.prefix}…  ${k.label}  ${c.dim(`${k.flows.join(",")} · issued by ${k.issuedBy ?? "?"} · expires ${day(k.expiresAt)} · last used ${day(k.lastUsedAt)}`)}`);
+      if (!sa.keys.length && !sa.disabledAt) console.log(`            ${c.dim(`no live keys — foldrun keys create <label> --a2a --to ${flags.to} --flows <flow,…> --service ${sa.name}`)}`);
+    }
+    if (legacyA2aKeys.length) {
+      console.log(`\n  ${c.yellow("A2A keys made by people")} ${c.dim("(before service accounts: each ends with the person who made it)")}`);
+      for (const k of legacyA2aKeys) console.log(`            ${k.id}  ${k.prefix}…  ${k.label}  ${c.dim(`${k.flows.join(",")} · by ${k.issuedBy ?? "?"}`)}`);
+    }
+    console.log("");
+    return 0;
+  }
+  if (!name) throw new Error(`which service account? foldrun keys service ${verb} <name> --to ${flags.to}`);
+  if (verb === "add" || verb === "create" || verb === "new") {
+    const body = { name, ...(typeof flags.description === "string" ? { description: flags.description } : {}) };
+    const { serviceAccount: sa } = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify(body) });
+    console.log(`\n  ${c.green("✓")} ${c.bold(sa.name)}  ${c.dim(sa.id)}  ${c.dim(`a service account of ${flags.to}`)}`);
+    console.log(`  ${c.dim(`Give it a key: foldrun keys create <label> --a2a --to ${flags.to} --flows <flow,…> --service ${sa.name}`)}\n`);
+    return 0;
+  }
+  const sa = await findServiceAccount(url, flags, flags.to, name);
+  if (verb === "disable") {
+    const r = await remoteCall(url, flags, `${base}/${encodeURIComponent(sa.id)}`, { method: "PATCH", body: JSON.stringify({ disabled: true }) });
+    console.log(`\n  ${c.green("✓")} ${c.bold(sa.name)} disabled${c.dim(` — ${r.keysRevoked} key${r.keysRevoked === 1 ? "" : "s"} revoked; a disabled account is not enabled again`)}\n`);
+    return 0;
+  }
+  if (verb === "rm" || verb === "delete") {
+    const r = await remoteCall(url, flags, `${base}/${encodeURIComponent(sa.id)}`, { method: "DELETE" });
+    console.log(`\n  ${c.green("✓")} ${c.bold(sa.name)} deleted${c.dim(` — ${r.keysRevoked} key${r.keysRevoked === 1 ? "" : "s"} revoked`)}\n`);
+    return 0;
+  }
+  throw new Error(`keys service: unknown verb "${verb}" — ls, add, disable, rm`);
+}
+
+/** A project's service account by name or id; a clear error when there is none. */
+async function findServiceAccount(url, flags, workspace, nameOrId) {
+  const { serviceAccounts } = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(workspace)}/service-accounts`);
+  const sa = serviceAccounts.find((s) => s.id === nameOrId || s.name === nameOrId);
+  if (!sa) throw new Error(`no service account "${nameOrId}" in ${workspace} — \`foldrun keys service ls --to ${workspace}\` lists them`);
+  return sa;
 }
 
 /**
@@ -8406,6 +8469,13 @@ async function keysCreateA2a(url, label, flags) {
   const flows = typeof flags.flows === "string" ? [...new Set(flags.flows.split(",").map((f) => f.trim()).filter(Boolean))] : [];
   if (!flows.length) throw new Error(`which flows may it call? --flows <flow,…> — \`foldrun a2a ls --to ${flags.to}\` lists what ${flags.to} publishes`);
   const body = { label, purpose: "a2a", workspace: flags.to, flows };
+  // A service account's key (In/Out S2): the project's, not yours — it outlives you, at most 90 days.
+  let service = null;
+  if (flags.service !== undefined) {
+    if (typeof flags.service !== "string" || !flags.service) throw new Error(`--service takes a service account's name — \`foldrun keys service ls --to ${flags.to}\``);
+    service = await findServiceAccount(url, flags, flags.to, flags.service);
+    body.serviceAccount = service.id;
+  }
   if (flags["max-tasks"] !== undefined) {
     const n = Number(flags["max-tasks"]);
     if (!Number.isInteger(n) || n < 1 || n > 100) throw new Error("--max-tasks takes a whole number from 1 to 100 — how many tasks the key may have open at once (default 10)");
@@ -8419,6 +8489,7 @@ async function keysCreateA2a(url, label, flags) {
   if (made.key == null) return lostSecret(made.id);
   console.log(`  ${made.key}\n`);
   console.log(`  ${c.dim(`Shown once. The outside agent sends it as its bearer token; it opens /a2a only. Try it: ${A2A_KEY_ENV}=<key> foldrun a2a call <card-url> "…" — \`foldrun a2a ls --to ${flags.to}\` has the card URLs. \`foldrun keys revoke ${made.id}\` ends it.`)}\n`);
+  if (service) console.log(`  ${c.dim(`It belongs to ${service.name}, a service account of ${flags.to}: it keeps working when you leave. Rotate it before ${made.expiresAt ? made.expiresAt.slice(0, 10) : "it ends"} (\`foldrun keys rotate ${made.id}\`).`)}\n`);
   return 0;
 }
 
