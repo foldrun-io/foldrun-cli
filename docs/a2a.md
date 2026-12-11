@@ -188,6 +188,42 @@ shown once.
 The API: `POST /v1/keys { purpose: "a2a", workspace, flows, maxTasks?, label?, expires? }`
 ([api](api#account)).
 
+### Service accounts
+
+A key a person mints is **theirs**: it stops when they leave the team, lose
+the project, or change their password or second factor. That is right for
+their own laptop and wrong for a partner's agent, which should not break
+because someone left. A **service account** is the project's own identity
+for one partner or system, and a key it owns is the project's:
+
+- It keeps working when the person who made it leaves or changes their
+  sign-in. Who issued it is kept beside it, for the record.
+- It lives **90 days at most** (90 unless you say less). Rotate it before it
+  ends; the rotated key stays the account's.
+- **Disabling** the account revokes every key it owns at once; a disabled
+  account is not turned back on (make a new one). **Deleting** it does the
+  same and frees its name. Deleting the project ends its accounts too, and
+  deleting the team erases them. An expiring key's notice links to its
+  project's Service accounts.
+- Only a **person who manages the project** makes, disables or deletes one,
+  or makes, rotates or revokes its keys: signed in, or their own `foldrun
+  login`. An API key made by hand, an app or the setup door is refused.
+- Today its keys are A2A keys, held to everything above (published flows,
+  `maxTasks`, `/a2a` only).
+
+```sh
+foldrun keys service add acme --to sales
+foldrun keys create "Acme agent" --a2a --to sales --flows lead-finder --service acme
+foldrun keys service ls --to sales           # its keys, who issued each, when they end
+foldrun keys service disable acme --to sales  # every key it owns stops now
+```
+
+In the dashboard: the project's **In → Service accounts**. A2A keys without a
+service account are listed there too, apart; each works until revoked or
+expired, and one a person made also ends when they leave. The API:
+`/v1/workspaces/<ws>/service-accounts` and `POST /v1/keys { serviceAccount,
+workspace, flows }` ([api](api#flows)).
+
 ## Calling a published flow
 
 Each published flow has three addresses. `<account>` is your account's name;
