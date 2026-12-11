@@ -31,8 +31,8 @@ test("keys service add posts { name, description }; disable and rm find the acco
     "DELETE /v1/workspaces/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 0 }),
   });
   const add = await at(s.url, "keys", "service", "add", "acme", "--to", "desk", "--description", "Acme's agent");
-  const dis = await at(s.url, "keys", "service", "disable", "acme", "--to", "desk");
-  const rm = await at(s.url, "keys", "service", "rm", "sa_1", "--to", "desk");
+  const dis = await at(s.url, "keys", "service", "disable", "acme", "--to", "desk", "--yes");
+  const rm = await at(s.url, "keys", "service", "rm", "sa_1", "--to", "desk", "--yes");
   const writes = s.seen.filter((x) => x.method !== "GET");
   s.close();
   assert.equal(add.code, 0, add.out);
@@ -74,4 +74,24 @@ test("keys --help names the service accounts", async () => {
   const k = await cli(["keys", "--help"]);
   assert.match(k.out, /keys service ls --to <ws>/);
   assert.match(k.out, /--service <name>/);
+});
+
+test("keys service disable and rm ask first: with no terminal and no --yes nothing is sent", async () => {
+  const s = await serve({ "/v1/workspaces/desk/service-accounts": list(), "PATCH /v1/workspaces/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 1 }), "DELETE /v1/workspaces/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 1 }) });
+  const dis = await at(s.url, "keys", "service", "disable", "acme", "--to", "desk");
+  const rm = await at(s.url, "keys", "service", "rm", "acme", "--to", "desk");
+  const writes = s.seen.filter((x) => x.method !== "GET");
+  s.close();
+  assert.notEqual(dis.code, 0);
+  assert.notEqual(rm.code, 0);
+  assert.equal(writes.length, 0, "nothing revoked without a yes");
+});
+
+test("keys create --service without --a2a is refused before any request (it would mint a person's wider key)", async () => {
+  const s = await serve({ "POST /v1/keys": () => ({ ok: true }) });
+  const r = await at(s.url, "keys", "create", "partner", "--to", "desk", "--flows", "leads", "--service", "acme");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /--service goes with --a2a/);
+  assert.equal(s.seen.length, 0);
 });
