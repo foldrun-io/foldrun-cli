@@ -4264,6 +4264,16 @@ export const plainText = (text) =>
     .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -\/]*[@-~]|\x1b[@-Z\\-_]|\x9b[0-?]*[ -\/]*[@-~]/g, "")
     .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
 
+/** A call a person is asked to approve (FOL-167), shown exactly: every
+ *  space kept, nothing wrapped, and each control character but the newline
+ *  shown as an escape rather than dropped, so two different calls never look
+ *  the same at the prompt (Codex). */
+const literalText = (/** @type {unknown} */ text) =>
+  // A backslash is doubled first, so a typed "\t" and a real tab differ; direction controls
+  // (U+202A–202E, U+2066–2069, U+200E/F) are shown too, so they cannot reorder the line.
+  String(text).replace(/[\\\x00-\x09\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (ch) =>
+    ch === "\\" ? "\\\\" : ch === "\t" ? "\\t" : ch === "\r" ? "\\r" : ch.charCodeAt(0) > 0xff ? `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`);
+
 /** plainText for code and diffs (FOL-356): tabs kept, so a change to one can be drawn (Codex). */
 const codeText = (/** @type {unknown} */ text) => plainText(String(text).replace(/\t/g, "\uE000")).replace(/\uE000/g, "\t");
 
@@ -12190,7 +12200,10 @@ async function answerCmd(positional, flags) {
   const runId = positional[0];
   if (!runId) throw new Error("which run? `foldrun answer <run-id> \"…\"` — `foldrun approvals` lists the questions");
   const { questions = [] } = await remoteCall(url, flags, "/v1/approvals");
-  const mine = questions.filter((q) => q.runId === runId && (typeof flags.question !== "string" || q.id === flags.question));
+  const named = typeof flags.question === "string" ? questions.find((q) => q.runId === runId && q.id === flags.question) : null;
+  // A call a hook holds is decided, never answered (FOL-167).
+  if (named?.approval) throw new Error(`${flags.question} is a call waiting for approval, not a question — \`foldrun approve ${runId} --gate ${flags.question}\` or \`foldrun reject ${runId} --gate ${flags.question}\``);
+  const mine = questions.filter((q) => q.runId === runId && !q.approval && (typeof flags.question !== "string" || q.id === flags.question));
   if (!mine.length) throw new Error(`${runId} is not asking anything right now — \`foldrun approvals\` lists what is`);
   const q = mine[0];
   let text = positional.slice(1).join(" ").trim();
@@ -14286,13 +14299,23 @@ async function approvalsCmd(flags) {
   if (asking.length) {
     console.log();
     for (const q of asking) {
+      if (q.approval) {
+        // FOL-167: a tool.call hook handed one call to a person. The step
+        // is live and waiting on exactly this call; a gate id decides it.
+        console.log(`  ${c.amber("⏸")} ${c.bold(q.runId)}  ${q.workspace} · ${q.flow}  ${c.dim(`waiting ${ago(q.askedAt)}`)}`);
+        console.log(`      ${c.dim(`${q.agent} · a ${literalText(q.approval.tool)} call, held by hook ${(q.approval.hooks ?? []).map(literalText).join(", ")} (as its sandbox reported)`)}`);
+        for (const line of literalText(q.question).split("\n")) console.log(`      ${line}`);
+        console.log(`      ${c.dim(`\`foldrun approve ${q.runId} --gate ${q.id}\` lets this one call run, \`foldrun reject ${q.runId} --gate ${q.id} --note "…"\` refuses it`)}`);
+        console.log();
+        continue;
+      }
       console.log(`  ${c.bold("?")} ${c.bold(q.runId)}  ${q.workspace} · ${q.flow}  ${c.dim(`asking ${ago(q.askedAt)}`)}`);
-      console.log(`      ${c.dim(`${q.agent} asks`)}`);
+      console.log(`      ${c.dim(`${q.agent} asks · question ${q.id}`)}`);
       for (const line of wrap(q.question, 84)) console.log(`      ${line}`);
       (q.options ?? []).forEach((o, i) => console.log(`      ${c.dim(`${i + 1}.`)} ${o}`));
       console.log();
     }
-    console.log(`  ${c.dim(`\`foldrun answer <run-id> "…"\` (or --option <n>) answers — the agent is waiting in its sandbox`)}\n`);
+    if (asking.some((q) => !q.approval)) console.log(`  ${c.dim(`\`foldrun answer <run-id> --question <id> "…"\` (or --option <n>) answers — the agent is waiting in its sandbox`)}\n`);
     if (!waiting.length) return 0;
   }
 
@@ -14342,6 +14365,46 @@ async function approvalsCmd(flags) {
 // -------------------------------------------------------- approve, reject
 
 /**
+ * `foldrun approve|reject <run-id> --gate <id>` (FOL-167): one tool call a
+ * hook handed to a person, while its step waits live. It decides that call
+ * alone. Only a person decides it: a signed-in `foldrun login`, not a key
+ * made by hand. Approving lets the call run for real, so it asks first,
+ * as a gate does, unless --yes.
+ */
+async function decideLiveApproval(url, flags, decision, ws, runId, gate) {
+  if (flags.raise !== undefined || flags.payload !== undefined || flags["event-wait"] === true || flags.step !== undefined) {
+    throw new Error("--gate decides one call a hook is holding — it goes with neither --step, --raise, --payload nor --event-wait");
+  }
+  const { questions = [] } = await remoteCall(url, flags, "/v1/approvals");
+  const q = questions.find((x) => x.id === gate && x.runId === runId && x.approval);
+  if (!q) throw new Error(`${runId} has no call waiting on approval ${gate} — \`foldrun approvals\` lists the ones that are`);
+  console.log(`\n  ${c.bold(q.flow)}  ${c.dim(`${ws} · ${runId}`)}`);
+  console.log(`  ${c.amber("⏸")} ${c.bold(q.agent)} · a ${literalText(q.approval.tool)} call, held by hook ${(q.approval.hooks ?? []).map(literalText).join(", ")}`);
+  for (const line of literalText(q.question).split("\n")) console.log(`      ${line}`);
+  console.log(`  ${c.dim("(the call and the hook names are what the step's sandbox reported)")}`);
+  const note = typeof flags.note === "string" ? flags.note : undefined;
+  // The call is fixed: an approval cannot carry guidance to the agent. Only a
+  // rejection's reason reaches it.
+  if (decision === "approve" && note) throw new Error(`--note does not reach the agent with an approved call — it runs exactly as shown. To send a reason, \`foldrun reject ${runId} --gate ${gate} --note "…"\``);
+  if (decision === "approve") {
+    console.log(`\n  ${c.yellow("!")} approving lets this one call run — whatever it does, it does for real.`);
+    if (!(await confirmed(flags, "approving", `type the run id to approve (${runId}): `, runId))) {
+      console.log(`\n  ${c.dim("nothing decided")}\n`);
+      return 1;
+    }
+  }
+  await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ decision, gate, ...(note && decision === "reject" ? { reason: note } : {}) }),
+  });
+  console.log(
+    `\n  ${decision === "approve" ? c.green("✓") : c.red("✗")} ${decision === "approve" ? "approved — the call runs" : "refused — the agent is told no and carries on"} · ${runId}` +
+      `\n  ${c.dim(`foldrun logs ${runId} --to ${ws} --follow`)}\n`,
+  );
+  return 0;
+}
+
+/**
  * `foldrun approve <run-id>` and `foldrun reject <run-id>`.
  *
  * Approving is an OUTWARD action: the step behind the gate is the one that
@@ -14358,6 +14421,8 @@ async function decideCmd(decision, runId, flags, layout) {
     throw new Error(`which run? \`foldrun ${decision} <run-id>\` — \`foldrun approvals\` lists what is waiting`);
   }
   const ws = await workspaceOfRun(url, flags, layout, runId);
+  if (typeof flags.gate === "string") return decideLiveApproval(url, flags, decision, ws, runId, flags.gate);
+  if (flags.gate !== undefined) throw new Error("--gate needs the id `foldrun approvals` shows — `foldrun approve <run-id> --gate <id>`");
   const run = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}`);
   // --payload releases a `wait: event` step as its event URL would, so those
   // are the steps it chooses from; every other decision is a person's gate.
@@ -15921,10 +15986,10 @@ function readHookEvent(raw, on) {
 function printHookAnswer(name, on, a, where) {
   if (on === "delivery") return printDoorAnswer(name, a, where);
   if (on === "start") return printStartAnswer(name, a, where);
-  const mark = !a.ok ? c.red("✗") : a.decision === "deny" ? c.amber("■") : c.green("✓");
+  const mark = !a.ok ? c.red("✗") : a.decision === "deny" ? c.amber("■") : a.decision === "ask" ? c.amber("?") : c.green("✓");
   console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${on ?? "?"} · ${where} · ${a.ms ?? 0}ms`)}`);
   if (!a.ok) console.log(`  ${c.red("failed")}  ${a.failure ?? "no reason given"}${on === "tool.call" || on === "step.start" ? c.dim(" — a gate that fails refuses") : ""}`);
-  if (a.decision) console.log(`  ${pad("decision", 9)} ${a.decision === "deny" ? c.amber("deny") : "allow"}`);
+  if (a.decision) console.log(`  ${pad("decision", 9)} ${a.decision === "deny" ? c.amber("deny") : a.decision === "ask" ? c.amber("ask — the call waits for a person (can: [ask])") : "allow"}`);
   if (a.reason) console.log(`  ${pad("reason", 9)} ${a.reason}`);
   if (a.input) console.log(`  ${pad("input", 9)} ${JSON.stringify(a.input)}`);
   if (a.context) console.log(`  ${pad("context", 9)} ${a.context}`);
@@ -19948,6 +20013,12 @@ async function codeTurn(s, task, include = []) {
       if (cancel.asked || over) return;
       const still = (Array.isArray(latest?.steps) ? latest.steps : []).flatMap((/** @type {any} */ st) => (Array.isArray(st?.questions) ? st.questions : [])).find((/** @type {any} */ x) => x?.id === q.id);
       if (!isLive(latest) || !still || still.answer !== undefined || still.unanswered) return;
+      // FOL-167: a call a hook holds for a person is decided with approve
+      // --gate (a person's sign-in, the flow's approvers:), never typed here.
+      if (q.approval) {
+        process.stderr.write(`${who} waits for approval of one ${literalText(String(q.approval.tool ?? "tool"))} call:\n${literalText(String(q.question ?? "").slice(0, 2000))}\n  decide it: foldrun approve ${runId} --gate ${literalText(String(q.id))}  (or reject … --gate … --note "why")\n`);
+        return;
+      }
       const options = Array.isArray(q.options) ? q.options.map((/** @type {unknown} */ o) => plainText(String(o)).replace(/\s+/g, " ").trim().slice(0, 200)).filter(Boolean).slice(0, 10) : [];
       const question = String(q.question ?? "").slice(0, 2000);
       // A script's turn (-p, or no terminal to read keys from) is told, never shown a list: a picker there has no

@@ -57,6 +57,11 @@ A question an agent asks mid-step (`tools: [ask]`) goes out as
 can tell the two apart and show the question. `events: [asking]` subscribes
 to questions alone, without the gates.
 
+A call a `tool.call` hook holds for a person ([hooks](hooks#ask-a-person))
+goes out as `awaiting-approval` too, with `reason: "hook-approval"`, `gate`
+(the id to decide it with) and `approval: { tool, hooks, agent }`. It is a
+gate, not a question: `events: [asking]` does not receive it.
+
 The default events are `failed` and `awaiting-approval`. `completed` is
 opt-in on purpose: a schedule that works is the quiet kind of good news, and
 a channel that pings on every success gets muted — which un-pings the
