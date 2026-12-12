@@ -423,7 +423,10 @@ any From line.
   again.
 - **A debounced burst** is asked once, when it fires, with the burst's
   collapsed task; a refusal lets the burst go (nobody is waiting on the
-  line), busy tries it again on the next minute.
+  line), busy tries it again on the next minute. A burst whose door checks
+  changed by a deploy since it was held (which hooks are start hooks, a
+  delivery hook's code) is dropped, and its trigger log says why
+  ([flows](flows.md)).
 - **Not asked:** scheduled runs, a flow started by another flow (chained or
   `[[flow:x]]`), steps resuming after an approval or a wait, reads and
   streams, `/v1/messages`, eval runs, and turns of the project's shared
