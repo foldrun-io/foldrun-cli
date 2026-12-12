@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [56.1.0] — 2026-12-12
+
+- feat(flow show): mark a step whose hook may ask for approval (#734) ([87c37ae](https://github.com/foldrun-io/foldrun-cli/commit/87c37ae))
+
 ## [56.0.0] — 2026-12-12
 
 ### Breaking changes
