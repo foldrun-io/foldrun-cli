@@ -846,6 +846,13 @@ due moves its deadline as any event does. A flow with `overlap: skip`
 drops a burst that comes due while one of its runs is live, as it drops
 any other start then.
 
+A burst runs the flow as deployed when it fires. If a deploy since its
+last event changed what a delivery must pass at the door (`signature:` or
+its secret's value, `filter:`, `idempotency:`, `delivery:`, a delivery
+hook or its code, or which hooks are start hooks), the burst is dropped
+and its trigger log says so: its deliveries never passed the new checks.
+A deploy that changes only the steps runs them.
+
 `catchup:` is what a schedule does about a fire that happened while nothing
 was running. `last` — the default, and the behaviour that always applied —
 makes one run for however many were missed. `none` skips it and waits for

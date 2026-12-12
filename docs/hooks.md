@@ -145,6 +145,13 @@ started (they may still reject it). It is decided with
 ([API](api)), or `foldrun approve <run-id> --gate <id>`. `…/answer` refuses
 it: typed text never approves a call.
 
+Where a hook may ask is visible before any run: the flow canvas marks every
+step whose agent runs such a hook ("hook may ask for approval", the hook
+names on hover), and `foldrun flow show <flow>` prints `[hook may ask: …]` on
+those steps. A hook reaches a step from the agent's `hooks:`, the project's
+AGENTS.md or the account's, so a hook named once in AGENTS.md marks every
+step.
+
 The difference is where it waits. A `!` gate parks the run before the step
 starts, with no sandbox, free while it waits. An ask comes mid-step, so the
 step's sandbox stays up and is billed while it waits, as for a question an
@@ -416,7 +423,10 @@ any From line.
   again.
 - **A debounced burst** is asked once, when it fires, with the burst's
   collapsed task; a refusal lets the burst go (nobody is waiting on the
-  line), busy tries it again on the next minute.
+  line), busy tries it again on the next minute. A burst whose door checks
+  changed by a deploy since it was held (which hooks are start hooks, a
+  delivery hook's code) is dropped, and its trigger log says why
+  ([flows](flows.md)).
 - **Not asked:** scheduled runs, a flow started by another flow (chained or
   `[[flow:x]]`), steps resuming after an approval or a wait, reads and
   streams, `/v1/messages`, eval runs, and turns of the project's shared
