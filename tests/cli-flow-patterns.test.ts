@@ -153,7 +153,7 @@ test("usage errors name what is missing", () => {
   const { root } = desk();
   assert.match(run(root, "flow", "add", "publish").stderr, /the patterns are chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow/);
   assert.match(run(root, "flow", "add", "publish", "teleport").stderr, /"teleport" is not a pattern/);
-  assert.match(run(root, "flow", "add", "publish", "ask", "--question", "x").stderr, /which step\? --at <n> or --at <agent> — publish has 1 researcher, 2 writer, 3 editor/);
+  assert.match(run(root, "flow", "add", "publish", "ask", "--question", "x").stderr, /which agent\? --at <n>, --at <agent>, --at <agent>#<n> or --at "<n> · <agent>" — publish has 1 · researcher, 2 · writer, 3 · editor/);
   assert.match(run(root, "flow", "add", "publish", "parallel", "--agent", "fixer").stderr, /--group <1-3>/);
   assert.match(run(root, "flow", "add", "nope", "chain", "--agent", "fixer").stderr, /no flow "nope"/);
 });

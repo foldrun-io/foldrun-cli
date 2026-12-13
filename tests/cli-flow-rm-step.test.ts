@@ -85,8 +85,8 @@ test("no terminal and no --yes: refused, nothing written; --dry-run shows the di
 
 test("usage: which step, and a step that is not there", () => {
   const { root } = desk();
-  assert.match(run(root, "flow", "rm", "morning").stderr, /which step\? --at <n> or --at <agent>/);
-  assert.match(run(root, "flow", "rm", "morning", "--at", "9", "--yes").stderr, /has no step 9/);
+  assert.match(run(root, "flow", "rm", "morning").stderr, /which agent\? --at <n>, --at <agent>/);
+  assert.match(run(root, "flow", "rm", "morning", "--at", "9", "--yes").stderr, /has no 9 — /);
 });
 
 test("--to sends the canvas's PATCH { edit: { op: remove } }", async () => {

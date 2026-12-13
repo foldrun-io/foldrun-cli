@@ -79,6 +79,11 @@ The two are orthogonal — the model is which brain, effort is how long it
 thinks — and `haiku` + `effort: max` is a real pairing: the cheap model, told
 to take its time.
 
+To change an agent's model without opening its file: **Edit agent
+definition…** on its card in the [flow page](flows#the-flow-page), or
+`foldrun agent link <agent> --model opus` — both rewrite only the `model:`
+line, and every flow that uses the agent gets it.
+
 Match the model to the work, not to the importance of the desk. An agent that
 orders findings other agents produced is a `haiku` agent even when its output is
 the point of the week; one that weighs two arguments and picks one is not.

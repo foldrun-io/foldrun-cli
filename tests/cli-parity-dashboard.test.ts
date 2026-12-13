@@ -20,8 +20,11 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { updateFlowStep, updateFlowStepInstruction, setFlowTrigger, reorderFlowSteps } from "@foldrun/core";
-import { stepSource, pasteSteps } from "@foldrun/core/flow-patterns";
+import { setFlowTrigger, reorderFlowSteps } from "@foldrun/core";
+import { stepSource, pasteSteps, applyPatternEdit } from "@foldrun/core/flow-patterns";
+
+/** The rules panel's edits, applied as the flow route applies { edits }. */
+const applied = (raw: string, edits: unknown[]) => edits.reduce<string>((t, e) => applyPatternEdit(t, e as Parameters<typeof applyPatternEdit>[1]), raw);
 import { serve, at, cli, raw, failing, stream } from "./fake-platform.ts";
 
 const sha = (t: string) => createHash("sha256").update(t, "utf8").digest("hex");
@@ -79,28 +82,37 @@ function platformDesk() {
 
 // ------------------------------------------------------------ the step editor, locally
 
-test("flow set writes what the step editor writes: options, the instruction, key= clears", () => {
+test("flow set writes what the rules panel writes: options, the instruction, key= clears", () => {
   const { root, ws } = desk();
   const r = run(root, ["flow", "set", "publish", "--at", "writer", "model=opus", "timeout=900", "verify=judge: cites a source", "limits={web.search: 10}", "retry=", "instruction=draft it twice"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const want = updateFlowStep(updateFlowStepInstruction(FLOW, 1, "draft it twice"), 1, { model: "opus", timeout: "900", verify: "judge: cites a source", limits: "{web.search: 10}", retry: null });
+  const want = applied(FLOW, [
+    { op: "options", step: 1, set: { model: "opus", timeout: "900", verify: "judge: cites a source", limits: "{web.search: 10}", retry: null } },
+    { op: "instruction", step: 1, text: "draft it twice" },
+  ]);
   assert.equal(flowOf(ws), want);
   assert.match(flowOf(ws), /2\. \[\[writer\]\] — draft it twice\n   model: opus/);
   assert.doesNotMatch(flowOf(ws), /retry/);
-  assert.match(r.stdout, /set step 2 · writer/);
+  assert.match(r.stdout, /set 2 · writer/);
 });
 
 test("flow set refuses what the editor would silently drop, and unknown keys", () => {
   const { root, ws } = desk();
-  const each = run(root, ["flow", "set", "publish", "--at", "2", "each=items"]);
-  assert.equal(each.status, 1);
-  assert.match(each.stderr, /flow add <flow> fan-out --each "items"/);
-  const bad = run(root, ["flow", "set", "publish", "--at", "2", "ask=Which?"]);
+  const bad = run(root, ["flow", "set", "publish", "--at", "2", "wibble=1"]);
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /not a step option flow set writes/);
+  assert.match(bad.stderr, /"wibble" is not an option of an agent line — .*reuse, approve, optional, instruction/);
+  const legacy = run(root, ["flow", "set", "publish", "--at", "2", "onfail=editor"]);
+  assert.equal(legacy.status, 1);
+  assert.match(legacy.stderr, /spelled on-fail/);
+  const marker = run(root, ["flow", "set", "publish", "--at", "2", "approve=maybe"]);
+  assert.equal(marker.status, 1);
+  assert.match(marker.stderr, /approve=true, approve=false/);
+  const core = run(root, ["flow", "set", "publish", "--at", "2", "context=some"]);
+  assert.equal(core.status, 1);
+  assert.match(core.stdout + core.stderr, /context: is all or inputs/);
   const none = run(root, ["flow", "set", "publish", "model=max"]);
   assert.equal(none.status, 1);
-  assert.match(none.stdout + none.stderr, /which step\?/);
+  assert.match(none.stdout + none.stderr, /which agent\?/);
   assert.equal(flowOf(ws), FLOW);
 });
 
@@ -125,7 +137,7 @@ test("flow set refuses a value core's rewriter would drop or zero: effort, timeo
   }
   const ok = run(root, ["flow", "set", "publish", "--at", "2", "timeout=1800", "effort=deep", "retry=0", "loop=5", "max=20"]);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-  assert.equal(flowOf(ws), updateFlowStep(before, 1, { timeout: "1800", effort: "deep", retry: "0", loop: "5", max: "20" }));
+  assert.equal(flowOf(ws), applied(before, [{ op: "options", step: 1, set: { timeout: "1800", effort: "deep", retry: "0", loop: "5", max: "20" } }]));
 });
 
 test("flow set to what the step already says changes nothing — no reordering diff, no platform revision", async () => {
@@ -175,7 +187,7 @@ test("flow move is the board's drag: beside a group, or its own group after one"
   const beside = run(root, ["flow", "move", "publish", "--at", "editor", "--group", "2"]);
   assert.equal(beside.status, 0, beside.stdout + beside.stderr);
   assert.equal(flowOf(ws), reorderFlowSteps(FLOW, [[0], [1, 2]]));
-  const own = run(root, ["flow", "move", "publish", "--at", "3", "--after", "0"]);
+  const own = run(root, ["flow", "move", "publish", "--at", "editor", "--after", "0"]);
   assert.equal(own.status, 0, own.stdout + own.stderr);
   assert.equal(flowOf(ws), reorderFlowSteps(reorderFlowSteps(FLOW, [[0], [1, 2]]), [[2], [0], [1]]));
   const both = run(root, ["flow", "move", "publish", "--at", "1", "--group", "1", "--after", "1"]);
@@ -199,16 +211,26 @@ test("flow copy prints core's step markdown, and flow paste puts it into another
 
 // ------------------------------------------------------------ the same edits on a platform
 
-test("flow set --to sends the editor's PATCHes, each with the text it expects", async () => {
+test("flow set --to sends the rules panel's one PATCH { edits }, with the text it expects", async () => {
   const d = platformDesk();
   const s = await serve(d.routes);
-  const r = await at(s.url, "flow", "set", "publish", "--to", "blog-desk", "--at", "2", "instruction=draft it twice", "effort=high");
+  const r = await at(s.url, "flow", "set", "publish", "--to", "blog-desk", "--at", "2", "instruction=draft it twice", "effort=high", "optional=true", "approve=true");
   s.close();
   assert.equal(r.code, 0, r.out);
-  const afterInstruction = updateFlowStepInstruction(FLOW, 1, "draft it twice");
   assert.deepEqual(writes(s), [
-    { method: "PATCH", url: "/v1/workspaces/blog-desk/flows/publish", body: { step: 1, instruction: "draft it twice", expect: sha(FLOW) } },
-    { method: "PATCH", url: "/v1/workspaces/blog-desk/flows/publish", body: { step: 1, options: { effort: "high" }, expect: sha(afterInstruction) } },
+    {
+      method: "PATCH",
+      url: "/v1/workspaces/blog-desk/flows/publish",
+      body: {
+        edits: [
+          { op: "optional", step: 1, on: true },
+          { op: "approve", step: 1, on: true },
+          { op: "options", step: 1, set: { effort: "high" } },
+          { op: "instruction", step: 1, text: "draft it twice" },
+        ],
+        expect: sha(FLOW),
+      },
+    },
   ]);
 });
 
@@ -857,7 +879,7 @@ test("flow set writes max_output_tokens as the step editor does, and refuses wha
   const { root, ws } = desk();
   const r = run(root, ["flow", "set", "publish", "--at", "writer", "max_output_tokens=16000"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(flowOf(ws), updateFlowStep(FLOW, 1, { max_output_tokens: "16000" }));
+  assert.equal(flowOf(ws), applied(FLOW, [{ op: "options", step: 1, set: { max_output_tokens: "16000" } }]));
   assert.match(flowOf(ws), /max_output_tokens: 16000/);
   const bad = run(root, ["flow", "set", "publish", "--at", "writer", "max_output_tokens=lots"]);
   assert.equal(bad.status, 1);
@@ -879,4 +901,113 @@ test("secrets set --kind client-cert --site binds it as it is stored, as the Con
     { name: "BANK_CERT", client_cert: { cert: "CERT\n", key: "KEY\n" }, workspace: "desk", sites: ["api.bank.example", "*.bank.example"] },
   ]);
   assert.match(r.out, /sent only to api\.bank\.example, \*\.bank\.example/);
+});
+
+// ------------------------------------------------------------ every rule the flow page writes (14 Dec 2026)
+
+const RULES_FLOW = `---
+name: publish
+trigger: manual
+---
+
+1. [[checker]] — read the brief
+2. [[writer]] — draft it
+   retry: 1
+2. [[editor]] — tighten it
+3. [[writer]] — draft it again
+`;
+
+function rulesDesk() {
+  const d = desk();
+  fs.writeFileSync(path.join(d.ws, "flows/publish.md"), RULES_FLOW);
+  fs.mkdirSync(path.join(d.ws, "agents/checker"), { recursive: true });
+  fs.writeFileSync(path.join(d.ws, "agents/checker/agent.md"), agent("checker").replace("tools: [write]", "tools: [read]\ndisallowedTools: [install]"));
+  return d;
+}
+
+test("flow set writes every rule the flow page writes, as its edits do, and clearing them gives the file back byte for byte", () => {
+  const { root, ws } = rulesDesk();
+  const passes: [string, Record<string, string>, { optional?: boolean; approve?: boolean }][] = [
+    [
+      "writer#2",
+      {
+        verify: "judge: cites a source", retry: "2", "on-fail": "checker", when: "READY", loop: "2", until: "APPROVED", delegate: "editor",
+        preview: "draft/*.md", ask: "Which angle?", wait: "30m", timeout: "900", max_turns: "20", max_output_tokens: "16000",
+        limits: "{web.search: 10}", model: "opus", effort: "high", output: "json", schema: '{"type":"object"}', inputs: "workspace/storage/a.md", context: "inputs",
+      },
+      { optional: true, approve: true },
+    ],
+    ["2 · editor", { case: "GO" }, {}],
+    ["2 · writer", { else: "true" }, {}],
+    ["3", { each: "items", max: "5", parallel: "2" }, {}],
+    ["1", { inputs: "workspace/storage/a.md", reuse: "true" }, {}],
+    ["3 · writer", { run: "npm test" }, {}],
+  ];
+  const index = { "writer#2": 3, "2 · editor": 2, "2 · writer": 1, "3": 3, "3 · writer": 3, "1": 0 } as Record<string, number>;
+  for (const [sel, set, markers] of passes) {
+    const before = flowOf(ws);
+    const pairs = [
+      ...(markers.optional ? ["optional=true"] : []),
+      ...(markers.approve ? ["approve=true"] : []),
+      ...Object.entries(set).map(([k, v]) => `${k}=${v}`),
+    ];
+    const r = run(root, ["flow", "set", "publish", "--at", sel, ...pairs]);
+    assert.equal(r.status, 0, `${sel}: ${r.stdout}${r.stderr}`);
+    const step = index[sel];
+    const want = applied(before, [
+      ...(markers.optional ? [{ op: "optional", step, on: true }] : []),
+      ...(markers.approve ? [{ op: "approve", step, on: true }] : []),
+      { op: "options", step, set },
+    ]);
+    assert.equal(flowOf(ws), want, sel);
+    for (const [k, v] of Object.entries(set)) if (k !== "on-fail" && k !== "delegate") assert.ok(flowOf(ws).includes(`${k}: ${v}`), `${sel} wrote ${k}`);
+    // Every key cleared: the file as it was before this pass, byte for byte.
+    const clear = [
+      ...(markers.optional ? ["optional="] : []),
+      ...(markers.approve ? ["approve="] : []),
+      ...Object.keys(set).map((k) => `${k}=`),
+    ];
+    const c = run(root, ["flow", "set", "publish", "--at", sel, ...clear]);
+    assert.equal(c.status, 0, `${sel} clear: ${c.stdout}${c.stderr}`);
+    assert.equal(flowOf(ws), before, `${sel}: cleared back to the file it was`);
+  }
+  assert.equal(flowOf(ws), RULES_FLOW);
+  assert.match(flowOf(ws), /3\. \[\[writer\]\] — draft it again\n$/);
+});
+
+test("flow set names an agent line as the flow page does: place, \"n · agent\", agent#n — and says which when one name is not enough", () => {
+  const { root, ws } = rulesDesk();
+  const side = run(root, ["flow", "set", "publish", "--at", "2", "retry=3"]);
+  assert.equal(side.status, 1);
+  assert.match(side.stdout + side.stderr, /2 in publish runs 2 agents side by side — say which: "2 · writer", "2 · editor"/);
+  const twice = run(root, ["flow", "set", "publish", "--at", "writer", "retry=3"]);
+  assert.equal(twice.status, 1);
+  assert.match(twice.stdout + twice.stderr, /writer runs on 2 lines of publish — say which: writer#1 \("2 · writer"\), writer#2 \("3 · writer"\)/);
+  const far = run(root, ["flow", "set", "publish", "--at", "writer#3", "retry=3"]);
+  assert.equal(far.status, 1);
+  assert.match(far.stdout + far.stderr, /writer#1, writer#2/);
+  assert.equal(flowOf(ws), RULES_FLOW);
+  const ok = run(root, ["flow", "set", "publish", "--at", "2·editor", "retry=3"]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /set 2 · editor/);
+  assert.equal(flowOf(ws), applied(RULES_FLOW, [{ op: "options", step: 2, set: { retry: "3" } }]));
+  const instr = run(root, ["flow", "set", "publish", "--at", "writer#2", "instruction=one more pass"]);
+  assert.equal(instr.status, 0, instr.stdout + instr.stderr);
+  assert.match(flowOf(ws), /3\. \[\[writer\]\] — one more pass\n/);
+});
+
+test("flow add chain takes the new line's rules as key=value, as the page's + does; on an existing line it points at flow set", async () => {
+  const { root, ws } = rulesDesk();
+  const r = run(root, ["flow", "add", "publish", "chain", "--agent", "checker", "--instruction", "check it", "retry=2", "model=haiku"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(flowOf(ws), applyPatternEdit(RULES_FLOW, { op: "insert", target: "checker", instruction: "check it", at: { rail: 3 }, options: { retry: "2", model: "haiku" } }));
+  const wrong = run(root, ["flow", "add", "publish", "ask", "--at", "1", "--question", "Which?", "retry=2"]);
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /set its other rules with `foldrun flow set publish/);
+  const d = platformDesk();
+  const s = await serve(d.routes);
+  const p = await at(s.url, "flow", "add", "publish", "--to", "blog-desk", "chain", "--agent", "editor", "timeout=600");
+  s.close();
+  assert.equal(p.code, 0, p.out);
+  assert.deepEqual(writes(s).map((w) => w.body), [{ edit: { op: "insert", target: "editor", at: { rail: 3 }, options: { timeout: "600" } }, expect: sha(FLOW) }]);
 });

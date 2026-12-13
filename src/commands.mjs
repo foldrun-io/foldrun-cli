@@ -16343,19 +16343,56 @@ const FLOW_PATTERNS = {
 };
 const patternOf = (word) => Object.keys(FLOW_PATTERNS).find((k) => FLOW_PATTERNS[k].includes(word));
 
-/** A step, named by its place in the file (1 = the first step line) or by
- *  the agent it runs. */
+/** The names an agent line goes by, as the flow page labels it: its place
+ *  (the group, counted 1, 2, 3 in order, as a person reads it), a letter
+ *  when the same agent runs twice in one place, and the agent — "3 · writer",
+ *  "2b · editor". The same rule as the dashboard's placeLabel. */
+function placeLabels(steps) {
+  const order = [...new Set(steps.map((x) => x.group))].sort((a, b) => a - b);
+  const nameOf = (x) => (x.subflow ? `flow:${x.subflow}` : x.agent);
+  return steps.map((s, i) => {
+    const twins = steps.map((x, j) => ({ x, j })).filter(({ x }) => x.group === s.group && nameOf(x) === nameOf(s));
+    const letter = twins.length > 1 ? String.fromCharCode(97 + twins.findIndex(({ j }) => j === i)) : "";
+    return { place: order.indexOf(s.group) + 1, letter, name: nameOf(s), label: `${order.indexOf(s.group) + 1}${letter} · ${nameOf(s)}` };
+  });
+}
+
+/** An agent line, named the way the flow page names it: its place number
+ *  (`3`), its label (`"3 · writer"`, `3a·writer`, `3:writer`), the agent
+ *  (`writer`, or `flow:other` for a flow run as a step), or the agent's nth
+ *  line in the file when it runs more than once (`writer#2`). A place with
+ *  more than one agent, or an agent on more than one line, is refused with
+ *  the names that say which. */
 function pickStep(steps, spec, flow) {
-  const list = steps.map((s, i) => `${i + 1} ${s.subflow ? `flow:${s.subflow}` : s.agent}`).join(", ");
-  if (spec === undefined || spec === true) throw new Error(`which step? --at <n> or --at <agent> — ${flow} has ${list || "no steps"}`);
-  if (/^\d+$/.test(String(spec))) {
-    const i = Number(spec) - 1;
-    if (!steps[i]) throw new Error(`${flow} has no step ${spec} — ${list}`);
-    return i;
+  const labels = placeLabels(steps);
+  const list = labels.map((l) => l.label).join(", ");
+  if (spec === undefined || spec === true || !String(spec).trim()) throw new Error(`which agent? --at <n>, --at <agent>, --at <agent>#<n> or --at "<n> · <agent>" — ${flow} has ${list || "none"}`);
+  const want = String(spec).trim();
+  const quoted = (idx) => idx.map((i) => `"${labels[i].label}"`).join(", ");
+  if (/^\d+$/.test(want)) {
+    const hits = labels.map((l, i) => (l.place === Number(want) ? i : -1)).filter((i) => i >= 0);
+    if (!hits.length) throw new Error(`${flow} has no ${want} — ${list}`);
+    if (hits.length > 1) throw new Error(`${want} in ${flow} runs ${hits.length} agents side by side — say which: ${quoted(hits)}`);
+    return hits[0];
   }
-  const hits = steps.map((s, i) => (s.agent === spec && !s.subflow ? i : -1)).filter((i) => i >= 0);
-  if (!hits.length) throw new Error(`no step of ${flow} runs ${spec} — ${list}`);
-  if (hits.length > 1) throw new Error(`${spec} runs ${hits.length} steps of ${flow} (${hits.map((i) => i + 1).join(", ")}) — --at <n> says which`);
+  const label = /^(\d+)([a-z]?)\s*(?:·|:|\.)\s*(\S.*)$/.exec(want);
+  if (label) {
+    const [, n, letter, name] = label;
+    const hits = labels.map((l, i) => (l.place === Number(n) && l.name === name.trim() && (!letter || l.letter === letter) ? i : -1)).filter((i) => i >= 0);
+    if (!hits.length) throw new Error(`${flow} has no "${want}" — ${list}`);
+    if (hits.length > 1) throw new Error(`"${want}" is ${hits.length} lines of ${flow} — say which: ${quoted(hits)}`);
+    return hits[0];
+  }
+  const nth = /^(.+)#(\d+)$/.exec(want);
+  const name = nth ? nth[1].trim() : want;
+  const hits = labels.map((l, i) => (l.name === name ? i : -1)).filter((i) => i >= 0);
+  if (!hits.length) throw new Error(`no line of ${flow} runs ${name} — ${list}`);
+  if (nth) {
+    const k = Number(nth[2]);
+    if (k < 1 || k > hits.length) throw new Error(`${name} runs on ${hits.length} line${hits.length === 1 ? "" : "s"} of ${flow}, not ${k} — ${hits.map((_, j) => `${name}#${j + 1}`).join(", ")}`);
+    return hits[k - 1];
+  }
+  if (hits.length > 1) throw new Error(`${name} runs on ${hits.length} lines of ${flow} — say which: ${hits.map((i, j) => `${name}#${j + 1} ("${labels[i].label}")`).join(", ")}`);
   return hits[0];
 }
 
@@ -16509,6 +16546,16 @@ async function flowAddCmd(positional, flags, layout) {
   const { applyPatternEdit, flowGroups } = await patterns();
   const steps = parseFlow(path.basename(rel), raw).steps;
   const edit = patternEdit(pattern, flags, steps, flowGroups(steps), flow);
+  // key=value after the pattern: the new agent line's rules, as the page's
+  // "+" writes them with the line (an insert's options). On an existing
+  // line they are \`flow set\`'s job.
+  const pairs = positional.slice(3);
+  if (pairs.length) {
+    if (edit.op !== "insert") throw new Error(`${pattern} changes an agent line that is there — set its other rules with \`foldrun flow set ${flow} --at <n|agent> ${pairs.join(" ")}\``);
+    const rules = await ruleEdits(pairs, "`foldrun flow add <flow> chain|parallel|subflow … key=value …`");
+    if (rules.instruction !== undefined || rules.approve !== undefined || rules.optional !== undefined) throw new Error("flow add takes the line's options as key=value; --instruction is its text, and approve / optional are `flow set` (or the approval pattern)");
+    edit.options = rules.options;
+  }
 
   let next;
   try {
@@ -16899,6 +16946,54 @@ async function agentRemoteCmd(name, add, flags, layout) {
 }
 
 /**
+ * `foldrun agent link <agent> --model <name>` — the model field of the flow
+ * page's "Edit agent definition" sheet: the agent's own `model:` line and
+ * nothing else (core's setFrontmatterScalar, the edit the agents route
+ * makes). The name is checked by core's modelWordProblem, the check the
+ * route makes, so both accept the same names.
+ */
+async function agentModelCmd(name, flags, layout) {
+  if (!name) throw new Error("`foldrun agent link <agent> --model <name>`");
+  const { modelWordProblem } = await import("@foldrun/core/model-names");
+  const why = modelWordProblem(typeof flags.model === "string" ? flags.model : "");
+  if (why) throw new Error(why);
+  const model = String(flags.model).trim();
+  const desk = await openDesk(flags, layout, `agent link ${name}`);
+  const rel = `agents/${name}/agent.md`;
+  if (!desk.files.has(rel)) throw new Error(`no agent "${name}" in ${desk.label}`);
+  const raw = desk.files.get(rel);
+  const { setFrontmatterScalar } = await patterns();
+  const next = setFrontmatterScalar(raw, "model", model);
+  if (next === raw || (await effectiveFront(raw)).model === model) {
+    console.log(`\n  ${c.dim(`${name} already runs on ${model} — nothing to change`)}\n`);
+    return 0;
+  }
+  // Read back as a run reads it: the line written is the model asked for.
+  if ((await effectiveFront(next)).model !== model) throw new Error(`${rel}: model: would not read back as ${model} — edit the file itself`);
+  console.log(`\n  ${c.bold(name)} ${c.dim(`· model ${model} · ${desk.label}`)}\n`);
+  await printDiff(rel, raw, next);
+  const used = await flowsUsing(desk, name);
+  if (used.length > 1) console.log(`  ${c.amber("!")} ${c.dim(`${rel} is used by ${used.length} flows (${used.join(", ")}) — the change reaches every one of them`)}`);
+  console.log();
+  const added = await problemsAdded(desk, [[rel, next]]);
+  if (reportAdded(added)) {
+    console.log(`\n  ${c.red("✗")} refused — \`foldrun check\` would report that, so nothing was written\n`);
+    return 1;
+  }
+  if (flags["dry-run"] === true) {
+    console.log(`  ${c.dim("--dry-run: nothing written")}\n`);
+    return 0;
+  }
+  if (desk.platform) {
+    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify({ set: { key: "model", value: model } }) });
+  } else {
+    writeIfUnchanged(desk, rel, raw, next);
+  }
+  console.log(`  ${c.green("✓")} ${rel} ${c.dim(desk.platform ? `in ${desk.ws} — a revision on the platform` : "— `foldrun deploy` ships it")}\n`);
+  return 0;
+}
+
+/**
  * `foldrun agent link <agent> --subagent <worker> [--isolated] | --consult <agent> |
  * --can-ask`, and `unlink` — an agent's team, edited in its frontmatter
  * list and nowhere else: `subagents:`, `agents:`, `ask` in `tools:`.
@@ -16907,6 +17002,13 @@ async function agentLinkCmd(positional, flags, layout) {
   const verb = positional[0];
   const add = verb === "link";
   const name = positional[1];
+  if (flags.model !== undefined) {
+    if (!add) throw new Error("--model goes with `agent link <agent> --model <name>` — an agent always has a model (its own, else the flow's, else the project's)");
+    if (flags.subagent !== undefined || flags.consult !== undefined || flags["can-ask"] !== undefined || flags.isolated !== undefined || flags.remote !== undefined) {
+      throw new Error("--model goes alone: not with --subagent, --consult, --can-ask, --isolated or --remote");
+    }
+    return agentModelCmd(name, flags, layout);
+  }
   if (typeof flags.remote === "string") {
     if (flags.subagent !== undefined || flags.consult !== undefined || flags["can-ask"] !== undefined || flags.isolated !== undefined) {
       throw new Error("--remote goes alone: not with --subagent, --consult, --can-ask or --isolated");
@@ -37155,27 +37257,29 @@ function sameFlow(a, b) {
   return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 }
 
-/** The step options the dashboard's step editor writes (core updateFlowStep). */
-const STEP_OPTION_KEYS = ["model", "effort", "max_output_tokens", "retry", "timeout", "verify", "when", "case", "else", "loop", "until", "each", "max", "limits"];
-
 /**
- * `foldrun flow set <flow> --at <n|agent> key=value …` — the step editor on
- * the Flows page: model, effort, retry, timeout, verify, when, case, else,
- * loop, until, each, max, limits — and `instruction=` for the step's text.
- * `key=` with nothing after it clears that option. Only the keys named are
- * touched; every other line of the step stays as written.
+ * key=value pairs, as `flow set` and `flow add` take them, read into the
+ * edits the flow page's rules panel sends (core's PatternEdit), in its order:
+ * optional, approve, options, instruction. Every option an agent line takes
+ * is core's RULE_OPTION_KEYS; `approve` and `optional` are the `!` and `?`
+ * markers (true, false, or empty to take them off); `instruction` is the
+ * line's text. `key=` clears. The values core's writer checks are checked
+ * there, in the parser's words; the few below are refused here first with
+ * the spelling to use instead.
  */
-async function flowSetCmd(positional, flags, layout) {
-  const flow = positional[1];
-  const pairs = positional.slice(2);
-  const usage = `\`foldrun flow set <flow> --at <n|agent> key=value …\` — keys: ${STEP_OPTION_KEYS.join(", ")}, instruction (key= clears)`;
-  if (!flow || !pairs.length) throw new Error(usage);
+async function ruleEdits(pairs, usage) {
+  const { RULE_OPTION_KEYS } = await patterns();
   const { resolveEffort, EFFORT_LEVELS, parseDuration } = await core();
-  // The counted options, in the ranges core's rewriter and parseFlow share.
-  // Outside them the rewriter clamps, zeroes (retry=abc wrote 0) or drops
-  // the line (timeout=15m deleted timeout: 900) and the edit "succeeded".
+  const KEYS = [...RULE_OPTION_KEYS.filter((k) => k !== "approve"), "approve", "optional", "instruction"];
   const COUNTS = { retry: [0, 5, "extra attempts"], loop: [1, 5, "extra cycles"], max: [1, 20, "items"] };
+  const flag = (key, value) => {
+    if (value === "" || value === "false" || value === "no" || value === "0") return false;
+    if (value === "true" || value === "yes" || value === "1") return true;
+    throw new Error(`${key}=${value}: ${key}=true, ${key}=false (or ${key}= to take it off)`);
+  };
   const options = {};
+  let approve;
+  let optional;
   let instruction;
   for (const p of pairs) {
     const eq = p.indexOf("=");
@@ -37183,15 +37287,20 @@ async function flowSetCmd(positional, flags, layout) {
     const key = p.slice(0, eq).trim();
     const value = p.slice(eq + 1).trim();
     if (key === "instruction") {
-      if (!value) throw new Error("instruction= needs the text — a step with no instruction is a step that does nothing");
+      if (!value) throw new Error("instruction= needs the text — an agent line with no instruction does nothing");
       instruction = value;
       continue;
     }
-    if (!STEP_OPTION_KEYS.includes(key)) throw new Error(`"${key}" is not a step option flow set writes — ${STEP_OPTION_KEYS.join(", ")}, instruction. Patterns (ask, wait, on-fail, approve, each: items/rows) are \`foldrun flow add\``);
-    // The editor's rewriter keeps only `each: lines`; anything else would be
-    // dropped without a word. Refuse it here and say where it lives.
-    if (key === "each" && value && value !== "lines") throw new Error(`each=${value}: flow set writes \`each: lines\` only — \`foldrun flow add <flow> fan-out --each "${value}"\` writes the rest`);
-    if (key === "else" && value && !["true", "1"].includes(value)) throw new Error("else=true, or else= to clear it");
+    if (key === "approve") {
+      approve = flag(key, value);
+      continue;
+    }
+    if (key === "optional") {
+      optional = flag(key, value);
+      continue;
+    }
+    if (key === "onfail") throw new Error("onfail is spelled on-fail");
+    if (!KEYS.includes(key)) throw new Error(`"${key}" is not an option of an agent line — ${KEYS.join(", ")}`);
     if (key === "effort" && value && !resolveEffort(value)) throw new Error(`effort=${value} is not an effort — ${EFFORT_LEVELS.join(", ")} (or effort= to clear it)`);
     if (key === "max_output_tokens" && value && !(/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1048576)) throw new Error(`max_output_tokens=${value} is not a number of tokens, 1 to 1048576 (or max_output_tokens= to clear it)`);
     if (key === "timeout" && value && !/^[1-9]\d*$/.test(value)) {
@@ -37204,28 +37313,49 @@ async function flowSetCmd(positional, flags, layout) {
     }
     options[key] = value === "" ? null : value;
   }
-  const { updateFlowStep, updateFlowStepInstruction, parseFlow } = await core();
+  /** The edits for agent line `step`, in the order the rules panel sends them. */
+  const edits = (step) => [
+    ...(optional !== undefined ? [{ op: "optional", step, on: optional }] : []),
+    ...(approve !== undefined ? [{ op: "approve", step, on: approve }] : []),
+    ...(Object.keys(options).length ? [{ op: "options", step, set: options }] : []),
+    ...(instruction !== undefined ? [{ op: "instruction", step, text: instruction }] : []),
+  ];
+  return { options, approve, optional, instruction, edits, keys: KEYS };
+}
+
+/**
+ * `foldrun flow set <flow> --at <place|agent|agent#n|"n · agent"> key=value …`
+ * — the flow page's rules panel from a terminal: every option an agent line
+ * takes (core's RULE_OPTION_KEYS), `approve`/`optional` for the `!`/`?`
+ * markers and `instruction=` for its text. `key=` clears one. Only the
+ * keys named are touched; each is rewritten where it is written. The edits
+ * are core's applyPatternEdit, the ones the page sends in one PATCH
+ * { edits }, so both write the same file byte for byte.
+ */
+async function flowSetCmd(positional, flags, layout) {
+  const flow = positional[1];
+  const pairs = positional.slice(2);
+  const { RULE_OPTION_KEYS } = await patterns();
+  const usage = `\`foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …\` — keys: ${RULE_OPTION_KEYS.filter((k) => k !== "approve").join(", ")}, approve, optional, instruction (key= clears)`;
+  if (!flow || !pairs.length) throw new Error(usage);
+  const rules = await ruleEdits(pairs, usage);
+  const { applyPatternEdit } = await patterns();
+  const { parseFlow } = await core();
   return flowEditCmd(flags, layout, {
     flow,
     what: "flow set",
     label: (m) => `set ${m.label}`,
     compute: async (raw, steps) => {
       const i = pickStep(steps, flags.at, flow);
-      const s = steps[i];
+      const edits = rules.edits(i);
       let next = raw;
-      const afterInstruction = instruction !== undefined ? updateFlowStepInstruction(next, i, instruction) : next;
-      next = afterInstruction;
-      if (Object.keys(options).length) next = updateFlowStep(next, i, options);
-      // The rewriter re-emits the managed lines at the top of the step, so a
-      // value the step already has still came back reordered — a diff, and on
-      // the platform a revision, for no change. Same flow when parsed: none.
+      for (const e of edits) next = applyPatternEdit(next, e);
+      // A value the line already has, written again, parses the same: no
+      // diff and, on the platform, no revision.
       if (next !== raw && sameFlow(parseFlow("flow.md", raw), parseFlow("flow.md", next))) next = raw;
-      return { next, meta: { i, afterInstruction, label: `step ${i + 1} · ${s.subflow ? `flow:${s.subflow}` : s.agent}` } };
+      return { next, meta: { edits, label: placeLabels(steps)[i].label } };
     },
-    bodies: (_raw, m) => [
-      ...(instruction !== undefined ? [{ body: { step: m.i, instruction }, after: m.afterInstruction }] : []),
-      ...(Object.keys(options).length ? [{ body: { step: m.i, options }, after: null }] : []),
-    ],
+    bodies: (_raw, m) => [{ body: { edits: m.edits }, after: null }],
   });
 }
 

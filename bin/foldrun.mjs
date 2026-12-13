@@ -337,12 +337,12 @@ const HELP = `foldrun — agents are just folders
   foldrun code [dir] -p "<task>"  a script's one turn (the short form of --task; flags may come between -p and the task, and a long or many-line task is never taken as the folder): --cloud sends a copy, --local runs here in the sandbox asking nothing (changes and commands only with --yes); --output-format text | json (one result object) | stream-json (one JSON event per line: system, message, tool_call, tool_result, error, result), --input-format stream-json (turns from stdin, one {"type":"user","text":"…"} per line); stdout holds only JSON, what a person reads goes to stderr; --yes applies the patch (cloud) or lets it change files (here)
   foldrun code [dir]        code with an agent on the platform: each message sends the folder (a snapshot), the agent works on it in its own sandbox, and you apply the patch it hands back after git apply --check (--to — made, with its coder agent, after a yes when it does not exist; --agent <name> (default coder, added on first use with a yes), --task "…" one turn and exit, --yes send the folder and apply without asking, --test, --context <id>, --continue the last conversation of this folder, --verbose the platform's notes as it works too, --no-beep no bell when a long turn ends, --include-messages with --task: include the session messages waiting for the conversation)
   foldrun agent run <name> --no-task  run it with no instruction, on its own prompt alone — the dashboard's Run (--to, --wait, --test)
-  foldrun agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]
+  foldrun agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   foldrun agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   foldrun agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
   foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
-  foldrun flow add <flow> <pattern>  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow — diff shown, checked, --dry-run
+  foldrun flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   foldrun flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
   foldrun flow rm <flow> --at 2,4  take several out in one revision (one write, or one PATCH with --to), as the canvas's multi-select delete
   foldrun flow dup <flow> --at <n|agent>  copy one agent's line (marker and rules) directly under it, in parallel with it — diff, checked, --dry-run
@@ -352,7 +352,7 @@ const HELP = `foldrun — agents are just folders
   foldrun flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   foldrun flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   foldrun flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  foldrun flow set <flow> --at <n|agent> key=value …  the rules editor: model, effort, max_output_tokens, retry, timeout, verify, when, case, else, loop, until, each, max, limits, instruction (key= clears) — diff, checked, --dry-run
+  foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   foldrun flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   foldrun flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   foldrun flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -620,7 +620,7 @@ Options
   --instruction "<text>"    flow add: what a new agent's line (chain, parallel, router) is told to do
   --after <n>               flow add, flow move, flow paste: put the new group after the nth (0 = first); --before <n> before it (flow add); default last
   --group <n>               flow add, flow move, flow paste: the group a line joins, in parallel
-  --at <n|agent>            flow add, flow rm, flow dup, flow set, flow move, flow copy: where a pattern goes on (or what is taken out, copied, edited, moved) — a place in the file (1 = the first) or an agent's name
+  --at <n|agent>            flow add, flow rm, flow dup, flow set, flow move, flow copy: where a pattern goes on (or what is taken out, copied, edited, moved) — named as the flow page names it: its place (1 = the first; agents side by side share one), "3 · writer", the agent's name, or writer#2 for its second line
   --cases <V=agent,…>       flow add: a router's branches, e.g. BUG=bugs,DOCS=docs; --else <agent> when none matches
   --each <e>                flow add: lines, items or "rows of <path>"; --max <n> caps it (1-20)
   --loop <n>                flow add: extra cycles, 1-5 (default 3); --until <MARKER> ends it (default APPROVED); --judge "<claim>" adds verify: judge:
@@ -653,7 +653,7 @@ Options
   --backup <id>             backups request: the snapshot to restore from, as foldrun backups lists it (optional — --at names the point either way)
   --description "<text>"    agent link: what a --subagent is for, when its file has no description:; agent new --platform: its one line; agent link --remote: what the remote does
   --secret <NAME>           agent link --remote: a vault secret NAME sent to the remote as a bearer token
-  --model <model>           agent new --platform: haiku, sonnet, opus, fable (latest), opus-5.5, or an id
+  --model <model>           agent new --platform, agent link: haiku, sonnet, opus, fable (latest), opus-5.5, or an id (agent link: its own model:, alone)
   --pattern <p>             flow new --platform: pipeline (default), review-loop, fan-out, debate or router
   --template <t>            tool new --platform, source new, library new: a transport (script, http, mcp, graphql, websocket, grpc) or a gallery entry to start from
   --list                    agent import: list what could be imported, import nothing
