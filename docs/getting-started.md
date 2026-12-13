@@ -1,7 +1,7 @@
 # Getting started
 
-An agent is a folder. A flow is a numbered list. There is no build step — the
-files are the program — so the loop is edit, check, run, deploy.
+An agent is a folder. A flow is a numbered list of agents. There is nothing to
+build — the files are the program — so the loop is edit, check, run, deploy.
 
 ## Install and make something that runs
 
@@ -34,7 +34,7 @@ my-account/
       AGENTS.md                context every agent in THIS workspace sees
       agents/researcher/agent.md  one role: persona, model, tools
       agents/writer/agent.md
-      flows/publish.md         the steps, in order
+      flows/publish.md         the agents to call, in order
       knowledge/               what you tell the agents
       memory/                  what they worked out — they write here
       evals/                   tests for agents
@@ -99,8 +99,8 @@ https://your-server` to your own. In CI, set `FOLDRUN_URL` and
 `FOLDRUN_TOKEN` (the API keys page) instead — see [Deploying](/deploying/).
 
 A deploy is checked before any of it goes live, and it refuses while a run is
-in flight — swapping files under a running flow means step 3 reads agents that
-step 1 never saw. `--force` overrides that when you mean to.
+in flight — swapping files under a running flow means the agent in group 3 reads
+files the agent in group 1 never saw. `--force` overrides that when you mean to.
 
 It never touches `runs/`, `state/`, `secrets.json`, or memory an agent wrote
 that your push does not mention. Those belong to the platform, not to git: a
@@ -123,7 +123,7 @@ starts you in the **welcome flow** (`/dashboard/welcome`): add your model key
 (on a hosted platform, where the account brings its own — every run is
 refused until it has one), choose what to start with — the demo pipeline, a
 blank project, an imported .zip, the CLI, or connecting your AI app over
-MCP — then run it once and watch each step live, ending on the run's page or,
+MCP — then run it once and watch each agent live, ending on the run's page or,
 if it stops, the reason and the Doctor. Every screen can be skipped, and the
 flow picks up wherever the account really is, however you did the work.
 
@@ -131,17 +131,17 @@ After that the home page shows a **Getting started** card: add your model
 key, create a project, write or deploy an agent, run a flow, get a run to
 finish, add a secret, schedule a flow or give it a webhook, invite a
 teammate, set up billing (where the plan asks for it) and install the CLI —
-"4 of 8", with the next step opened up and a link to where to do it, and
-**Resume setup** back into the welcome flow. Each step is worked out from the
+"4 of 8", with the next item opened up and a link to where to do it, and
+**Resume setup** back into the welcome flow. Each item is worked out from the
 account as it is (a run on record, a secret in the vault, a key minted for
 the CLI), so it ticks itself whichever way you did the thing; there is
 nothing to mark. While an account has no model key every dashboard page also
 carries a banner saying so, with a link to Settings → Models
 (`foldrun account model set anthropic --key …`, or on foldrun's own platform
 `foldrun account model use foldrun --provider anthropic` to run on foldrun's
-models, billed in credits). A step's **…** menu hides that step for you; the
+models, billed in credits). An item's **…** menu hides that item for you; the
 card's hides the whole card, and the line at the foot of the page brings it
-back. It goes away by itself once every step is done.
+back. It goes away by itself once every item is done.
 
 Each project's overview has a **Project checklist** of what a desk needs
 before it can be left to run on its own: a flow that ran to the end, a
@@ -151,7 +151,7 @@ when a run fails — each ticked from the project itself (the owner and
 where it is done. Hide an item, or the card, for yourself.
 
 ```sh
-foldrun onboarding                       # the same steps, in the terminal
+foldrun onboarding                       # the same checklist, in the terminal
 foldrun onboarding --to main             # and that project's checklist
 ```
 

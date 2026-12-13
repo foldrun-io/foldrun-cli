@@ -1,8 +1,8 @@
 # Checks
 
 `foldrun check` answers two questions about a project before anything
-runs: **will it run?** (a tool that exists, a step that names a real agent,
-an option the parser can read) and **is it safe to run?** (a key pasted into
+runs: **will it run?** (a tool that exists, a flow line that names a real agent,
+a rule the parser can read) and **is it safe to run?** (a key pasted into
 a prompt, a knowledge file carrying hidden instructions, an agent that reads
 the open web, holds a secret and can send it anywhere). It is offline, calls
 no model and costs nothing, so run it after every edit, the way you would run
@@ -78,7 +78,7 @@ listed with it. `deploy_block:` in `AGENTS.md` turns them into refusals:
 |---|---|
 | `none` (default) | nothing — findings are warnings |
 | `secrets` | a key or password written into a file (`secret/hardcoded`) |
-| `security` | any security finding: `secret/*`, `content/*`, `security/*`, `supply-chain/*`, and `flow/outward-ungated` (a step that acts outside with no check or approval) |
+| `security` | any security finding: `secret/*`, `content/*`, `security/*`, `supply-chain/*`, and `flow/outward-ungated` (an agent that acts outside with no check or approval) |
 
 Set it in the account's `AGENTS.md` for every project, or in one
 project's `AGENTS.md`, which wins. Settings → Policies → Governance → **Refuse a
@@ -180,7 +180,7 @@ jobs:
 ```
 
 The SARIF upload puts each finding on the line it is about, in the pull
-request. The last step fails the build on a new security finding in the
+request. The last `run:` fails the build on a new security finding in the
 files the pull request touched. Each result carries a stable fingerprint,
 so code scanning tracks a finding across commits instead of opening a new
 one every time.
@@ -236,8 +236,8 @@ every program the agent starts, and one called `PATH` decides which program
 answers to `python3`. That is almost never what was meant, and a value that
 points into a folder the agent writes runs whatever is put there.
 
-The platform does not depend on it: the part of a step's start-up that runs
-as root never reads the step's environment, so it is the agent's own
+The platform does not depend on it: the part of a sandbox's start-up that runs
+as root never reads the agent's environment, so it is the agent's own
 sandbox at stake. Give the secret a name of its own (`STRIPE_KEY`,
 `CRM_TOKEN`) and have the script read that.
 
@@ -305,7 +305,7 @@ Take a leg away:
   untrusted;
 - guard its calls with a `hooks:` gate ([Hooks](hooks)).
 
-`permissionMode: plan` also clears it. An approval (`!`) on each outward step
+`permissionMode: plan` also clears it. An approval (`!`) on each outward agent in the flow
 is the other answer, though this rule looks at the agent, not the flow.
 
 ### security/subagent-wider
@@ -328,14 +328,14 @@ stays visible ([agents](agents#isolated-sub-agents-sandbox-own)).
 
 *warn · ASI01, ASI02, ASI03.* A flow published over A2A (`a2a: {publish:
 true}`) runs an agent that holds something private — a secret, an API, an
-MCP server. What a caller sends reaches every step, and the flow's answer
+MCP server. What a caller sends reaches every agent, and the flow's answer
 goes back to that caller, so **the answer itself is a way out** (since 5 Nov
 2026): the agent needs no network to hand over what it holds or reads, and a
 `hooks:` gate, which guards tool calls, does not close it. The finding names
 the network or outward tool too when there is one. Give that agent only what
 a stranger may see, move the private part to a flow that is not published,
 or do not publish the flow. "Its agents" are every agent a run can put to
-work — steps, rescuers, delegates, subflows' steps and sub-agents. A warning,
+work — the agents on its lines, rescuers, delegates, subflows' agents and sub-agents. A warning,
 like every new rule; `deploy_block: security` makes it refuse a deploy.
 
 ### security/published-flow-secret-code
@@ -355,18 +355,18 @@ platform does not count one that is bound.
 
 ### security/published-flow-ungated
 
-*warn · ASI02, ASI09.* A flow published over A2A has a step that acts outside
+*warn · ASI02, ASI09.* A flow published over A2A has an agent that acts outside
 the project — an `outward: true` tool, an API it may write to, or a message
 to an outside agent (`remotes:`) — with no approval (`!`) and no `ask:` on it,
-on a step beside it in its group (a gate there holds the whole group), or on a
-step before it. Anyone holding a key for the flow can start it as
+on an agent beside it in its group (a gate there holds the whole group), or on
+an agent before it. Anyone holding a key for the flow can start it as
 often as the key allows, so put a person in the way: a `!` on the first such
-step, or on one before it. A `verify:` does not count here; it checks the step
-after it acted.
+agent, or on one before it. A `verify:` does not count here; it checks the
+agent's work after it acted.
 
 ### flow/outward-ungated
 
-*the step's level · ASI02, ASI09.* A step whose agent holds an `outward:
+*the agent's level in the flow · ASI02, ASI09.* An agent in a flow that holds an `outward:
 true` tool, with no `verify:` and no approval. Give it a `verify:` that reads
 what it did, or a `!`, so a wrong post or send is caught before it happens
 again. An error in `foldrun check`, a warning at deploy.
@@ -416,8 +416,8 @@ are three cases, each with its own message:
   a warning that names the field it meant. YAML accepts a typo, so it is
   silently ignored, and `tolls: [web]` leaves the agent with no tools.
 - **A field read somewhere else** is a warning that says where it goes.
-  `timeout: 3600` on an agent is a step option, so it belongs under the step
-  in the flow. `language:` on a flow is read from the agent or `AGENTS.md`.
+  `timeout: 3600` on an agent is a rule on the flow line, so it belongs under
+  the agent's line in the flow. `language:` on a flow is read from the agent or `AGENTS.md`.
 - **A field like nothing foldrun reads** (`favourite_colour:`) is a note,
   since another tool may own it.
 
@@ -449,17 +449,17 @@ so nothing is reported twice.
 loaded, because the model chooses skills by their descriptions.
 
 Every field these four rules know is listed, with its type and values, in one
-place in `@foldrun/core` (`frontmatter-fields.ts`), and so is every option a
-flow step takes (`retry:`, `verify:`, `each:` …). The editor's completions
-come from the same list (agents, AGENTS.md, flows and their step options,
+place in `@foldrun/core` (`frontmatter-fields.ts`), and so is every rule a
+flow line takes (`retry:`, `verify:`, `each:` …). The editor's completions
+come from the same list (agents, AGENTS.md, flows and the rules on their lines,
 tools, skills, evals and hooks, library copies included), so what the editor
 suggests and what `check` and the flow parser accept cannot drift apart.
 
 ### config/output-fitted
 
 *warn, online only.* A `max_output_tokens:` (an agent's, a flow's default
-or one step's) above the price list's ceiling for the model that step runs on
-[foldrun's models](providers#foldruns-models). The step still runs, with the
+or one flow line's) above the price list's ceiling for the model that agent runs on
+[foldrun's models](providers#foldruns-models). The agent still runs, with the
 ceiling as its limit, and its log says so. Write a number at or under the
 ceiling, or run the agent on your own key. Checked the way
 [config/effort-fitted](#config-effort-fitted) is.
@@ -476,10 +476,10 @@ day (either then matches), fixes it.
 ### config/effort-fitted
 
 *warn, online only.* An `effort:` (an agent's, a flow's default, or one
-step's) that the model this account's steps run on does not have. Each model
+flow line's) that the model this account's agents run on does not have. Each model
 takes its own levels: Claude and OpenAI's GPT-6 take all five, Gemini stops
 at `high`, Kimi has `low`, `high` and `max`, DeepSeek runs `medium` and
-`xhigh` as `high`. The step is not refused: it runs at the nearest level the
+`xhigh` as `high`. The agent is not refused: it runs at the nearest level the
 model has, and its log says so, so a file stays valid when the account
 changes provider. Write a level the model has, or choose a provider whose
 model has the one you want (Settings → Models). Checked on the
@@ -491,18 +491,18 @@ choice, and an agent or project with its own `provider:` is not checked.
 
 *warn.* An agent granted `ask` whose `ask: {timeout}` is longer than the
 default 30 minutes, run with no question asked before it starts. While
-`ask_person` waits for an answer, the step's sandbox stays up and is charged,
-up to the step's `timeout:` (or 30 minutes) in all. A question you know before
-the work starts goes on the flow step as `ask: <question>`: the run parks with
+`ask_person` waits for an answer, the agent's sandbox stays up and is charged,
+up to its `timeout:` in the flow (or 30 minutes) in all. A question you know before
+the work starts goes on the flow line as `ask: <question>`: the run parks with
 no sandbox until someone answers, costs nothing while it waits, and the answer
-reaches the step's prompt ([flows](flows#every-step-option)). Keep `ask` in
+reaches the agent's prompt ([flows](flows#every-rule-on-a-flow-line)). Keep `ask` in
 `tools:` for the rare question that only comes up halfway through, with a
-short `ask: {timeout}`. Each use is said where it runs: a flow step without
-`ask:` on its own line, its `on-fail:` rescuer (gated as the step is), a
-`delegate:` pick on the step that picks (the chooser's `ask:` and `timeout:`
+short `ask: {timeout}`. Each use is said where it runs: an agent on a flow line without
+`ask:`, its `on-fail:` rescuer (gated as that agent is), a
+`delegate:` pick on the line that picks (the chooser's `ask:` and `timeout:`
 do not cover it), and an agent no flow runs on its own
-`ask:` line. A `run:` command and a `[[flow:…]]` step make no model calls
-and are not checked; a command step's `on-fail:` rescuer is.
+`ask:` line. A `run:` command and a `[[flow:…]]` line make no model calls
+and are not checked; the `on-fail:` rescuer of a `run:` line is.
 
 ### config/own-model-key
 
@@ -510,7 +510,7 @@ and are not checked; a command step's `on-fail:` rescuer is.
 endpoint and key of its own — on a platform whose admin turned own model keys
 off (setting `models.byok`, off by default; [providers](providers.md#your-accounts-own-model-key)).
 Every model call there goes through the platform's models, so a deploy, a
-save and the account AGENTS.md editor refuse the file, and a step that still
+save and the account AGENTS.md editor refuse the file, and an agent that still
 names one is refused before it starts. Remove the block: the agent runs on
 the account's choice in Settings → Models. `foldrun check` offline does not
 know the platform's switch and says nothing.
@@ -563,7 +563,7 @@ there — put it in `headers:` or `query:`), a `protocols:` entry that is not
 a subprotocol name, or `base:`/`methods:`/`openapi:`/`operations:`, which a
 WebSocket tool does not read. The runtime refuses the same: a tool with no
 usable `url:` or with an HTTP tool's field gives its agent no send and no
-read, and the step gets none of its secrets or its host (`methods: [GET]`
+read, and the agent gets none of its secrets or its host (`methods: [GET]`
 does not make it read-only); its name still stands, so an account tool of
 the same name does not answer in its place. One that would send a secret in
 clear will not open. See
@@ -627,7 +627,7 @@ filtered, ignored and baselined. Each problem keeps its own level.
 | Rule | Covers |
 |---|---|
 | `agent/config` | frontmatter that cannot be read; a tool, skill, colleague, sub-agent or hook that does not exist; retired tool names |
-| `flow/config` | a step naming nothing, an option the parser cannot read, `verify:` written as prose, a `verify: matches:` that is not a valid JavaScript regular expression, an arrangement that cannot have what its instruction asks for |
+| `flow/config` | a flow line naming nothing, a rule the parser cannot read, `verify:` written as prose, a `verify: matches:` that is not a valid JavaScript regular expression, an arrangement that cannot have what its instruction asks for |
 | `tool/config` | a `run:` program that is missing, an import nothing declares, a leftover `type:` |
 | `skill/config` | a `SKILL.md` without a usable name or description |
 | `eval/config` | an eval that names nothing, has no cases, or has a `matches:` that is not a valid JavaScript regular expression |

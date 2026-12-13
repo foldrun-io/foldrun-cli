@@ -6,7 +6,7 @@ frontmatter.
 
 ## Triggers
 
-| `trigger` | starts when | the first step is handed |
+| `trigger` | starts when | the first agent is handed |
 |---|---|---|
 | `manual` (default) | a person clicks Run, `foldrun invoke`, or an API call | an optional task |
 | `schedule` | the cron matches | nothing |
@@ -92,12 +92,12 @@ after: rankings
 on: completed        # or failed, or any
 ```
 
-The chained flow's first step is handed the finishing run's id, status and
+The chained flow's first agent is handed the finishing run's id, status and
 summary — and its result, so a flow that reports on another flow reads what
 it concluded rather than re-deriving it.
 
 ## Composition
 
-A step may name a flow instead of an agent — `1. [[flow:weekly]] — …` — and
-that flow's steps run in place, keeping their own parallelism. Cycles, and
+A flow line may name a flow instead of an agent — `1. [[flow:weekly]] — …` —
+and that flow's agents run in place, keeping their own parallelism. Cycles, and
 nesting past three levels, are errors `foldrun check` reports.

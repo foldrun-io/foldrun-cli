@@ -74,13 +74,13 @@ run: send.py
 ---
 ```
 
-Nothing changes at run time. What changes is `check`: a flow step whose agent
-grants an outward tool must have a `verify:` the runtime can fail on, or a
-gate (`!` or `ask:`). Neither, and `foldrun check` fails, naming the step —
-this is the gate. A `deploy` also **warns**, naming the step, but still goes
+Nothing changes at run time. What changes is `check`: an agent in a flow that is
+granted an outward tool must have a `verify:` the runtime can fail on, or a
+gate (`!` or `ask:`). Neither, and `foldrun check` fails, naming the agent —
+this is the gate. A `deploy` also **warns**, naming the agent, but still goes
 through: `check` is where the line is drawn, so run it before you push.
 
-The reason is in the failure it prevents. A step that sent nothing and a step
+The reason is in the failure it prevents. An agent that sent nothing and an agent
 that sent everything both end the same way — reported as done — unless
 something other than the agent says otherwise. A receipt file, a ledger row,
 the reply's own verdict line: any of them is enough. So is a person.
@@ -106,10 +106,10 @@ headers:
 | `headers` | `${SECRET}` placeholders, resolved host-side at call time |
 | `query` | query parameters appended to every call — for an API that carries its key in the query string; a `${SECRET}` is resolved host-side |
 | `timeout` | seconds a call may take; without one the call runs until it finishes |
-| `rate` | calls per second from one step — `5/s`, `100/m`; a call over the limit waits, it does not fail |
+| `rate` | calls per second from one agent — `5/s`, `100/m`; a call over the limit waits, it does not fail |
 | `openapi` | a URL or file; turns one generic tool into typed ones, one per operation |
 | `operations` | only these operations, by `operationId` or `METHOD /path`; the generic tool is withheld. It fails closed: if the document does not load or none of them resolve, the API has no tools that run, never the generic one. Keep an allowlisted document in the project, so a vendor renaming an operation cannot empty it |
-| `transport` | `graphql` makes the tool a GraphQL API: one `url`, named queries as its tools (see [GraphQL](#graphql--a-graphql-api-as-a-tool) below); `websocket` a socket the step keeps open (see [WebSocket](#websocket--a-live-connection-as-a-tool)); `grpc` a gRPC service: one `target`, each method a tool (see [gRPC](#grpc--a-grpc-service-as-a-tool)); left out, it is the HTTP API described here |
+| `transport` | `graphql` makes the tool a GraphQL API: one `url`, named queries as its tools (see [GraphQL](#graphql--a-graphql-api-as-a-tool) below); `websocket` a socket the agent keeps open (see [WebSocket](#websocket--a-live-connection-as-a-tool)); `grpc` a gRPC service: one `target`, each method a tool (see [gRPC](#grpc--a-grpc-service-as-a-tool)); left out, it is the HTTP API described here |
 
 **The body is the manual.** Everything under a `tool.md`'s frontmatter goes
 to the model with the tool, after `description:` — how to call it, what it
@@ -169,19 +169,19 @@ itself plus the fragments it uses from the same document.
 | `headers` | as an HTTP tool's: `${SECRET}` resolved host-side, and a secret bound to the endpoint's host never enters the sandbox — the egress proxy fills it |
 | `operations` | named queries and mutations, each a tool: inline documents, or `.graphql` / `.gql` files beside the tool file (in its folder; in `tools/` for a single-file tool), never a path outside it. The key written at all — even empty — means only these: the generic tool is withheld, and a list that resolves nothing leaves the tool with no tools that run, never the generic one |
 | `mutations` | `true` lets the generic query tool send a mutation. Without it the generic tool is read-only: a document holding a mutation anywhere is refused before anything is sent. A mutation you list under `operations:` is always offered — listing it is the permission |
-| `persisted` | `apq` — Automatic Persisted Queries: each call sends the query's SHA-256 first and the whole document only when the server answers `PersistedQueryNotFound` (with no `data`: an answer that has data ran, and is never sent again). A server that answers `PersistedQueryNotSupported` is asked plainly for the rest of the step |
+| `persisted` | `apq` — Automatic Persisted Queries: each call sends the query's SHA-256 first and the whole document only when the server answers `PersistedQueryNotFound` (with no `data`: an answer that has data ran, and is never sent again). A server that answers `PersistedQueryNotSupported` is asked plainly for the rest of the agent's work |
 | `rate`, `timeout` | as an HTTP tool's |
 
 **No list: a query tool and the schema.** Without `operations:` the agent
 gets `<tool>_query` (a document of its own, with `variables` and
 `operationName`; read-only unless `mutations: true`) and `<tool>_schema`,
 which reads the schema by introspection and gives it as SDL, whole or one
-`type` at a time — read once per step, and kept in a file the agent reads in
+`type` at a time — read once per agent in a run, and kept in a file the agent reads in
 parts when it is long. A server that turns introspection off still answers
 `<tool>_query`; give such an API an `operations:` list.
 
 The operation list, the read-only guard and `limits:` hold the agent's tool
-calls; a step that can run code reaches the same host on its own, and a
+calls; an agent that can run code reaches the same host on its own, and a
 secret bound to it is filled there too — so, as for an HTTP tool, pair a
 read-only tool with a read-only key.
 
@@ -190,7 +190,7 @@ under HTTP 200; partial data with errors comes back as it is. Subscriptions
 are not offered as typed tools; a subscription runs over a
 [WebSocket tool](#websocket--a-live-connection-as-a-tool) to the same server,
 with `protocols: [graphql-transport-ws]`. Calls
-count under the tool's name in [`limits:`](#limits--how-many-calls-a-step-may-make)
+count under the tool's name in [`limits:`](#limits--how-many-calls-an-agent-may-make)
 — `github: 30` caps every operation of it together, as an OpenAPI tool's
 operations are counted. `foldrun check` parses every document as the runtime
 will and names what will not become a tool
@@ -216,13 +216,13 @@ timeout: 30
 ---
 
 Send `{"op":"subscribe","pair":"BTC-USD"}`; the server answers
-`{"type":"subscribed"}`, then sends `{"type":"tick",…}` until the step ends.
+`{"type":"subscribed"}`, then sends `{"type":"tick",…}` until the agent's work ends.
 ```
 
-The agent gets two tools on **one socket for the step**: `prices_send` sends
+The agent gets two tools on **one socket for the agent's work**: `prices_send` sends
 one message and `prices_read` returns what arrived since the last read. The
-socket opens at the first call (a step that never calls the tool never
-connects) and closes when the step ends.
+socket opens at the first call (an agent that never calls the tool never
+connects) and closes when the agent's work ends.
 
 - **`<tool>_send`** — `message` (text as is; JSON written as a string, or
   base64 with `base64: true` for a binary message). With `wait_for` it waits
@@ -247,7 +247,7 @@ reason). A closed socket opens again at the next call.
 | `query` | query parameters added to the address — for a server that takes its key in the query string; a `${SECRET}` is resolved the same way |
 | `protocols` | subprotocols to offer (`Sec-WebSocket-Protocol`), in order; the server's choice must be one of them |
 | `timeout` | the most one call waits for a reply or a message, in seconds (default 30, never past 120) |
-| `rate` | sends per second from one step, as an HTTP tool's calls; a send over it waits |
+| `rate` | sends per second from one agent, as an HTTP tool's calls; a send over it waits |
 
 **A secret goes only over `wss://`.** A tool that would send one over plain
 `ws://` refuses to open, and `foldrun check` says so
@@ -273,11 +273,11 @@ change something — and `<tool>_read` still reads.
 **What is held.** One message is at most 1 MiB either way (a frame
 announcing more closes the socket before it is read); unread messages are
 kept to the newest 500 (8 MiB), and the answer says how many went; a read
-returns at most 100; a step opens the socket at most 5 times, so a server
+returns at most 100; an agent opens the socket at most 5 times, so a server
 that keeps closing it is not called for ever. No compression is offered.
 What the server sends is shown with every secret value the tool holds
 masked. Calls count under the tool's name in
-[`limits:`](#limits--how-many-calls-a-step-may-make) — `prices: 50` caps
+[`limits:`](#limits--how-many-calls-an-agent-may-make) — `prices: 50` caps
 sends and reads together.
 
 A GraphQL subscription is a WebSocket tool too: `url:` the server's
@@ -341,7 +341,7 @@ conversation the tool call cannot hold) and `foldrun check` says so.
 | field | |
 |---|---|
 | `target` | `host:port` of the server (443 when left out). TLS unless `plaintext: true` |
-| `proto` | `.proto` files beside the tool file (in its folder), never a path outside it; imports between them are followed (a file reached only by Edition 2024's `import option` is read and checked, never offered), and the well-known `google/protobuf/*` types are built in. A file that cannot be read or does not parse, or two methods whose tool names would be the same, and the tool offers nothing until it is fixed; so does a tool name another tool of the step already has |
+| `proto` | `.proto` files beside the tool file (in its folder), never a path outside it; imports between them are followed (a file reached only by Edition 2024's `import option` is read and checked, never offered), and the well-known `google/protobuf/*` types are built in. A file that cannot be read or does not parse, or two methods whose tool names would be the same, and the tool offers nothing until it is fixed; so does a tool name another tool of the agent already has |
 | `reflection` | `true` instead of `proto:` — the server describes itself (gRPC server reflection, v1 then v1alpha): the agent gets `<tool>_methods`, which lists what the server offers, and `<tool>_call`, which calls one of them by name |
 | `services` · `methods` | only these: `services:` by name, `methods:` as `Method`, `Service/Method` or `pkg.Service/Method`. The key written at all — even empty — means only these, and a list that resolves nothing leaves the tool with no tools, never every method |
 | `headers` | the call's metadata: `${SECRET}` resolved host-side, and a secret bound to the target's host never enters the sandbox — the egress proxy fills it. Lower-case names; `grpc-*`, `content-type`, `te` and the HTTP/2 pseudo-headers are refused |
@@ -350,7 +350,7 @@ conversation the tool call cannot hold) and `foldrun check` says so.
 | `rate`, `timeout` | as an HTTP tool's; `timeout` is the call's gRPC deadline (60 seconds when left out) |
 
 A run's call goes out through the egress proxy as HTTP/2 over the CONNECT
-tunnel: the proxy checks the host against the step's `network:`, fills a
+tunnel: the proxy checks the host against the agent's `network:`, fills a
 bound secret only over TLS, and records each call (`gRPC host/path → grpc N`)
 on the run's trail. What comes back is passed through unread: a server that
 repeats a bound secret says it to the agent, as an HTTP answer would, so give
@@ -362,7 +362,7 @@ methods marked a read; any other is answered "not called" and nothing is
 sent. A method name two packages share is given in full
 (`billing.v1.Invoices/GetInvoice`).
 
-Calls count under the tool's name in [`limits:`](#limits--how-many-calls-a-step-may-make)
+Calls count under the tool's name in [`limits:`](#limits--how-many-calls-an-agent-may-make)
 — `billing: 30` caps every method of it together. `foldrun check` reads the
 `.proto` files as a run will and names what will not become a tool
 ([config/grpc-proto](checks#config-grpc-proto)).
@@ -400,11 +400,11 @@ runtime:
 | `args` | each argument and what it means — this is what the model reads |
 | `timeout` | seconds; without one the program runs until it finishes |
 | `interpreter` | what runs the file — `python3`, `bash`, `node` — when the extension does not say, or says wrong. `python3` (or `python`) means the tool's own environment when it has a `runtime:`, not the image's bare python |
-| `secrets` | the vault names the program reads, `[RESEND_API_KEY, EMAIL_FROM]` — granting the tool grants them, so the agent does not list them again; or `proxied` when the program sends through the egress proxy itself (reads `FOLDRUN_EGRESS`, sends `${NAME}`); the default, `materialised`, puts the real values in its environment. The names the step's own model call uses (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, the `ANTHROPIC_*_MODEL` tiers, `CLAUDE_CODE_OAUTH_TOKEN`, `FOLDRUN_MODEL_KEY`) never replace the model's own settings, and `foldrun check` warns: script and API tools and `verify:` get the declared value under that name, but the agent's own shell sees the model's — give it another name (`MY_ANTHROPIC_KEY`), or run the model on it with `provider:` |
-| `outward` | `true` when the program makes something happen outside — sends, posts, orders. On a [test run](runs#test-runs) a step granting it is handed no real secret at all, whatever their names |
-| `test_mode` | `allow` for a reader that happens to use a send-capable secret (a Business Profile reader on the same token the poster uses): on a test run the step still gets the real values. An `outward` tool in the same step wins. Parsed as `testMode` |
-| `runtime` | interpreters and packages, merged into the step's environment |
-| `network` | the sites its program reaches, `[api.example.com, *.cdn.example.com]` — sites only, no scheme or path. Granting the tool adds them to the step's [network](network) list, the way an `apis:` base or a bound secret's site is added, so an agent on `trusted` or `none` reaches them without naming them — granting the tool is the declaration. The level (`open`, `trusted`, `none`) stays the agent's to set. `foldrun check` reports a value that is not a site, or a level written where a site goes |
+| `secrets` | the vault names the program reads, `[RESEND_API_KEY, EMAIL_FROM]` — granting the tool grants them, so the agent does not list them again; or `proxied` when the program sends through the egress proxy itself (reads `FOLDRUN_EGRESS`, sends `${NAME}`); the default, `materialised`, puts the real values in its environment. The names the agent's own model call uses (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, the `ANTHROPIC_*_MODEL` tiers, `CLAUDE_CODE_OAUTH_TOKEN`, `FOLDRUN_MODEL_KEY`) never replace the model's own settings, and `foldrun check` warns: script and API tools and `verify:` get the declared value under that name, but the agent's own shell sees the model's — give it another name (`MY_ANTHROPIC_KEY`), or run the model on it with `provider:` |
+| `outward` | `true` when the program makes something happen outside — sends, posts, orders. On a [test run](runs#test-runs) an agent granting it is handed no real secret at all, whatever their names |
+| `test_mode` | `allow` for a reader that happens to use a send-capable secret (a Business Profile reader on the same token the poster uses): on a test run the agent still gets the real values. An `outward` tool granted to the same agent wins. Parsed as `testMode` |
+| `runtime` | interpreters and packages, merged into the agent's environment |
+| `network` | the sites its program reaches, `[api.example.com, *.cdn.example.com]` — sites only, no scheme or path. Granting the tool adds them to the agent's [network](network) list, the way an `apis:` base or a bound secret's site is added, so an agent on `trusted` or `none` reaches them without naming them — granting the tool is the declaration. The level (`open`, `trusted`, `none`) stays the agent's to set. `foldrun check` reports a value that is not a site, or a level written where a site goes |
 
 A folder tool may declare its dependencies the way its ecosystem does
 instead: a `requirements.txt` beside the program counts as
@@ -454,7 +454,7 @@ offered. `${NAME}` works in `url:` and `headers:` alike. A secret **bound to
 the server's host** ([Bound to sites](secrets#bound-to-sites)) never enters
 the sandbox: the sandbox's copy of the server's URL and headers holds
 `${NAME}`, and the egress proxy fills it in requests to that host and no
-other. An unbound secret is filled before the step starts, so the sandbox
+other. An unbound secret is filled before the agent starts, so the sandbox
 holds its value — bind a key you would not hand the agent.
 
 ### An MCP server that signs in with OAuth
@@ -625,7 +625,7 @@ Cloud code execution is the same idea for code: outside a run, the
 `code_run` server tool on `/v1/messages` and `POST /v1/code` run a bash
 command in a fresh foldrun sandbox with no network, charged at the compute
 prices ([Using the API](api-usage#server-tool-code-in-a-cloud-sandbox)). In
-a run, a step's own `code` grant is unchanged. `foldrun code` on this
+a run, an agent's own `code` grant is unchanged. `foldrun code` on this
 computer offers `code_run` to the model when web is in the cloud and the
 account has it (beta); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
 
@@ -671,7 +671,7 @@ answers it:
 |---|---|---|
 | `search` | a query → numbered titles, URLs, snippets | the account's own engine (SearXNG) — free |
 | `fetch` | a URL (or up to 20) → **the page itself**, not a summary | one plain HTTP request — tokens only |
-| `browse` | a URL, and steps → what a person would see; JavaScript runs | the account's browser pod |
+| `browse` | a URL, and actions → what a person would see; JavaScript runs | the account's browser pod |
 | `crawl` | a site → its pages, one file each under `outputs/crawl/` | plain HTTP, same site, robots.txt honoured |
 | `map` | a site → every URL on it | its sitemaps, else the links on its pages |
 | `extract` | a page → JSON | selectors (`fields=`, `each=`), or the page's own JSON-LD and OpenGraph |
@@ -688,7 +688,7 @@ found to a file and say so (a screenshot, a crawl, a page saved whole), and
 an agent told to read a file it could not open was refused. `disallowedTools:
 [Read]` takes it away again. A provider that times out or answers busy (429,
 5xx) is asked twice more, about 2 s and 6 s apart, before the action reports
-it unreachable — a fan-out of many steps asking one provider at once is the
+it unreachable — a fan-out of many agents asking one provider at once is the
 usual cause.
 
 ```yaml
@@ -717,9 +717,9 @@ is the vault name in the provider's own section below (`FIRECRAWL_API_KEY`, …)
 or your own with `{name: firecrawl, key: ${MY_KEY}}`; it rides the egress
 proxy to that provider's host alone.
 
-`browse` has a second level: the steps and modes inside a page. A browser
+`browse` has a second level: the actions and modes inside a page. A browser
 reached over the DevTools protocol is driven by our code, so it takes every
-step — only Bright Data's has no second `tab` (its docs). Files cross by
+action — only Bright Data's has no second `tab` (its docs). Files cross by
 their bytes: an upload is built inside the page, and a download the vendor's
 machine saved is fetched again by its address, from the page and then from
 here with its cookies — so a download that only a form's POST produces, or a
@@ -746,7 +746,7 @@ default), `text`, `html`, `meta`, `links`, or `raw` for the bytes untouched.
 It is deliberately not Anthropic's built-in `WebFetch`, which fetches a page
 and then hands it to a small model, so what reaches your agent is that
 model's answer *about* the page. Ours returns the page, lands on the run
-record with every other step, and works whichever model is driving.
+record with every other call, and works whichever model is driving.
 
 ### One page, a list, or a whole site
 
@@ -758,7 +758,7 @@ the tool:
 | you want | use |
 |---|---|
 | one page | `web action=fetch url=…` |
-| a list of pages | a flow step with **`each:`** — the step runs once per URL, in parallel |
+| a list of pages | an agent in a flow with **`each:`** — it runs once per URL, in parallel |
 | a whole site | `web action=map` (every URL) or `web action=crawl` (page by page) over plain HTTP; `web action=browse mode=map` / `mode=crawl` when the site needs JavaScript |
 
 **How much of a page comes back.** Each page is cut at 8,000 characters, with a
@@ -778,7 +778,7 @@ to the flow, not by passing twenty URLs to one call:
    max: 20
 ```
 
-A hundred sites is the same shape one level up: a flow fanning out, each step
+A hundred sites is the same shape one level up: a flow fanning out, each agent
 mapping or crawling one site. Not one enormous call.
 
 Where a result is written to a file — `fetch --save`, `extract --save`,
@@ -790,7 +790,7 @@ bad path costs no fetch.
 
 Reading a page is the smallest thing `web action=browse` does. It is a real browser,
 so it can also **act**: click, fill a form, press keys, pick from a dropdown,
-scroll, go back and forward, follow a link, step into an iframe or a popup tab,
+scroll, go back and forward, follow a link, enter an iframe or a popup tab,
 open and close tabs, paste HTML into a rich editor, hand a file to a file
 picker, save a download, type and click and swipe with no selector at all,
 set a cookie or a storage key, stub the server (`mock`), and go offline. It
@@ -800,8 +800,8 @@ the page itself offers (`webmcp`), and move the pointer the way a person does
 (`"human": true`). Those go in an `actions` list that runs in order before
 the page is read.
 
-Some steps are not actions. `expect` is a **claim** — the element is there,
-reads this, the URL contains that — and a wrong one fails the step. `if`
+Some entries in `actions` do nothing to the page. `expect` is a **claim** — the element is there,
+reads this, the URL contains that — and a wrong one fails the call. `if`
 **branches** on the same claim ("dismiss the banner if it is there"). `get`
 and `eval` ask a **question** whose answer comes back as data. Those three
 are what turn a list of clicks into something a flow can trust.
@@ -825,7 +825,7 @@ the **site** (`map`, `crawl`), or **ask it a question** (`console`, `vitals`,
 
 Beside `mode` (what comes back) and `actions` (what is done first) the tool
 has three more layers, each a different kind of thing: **claims** (`expect`,
-and the `expect` and `if` steps — a statement about the page that fails the
+and the `expect` and `if` entries — a statement about the page that fails the
 call when wrong), **identity** (`identity=`, a name for who the browser is),
 and **state** (`state=`, a login that outlives the run). Those are under
 [Claims, identity and state](#claims-identity-and-state).
@@ -1001,7 +1001,7 @@ called live: `s.jina.ai` refuses without a key, `r.jina.ai` does not.
 
 **The keys.** Store each once, under the name the API expects —
 `foldrun secrets set EXA_API_KEY` — and the runtime declares it for every
-step whose agent names that API; nobody writes it twice. The vault names:
+agent that names that API; nobody writes it twice. The vault names:
 `BRAVE_SEARCH_API_KEY`, `EXA_API_KEY`, `PARALLEL_API_KEY`, `TAVILY_API_KEY`,
 `YOU_API_KEY`, `JINA_API_KEY`, `FIRECRAWL_API_KEY`, `PERPLEXITY_API_KEY`,
 `LINKUP_API_KEY`, `SERPER_API_KEY`, `SERPAPI_API_KEY`. The key goes through
@@ -1075,7 +1075,7 @@ second whenever the same index is available both ways.
 The one to know is `web action=browse`: a real headless browser that opens a page,
 renders its JavaScript, and can then click, fill, press keys, select, scroll,
 screenshot, print to PDF, paste HTML into a rich editor, hand a file to a
-file picker, save a download, step into an iframe or a popup tab, and pull
+file picker, save a download, enter an iframe or a popup tab, and pull
 structured rows out — all from one `actions` list. Chromium by default;
 `browser: firefox` or `browser: webkit` (Safari's engine) render a page the
 way those do, and `device: "iPhone 15"` serves the mobile layout. `block:
@@ -1085,7 +1085,7 @@ parsing what it drew. `headers` sends extra request headers — a `${NAME}` in
 a value is read from that secret inside the run, the http tools' own
 convention — and `auth` and `proxy` name secrets for HTTP basic auth and a
 proxy. `video: true` records the pages as `.webm`; `trace: true` saves a
-step-by-step replay for trace.playwright.dev, which is what to ask for when a
+action-by-action replay for trace.playwright.dev, which is what to ask for when a
 selector fails. `mode: markdown` is the read to reach for when the
 structure matters — headings, lists, tables and every link's target kept,
 navigation and footer dropped, at a fraction of what the HTML costs;
@@ -1100,10 +1100,10 @@ element, so the next call acts on `"@e4"` instead of a guessed selector. `mode: 
 (sitemap plus links, same host); `mode: crawl` reads the site page by page
 into `outputs/crawl/` with an index, robots.txt honoured, three tabs at a
 time, resuming from where it stopped when called again. A hundred sites is
-a flow fanning out one step per site, not one call — parallelism is the
-flow's job, and each step gets its own browser.
+a flow fanning out one agent per site, not one call — parallelism is the
+flow's job, and each agent gets its own browser.
 
-An `extract` step is the way to read a directory. One row per match, each
+An `extract` action is the way to read a directory. One row per match, each
 field a selector inside it, `@attr` for an attribute; the rows are the
 output and the whole set lands in `outputs/extracted.json` uncapped:
 
@@ -1185,7 +1185,7 @@ web:
 | `zenrows` | hosted Chromium with residential IPs and fingerprinting, one websocket with the key | `ZENROWS_API_KEY` |
 
 Two things differ from the search and fetch switches. **The key is in the
-step**, not at the proxy: CDP is a websocket, which the egress proxy does
+sandbox**, not at the proxy: CDP is a websocket, which the egress proxy does
 not carry, so the wrapper holds the real value the way it already holds a
 cookie secret, and opens the vendor's session itself. And **`proxy=` and
 `block=` do not reach a vendor's browser** — those are launch options, and
@@ -1240,7 +1240,7 @@ and a Hyperbrowser one stopped, when the call ends — a Steel session left
 alone runs, and bills, to its timeout.
 
 A vendor that cannot be reached is not fatal: the tool says which one
-refused and renders in the step, as it does when the account pod is away.
+refused and renders in the agent's sandbox, as it does when the account pod is away.
 Browserless is SSPL-licensed — its cloud is a plain vendor, but the free
 self-hosted path is out for a paid service. Apify is not on this list: it is
 an actor marketplace, not a browser endpoint.
@@ -1258,7 +1258,7 @@ exactly as it always did.
 | `url` | the page to open — the one required argument |
 | `wait_for` | a CSS selector to wait for before reading or acting |
 | `mode` | how to read the page — the modes below (default `text`) |
-| `actions` | a JSON array of steps — the actions below |
+| `actions` | a JSON array of actions — the ones below |
 | `session` | a name; cookies and logins persist across calls in the run |
 | `cookies` | the NAME of a secret holding a site's sign-in cookies |
 | `cookie_domain` | the domain those cookies belong to |
@@ -1285,12 +1285,12 @@ exactly as it always did.
 | `color_scheme` | `light` or `dark` |
 | `limit` | `map` and `crawl`: the most pages (500 and 50 by default, up to 5000) |
 | `interactive` | with `mode=aria`: `true` lists only the numbered things you can act on, one per line |
-| `expect` | a JSON array of claims checked after the actions, each the shape of an `expect` step; every one is reported, any failure fails the call |
-| `routes` | a JSON array of `mock` steps in place before the first request |
+| `expect` | a JSON array of claims checked after the actions, each the shape of an `expect` action; every one is reported, any failure fails the call |
+| `routes` | a JSON array of `mock` actions in place before the first request |
 | `identity` | a name from the agent's `web: {browse: identities:}` map — engine, device, locale, timezone, user agent, proxy, headers, cookies as one word |
 | `state` | a name; the login (cookies and localStorage) is loaded from `workspace/state/browser/<name>.json` first and saved back at the end — across runs. Refused with `cookies` or `storage` from a secret |
 | `har` | `"true"` or a `.har` path — every request and response with bodies, as an HTTP Archive |
-| `live` | `"true"` keeps the page open for the next call in the step; `"end"` closes it |
+| `live` | `"true"` keeps the page open for the agent's next call; `"end"` closes it |
 | `within` | with `mode=aria` or an annotated screenshot: a selector for the part of the page to number; its numbers are found in it again |
 | `depth` | with `mode=aria`: how many levels of the tree, 1–50 |
 | `compact` | with `mode=aria`: `true` drops empty containers — a generic or group with no name and no text |
@@ -1301,7 +1301,7 @@ exactly as it always did.
 | `allowed_domains` | the only domains the browser may reach — pages, scripts, fetches, sockets. From the block, a call may narrow it, never widen it |
 | `boundaries` | `true` wraps the page's words in markers with a fresh nonce |
 | `webgpu` | `true` gives the page WebGPU, on a software GPU where there is none |
-| `extensions` | project paths of unpacked Chrome extensions; the browser then runs in the step, in Chromium |
+| `extensions` | project paths of unpacked Chrome extensions; the browser then runs in the agent's sandbox, in Chromium |
 | `ignore_https_errors` | `true` opens a page whose certificate does not check out |
 | `cpu_profile` | a `.cpuprofile` path — where the page's JavaScript spent its time, for DevTools |
 | `state_key` | the NAME of a secret whose value encrypts the `state` login at rest (AES-256-GCM) |
@@ -1327,7 +1327,7 @@ that ask a question:
 of pixels that changed, the rectangle they fall in, and `outputs/diff.png` —
 the changes in red on a faded copy of the page as it is now.
 
-**Actions** — each step is an object with one of these keys. Selectors are
+**Actions** — each action is an object with one of these keys. Selectors are
 Playwright's: CSS, `text=Sign in`, `role=button[name="Save"]`, `xpath=…`,
 `label=Email`, `placeholder=Search`, `alt=Logo`, `title=Close`, `testid=save` —
 or a number from the last `mode=aria`, written `"@e4"`.
@@ -1356,7 +1356,7 @@ or a number from the last `mode=aria`, written `"@e4"`.
 | `upload` + `file` | hand a file to a control that opens a file picker |
 | `download` + `to` | from a control or a URL, saved under `outputs/` |
 | `extract` + `fields` (+ `limit`) | one JSON row per match; a field is a selector inside it, `a@href` reads an attribute; the rows are the output and the whole set is written to `outputs/extracted.json` |
-| `frame` | scope the steps after it to an iframe; `""` returns to the page. A selector missing from the page is also looked for inside every frame automatically |
+| `frame` | scope the actions after it to an iframe; `""` returns to the page. A selector missing from the page is also looked for inside every frame automatically |
 | `tab` | `1` or `"last"` — switch to a tab a click opened; `"new"` (+ `url`, + `label`) opens one, a label switches to it by name, `"close"` closes the current |
 | `back`, `forward`, `reload` | `true` — history, and the page again |
 | `focus`, `clear`, `highlight` | focus a control; empty a field; outline elements for the next screenshot |
@@ -1369,8 +1369,8 @@ or a number from the last `mode=aria`, written `"@e4"`.
 | `wait` | also: `"load"`, `"domcontentloaded"`, `"networkidle"`, `"navigation"`; `"url"` + `matches`; `"text"` + `text`; `"response"` / `"request"` + `matches`; `"fn"` + `js`; a selector + `"gone": true`; any with `timeout` |
 | `get` + `what` (`text`, `html`, `value`, `count`, `box`, `visible`, `checked`, `enabled`, `styles` (+ `props`), `attr` + `attr`) | a question; also `"url"`, `"title"`, `"localstorage"` / `"sessionstorage"` + `key`. Answers go to the results — the output when nothing else is — and `outputs/results.json` |
 | `eval` + expression | its value joins the results; the same rules as `js` |
-| `expect` | a claim: a selector (visible) with `text`, `value`, `count`, `gone`, `checked`, `enabled`, or `attr` + `equals` / `contains` / `matches`; or `"url"` / `"title"` / `"text"` + `contains` / `matches` / `equals`. Wrong, the step fails and the rest stop |
-| `if` + `then` / `else` | the shape of `expect`, as a branch: lists of steps, either optional |
+| `expect` | a claim: a selector (visible) with `text`, `value`, `count`, `gone`, `checked`, `enabled`, or `attr` + `equals` / `contains` / `matches`; or `"url"` / `"title"` / `"text"` + `contains` / `matches` / `equals`. Wrong, the action fails and the rest stop |
+| `if` + `then` / `else` | the shape of `expect`, as a branch: lists of actions, either optional |
 | `mock` + `json` / `body` / `file` / `status` / `headers`, or `abort` | answer for the server on every request matching the glob, from now on |
 | `unmock` | lift a mock by its glob, or `"*"` |
 | `offline` | `true` / `false` |
@@ -1388,7 +1388,7 @@ numbers mean nothing, so what is kept (in `outputs/.browser/refs.json`, per
 `session`) is what the number pointed at: its role and name, and which of
 the matches it was. `"@e4"` is found again by that. When it is gone, or the
 page now has a different count of the same thing — a third "Delete" where
-there were two — the step fails and says which, instead of clicking a
+there were two — the action fails and says which, instead of clicking a
 neighbour. Read the page with `mode=aria` again and use the new numbers.
 A number read on one page is refused on another (a different origin or
 path), with the same advice: read that page with `mode=aria` first.
@@ -1446,7 +1446,7 @@ need from it.
 
 **Looking at what you captured.** A screenshot is a file, and nothing
 shows it to the agent by itself. An agent with `read` opens it like any
-other file — `Read outputs/page.png` — and sees the page. That is the step
+other file — `Read outputs/page.png` — and sees the page. That is the move
 that turns a screenshot from evidence for a person into something the agent
 can reason about: a layout, a chart, whether a banner covered the content.
 For anything the agent will read back, a `.jpg` path with `"quality": 60`
@@ -1509,7 +1509,7 @@ steering the browser at the machine's own network. It is Obscura that
 refuses, at navigation, not the tool before the browser opens; the tool
 words it as `engine obscura refuses private and loopback addresses
 (127.0.0.1) — … use engine chrome or chromium for a local or internal page`.
-A server an agent starts inside its own step is one of those addresses, so
+A server an agent starts inside its own sandbox is one of those addresses, so
 test it with `chrome` or `chromium`.
 
 **What the image actually has.** Chrome, Lightpanda and Obscura are
@@ -1560,7 +1560,7 @@ run; it is slower and heavier, so leave it unset otherwise. There is no
 per-call argument for it.
 
 Where there is no screen, a virtual one is supplied: the account's browser
-pod starts Xvfb (`:99`) at boot, and an in-step browser on Linux starts its
+pod starts Xvfb (`:99`) at boot, and an in-sandbox browser on Linux starts its
 own for the call and stops it after. On a Mac, or a Linux desktop, the window
 opens on your screen. The run log says `browser: with a window (headless:
 false)` and where. It is not a disguise: the machine, its graphics (software,
@@ -1657,9 +1657,9 @@ on stderr.
 **`live: true` — a page that outlives the call.** Normally each `web action=browse`
 call is its own short-lived process: it opens a fresh page, and when it ends
 the page goes with it. A `session` carries the *login* across calls (cookies
-and localStorage), but not the page — so a multi-step form whose progress
+and localStorage), but not the page — so a multi-page form whose progress
 lives in the page resets between calls. `live: true` keeps the browser and
-its open page running beside the step, and the next call reattaches to it
+its open page running beside the agent, and the next call reattaches to it
 over the DevTools protocol and finds the page exactly as it was left:
 
 ```yaml
@@ -1669,13 +1669,13 @@ web:
     live: true
 ```
 
-Then call 1 opens the wizard and clicks Next, call 2 reads step two and fills
+Then call 1 opens the wizard and clicks Next, call 2 reads page two and fills
 it, call 3 submits — with the agent reasoning between each. `url` becomes
 optional: leave it out (or pass the same URL) to act on the page as it
 stands; a different URL navigates the live page. `session` names which live
 page (default `live`). `live=end` on a call closes it; one idle for 15
-minutes closes itself, and the step's sandbox ending closes it too. Live
-sessions run in the step rather than the account's browser pod, are
+minutes closes itself, and the agent's sandbox ending closes it too. Live
+sessions run in the agent's sandbox rather than the account's browser pod, are
 Chromium-only (`chrome`/`chromium`), and do not support `video`, `har`,
 `auth` or `device` (they say so and carry on). `live` also works per call. Note Google does not distribute arbitrary old Chrome versions, so
 pinning an exact old Chrome means supplying that build yourself; the three
@@ -1724,7 +1724,7 @@ labelled as the site's. It is a label, not a wall.
 
 `init:` runs project scripts in every page before the page's own — a
 stub for an analytics call, a polyfill. `extensions:` loads unpacked Chrome
-extensions from the project; the browser then runs in the step rather than
+extensions from the project; the browser then runs in the agent's sandbox rather than
 the account's pod, in Chromium (branded Chrome no longer loads them).
 `webgpu: true` and `ignore_https_errors: true` do what they say. `state_key:`
 names a secret whose value encrypts the `state=` login at rest with
@@ -1732,7 +1732,7 @@ AES-256-GCM, so a session cookie in `state/` is not a login anyone who can
 read the project can use; declare the secret under `secrets:`. An
 encrypted state without its key is refused rather than started signed out.
 
-**A sign-in the model never sees.** A `login` step takes a credential
+**A sign-in the model never sees.** A `login` action takes a credential
 secret — `{"username": "…", "password": "…", "url": "https://portal.example.com/login"}` —
 finds the form, fills it and submits. With a `url` in the secret it goes
 there first and will not fill a form on any other origin, so a page cannot
@@ -1752,12 +1752,12 @@ that serves the DevTools protocol — a Chrome started with
 
 ### Watching it: live, and the recording
 
-On the platform, the page a step's browser drives is **live on the run
-page** while the step runs: under the step, a panel shows what the browser
+On the platform, the page an agent's browser drives is **live on the run
+page** while the agent runs: under the agent, a panel shows what the browser
 shows, with the address it is on, marked `live`, and `last seen` once the
 call ends. The tool streams it — Chromium and Obscura send a frame when the
 page changes, Firefox and WebKit a screenshot a second, at most three frames
-a second either way — through the step's own egress lease, which is what
+a second either way — through the agent's own egress lease, which is what
 lets the platform put a frame on that run and no other. Frames are held five
 minutes after the last. Nothing to switch on; `web: {browse: live_view: false}`
 turns it off for an agent. Lightpanda draws nothing, so it shows nothing.
@@ -1774,10 +1774,10 @@ a terminal. See [the API](api#runs--the-debug-loop).
 
 **The recording** is `video=true` on a call, or `web: {browse: video: true}` in
 the block to record every call. Once the run finishes, the run page plays it
-inline under the step, beside any screenshots the step took, and a video
+inline under the agent, beside any screenshots the agent took, and a video
 seeks because the archive serves byte ranges.
 
-**A call that signs in is never watched or kept.** A `login` step or a field
+**A call that signs in is never watched or kept.** A `login` action or a field
 filled from a secret turns the live view off for that call, and refuses
 `trace` and `har` (a trace keeps every field's value, a HAR every request
 body); a `video` the block asks for is skipped for that one call and says
@@ -1822,7 +1822,7 @@ is a session or a permission, not a flake. It needs `actions:` for the same
 reason: confirming a page nobody changed proves nothing.
 
 Use it on every call that writes. Without it, "the tool reported ok" is the
-only evidence a step has, and on 2026-09-17 that evidence was wrong for hours.
+only evidence an agent has, and on 2026-09-17 that evidence was wrong for hours.
 
 ### Claims, identity and state
 
@@ -1841,12 +1841,12 @@ A claim is a selector that must be visible, with `text` (contains), `value`,
 `count`, `gone`, `checked`, `enabled`, or `attr` + `equals` / `contains` /
 `matches`; or `url`, `title` or `text` (the page's) with `contains`,
 `matches` or `equals`. It is about the page **as it stands** — put a `wait`
-first when the page must settle. The same object is an `"expect"` step
-between actions (wrong, it stops the rest), and an `"if"` step branches on it
+first when the page must settle. The same object is an `"expect"` action
+between actions (wrong, it stops the rest), and an `"if"` action branches on it
 with `then` and `else` lists, which is how "dismiss the cookie banner if it
-is there" becomes one step instead of a failed click.
+is there" becomes one action instead of a failed click.
 
-`get` and `eval` steps ask questions rather than make claims: the answers
+`get` and `eval` actions ask questions rather than make claims: the answers
 are the call's results, its output when nothing else claims it and always
 `outputs/results.json`. An `eval` is script in the page and obeys the same
 rule as `js` — never beside a secret's cookies or storage.
@@ -1883,7 +1883,7 @@ names it, in this run or a run next month. It is the agent's own login,
 made with `actions` from credentials it can see — or a login a cookie secret
 seeded, when `state_key` encrypts it (below). Without a key `state` refuses
 `cookies=` and a session they seeded, and it always refuses `storage=`,
-because `state/` is a project file every later step can read, and a vault
+because `state/` is a project file every later agent can read, and a vault
 secret written there in the clear would stop being one. `mode=diff` keeps its
 baselines in the same place, under `state/browser/diff/`, for the same
 reason: they must outlive the run.
@@ -1913,17 +1913,17 @@ is on the secret itself. `check` refuses `state` beside `cookies` without
 
 ### Where the browser runs
 
-On a cluster, a browsing step's browser is chosen in this order
-(`run-k8s.ts`, the worker's step services):
+On a cluster, a browsing agent's browser is chosen in this order
+(`run-k8s.ts`, the services the worker starts for an agent):
 
-| The step | Its browser |
+| The agent | Its browser |
 |---|---|
 | held to its `network:` list | Chromium inside its own run pod, walled to the egress proxy |
-| not held, with `FOLDRUN_BROWSE_SERVICE=1` | a [browse-service pod](network#the-browse-service) of its own, deleted with the step |
+| not held, with `FOLDRUN_BROWSE_SERVICE=1` | a [browse-service pod](network#the-browse-service) of its own, deleted with the agent |
 | names a vendor (`web: {browse: browserbase}`) | the vendor's browser; no pod of ours |
 | anything else | the account's browser pods, below |
 
-Locally — the CLI, a compose install — Chromium launches inside the step,
+Locally — the CLI, a compose install — Chromium launches inside the agent's sandbox,
 and always did. A `foldrun code` session on your computer browses in a cloud browser by
 default, or with `/where web here` in a visible Google Chrome window, with the
 same tool and arguments
@@ -1932,16 +1932,16 @@ Playwright servers on the runner image (Playwright pinned to an exact
 version, 1.63.0, in `run-container.ts` — the numbered snapshot needs 1.59
 or later, and a floating `@1` would move the pods and the tool under a
 working desk on any rebuild), in the run namespace, the first
-started the moment a step in the account grants `web action=browse`, another added
-for every two steps browsing at once (`FOLDRUN_BROWSER_STEPS_PER_POD`, up to
+started the moment an agent in the account grants `web action=browse`, another added
+for every two agents browsing at once (`FOLDRUN_BROWSER_STEPS_PER_POD`, up to
 `FOLDRUN_BROWSER_MAX_PODS`, four), kept while calls keep coming, and
 deleted after fifteen minutes unused (`FOLDRUN_BROWSER_IDLE_MS`): a pod
 beyond what the account currently needs idles out first, the last one
 goes when the account stops, and nothing is deleted while any of the
-account's steps is running, so a call in flight is never cut by a pod
+account's agents is running, so a call in flight is never cut by a pod
 going away under it.
-The step is handed its address as `FOLDRUN_BROWSER_WS`; every call connects
-and gets a browser launched for it alone, with the same flags the in-step
+The agent is handed its address as `FOLDRUN_BROWSER_WS`; every call connects
+and gets a browser launched for it alone, with the same flags the in-sandbox
 launch uses, so two runs never share cookies and two accounts never share a
 pod. Those flags cross only because the pod's server runs as
 `playwright run-server --unsafe`: without it Playwright keeps `headless` and
@@ -1956,43 +1956,43 @@ no browser; nothing account-level is always on.
 
 Every engine is served the same way: `browser=firefox` and `browser=webkit`
 are launched in that same pod, so where a page renders never depends on which
-engine you asked for. What stays in the step is any call whose pod cannot be
+engine you asked for. What stays in the agent's sandbox is any call whose pod cannot be
 reached — stderr then says `running <engine> inside the step`, and the call
-proceeds — except on a slim step, below, which has no browser of its own.
+proceeds — except on a agent on the slim image, below, which has no browser of its own.
 A `session` in the pod is the context's storage state — cookies and
 localStorage, which is what a login is — saved under
 `outputs/.browser/<name>/` between calls; locally it is a profile directory
 as before. Uploads, downloads, screenshots, PDFs, video, trace and HAR all
 cross the wire; `proxy`, `auth`, `headers`, `device`, `block`, `mock`,
-`state` and `captcha` work as they do in the step. `mode=a11y` injects
+`state` and `captcha` work as they do in the agent's sandbox. `mode=a11y` injects
 axe-core from the runner image (`axe-core@4.13.0`, pinned beside
 Playwright in `run-container.ts`) into the page, so it runs wherever the
 page renders.
 
-### Slim steps and a lost pod
+### Slim images and a lost pod
 
-A step needs the full runner image (browsers, about 1.7 GB to pull) only
+An agent needs the full runner image (browsers, about 1.7 GB to pull) only
 when a browser runs inside it. When the account's browser pod serves the
-step, nothing does — so a step whose only reason for the full image is that
+agent, nothing does — so an agent whose only reason for the full image is that
 it browses runs on the **slim** image (about 0.3 GB) and every browse call
-renders in the pod. The run page shows `slim · browser pod` beside the step;
+renders in the pod. The run page shows `slim · browser pod` beside the agent;
 the record says it as `image: {variant: "slim", pod: true}`.
 
 These always run on the full image, as before:
 
-- an **outward** step — one granting a tool marked `outward: true` (it
+- an **outward** agent — one granted a tool marked `outward: true` (it
   sends, posts, buys, publishes);
-- a [test run](runs#test-runs), a step naming a browser vendor, and a step
+- a [test run](runs#test-runs), an agent naming a browser vendor, and an agent
   whose pod the cluster would not give — none has a pod address;
-- a step whose `web.browse` block asks for something only a browser in the
-  step does: `live: true`, `extensions`, `engine: lightpanda` or `obscura`;
-- a step that could launch a browser some other way (a script tool or MCP
+- an agent whose `web.browse` block asks for something only a browser in the
+  sandbox does: `live: true`, `extensions`, `engine: lightpanda` or `obscura`;
+- an agent that could launch a browser some other way (a script tool or MCP
   server that drives one, a runtime that installs one).
 
 A call that picks such an engine itself (`engine=lightpanda` on one call)
 cannot run on slim; it is treated like a lost pod, below.
 
-**When the pod goes mid-step** — deleted, drained, reaped, out of memory:
+**When the pod goes while an agent works** — deleted, drained, reaped, out of memory:
 
 1. **Reconnect.** A pod that is stopping usually closes its browser before
    its connection, so a call in flight meets `Target page, context or
@@ -2017,19 +2017,19 @@ cannot run on slim; it is treated like a lost pod, below.
    the call dropped again after the reconnect`. A reconnect counts as
    **got through** only when the call went on after it, and a pod that was
    lost in the end is never said to have let one through.
-2. **Still gone, and the step has only read** — it re-runs from the start
-   on the full image, where a browser in the step is always there. The run
+2. **Still gone, and the agent has only read** — it re-runs from the start
+   on the full image, where a browser in the agent's sandbox is always there. The run
    says `browser pod lost; re-ran on full`. The slim go is a try of its own
    in `tries` — `image: "slim"`, `status: "lost"`, its own cost, tokens and
    seconds, and its `browserPod` line — followed by the full re-run's row,
    the next try (`n: 2` after a lost try 1, with `attempt: 1`: the re-run
-   is part of the attempt, not a `retry:`); the step's cost is both.
-3. **Still gone, and the step has written anything** — it is not re-run,
+   is part of the attempt, not a `retry:`); the agent's cost is both.
+3. **Still gone, and the agent has written anything** — it is not re-run,
    because doing it again could send or charge twice. It fails with
    `browser pod died after the step had written <what>`, and `retry:`,
    `on-fail:` or a person decides.
 
-Read or write is judged from the calls the step had made, its sub-agents'
+Read or write is judged from the calls the agent had made, its sub-agents'
 included. Reads: `Read`/`Glob`/`Grep`, `web` search, fetch, crawl, map,
 extract and answer, a browse that only looks (navigates, scrolls, waits,
 screenshots, extracts, hovers), a GET or HEAD to an API, the `search`,
@@ -2042,7 +2042,7 @@ runs script, a question to a person, and any other MCP tool. When a call
 could be either, it counts as a write. A browse call that never reached the
 pod changed nothing and does not count.
 
-The run page's step card says what happened in one line — `3 reconnects;
+The run page's card for the agent says what happened in one line — `3 reconnects;
 browser pod lost; re-ran on full (…)`, or `1 reconnect, which reached the
 pod but it closed again; …` — and, under it, the tries: `#1 slim · lost ·
 $0.0040 → #2 full · completed · $0.0060`. A pod that stayed says `2
@@ -2055,7 +2055,7 @@ sessions until it is killed, so the pod's grace period is 2 seconds, not
 Kubernetes' default 30. The next browse call meets a pod that is gone,
 not one that is half-there. A pod already running when this changed keeps
 the old grace period until it is replaced.
-`FOLDRUN_SLIM_BROWSING=0` on the worker puts every browsing step back on
+`FOLDRUN_SLIM_BROWSING=0` on the worker puts every browsing agent back on
 the full image ([environment](environment)).
 
 A [test run](runs#test-runs) is handed no browser pod at all. The policy
@@ -2075,19 +2075,19 @@ rule is written once.
 
 `web action=search` is a gallery tool that asks the account's search engine, a
 SearXNG that federates the public engines and merges what they return. On a
-cluster it is **the account's own pool of pods**: the first started when a
-step that grants `web action=search` is about to run, another for every eight
-steps searching at once (`FOLDRUN_SEARCH_STEPS_PER_POD`, up to
-`FOLDRUN_SEARCH_MAX_PODS`, three), kept while steps keep using them, and
+cluster it is **the account's own pool of pods**: the first started when an
+agent that grants `web action=search` is about to run, another for every eight
+agents searching at once (`FOLDRUN_SEARCH_STEPS_PER_POD`, up to
+`FOLDRUN_SEARCH_MAX_PODS`, three), kept while agents keep using them, and
 deleted after fifteen minutes unused, surplus first. It asks SearXNG's
 default engines plus Yandex and Naver: measured from the platform's own
 address, several of the defaults refuse it, and those two answered every
 query with relevant results. An account's queries share a process
 with no one else's, an account that hammers search suspends only its own
 engines, and the pod's seconds and bytes are that account's compute and
-network on the ledger. A step that does not grant `web action=search` starts
+network on the ledger. An agent that does not grant `web action=search` starts
 nothing. There is no shared engine behind it any more: should the cluster
-refuse the account its pod, the step **fails** with one line saying so
+refuse the account its pod, the agent **fails** with one line saying so
 rather than searching through a process every account once shared. The
 [browser](#where-the-browser-runs) has the same lifecycle.
 
@@ -2180,11 +2180,11 @@ file, and any agent that grants the tool gets them — the same as an API
 tool, whose `${NAME}` placeholders always travelled with it. On the agent,
 when the agent uses it directly: a key in an `apis:` header it defines, or a
 value its own `code` reads. A name in both places is granted once. The run
-trace lists the secrets a step received and the scope each came from; one
-that is not in the vault is an error on the step's record, by name.
+trace lists the secrets an agent received and the scope each came from; one
+that is not in the vault is an error on the agent's record, by name.
 
 A script reads its secrets from its environment. By default that means the
-real values are in the sandbox for the step, and the run trace says which
+real values are in the sandbox while the agent works, and the run trace says which
 script asked for them. A script that sends its own requests can instead go
 through the egress proxy — read `FOLDRUN_EGRESS`, send `${NAME}` in the
 header — and declare `secrets: proxied` in its tool file; then nothing
@@ -2194,7 +2194,7 @@ seeded into a real browser. See [Secrets](secrets#where-the-value-actually-is).
 
 ## Long results
 
-A tool's result stays in the step's conversation and is sent to the model
+A tool's result stays in the agent's conversation and is sent to the model
 again on every later turn, so a long one is paid for many times over. A
 script or HTTP tool's result longer than 12,000 characters (about 3,000
 tokens) is therefore kept whole in a file under the agent's
@@ -2211,16 +2211,17 @@ Grep (the `read` group, or `web`, which brings Read). An agent granted only
 to 20,000 characters, as before.
 
 Nothing is lost: until 18 Oct 2026 these results were cut at 20,000
-characters and the rest dropped. The file lives for the step — `.cache/` is
+characters and the rest dropped. The file lives as long as the agent's work — `.cache/` is
 never copied back from a run's sandbox and never deployed. The built-in
 tools (Read, Grep, Bash, WebFetch) keep the limits Claude Code gives them,
 and the web tool's own `max_output=` still decides how much of a page it
 returns. The Observe page's **Result size** column says which tools return
 the most, so a tool can be made to return less.
 
-## Limits — how many calls a step may make
+## Limits — how many calls an agent may make
 
-`limits:` on an agent caps how many times one step may call a tool. A call
+`limits:` on an agent caps how many times it may call a tool each time it
+works in a run. A call
 past a limit is **refused before it runs** — the tool never sees it — and the
 model is told, in words it can act on:
 
@@ -2234,7 +2235,7 @@ limits:
   web.fetch: 100
   web: 150            # every web action together
   crm: 20             # a tool by the name it is granted as
-  calls: 300          # every tool call in the step, any tool
+  calls: 300          # every tool call in this agent's work, any tool
   repeat: 5           # the same call — one tool, the same input — at most 5 times
 ```
 
@@ -2257,31 +2258,31 @@ limits:
 Values are whole numbers, 1 or more; to withhold a tool, leave it out of
 `tools:`. How the count works:
 
-- **Per step.** A retry of the step starts from zero, and so does each
-  instance of an `each:` fan-out — each is its own step. A step's
-  sub-agents count toward the step that delegated: their calls pass the same
+- **Per agent, each time it works.** A retry of the agent starts from zero,
+  and so does each instance of an `each:` fan-out — each counts on its own.
+  An agent's sub-agents count toward the agent that delegated: their calls pass the same
   check.
 - **A refused call counts toward nothing**, and neither does one another
   check refused (a path outside the project, a tool not granted).
-- **Every step has two by default: `calls: 1000` and `repeat: 25`** (since
+- **Every agent has two by default: `calls: 1000` and `repeat: 25`** (since
   13 Nov 2026). A model that keeps calling — the same call, or anything at
-  all — is refused, not paid for until the step's `timeout:`. Set either key
+  all — is refused, not paid for until the agent's `timeout:`. Set either key
   at any level below to raise or lower it.
-- **A stuck step is stopped.** After 20 refused calls in one step the step
-  ends as failed: *stopped: 20 calls were refused by this step's limits and
+- **A stuck agent is stopped.** After 20 refused calls in one agent's work
+  it ends as failed: *stopped: 20 calls were refused by this step's limits and
   the model kept calling — it is stuck*. A model told "no" that often is not
   going to stop by itself.
 - **Nearest wins, per key.** The platform's defaults, then the account's
-  `AGENTS.md`, then the project's, then the agent's own, then a flow step's
-  `limits: {web.search: 10}` option. A key set nearer replaces that key;
+  `AGENTS.md`, then the project's, then the agent's own, then a
+  `limits: {web.search: 10}` rule on its flow line. A key set nearer replaces that key;
   the others stand.
-- **On the trace.** The step lists its limits (the defaults included) when it starts, each refusal
+- **On the trace.** The agent lists its limits (the defaults included) when it starts, each refusal
   as it happens, and at the end what it used: `limits: web.search 40/40, crm 3/20 — 2 calls refused`.
 
 **With a search API, the cost is capped exactly.** A capped call never
 reaches the tool, so it never reaches the provider behind it: `web.search: 40`
-on an agent whose `web: {search: brave}` is at most 40 Brave queries a step,
-whatever the model tries. Fan-out multiplies it — forty instances of a step
+on an agent whose `web: {search: brave}` is at most 40 Brave queries each time it works,
+whatever the model tries. Fan-out multiplies it — forty instances of an agent
 with `web.search: 40` may search 1,600 times — so cap the run as well with
 `budget:` where that matters. A limit counts calls, not what a call asks
 for: `fetch` with `urls=` of twenty pages is one call.
@@ -2384,7 +2385,7 @@ behind it: it calls the tool with typed arguments from where a run would call
 it, shows the raw result, and costs no model call. On an install that
 isolates runs (the hosted platform, a Docker or Kubernetes self-host) a
 script tool or an MCP server started by `command:` is your own code, which
-runs only inside a step's sandbox — the button says so and points to
+runs only inside an agent's sandbox — the button says so and points to
 `foldrun tool test` on your machine, or a test run. An HTTP, GraphQL or gRPC tool is tested
 as before, except that a secret bound to sites
 (`foldrun secrets sites`) is never sent to a host outside them, nor over plain

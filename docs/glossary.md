@@ -20,11 +20,11 @@ header (a skill's `name:`, a hook's `on:`); the API and CLI call each one a
 `kind` (`/v1/library/<kind>`). koder uses building blocks; an agent's or a
 flow's frontmatter is for agents and flows only.
 
-**budget** — a cap: per run (in a flow, or on an agent for its own steps),
+**budget** — a cap: per run (in a flow, or on an agent for its own work in a run),
 per project over a day, week or month, per account the same. Unset is no
 limit.
 
-**conclusion** — a step's final reply, as opposed to every turn joined. What
+**conclusion** — an agent's final reply, as opposed to every turn joined. What
 checks and headlines read.
 
 **desk** — an everyday name for a project that does one job on its own —
@@ -37,15 +37,17 @@ Nothing in the format is called a desk; it is a project.
 **eval** — a test for an agent or a flow: a task and what a good answer
 must contain. Runs on every push.
 
-**flow** — orchestration: a numbered list of steps. Same number, same time.
+**flow** — orchestration: numbered lines that call agents in a pattern. Same
+number, same time. There is no smaller unit: a place in a flow is the agent
+itself, `3 · writer` when it appears twice.
 
-**gate** — a step that parks the run for a person (`!`, `approve:`, `ask:`).
+**gate** — a place in a flow that parks the run for a person (`!`, `approve:`, `ask:`).
 
-**group** — the steps that share a number. A step is handed every earlier
+**group** — the agents that share a number. Each is handed every earlier
 group's replies.
 
-**headline** — the first meaningful line of a step's conclusion. The run's
-headline is the last step's.
+**headline** — the first meaningful line of an agent's conclusion. The run's
+headline is the last agent's.
 
 **knowledge** — what people give an agent. Read by all, written by none.
 
@@ -58,10 +60,16 @@ writes without a grant.
 **preview** — a copy of a project deployed from a branch, evals run,
 schedules off, deleted with the branch.
 
-**run** — the record of a flow being driven: every step, event and cost.
+**run** — the record of a flow being driven: every agent's work, event and
+cost.
 
-**sandbox** — where a step executes: a container or a gVisor pod, made for
-the step and destroyed after it.
+**rule** — a line under an agent in a flow (`verify:`, `retry:`, `on-fail:`,
+`when:`, `timeout:` …): the agent's rules in that flow, in five groups —
+quality, failure handling, pattern, people, limits
+([Flows](flows#the-rules-in-five-groups)).
+
+**sandbox** — where an agent executes: a container or a gVisor pod, made for
+its work in the run and destroyed after it.
 
 **share** — a public link to one file in `storage/`, tokened, expiring.
 
@@ -84,7 +92,7 @@ by name in `tools:`; absent unless named.
 **trigger** — how a flow starts: a person, a schedule, a webhook, an email,
 another flow, a file, a URL that changed.
 
-**verify** — a check on a step's outcome: a shell command, or `contains:`,
+**verify** — a check on what an agent did in a flow: a shell command, or `contains:`,
 `matches:`, `file:`, `judge:`. Where arithmetic goes.
 
 **project** — a folder, and the unit of editing, deploying, permission,

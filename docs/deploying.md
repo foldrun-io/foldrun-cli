@@ -34,8 +34,8 @@ snapshots (below).
 
 ## What a deploy checks
 
-The tree is validated the way `foldrun check` validates it — a step naming an
-agent that does not exist, a tool that resolves to nothing, a knowledge
+The tree is validated the way `foldrun check` validates it — a flow line naming
+an agent that does not exist, a tool that resolves to nothing, a knowledge
 concept with no `type:` — and a deploy with issues is refused with the list.
 The project on disk is unchanged.
 
@@ -50,7 +50,7 @@ the next run redo a fortnight.
 
 A deploy while a run is in flight — including one parked at an approval gate
 — is refused, saying which runs hold it. Swapping files under a running flow
-would mean step 3 reads agents step 1 never saw. `foldrun deploy --force`
+would mean the agent in group 3 reads files the agent in group 1 never saw. `foldrun deploy --force`
 overrides that when you mean it.
 
 ## History and rollback

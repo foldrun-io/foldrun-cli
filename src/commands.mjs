@@ -575,7 +575,7 @@ async function scaffoldCmd(kind, positional, flags, layout) {
 
   // The other verbs are dispatched before this — `agent run` and `tool test`
   // go to the platform — so anything left here should have been `new`.
-  const alsoVerbs = { agents: ["run", "link", "unlink", "import", "ls"], tools: ["test"], flows: ["ls", "add", "rm-step", "dup-step", "show", "run", "hook", "rotate-hook", "set", "trigger", "move-step", "copy-step", "paste", "draft"] }[kind] ?? [];
+  const alsoVerbs = { agents: ["run", "link", "unlink", "import", "ls"], tools: ["test"], flows: ["ls", "add", "rm", "dup", "show", "run", "hook", "rotate-hook", "set", "trigger", "move", "copy", "paste", "draft"] }[kind] ?? [];
   const verb = positional[0];
   if (verb !== "new") {
     const verbs = ["new", ...alsoVerbs].join(", ");
@@ -12235,12 +12235,12 @@ async function messageCmd(positional, flags, layout) {
   const runId = positional[0];
   const text = positional.slice(1).join(" ").trim();
   if (!runId || !text) throw new Error("`foldrun message <run-id> \"…\"` — the run must be running");
-  // `--step <n>`: which running step, by its index in the run — needed only
+  // `--at <n>`: which running step, by its index in the run — needed only
   // when a parallel group has several running; the platform lists them.
   let step;
-  if (flags.step !== undefined) {
-    if (typeof flags.step !== "string" || !/^\d+$/.test(flags.step)) throw new Error("`--step <n>` — the step's number in the run, from `foldrun runs <run-id>`");
-    step = Number(flags.step);
+  if (flags.at !== undefined) {
+    if (typeof flags.at !== "string" || !/^\d+$/.test(flags.at)) throw new Error("`--at <n>` — the step's number in the run, from `foldrun runs <run-id>`");
+    step = Number(flags.at);
   }
   const ws = await workspaceOfRun(url, flags, layout, runId);
   const sent = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/runs/${encodeURIComponent(runId)}/message`, {
@@ -14372,8 +14372,8 @@ async function approvalsCmd(flags) {
  * as a gate does, unless --yes.
  */
 async function decideLiveApproval(url, flags, decision, ws, runId, gate) {
-  if (flags.raise !== undefined || flags.payload !== undefined || flags["event-wait"] === true || flags.step !== undefined) {
-    throw new Error("--gate decides one call a hook is holding — it goes with neither --step, --raise, --payload nor --event-wait");
+  if (flags.raise !== undefined || flags.payload !== undefined || flags["event-wait"] === true || flags.at !== undefined) {
+    throw new Error("--gate decides one call a hook is holding — it goes with neither --at, --raise, --payload nor --event-wait");
   }
   const { questions = [] } = await remoteCall(url, flags, "/v1/approvals");
   const q = questions.find((x) => x.id === gate && x.runId === runId && x.approval);
@@ -14441,10 +14441,10 @@ async function decideCmd(decision, runId, flags, layout) {
     );
   }
 
-  const only = flags.step === undefined ? null : Number(flags.step) - 1;
+  const only = flags.at === undefined ? null : Number(flags.at) - 1;
   if (only !== null && !waiting.some(({ index }) => index === only)) {
     throw new Error(
-      `step ${flags.step} of ${runId} is not waiting on ${payload === undefined && !onEvent ? "a person" : "`wait: event`"} — ${waiting.map(({ index }) => index + 1).join(", ")} ${waiting.length === 1 ? "is" : "are"}`,
+      `step ${flags.at} of ${runId} is not waiting on ${payload === undefined && !onEvent ? "a person" : "`wait: event`"} — ${waiting.map(({ index }) => index + 1).join(", ")} ${waiting.length === 1 ? "is" : "are"}`,
     );
   }
   const chosen = only === null ? waiting : waiting.filter(({ index }) => index === only);
@@ -16346,7 +16346,7 @@ const patternOf = (word) => Object.keys(FLOW_PATTERNS).find((k) => FLOW_PATTERNS
  *  the agent it runs. */
 function pickStep(steps, spec, flow) {
   const list = steps.map((s, i) => `${i + 1} ${s.subflow ? `flow:${s.subflow}` : s.agent}`).join(", ");
-  if (spec === undefined || spec === true) throw new Error(`which step? --step <n> or --step <agent> — ${flow} has ${list || "no steps"}`);
+  if (spec === undefined || spec === true) throw new Error(`which step? --at <n> or --at <agent> — ${flow} has ${list || "no steps"}`);
   if (/^\d+$/.test(String(spec))) {
     const i = Number(spec) - 1;
     if (!steps[i]) throw new Error(`${flow} has no step ${spec} — ${list}`);
@@ -16354,7 +16354,7 @@ function pickStep(steps, spec, flow) {
   }
   const hits = steps.map((s, i) => (s.agent === spec && !s.subflow ? i : -1)).filter((i) => i >= 0);
   if (!hits.length) throw new Error(`no step of ${flow} runs ${spec} — ${list}`);
-  if (hits.length > 1) throw new Error(`${spec} runs ${hits.length} steps of ${flow} (${hits.map((i) => i + 1).join(", ")}) — --step <n> says which`);
+  if (hits.length > 1) throw new Error(`${spec} runs ${hits.length} steps of ${flow} (${hits.map((i) => i + 1).join(", ")}) — --at <n> says which`);
   return hits[0];
 }
 
@@ -16410,7 +16410,7 @@ function patternEdit(pattern, flags, steps, groups, flow) {
       return { op: "insert", target: need(flags.flow, "subflow: --flow <name> — the other flow to run as a step"), subflow: true, at: { rail: railOf(flags, groups) } };
   }
 
-  const i = pickStep(steps, flags.step, flow);
+  const i = pickStep(steps, flags.at, flow);
   const s = steps[i];
   switch (pattern) {
     case "fan-out":
@@ -16543,7 +16543,7 @@ async function flowAddCmd(positional, flags, layout) {
 }
 
 /**
- * `foldrun flow dup-step <flow> --step <n|agent>` — the canvas's Duplicate:
+ * `foldrun flow dup <flow> --at <n|agent>` — the canvas's Duplicate:
  * a copy of the step (its `?`/`!` marker and every indented option) goes
  * directly under it in the same group, so the two run in parallel; nothing
  * else moves (core's duplicateStep). Shows the diff and refuses one `check`
@@ -16552,14 +16552,14 @@ async function flowAddCmd(positional, flags, layout) {
  */
 async function flowDupStepCmd(positional, flags, layout) {
   const flow = positional[1];
-  if (!flow) throw new Error("`foldrun flow dup-step <flow> --step <n|agent>`");
-  const desk = await openDesk(flags, layout, `flow dup-step ${flow}`, flow);
+  if (!flow) throw new Error("`foldrun flow dup <flow> --at <n|agent>`");
+  const desk = await openDesk(flags, layout, `flow dup ${flow}`, flow);
   const rel = await flowFileOf(desk, flow);
   const raw = desk.files.get(rel);
   const { parseFlow } = await core();
   const { duplicateStep } = await patterns();
   const steps = parseFlow(path.basename(rel), raw).steps;
-  const i = pickStep(steps, flags.step, flow);
+  const i = pickStep(steps, flags.at, flow);
   const s = steps[i];
   const label = `step ${i + 1} · ${s.subflow ? `flow:${s.subflow}` : s.agent}`;
 
@@ -16593,27 +16593,27 @@ async function flowDupStepCmd(positional, flags, layout) {
 }
 
 /**
- * `foldrun flow rm-step <flow> --step <n|agent>` — the canvas's delete: the
+ * `foldrun flow rm <flow> --at <n|agent>` — the canvas's delete: the
  * step line and its indented options go, the groups after it renumber, the
  * agent's file is not touched (core's removeStep). Says what else changes,
  * shows the diff, refuses one `check` would call a new error, then asks —
  * a delete, so no terminal needs --yes. --dry-run writes nothing; --to
  * <workspace> sends the canvas's PATCH { edit: { op: "remove" } }.
- * `--step 2,4` deletes several at once: one write, one PATCH { edits }.
+ * `--at 2,4` deletes several at once: one write, one PATCH { edits }.
  */
 async function flowRmStepCmd(positional, flags, layout) {
   const flow = positional[1];
-  if (!flow) throw new Error("`foldrun flow rm-step <flow> --step <n|agent>`");
-  const desk = await openDesk(flags, layout, `flow rm-step ${flow}`, flow);
+  if (!flow) throw new Error("`foldrun flow rm <flow> --at <n|agent>`");
+  const desk = await openDesk(flags, layout, `flow rm ${flow}`, flow);
   const rel = await flowFileOf(desk, flow);
   const raw = desk.files.get(rel);
   const { parseFlow } = await core();
   const { removeStep, removeStepImpact } = await patterns();
   const steps = parseFlow(path.basename(rel), raw).steps;
-  // --step 2,4 deletes several in one revision, as the canvas's multi-select
+  // --at 2,4 deletes several in one revision, as the canvas's multi-select
   // does: highest index first, so each still names the step it did when the
   // list was made (the platform applies { edits } in the order sent).
-  const specs = typeof flags.step === "string" && flags.step.includes(",") ? flags.step.split(",").map((x) => x.trim()).filter(Boolean) : [flags.step];
+  const specs = typeof flags.at === "string" && flags.at.includes(",") ? flags.at.split(",").map((x) => x.trim()).filter(Boolean) : [flags.at];
   const picked = [...new Set(specs.map((spec) => pickStep(steps, spec, flow)))].sort((x, y) => y - x);
   const i = picked[0];
   const impacts = [...picked].reverse().map((k) => removeStepImpact(raw, k));
@@ -16640,7 +16640,7 @@ async function flowRmStepCmd(positional, flags, layout) {
     console.log(`${added.length ? "\n" : ""}  ${c.dim("--dry-run: nothing written")}\n`);
     return 0;
   }
-  if (!(await confirmed(flags, "flow rm-step", `Delete ${impact.label} from ${flow}? [y/N] `))) {
+  if (!(await confirmed(flags, "flow rm", `Delete ${impact.label} from ${flow}? [y/N] `))) {
     console.log(`\n  ${c.dim("nothing deleted")}\n`);
     return 0;
   }
@@ -37091,7 +37091,7 @@ async function accountExportCmd(url, flags) {
 // frame; the editor's vocabulary; branch delete and the mirror.
 
 /**
- * One flow edit, the way flow add / dup-step / rm-step do it: read the file
+ * One flow edit, the way flow add / dup / rm do it: read the file
  * (here or on the platform), compute the new text with core's own rewriter,
  * show the diff, refuse what `check` would call a new error, --dry-run stops
  * there, then write — locally only when the file still reads
@@ -37158,7 +37158,7 @@ function sameFlow(a, b) {
 const STEP_OPTION_KEYS = ["model", "effort", "max_output_tokens", "retry", "timeout", "verify", "when", "case", "else", "loop", "until", "each", "max", "limits"];
 
 /**
- * `foldrun flow set <flow> --step <n|agent> key=value …` — the step editor on
+ * `foldrun flow set <flow> --at <n|agent> key=value …` — the step editor on
  * the Flows page: model, effort, retry, timeout, verify, when, case, else,
  * loop, until, each, max, limits — and `instruction=` for the step's text.
  * `key=` with nothing after it clears that option. Only the keys named are
@@ -37167,7 +37167,7 @@ const STEP_OPTION_KEYS = ["model", "effort", "max_output_tokens", "retry", "time
 async function flowSetCmd(positional, flags, layout) {
   const flow = positional[1];
   const pairs = positional.slice(2);
-  const usage = `\`foldrun flow set <flow> --step <n|agent> key=value …\` — keys: ${STEP_OPTION_KEYS.join(", ")}, instruction (key= clears)`;
+  const usage = `\`foldrun flow set <flow> --at <n|agent> key=value …\` — keys: ${STEP_OPTION_KEYS.join(", ")}, instruction (key= clears)`;
   if (!flow || !pairs.length) throw new Error(usage);
   const { resolveEffort, EFFORT_LEVELS, parseDuration } = await core();
   // The counted options, in the ranges core's rewriter and parseFlow share.
@@ -37209,7 +37209,7 @@ async function flowSetCmd(positional, flags, layout) {
     what: "flow set",
     label: (m) => `set ${m.label}`,
     compute: async (raw, steps) => {
-      const i = pickStep(steps, flags.step, flow);
+      const i = pickStep(steps, flags.at, flow);
       const s = steps[i];
       let next = raw;
       const afterInstruction = instruction !== undefined ? updateFlowStepInstruction(next, i, instruction) : next;
@@ -37363,7 +37363,7 @@ async function flowFilterCmd(positional, flags, layout) {
 }
 
 /**
- * `foldrun flow move-step <flow> --step <n|agent> --group <g> | --after <g>`
+ * `foldrun flow move <flow> --at <n|agent> --group <g> | --after <g>`
  * — dragging a card on the board: into group g, in parallel with what is
  * there, or into a group of its own after group g (0 = first). Only step
  * numbers change on disk (core reorderFlowSteps).
@@ -37371,16 +37371,16 @@ async function flowFilterCmd(positional, flags, layout) {
 async function flowMoveStepCmd(positional, flags, layout) {
   const flow = positional[1];
   if (!flow || (flags.group === undefined) === (flags.after === undefined)) {
-    throw new Error("`foldrun flow move-step <flow> --step <n|agent> --group <g>` (beside group g) or `--after <g>` (its own group after g; 0 = first)");
+    throw new Error("`foldrun flow move <flow> --at <n|agent> --group <g>` (beside group g) or `--after <g>` (its own group after g; 0 = first)");
   }
   const { reorderFlowSteps } = await core();
   const { flowGroups } = await patterns();
   return flowEditCmd(flags, layout, {
     flow,
-    what: "flow move-step",
+    what: "flow move",
     label: (m) => m.label,
     compute: async (raw, steps) => {
-      const i = pickStep(steps, flags.step, flow);
+      const i = pickStep(steps, flags.at, flow);
       const groups = flowGroups(steps).map((g) => ({ ids: [...g] }));
       const n = groups.length;
       const target = flags.group !== undefined ? Number(flags.group) : Number(flags.after);
@@ -37403,20 +37403,20 @@ async function flowMoveStepCmd(positional, flags, layout) {
 }
 
 /**
- * `foldrun flow copy-step <flow> --step <n|agent>[,<n>…]` — the canvas's Copy:
+ * `foldrun flow copy <flow> --at <n|agent>[,<n>…]` — the canvas's Copy:
  * the steps' markdown (step line, marker, every option) on stdout, for
  * `flow paste` into this flow or another. Reads only.
  */
 async function flowCopyStepCmd(positional, flags, layout) {
   const flow = positional[1];
-  if (!flow) throw new Error("`foldrun flow copy-step <flow> --step <n|agent>` — several as --step 1,3");
-  const desk = await openDesk(flags, layout, `flow copy-step ${flow}`, flow);
+  if (!flow) throw new Error("`foldrun flow copy <flow> --at <n|agent>` — several as --at 1,3");
+  const desk = await openDesk(flags, layout, `flow copy ${flow}`, flow);
   const rel = await flowFileOf(desk, flow);
   const raw = desk.files.get(rel);
   const { parseFlow } = await core();
   const { stepSource } = await patterns();
   const steps = parseFlow(path.basename(rel), raw).steps;
-  const specs = String(flags.step ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const specs = String(flags.at ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const picked = [...new Set((specs.length ? specs : [undefined]).map((s) => pickStep(steps, s, flow)))].sort((a, b) => a - b);
   process.stdout.write(picked.map((i) => stepSource(raw, i)).join("\n") + "\n");
   return 0;
@@ -37424,7 +37424,7 @@ async function flowCopyStepCmd(positional, flags, layout) {
 
 /**
  * `foldrun flow paste <flow> [--after <g> | --group <g>] [--file <path>]` —
- * the canvas's Paste: step markdown (from `flow copy-step`, a file, or stdin)
+ * the canvas's Paste: step markdown (from `flow copy`, a file, or stdin)
  * goes in as new groups after group g (default: last), or beside group g.
  * Group numbers are renumbered to fit (core pasteSteps).
  */
@@ -37433,7 +37433,7 @@ async function flowPasteCmd(positional, flags, layout) {
   if (!flow) throw new Error("`foldrun flow paste <flow> [--after <g> | --group <g>]` — the steps from --file <path>, else stdin");
   let text;
   if (typeof flags.file === "string" && flags.file !== "-") text = fs.readFileSync(flags.file, "utf8");
-  else if (process.stdin.isTTY) throw new Error("nothing to paste — pipe it in (`foldrun flow copy-step a --step 2 | foldrun flow paste b`) or --file <path>");
+  else if (process.stdin.isTTY) throw new Error("nothing to paste — pipe it in (`foldrun flow copy a --at 2 | foldrun flow paste b`) or --file <path>");
   else text = fs.readFileSync(0, "utf8");
   if (!/^\s*\d+[?!]?\.\s+\[\[/m.test(text)) throw new Error("that is not step markdown — a step reads like `2. [[writer]] — draft it`");
   if (flags.group !== undefined && flags.after !== undefined) throw new Error("--group or --after, not both");
@@ -40748,11 +40748,11 @@ export async function run(command, positional, flags, workspace, layout) {
     case "ai":
       return assistantCmd(positional, flags, layout);
     case "flow":
-      // `new` scaffolds a file; `add`, `rm-step` and `show` are the canvas; `run` is
+      // `new` scaffolds a file; `add`, `rm` and `show` are the canvas; `run` is
       // `invoke`, spelled the way `agent run` is; `rotate-hook` a new URL.
       if (positional[0] === "add") return flowAddCmd(positional, flags, layout);
-      if (positional[0] === "rm-step") return flowRmStepCmd(positional, flags, layout);
-      if (positional[0] === "dup-step") return flowDupStepCmd(positional, flags, layout);
+      if (positional[0] === "rm") return flowRmStepCmd(positional, flags, layout);
+      if (positional[0] === "dup") return flowDupStepCmd(positional, flags, layout);
       if (positional[0] === "show") return flowShowCmd(positional, flags, layout);
       if (positional[0] === "run") return invoke(positional[1], flags, layout);
       if (positional[0] === "inputs") return flowInputsCmd(positional, flags, layout);
@@ -40762,8 +40762,8 @@ export async function run(command, positional, flags, workspace, layout) {
       if (positional[0] === "trigger") return flowTriggerCmd(positional, flags, layout);
       if (positional[0] === "compute") return flowComputeCmd(positional, flags, layout);
       if (positional[0] === "filter") return flowFilterCmd(positional, flags, layout);
-      if (positional[0] === "move-step") return flowMoveStepCmd(positional, flags, layout);
-      if (positional[0] === "copy-step") return flowCopyStepCmd(positional, flags, layout);
+      if (positional[0] === "move") return flowMoveStepCmd(positional, flags, layout);
+      if (positional[0] === "copy") return flowCopyStepCmd(positional, flags, layout);
       if (positional[0] === "paste") return flowPasteCmd(positional, flags, layout);
       if (positional[0] === "draft") return flowDraftCmd(positional, flags, layout);
       if (positional[0] === "ls" || positional[0] === "list") return remoteListCmd("flows", flags, layout);

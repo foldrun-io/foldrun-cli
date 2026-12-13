@@ -81,7 +81,7 @@ shows the platform, and warns when its commands would be refused.
   person that made it. **API keys → API** and `foldrun api version` show the
   last 30 days. An account that called a deprecated route in the last 30
   days is emailed when it is first seen doing so, and again 90, 30 and 7
-  days before the sunset — one email per step, naming the keys that still
+  days before the sunset — one email at each of those points, naming the keys that still
   call it. This is required mail: it cannot be switched off, because it is
   the only warning before something you rely on stops.
 - A route on its way out answers with
@@ -446,7 +446,7 @@ image, a recording) as text, use `POST /v1/workspaces/{ws}/storage/extract`.
 ### Server tool: a page in a cloud browser
 
 `foldrun_web_browse_20251125` (`web_browse`) is foldrun's own: it opens a page
-in a real browser (JavaScript runs), takes up to five `steps` on it first, and
+in a real browser (JavaScript runs), takes up to five actions on it first (`steps`), and
 reads it back as `markdown` (the default) or `text`, or as a `screenshot` (a
 PNG, at most 1 MiB, which the model looks at).
 
@@ -458,7 +458,7 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
        "messages": [{"role": "user", "content": "What is on page 2 of https://example.com/list ?"}]}'
 ```
 
-A step is one object from a fixed list: `click`, `dblclick`, `hover`, `fill`
+Each entry in `steps` is one object from a fixed list: `click`, `dblclick`, `hover`, `fill`
 (with `text`), `type`, `press` (with `key`), `select`, `check`, `uncheck`,
 `wait` (milliseconds, or a selector), `scroll`, `goto`, `back`, `forward`,
 `reload`, `focus`, `clear`. Nothing that runs code, reads or writes files, or
@@ -482,7 +482,7 @@ The result block is `foldrun_web_browse_tool_result`, with content
 data}`), or `{type: "foldrun_web_browse_tool_result_error", error_code}`; the
 stock Anthropic SDKs keep it and send it back as it is. `usage.server_tool_use`
 adds `foldrun_web_browse_requests`. **`outcome_unknown`** means the browser
-may already have acted (a step ran, then something failed or was cut off):
+may already have acted (an action ran, then something failed or was cut off):
 the call is never repeated for you, and should not be repeated without
 looking at the page first. A resent request runs the model again, so its
 browses are new calls. One browse runs at a time per key and two per
@@ -618,8 +618,8 @@ curl "$GATEWAY/v1/docs" -H "x-api-key: $KEY" -H "content-type: application/json"
 `code_run_20261201` (`code_run`) runs a bash command in a fresh sandbox in
 foldrun's cloud and gives back what it printed. It is for an AI app or a
 coding agent that has no sandbox of its own: run untrusted code, try a
-script, compute something. In agents and flows a step's own `code` tool is
-unchanged (it runs in the step's sandbox). It is in the beta: on for an
+script, compute something. In agents and flows an agent's own `code` tool is
+unchanged (it runs in the agent's sandbox). It is in the beta: on for an
 account in the beta (`foldrun account beta on`, or Settings → General) or
 when the operator turns on `code-run`; otherwise each call is
 `not_enabled`. The gateway names `code_run_20261201` in `foldrun-server-tools`
@@ -757,7 +757,7 @@ Anthropic SDKs keep it and send it back as it is. `usage.server_tool_use`
 adds `foldrun_debate_requests`. The request's top-level `usage` counts the
 first model's tokens only; the second model's are in its result block and on
 your usage page under its own model. Not offered to a run's own model calls
-yet (an agent's step): from an app, a script or the API.
+yet (an agent in a run): from an app, a script or the API.
 
 The same debate without a model to call it: `POST /v1/debate` with `{"input":
 {"topic", "position"?, "context"?}, "options": {"model" | "against",
@@ -834,7 +834,7 @@ optional parameter and will not move the API version.
 Deploys, run starts (flow and agent runs, reruns, A2A messages) and file
 uploads each take a permit before they touch the database. One account's burst
 fills that account's own permits, never another's, and answers, approvals,
-stops and a worker finishing a step never need a permit.
+stops and a worker finishing an agent's work never need a permit.
 
 - The account is at its limit: `429` with `code: "busy_account"`.
 - The whole install is at its cap: `503` with `code: "busy_install"`.
@@ -866,7 +866,7 @@ the account, visible only to your account.
 - Who sees it: a member or key with every project. The calls are the whole
   account's, so one limited to some projects is refused.
 
-How to read it: a client that opens a browser window for every step shows as
+How to read it: a client that opens a browser window for every action shows as
 replies with several tool calls at once (`parallel`) or the same tool twice
 (`repeated`); a tool that keeps failing shows in *tool errors*; a slow
 provider shows in p95. Rate limits (429) and 5xx are counted apart.

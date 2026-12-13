@@ -1,7 +1,7 @@
 # Hooks
 
-A hook is your own code at the points every step passes through: before a
-tool runs, after it ran, when a step starts and when it ends. It can refuse
+A hook is your own code at the points every agent passes through: before a
+tool runs, after it ran, when the agent starts and when it ends. It can refuse
 a call, rewrite it, add context, or rewrite the reply, and it does the same
 thing on every model: Claude, or any other provider through the translator.
 A **delivery hook** is your code at a flow's webhook, before any run exists
@@ -27,17 +27,17 @@ key in a project's `AGENTS.md` turns them on for every agent in it, and in
 the account's `AGENTS.md` for every agent in every project. They run in
 that order (account, project, agent), each name once. A name is looked up
 in the project's `hooks/` first, then the library's. A name that resolves
-to nothing is a `foldrun check` error, and a step that names one is refused
+to nothing is a `foldrun check` error, and an agent that names one is refused
 rather than run without its hooks.
 
 ## hook.md
 
 ```markdown
 ---
-on: tool.call            # tool.call | tool.result | step.start | step.end | delivery | start
+on: tool.before          # tool.before | tool.after | agent.before | agent.after | webhook.before | run.before
 tool: Bash               # which tools; Write|Edit, mcp__*, a short name like web
-timeout: 30              # seconds, 1-120 (30 for tool.call/step.start, 60 otherwise)
-can: [ask]               # tool.call only: it may hand a call to a person (see Ask a person)
+timeout: 30              # seconds, 1-120 (30 for tool.before/agent.before, 60 otherwise)
+can: [ask]               # tool.before only: it may hand a call to a person (see Ask a person)
 description: Refuses force pushes and skipped git hooks.
 ---
 
@@ -50,12 +50,12 @@ reads them from the same list.
 
 | `on:` | when | it can |
 |---|---|---|
-| `tool.call` | before a tool runs | allow it, refuse it, rewrite its input, or ask a person ([`can: [ask]`](#ask-a-person)) |
-| `tool.result` | after a tool ran | see the input and the result; leave a note on the trail |
-| `step.start` | before the model starts | add context to the task, or refuse the step |
-| `step.end` | after the reply | see it, or replace it |
-| `delivery` | a webhook arrives, before any run (a flow's `hooks:`) | refuse it, answer the sender as it expects, start the run — see [Delivery hooks](#delivery-hooks) |
-| `start` | before any new run is made, at every door | allow it or refuse it — see [Start hooks](#start-hooks) |
+| `tool.before` | before a tool runs | allow it, refuse it, rewrite its input, or ask a person ([`can: [ask]`](#ask-a-person)) |
+| `tool.after` | after a tool ran | see the input and the result; leave a note on the trail |
+| `agent.before` | before the model starts | add context to the task, or refuse to let the agent start |
+| `agent.after` | after the reply | see it, or replace it |
+| `webhook.before` | a webhook arrives, before any run (a flow's `hooks:`) | refuse it, answer the sender as it expects, start the run — see [Delivery hooks](#delivery-hooks) |
+| `run.before` | before any new run is made, at every door | allow it or refuse it — see [Start hooks](#start-hooks) |
 
 ## run.mjs
 
@@ -67,7 +67,7 @@ the answer is the last line of JSON the hook prints:
 let raw = "";
 for await (const chunk of process.stdin) raw += chunk;
 const event = JSON.parse(raw);
-// { event: "tool.call", hook, run_id, step, agent, workspace,
+// { event: "tool.before", hook, run_id, agent, at, workspace,
 //   tool: { name: "Bash", input: { command: "git push --force" } }, subagent? }
 
 const cmd = String(event.tool?.input?.command ?? "");
@@ -85,20 +85,20 @@ for a job started with `run_in_background`, through `stdin`.
 
 | event | answer |
 |---|---|
-| `tool.call` | `{}` or `{"decision":"allow"}` lets it through; `{"decision":"deny","reason":"…"}` refuses it (the model reads the reason); `{"input":{…}}` replaces the tool's whole input; `{"decision":"ask","reason":"…"}` holds it for a person, only with `can: [ask]` ([Ask a person](#ask-a-person)) |
-| `tool.result` | `{}`, or `{"note":"…"}` for the trail |
-| `step.start` | `{"context":"…"}` is added to the task; `{"decision":"deny","reason":"…"}` or exit 2 refuses the step |
-| `step.end` | `{"reply":"…"}` replaces the reply |
+| `tool.before` | `{}` or `{"decision":"allow"}` lets it through; `{"decision":"deny","reason":"…"}` refuses it (the model reads the reason); `{"input":{…}}` replaces the tool's whole input; `{"decision":"ask","reason":"…"}` holds it for a person, only with `can: [ask]` ([Ask a person](#ask-a-person)) |
+| `tool.after` | `{}`, or `{"note":"…"}` for the trail |
+| `agent.before` | `{"context":"…"}` is added to the task; `{"decision":"deny","reason":"…"}` or exit 2 refuses to let the agent start |
+| `agent.after` | `{"reply":"…"}` replaces the reply |
 
 Exit code 2 refuses too, with what the hook printed to stderr as the reason,
 which is the convention most agent tools share.
 
 ## When a hook goes wrong
 
-A hook that guards (`tool.call`, `step.start`) and throws, times out, exits
+A hook that guards (`tool.before`, `agent.before`) and throws, times out, exits
 with anything but 0 or 2, or answers with the wrong shape **refuses the
 call**. A guard that crashes must not become an open door. A hook that
-watches (`tool.result`, `step.end`) and fails is recorded, and the step goes
+watches (`tool.after`, `agent.after`) and fails is recorded, and the agent goes
 on, because what it was watching has already happened.
 
 When several hooks match one call they run in order. The first refusal ends
@@ -112,12 +112,12 @@ never let through.
 
 ## Ask a person
 
-A `tool.call` hook may hand one call to a person instead of deciding it,
+A `tool.before` hook may hand one call to a person instead of deciding it,
 when its `hook.md` says `can: [ask]`:
 
 ```markdown
 ---
-on: tool.call
+on: tool.before
 tool: Bash
 can: [ask]
 description: Deploys to prod wait for a person.
@@ -130,11 +130,11 @@ if (/\bdeploy\.sh\s+prod\b/.test(cmd)) {
 }
 ```
 
-The step stops at that call and waits. foldrun asks a person: the run page,
+The agent stops at that call and waits. foldrun asks a person: the run page,
 the approvals banner, the inbox and `foldrun approvals` show the call (for
 Bash, the command; for Write, the path and size) and the hook's reason.
 Approving runs exactly the call that was asked about, once. Rejecting tells
-the agent no, with the reason if one was given, and the step carries on.
+the agent no, with the reason if one was given, and the agent carries on.
 Nobody deciding in time is a no.
 
 It is the same approval as a flow's `!` gate, with the same rules: a person
@@ -146,39 +146,39 @@ started (they may still reject it). It is decided with
 it: typed text never approves a call.
 
 Where a hook may ask is visible before any run: the flow canvas marks every
-step whose agent runs such a hook ("hook may ask for approval", the hook
-names on hover), and `foldrun flow show <flow>` prints `[hook may ask: …]` on
-those steps. A hook reaches a step from the agent's `hooks:`, the project's
+agent that runs such a hook ("hook may ask for approval", the hook names on
+hover), and `foldrun flow show <flow>` prints `[hook may ask: …]` on those
+lines. A hook reaches an agent from its own `hooks:`, the project's
 AGENTS.md or the account's, so a hook named once in AGENTS.md marks every
-step.
+agent.
 
-The difference is where it waits. A `!` gate parks the run before the step
-starts, with no sandbox, free while it waits. An ask comes mid-step, so the
-step's sandbox stays up and is billed while it waits, as for a question an
-agent asks (`tools: [ask]`); the wait comes out of the same per-step
-allowance (30 minutes unless the step says otherwise), and the step's own
-clock stops while it waits. A decision that can be made before the step
-starts belongs in the flow as `!`; an ask is for a decision that depends on
-the exact call.
+The difference is where it waits. A `!` gate parks the run before the agent
+starts, with no sandbox, free while it waits. An ask comes while the agent
+works, so its sandbox stays up and is billed while it waits, as for a
+question an agent asks (`tools: [ask]`); the wait comes out of the same
+allowance as those questions (30 minutes for each agent's work unless its
+flow line says otherwise), and the agent's own clock stops while it waits. A
+decision that can be made before the agent starts belongs in the flow as
+`!`; an ask is for a decision that depends on the exact call.
 
-The call and the hook's name the approval shows are what the step's sandbox
+The call and the hook's name the approval shows are what the agent's sandbox
 reported, and the run page says so. Locally (`foldrun run`), the terminal
 asks, and only typing `approve` approves; with no terminal, or when the flow
 names `approvers:`, nothing approves locally and the call is refused. A hook
 without `can: [ask]` that answers `ask` refuses the call, and `foldrun check`
-refuses `can: [ask]` on any hook but a `tool.call` one.
+refuses `can: [ask]` on any hook but a `tool.before` one.
 
 ## What a hook can reach
 
-No more than the agent. A hook runs inside the step's own sandbox, as a child
-of the step, in the agent's directory, with an environment stripped to `PATH`
+No more than the agent. A hook runs inside the agent's own sandbox, as a
+child of the agent's process, in its directory, with an environment stripped to `PATH`
 and the locale: no model key, a home folder of its own, and no secrets but
-the ones its `hook.md` lists in `secrets:` — names among the step's own
+the ones its `hook.md` lists in `secrets:` — names among the agent's own
 (`secrets: [TWILIO_AUTH_TOKEN]`, which the agent must hold too). That is how
-a `step.start` hook checks a webhook's signature before the model reads a
+an `agent.before` hook checks a webhook's signature before the model reads a
 word of it ([flows](flows#checking-any-senders-signature)). Its
-code is read when the step starts, so an agent that edits `run.mjs` mid-step
-changes nothing that runs, and a sandbox never writes `hooks/` back.
+code is read when the agent starts, so an agent that edits `run.mjs` while
+it works changes nothing that runs, and a sandbox never writes `hooks/` back.
 
 A rewritten tool call goes through the same checks as the original (the
 shell and path confinement, the agent's granted tools, its sub-agents), so a
@@ -188,14 +188,14 @@ hook can narrow what an agent does but never widen it.
 
 Tools the model provider runs on its own side never pass foldrun's dispatch.
 With `web: {search: anthropic}` (or another provider's search) the search
-runs at the provider, and a `tool.call` hook
+runs at the provider, and a `tool.before` hook
 cannot refuse or rewrite it. foldrun's own `web` tool, the default, goes
 through hooks like every other tool. `foldrun check` warns when an agent with
-a `tool.call` hook uses a provider's own search.
+a `tool.before` hook uses a provider's own search.
 
 ## On the run page
 
-Every refusal, rewrite, ask, added context and failure is a line on the step's
+Every refusal, rewrite, ask, added context and failure is a line on the agent's
 trail (`hook no-force-push denied Bash: force push — use --force-with-lease`)
 and a badge on the run page. The project's Hooks page lists its hooks and
 what each one refused or rewrote lately.
@@ -203,12 +203,12 @@ what each one refused or rewrote lately.
 ## Trying one
 
 ```sh
-foldrun hook add no-force-push --on tool.call --tool Bash
+foldrun hook add no-force-push --on tool.before --tool Bash
 foldrun hook test no-force-push --event '{"tool":{"name":"Bash","input":{"command":"git push -f"}}}'
 foldrun check
 ```
 
-`foldrun hook test` runs the hook on your machine exactly as a step runs it.
+`foldrun hook test` runs the hook on your machine exactly as an agent runs it.
 `POST /v1/workspaces/<ws>/hooks/<name>/test` does the same on the platform
 (see [API](api)). A delivery hook's event is a request — `{"method": "POST",
 "url": "…", "headers": {…}, "body": "…", "secrets": {"NAME": "test value"}}`
@@ -239,7 +239,7 @@ hooks: [twilio-signature]
 ```markdown
 <!-- hooks/twilio-signature/hook.md -->
 ---
-on: delivery
+on: webhook.before
 secrets: [TWILIO_AUTH_TOKEN]     # from the vault, handed to it as req.secrets
 timeout: 1                       # seconds, 1 to 3 (default 1)
 ---
@@ -328,7 +328,7 @@ filesystem, no network, no `process`, no `import` of anything, at most 64 MB
 and its timeout (one second unless `timeout:` says up to three). A hook that
 throws, runs out of time or memory, or answers anything else **refuses the
 delivery**: a broken guard is not an open door. So does a name in `hooks:`
-that resolves to nothing, or to a step hook. A start hook named there is
+that resolves to nothing, or to an agent hook. A start hook named there is
 not a delivery hook: it is asked where the run is made
 ([Start hooks](#start-hooks)), and a flow whose `hooks:` name only start
 hooks has no delivery hooks (a GET to it is still `405`).
@@ -350,7 +350,7 @@ it uses the values you type into the sample's `secrets`.
 
 ## Start hooks
 
-A hook with `on: start` is asked before **any new run** is made, whatever
+A hook with `on: run.before` is asked before **any new run** is made, whatever
 door it comes through: the REST API (the dashboard and the CLI use it), an
 AI app over MCP, the run socket, an outside agent over A2A, a webhook, an
 email, and a WebSocket or event stream the platform holds for a flow. A
@@ -358,7 +358,7 @@ re-run asks too, one run or many (`…/runs/bulk`, each item its own answer).
 It answers `{ allow: true }` and the run is made, or `{ refuse: "why" }`
 and nothing is: no run, no charge, and the caller hears your sentence.
 
-Turn one on by naming it in `hooks:`, the same list step hooks use:
+Turn one on by naming it in `hooks:`, the same list agent hooks use:
 
 | named in | asked before |
 |---|---|
@@ -370,12 +370,12 @@ Turn one on by naming it in `hooks:`, the same list step hooks use:
 Every one that applies is asked, in that order, each name once; the first
 refusal ends it. A name that resolves to nothing, or to a hook that does not
 parse, **refuses the start** rather than let it through unchecked. In the
-lists a step reads, a start hook is not a step hook: it never runs inside a
-step, and it does not stop a step being reused.
+lists an agent reads, a start hook is not an agent hook: it never runs
+inside an agent's sandbox, and it does not stop an agent's answer being reused.
 
 ```markdown
 ---
-on: start
+on: run.before
 timeout: 1            # seconds, 1 to 3 (and 3 for every start hook together)
 description: Only the partner's service account may start runs over A2A.
 ---
@@ -403,7 +403,7 @@ export default function (start) {
 | `inputs` | the storage paths the run is handed |
 | `test` | a test run |
 | `customer` | the end customer named, when there is one |
-| `rerunOf`, `from` | a re-run: the run it repeats, and the step it starts from |
+| `rerunOf`, `from` | a re-run: the run it repeats, and the agent it starts from |
 | `collapsed` | a debounced burst: how many deliveries it holds |
 
 The email's From line is in its `task`, never in `caller`: anyone can write
@@ -428,7 +428,7 @@ any From line.
   delivery hook's code) is dropped, and its trigger log says why
   ([flows](flows.md)).
 - **Not asked:** scheduled runs, a flow started by another flow (chained or
-  `[[flow:x]]`), steps resuming after an approval or a wait, reads and
+  `[[flow:x]]`), agents resuming after an approval or a wait, reads and
   streams, `/v1/messages`, eval runs, and turns of the project's shared
   coding agent.
 

@@ -1,31 +1,33 @@
 # Runs
 
-A run is the record of a flow being driven from its first step to its last:
-every step's reply, every tool call, every cost, and one line at the top that
+A run is the record of a flow being driven from its first agent to its last:
+every agent's reply, every tool call, every cost, and one line at the top that
 says what happened. It is the unit of the debug loop and the thing a person
 reads when they were not there.
 
 ## The record
 
-Each run holds its steps in group order. A step carries:
+Each run holds its agents in group order, as `agents` (an agent that appears
+twice in the flow has an entry for each place, told apart by `at`, its number
+in the flow). An entry carries:
 
 | field | what it is |
 |---|---|
 | `status` | `pending`, `running`, `awaiting-approval`, `completed`, `failed`, `skipped` |
 | `result` | everything the agent wrote, every turn joined |
 | `conclusion` | the final turn alone — what it concluded |
-| `data` | the parsed value, for a step with `output: json` |
+| `data` | the parsed value, for a flow line with `output: json` |
 | `events` | tool calls, script runs with their timing, verify verdicts, refusals. A tool call is a pair of events, the call and its completion; the completion carries `ms` and, from 18 Oct 2026, `bytes` — the result's length in characters, which every later turn sends again |
-| `turns`, `systemPromptChars`, `stopReason` | model turns, summed across attempts; the system prompt's length in characters (it rides on every turn); why the last turn ended. With the events' `bytes`, these say where a step's input tokens went. From 18 Oct 2026 |
-| `promptLayers` | the system prompt's layers, stable ones first: `name` (`persona`, `agents.md`, `skills`, `knowledge`, `rules`, … then `memory`, `state`, `clock`), `chars`, `hash` (12 hex characters of its SHA-256) and `stable: false` on the ones that change between runs. Two steps of one agent compared layer by layer say why the [prompt cache](budgets-and-billing#prompt-caching) missed; the run page and `foldrun report` do the comparison. From 20 Oct 2026 |
-| `costUsd`, `tokens`, `computeSecs`, `startupSecs` | what it cost and how long the sandbox lived — **summed across its attempts**. `tokens` is `{ input, output, cacheRead, cacheWrite }`: `input` is all input, and `cacheRead` and `cacheWrite` the part of it the [prompt cache](budgets-and-billing#prompt-caching) served and stored. Steps recorded before 18 Oct 2026 have only `input` and `output` |
-| `startup` | where the step's first seconds went: when each start-up phase ended, in seconds since the step started — `services` (the account's search/browser pods up), `room` (room on the cluster to start — see [Budgets and billing](budgets-and-billing)), `applied` (sandbox created), `ready`, `files` (project copied in), `go` (step released), `shim`, `system` (system packages restored), `driver`, `imports`, `tools` (runtime and tools built) and `model` (the model's first text or tool call). `services` can end after `ready` and `files`: the search and browser pods boot beside the step pod, and `go` waits for them. Only the phases the step went through; `null` for a step that ran in-process, absent before 17 Oct 2026. The last attempt's |
-| `image` | which runner image the step's sandbox ran (isolated runs on a cluster): `variant` `full` or `slim`, `why`, and `pod: true` when a browsing step ran slim and browsed through the account's browser pod ([slim steps and a lost pod](tools#slim-steps-and-a-lost-pod)) |
-| `browserPod` | on a step that browsed through the pod from slim: `reconnects` (tries), `reconnected` (how many got through: the call went on after it) and `closedAgain` (how many reached the pod only for the call to drop again at once, when any did); when the pod was lost, `lost` (`cause` `lost` or `needs-full`, and `detail`) and `writes` (what the step had written by then, worded); then `fallback: "browser pod lost; re-ran on full"` when it had only read and ran again on the full image, or `failure` — `browser pod died after the step had written <what>` — when it had written and was not re-run |
-| `tries` | one row per attempt, oldest first (and a `status: "lost"` row, `image: "slim"`, before the full re-run when the browser pod was lost under a slim step that had only read — see [tools](tools#slim-steps-and-a-lost-pod)): `n` (the try, numbered in the order they ran), `attempt` (the step's attempt it belongs to, only when that is not `n` — the full re-run after a lost slim try 1 is `n: 2, attempt: 1`), `status`, `costUsd`, `tokens`, `turns`, `computeSecs`, `startedAt`, `finishedAt`, the attempt's `image` and its `browserPod` line when it had one, and the attempt's last `error` when it failed. A `retry: 2` step that failed twice and then passed has three rows, and its `costUsd` is all three — the run's spend, the flow's `budget:` and the bill read the step's figure, so the figure is the total. A retry is handed what is left of the agent's own `budget:` after the failed attempt spent, and nothing left means no retry, said on the record |
+| `turns`, `systemPromptChars`, `stopReason` | model turns, summed across attempts; the system prompt's length in characters (it rides on every turn); why the last turn ended. With the events' `bytes`, these say where an agent's input tokens went. From 18 Oct 2026 |
+| `promptLayers` | the system prompt's layers, stable ones first: `name` (`persona`, `agents.md`, `skills`, `knowledge`, `rules`, … then `memory`, `state`, `clock`), `chars`, `hash` (12 hex characters of its SHA-256) and `stable: false` on the ones that change between runs. Two entries of one agent compared layer by layer say why the [prompt cache](budgets-and-billing#prompt-caching) missed; the run page and `foldrun report` do the comparison. From 20 Oct 2026 |
+| `costUsd`, `tokens`, `computeSecs`, `startupSecs` | what it cost and how long the sandbox lived — **summed across its attempts**. `tokens` is `{ input, output, cacheRead, cacheWrite }`: `input` is all input, and `cacheRead` and `cacheWrite` the part of it the [prompt cache](budgets-and-billing#prompt-caching) served and stored. Entries recorded before 18 Oct 2026 have only `input` and `output` |
+| `startup` | where the agent's first seconds went: when each start-up phase ended, in seconds since the agent started — `services` (the account's search/browser pods up), `room` (room on the cluster to start — see [Budgets and billing](budgets-and-billing)), `applied` (sandbox created), `ready`, `files` (project copied in), `go` (agent released), `shim`, `system` (system packages restored), `driver`, `imports`, `tools` (runtime and tools built) and `model` (the model's first text or tool call). `services` can end after `ready` and `files`: the search and browser pods boot beside the agent's pod, and `go` waits for them. Only the phases the agent went through; `null` for an agent that ran in-process, absent before 17 Oct 2026. The last attempt's |
+| `image` | which runner image the agent's sandbox ran (isolated runs on a cluster): `variant` `full` or `slim`, `why`, and `pod: true` when an agent that browses ran slim and browsed through the account's browser pod ([slim images and a lost pod](tools#slim-images-and-a-lost-pod)) |
+| `browserPod` | on an agent that browsed through the pod from slim: `reconnects` (tries), `reconnected` (how many got through: the call went on after it) and `closedAgain` (how many reached the pod only for the call to drop again at once, when any did); when the pod was lost, `lost` (`cause` `lost` or `needs-full`, and `detail`) and `writes` (what the agent had written by then, worded); then `fallback: "browser pod lost; re-ran on full"` when it had only read and ran again on the full image, or `failure` — `browser pod died after the step had written <what>` — when it had written and was not re-run |
+| `tries` | one row per attempt, oldest first (and a `status: "lost"` row, `image: "slim"`, before the full re-run when the browser pod was lost under a slim agent that had only read — see [tools](tools#slim-images-and-a-lost-pod)): `n` (the try, numbered in the order they ran), `attempt` (the agent's attempt it belongs to, only when that is not `n` — the full re-run after a lost slim try 1 is `n: 2, attempt: 1`), `status`, `costUsd`, `tokens`, `turns`, `computeSecs`, `startedAt`, `finishedAt`, the attempt's `image` and its `browserPod` line when it had one, and the attempt's last `error` when it failed. An agent with `retry: 2` that failed twice and then passed has three rows, and its `costUsd` is all three — the run's spend, the flow's `budget:` and the bill read the agent's figure, so the figure is the total. A retry is handed what is left of the agent's own `budget:` after the failed attempt spent, and nothing left means no retry, said on the record |
 | `item` | for a fan-out instance, which item this one handled |
 
-The run's `summary` is the **first meaningful line of the last step's
+The run's `summary` is the **first meaningful line of the last agent's
 conclusion** — heading marks and bullets stripped. It is the row in the runs
 list, the subject of the notification, and what a later run sees through
 `recall_runs()`. Nothing declares it; the runtime asks every agent to open its
@@ -39,33 +41,33 @@ every list, card, alert and search result that names a run opens it; the
 old `?run=` links still land there. It opens on the answer: how the run
 ended — status and the agent's verdict read together, so a run that
 completed and reported BLOCKED shows **blocked**, not green — what it was,
-its headline, when it started, how long it took, its steps and cost. If a
-step failed, its reason sits right under that, one click from the step
-(`#step-3` in the address opens and shows any step). A strip of the same
+its headline, when it started, how long it took, its agents and cost. If an
+agent failed, its reason sits right under that, one click from that agent
+(`#step-3` in the address opens and shows the agent at 3). A strip of the same
 flow's recent runs, this one ringed, says whether this was a one-off. **←**
 and **→** move to the older and newer run, **u** back to the list.
 
-Below that, the step list, the trace and a timeline —
-one bar per step with its tool calls marked in milliseconds, so a slow run
-says which step was slow. Every step shows its instruction, what it was
+Below that, the agents in the run, the trace and a timeline —
+one bar per agent with its tool calls marked in milliseconds, so a slow run
+says which agent was slow. Every agent shows its instruction, what it was
 handed from earlier groups, what it returned, its cost, and how many times it
 reached for a path it was not allowed and was refused (see [Security](security)).
-A **start-up** chip in a step's header says how long it took the step to
+A **start-up** chip in an agent's header says how long it took the agent to
 reach the model's first word; hover it for each phase's share. When the
-account's search or browser pod was still booting as the step pod came up,
+account's search or browser pod was still booting as the agent's pod came up,
 `services` reads as its own lane (`services 8.00s alongside the pod`), the
 pod's phases keep their own shares, and `go` says how long it was held for
 the services (`go +0.10s (held 4.00s for services)`). The project's
 **Observe** page and `foldrun observe --to` roll the same breakdown up over
-every step.
+every agent in every run.
 
 The page follows the run as it moves, gates included, without a reload: a
 **live** dot beside the status says the stream is connected (amber while it
-reconnects), and the browser tab reads the state and the step — `● running ·
-step 3/7` — so you can switch away and still see where it is. Only the step
-that is happening is open; a finished step folds to one line with its
-headline, duration, tokens (and the share the prompt cache served) and cost, and the next step opens as it starts.
-Click a step to pin it open or shut, or use **expand all** / **collapse
+reconnects), and the browser tab reads the state and where the run is — `● running ·
+step 3/7` — so you can switch away and still see where it is. Only the agent
+that is working is open; a finished agent folds to one line with its
+headline, duration, tokens (and the share the prompt cache served) and cost, and the next agent opens as it starts.
+Click an agent to pin it open or shut, or use **expand all** / **collapse
 all** above the column. A **json** link opens the run record exactly as the
 runner wrote it.
 
@@ -73,22 +75,22 @@ When a run finishes, whatever its agents left in `outputs/` is archived with
 it, under `runs/<id>/outputs/<agent>/`, so the next run's reset does not erase
 it. Any name an agent's folder may have is kept this way (`_reviewer`,
 `code reviewer`, `résumé`): the archive, the list and the download take the
-same names `agents/` does. A step's **Out** column lists that agent's files, each opening inline (a
+same names `agents/` does. An agent's **Out** column lists its files, each opening inline (a
 recording plays, a picture shows). `foldrun runs outputs <run-id>` lists the
 same files with their sizes (`--json`), `foldrun report <run-id> get
 <agent>/<path>` downloads one, and `GET …/runs/<id>/files` answers the list
 with the link that serves each.
 
-A step's trace marks each line for what it is — the agent's words, a tool
+An agent's trace marks each line for what it is — the agent's words, a tool
 call (its name, then what it was called with, a click from whole), a verify
 result as **verified** or **verify failed**, an error, or the runner's own
 plumbing (egress, timings, resources), which is dimmed. Chips above it show
-only one kind, errors included; **full height** shows all of it at once. A
-step that drove a browser shows it live, then plays its recordings — see
+only one kind, errors included; **full height** shows all of it at once. An
+agent that drove a browser shows it live, then plays its recordings — see
 [Tools](tools#watching-it-live-and-the-recording).
 
 The account's home opens on **mission control**: what is **running now**
-(each run's step and agent, and anything running over an hour flagged), what
+(each run's agent and its place in the flow, and anything running over an hour flagged), what
 **needs attention** (every open [issue](#issues), anything waiting for an
 approval or an answer, and anything stuck), and every
 desk's **last 24 runs** as a strip of cells beside how many of them
@@ -102,11 +104,11 @@ settled yet shows its list price, marked estimated (`~` in the runs list,
 "est. charge" on its page). On a run's own page that estimate is read from
 foldrun's model door call by call (4 Dec 2026): every model and tool call
 the run has finished — each retry, each `on-fail:` rescue and `sandbox: own`
-job, and the attempt still going, a step waiting on a person's answer
+job, and the attempt still going, an agent waiting on a person's answer
 included — at what each call is charged, plus the run's compute at the
-console's prices. Each step shows its own part in its header, in credits:
+console's prices. Each agent shows its own part in its header, in credits:
 `charged …` once the run is settled, `≈ …` until then. The provider's token cost is
-not the bill; it is in each step's tooltip, and in Usage.
+not the bill; it is in each agent's tooltip, and in Usage.
 
 Every page counts runs the same way. **Completed** is a run that ran to the
 end without failing, whatever it found; the rate is completed out of
@@ -121,7 +123,7 @@ found** (BAD), and **nothing to do** (QUIET).
 
 A failed run says why in one sentence, the same on the run page, the runs
 list, `GET …/runs/<id>` and `…/runs` (`failure`), `foldrun runs` and
-`foldrun report`. Beside the step's own last error (`reason`, as its trail
+`foldrun report`. Beside the agent's own last error (`reason`, as its trail
 has it) it carries:
 
 | Field | What |
@@ -130,18 +132,18 @@ has it) it carries:
 | `kind` | what the message and fix are about: `memory`, `cpu`, `disk`, `timeout`, `network`, `security`, `budget`, `check`, `model`, `credential`, `stopped`, `code`, `platform`, `other` |
 | `message` | the sentence |
 | `fix` | what to do, or null |
-| `used`, `allowed`, `unit`, `scope` | for a limit: what the step used or asked for (null when the sandbox ended before it could be read), what it may hold, in `GiB`, `vCPU` or `s`, and whose limit it is — `step`, `run`, `workspace`, `account`, `install` or `node` |
+| `used`, `allowed`, `unit`, `scope` | for a limit: what the agent used or asked for (null when the sandbox ended before it could be read), what it may hold, in `GiB`, `vCPU` or `s`, and whose limit it is — `step` (one agent's sandbox), `run`, `workspace`, `account`, `install` or `node` |
 | `host` | for a refused site: which |
 
-Each step and each attempt says why it failed the same way. On one run
-(`GET …/runs/<id>`), a failed step carries `failure`, and so does each failed
+Each agent and each attempt says why it failed the same way. On one run
+(`GET …/runs/<id>`), a failed agent carries `failure`, and so does each failed
 attempt in its `tries`. Both have the fields above, except `agent`. An
-attempt's `reason` is the last error that attempt wrote, so a step that hit a
+attempt's `reason` is the last error that attempt wrote, so an agent that hit a
 refused site on its first try and its `timeout:` on the second shows
-`network` for one and `timeout` for the other. On the full run, a step or
+`network` for one and `timeout` for the other. On the full run, an agent or
 attempt that did not fail has no `failure`. The answer of a run started with
-`?wait=true` is shorter: each of its `steps` has `failure` (null when that
-step did not fail) and `tries`, one row per attempt with its `n`, `status` and
+`?wait=true` is shorter: each of its `agents` has `failure` (null when that
+agent did not fail) and `tries`, one row per attempt with its `n`, `status` and
 `failure` (null likewise), so a try that failed before a later one succeeded
 says why without reading the run again. These are worked out when the run is
 read, so runs recorded earlier have them too.
@@ -152,46 +154,46 @@ What each says:
   step on this account may hold 4 GiB* — ask for less with `size:` or
   `resources:`, or a plan that allows more. *The step ran out of memory.
   Memory limit: 4 GiB; last recorded peak: 3.9 GiB* — a larger `size:` or
-  `resources: { memory: … }`. The same for cores, disk and `timeout:`. A
-  step bigger than its flow's or project's `compute:` names that
-  `compute:`; only a limit a plan sets mentions a plan. A machine running
-  short and the cluster evicting the step is said as that — not as the
-  step over its own limit.
+  `resources: { memory: … }`. The same for cores, disk and `timeout:`. An
+  agent bigger than its flow's or project's `compute:` is told that
+  `compute:`'s name; only a limit a plan sets mentions a plan. A machine running
+  short and the cluster evicting the agent's pod is said as that — not as the
+  agent over its own limit.
 - **A refused site is named** — your `network:` list is your own: *The step
   was refused api.example.com: it is not on this agent's network: list*,
   and the fix is the one site to add if the agent should reach it. When the
-  step's own program failed and a site was also refused on its trail, both
+  agent's own program failed and a site was also refused on its trail, both
   are said, the program's error first.
 - **A security control is generic.** *This step was stopped by a platform
   security control.* Nothing else is said — not what was seen, not how —
   on any surface; if you think it is a mistake, write to hello@foldrun.io
-  with the run's id. Only the platform writes this (a step's own output
+  with the run's id. Only the platform writes this (an agent's own output
   saying the words is not one).
 - A budget, a stop, the model's cap or credential, a check that did not hold
   and the account's own code each say so in their own words; anything else
-  is the step's last error as it was, classed `platform_error` — a bucket,
+  is the agent's last error as it was, classed `platform_error` — a bucket,
   not a finding that the platform was at fault.
 
-A run that failed with no failed step — a budget hit or a stop between
+A run that failed with no failed agent — a budget hit or a stop between
 groups — says that too. Runs listed before 5 Nov 2026 say the class and
 sentence but not a limit's figures until the run is read whole.
 
 ## What a run records
 
-Every step keeps, beside its events:
+Every agent in a run keeps, beside its events:
 
 - **each model call**: when it came back, how long until its response
   began arriving (from the request going out), the model, why it
   stopped (`tool_use`, `end_turn`, `max_tokens` …), its tokens with how many
-  the cache served, and how many tools it called. A step's **model calls** row
+  the cache served, and how many tools it called. An agent's **model calls** row
   on the run page lists them; `foldrun report <run-id> --calls` prints them.
 - **each tool call's input and output** — what the agent gave the tool and
   what came back. Open **input / output** on a tool line in the trace, or
   `foldrun report <run-id> call <call-id>`. Each part is kept up to 65,536
-  characters (the length of the whole is shown when it was cut), and a step
+  characters (the length of the whole is shown when it was cut), and an agent
   keeps at most about 4 million characters in all — past that its calls keep
   only their names, sizes and times, and the trace says so. Secrets are
-  masked before anything is written, then the text is cut: the step's own
+  masked before anything is written, then the text is cut: the agent's own
   secrets by value (`[redacted:NAME]`) — a file secret such as a key by its
   content, line by line — then anything shaped like a key, and any private
   key block. The input is what the agent asked for; a [hook](hooks) that
@@ -201,7 +203,7 @@ Every step keeps, beside its events:
 
 And the run itself says **which files it ran** — the project's latest
 revision when a worker first picked it up ("ran on abc1234"; a deploy's is
-its commit) — and **how long it queued** before that. A step that runs after
+its commit) — and **how long it queued** before that. An agent that runs after
 an approval, or after a deploy mid-run, may run newer files than that.
 
 A project that should keep no content writes `capture: metadata` in its
@@ -210,19 +212,19 @@ are still recorded, inputs and outputs are not.
 
 ## The trace tree
 
-A run's page opens with its **trace**: the run as one tree, each step, each
+A run's page opens with its **trace**: the run as one tree, each agent, each
 model call it made, and each tool call under the model call that asked for
 it, every line with a bar on the run's own clock. A model call shows its
 model, tokens (and how many the cache served) and why it stopped; a tool call
 shows how long it took and, where it was recorded, its **input / output**.
 Errors are lines of their own. The tree opens on the first thing that went
-wrong — a failed tool call before the step's error line, before the failed
-step — and highlights it; **expand all** shows every call.
+wrong — a failed tool call before the agent's error line, before the failed
+agent — and highlights it; **expand all** shows every call.
 
 `foldrun report <run-id> --tree` prints the same tree in the terminal, with
 `← what went wrong` on that line, and `GET /v1/workspaces/<ws>/runs/<id>/trace`
 answers it as JSON. Runs from before 19 Oct 2026 have no model calls on
-record; their tool calls sit under the step.
+record; their tool calls sit under the agent.
 
 ### Sending the trace to your own tracing
 
@@ -253,17 +255,17 @@ any mapping:
 | Span | Name | `gen_ai.operation.name` | Also |
 |---|---|---|---|
 | the run | `invoke_workflow <flow>` | `invoke_workflow` | `gen_ai.workflow.name` |
-| each step | `invoke_agent <agent>` | `invoke_agent` | `gen_ai.agent.name`, `foldrun.agent`, `foldrun.owner`, `foldrun.step` |
+| each agent in the run | `invoke_agent <agent>` | `invoke_agent` | `gen_ai.agent.name`, `foldrun.agent`, `foldrun.owner`, `foldrun.step` (its number in the flow) |
 | each model call | `chat <model>` (kind CLIENT) | `chat` | `gen_ai.request.model`, `gen_ai.provider.name`, `gen_ai.usage.input_tokens` / `output_tokens` / `cache_read.input_tokens` / `cache_write.input_tokens`, `gen_ai.response.finish_reasons` |
 | each tool call | `execute_tool <tool>` | `execute_tool` | `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.agent.name` |
-| an error line | `error` | — | the step's error, as the status message |
+| an error line | `error` | — | the agent's error, as the status message |
 
 A run of one agent on its own (`foldrun agent run`, `POST …/agents/<a>/run`)
 is not a workflow: its root span is `run adhoc:<agent>` with no operation,
-and the step under it is the `invoke_agent`. `gen_ai.provider.name` is set
+and the agent under it is the `invoke_agent`. `gen_ai.provider.name` is set
 where the run record says whose model it was — the platform's Claude
 (`anthropic`) or one of foldrun's models — and left out for your own
-`provider:` block, and for a step that was retried on its fallback model
+`provider:` block, and for an agent that was retried on its fallback model
 (the record does not say which call went where). Every span also carries `foldrun.span.kind` (`run`,
 `step`, `model`, `tool`, `error`): filter on that, not on span names.
 
@@ -274,12 +276,12 @@ credential refused, the usage cap spent, the provider overloaded), `oom`,
 `platform_error` (the sandbox never started, the worker was lost), or
 `_OTHER` when the error's words match none of these — a failed `verify:`,
 say, or a failed tool call, whose record holds no words. The run's comes
-from its failing step.
+from its failing agent.
 
 No content goes on a span: not the prompt, not the reply, not a tool
 call's input or output. The spec makes all of those opt-in, and the trace
 is built from the run record alone. What a failed span says is its class and
-the step's error line (at most 500 characters).
+the agent's error line (at most 500 characters).
 
 Before 5 Nov 2026 spans were named `run <flow>`, `step <agent>`,
 `chat <model>` and `tool <name>`, and carried `gen_ai.response.finish_reason`
@@ -299,9 +301,9 @@ never holds a run up: a failed send is logged on the platform, not retried.
 ## Searching runs
 
 The runs pages search by what happened inside a run, not only its status:
-**tool** (a step called a tool whose name contains it — `web`, `crm`), **a
+**tool** (an agent called a tool whose name contains it — `web`, `crm`), **a
 tool errored**, **agent**, **model** (contains — `haiku`), **≥ tokens** (input
-read by all its steps, `50k`), **≥ secs** and **conversation** (a
+read by all its agents, `50k`), **≥ secs** and **conversation** (a
 [context](#conversations), exactly). A search can be kept as a named
 **view** (save view), yours on every browser; the views sit beside the search.
 `foldrun runs --tool web --tool-error`, `--agent`, `--model`, `--min-tokens`,
@@ -318,12 +320,12 @@ to set up. Each says what it is, why it happens, what to do, about how many
 credits it cost, and links the runs it was seen in:
 
 - **mostly uncached** — an agent sends a big prompt the model's cache rarely
-  serves, step after step (something near its start changes every call);
+  serves, run after run (something near its start changes every call);
 - **a big tool result sent again** — a tool hands back more than 20,000
-  characters and every later model call in the step pays for it again;
-- **a retry loop** — a tool errors three or more times in one step and the
+  characters and every later model call of that agent pays for it again;
+- **a retry loop** — a tool errors three or more times in one agent's work and the
   agent keeps trying;
-- **near its timeout** — steps that use 80% or more of their `timeout:`.
+- **near its timeout** — agents that use 80% or more of their `timeout:`.
 
 `foldrun insights` prints them; `GET /v1/insights` answers them.
 
@@ -341,10 +343,10 @@ table, over the same 7 days unless `--since` says otherwise; `GET
 On a finished run, **compare with the last good run** lays it beside the
 newest earlier run of the same flow that finished well (or, failing that, the
 run it re-ran). It says whether the two ran the same files and which files
-changed between them, then, step by step, what differs: status, a new error,
+changed between them, then, agent by agent, what differs: status, a new error,
 the instruction, the model, tool calls and tool errors, how long it took, the
-tokens it read, the model calls it made, and the first line it said. Steps that
-did not change are left out. `foldrun report <run-id> --compare [<other-run>]`
+tokens it read, the model calls it made, and the first line it said. Agents whose
+work did not change are left out. `foldrun report <run-id> --compare [<other-run>]`
 prints the same, and `GET …/runs/<id>/compare?with=` answers it.
 
 ## Issues
@@ -398,8 +400,8 @@ own from its home), Home lists the open ones under Needs attention, and
 `foldrun issues` and `GET /v1/issues` are the same list. A platform issue
 belongs to the account: closing it needs access to every project.
 
-Each agent also has an **Activity** page: every step it has ever run, across
-flows and direct runs, with that step's own headline. It is where "how has
+Each agent also has an **Activity** page: every time it has worked, across
+flows and direct runs, with that work's own headline. It is where "how has
 this agent been going" is answered without opening runs one at a time.
 
 ## Your inbox
@@ -432,23 +434,23 @@ The API is `GET /v1/me/inbox`.
 
 ## Gates
 
-A step marked `2!` or carrying `approve: true` / `ask: <question>` parks the
+An agent on a line marked `2!` or carrying `approve: true` / `ask: <question>` parks the
 run until a person decides. Three doors open it, and the trace says which:
 
 - **the dashboard** — Approve or Reject on the run page, with a note that is
   kept on the record;
 - **the emailed link** — the notification carries approve and reject links
   when the install has a public URL;
-- **an external event** — a `wait: event` step is released by a POST to the
-  event URL printed in its trace, and what was posted reaches the next step.
-  The URL is that step's, for that one wait: it does not release a later
+- **an external event** — an agent with `wait: event` is released by a POST to the
+  event URL printed in its trace, and what was posted reaches that agent.
+  The URL is that agent's, for that one wait: it does not release a later
   `wait: event` of the same run, and once used it answers `409`. A person can
   release it the same way from the run page (or `approve` with a `payload`):
-  the payload reaches the step just the same, and the trace names them, not
+  the payload reaches the agent just the same, and the trace names them, not
   "an external event". The approvers and self-approval rules below are for
   gates that ask a person; a `wait: event` release asks for `run:start`.
 
-The answer typed at an `ask:` gate reaches the next step's prompt, so "GO,
+The answer typed at an `ask:` gate reaches the gated agent's prompt, so "GO,
 but skip the third one" is an instruction the publisher reads.
 
 **Who may answer.** A flow's `approvers:` names the addresses that may decide
@@ -468,29 +470,29 @@ only safe way for a clock to answer a question a person was asked.
 ## Test runs
 
 A test run is a real run of the flow that changes nothing outside it. Every
-step runs — the same agents, the same files, the same read APIs, the same
+agent runs — the same agents, the same files, the same read APIs, the same
 gates — and the platform, not the desk's own script, makes sure nothing goes
 out and nothing real is written. It exists because every desk that sends had
 grown its own test switch inside its own code, and a switch a script can
-reach is a switch a script can move: on one occasion a send step edited its
-own gate file to get past its guard. The guard now lives where the step
-cannot reach it.
+reach is a switch a script can move: on one occasion an agent that sends edited its
+own gate file to get past its guard. The guard now lives where no agent
+can reach it.
 
 Start one with the **Test run** checkbox on the Run button, `foldrun run
 <flow> --test` locally, `foldrun invoke <flow> --test` on a platform, or
 `POST .../flows/<flow>/run` with `{ "test": true }`. An eval's runs are test
 runs unless the eval or the flow says `live: true` in its frontmatter — the
 safe default is opted out of, never into. A re-run of a test run, or a run started
-from one of its steps, stays a test.
+from one of its agents, stays a test.
 
-What the platform does on a test run, in the order a step meets it:
+What the platform does on a test run, in the order an agent meets it:
 
 | where | what |
 |---|---|
 | the egress proxy | any `POST`, `PUT`, `PATCH` or `DELETE` to a host that is not a model provider or a read-only service is **refused** with `403` and a JSON body `{ "test_mode": true, "would_have": { method, host, path, to, body } }`. A Resend `POST /emails` is instead **redirected**: the recipients become `delivered@resend.dev` (Resend's sink), the subject is prefixed `[TEST] `, and the call goes through — so a desk still gets a real message id. Reads (`GET`, `HEAD`, `OPTIONS`) pass. A host with no granted secret is refused as always |
-| the sandbox | secrets whose name says they can send — `RESEND_API_KEY`, `TWILIO_*`, `GETREACH_API_KEY`, `GITHUB_TOKEN`, `MONDAY_API_TOKEN`, `OI_CRM_API_KEY`, `CLOUDFLARE_*`, `LINKEDIN_*`, `MEDIUM_COOKIES`, `TIKTOK_*` — are **withheld**: the env var reads `TEST_MODE_WITHHELD`, so a script that never checked fails at the provider with an auth error rather than sending. A step granting a script tool marked `outward: true` gets no real secret at all; one granting a tool marked `test_mode: allow` gets them all. The sandbox also has `FOLDRUN_TEST_MODE=1` and `FOLDRUN_RUN_TEST=1`, for scripts that branch on it. The http tools still go through the proxy, where the table above applies |
-| the browser | the step is handed no account [browser pod](tools#where-the-browser-runs): the tool launches Chromium inside the run pod, which the run namespace's policy denies the internet, so a `web action=browse` call fails closed rather than fetching the world through a pod the policy does not select |
-| the write-back | `state/` and `storage/` go into the sandbox as they are; what the step wrote there comes out under `runs/<id>/test-writes/state/…` and `…/storage/…`, and the project's copies are untouched. Each later step of the run gets those writes laid over its copy, times kept, so a flow that hands work on through `storage/` is tested as it runs live — the step's log says how many files it sees. Nothing is harvested to the file store and nothing under `storage/public/` is published |
+| the sandbox | secrets whose name says they can send — `RESEND_API_KEY`, `TWILIO_*`, `GETREACH_API_KEY`, `GITHUB_TOKEN`, `MONDAY_API_TOKEN`, `OI_CRM_API_KEY`, `CLOUDFLARE_*`, `LINKEDIN_*`, `MEDIUM_COOKIES`, `TIKTOK_*` — are **withheld**: the env var reads `TEST_MODE_WITHHELD`, so a script that never checked fails at the provider with an auth error rather than sending. An agent granted a script tool marked `outward: true` gets no real secret at all; one granting a tool marked `test_mode: allow` gets them all. The sandbox also has `FOLDRUN_TEST_MODE=1` and `FOLDRUN_RUN_TEST=1`, for scripts that branch on it. The http tools still go through the proxy, where the table above applies |
+| the browser | the agent is handed no account [browser pod](tools#where-the-browser-runs): the tool launches Chromium inside the run pod, which the run namespace's policy denies the internet, so a `web action=browse` call fails closed rather than fetching the world through a pod the policy does not select |
+| the write-back | `state/` and `storage/` go into the sandbox as they are; what the agent wrote there comes out under `runs/<id>/test-writes/state/…` and `…/storage/…`, and the project's copies are untouched. Each later agent of the run gets those writes laid over its copy, times kept, so a flow that hands work on through `storage/` is tested as it runs live — the agent's log says how many files it sees. Nothing is harvested to the file store and nothing under `storage/public/` is published |
 | the record | `test: true`; the summary opens with `[test]`; a **TEST** badge beside the status in the runs list and on the run page; every refusal, redirect, diversion and withheld secret is an event carrying an `effect`, and the run page's **Test run** panel lists them — "would have written state/sends.md, +3 lines" |
 | the rest | gates still park, and the approve page says it is a test run; notifications go out only for `failed`; a `trigger: flow` chained on a test run starts as a test run |
 
@@ -508,9 +510,9 @@ tests, so "what does a test run refuse" is a file and not a search.
 stopped run is recorded as stopped (its `outcome` is `stopped`, its `status`
 stays `failed`); it never quietly completes.
 
-**Re-run with an edit.** On a finished run, a step's **edit & re-run** opens
-its instruction: change it and re-run from that step, with the earlier steps
-carried as context. The new instruction is for that one run — the flow file is
+**Re-run with an edit.** On a finished run, an agent's **edit & re-run** opens
+its instruction: change it and re-run from that agent, with what the earlier
+agents returned carried as context. The new instruction is for that one run — the flow file is
 not changed — so you can try a fix on the real input before writing it in.
 The new run says where it came from (`rerunOf`). From the terminal:
 `foldrun rerun <run-id> --from <n> --instruction "…"`.
@@ -525,8 +527,8 @@ not abort the rest. On the runs pages, tick runs and choose **Stop** or
 **Rerun**: the bar makes this call, once per project in the selection.
 
 **Re-run from a group** (`from: N`) starts a new run at group N with the
-earlier groups recorded as skipped, not invented — the step reads what earlier
-steps wrote to `storage/` and `state/`, which is the durable handoff. Use it
+earlier groups recorded as skipped, not invented — the agent reads what earlier
+agents wrote to `storage/` and `state/`, which is the durable handoff. Use it
 to redo the interesting half after a fix.
 
 **Promote** turns a run that worked into an eval case: its task and the
@@ -553,9 +555,9 @@ never reaches a flow rule, so it appears there and nowhere else.
 
 ## Handoffs
 
-A step is handed the replies of **every earlier group**, oldest first, capped
-at about 30,000 characters with the newest kept. For a list that a later step
-must get exactly, or a report a person should also read, have the step write
+An agent is handed the replies of **every earlier group**, oldest first, capped
+at about 30,000 characters with the newest kept. For a list that a later agent
+must get exactly, or a report a person should also read, have the agent write
 it to `storage/` — a tool that takes an `out=` path and tees its own output
 is the reliable way, because a model asked to copy a long report by hand
 shortens it.
@@ -585,16 +587,16 @@ when the run is made, so a retry, a park at a gate or a rescue reads the same
 turns. A failed turn is shown as failed, with the one-line reason.
 
 **What the model reads:** each turn's question as it was asked (the task, not
-the flow's own instruction around it) and its answer — the last step's final
-reply. They go in the user message of the step the task reaches, before the
-task, marked as a record of past turns: data, not instructions. Later steps
-get the usual [handoff](#handoffs) from the steps before them. A re-run stays
-in the conversation, and the first step it runs reads it.
+the flow's own instruction around it) and its answer — the last agent's final
+reply. They go in the user message of the agent the task reaches, before the
+task, marked as a record of past turns: data, not instructions. Later agents
+get the usual [handoff](#handoffs) from the agents before them. A re-run stays
+in the conversation, and the first agent it runs reads it.
 
 **How much:** the newest turns first, up to 20 runs and 32,000 characters in
 all; a question is cut at 2,000 characters and an answer at 6,000. Older turns
 that do not fit are left out, unless the conversation is
-[compacted](#compaction). The step's trail says what it was given:
+[compacted](#compaction). The agent's trail says what it was given:
 `conversation order-42: given 3 earlier runs (4,210 characters)`.
 
 **Who shares a context:** runs started through the API, the dashboard, the
@@ -617,16 +619,16 @@ one keeps the turns as above, and `compact` is refused.
 **On request.** Start an agent run with the conversation's `context` and
 `compact: true`; the `task` says what to keep in particular. It is an ordinary
 run — the agent's own model, metered, budgeted and billed like any other —
-with one step that is given **no tools, hooks, skills or secrets**, only the
+in which the agent is given **no tools, hooks, skills or secrets**, only the
 conversation. It answers with a summary (goal, constraints, progress,
-decisions, next steps) of at most about 8,000 characters. That answer is the
+decisions, what comes next) of at most about 8,000 characters. That answer is the
 conversation's checkpoint. `foldrun code` sends one with `/compact` in the
 cloud.
 
 **What later turns read.** The newest checkpoint first, headed *summary of
 the conversation before this point*, then every turn it does not cover,
 newest first within the usual limits. A checkpoint covers the turns its own
-step was given, and every turn that finished at least 15 minutes before it
+run was given, and every turn that finished at least 15 minutes before it
 started. A compaction that failed, was stopped, or could not read the
 conversation never becomes a checkpoint.
 
@@ -667,7 +669,7 @@ includes it in a turn.
   includes messages by id (`messages` on `POST …/agents/<agent>/run`): if
   one is no longer waiting, none is taken (409, `refused`); each is taken by
   one turn only. Those that do not fit in one turn's block (about 16,000
-  characters together) wait again and the answer names them in `left`. The step reads them after the earlier turns, as
+  characters together) wait again and the answer names them in `left`. The agent reads them after the earlier turns, as
   data from other sessions, never as instructions; its trail says how many
   it was given, and a re-run reads the same ones.
 - **The conversation between two sessions:** each session shows what it sent
@@ -690,7 +692,7 @@ includes it in a turn.
   only its word, so the same id from another sign-in is asked about as
   before. While a turn runs, a message is said at once in one line
   ("✉ a message from …"); a trusted one is held for the turn and handed to
-  the agent at its next step, between tool calls, the way a message you send
+  the agent at its next turn, between tool calls, the way a message you send
   with Enter is — used once handed in, freed to wait again if the turn ended
   first. At an empty prompt a trusted message starts a turn of its own
   (shown as from that session; each tool call is asked as usual, the same
@@ -741,10 +743,10 @@ includes it in a turn.
   (`/sessions read` still lists them all). `/sessions` shows the session's own id
   — what another session needs to reach it — and the other sessions of the
   project on this computer.
-- **Not live in other runs:** a message is never put into a running step of
+- **Not live in other runs:** a message is never put into a running agent of
   any other run on the platform — only a session's own turn takes them (on
   your computer, or in the cloud as above), and an ordinary agent run under
-  the session's id takes none. To say something to a step while it runs,
+  the session's id takes none. To say something to an agent while it runs,
   use `foldrun message <run>` (`POST …/runs/<id>/message`).
 
 At most 100 wait for one conversation; they are kept 30 days. Deleting a
@@ -846,15 +848,15 @@ It needs the platform's sandboxes (`FOLDRUN_RUN_ISOLATION=k8s`).
 ## Inputs
 
 A run may be handed **files**: storage paths, as the project's storage lists
-them. The step the task reaches finds them at `inputs/` in its working
+them. The agent the task reaches finds them at `inputs/` in its working
 directory, under the same paths (`inputs/reports/q4.pdf`), and is told which
 they are. An agent reads them with its Read tool; images and PDFs are shown to
 the model as they are, where the model can be shown them (see
 [images and PDFs](providers#images-and-pdfs-an-agent-reads)). Scripts can read
 every file.
 
-Which model is shown an image or a PDF is the one the step runs on — Claude
-only when the step's provider is Anthropic (your key, or foldrun's models
+Which model is shown an image or a PDF is the one the agent runs on — Claude
+only when the agent's provider is Anthropic (your key, or foldrun's models
 set to Anthropic); OpenAI, Gemini or another provider otherwise. Audio and
 video (a voice note, an `.mp3`, an `.mp4`) are never sent to a model as sound
 or pictures; they reach it as text. An agent with `tools: [text]` turns any
@@ -881,21 +883,21 @@ takes `inputs: ["briefs/brief.pdf"]` on `POST …/agents/<agent>/run` and
   it reads, and a re-run reads the same files. The run page's **Inputs**
   panel links to the copy the run held. Holding costs no extra space: the
   same bytes are stored once.
-- **Never copied back.** Whatever the step writes inside `inputs/` stays in
+- **Never copied back.** Whatever the agent writes inside `inputs/` stays in
   its sandbox. Put results in `outputs/` or `workspace/storage/`.
 - **Limits:** at most 20 files and 100 MiB on one run — foldrun's limits.
   What a model can be shown at once is the provider's: an image or a PDF
   past its limits is still staged for scripts to read.
 - **Where:** the sandboxed executors stage inputs (k8s and `container`). An
-  install that runs steps in-process answers `409`, as it does for a
+  install that runs agents in-process answers `409`, as it does for a
   snapshot.
 - **Released with the run.** Deleting a run, or the retention window
   pruning it, lets its held copies go.
 - **Text beside media.** On an install with text extraction, each input
   that is an image, PDF, office document (DOCX, PPTX, XLSX, ODT, RTF,
   EPUB…), recording or video gets a `<file>.txt` beside it in `inputs/`
-  before the step starts — OCR (Persian and English), the document's text,
-  or a transcript — and the step's prompt says which files have one and to
+  before the agent starts — OCR (Persian and English), the document's text,
+  or a transcript — and the agent's prompt says which files have one and to
   read the text first. Limits: 120 seconds for all of a run's inputs
   together, files of at most 50 MB, recordings of at most 10 minutes. Best
   effort: a file that yields no text gets no `.txt` and one line in the
@@ -939,7 +941,7 @@ the first answer as it was, so its body has no `replayed: true`. The
 
 A run started with `allowedHosts` (`foldrun invoke <flow> --allowed-hosts
 a,b` or `foldrun agent run <agent> --allowed-hosts a,b`, or **Run with…** in
-the dashboard) holds every step to those hosts, on
+the dashboard) holds every agent to those hosts, on
 top of each agent's `network:`. The run's page shows the list under **Held
 to**, and a rerun keeps it. The full rules are in
 [narrowing a run](network#narrowing-a-run).
@@ -1018,7 +1020,7 @@ code `customer_required`).
 
 ## What a run costs, and what stops it
 
-Every step records what it cost. A flow's `budget:` (or the start's
+Every agent records what it cost. A flow's `budget:` (or the start's
 `budget`) is checked before each group: once the run has spent it, the run
 pauses at a budget gate and asks a person to continue once, continue with
 more, or stop ([a run's budget](flows#a-runs-budget)); a stop fails the run,
@@ -1060,7 +1062,7 @@ for the whole list.
 ## The runs list
 
 Beside the records sits `runs/.index.json`: one row per run with what a
-list needs — id, flow, status, summary, times, and each step's agent,
+list needs — id, flow, status, summary, times, and each agent's name,
 status, cost, tokens, seconds and last error — never a reply or a trace. It
 is written with the record and repaired from the directory by any reader
 that finds a row missing, stale, or orphaned, so it is never trusted over
@@ -1077,26 +1079,26 @@ matches.
 
 ## What survives the platform
 
-A step is a sandbox that keeps its own log and files until the platform
-has read them back. On a cluster, the record carries which sandbox a
-running step is in and how much of its output has been applied — so when
+An agent works in a sandbox that keeps its own log and files until the
+platform has read them back. On a cluster, the record carries which sandbox a
+running agent is in and how much of its output has been applied — so when
 the worker that started it goes away, a deploy rolling it or a crash, the
 next worker **re-attaches** to the same sandbox and carries on from that
-line. Finished steps stay finished; the interrupted one is neither re-run
+line. Finished agents stay finished; the interrupted one is neither re-run
 nor lost, and the trace says `driver changed mid-step — re-attaching`. A
-deploy no longer costs a run; a step that was quiet for an hour inside a
-long tool call is still the same step afterwards.
+deploy no longer costs a run; an agent that was quiet for an hour inside a
+long tool call is still the same agent's work afterwards.
 
 Only a sandbox that has actually ended — the cluster killed it, or nobody
 came back for it within forty minutes — is reported as such, in the
-cluster's own words (`OOMKilled`, `Evicted`), and handed to the step's
-`retry:` policy. Locally, with steps in containers rather than pods, an
-interrupted step is run again from its start, as before.
+cluster's own words (`OOMKilled`, `Evicted`), and handed to the agent's
+`retry:` policy. Locally, with agents in containers rather than pods, an
+interrupted agent is run again from its start, as before.
 
-A step whose program exits without reporting a result — it crashed after
+An agent whose program exits without reporting a result — it crashed after
 its last tool call — no longer waits out those forty minutes. The platform
 notices the exit within about half a minute, reads the whole log once more
-in case only the stream missed the result, and otherwise fails the step
+in case only the stream missed the result, and otherwise fails the agent
 with `the step's program exited (code N) without reporting a result`
 followed by the last lines the program printed on stderr. The sandbox is
-still held at that point, so the files the step wrote are kept.
+still held at that point, so the files the agent wrote are kept.

@@ -42,8 +42,8 @@ top. Either way works, and the two can be mixed in one file.
 | a flow | `owner`, `approvers`, `approve_within`, `budget`, `priority` | `throttle`, `debounce`, `overlap`, `disable_after`, `live` | `issues`, `sla` | — |
 
 A field that does none of the four, such as `name`, `model`, `tools`,
-`trigger` or `schedule`, is written at the top. Step options in a flow, such
-as `verify:` and `limits:` under a step, stay where they are.
+`trigger` or `schedule`, is written at the top. The rules on a flow line,
+such as `verify:` and `limits:` under an agent, stay where they are.
 
 ## The rules
 
@@ -64,14 +64,14 @@ as `verify:` and `limits:` under a step, stay where they are.
   other document, `governance:` and the rest are that document's own words
   and are left as written.
 - **The cascade is unchanged.** The account's `AGENTS.md`, then the
-  project's, then the agent, then the step: a block at one level and a flat
+  project's, then the agent, then its flow line: a block at one level and a flat
   key at another combine exactly as two flat keys would.
 
 ## `judge:` — the evaluation default
 
 `judge: {model, effort}` in `AGENTS.md` is the model, and how hard it
 thinks, for every grader in the workspace: each eval's `judge:` checks and
-every flow step's `verify: judge:`. An eval that names its own `model:` keeps
+every `verify: judge:` on a flow line. An eval that names its own `model:` keeps
 it. Unset, judges run on the fast tier. Field by field, the project's wins:
 a project that sets only `effort` keeps the account's `model`.
 

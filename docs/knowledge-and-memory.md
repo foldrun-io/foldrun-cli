@@ -58,13 +58,13 @@ Two tool groups give an agent its own past at scale:
   knowledge, memory, state and storage, at the agent's, the project's and
   the library's scope. Lexical (BM25), not embeddings — nothing leaves the
   box, and the queries an agent makes are rare exact tokens where that
-  wins. Behind it is an inverted index built inside the step on the first
+  wins. Behind it is an inverted index built inside the agent's sandbox on the first
   call and refreshed by mtime after that: a file the agent wrote to
   `state/` a moment ago is found on the next search and is the only file
   re-read, and nothing is persisted, so the index can never be stale across
   a deploy or a hand edit. Search first, then read the hit.
 - **`tools: [history]`** — `recall_runs()` and `read_run(id)`: what this
-  project's earlier runs concluded and what their steps said. A reporter
+  project's earlier runs concluded and what each agent in them said. A reporter
   that wants "what did last week's run find" asks, rather than being handed
   every prior run.
 

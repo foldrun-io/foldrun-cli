@@ -78,7 +78,7 @@ has been released is never edited; the next change is a new file.
 The platform enforces this. `scripts/migration-guard.mjs` in
 `foldrun-platform` reads the migrations added since the deployed version (in
 CI, since the commit a push or pull request started from) and refuses those
-statements, in CI and in the pre-push hook. A deliberate contract step says so
+statements, in CI and in the pre-push hook. A deliberate contract migration says so
 on the line above the statement, with a reason, and is reported rather than
 refused:
 

@@ -114,7 +114,7 @@ test("brandWords: the program before a flag is koder, and a value the parser tak
 test("a2a replies and `flow run --wait` results are not rewritten; install.json is config (Codex round 2)", async () => {
   assert.equal(ownWordsCommand("a2a", ["call"]), false);
   assert.equal(ownWordsCommand("flow", ["run", "x", "--wait"]), false);
-  assert.equal(ownWordsCommand("flow", ["copy-step", "x", "1"]), false, "a flow's own markdown is piped into paste (Codex round 3)");
+  assert.equal(ownWordsCommand("flow", ["copy", "x", "1"]), false, "a flow's own markdown is piped into paste (Codex round 3)");
   assert.equal(ownWordsCommand("flow", ["--help"]), true);
   // The status line's foldrun command, chosen when another koder comes first on PATH, stays as written.
   assert.equal(brandWords(`statusLine: \u0001foldrun gateway status-line\u0002 · run \`foldrun gateway usage\``, CA), "statusLine: foldrun gateway status-line · run `koder gateway usage`");

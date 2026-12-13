@@ -9,13 +9,13 @@ second.
 ## Where it lives, from an agent's point of view
 
 An agent writes a deliverable to `workspace/storage/` (the older
-`../../storage/` is the same place) and it appears on the project's Storage page after the
-step, kept and downloadable. Uploads dropped on that page land in the same
+`../../storage/` is the same place) and it appears on the project's Storage page once the
+agent finishes, kept and downloadable. Uploads dropped on that page land in the same
 directory and are there for the next run to read.
 
 Two neighbours are not storage:
 
-- **`outputs/`** is the step's scratch, archived with the run — read it from
+- **`outputs/`** is the agent's scratch, archived with the run — read it from
   the run page, not from Storage.
 - **`state/`** is what the next run needs — a cursor, a history line — and a
   person rarely reads it.
@@ -46,7 +46,7 @@ Blobs are content-addressed and go to object storage (S3-compatible — R2, S3
 — or local disk on a small install); the index of what exists stays with the
 project. Uploading the same bytes under a second name costs nothing, and a
 rename moves no data. A run pod never holds the bucket credential: it reads
-and writes through presigned URLs, so a step that goes wrong cannot list or
+and writes through presigned URLs, so an agent that goes wrong cannot list or
 delete what other projects stored.
 
 ## Sharing a file
@@ -95,7 +95,7 @@ without it the request answers `409` rather than minting a link that only
 works from inside.
 
 A share is a record the platform keeps, not a file in the workspace: minted
-from the dashboard or after a step, it lands in the platform's database,
+from the dashboard or after an agent's work, it lands in the platform's database,
 so every web and worker process sees the same links and a link survives a
 project being redeployed.
 

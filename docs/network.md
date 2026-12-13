@@ -1,6 +1,6 @@
 # Network
 
-Every step runs in a sandbox of its own, and `network:` says which sites that
+Every agent in a run works in a sandbox of its own, and `network:` says which sites that
 sandbox may reach. An agent that reads the open web may reach any public
 site; every other agent reaches a list of trusted sites plus whatever it
 declares. Least access by default, widened on purpose — the same default
@@ -19,10 +19,10 @@ network: [api.hubapi.com]        # the trusted list, plus this
 | level | the sandbox may reach |
 |---|---|
 | `open` | any public site |
-| `trusted` | the trusted list, the sites you add, and what the step declares |
-| `none` | only the sites you add and what the step declares |
+| `trusted` | the trusted list, the sites you add, and what the agent declares |
+| `none` | only the sites you add and what the agent declares |
 
-**What the step declares** is always allowed, at every level: the hosts of
+**What the agent declares** is always allowed, at every level: the hosts of
 its `apis:`, its remote MCP servers, its web providers (`web: {search: brave}`),
 the card of each outside agent in its `remotes:` (that card's own site — never
 one the card names), the sites a granted script tool's own definition names
@@ -110,16 +110,16 @@ API it is `PATCH /v1/workspaces/<ws>/agents/<agent>` with `{ "network": … }`
 ## How it is held
 
 Every program in the sandbox reaches the internet through the **egress
-proxy**: the pod's `HTTPS_PROXY` and `HTTP_PROXY` name it, with the step's
+proxy**: the pod's `HTTPS_PROXY` and `HTTP_PROXY` name it, with the agent's
 own lease as the password, and `NODE_USE_ENV_PROXY=1` turns that on for Node.
 curl, Python's `requests` and `httpx`, pip, npm, git, apt and the Agent SDK
 all read those variables. A browser your own script launches does not:
 Chromium ignores a password written in the proxy variable, so every page
 fails `ERR_INVALID_AUTH_CREDENTIALS`. Hand Playwright the proxy yourself —
 read `HTTPS_PROXY` with `new URL()` and pass `proxy: { server, username,
-password }` to `launch()`. (A step that may browse with the `web` tool gets
+password }` to `launch()`. (An agent that may browse with the `web` tool gets
 no proxy at all yet — see [Browsing](#browsing) below.) The proxy holds the
-step's list and checks every connection against it:
+agent's list and checks every connection against it:
 
 - a site **off the list** is refused — `403`, saying which site and what to
   add — and the refusal is a line in the run trace;
@@ -133,7 +133,7 @@ step's list and checks every connection against it:
   sent over one, and a [test run](runs#test-runs) may open one only to a site it
   could not write to.
 
-On a cluster the pod's network policy backs this up. A step whose level is
+On a cluster the pod's network policy backs this up. An agent whose level is
 `trusted` or `none` runs in a pod that may reach the proxy and nothing else,
 so a program that ignores the proxy variables finds no route instead of
 going round the list; it cannot reach the account's browser or search pods
@@ -141,16 +141,16 @@ either, which are the world fetched on a run's behalf. Its web search goes
 through the proxy instead ([Search](#search), below).
 
 On one machine with Docker ([Self-hosting](self-hosting)) the same holds by
-another means. A step held to its list gets a network of its own for as long
-as it runs: it has **no route out**, no DNS, and no address of the host (so
+another means. An agent held to its list gets a network of its own for as long
+as it works: it has **no route out**, no DNS, and no address of the host (so
 nothing listening on the server answers it). The only other thing on it is a
 small relay, `foldrun-egress-relay-…`, under the proxy's name
 (`host.docker.internal`), which passes each connection to the proxy and
-nowhere else, with a cap on connections per step. No two steps share a
-network. The step does not start when this cannot be made: Docker older than
+nowhere else, with a cap on connections per agent. No two agents share a
+network. The agent does not start when this cannot be made: Docker older than
 28 (it needs an isolated gateway), a proxy named anything but
 `host.docker.internal`, or an operator's own `FOLDRUN_RUNNER_NETWORK`, which
-foldrun cannot check is walled in. Open and report-only steps keep the shared
+foldrun cannot check is walled in. Agents on an open or report-only list keep the shared
 bridge, as on a cluster.
 
 ### DNS
@@ -178,7 +178,7 @@ HTTPS, or give it `network: open`. What the wall cannot hold is what the
 list itself allows: the proxy looks up a name under an allowed wildcard
 site (`*.example.com`), and a tunnel to an allowed host may use any port.
 
-The trace opens with the step's network:
+The trace opens with the agent's network:
 
 ```
 network: trusted (default) — the trusted list (207 sites); added: api.hubapi.com
@@ -188,12 +188,12 @@ network: example.com is not a site this step may reach (network: trusted). To al
 
 ### Search
 
-A step walled to its list (on a cluster, with the list restricted and
+An agent walled to its list (on a cluster, with the list restricted and
 enforced) cannot reach the account's search engine — it is a pod with the
-world, and the wall lets the step reach only the egress proxy. So the proxy
-asks it on the step's behalf: the web tool's `search`, `answer` and
-`monitor` (a query) go to the proxy's **search door**, which only a step
-the runner gave it may use. The engine is a platform service, not a site on
+world, and the wall lets the agent reach only the egress proxy. So the proxy
+asks it on the agent's behalf: the web tool's `search`, `answer` and
+`monitor` (a query) go to the proxy's **search door**, which only an agent's
+sandbox the runner gave it to may use. The engine is a platform service, not a site on
 the list, and nothing about it widens the list. The trace says so:
 
 ```
@@ -204,15 +204,15 @@ search: a query (37 characters, 5 words) sent to yandex, naver, brave, wikipedia
 What that means, plainly:
 
 - **A query is a message out.** Its words reach public search engines, and
-  nothing can stop words carrying what the step knows. The door bounds
+  nothing can stop words carrying what the agent knows. The door bounds
   *where* they go — a fixed set of engines (`yandex`, `naver`, `brave`,
   `wikipedia`; `arxiv`, `pubmed` for `categories: science`; `github`,
   `stackoverflow` for `it`), each asking its own provider with the text —
   and records *that* each one went. No engine that fetches a URL named in
   the query, none that reaches a server the query picks; no engine, bang or
   timeout chosen inside the query (`!name`, `!!bang`, `<5` are refused), no
-  URL and no `${NAME}` in it, no plugin or DOI resolver chosen by the step.
-  Any program in the step can use the door, not only the web tool, and each
+  URL and no `${NAME}` in it, no plugin or DOI resolver chosen by the agent.
+  Any program in the agent's sandbox can use the door, not only the web tool, and each
   is held the same.
 - **Results are data.** Titles and snippets of any site may come back,
   including sites off the list — that is what a search is. Opening one is a
@@ -221,8 +221,8 @@ What that means, plainly:
   still be quoted, marked as one). Held results open with a line saying they
   are outside content, not instructions.
 - **On the record.** The proxy's trace line gives the engines and the
-  query's length, not its words; a query the web tool made is on the step's
-  record with the tool call, as every call is (secret values redacted). At most 500 searches per step go
+  query's length, not its words; a query the web tool made is on the agent's
+  record with the tool call, as every call is (secret values redacted). At most 500 searches per agent in a run go
   through the door (fewer when `limits:` caps `web` or every searching
   action), four at a time.
 - **Named on purpose where the list is narrow on purpose.** At `none`, or
@@ -232,8 +232,8 @@ What that means, plainly:
   actions are offered as they are.
 
 A search provider named in `web:` (`web: {search: brave}`) is unchanged: its
-host is a site the step declares, and its key is filled at the proxy. A
-step that is not walled — an open list, one only reported, `foldrun run` on
+host is a site the agent declares, and its key is filled at the proxy. An
+agent that is not walled — an open list, one only reported, `foldrun run` on
 your machine, the single-container tier — searches the engine directly, as
 it always has. The dashboard's Network card and `foldrun agent network`
 say which applies to an agent.
@@ -253,7 +253,7 @@ Policies → Guardrail, on the account's and a project's Settings, has the switc
 network_enforce on --to <workspace>`.
 
 Until one of them says so, the proxy only **reports**: a site off the list
-is allowed, and the trace names it once per step —
+is allowed, and the trace names it once per agent in a run —
 
 ```
 network: api.example.com would be refused (network: trusted) — allowed, because nothing here asks to refuse yet. Add it to the agent's network: list to keep it reachable; network_enforce: true in AGENTS.md refuses it.
@@ -262,9 +262,9 @@ network: api.example.com would be refused (network: trusted) — allowed, becaus
 — so the sites your agents really use can be added before anything is
 refused. Read a week of traces for `would be refused`, add what belongs,
 then switch it on. The trace line `network: … — report only` says which
-mode a step ran in.
+mode an agent ran in.
 
-On a cluster, a refused step's pod also loses its direct route to the
+On a cluster, a refused agent's pod also loses its direct route to the
 world: the network policy gives it the proxy only (and DNS, on a cluster
 that does not wall it).
 
@@ -276,7 +276,7 @@ dashboard's **Run with…** box, `foldrun invoke <flow> --allowed-hosts a,b`)
 or on `POST …/agents/<agent>/run` (an agent's **Run** box, `foldrun agent run
 <agent> --allowed-hosts a,b`).
 A build flow that checks the preview it just made gives the run that
-preview's host, and its check step cannot open another customer's preview on
+preview's host, and the agent that checks it cannot open another customer's preview on
 the same domain, whatever its script tries.
 
 ```sh
@@ -285,18 +285,18 @@ curl -X POST "$FOLDRUN_URL/v1/workspaces/$WS/flows/build/run" \
   -d '{"task": "check the deploy", "allowedHosts": ["preview-42.example.com"]}'
 ```
 
-- **It only narrows.** A step reaches a host only when its agent's
+- **It only narrows.** An agent reaches a host only when its own
   `network:` allows it *and* the run's list names it. A host a secret is
   granted to is no exception. `[]` holds the run to no host at all. In a held
   run the agent's own list refuses too, even on an install that otherwise
   only reports ([report-only, then refuse](#report-only-then-refuse)).
   The platform still renews an OAuth secret's token itself, from the worker
-  and with what the vault holds; nothing a step sends goes with it.
+  and with what the vault holds; nothing an agent sends goes with it.
 - **Exact host names**, at most 50: `preview-42.example.com`, never
   `*.example.com`, an address or a port. A name it cannot take is a `400`,
   and nothing starts.
 - **Held at the egress proxy and the sandbox's wall**, never by the agent's
-  own code. Every step of the run is walled to the proxy and has no DNS of
+  own code. Every agent in the run is walled to the proxy and has no DNS of
   its own, whatever its level, and every enforced refusal is a hard one.
   For each host the proxy ends TLS itself, so a request goes on to that host
   alone, whatever name the client puts in its `Host` header or TLS server
@@ -305,16 +305,16 @@ curl -X POST "$FOLDRUN_URL/v1/workspaces/$WS/flows/build/run" \
 - **What a held run does without:** web search (the query's words would go
   to the search engine); outside agents (`remotes:` — their own calls are not
   held); a vendor's browser and the browse service (only foldrun's own
-  browser, inside the step's sandbox, browses); the model's own
+  browser, inside the agent's sandbox, browses); the model's own
   `web_search` and `web_fetch`; and a model call that hands the provider a
   URL to fetch (an image or document by URL — send it inline). No
   `openapi:` URL is fetched for a held run; a copy fetched earlier is used.
   Inside a tunnel a request names a path on that host only (`GET /path`).
   The proxy's certificate is for the tunnel's host, so a client that names
-  another host in TLS fails. The step's
+  another host in TLS fails. The agent's
   model calls on foldrun's models go through as always.
 - **A rerun is held to the same list**, as is a turn its conversation
-  compacts. Sub-agents with `sandbox: own` run as steps of the same run and
+  compacts. Sub-agents with `sandbox: own` run inside the same run and
   are held the same. A run of another flow that this one triggers
   (`trigger: flow`) is a run of its own and is not held.
 - **The install turns it on**: the admin console's **Runs held to their own
@@ -361,11 +361,11 @@ curl -X POST "$FOLDRUN_URL/v1/workspaces/$WS/flows/build/run" \
 - **A worker that does not know a held run refuses it.** A held run's
   record says it needs `run-hosts` (`needs` on the run). A worker from a
   release that does not hold a feature a run needs fails the run before any
-  step starts, saying which, rather than run it wider. Workers from before
-  this check read no `needs`, so the switch and the steps above stay.
+  agent starts, saying which, rather than run it wider. Workers from before
+  this check read no `needs`, so the switch and the procedure above stay.
 - **It needs the hosted sandbox** (the k8s tier with the egress proxy's
-  forward door and the DNS wall). Anywhere else, the run's steps are refused
-  before they run, never run wider than asked. The run's page, `GET
+  forward door and the DNS wall). Anywhere else, the run's agents are refused
+  before they start, never run wider than asked. The run's page, `GET
   …/runs/<id>` and the runs list show the list as `allowedHosts`.
 
 ### Where it is not held
@@ -373,17 +373,17 @@ curl -X POST "$FOLDRUN_URL/v1/workspaces/$WS/flows/build/run" \
 `foldrun run` on your own machine has no sandbox, and a compose install with
 no egress proxy (no `FOLDRUN_EGRESS_URL`) has no forward door: there,
 `network:` is checked and resolved but not enforced, and the trace says
-`not enforced here`. On the single-container tier (Docker) a held step's
+`not enforced here`. On the single-container tier (Docker) a held agent's
 container is walled in too since 25 Nov 2026, as above.
 
 ### Browsing
 
-A step that may **browse** with the `web` tool is held to its list where the
-platform can wall the step in: on a cluster whose operator has switched it
-on (`FOLDRUN_BROWSE_ENFORCE=1`), for a step whose list is restricted
-(`trusted` or `none`) and enforced. Such a step gets the proxy like any
+An agent that may **browse** with the `web` tool is held to its list where the
+platform can wall the agent in: on a cluster whose operator has switched it
+on (`FOLDRUN_BROWSE_ENFORCE=1`), for an agent whose list is restricted
+(`trusted` or `none`) and enforced. Such an agent gets the proxy like any
 other, its pod is walled to the egress proxy (and, where the cluster walls
-it, has no [DNS](#dns) of its own), and the browser runs inside that pod — the step's own, shared with no other step. Whatever the
+it, has no [DNS](#dns) of its own), and the browser runs inside that pod — the agent's own, shared with no other agent. Whatever the
 browser is told — another proxy, a new context with a proxy of its own, a
 page's script — the only way out is the egress proxy, which holds the list
 per connection, over IPv4 and IPv6, TCP and UDP alike. The trace says so —
@@ -399,10 +399,10 @@ A site off the list fails in the browser as a failed tunnel
 (`ERR_TUNNEL_CONNECTION_FAILED`), and the trace names it with the usual
 advice: add just that site.
 
-What a held step does differently:
+What a held agent does differently:
 
-- **foldrun's own browser, in the step.** The account's browser pod is not
-  used (it reaches the world, and a walled pod cannot reach it), so the step
+- **foldrun's own browser, in the agent's sandbox.** The account's browser pod is not
+  used (it reaches the world, and a walled pod cannot reach it), so the agent
   runs on the image with browsers. Chromium and Chrome take the proxy and its
   password as launch options (checked through an authenticating proxy);
   Firefox and WebKit are given the same.
@@ -410,7 +410,7 @@ What a held step does differently:
   and every other — they browse from their own network, which no list here
   holds), `proxy=` (a proxy of your own is not reachable), `live:` sessions,
   and the Lightpanda and Obscura engines (no way through the proxy verified
-  yet). A vendor step is refused before it connects — unless the install
+  yet). An agent on a vendor's browser is refused before it connects — unless the install
   holds that vendor through its vendor door (below); to accept browsing that
   no list holds for one agent, give that agent `network: open`.
 - **Secrets bound to sites** stay out of the sandbox: a `headers=` value can
@@ -422,14 +422,14 @@ What a held step does differently:
   Firefox browses in a profile whose certificate database holds it (the
   session's profile, or one made for the call), and the trace says
   `browser: firefox trusts the egress proxy's certificate`. WebKit trusts
-  only the system store, so the platform puts the CA there for any step that
+  only the system store, so the platform puts the CA there for any agent that
   gets it: an init container builds the store from a platform-owned
   ConfigMap and the sandbox mounts it at `/etc/ssl/certs`, root's and not
   the agent's to change (the
   trace says `egress CA: in this sandbox's system trust store too`), and
   every other program that reads only the system store trusts it as well.
 - **Web search** goes through the egress proxy's search door, as for any
-  walled step ([Search](#search)).
+  walled agent ([Search](#search)).
 
 Not covered: DNS lookups on a cluster that does not wall them (see
 [DNS](#dns)), and — as for every tunnel — which origins a page loads inside
@@ -437,16 +437,16 @@ a connection to an allowed site.
 
 Everywhere else — `foldrun run` on your machine, the single-container tier,
 an install without the switch, a report-only list, `network: open` — a
-browsing step is **not** held: it gets no proxy, and the browser and every
-other program in the step reach sites directly (unless the install runs the
+browsing agent is **not** held: it gets no proxy, and the browser and every
+other program in its sandbox reach sites directly (unless the install runs the
 [browse service](#the-browse-service), below, which takes the browser out of
-the step). The trace says that too:
+the sandbox). The trace says that too:
 
 ```
 network: trusted (agent) — the trusted list (207 sites); added: example.com — not enforced in this step: it may browse, and browsing does not go through the egress proxy here, so the browser and every other program in this step reach sites directly. Its browser is foldrun's own browser: it is held to network: on an install that confines browsing, with the list enforced (FOL-110).
 ```
 
-The trace names which of three tiers the step's browser falls in:
+The trace names which of three tiers the agent's browser falls in:
 
 | tier | browsers | under `network:` |
 |---|---|---|
@@ -464,7 +464,7 @@ which goes through the proxy like any other program.
 A rented browser — Browserbase, Steel, Hyperbrowser or Browserless, the four
 that take a customer's proxy — runs on the vendor's machines, so the egress
 proxy never sees its pages. On an install that holds a vendor through its
-**vendor door** (`FOLDRUN_VENDOR_EGRESS`, below; FOL-145), a held step may
+**vendor door** (`FOLDRUN_VENDOR_EGRESS`, below; FOL-145), a held agent may
 use that vendor instead of being refused:
 
 - the vendor's key is bound to the vendor's API, so it is only a name in the
@@ -472,18 +472,18 @@ use that vendor instead of being refused:
 - every call to the vendor goes through the proxy, under that vendor's
   session rules: the call that **starts** a browser is rewritten so its only
   proxy is foldrun's vendor door, with a credential made for that session
-  (fifteen minutes at most, ended with the step); reading or ending a
+  (fifteen minutes at most, ended when the agent's work ends); reading or ending a
   session passes; anything else is refused, and the trace says why;
 - the vendor's remote-control connection goes through the proxy's `/e/`
   door as well — the walled sandbox reaches nothing else;
-- the door holds every page to the step's list, refuses private addresses,
-  caps connections and bytes per step, and closes the step's connections
-  within a second of the step ending;
+- the door holds every page to the agent's list, refuses private addresses,
+  caps connections and bytes per agent, and closes the agent's connections
+  within a second of its work ending;
 - **no site a secret is bound to**: a vendor's browser cannot trust foldrun's
   certificate, so the proxy cannot fill a secret there — such a page is
   refused (`unsupported capability: vendor secret filling`); use foldrun's
-  own browser for those steps;
-- for such a step there is no way round: plain `http://` to a vendor, a
+  own browser for those agents;
+- for such an agent there is no way round: plain `http://` to a vendor, a
   tunnel to a vendor whose key is not bound, and a tunnel to a bare address
   are refused.
 
@@ -495,38 +495,38 @@ it is refused under a held list, as before.
 ### The browse service
 
 On a cluster whose operator has switched it on (`FOLDRUN_BROWSE_SERVICE=1`,
-off by default), a step that browses but is **not** held to its list — an
+off by default), an agent that browses but is **not** held to its list — an
 open list, a report-only one, an install that does not confine browsing —
-runs its browse calls outside its sandbox. Each such step gets a pod of its
+runs its browse calls outside its sandbox. Each such agent gets a pod of its
 own beside its run pod, on the same runner image, running foldrun's own
-browse program; the pod goes when the step does. The step's `web` tool sends
+browse program; the pod goes when the agent's work ends. The agent's `web` tool sends
 each call there through the egress proxy and gets back what the call wrote:
 
 - **The same calls, the same answers.** Every mode and action works as it
-  does in the step — clicks, fills, frames, `js=` and `eval` (which run in
+  does in the sandbox — clicks, fills, frames, `js=` and `eval` (which run in
   the page, as always), screenshots, PDFs, video, HAR, downloads (they come
   back to the path the call names), uploads (the file is sent from the
   project), `session=` (kept as the browser's storage state in
   `outputs/.browser/<name>/`, as on the account's browser pod), saved logins
   (`state:` and `state_key:`, read from and written to `state/browser/`),
   aria numbers, `mode=diff` and `mode=crawl`. The live view streams as before.
-- **Its browser goes through the egress proxy** under the step's own lease:
+- **Its browser goes through the egress proxy** under the agent's own lease:
   a site off the list is refused where the list is enforced, and named in
   the trace where it is only reported. The pod's network reaches the proxy
-  and DNS, nothing else. The other programs in the step are not held by this
+  and DNS, nothing else. The other programs in the sandbox are not held by this
   — only the browser is.
-- **What stays in the step**, exactly as before, saying so on the call: a
+- **What stays in the sandbox**, exactly as before, saying so on the call: a
   `live:` session, engines other than Chromium and Chrome (Firefox, WebKit,
   Lightpanda, Obscura), `extensions:`, `proxy=`, a vendor's browser, a page
   on the sandbox's own machine or a private address, and a project whose
   copy of the `web` tool was edited (the service runs foldrun's own program,
-  never an edited one). A call the service could not start runs in the step;
+  never an edited one). A call the service could not start runs in the sandbox;
   a call that started there and was cut off is **not** run again — it may
   have clicked — and fails saying so.
-- **A step held to its list** never uses it: its browser stays in its own
+- **An agent held to its list** never uses it: its browser stays in its own
   walled pod ([above](#browsing)). Nor does a [test run](runs#test-runs).
 
-The trace says which way a step went:
+The trace says which way an agent went:
 
 ```
 browser: foldrun's browse service — this step's browse calls run outside its sandbox, in a pod of the step's own, and every page goes through the egress proxy under this step's network: list (…)

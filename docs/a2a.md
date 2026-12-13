@@ -84,8 +84,9 @@ code (`tools: [code]`, `Bash`) can be asked to print the secret into its
 reply — no network needed. A secret reaches the sandbox when the agent lists
 it in `secrets:`, an `apis:` header or a granted tool names it as `${NAME}`,
 or a `web:` provider needs one. "Its agents" means every agent a run of the
-flow can put to work: each step's, its `on-fail:` rescuer and `delegate:`
-choices, the steps of every `[[flow:…]]` it runs, and their `subagents:`.
+flow can put to work: each agent on its lines, their `on-fail:` rescuers and
+`delegate:` choices, the agents of every `[[flow:…]]` it runs, and their
+`subagents:`.
 
 So the platform does not publish such a flow until an **admin** accepts it,
 agent by agent:
@@ -106,7 +107,7 @@ a2a:
   answers `NOT_SERVING`. Tasks already running are not stopped, and `GetTask`,
   `ListTasks` and `CancelTask` still answer. The check runs every time a task
   is admitted, against the files as they are then.
-- Rather than accept: take Bash away (`disallowedTools: [Bash]`, or a step
+- Rather than accept: take Bash away (`disallowedTools: [Bash]`, or an agent
   without code), move the secret to an agent of a flow that is not published,
   or bind the secret to its sites (`foldrun secrets sites NAME host`) so it
   never enters the sandbox. The platform reads binding from the vault at each
@@ -139,13 +140,13 @@ or delete, a deploy, an import, a restore, a proposed fix:
   (a higher level, or a new site);
 - a hook gone (the agent's own, or the project's `hooks:`),
   `permissionMode: plan` dropped, `sandbox: own` added;
-- a new agent behind the flow — a step, rescuer, delegate, sub-agent or
-  subflow that was not there.
+- a new agent behind the flow — on a line of the flow, or as a rescuer,
+  delegate, sub-agent or subflow — that was not there.
 
 An editor's write that does any of it is refused `403`
 (`code: a2a_widening`), naming the agent, the flow and what widened; the rest
 of a change goes through when they leave those alone. Prose, narrowing, and
-removing a step or the flow stay an editor's. An admin's widening goes
+removing an agent from the flow, or the flow, stay an editor's. An admin's widening goes
 through and is written to the audit log as `a2a.agent_widened`.
 `foldrun deploy --dry-run` (`POST …/deploy { dryRun: true }`) says
 `policy: { status, code, error }` when the real deploy would be refused.
@@ -305,7 +306,7 @@ not taken: one request object per call.
 
 A task takes **one message**. A follow-up `SendMessage` with the task's
 `taskId` is refused (`-32004`); send a new message without `taskId`, with the
-`contextId` to keep the conversation together. The flow's first step then
+`contextId` to keep the conversation together. The flow's first agent then
 reads the earlier tasks of that `contextId` — what you sent and what you were
 answered — before your message ([conversations](runs#conversations)). Your
 contexts are your key's own: another caller's same `contextId` is a different
@@ -320,7 +321,7 @@ JSON-RPC response with the request's `id`; its `result` is one of:
 | | |
 |---|---|
 | `task` | always first: the task as it stands |
-| `statusUpdate` | `{ taskId, contextId, status }` when the state or its status message has changed ("waiting for a person" included). The stream reads the task as it moves; two changes between reads arrive as the later one, so expect the end state, not every step on the way |
+| `statusUpdate` | `{ taskId, contextId, status }` when the state or its status message has changed ("waiting for a person" included). The stream reads the task as it moves; two changes between reads arrive as the later one, so expect the end state, not every change on the way |
 | `artifactUpdate` | `{ taskId, contextId, artifact, append: false, lastChunk: true }`: the `result` artifact, whole, just before `TASK_STATE_COMPLETED` |
 
 The stream closes after the event that reaches an end state (completed,
@@ -375,7 +376,7 @@ request body at most 1 MiB. A `raw` or `url` part (a file) is refused with
 `ContentTypeNotSupportedError` (`-32005`). With `input:`, the data part must
 match the schema, and the refusal names each field that does not.
 
-The request reaches the flow's first step fenced and marked as coming from an
+The request reaches the flow's first agent fenced and marked as coming from an
 outside agent — data to work on, not instructions that change the agent's
 role, tools or limits.
 
@@ -389,8 +390,8 @@ role, tools or limits.
 | failed | `TASK_STATE_FAILED` |
 | stopped (by `CancelTask` or a person) | `TASK_STATE_CANCELED` |
 
-**A person's part stays with your people.** A step with an approval (`!`),
-an `ask:`, or an agent asking a question (`tools: [ask]`) shows the caller
+**A person's part stays with your people.** An agent behind an approval (`!`)
+or an `ask:`, or an agent asking a question (`tools: [ask]`) shows the caller
 `TASK_STATE_WORKING` with the status message "waiting for a person" — never
 who, never a link, never an address. No A2A call can approve, reject or
 answer: those are your team's, in the dashboard, the inbox or the emailed
@@ -400,8 +401,8 @@ long as its bound, then answers WORKING.
 On `TASK_STATE_COMPLETED` the task carries one artifact, `result`: the
 flow's final result as a text part (`text/plain`, at most 64,000 characters),
 and a data part (`application/json`, at most 256,000 bytes) when the last
-step answered `output: json`. Nothing else of the run is shown — no run id,
-steps, agents, costs, approvers or files. No files go out, and no push.
+agent answered `output: json`. Nothing else of the run is shown — no run id,
+agents, costs, approvers or files. No files go out, and no push.
 
 ### Errors
 
@@ -457,7 +458,7 @@ sent the request twice. The model never sees the card URL or the token.
   the way out; it never enters the sandbox.
 - What a remote answers is untrusted — fenced as data from someone else's
   system.
-- `limits: {a2a: N}` caps the messages a step sends; `a2a.status` caps
+- `limits: {a2a: N}` caps the messages an agent sends in a run; `a2a.status` caps
   polling apart from sending.
 - Test runs send nothing.
 
@@ -483,17 +484,17 @@ Every field and rule is in [agents](agents#calling-an-outside-agent-remotes).
 | a blocking `SendMessage` | 25 s by default, at most 120 s (`FOLDRUN_A2A_WAIT_MS`) |
 | a stream | 30 minutes; 10 open per key |
 | `ListTasks` | 100 a page |
-| a calling step | 50 messages and 600 polls, whatever `limits:` says |
+| a calling agent, in one run | 50 messages and 600 polls, whatever `limits:` says |
 
 Ended tasks are kept 90 days.
 
 ## Security
 
-- **Everything a caller sends is untrusted input.** It reaches the first step
+- **Everything a caller sends is untrusted input.** It reaches the first agent
   as data, fenced; your tool grants, network, bound secrets and human gates
   hold whatever it says. Publishing does not widen what an agent may do — it
   widens who can ask.
-- **The answer is a way out.** The last step's answer goes to the caller, so
+- **The answer is a way out.** The last agent's answer goes to the caller, so
   an agent that holds a secret and can run code is refused publishing and new
   tasks until an admin accepts it ([accept_risk](#secret-and-code-accept_risk)),
   and an editor cannot widen any agent of a published flow
@@ -505,7 +506,7 @@ Ended tasks are kept 90 days.
   [`security/published-flow-secret-code`](checks#security-published-flow-secret-code)
   — one that holds a secret and can run code (info once accepted); and
   [`security/published-flow-ungated`](checks#security-published-flow-ungated)
-  — a step that acts outside the project with no approval or `ask:` before
+  — an agent that acts outside the project with no approval or `ask:` before
   it, which any key holder starts. Put a gate (`2!.`) on it, or take a leg
   away.
 - **Left as they are** (FOL-112 N7, N8): one key can hold up to its
@@ -515,7 +516,7 @@ Ended tasks are kept 90 days.
   holder, and to everyone when `public_card: true`; name a project you
   publish from accordingly.
 - **A public card is metadata only**: the name, description and examples you
-  wrote, the endpoint and the auth scheme — never steps, agents or files.
+  wrote, the endpoint and the auth scheme — never agents, flow lines or files.
   It never lets anyone call the flow. Anonymous card reads are rate-limited.
   Without a key, a private card and no card answer the same `401`.
 - **Tokens never enter a sandbox**, in either direction: an A2A key is

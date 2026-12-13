@@ -34,7 +34,7 @@ It holds the database only, not the data volume.
 - **Storage file bytes.** These live in object storage (R2), not on the data
   volume. *Unverified:* whether a storage file deleted by mistake can still
   be recovered from object storage. Ask, and say when it was deleted.
-- Anything that only existed inside a sandbox while a step ran.
+- Anything that only existed inside a sandbox while an agent ran.
 - What model providers and connected services hold on their side.
 
 A self-hosted install backs up however its operator set it up; this page
@@ -97,7 +97,7 @@ before it can be restored this way.
   memory agents wrote are what a deploy keeps, and a restore is a deploy:
   they are left as they are.
 - **It waits for runs.** While a run is in flight the restore is refused, as
-  a deploy is — the run would otherwise finish on agents its first step never
+  a deploy is — the run would otherwise finish on agents its first agent never
   saw.
 - It needs the editor role or above, and is written to the audit log as
   `workspace.restored`.

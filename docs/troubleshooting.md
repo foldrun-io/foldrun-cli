@@ -11,11 +11,11 @@ the difference:
 
 | code | what it means | what the runtime does |
 |---|---|---|
-| **400** | the request is malformed | fails the step — retrying sends the same thing |
+| **400** | the request is malformed | fails the agent's attempt — retrying sends the same thing |
 | **401 / 403** | not signed in, or not allowed | tries the fallback provider if one is declared |
 | **402** | out of credit | fallback provider; often a reservation against a large token ceiling rather than an empty account |
 | **404** | no such model or path | fails; usually a base_url with the wrong `format:` |
-| **422** | understood and refused | fails, with the reason in the step's output |
+| **422** | understood and refused | fails, with the reason in the agent's output |
 | **429** | too many requests | **waits and asks again** — up to three times, 2s / 4s / 8s with jitter, honouring a `retry-after` the provider names, on the same key. A 429 that mentions quota, credit or billing is the account, not the traffic, and goes to the fallback instead |
 | **500 / 502 / 503 / 529** | broken or busy at their end | same wait-and-retry as 429 |
 
@@ -25,32 +25,32 @@ retries are spent is the fallback provider tried.
 
 ## "verify … → no match"
 
-The step's `verify: matches:` or `contains:` did not find its text in what
-the agent concluded. The check reads the step's **final reply**, and its
+The flow line's `verify: matches:` or `contains:` did not find its text in what
+the agent concluded. The check reads the agent's **final reply**, and its
 first line is the run's headline — so a reporter that opened with "Done."
 and put the verdict on line three fails a `^BAD` check with the right
 verdict sitting there. Tell the agent the first line *is* the verdict, and
-move a step that cannot manage it to a stronger tier.
+move an agent that cannot manage it to a stronger tier.
 
 ## "each: the previous group produced no items"
 
-`each: lines` splits what the previous step concluded into lines and found
-none. Usually the step wrote its list to a file and replied with a sentence.
+`each: lines` splits what the previous group concluded into lines and found
+none. Usually the agent wrote its list to a file and replied with a sentence.
 Either have it reply with the list, or use `each: rows of <file>` — a file
 has no turns and is the better contract for a list that must arrive exactly.
 
 ## "over budget — $x spent of the flow's $y"
 
-The run crossed its `budget:` between two groups; the remaining steps were
-skipped. Look at which step spent it: a fast-tier agent writing a file one
+The run crossed its `budget:` between two groups; the remaining agents were
+skipped. Look at which agent spent it: a fast-tier agent writing a file one
 line per call, re-sending its whole context each time, is the usual culprit.
-Put `model:` on that step, tell the agent to write each file once, and set
+Put `model:` on that agent's flow line, tell the agent to write each file once, and set
 the cap at two or three times a normal run so real work never trips it.
 
 ## "over budget — nothing left to spend before this step (budget: on the … agent)"
 
 The agent's own `budget:` — the most it may spend in one run — was used up
-by its earlier steps in this run, so this one was refused before it started.
+by its earlier work in this run, so this turn was refused before it started.
 Raise the number in that agent's `agent.md`, or take it out: unset is no
 limit. The same line with `budget: in the flow file` is the flow's cap and
 lives there instead.
@@ -65,7 +65,7 @@ Settings or in the file, or remove the line.
 
 The agent reached for a path outside its project — `/tmp/something`, an
 absolute path, a checkout a tool made — and was refused. The message names
-the path it probably meant. It costs a turn, nothing more; if one step
+the path it probably meant. It costs a turn, nothing more; if one agent
 collects many, name the exact path in its prompt (`workspace/storage/x.md`).
 
 ## "this push is not live yet — runs in flight"
@@ -88,12 +88,12 @@ dashboard banner shows every parked run across projects regardless.
 
 ## It ran on the wrong model
 
-`model:` resolves nearest-wins: the step, then the flow, then the agent. A
-flow with `model: haiku` in its frontmatter runs every step on Haiku
-whatever each agent says. A step that still says `fast`, `default` or `max`
+`model:` resolves nearest-wins: the flow line, then the flow, then the agent. A
+flow with `model: haiku` in its frontmatter runs every agent on Haiku
+whatever each agent says. A file that still says `fast`, `default` or `max`
 fails before it starts: those words are no longer model names — write
 `haiku`, `sonnet` or `opus`. The run trace names which level won
-(`model: haiku — flow`). Put `model:` on the step to lift one.
+(`model: haiku — flow`). Put `model:` on the agent's flow line to lift one.
 
 ## The schedule fired more often than it should
 
@@ -107,7 +107,7 @@ The install has no `FOLDRUN_PUBLIC_URL`, or it points at an address that no
 longer resolves. The worker logs why, once. Set it to the origin people
 actually reach the install on.
 
-## A step's file never appeared in Storage
+## An agent's file never appeared in Storage
 
 The agent wrote to `outputs/` (the run's scratch, archived with the run) or
 to a path relative to somewhere it was not. Deliverables go to
@@ -151,7 +151,7 @@ use a CSS selector for it.
 The cap is on what the model sees, not on what was kept. `mode: markdown`
 writes all of it to `outputs/page.md`, `meta` to `outputs/meta.json`,
 `table` to `outputs/tables.json`, `network` to `outputs/network.json`, an
-`extract` step to `outputs/extracted.json` — the truncation line names the
-file. Read the file in the next step, or narrow the call: `wait_for` a
+`extract` in `steps:` to `outputs/extracted.json` — the truncation line names the
+file. Read the file with the next agent, or narrow the call: `wait_for` a
 specific section, `block="image,font,media"` so the page is text, or an
-`extract` step whose rows are exactly what you wanted.
+`extract` whose rows are exactly what you wanted.

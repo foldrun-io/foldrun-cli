@@ -1,4 +1,4 @@
-// `foldrun flow dup-step` — the canvas's Duplicate, from a terminal. Pins:
+// `foldrun flow dup` — the canvas's Duplicate, from a terminal. Pins:
 // the bytes are core's duplicateStep (copy under the original, same group,
 // marker and options kept); additive, so no --yes; --dry-run writes
 // nothing; --to sends the canvas's PATCH { edit: { op: "duplicate" } }.
@@ -52,7 +52,7 @@ const flowOf = (ws: string) => fs.readFileSync(path.join(ws, "flows/morning.md")
 
 test("by agent name: core's bytes, the copy beside the original with its marker and options; no --yes needed", () => {
   const { root, ws } = desk();
-  const r = run(root, "flow", "dup-step", "morning", "--step", "writer");
+  const r = run(root, "flow", "dup", "morning", "--at", "writer");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(flowOf(ws), duplicateStep(FLOW, 1));
   assert.match(flowOf(ws), /(2!\. \[\[writer\]\] — draft the brief\n   retry: 2\n){2}3\./);
@@ -62,7 +62,7 @@ test("by agent name: core's bytes, the copy beside the original with its marker 
 
 test("--dry-run shows the diff and writes nothing", () => {
   const { root, ws } = desk();
-  const dry = run(root, "flow", "dup-step", "morning", "--step", "3", "--dry-run");
+  const dry = run(root, "flow", "dup", "morning", "--at", "3", "--dry-run");
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /\+ 3\. \[\[watchdog\]\]/);
   assert.match(dry.stdout, /--dry-run: nothing written/);
@@ -71,8 +71,8 @@ test("--dry-run shows the diff and writes nothing", () => {
 
 test("usage: which step, and a step that is not there", () => {
   const { root } = desk();
-  assert.match(run(root, "flow", "dup-step", "morning").stderr, /which step\? --step <n> or --step <agent>/);
-  assert.match(run(root, "flow", "dup-step", "morning", "--step", "9").stderr, /has no step 9/);
+  assert.match(run(root, "flow", "dup", "morning").stderr, /which step\? --at <n> or --at <agent>/);
+  assert.match(run(root, "flow", "dup", "morning", "--at", "9").stderr, /has no step 9/);
 });
 
 test("--to sends the canvas's PATCH { edit: { op: duplicate } }", async () => {
@@ -88,7 +88,7 @@ test("--to sends the canvas's PATCH { edit: { op: duplicate } }", async () => {
     "/v1/workspaces/blog-desk": () => ({ name: "blog-desk" }),
     "PATCH /v1/workspaces/blog-desk/flows/morning": () => ({ ok: true }),
   });
-  const r = await at(s.url, "flow", "dup-step", "morning", "--to", "blog-desk", "--step", "watchdog");
+  const r = await at(s.url, "flow", "dup", "morning", "--to", "blog-desk", "--at", "watchdog");
   s.close();
   assert.equal(r.code, 0, r.out);
   const patch = s.seen.find((x) => x.method === "PATCH");
