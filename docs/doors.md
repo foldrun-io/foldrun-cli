@@ -80,9 +80,9 @@ What starts a flow on its own (a schedule, a watch) is under the project's
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|
-| Start | Yes | No | `SendMessage` on a published flow (`a2a: publish: true`), text and JSON in. A2A starts a flow. To run one agent this way, give it a one-step flow (`1. [[agent]] — …`). |
+| Start | Yes | No | `SendMessage` on a published flow (`a2a: publish: true`), text and JSON in. A2A starts a flow. To run one agent this way, give it a flow of one agent (`1. [[agent]] — …`). |
 | Follow live | Yes | No | `SendStreamingMessage` and `SubscribeToTask`: server-sent events, the Task first, then the task's state and result as the stream reads them (two changes between reads arrive as the later one), closing at the end (`capabilities.streaming: true`). Access is checked again on every read: a revoked key or an unpublished flow ends the stream. |
-| Result | Yes | No | `GetTask`, or a blocking `SendMessage`: the result as an artifact (text, and JSON when the last step answers `output: json`). |
+| Result | Yes | No | `GetTask`, or a blocking `SendMessage`: the result as an artifact (text, and JSON when the last agent answers `output: json`). |
 | Cancel | Yes | No | `CancelTask` stops the run; cancelling twice is the same answer. |
 | Sent twice, one run | Yes | No | The message's `messageId`: the same message again is the same task, one run; another message under it is refused. |
 
@@ -92,7 +92,7 @@ What starts a flow on its own (a schedule, a watch) is under the project's
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|
-| Start | Yes | No | A delivery starts the flow (after its `filter:`, signature and delivery hooks) and is answered `{ runId }`. A webhook starts a flow. To run one agent this way, give it a one-step flow (`1. [[agent]] — …`). |
+| Start | Yes | No | A delivery starts the flow (after its `filter:`, signature and webhook.before hooks) and is answered `{ runId }`. A webhook starts a flow. To run one agent this way, give it a flow of one agent (`1. [[agent]] — …`). |
 | Follow live | No | No | The hook token opens nothing but the hook. Follow the run it answers with the REST stream, with an API key. |
 | Result | Yes | No | `GET …/runs/<id>` with an API key has the whole run. The flow's `notify:` can tell your URL as well: a summary and the run id, on the events it names (failed and awaiting approval unless it lists `completed`), signed when a signing secret is set (Standard Webhooks). |
 | Cancel | No | No | The hook token cannot stop a run; `POST …/runs/<id>/stop` with an API key can. |
@@ -104,7 +104,7 @@ What starts a flow on its own (a schedule, a watch) is under the project's
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|
-| Start | Yes | No | A message starts the flow, its sender, subject and text as the task, and is answered `{ runId }`. An email starts a flow. To run one agent this way, give it a one-step flow (`1. [[agent]] — …`). |
+| Start | Yes | No | A message starts the flow, its sender, subject and text as the task, and is answered `{ runId }`. An email starts a flow. To run one agent this way, give it a flow of one agent (`1. [[agent]] — …`). |
 | Follow live | No | No | Mail has no live channel back. Follow the run with the REST stream, with an API key. |
 | Result | Yes | No | `GET …/runs/<id>` with an API key has the whole run. The flow's `notify:` can tell a URL or an address too: a summary and the run id, on the events it names (failed and awaiting approval unless it lists `completed`). |
 | Cancel | No | No | Nothing in a mail can stop a run; `POST …/runs/<id>/stop` with an API key can. |

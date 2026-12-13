@@ -8,8 +8,8 @@ and no ceiling can spend in an hour what a month was meant to.
 
 | level | where | what it does when reached |
 |---|---|---|
-| **an agent, per run** | `budget: 2` in the agent's `agent.md` | the most that agent may spend in one run, across every step it takes in it — its step stops itself mid-turn at what is left, and a later step of its own in the same run is refused before it starts. Its steps running at once share what is left, as a group shares the run's: the copies of a fan-out split the cap, they are not each handed the whole of it |
-| **a run** | `budget: 6` in a flow's frontmatter | a hard cap: between groups the next group does not start; within a group each step gets an equal share of the remainder and stops itself mid-turn when it is spent — the run cannot end over the cap |
+| **an agent, per run** | `budget: 2` in the agent's `agent.md` | the most that agent may spend in one run, across every place it has in the flow — it stops itself mid-turn at what is left, and a later turn of its own in the same run is refused before it starts. Its copies running at once share what is left, as a group shares the run's: the copies of a fan-out split the cap, they are not each handed the whole of it |
+| **a run** | `budget: 6` in a flow's frontmatter | a hard cap: between groups the next group does not start; within a group each agent gets an equal share of the remainder and stops itself mid-turn when it is spent — the run cannot end over the cap |
 | **a project, over time** | `budget: 60` in the project's `AGENTS.md`, or Settings | new runs refuse until the window turns |
 | **the account, over time** | `budget: 500` in the account's `AGENTS.md`, or Settings | the same, for everything |
 
@@ -22,21 +22,21 @@ at midnight where the customer is, not at midnight UTC. The two per-run
 caps take no period — an agent has no calendar, and writing one there is a
 mistake the editor names rather than a cap it quietly keeps.
 
-When an agent's cap and the flow's both apply to one step, the tighter one
-wins, and the step's error says which line set it: `budget: in the flow
+When an agent's cap and the flow's both apply, the tighter one
+wins, and the agent's error says which line set it: `budget: in the flow
 file` or `budget: on the writer agent`.
 | **runs at once** | `concurrency: 3` in the account's `AGENTS.md`, or Settings → Policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
 | **the queue lane** | the plan's lane (`high` \| `normal` \| `low`; with [plan limits](#plan-limits) on, the plan's fast lane is `high` and every other plan's `normal`); `priority: low` in the account's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, accounts take turns, weighted by lane — high 3, normal 2, low 1: every account's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an account with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
-| **compute at once** | the plan's cores, GiB and disk (below); `compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }` in the account's `AGENTS.md`, or Settings → Policies → Governance, lowers it — and a project's and a flow's `compute:` narrow it further ([four levels](#compute-at-four-levels)) | what all the account's running steps may hold together — each step's cores, memory and disk, its `size:` class's or its own `resources:` ([agents](agents#resources--your-own-numbers)). A step that would pass it waits to start, like a full node — `room: waiting to start — 6 of this account's 8 GiB is held by its running steps…` — and starts in turn when one of the account's steps ends ([waiting for room](#waiting-for-room)). A step that **alone** is bigger than the pool, or than the plan's most for one step, fails at once with that message: no step finishing would make room. Without a plan, the install's `FOLDRUN_ACCOUNT_VCPU` / `FOLDRUN_ACCOUNT_MEMORY_GIB` / `FOLDRUN_ACCOUNT_DISK_GIB`, or no cap. Your own number can lower it, never raise it. `foldrun usage compute` shows the pool and what is held now. Enforced on the hosted platform and any k8s install; a self-hosted Docker install caps each step at its class but not the pool |
-| **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | a step whose sandbox would not fit, or whose account already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
+| **compute at once** | the plan's cores, GiB and disk (below); `compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }` in the account's `AGENTS.md`, or Settings → Policies → Governance, lowers it — and a project's and a flow's `compute:` narrow it further ([four levels](#compute-at-four-levels)) | what all the account's running sandboxes may hold together — each sandbox's cores, memory and disk, its `size:` class's or its own `resources:` ([agents](agents#resources--your-own-numbers)). An agent whose sandbox would pass it waits to start, like a full node — `room: waiting to start — 6 of this account's 8 GiB is held by its running steps…` — and starts in turn when one of the account's sandboxes ends ([waiting for room](#waiting-for-room)). A sandbox that **alone** is bigger than the pool, or than the plan's most for one sandbox, fails at once with that message: nothing finishing would make room. Without a plan, the install's `FOLDRUN_ACCOUNT_VCPU` / `FOLDRUN_ACCOUNT_MEMORY_GIB` / `FOLDRUN_ACCOUNT_DISK_GIB`, or no cap. Your own number can lower it, never raise it. `foldrun usage compute` shows the pool and what is held now. Enforced on the hosted platform and any k8s install; a self-hosted Docker install caps each sandbox at its class but not the pool |
+| **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | an agent whose sandbox would not fit, or whose account already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
 
 A cap is a literal, never an expression, so it is readable off the file. The
-run cap is hard: a step that reaches its share of the remainder is stopped
-mid-turn, so a runaway costs at most the cap, and the step's own error says
+run cap is hard: an agent that reaches its share of the remainder is stopped
+mid-turn, so a runaway costs at most the cap, and the agent's own error says
 how much of its ceiling it reached.
 
 **What counts as spent is the whole bill**, tokens and the sandbox seconds
-behind them. This matters more than it sounds: a step that calls no model —
+behind them. This matters more than it sounds: an agent's work that calls no model —
 a script looping on a page that never loads, a browser waiting for a selector
 that never appears — spends nothing in tokens and would once have been capped
 by nothing at all, while the sandbox billed by the second. The platform sets
@@ -61,23 +61,23 @@ project and by meter.
 ### Compute at four levels
 
 CPU, memory and disk are each capped at four levels (27 Oct 2026). Every
-level only narrows the one above it; a step must fit all of them.
+level only narrows the one above it; a sandbox must fit all of them.
 
 | level | where | what it caps |
 |---|---|---|
-| **account** | the plan (or the install's `FOLDRUN_ACCOUNT_*`); `compute:` in the account's `AGENTS.md`, Settings → Policies → Governance or `foldrun account set compute` lowers it | everything the account's running steps hold together |
-| **project** | `compute:` in the project's `AGENTS.md`, its Settings → Policies → Governance, or `foldrun workspace set compute … --to <ws>` | what that project's running steps hold together |
-| **run** | `compute:` in the flow, the flow's card, or `foldrun flow compute <flow> …` | what one run of the flow holds at once across its parallel steps — each run has its own |
-| **step** | the agent's `size:` or `resources: { cpu, memory, disk }`; the plan's (or install's `FOLDRUN_STEP_MAX_*`) most for one step — on foldrun's hosted platform an account without a plan, or whose plan sets none, gets the entry plan's | one step's sandbox |
+| **account** | the plan (or the install's `FOLDRUN_ACCOUNT_*`); `compute:` in the account's `AGENTS.md`, Settings → Policies → Governance or `foldrun account set compute` lowers it | everything the account's running sandboxes hold together |
+| **project** | `compute:` in the project's `AGENTS.md`, its Settings → Policies → Governance, or `foldrun workspace set compute … --to <ws>` | what that project's running sandboxes hold together |
+| **run** | `compute:` in the flow, the flow's card, or `foldrun flow compute <flow> …` | what one run of the flow holds at once across the agents working side by side — each run has its own |
+| **sandbox** | the agent's `size:` or `resources: { cpu, memory, disk }`; the plan's (or install's `FOLDRUN_STEP_MAX_*`) most for one sandbox — on foldrun's hosted platform an account without a plan, or whose plan sets none, gets the entry plan's | one agent's sandbox |
 
 ```yaml
 # AGENTS.md (the account's or a workspace's), or a flow's frontmatter
 compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }
 ```
 
-Any of the three may be left out. A step that would pass a cap waits, in
+Any of the three may be left out. A sandbox that would pass a cap waits, in
 turn, and its trail says which level holds it — `room: waiting to start —
-3 of this run's 4 vCPU is held by its running steps…`. A step that **alone**
+3 of this run's 4 vCPU is held by its running steps…`. A sandbox that **alone**
 is bigger than a level's whole cap fails at once, naming it. A project's
 figure above the account's grants nothing: the account's still applies.
 `foldrun usage compute` and `GET /v1/account/usage/compute` show every level — the
@@ -87,38 +87,38 @@ project.
 
 ### Waiting for room
 
-A step that finds no room — its run's, project's or account's pool, its
-account's most sandboxes at once, or the node's memory or disk —
-**waits; a wait never fails a step**. There
-is no time limit (until 27 Oct 2026 a step failed after 30 minutes). Only a
-step that alone is bigger than the pool or the plan's most for one step
+An agent that finds no room for its sandbox — its run's, project's or
+account's pool, its account's most sandboxes at once, or the node's memory
+or disk — **waits; a wait never fails an agent**. There
+is no time limit (until 27 Oct 2026 an agent failed after 30 minutes). Only a
+sandbox that alone is bigger than the pool or the plan's most for one sandbox
 fails, at once, because nothing finishing would make room.
 
-- **In turn.** Within an account the oldest waiting step starts first: a
-  later, smaller step never takes the gap an older, bigger one is waiting
-  for. Across accounts, the node's last room is kept for the oldest step
-  whose own account would let it start. A step's place in line is when it
+- **In turn.** Within an account the oldest waiting sandbox starts first: a
+  later, smaller one never takes the gap an older, bigger one is waiting
+  for. Across accounts, the node's last room is kept for the oldest sandbox
+  whose own account would let it start. A sandbox's place in line is when it
   first found no room, and it keeps it.
 - **In the queue, not on a worker.** After a minute of waiting
   (`FOLDRUN_ROOM_PARK_AFTER_SEC`), once nothing else of its group is
   running, the run goes back to the queue with its place and looks again
   every 20 seconds (`FOLDRUN_ROOM_RECHECK_SEC`), so waiting runs never hold
-  the workers other accounts' runs need. A step whose sibling is still
-  running waits beside it. A wait is not a try: it spends none of the
-  step's `retry:`, and a stop ends it like any other.
+  the workers other accounts' runs need. An agent whose sibling in its group is
+  still running waits beside it. A wait is not a try: it spends none of
+  its `retry:`, and a stop ends it like any other.
 - **Seen.** The run page says *Waiting for room to start*, why, and since
   when; Settings → Policies → Governance and `foldrun usage compute` list every
-  waiting step, oldest first (`waiting` in `GET /v1/account/usage/compute`).
+  waiting agent, oldest first (`waiting` in `GET /v1/account/usage/compute`).
 - **Told.** After an hour (`FOLDRUN_ROOM_ALERT_MIN`) the project's
   `notify:` hears of it once, as event `room`, with what to change: ask for
   less (`size:`, `resources:`) or allow the account more compute.
 
-- **In turn, by scope.** An older step goes first among the steps of the
-  scope that holds it back: its run's own pool among that run's steps, its
+- **In turn, by scope.** An older sandbox goes first among the sandboxes of the
+  scope that holds it back: its run's own pool among that run's, its
   project's among that project's, otherwise among all its account's —
-  so a step stuck behind a narrow pool of its own never holds back the rest.
+  so an agent stuck behind a narrow pool of its own never holds back the rest.
 
-Nothing is charged while a step waits — the meter starts when its sandbox
+Nothing is charged while an agent waits — the meter starts when its sandbox
 does. A sandbox the cluster has no node with room for yet — not enough cpu,
 memory or disk free (it says so: *no node has room for this sandbox yet*)
 — waits too, and that time is credited off the bill. So does one an
@@ -138,10 +138,10 @@ says so on the sandbox, it is refined to *Starting a machine for it* once
 one is being added, or *Shared capacity is full* when the pool is at its
 size cap; elsewhere (or where the platform may not read those words) it
 stays *Waiting for a machine with room*, whatever the reason. The run
-(`GET …/runs/<id>`, its stream and a waited `202`) carries it on the step
+(`GET …/runs/<id>`, its stream and a waited `202`) carries it on the agent
 as `placementWait: { kind, since }`, `kind` being `placement`, `machine`
-or `capacity`; a step waiting for room carries `roomWait`. A waited `202`
-gives both on every step, `null` when it is not waiting; the run and its
+or `capacity`; an agent waiting for room carries `roomWait`. A waited `202`
+gives both on every agent, `null` when it is not waiting; the run and its
 stream may leave either out, which means the same.
 
 ### How many runs may wait
@@ -197,22 +197,22 @@ does not make anyone else's wait (FOL-123). Four things hold it, in order:
   theirs, and the others' longest wait stays where it was without the flood.
 - **Runs at once** (above): an account at its number has its next run
   stepped over, not refused; it starts when one of its own ends.
-- **Compute at once** (above): a step waits to start until its account's
-  running steps leave room for it in the account's pool. This is where a
+- **Compute at once** (above): an agent waits to start until its account's
+  running sandboxes leave room for it in the account's pool. This is where a
   plan's cores, memory and disk are enforced — before a sandbox exists, so
-  a step over it waits instead of failing. It is not a Kubernetes
+  an agent over it waits instead of failing. It is not a Kubernetes
   `ResourceQuota`, on purpose: a quota refuses the pod at creation, which
-  would fail the step, and does not queue anything. It is also not as hard
-  as one: the gate is held by each worker for its own steps, so workers
-  looking at the cluster in the same moment can each start one more step
+  would fail the agent, and does not queue anything. It is also not as hard
+  as one: the gate is held by each worker for its own sandboxes, so workers
+  looking at the cluster in the same moment can each start one more sandbox
   than the pool allows; a cluster that cannot be listed is not treated as
   full; and nothing outside the gate stops the extra pods from running if
-  the cluster has the room. Each step's own limits are hard: its sandbox
+  the cluster has the room. Each sandbox's own limits are hard: it
   cannot use more cores, memory or disk than it holds.
 - **How many may wait** (above): past it, new runs are refused with a
   reason, never dropped.
 
-That is all the platform does on its own: it queues, it holds a step back,
+That is all the platform does on its own: it queues, it holds an agent back,
 it refuses a new run with a reason. It never suspends an account for its
 load — that is a person's decision (the operator's), and the account sees
 why.
@@ -331,7 +331,7 @@ foldrun's own tools are priced per use, set by the operator and listed at
 server tools (`web_search`, `web_fetch`, `web_browse`, `docs_read` on
 `/v1/messages`), the same search and fetch as routes of their own
 (`/v1/search`, `/v1/fetch`), the cloud browser for a laptop (`/v1/browse`)
-and a library's docs (`/v1/docs`); a step's own web or docs tool in a run is paid
+and a library's docs (`/v1/docs`); an agent's own web or docs tool in a run is paid
 as the run's compute instead. Extract is charged by what it read, wherever
 it runs: `/v1/extract`, a stored file's text, `foldrun_extract` on
 `/v1/messages`, an agent's `extract_text` and a run's inputs. Each call is paid from the
@@ -393,7 +393,7 @@ and one sandbox's most are those figures instead, and so is the queue lane
 (`foldrun account limits`); disk and projects waiting stay as below until
 their own limits are built:
 
-| size | compute at once | one step, at most | projects | runs waiting | queue lane |
+| size | compute at once | one sandbox, at most | projects | runs waiting | queue lane |
 |---|---|---|---|---|---|
 | **none / Starter** | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | 10 | normal |
 | **Pro** | 4 vCPU · 8 GiB · 40 GiB disk | 4 vCPU · 8 GiB · 20 GiB disk | 5 | 100 | normal |
@@ -401,19 +401,19 @@ their own limits are built:
 
 The platform's operator can raise any of these for one account.
 
-**Compute at once** is what all of an account's running steps may hold
-together, counted by the cores, memory and disk each step's sandbox is
-capped at (disk is what a step may write: its `size:` class's — 2, 8 or 20
-GiB — or its own `resources: { disk }`). **One step, at most** is the largest
-single step the size runs. A step asking for more fails at once, before it
-starts.
+**Compute at once** is what all of an account's running sandboxes may hold
+together, counted by the cores, memory and disk each sandbox is capped at
+(disk is what an agent may write: its `size:` class's — 2, 8 or 20
+GiB — or its own `resources: { disk }`). **One sandbox, at most** is the
+largest single sandbox the size runs. An agent asking for more fails at
+once, before it starts.
 
 These figures are a ceiling, not machines set aside: Max's 16 vCPU means up
-to 16 vCPU at once, on shared machines. A step that fits the figures may
+to 16 vCPU at once, on shared machines. An agent that fits the figures may
 still wait for a machine to start on; it is not charged while it waits.
 
-A step at the default size on foldrun.io (3 vCPU · 6 GiB) is bigger than
-Starter's step, so with no subscription or on Starter give each agent
+A sandbox at the default size on foldrun.io (3 vCPU · 6 GiB) is bigger than
+Starter's most, so with no subscription or on Starter give each agent
 `size: small` (or `resources:` within the figures); Pro and Max run the
 default size.
 
@@ -455,9 +455,9 @@ per-seat fee would tax the approver the safety story depends on.
 **Bring your own model key** and tokens cost no credits at all — the model
 is billed to your own provider account — so a plan then buys sandbox time
 and the platform, which is most of what a BYOK customer's credits go on.
-A step counts as BYOK when it ran on a key of the account's own (Settings →
-Models, or a `provider:` block); the run page says which credential each step
-used. On a hosted platform every customer account brings one
+An agent's work counts as BYOK when it ran on a key of the account's own
+(Settings → Models, or a `provider:` block); the run page says which
+credential each agent used. On a hosted platform every customer account brings one
 ([providers](providers.md#your-accounts-own-model-key)).
 
 **On foldrun's models** (hosted; [providers](providers.md#foldruns-models))
@@ -501,9 +501,9 @@ limited and every figure reads "not set".
 | **runs at once** | runs of the account that hold a slot together; one past it waits in the queue for one of the account's own to finish, never refused |
 | **cloud koder sessions at once** | cloud koder turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
 | **cloud browsers at once** | cloud browser calls with no run behind them (`web_browse` on `/v1/messages`, `POST /v1/browse`, koder's cloud browser) running together; one past it waits for a browser inside its start allowance, and up to two more may wait in line behind them. A browser a run opens is that run's |
-| **vCPU and memory at once** | what all the account's running steps (and code jobs) hold together, by the size each was given; a step past it [waits for room](#waiting-for-room), never fails |
-| **vCPU and memory in one sandbox** | the most one sandbox may hold; a step asking for more fails at once, naming the plan, since waiting could never make room |
-| **one run, active at most** | how long one run may be active, from when a worker first picks it up; time it spends parked — waiting for an approval, a `wait:`, or room to start once it has given its place back — is not counted; a step that waits with its sandbox open (an agent asking you mid-step) is. Past it the run is stopped as if you had stopped it: its running step's sandbox ends, nothing after it starts, and it is settled like any stopped run. The figure is fixed when the run first starts |
+| **vCPU and memory at once** | what all the account's running sandboxes (and code jobs) hold together, by the size each was given; an agent past it [waits for room](#waiting-for-room), never fails |
+| **vCPU and memory in one sandbox** | the most one sandbox may hold; an agent asking for more fails at once, naming the plan, since waiting could never make room |
+| **one run, active at most** | how long one run may be active, from when a worker first picks it up; time it spends parked — waiting for an approval, a `wait:`, or room to start once it has given its place back — is not counted; an agent that waits with its sandbox open (asking you while it works) is. Past it the run is stopped as if you had stopped it: its running agents' sandboxes end, nothing after it starts, and it is settled like any stopped run. The figure is fixed when the run first starts |
 | **API rate** | how many times the base rate the account's keys and people may call the API: the base is 300 reads and 60 writes a minute for one key or person, and three times that for the whole account; a Pro account at 3× has 900 and 180 per key. Past it, `429` with `Retry-After`, never a refusal of the work itself. API keys → API and `foldrun api version` show the minute's numbers |
 | **storage included** | the GB of stored files the plan includes (none with no plan); what is stored past it is charged by the GB-month, as [storage](#what-a-credit-buys) says, and nothing is refused |
 | **fast queue lane** | whether the account's runs take the fast lane (`high`) when slots are short, three turns to a normal lane's two ([the queue lane](#four-caps)); nothing is refused either way |
@@ -574,29 +574,29 @@ given, for as long as it held it.
 
 | meter | what it counts |
 |---|---|
-| **tokens** | model usage at cost, times a margin. **Bring your own key and the margin does not apply** — a BYOK step is billed nothing for tokens. On foldrun's models, each call at foldrun's price list, times the margin ([below](#foldruns-models)) |
-| **vCPU** | per second, the cores a step reserves while it runs |
-| **RAM** | per second, the GiB a step reserves while it runs |
-| **step disk** | per second, the GiB of disk the step may write; deleted when the step ends |
+| **tokens** | model usage at cost, times a margin. **Bring your own key and the margin does not apply** — an agent on your own key is billed nothing for tokens. On foldrun's models, each call at foldrun's price list, times the margin ([below](#foldruns-models)) |
+| **vCPU** | per second, the cores an agent's sandbox reserves while it runs |
+| **RAM** | per second, the GiB an agent's sandbox reserves while it runs |
+| **sandbox disk** | per second, the GiB of disk the agent may write; deleted when its sandbox ends |
 | **storage** | per GB-month, the files you keep between runs **over your plan's allowance**, accrued daily. Only the GB above what your plan includes are charged (the subscription: what `/v1/pricing` lists for your size — Starter 2 GB, Pro 5, Max 25, and with [plan limits](#plan-limits) on, none with no plan; the old platform plans: Free 2 GB, Starter 10, Pro 100, Scale 1 TB). It counts your projects' files and your run history, as they are now; a GB is 2^30 bytes |
 | **traffic in** | per GB (10^9 bytes) a sandbox receives from the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
 | **traffic out** | per GB (10^9 bytes) a sandbox sends to the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
-| **search and browser pods** | an account's search engine and its browser run as pods of their own. Each is charged like a step: the vCPU and GiB it holds, for the seconds it lives (idle time included, until it is let go), at the same vCPU and RAM rates; the traffic it moves is not charged. A search pod holds 0.25 vCPU and 0.75 GiB and a browser pod 1 vCPU, 3 GiB and 4 GiB of disk by default; the platform's operator sets these sizes, so the size shown is the one in force. Each pod's requests equal its limits, so you are charged for exactly what is reserved for it, at the size the pod was made with. |
-| **warm builds** | when you deploy, your project's environments (the packages an agent declares) are built ahead of its first step, in a short pod. **You pay for it**, because it is the work the first step would otherwise have done in its own sandbox: a small sandbox's vCPU and RAM, with the disk of the largest agent that uses the environment (a `size: heavy` agent's build gets a heavy sandbox's disk, so it fits), for the seconds it ran from when it was placed on a machine; what it downloads is not charged. Waiting for room is not charged. It is bounded (one build at a time, ten minutes at most) and shown as its own line, so it is never hidden in another |
+| **search and browser pods** | an account's search engine and its browser run as pods of their own. Each is charged like an agent's sandbox: the vCPU and GiB it holds, for the seconds it lives (idle time included, until it is let go), at the same vCPU and RAM rates; the traffic it moves is not charged. A search pod holds 0.25 vCPU and 0.75 GiB and a browser pod 1 vCPU, 3 GiB and 4 GiB of disk by default; the platform's operator sets these sizes, so the size shown is the one in force. Each pod's requests equal its limits, so you are charged for exactly what is reserved for it, at the size the pod was made with. |
+| **warm builds** | when you deploy, your project's environments (the packages an agent declares) are built ahead of its first run, in a short pod. **You pay for it**, because it is the work the first agent would otherwise have done in its own sandbox: a small sandbox's vCPU and RAM, with the disk of the largest agent that uses the environment (a `size: heavy` agent's build gets a heavy sandbox's disk, so it fits), for the seconds it ran from when it was placed on a machine; what it downloads is not charged. Waiting for room is not charged. It is bounded (one build at a time, ten minutes at most) and shown as its own line, so it is never hidden in another |
 
 The rates are on the Usage page's **Rates** tab, in `foldrun usage rates`,
 in `GET /v1/account/usage/rates` and, for anyone, in the public
 `GET /v1/pricing`. They are the rates charging uses, read when you look.
-A default step (2 vCPU, 2 GiB) costs about 19 credits an hour (8.5 a vCPU-hour, 1.1 a GiB-hour: priced on the worst case, a half-used on-demand machine, plus 20%). The Usage
+A default sandbox (2 vCPU, 2 GiB) costs about 19 credits an hour (8.5 a vCPU-hour, 1.1 a GiB-hour: priced on the worst case, a half-used on-demand machine, plus 20%). The Usage
 page's **Compute** tab shows each meter with its quantity, rate and credits,
-the plan fee as its own line, and what each step size costs per hour;
+the plan fee as its own line, and what each sandbox size costs per hour;
 `foldrun usage meters` prints the same. The search pods, browser pods and
 warm builds each have a line with their pod-hours, sessions and the GB they
 received and sent; storage shows the GB held now against what your plan includes.
 
-There is deliberately **no per-step fee**. Steps are sandbox-seconds, so a
-step fee would charge compute twice and punish a well-factored flow for
-having more, smaller steps. The Usage page shows every table in credits at
+There is deliberately **no fee per agent or per run**. An agent's work is
+billed in sandbox-seconds, so a fee on top would charge compute twice and
+punish a well-factored flow for calling more, smaller agents. The Usage page shows every table in credits at
 today's rates beside the meters, so a customer can read what a run will
 cost from what the last one consumed.
 
@@ -612,7 +612,7 @@ model Anthropic serves to all customers is on it, older versions included
 snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
 
 - **Metered per call**, by the platform's model gateway, from the usage the
-  provider reports — not from what a step says it spent. A call the
+  provider reports — not from what an agent says it spent. A call the
   provider refused, or that got no reply at all (the caller left while it
   waited, the connection failed), costs nothing. An Anthropic-format
   stream cut off before its last word on usage is charged what it used so
@@ -672,20 +672,20 @@ extra.
 
 ## Prompt caching
 
-Every step's model calls are cached by prefix, on the provider's side: a
+Every agent's model calls are cached by prefix, on the provider's side: a
 request whose opening bytes match one the model has seen reads the model's
 work on them instead of paying for it again. The opening is the agent's
-tools and system prompt, then the conversation so far. Each turn of a step
-re-reads what the turn before sent, and steps of the same agent share the
-same opening. Nothing has to be switched on.
+tools and system prompt, then the conversation so far. Each turn of an agent
+re-reads what the turn before sent, and the same agent's other places in the
+flow share the same opening. Nothing has to be switched on.
 
 A read from the cache is priced at a tenth of fresh input, and a write at a
-quarter more; a step's cost uses those rates, both against its `budget:` and
+quarter more; an agent's cost uses those rates, both against its `budget:` and
 on the ledger. The record keeps the counts apart (`tokens.cacheRead`,
 `tokens.cacheWrite`, see [Runs](runs#the-record)), and the run page, the
 Usage and Observe pages, `foldrun report`, `foldrun usage` and
 `foldrun observe` show the **cache hit rate**: cache reads over all input,
-counted over the steps that report the split (from 18 Oct 2026).
+counted over the agents that report the split (from 18 Oct 2026).
 
 ### How the prompt is laid out for it
 
@@ -694,12 +694,12 @@ is assembled in **layers**, the ones that never change first (from 20 Oct
 2026): the agent's prose, its locale and place, `AGENTS.md`, skills,
 knowledge, scripts, APIs, tools, secrets and the platform's rules; then
 what moves between runs — the memory index, the state files and the clock.
-The prompt is built once per step and cached as one block, so every turn
-of a step re-reads it, and so do the agent's other steps in the same run
-while it is unchanged. When an agent's memory or state changes, its next
-step writes the prompt again; across runs a day apart that costs nothing
+The prompt is built once each time an agent starts and cached as one block,
+so every turn re-reads it, and so does the same agent's next turn in the
+same run while it is unchanged. When an agent's memory or state changes, its
+next start writes the prompt again; across runs a day apart that costs nothing
 extra, since the cache has expired by then anyway. Each layer's name,
-length and hash ride on the step record as `promptLayers`.
+length and hash ride on the agent's record in the run as `promptLayers`.
 
 A **fan-out** of one agent (`each:`) starts one instance first and holds
 the rest until its first response has begun, then starts them together:
@@ -713,24 +713,24 @@ waiting copies say so on their trace (`prompt cache: waiting for the first
 On dev, 20 Oct 2026, the waiting copies of a three-way fan-out read 88% of
 their input from the cache, against 19% for the one that went first.
 
-### When a step wrote instead of read
+### When an agent wrote instead of read
 
-A step that wrote a fifth or more of its input to the cache gets a
+An agent that wrote a fifth or more of its input to the cache gets a
 **prompt cache** line on the run page and in `foldrun report`, saying why:
 `memory, clock changed since step 2` compares its layers with the same
-agent's previous step in the run; `the agent's first step in this run` is
+agent's previous turn in the run; `the agent's first step in this run` is
 the write every run pays once; `the same prompt as step 2; the entry had
 expired or was still being written` means nothing in the prompt moved —
 the gap was longer than the cache lives, or two copies raced.
 
 The cache keeps a prefix for five minutes after its last use, on every
-key and every call: koder, Claude Code, the API and steps on the platform
+key and every call: koder, Claude Code, the API and agents on the platform
 alike. An hour asked for by the caller (Claude Code and Claude Desktop ask
 for it) is sent as five minutes. A write is charged at the five-minute
 price. A low rate usually means one of:
 
 - the agent's prose changes from run to run — keep per-item data in the
-  step's instruction, not in `agent.md` or `AGENTS.md`;
+  flow line's instruction, not in `agent.md` or `AGENTS.md`;
 - re-reads further apart than the cache lives — a `wait:` or a slow
   fan-out on an API key;
 - a short agent with few turns, where there is little to re-read.
@@ -746,13 +746,13 @@ endpoints get the layered prompt and nothing else; a self-hosted model
 ## What each desk costs
 
 The Usage page's per-workspace tables are rolled up from the run records,
-which is right for step counts and pod seconds and wrong for money over
+which is right for counts of agents and pod seconds and wrong for money over
 time: run records are pruned, so a desk's cost history disappears exactly
 when it becomes interesting, and a record holds what a run consumed rather
 than what it was charged.
 
 So every charge also carries the flow it was, and that charge split across
-the agents that did the work — in proportion to what each step actually
+the agents that did the work — in proportion to what each agent actually
 consumed, normalised so the shares add up to the charge. The fixed parts of
 a bill are spread the same way, which is the ordinary treatment and the only
 one where a column of shares equals the invoice.
@@ -764,15 +764,15 @@ quietly dropped: a breakdown that does not add up is worse than one that
 admits what it cannot place. `GET /v1/account/usage/history?days=` is the same
 thing as JSON.
 
-Inside one run, each step has its own money too (4 Dec 2026): on the run's
+Inside one run, each agent has its own money too (4 Dec 2026): on the run's
 page, in `foldrun report <run-id>`, and as `estimatedUsd` and `chargedUsd` on
-each step of `GET /v1/workspaces/<ws>/runs/<id>`. A step's estimate is its own
+each entry of `steps` (one per agent) in `GET /v1/workspaces/<ws>/runs/<id>`. An agent's estimate is its own
 calls to foldrun's models and tools as the door metered them (every retry,
 and the attempt still going) plus its share of the run's compute; once the
 run is settled, its charge is its calls' share of each "foldrun's models"
 line (wallet and plan credit apart; a waived line gives nothing) and its
 share of the run's own line. So "where did this run's money go" — the
-fixer's fourth try, the checkers it started — is read off the steps, not
+fixer's fourth try, the checkers it started — is read off the agents, not
 guessed from token counts.
 
 ## The Billing section
@@ -822,7 +822,7 @@ the balance, not billed by Stripe.
 file with the account's projects, members, an index of every run and the
 whole ledger (`GET /v1/account/export`). The same place holds **Close
 account**: type the account's name and it is suspended at once — no new
-runs, schedules stop firing, its gateway keys are refused and the steps
+runs, schedules stop firing, its gateway keys are refused and the agents
 already running can no longer call a model, a tool or the network — while the platform team settles the last
 invoice and any refund. Nothing is deleted by the request itself; people can
 still sign in and take the copy.
@@ -957,5 +957,5 @@ refused one is work that will not).
 
 ## On your machine
 
-None of this meters. `budget:` still caps a run and every step's cost is on
+None of this meters. `budget:` still caps a run and every agent's cost is on
 its record — the model bill is yours, paid to your provider directly.

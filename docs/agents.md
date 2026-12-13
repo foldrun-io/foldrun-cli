@@ -34,7 +34,7 @@ and new posts. Write the digest to outputs/digest.md.
 ### Who owns it, and whether anyone still uses it
 
 `owner:` names the person who answers for the agent. The agent list shows it
-beside **last run** — when its latest step started — so an agent nobody has
+beside **last run** — when it last started work in a run — so an agent nobody has
 used in months is visible, and `alerts: stale_days` in `AGENTS.md` tells
 `notify:` about one ([Notifications](notifications#thresholds-alerts)).
 An idle agent still holds every tool and secret it was granted: retire it
@@ -71,17 +71,17 @@ refused. See [The four jobs](four-jobs).
 |---|---|---|
 | `model` | `fable` \| `opus` \| `sonnet` \| `haiku`, a pinned version (`opus-5.5`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a family name is **that family's latest**, so agents don't rot when a new model ships; a version pins one. Unset is `sonnet`. The old words `fast`, `default` and `max` are no longer model names: `foldrun check` and the deploy refuse them and name the family to write (`haiku`, `sonnet`, `opus`); a project already stored with one keeps running on that family, and the run's trail says which to write |
 | `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. Unset leaves the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
-| `max_output_tokens` | a whole number, 1 to 1048576 | the longest one model reply may be, in tokens — on every provider, each under its own name. Lower keeps replies short, cheap and quick; higher lets an agent that writes long documents finish one in a reply. A flow or a step may set its own. On [foldrun's models](providers#foldruns-models) the price list's ceiling for the model applies too (the lower wins; above it is a [check warning](checks#config-output-fitted)); unset there is the ceiling, and elsewhere the runtime's default |
-| `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud steps. In a `foldrun code` session, `/model second` sets it and the tools in one save |
-| `budget` | a number in USD | the most this agent may spend in **one run**, across every step it takes in it. Its step stops mid-turn at what is left; a later step of its own in the same run is refused before it starts. Unset is no limit. Per run only — a cap over a day, week or month belongs in `AGENTS.md` |
+| `max_output_tokens` | a whole number, 1 to 1048576 | the longest one model reply may be, in tokens — on every provider, each under its own name. Lower keeps replies short, cheap and quick; higher lets an agent that writes long documents finish one in a reply. A flow or a flow line may set its own. On [foldrun's models](providers#foldruns-models) the price list's ceiling for the model applies too (the lower wins; above it is a [check warning](checks#config-output-fitted)); unset there is the ceiling, and elsewhere the runtime's default |
+| `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud runs. In a `foldrun code` session, `/model second` sets it and the tools in one save |
+| `budget` | a number in USD | the most this agent may spend in **one run**, across every place it has in the flow. It stops mid-turn at what is left; a later turn of its own in the same run is refused before it starts. Unset is no limit. Per run only — a cap over a day, week or month belongs in `AGENTS.md` |
 
 The two are orthogonal — the model is which brain, effort is how long it
 thinks — and `haiku` + `effort: max` is a real pairing: the cheap model, told
 to take its time.
 
-Match the model to the work, not to the importance of the desk. A step that
-orders findings other steps produced is a `haiku` step even when its output is
-the point of the week; a step that weighs two arguments and picks one is not.
+Match the model to the work, not to the importance of the desk. An agent that
+orders findings other agents produced is a `haiku` agent even when its output is
+the point of the week; one that weighs two arguments and picks one is not.
 
 ## What it may do
 
@@ -94,12 +94,12 @@ the point of the week; a step that weighs two arguments and picks one is not.
 | `subagents` | colleagues it may delegate a whole job to — own context, own tools, never more than its own ([below](#delegating-to-a-sub-agent)) |
 | `sandbox` | `own` \| `parent` (default) — delegated to as a sub-agent, run each job in a sandbox of its own, with its own tools, secrets and network ([below](#isolated-sub-agents-sandbox-own)). In a `.claude/agents/<name>.md` that is a sub-agent of a `foldrun code` session on your computer it means the same: its own sandbox on a private copy of the folder, its changes back as one patch you are asked about ([CLI](cli), `/setup agents`) |
 | `scripts` | programs in `scripts/`, each becoming a callable tool |
-| `hooks` | your own code at every tool call, step start and step end — refuse, rewrite, add context — the same on every model ([Hooks](hooks)). Also in a project's or the account's `AGENTS.md` for every agent under it |
+| `hooks` | your own code at every tool call, and when the agent starts and ends — refuse, rewrite, add context — the same on every model ([Hooks](hooks)). Also in a project's or the account's `AGENTS.md` for every agent under it |
 | `apis` | an HTTP API declared inline, as one tool |
 | `mcpServers` | an MCP server declared inline. The same block in a `.claude/agents/<name>.md` also holds when that file is a sub-agent of a `foldrun code` session on your computer: the server is the sub-agent's own, started for its job with your yes ([CLI](cli), `/setup agents`) |
 | `remotes` | outside agents it may call over A2A — `[{name, card, secret?, description?}]`: the four `a2a_*` tools, and each card's own site added to its network ([below](#calling-an-outside-agent-remotes)) |
-| `secrets` | vault entries its tools may use — names only, never values. The names the step's own model process reads (every `ANTHROPIC_*` and `CLAUDE_*` name, `CLAUDECODE`, the `OTEL_*` exporters, `BETA_TRACING_ENDPOINT`, `AWS_BEARER_TOKEN_BEDROCK`, `VERTEX_REGION_*`, `MAX_THINKING_TOKENS`, the prompt-caching, tool-search and telemetry switches, `API_TIMEOUT_MS`, and `FOLDRUN_MODEL_KEY`) never replace the model's own settings, and `foldrun check` warns: script and API tools and `verify:` get the declared value under that name, but the agent's own shell sees the model's — give it another name (`MY_ANTHROPIC_KEY`), or run the model on it with `provider:` |
-| `limits` | the most calls one step may make — per tool, per web action, or in all: `limits: {web.search: 40, crm: 20, calls: 300, repeat: 5}` (`repeat`: the same call with the same input). A call past a limit is refused, never run; every step has `calls: 1000, repeat: 25` unless set, and one refused 20 times is stopped ([Tools](tools#limits--how-many-calls-a-step-may-make)) |
+| `secrets` | vault entries its tools may use — names only, never values. The names the agent's own model process reads (every `ANTHROPIC_*` and `CLAUDE_*` name, `CLAUDECODE`, the `OTEL_*` exporters, `BETA_TRACING_ENDPOINT`, `AWS_BEARER_TOKEN_BEDROCK`, `VERTEX_REGION_*`, `MAX_THINKING_TOKENS`, the prompt-caching, tool-search and telemetry switches, `API_TIMEOUT_MS`, and `FOLDRUN_MODEL_KEY`) never replace the model's own settings, and `foldrun check` warns: script and API tools and `verify:` get the declared value under that name, but the agent's own shell sees the model's — give it another name (`MY_ANTHROPIC_KEY`), or run the model on it with `provider:` |
+| `limits` | the most calls the agent may make each time it works in a run — per tool, per web action, or in all: `limits: {web.search: 40, crm: 20, calls: 300, repeat: 5}` (`repeat`: the same call with the same input). A call past a limit is refused, never run; every agent has `calls: 1000, repeat: 25` unless set, and one refused 20 times is stopped ([Tools](tools#limits--how-many-calls-an-agent-may-make)) |
 | `network` | which sites its sandbox may reach: `open`, `trusted` or `none`, or a list of sites added to the trusted list — `network: [api.hubapi.com]`. Unset, an agent that may fetch or browse the web is `open` and every other `trusted`. Also in a project's or the account's `AGENTS.md` ([Network](network)) |
 | `permissionMode` | `plan` makes the run read-only, whatever else was granted |
 | `web` | the `web` tool's settings: `actions:` — which of its eight it may use (all when absent) — and who does each, `web: {search: brave, fetch: jina, browse: browserbase, crawl: firecrawl}`, with the key named in the vault. Unset is foldrun's own. `search:` also takes a block of the own engine's settings — engines, categories, safesearch, plugins ([Tools](tools#tuning-the-accounts-own-engine)); `browse:` a block of the browser's ([below](#webbrowse--which-browser-and-how-it-presents-itself)), and `browse:` alone cascades from `AGENTS.md`. The providers and their keys: [Tools](tools#reaching-the-web). A per-action key outside the block is not read — `check` errors on it |
@@ -114,16 +114,16 @@ their other model in `second_model:`). The gallery adds `docs` and `video`
 | **Web** | `web` | eight actions — search, fetch, browse, crawl, map, extract, answer, monitor | one per action under `web:` — unset is ours |
 | **Files** | `read` | Read, Glob, Grep — inspect but never modify; Read shows an image (PNG, JPEG, GIF, WebP, up to 3.75 MB: a screenshot, a design, a chart) to a model that takes images, and a model that does not is told it was left out | — |
 | | `write` | Read, Write, Edit, Glob, Grep. Edit's `edits` makes one change across files — a rename and its callers — as a list of `{file_path, old_string, new_string, replace_all?}`, up to 50: every file must have been Read and be unchanged since, every match and the syntax check pass before anything is written, and a failed write puts back the files already written. All applied, or none | — |
-| | `text` | `extract_text(path, lang?, ocr?, save?)` — a file it can reach as text: images and scanned PDFs (Persian and English OCR), text PDFs, DOCX, PPTX, XLSX, EPUB, HTML, and the speech in audio and video, read by foldrun's own extraction service ([Files to text](extract)). `lang` is `fa`, `en` or `auto` (default); `save: true` also writes `<path>.txt` beside the file (or under `outputs/` where it cannot write, or where that file already exists — it never overwrites). Text over 200 KB returns its start; `save: true` keeps all of it in the file (a second call is answered from the cache); files over 200 MB are refused; a long recording may take minutes. Platform runs only — on `foldrun run` it says so and sends nothing. Named `text`, not `extract`, because `extract` is one of `web`'s actions. Platform limits: files up to the install's extraction limit (100 MB by default), 30 files a minute per step, 3 extractions at once per account (shared with the dashboard and API) — past one the tool says when to try again; the same file with the same options is answered from the account's earlier result. `limits: {text: 20}` caps it per step | — |
-| | `symbols` | `symbols(action, file_path, line, symbol?, column?)` — where a name is defined (`definition`) or every place it is used (`references`), by a language server: TypeScript and JavaScript, Python, Go. It follows imports and types as the compiler does, which a text search cannot. The server runs in the step's own sandbox, is installed there on its first call (some seconds), and shows only files the file tools may read. The same tool is `Symbols` in `foldrun code` |
-| **Code** | `code` | Bash — runs anything in the sandbox: Python and Node (packages via `runtime:`), Debian programs (`runtime: system:`), or a binary you ship. `run_in_background: true` starts a server, a watcher or a long build and answers with a job id (`b1`); Bash with `job:` alone then reads what it printed since, `stdin:` writes whole lines to its input (each checked as a command is), `wait:` waits up to that many ms for it to finish and `stop: true` ends it and all it started. At most 8 at once; they end with the step | — |
+| | `text` | `extract_text(path, lang?, ocr?, save?)` — a file it can reach as text: images and scanned PDFs (Persian and English OCR), text PDFs, DOCX, PPTX, XLSX, EPUB, HTML, and the speech in audio and video, read by foldrun's own extraction service ([Files to text](extract)). `lang` is `fa`, `en` or `auto` (default); `save: true` also writes `<path>.txt` beside the file (or under `outputs/` where it cannot write, or where that file already exists — it never overwrites). Text over 200 KB returns its start; `save: true` keeps all of it in the file (a second call is answered from the cache); files over 200 MB are refused; a long recording may take minutes. Platform runs only — on `foldrun run` it says so and sends nothing. Named `text`, not `extract`, because `extract` is one of `web`'s actions. Platform limits: files up to the install's extraction limit (100 MB by default), 30 files a minute per agent in a run, 3 extractions at once per account (shared with the dashboard and API) — past one the tool says when to try again; the same file with the same options is answered from the account's earlier result. `limits: {text: 20}` caps it each time the agent works in a run | — |
+| | `symbols` | `symbols(action, file_path, line, symbol?, column?)` — where a name is defined (`definition`) or every place it is used (`references`), by a language server: TypeScript and JavaScript, Python, Go. It follows imports and types as the compiler does, which a text search cannot. The server runs in the agent's own sandbox, is installed there on its first call (some seconds), and shows only files the file tools may read. The same tool is `Symbols` in `foldrun code` |
+| **Code** | `code` | Bash — runs anything in the sandbox: Python and Node (packages via `runtime:`), Debian programs (`runtime: system:`), or a binary you ship. `run_in_background: true` starts a server, a watcher or a long build and answers with a job id (`b1`); Bash with `job:` alone then reads what it printed since, `stdin:` writes whole lines to its input (each checked as a command is), `wait:` waits up to that many ms for it to finish and `stop: true` ends it and all it started. At most 8 at once; they end when the agent's work ends | — |
 | **Memory** | `search` | `search_files(query)` over knowledge, memory, state and storage at every scope | — |
 | | `history` | `recall_runs()` and `read_run(id)` — the project's last thirty finished runs | — |
 | | `desks` | `recall_desk_runs()` and `read_desk_run(id)` — the same, across the account's *other* workspaces: ten recent runs each, named per line, up to 100 runs in all. Run records, not files: the way a digest agent reads what every desk concluded this week | — |
 | **Second opinion** | `debate` · `review` | `debate(topic, position?, context?)` — another provider's model argues an idea back; `review(diff | diff_path, paths?, instructions?)` — it reviews a change and lists what is wrong. Answered by `second_model:` ([below](#a-second-opinion-debate-and-review)) | the model in `second_model:` |
-| **People** | `ask` | `ask_person(question, options?)` — asks the person running the desk mid-step and waits for the answer ([below](#asking-a-person-mid-step)) | — |
-| | `peers` | `peers_list()` and `peers_message(to, text)` — the other steps running beside it in its parallel group, and a message to one of them (or all), which reaches that agent after its next tool call ([below](#asking-a-colleague-beside-you)) | — |
-| **Installing** | `install` — every agent has it | `install(manager, packages)` — installs a missing program or library mid-step: Debian packages (`apt`), Python (`pip`), Node (`npm`) ([below](#installing-what-a-step-needs)) | `disallowedTools: [install]` removes it |
+| **People** | `ask` | `ask_person(question, options?)` — asks the person running the desk while it works and waits for the answer ([below](#asking-a-person-while-it-works)) | — |
+| | `peers` | `peers_list()` and `peers_message(to, text)` — the other agents running beside it in its parallel group, and a message to one of them (or all), which reaches that agent after its next tool call ([below](#asking-a-colleague-beside-you)) | — |
+| **Installing** | `install` — every agent has it | `install(manager, packages)` — installs a missing program or library while it works: Debian packages (`apt`), Python (`pip`), Node (`npm`) ([below](#installing-what-an-agent-needs)) | `disallowedTools: [install]` removes it |
 | **Colleagues** | `agents:` · `subagents:` | not in `tools:` — their own fields: consult a colleague for an answer, or delegate a job to one that works with its own tools ([consult](#consulting-colleagues), [delegate](#delegating-to-a-sub-agent)) | — |
 
 ### A second opinion: `debate` and `review`
@@ -145,27 +145,27 @@ second_model: openai/gpt-5.5
 - **What leaves.** Only what the agent puts in the call, and all of it:
   for `debate` the topic, its position and any context it adds; for
   `review` the diff, the whole contents of each file it attaches, and its
-  instructions. In a cloud step `review` may name files instead of pasting
+  instructions. In a cloud run `review` may name files instead of pasting
   them (`diff_path`, `paths`): they are read in the sandbox, under the same
   rules as the file tools. Nothing is attached for it: not the conversation, not the
   agent's instructions, not the project's files it did not include. It all
   goes to the provider in `second_model:`.
 - **What it costs.** That model's tokens, at its listed price, on the same
   meter as every model call: your plan's allowance, then the wallet. No
-  separate charge. In a cloud step each call is on the run's record with
+  separate charge. In a cloud run each call is on the run's record with
   its cost, and counts against the flow's `budget:` and the agent's: a call
-  that could cost more than the step has left is refused before it is sent.
-  A step asks one at a time; a second call while one is still out is
-  refused, and asked again once the first answers. A step that is retried
+  that could cost more than the agent has left is refused before it is sent.
+  An agent asks one at a time; a second call while one is still out is
+  refused, and asked again once the first answers. An agent that is retried
   after a debate or review answered (a busy or refused model) is not run
   again, so the second opinion is never paid for twice.
 - **Where it works.** In `foldrun code` on your computer, on
   [foldrun's models](providers#foldruns-models) (on your own model key there
-  is no second opinion there), and in cloud steps, whichever key the step's
+  is no second opinion there), and in cloud runs, whichever key the agent's
   own model is on, as long as foldrun can tell which provider that is (a
   `provider/model` name, or foldrun's models); when it cannot, or it is the
-  `second_model:`'s own provider, the step runs without them and says why.
-  A step that falls back to its `fallback:` provider runs that attempt
+  `second_model:`'s own provider, the agent runs without them and says why.
+  An agent that falls back to its `fallback:` provider runs that attempt
   without them. A local `foldrun run` has no platform to ask: the tools
   say so and send nothing. Only the agent that lists them has them: a
   colleague it consults, a `verify: judge:`, a sub-agent that does not
@@ -184,15 +184,15 @@ second_model: openai/gpt-5.5
 The same tools are on `/v1/messages` for your own app
 ([API usage](api-usage#server-tool-a-second-opinion-from-another-providers-model)).
 
-### Asking a person mid-step
+### Asking a person while it works
 
-**Ask before the step when you can.** A question you know before the work
-starts goes on the flow step as `ask: <question>`: the run parks with no
+**Ask before the agent starts when you can.** A question you know before the work
+starts goes on the agent's flow line as `ask: <question>`: the run parks with no
 sandbox until someone answers, costs nothing while it waits, and the answer
-reaches the step's prompt. `ask_person` is for the rare question that only
+reaches the agent's prompt. `ask_person` is for the rare question that only
 comes up halfway through the work, and its wait is paid (below);
 `foldrun check` warns (`config/ask-paid-wait`) about an agent that may wait
-long that way with no step asking first.
+long that way with no `ask:` on its flow line first.
 
 `tools: [ask]` gives the agent `ask_person`. It posts a question — with up to
 ten `options` when the answer is one of a few — and waits. The question shows
@@ -200,7 +200,7 @@ on the run page, in the dashboard's banner, in `foldrun approvals`, and goes
 wherever the project's `notify:` sends approvals. A person answers with a
 click, a sentence, `foldrun answer <run-id> "…"` or `POST
 …/runs/<id>/answer`; the agent gets the answer within a second or two and
-carries on in the same step. Nobody answering in time is an answer too: the
+carries on where it was. Nobody answering in time is an answer too: the
 agent is told to decide if that is safe, or stop and reply BLOCKED.
 
 ```yaml
@@ -209,25 +209,25 @@ ask:
   timeout: 2h        # how long it may wait — default 30m, at most 24h
 ```
 
-**It costs while it waits.** The step's sandbox stays up, so the wait is
-charged as the step's seconds like any other. A wait does not use up the
-step's `timeout:` (the work does), but it is capped: all the waits of one
-step, every question and every retry of it, share one allowance — the step's
-`timeout:`, or 30 minutes without one. A question waits its `ask.timeout` or
+**It costs while it waits.** The agent's sandbox stays up, so the wait is
+charged as the agent's seconds like any other. A wait does not use up the
+agent's `timeout:` (the work does), but it is capped: all the waits of one
+agent's work in a run, every question and every retry of it, share one
+allowance — the `timeout:` on its flow line, or 30 minutes without one. A question waits its `ask.timeout` or
 what is left of that, whichever is less; once it is used up, a new question
 gets the "nobody answered" outcome at once. The run page says what is left
 when a question opens ("up to N min of paid waiting left for this step"), and
-a step asks at most three questions per try. A step's `ask:` and an approval
+an agent asks at most three questions per try. An `ask:` on the flow line and an approval
 gate (`!`) park the run and cost nothing while parked — use `ask_person` for a
-question that only comes up halfway through, the step's `ask:` for one you
-know about before the step.
+question that only comes up halfway through, the flow line's `ask:` for one you
+know about before the agent starts.
 
-**Messages into a running step.** On the platform, a person can also say
+**Messages into a running agent.** On the platform, a person can also say
 something to any running agent — the run page's box, `foldrun message
 <run-id> "…"`, or `POST …/runs/<id>/message`. It reaches the model after its
-next tool call, as context; it never changes the step's tools or what it may
+next tool call, as context; it never changes the agent's tools or what it may
 do. A model writing without calling tools hears it at the next call it makes.
-Every question, answer and delivered message is on the step's trace and its
+Every question, answer and delivered message is on the agent's trace and its
 record. A local `foldrun run` has no inbox; there `ask_person` asks on the
 terminal when there is one. A `foldrun code` session on this computer gives its agent
 the same `ask_person`: the question is shown at the keyboard, the choices as a
@@ -237,41 +237,41 @@ sub-agent, it is refused and the agent is told to decide or say what it needs.
 
 ### Asking a colleague beside you
 
-`tools: [peers]` gives the agent `peers_list` and `peers_message`. Steps that
+`tools: [peers]` gives the agent `peers_list` and `peers_message`. Agents that
 share a number in a flow run in parallel, and until this they ran blind to
 each other: a writer that needed the image-maker's file name guessed it, and
 an image-maker that found the plan's subject unusable had no one to tell.
-Now a step can ask the colleague beside it for what it has, in the moment,
+Now an agent can ask the colleague beside it for what it has, in the moment,
 instead of guessing, failing, or stopping for a person.
 
 ```yaml
 tools: [read, write, peers]
 ```
 
-`peers_list()` names the other steps of the group — each agent, its step
-number and the first line of its instruction — as they were when the group
+`peers_list()` names the other agents of the group — each agent, its
+number in the flow and the first line of its instruction — as they were when the group
 launched. `peers_message(to, text)` leaves a message in that colleague's own
 inbox, the same inbox a person's message uses, signed with the sender's
 agent name; `to: all` reaches every sibling. It reaches the colleague after
 its next tool call, as context, and the colleague answers the same way, so
 nothing waits: the sender keeps working and reads what arrives after its own
 next call. A message is a request or a fact, never a hand-over — the
-receiving step's tools and instruction do not change. A model writing
+receiving agent's tools and instruction do not change. A model writing
 without calling tools hears a message at the next call it makes; a sibling
 that has already finished reads nothing, and the sender is told nobody
 received it.
 
-The prompt tells the agent who runs beside it this run, so a step that
+The prompt tells the agent who runs beside it this run, so an agent that
 happens to run alone knows not to wait for anyone. Each colleague has an
-address, `agent#step` (the step as the flow numbers it), and a message is
+address, `agent#step` (the agent's name and its number in the flow), and a message is
 signed with the sender's; a fan-out's instances share one agent name, so the
 bare name reaches every instance and the address reaches one. A sibling
-without `peers` of its own still receives: the inbox is every step's, only
+without `peers` of its own still receives: the inbox is every agent's, only
 the sending is the tool's.
 
-Every message, sent or received, is on the step's trace and on its record
+Every message, sent or received, is on the agent's trace and on its record
 (`messages`, with `from` or `to`), and the run page shows the conversation
-under the step beside the person's own. A local `foldrun run` has the same
+under the agent beside the person's own. A local `foldrun run` has the same
 line between siblings, in process; only a person cannot write in there.
 
 **Retired**, still granted so a deployed agent keeps running, and each an
@@ -327,8 +327,8 @@ It gives the agent four tools:
 A slow remote is never sent the request twice. The remote's task id is kept
 (in `workspace/state/a2a/<agent>/`) before any waiting starts, so a wait that
 runs out says "still running" with the handle, and `a2a_status` picks it up —
-in the same step, a retry of it, or a later step of the same run. The same
-request asked again in a step returns its handle. A request that ended without
+in the same turn, a retry of it, or a later turn of the same agent in the
+same run. The same request asked again in a run returns its handle. A request that ended without
 success may be sent again on purpose.
 
 What it may reach and send:
@@ -337,7 +337,7 @@ What it may reach and send:
   nothing the card says does: a card whose JSON-RPC interface is at another
   origin is refused, and a redirect is never followed.
 - **The secret** is granted to the card's origin at the egress proxy, which
-  fills it on the way out; it never enters the sandbox, even for a step whose
+  fills it on the way out; it never enters the sandbox, even for an agent whose
   scripts get their secrets as values. On a laptop (`foldrun run`) it reaches
   the four tools alone: no script, shell or consulted colleague sees it. Name
   it under the agent's own `secrets:` too only if a script really needs it. A secret the vault binds to other sites
@@ -348,14 +348,14 @@ What it may reach and send:
   another organisation's system, with invisible characters removed. An agent
   with `remotes:` counts as reading untrusted content in the
   [lethal-trifecta check](checks#security-lethal-trifecta).
-- **Limits.** `limits: {a2a: 10}` caps the messages a step sends (`a2a_send`
+- **Limits.** `limits: {a2a: 10}` caps the messages an agent sends (`a2a_send`
   and `a2a_reply`); `a2a.status`, `a2a.send`, `a2a.reply` and `a2a.cancel` cap
-  each tool alone, so polling is capped apart from sending. A step sends at
+  each tool alone, so polling is capped apart from sending. An agent sends at
   most 50 messages and polls at most 600 times whatever `limits:` says.
 - **Test runs** send nothing: `a2a_send`, `a2a_reply` and `a2a_cancel` say
   what they would have sent.
 - **Retries.** An agent with `remotes:` acts outside the project, like one
-  holding an `outward: true` tool: a step that called a tool and then failed
+  holding an `outward: true` tool: an agent that called a tool and then failed
   its `verify:` or `output:` check is not run again on its own, so the work is
   not asked for twice in other words.
 
@@ -363,11 +363,11 @@ What it may reach and send:
 
 remotes: are not available to shared-sandbox sub-agents yet; give the
 sub-agent `sandbox: own` or call the remote from the parent. A sub-agent
-delegated to inside its parent's step (the default, `sandbox: parent`) never
+delegated to inside its parent's sandbox (the default, `sandbox: parent`) never
 gets the `a2a_*` tools — they are the parent's, with the parent's remotes and
-credentials — and a call to one is refused; the step's trace and the
+credentials — and a call to one is refused; the parent's trace and the
 sub-agent's prompt say so when it declares `remotes:`. A `sandbox: own`
-sub-agent runs each job as a step of its own and gets its own `remotes:`, from
+sub-agent runs each job in a sandbox of its own and gets its own `remotes:`, from
 its own file, with its own secrets and network.
 
 ## Consulting colleagues
@@ -379,7 +379,7 @@ agents:
 
 Each name becomes a `consult_<name>(question)` tool. The colleague's persona
 answers one self-contained question as a **toolless** call, inline, with the
-spend landing on the consulting step. Depth is one — consultants cannot
+spend landing on the consulting agent. Depth is one — consultants cannot
 consult further. It is deliberately weak: a consult asks a specialist what
 they think; it does not hand over the task.
 
@@ -401,30 +401,30 @@ the way Claude Code delegates), fed from the named agents' files.
 | context | its own | its own |
 | tools | none | its own `tools:`, cut to the delegating agent's |
 | gives back | one answer to one question | the result of a job, in its reply |
-| cost | on the consulting step | on the delegating step |
+| cost | on the consulting agent | on the delegating agent |
 
-What keeps it inside the step:
+What keeps it inside the parent's work:
 
 - **Never more than its parent.** A sub-agent's tools are its own `tools:`,
-  resolved as its own step's would be, then **cut to what the delegating
+  resolved as they would be if it ran on its own, then **cut to what the delegating
   agent holds** — a sub-agent with `tools: [read, code]` under a parent with
   `tools: [read]` gets `read` only. Its `disallowedTools:` apply too.
 - **Same sandbox.** Same files, same secrets and leases, the same path
   confinement and the same approval gates: the SDK runs a sub-agent's tool
-  calls through the step's own checks, and foldrun also refuses anything
+  calls through the parent's own checks, and foldrun also refuses anything
   outside the sub-agent's list there.
 - **One level deep.** A sub-agent never gets the `Agent` tool, so it cannot
   delegate again.
 - **Its `description:` is required.** The model picks a sub-agent by it; a
   sub-agent without one is not delegated to, and `foldrun check` says so.
-- **Its `model:`** is its own (remapped by the step's provider like the
-  step's); absent, it uses the step's model.
-- **One step.** Flows still decide what runs next — a sub-agent is a helper
-  inside the step that called it, never a step of its own. Its spend lands on
-  that step; the run trace shows its tool calls marked with its name, and a
+- **Its `model:`** is its own (remapped by the parent's provider like the
+  parent's); absent, it uses the parent's model.
+- **Inside the parent.** Flows still decide what runs next — a sub-agent is a helper
+  inside the agent that called it, never a place in the flow of its own. Its spend lands on
+  that agent; the run trace shows its tool calls marked with its name, and a
   `delegating to <name>` line for each job it was given.
 
-It works where the step works: `foldrun run` on your machine and a run on the
+It works wherever the parent works: `foldrun run` on your machine and a run on the
 platform alike. `foldrun check` errors on a name that is not an agent and on a
 sub-agent with no description, and warns when a sub-agent would hold none of
 its tools inside the delegating agent's.
@@ -454,14 +454,14 @@ The parent is unchanged (`subagents: [reader]`). Its model gets a
 | tools | its own, cut to the parent's | its own — the parent may hold less |
 | secrets, network, size, runtime | the parent's | its own file's |
 | gives back | its reply | its reply, and the files it changed, copied into the parent's sandbox |
-| on the run | lines in the parent's trace | a step of its own after the parent's, marked `subagentOf` |
-| cost | on the parent's step | on its own step, in the run's total |
+| on the run | lines in the parent's trace | an entry of its own after the parent's, marked `subagentOf` |
+| cost | on the parent | on its own entry, in the run's total |
 
 What holds:
 
 - **Its file decides what it holds.** Its `tools:`, `secrets:`, `network:`,
   `limits:`, `hooks:`, `runtime:`, `size:` and `model:` are read exactly as
-  for a step of its own. So a reader with `tools: [web]` and no secrets can
+  if it ran on its own flow line. So a reader with `tools: [web]` and no secrets can
   serve a writer with secrets and no web: a page that tells the reader to
   send something finds nothing to send, and the writer never read the page.
   `foldrun check` names what it holds that the parent does not
@@ -471,41 +471,41 @@ What holds:
   held the page.
 - **Files.** What it writes reaches the project when its job ends, and is
   copied into the parent's sandbox at the same paths before the reply comes
-  back — so the parent's model, its `verify: file:` and the next step all see
+  back — so the parent's model, its `verify: file:` and the next agent all see
   it. The reply lists the paths. Up to 4 MiB and 100 files a job are copied
   back; what is larger is listed as not in the parent's sandbox and reaches
-  the project for the next step only. A file the parent had already
+  the project for the next agent only. A file the parent had already
   changed in its own sandbox is not overwritten: the job's version is put
   beside it as `<name>.from-<agent><ext>`, and the reply says so. If both
-  write one path, the parent, finishing later, wins — as between two steps of
+  write one path, the parent, finishing later, wins — as between two agents of
   a parallel group.
 - **One level deep.** Its own `subagents:` are not offered to it.
-- **Bounded by its parent.** A job runs within the parent step's `timeout:`
+- **Bounded by its parent.** A job runs within the parent's `timeout:`
   and under two budgets. The sub-agent's own `budget:`: a job holds what is
   left of it while it runs, so a second job for the same agent at the same
   moment, or one after the budget is spent, is not started and comes back as
   failed. The flow's `budget:`: a job gets only what is neither spent nor held
-  by the steps and jobs running now — and a running step holds its whole
+  by the agents and jobs running now — and a running agent holds its whole
   share, so in a flow with a `budget:` a job usually finds nothing left and is
   not started. Give the sub-agent its own `budget:` and leave the flow's off,
-  or expect the job to be refused. The parent's step ends only when its jobs have. A stopped run
+  or expect the job to be refused. The parent's work ends only when its jobs have. A stopped run
   stops them.
 - **Out of memory or disk.** A job whose sandbox the platform ends for want
   of memory or disk comes back as failed, and its reply says so first: the
   size it ran at, and that anything it had already done outside still
   stands. It is not run again by itself, because its tools may already have
-  acted. When the parent hands the same sub-agent a job again in that step,
+  acted. When the parent hands the same sub-agent a job again in that run,
   the job asks for one [size](#where-it-runs) class up (small to large, large
-  to heavy), as do the jobs after it in that step; the job's record says so,
+  to heavy), as do the jobs after it in that run; the job's record says so,
   and the account's limits still decide. That is a rescue, not a setting:
   give the sub-agent the `size:` or `resources:` it needs in its own file.
 - **Needs a run.** On the platform each job starts a sandbox of its own.
-  With `foldrun run` on your machine no step has a sandbox, so a job runs in
+  With `foldrun run` on your machine no agent has a sandbox, so a job runs in
   the same process: its own context, tools and secrets, but the same files
-  and network as the step that asked — the step's trace says so. Where
-  nothing can start a job from inside a step (an install without the egress
+  and network as the agent that asked — the agent's trace says so. Where
+  nothing can start a job from inside an agent's sandbox (an install without the egress
   proxy), or nothing can stop one job's sandbox on its own (the local docker
-  executor), the tool is not offered and the step says so: a job whose parent
+  executor), the tool is not offered and the agent says so: a job whose parent
   stopped waiting must not run on. A sub-agent of `foldrun code` on your
   computer is the exception: there `sandbox: own` gets walls of its own on a
   private copy of the folder, which cannot read the folder itself, and its
@@ -535,25 +535,25 @@ figures:
 | `heavy` | 4 | 8Gi | 20Gi |
 
 These are the defaults; an install can set its own
-([environment](environment)), and the step's log says what it held.
+([environment](environment)), and the agent's log says what it held.
 
 All three are **hard ceilings**:
 
-- **Memory:** a step over it is killed, because memory is not compressible.
+- **Memory:** an agent over it is killed, because memory is not compressible.
   On a single-node host, that protects every other tenant.
-- **Cores:** CPU is capped at the class's figure, so a step cannot take the
-  whole machine from the steps beside it. When every core is busy, a bigger
+- **Cores:** CPU is capped at the class's figure, so an agent cannot take the
+  whole machine from the agents beside it. When every core is busy, a bigger
   class gets a bigger share.
-- **Disk:** a step over it is evicted rather than the node filling up.
-  This is the step's scratch space, not the account's storage: the
-  sandbox's copy of the project and whatever the step writes while it
-  runs. When the step ends, the files it changed are copied back to the
+- **Disk:** an agent over it is evicted rather than the node filling up.
+  This is the agent's scratch space, not the account's storage: the
+  sandbox's copy of the project and whatever the agent writes while it
+  runs. When the agent's work ends, the files it changed are copied back to the
   project and the sandbox, scratch space included, is deleted.
 
 Pick `small` for an agent that mostly waits on an API, `heavy` for one that
-renders a browser or holds real data. The step's `resources:` line reports CPU
+renders a browser or holds real data. The agent's `resources:` line in the run reports CPU
 busy time, **throttled** time (how long the cap held it back), and peak memory.
-A step that is throttled for much of its run wants a bigger class; one whose
+An agent that is throttled for much of its run wants a bigger class; one whose
 peak memory is a fraction of the class's figure can take a smaller one.
 
 ### `resources:` — your own numbers
@@ -565,7 +565,7 @@ the class; the rest stay the class's:
 size: large
 resources:
   cpu: 1          # cores, 0.5 to 8, in halves
-  memory: 6Gi     # 256Mi to 16Gi, in steps of 256Mi
+  memory: 6Gi     # 256Mi to 16Gi, in multiples of 256Mi
   disk: 30Gi      # whole GiB, 1Gi to 40Gi
 ```
 
@@ -574,34 +574,34 @@ Examples:
 - One core and a lot of memory, for an agent that loads a big CSV.
 - A lot of disk, for one that renders video.
 
-The figures are hard limits and what the step is billed at, exactly as for a
-class. The step's header on the run page shows what it held ("1 vCPU ·
+The figures are hard limits and what the agent is billed at, exactly as for a
+class. The agent's header on the run page shows what it held ("1 vCPU ·
 6 GiB"), with the class and your `resources:` in its tooltip.
 
 The keys are bounded and stepped the way sandbox platforms sell them, so
-steps pack onto a machine predictably. `foldrun check` reports a value
+sandboxes pack onto a machine predictably. `foldrun check` reports a value
 outside them (`config/invalid-value`); at run time that one key is dropped,
-the class's figure is used, and the step's log says so. Sizes need a unit:
+the class's figure is used, and the agent's log says so. Sizes need a unit:
 `4Gi` or `512Mi`, never a bare `4`, and not `4G` (Kubernetes reads `G` as
 decimal, Docker as binary).
 
 `resources:` may also be written inside `guardrail:` ([four jobs](four-jobs)).
-When a retry moves a step up a class after it ran out of memory or disk, each
+When a retry moves an agent up a class after it ran out of memory or disk, each
 of your figures is raised to the bigger class's, so the retry never runs
 smaller than the class it moved to.
 
-One command that grows without end does not cost the step. While a step
-runs, foldrun watches its sandbox's memory, and when it passes 90% of what
-the step holds it stops the largest command the agent started (TERM, then
-KILL), never the agent itself or its MCP servers. The step goes on: the
+One command that grows without end does not cost the agent its work. While
+an agent runs, foldrun watches its sandbox's memory, and when it passes 90%
+of what the sandbox holds it stops the largest command the agent started
+(TERM, then KILL), never the agent itself or its MCP servers. The agent goes on: the
 command's result says it was stopped, and the run's trail says why
-(`stopped <command>: the sandbox held … MiB of its … MiB`). Give the step
+(`stopped <command>: the sandbox held … MiB of its … MiB`). Give the agent
 more memory with `size:` or `resources:` when its work needs it. Each
-command may also run up to 10 minutes; a step's `timeout:` over that raises
-it to the step's own.
+command may also run up to 10 minutes; a `timeout:` over that on the agent's flow line raises
+it to that.
 
-Your account's plan may also cap what one step can hold, and how much all of
-an account's running steps hold together
+Your account's plan may also cap what one sandbox can hold, and how much all of
+an account's running sandboxes hold together
 ([budgets and billing](budgets-and-billing)).
 
 ```yaml
@@ -617,11 +617,11 @@ runtime:
 library's headers for a pip package that compiles (`libcairo2-dev`,
 `python3-dev`), a compiler (`build-essential`), `pkg-config`. They are
 installed by the run container's start-up, as root, **before** anything the
-model directs runs, and the step then runs as the unprivileged agent user as
+model directs runs, and the agent then runs as the unprivileged agent user as
 always. A name is checked against Debian's own naming rule, so it can never
-become an apt option. The first step that needs a set installs it with apt and
+become an apt option. The first sandbox that needs a set installs it with apt and
 saves the result as a snapshot in the account's runtime cache; every later
-step restores the snapshot instead, in about a second (154 packages, 432 MB:
+one restores the snapshot instead, in about a second (154 packages, 432 MB:
 30 s through apt, under 1 s from the snapshot). A snapshot belongs to the
 runner image it was built on: it is restored only onto an image whose
 installed packages are exactly the same, because the files in it were built
@@ -630,23 +630,23 @@ its Debian packages and its browsers are a base image of their own, which
 changes only when it is refreshed: once a week, and at once when a critical
 security fix is out for something in it. A release that changes only
 foldrun's own code is built on the same base, so your snapshots keep working
-after it. After a refresh, the first step that needs a set builds a new
+after it. After a refresh, the first sandbox that needs a set builds a new
 snapshot beside the old one — the run log then says
-`(apt, 30s, 1 snapshot did not fit this image)` — and every step after it
+`(apt, 30s, 1 snapshot did not fit this image)` — and every sandbox after it
 restores that one. A snapshot is also rebuilt 14 days after it was made, so
 the packages in it pick up Debian's fixes. The run log says `system packages ready: … (snapshot, 1s)` or
-`(apt, 30s)`, or fails the step with apt's own reason.
+`(apt, 30s)`, or fails the agent with apt's own reason.
 
-A snapshot is written into the account's runtime cache, which steps can
+A snapshot is written into the account's runtime cache, which agents can
 write — and it is restored as root. So it is **sealed**: the platform keeps a
-key for each account that steps never see, and a snapshot is restored only if
+key for each account that agents never see, and a snapshot is restored only if
 its seal, made with that key when the start-up built it, matches the package
-set, the image and every byte of the file. A snapshot a step rewrote, or one
-whose seal does not match, is not restored; the step installs with apt and the
+set, the image and every byte of the file. A snapshot an agent rewrote, or one
+whose seal does not match, is not restored; the sandbox installs with apt and the
 run log says why on the next line — `snapshot refused: its contents do not
 match its seal`. Even a sealed snapshot can only put package files where
 packages go (`/etc`, `/usr`, `/var`, `/opt`), never a setuid file, a device,
-or anything through a link or a folder a step could change. A package set
+or anything through a link or a folder an agent could change. A package set
 that installs a setuid program is installed with apt every time
 (`no snapshot kept: … is setuid or setgid`). On a laptop (`foldrun run` with no container) there is nothing to
 install into: the list is reported as assumed present.
@@ -664,13 +664,13 @@ A package that fails to install says why on the first line of the run log —
 `system: [build-essential]` … `` — with the installer's last lines under it.
 
 An agent's own runtime and the runtimes of the tools it grants merge into one
-environment per step, so a tool carries its own dependencies and the agent
+environment for each agent's sandbox, so a tool carries its own dependencies and the agent
 does not repeat them.
 
-The image a step runs in is small on purpose: an interpreter, `uv`, `npm`,
-and none of the world's packages — no compiler, no media tools. What a step needs arrives through
+The image an agent runs in is small on purpose: an interpreter, `uv`, `npm`,
+and none of the world's packages — no compiler, no media tools. What an agent needs arrives through
 `runtime:` — built once per distinct declaration, kept in the account's
-cache, and reused by every later step and every agent that declares the same
+cache, and reused by every later run and every agent that declares the same
 thing. The environment comes first on `PATH`, so a tool file that says
 `interpreter: python3`, a `#!/usr/bin/env python3` shebang and a bare
 `python3` in Bash all find the packages. A cached environment is checked
@@ -678,19 +678,19 @@ before it is used, and rebuilt when it no longer holds what it promised (an
 interrupted build, an image whose python changed). One nobody has used for
 30 days is pruned.
 
-Steps that need the same environment at once build it once: the others
+Agents that need the same environment at once build it once: the others
 wait. A build that fails leaves a `.failed` marker with its error for 60
-seconds, and a step waiting on it stops at once with that error instead of
-waiting out the clock. `python: false` and `node: false` mean the step wants
+seconds, and an agent waiting on it stops at once with that error instead of
+waiting out the clock. `python: false` and `node: false` mean the agent wants
 none — no environment is built for them.
 
 On a platform, a deploy builds the environments its agents need before any
-step does: `foldrun deploy` waits for them and prints each one, ready or
+agent does: `foldrun deploy` waits for them and prints each one, ready or
 failed with the installer's own error, and `foldrun runtimes` asks again
 later — as does the **Runtimes** panel on the project's overview page. A package that will not install is heard at deploy, not from the
 first scheduled run.
 
-## Installing what a step needs
+## Installing what an agent needs
 
 An agent does not have to know in advance what it will need. Every agent has
 `install`, and when a command says `ffmpeg: command not found` or a script
@@ -703,19 +703,19 @@ install(manager: "npm", packages: ["sharp"])          # Node packages
 ```
 
 What it installs is usable by its next command — on `PATH`, importable — and
-lasts for the step: the step's container, and everything installed in it, is
-destroyed when the step ends.
+lasts for the agent's work in this run: its container, and everything
+installed in it, is destroyed when that work ends.
 
 The agent is never root. A Debian package is installed by a small helper the
 container's root start-up leaves running before it drops to the agent user;
 the agent can only ask it, by name, and each name is checked against Debian's
 naming rule, so nothing but a package name reaches apt. It restores the same
-snapshots as `runtime: system:`, so a set the account's steps declare is back
+snapshots as `runtime: system:`, so a set the account's agents declare is back
 in about a second; it never saves one, because it runs beside the agent's own
-code, and only a step's start-up, before any of that code exists, seals a
+code, and only a sandbox's start-up, before any of that code exists, seals a
 snapshot. Declare a package in `runtime: system:` to have it from a snapshot.
 pip and npm packages need no root
-and are installed as the agent, into a directory of the step's own.
+and are installed as the agent, into a directory of the sandbox's own.
 
 A pip or npm package runs none of its own code on the way in. npm installs
 with `--ignore-scripts` — no `preinstall` or `postinstall` — and pip takes
@@ -723,11 +723,11 @@ built wheels only (`--only-binary :all:`), because building a source package
 runs its `setup.py`. Debian packages are different: apt runs their
 maintainer scripts as root, which is why only the start-up's helper installs
 them, and only by a checked package name from Debian's own archive. A package that exists only as source is refused with the line
-to add instead: `runtime: packages:` builds it before the step, where the
+to add instead: `runtime: packages:` builds it before the agent starts, where the
 build is declared and cached.
 
 Each install is in the run log with the line that would have it ready before
-the step starts — `install: apt ffmpeg — ready (snapshot, 1s). To have it
+the agent starts — `install: apt ffmpeg — ready (snapshot, 1s). To have it
 before the step starts: runtime: system: [ffmpeg]`. Moving it into `runtime:`
 is a speed-up, never a requirement. `disallowedTools: [install]` takes the
 tool away; `permissionMode: plan` has no `install`, being read-only. On a
@@ -753,7 +753,7 @@ A name resolves to the endpoint, its wire format and where the key goes;
 
 An agent has no clock of its own — only a **flow** runs on a schedule. Put
 `schedule:` (5-field cron, or `@hourly`/`@daily`/`@weekly`/`@monthly`) on the
-flow that runs this agent; a single-agent job is a one-step flow. A `schedule:`
+flow that runs this agent; a single-agent job is a flow of one agent. A `schedule:`
 written in an `agent.md` fires nothing, so `check` and `deploy` refuse it
 rather than let it deploy dead. See [Writing a flow](flows).
 
@@ -772,7 +772,7 @@ account AGENTS.md → FOLDRUN_TIMEZONE → UTC
 ```
 
 So an agent that must file against a US business day says so on its own file
-even when its flow runs on Sydney time. Every step's trace names the zone it
+even when its flow runs on Sydney time. Every agent's trace names the zone it
 worked to and the level that set it.
 
 Either an IANA name (`Australia/Sydney`) or a plain fixed offset —
@@ -784,7 +784,7 @@ timezone: UTC+10
 ```
 
 A value that is neither is refused by `foldrun check` and by a deploy. If one
-reaches a run anyway it never fails the step: the step falls through to the
+reaches a run anyway it never fails the agent: the agent falls through to the
 next level and says, once, what it could not read and what it used instead.
 
 ## Everything beside the file
@@ -813,13 +813,13 @@ arguments and in a shell command.
 |---|---|
 | a deliverable for a person | `workspace/storage/report.md` |
 | what the next run needs | `workspace/state/history.md` |
-| this step's scratch | `outputs/draft.md` |
+| this run's scratch | `outputs/draft.md` |
 | the account library (read-only) | `account/knowledge/prices.md` |
 
 `workspace/` resolves the same in the file tools (Read, Write, Edit, Glob,
 Grep), in Bash and the scripts it runs, in `scripts:` and folder tools, and
-in a shell `verify:` — for the length of a step the agent's folder holds a
-`workspace` link to the project root, removed when the step ends. The older
+in a shell `verify:` — while the agent works its folder holds a
+`workspace` link to the project root, removed when its work ends. The older
 `../../storage/…` reaches the same place and keeps working; `foldrun check`
 points it out as a hint, never an error.
 
@@ -828,7 +828,7 @@ anywhere else. `node workspace/tools/check/run.mjs` loads the file by its
 real path while `process.argv[1]` holds the path as typed, so the usual
 `import.meta.url === pathToFileURL(process.argv[1]).href` check was false
 and the program exited 0 having done nothing — a `verify:` that ran it
-passed on every input. Every child a step starts (Bash, a shell `verify:`,
+passed on every input. Every child an agent starts (Bash, a shell `verify:`,
 `scripts:` and folder tools, the Test button) now has `process.argv[1]`
 set to the real path when it goes through the link, by a preload in
 `NODE_OPTIONS`; nothing else about module resolution changes, and a
@@ -842,13 +842,13 @@ project. A directory a tool made outside the project — a repository it
 cloned, say — is reached only through that tool's own read or find action.
 A path outside the project is refused with a message naming the path the
 agent probably meant; the run page and the agent's Activity page count those
-refusals per step, because each one is a wasted turn and a prompt that names
+refusals for each agent in each run, because each one is a wasted turn and a prompt that names
 the exact path brings the count to zero.
 
-### Handing work to a later step
+### Handing work to a later agent
 
-A step is handed the replies of every earlier group. When the reply is a
-report a person should also read, or a list a later step must get exactly,
+An agent is handed the replies of every earlier group. When the reply is a
+report a person should also read, or a list a later agent must get exactly,
 write it to `workspace/storage/` as well — a tool that takes an `out=` path
 and tees its own output there is the reliable way, because a model asked to
 copy a long report by hand shortens it. Reply with one line saying what you
@@ -869,14 +869,14 @@ asked in English answers in English whatever the agent was told; a browser
 reports `en-US` to every page; a fetch sends no `Accept-Language`.
 `language:` is what those read. It never decides how a person is answered:
 an agent answers someone in the language they wrote in, whatever is set
-here. When a language is set, the step a person's message reaches (a turn
+here. When a language is set, the agent a person's message reaches (a turn
 of a conversation: `foldrun code`, the dashboard) gets one line ahead of
 the message, `Reply language: English (en)`, read from the message itself —
 by its letters (Persian, Arabic and Urdu by their own; a word all three
 share by the setting), then a few common words for languages written in
 Latin letters, English unless two signs say another. Code, paths and links
 do not count; an ask in so many words ("reply in Persian", "به انگلیسی
-جواب بده") wins; a message too short to tell gets no line. A later step,
+جواب بده") wins; a message too short to tell gets no line. A later agent in the flow,
 and an agent with no language set, get none. Set it and three things happen: the prompt
 gains a sentence naming the language for what the agent produces on its own, `web action=search` asks the engine in it
 (and for its region, when the tag has one), `web action=browse` reports it as the
@@ -900,7 +900,7 @@ web:
     user_agent: "Mozilla/5.0 (Macintosh; …) Chrome/153.0.0.0 Safari/537.36"
 ```
 
-`engine` is one of six: `chromium` (the default), `chrome`, `firefox`, `safari`, `lightpanda` or `obscura` — what each can do, and what `check` refuses to pair with it, is the table under [Engines](tools#engines) (a call names the same setting `browser=`); `version` picks a build (`stable`/`beta`/`dev` for Chrome, or a binary installed in the image); `live: true` keeps the page open between calls so a multi-step form can be driven one step per call; `user_agent`,
+`engine` is one of six: `chromium` (the default), `chrome`, `firefox`, `safari`, `lightpanda` or `obscura` — what each can do, and what `check` refuses to pair with it, is the table under [Engines](tools#engines) (a call names the same setting `browser=`); `version` picks a build (`stable`/`beta`/`dev` for Chrome, or a binary installed in the image); `live: true` keeps the page open between calls so a form of several pages can be driven one page per call; `user_agent`,
 `cookies` (a vault name, never the cookies), `cookie_domain`, `storage` and
 `storage_origin` (the same, for a login kept in localStorage or IndexedDB
 rather than a cookie), `device`, `locale` and `timezone` complete the picture. `headless: false`
@@ -972,7 +972,7 @@ a month — `60` — or a day or week — `60/day`, `60/week`; unset is no limit
 next one waits its turn; see [Budgets and billing](budgets-and-billing)),
 `deploy_block:` (`none`, the default, `secrets` or `security` — what the
 scanner's findings do to a deploy; see [Checks](checks#blocking-a-deploy)),
-`limits:` (per-step call limits, as defaults — the one key that merges: an
+`limits:` (call limits for each agent's work in a run, as defaults — the one key that merges: an
 agent's `limits: {web.search: 40}` overrides that key and keeps the rest),
 `web.browse:` (see above),
 `foldrun_version:` — and the body is context every agent works under.
@@ -983,5 +983,5 @@ it: an agent's `notify:` replaces the account's, it does not add to it.
 ## Checking it
 
 `foldrun check` validates all of this offline, before any model is called —
-a tool, skill or colleague that names nothing, a step that names a missing
+a tool, skill or colleague that names nothing, a flow line that names a missing
 agent, a broken script path. Run it the way you would run a typecheck.

@@ -28,16 +28,16 @@ metadata endpoint, not the platform's own API or database.
 
 **Can an agent change my website / my CRM / my repository?** Only if its
 file names a tool that can, and the reference pattern is to give that tool
-only to the step after a human gate. An agent with no tool that writes cannot
+only to the agent after a human gate. An agent with no tool that writes cannot
 write, whatever it is told.
 
 **What stops a runaway?** Three caps — per run, per project per month, per
-account per month — and the stop button, which destroys the sandbox. A
-step with no `timeout:` runs until it finishes; that is deliberate, and the
+account per month — and the stop button, which destroys the sandbox. An
+agent with no `timeout:` runs until it finishes; that is deliberate, and the
 caps are the ceiling.
 
 **How do I know what happened while I was asleep?** The run's headline: the
-first line of the last step's reply, which is the runs-list row and the
+first line of the last agent's reply, which is the runs-list row and the
 subject of the notification. Ask your agents to open with a verdict and the
 inbox becomes a status board.
 

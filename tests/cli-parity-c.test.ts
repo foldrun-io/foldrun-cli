@@ -220,16 +220,16 @@ test("source put --empty writes an empty file; an empty input without it is stil
 
 // ---- 14: several steps at once
 
-test("flow rm-step --step 2,4 deletes both in one write, with core's bytes", () => {
+test("flow rm --at 2,4 deletes both in one write, with core's bytes", () => {
   const { root, ws } = desk();
-  const r = local(root, "flow", "rm-step", "morning", "--step", "editor,2", "--yes");
+  const r = local(root, "flow", "rm", "morning", "--at", "editor,2", "--yes");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(fs.readFileSync(path.join(ws, "flows/morning.md"), "utf8"), removeStep(removeStep(FLOW, 3), 1));
   assert.match(r.stdout, /delete 2 steps/);
   for (const a of AGENTS) assert.equal(fs.readFileSync(path.join(ws, "agents", a, "agent.md"), "utf8"), agent(a));
 });
 
-test("flow rm-step --step 2,4 --to sends one PATCH { edits } highest first", async () => {
+test("flow rm --at 2,4 --to sends one PATCH { edits } highest first", async () => {
   const files: Record<string, string> = { "AGENTS.md": "---\nname: blog-desk\n---\n", "flows/morning.md": FLOW };
   for (const a of AGENTS) files[`agents/${a}/agent.md`] = agent(a);
   const s = await serve({
@@ -237,7 +237,7 @@ test("flow rm-step --step 2,4 --to sends one PATCH { edits } highest first", asy
     "/v1/workspaces/blog-desk": () => ({ name: "blog-desk" }),
     "PATCH /v1/workspaces/blog-desk/flows/morning": () => ({ ok: true }),
   });
-  const r = await at(s.url, "flow", "rm-step", "morning", "--to", "blog-desk", "--step", "2,4", "--yes");
+  const r = await at(s.url, "flow", "rm", "morning", "--to", "blog-desk", "--at", "2,4", "--yes");
   s.close();
   assert.equal(r.code, 0, r.out);
   const patches = s.seen.filter((x) => x.method === "PATCH");

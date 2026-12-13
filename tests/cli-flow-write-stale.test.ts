@@ -1,6 +1,6 @@
-// Local `flow rm-step` / `flow add` / `flow dup-step` write a text computed
+// Local `flow rm` / `flow add` / `flow dup` write a text computed
 // from the file as it was read. If the file changed after that — someone
-// edited it while rm-step waited at y/N, or an editor saved mid-check — the
+// edited it while rm waited at y/N, or an editor saved mid-check — the
 // write would silently put back the old text with the edit on top. Each
 // re-reads the file just before writing and refuses, writing nothing, when
 // it no longer reads what the edit was made from. (--to has the same guard
@@ -70,17 +70,17 @@ function atPrompt(cwd: string, args: string[], meanwhile: () => void, answer = "
   return new Promise((resolve) => child.on("close", (code) => resolve({ code, out })));
 }
 
-test("rm-step: the file changed while it waited at y/N — refused, the other edit kept", async () => {
+test("rm: the file changed while it waited at y/N — refused, the other edit kept", async () => {
   const { root, file } = desk();
-  const r = await atPrompt(root, ["flow", "rm-step", "morning", "--step", "3"], () => fs.writeFileSync(file, MOVED));
+  const r = await atPrompt(root, ["flow", "rm", "morning", "--at", "3"], () => fs.writeFileSync(file, MOVED));
   assert.notEqual(r.code, 0, r.out);
   assert.match(r.out, /flows\/morning\.md changed since it was read/);
   assert.equal(fs.readFileSync(file, "utf8"), MOVED);
 });
 
-test("rm-step: unchanged at y/N — written as before", async () => {
+test("rm: unchanged at y/N — written as before", async () => {
   const { root, file } = desk();
-  const r = await atPrompt(root, ["flow", "rm-step", "morning", "--step", "3"], () => {});
+  const r = await atPrompt(root, ["flow", "rm", "morning", "--at", "3"], () => {});
   assert.equal(r.code, 0, r.out);
   assert.equal(fs.readFileSync(file, "utf8"), removeStep(FLOW, 2));
 });
@@ -107,8 +107,8 @@ syncBuiltinESMExports();
 }
 
 for (const args of [
-  ["flow", "add", "morning", "approval", "--step", "3"],
-  ["flow", "dup-step", "morning", "--step", "3"],
+  ["flow", "add", "morning", "approval", "--at", "3"],
+  ["flow", "dup", "morning", "--at", "3"],
 ]) {
   test(`${args[1]}: the file changed after it was read — refused, the other edit kept`, () => {
     const { root, file } = desk();

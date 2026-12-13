@@ -2,8 +2,8 @@
 
 Agents are just folders. foldrun is the platform that runs them: an agent is
 a folder with an `agent.md` in it; a flow is a numbered
-list of steps; a tool is a file that says what may be called. There is no
-build step and no SDK to import — the files are the program — so the same
+list of agents to call; a tool is a file that says what may be called. There
+is nothing to build and no SDK to import — the files are the program — so the same
 folder runs on your laptop with the CLI or on the hosted platform,
 unchanged.
 
@@ -21,7 +21,7 @@ The design bets on three things:
   and what it has learned are all files you can open, diff, review and put in
   git. Nothing is hidden in a database that only the platform can read.
 - **The file decides, the model works.** A flow says who runs and in what
-  order; a model decides only what to do inside its step. There is no
+  order; a model decides only what to do inside its own work. There is no
   free-form handoff between agents, because that is where systems loop.
 - **Capability is a grant, not an instruction.** An agent can call a tool
   because its file names it. An agent that cannot write to your website has
@@ -44,6 +44,6 @@ see [Running it yourself](self-hosting).
 ## Where to go
 
 - [Getting started](getting-started) — install, make a project, run it.
-- [How it works](how-it-works) — the eight nouns and the flow grammar, in one read.
+- [How it works](how-it-works) — the five parts, the eight building blocks and the flow grammar, in one read.
 - [Projects](workspaces), [Agents](agents), [Flows](flows), [Tools](tools) — the format, field by field.
 - [Runs](runs), [Budgets and billing](budgets-and-billing), [Security](security) — what happens when it runs.

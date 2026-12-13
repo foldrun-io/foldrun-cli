@@ -5,28 +5,29 @@ wrong about what it will do, next to other people's data. Everything in its
 design follows from taking that seriously. This page is what an agent can
 and cannot do, and why.
 
-## Where a step runs
+## Where an agent runs
 
-Every step executes in its own sandbox, created for it and destroyed after
+Every agent in a run works in its own sandbox, created for it and destroyed after
 it: a hardened container on a single box, a **gVisor** pod on a cluster.
 The sandbox holds a copy of the agent's folder and nothing else — not the
-platform's filesystem, not the vault, not another project. When the step
-ends, its files copy back through a filter, and the sandbox is gone.
+platform's filesystem, not the vault, not another project. When the agent's
+work ends, its files copy back through a filter, and the sandbox is gone.
 
 Startup is under a second warm, so this is not the latency it sounds like;
 it is the boundary that lets one account's agent and another's share a
 machine.
 
-What a sandbox keeps between steps is the account's runtime cache: the
-environments its `runtime:` declares, built once and reused. Steps write it,
-so nothing in it is trusted by the part of a step's start-up that runs as
-root. That part never holds the step's environment: secrets are exported
+What a sandbox keeps from one agent's work to the next is the account's
+runtime cache: the environments its `runtime:` declares, built once and
+reused. Agents write it, so nothing in it is trusted by the part of a
+sandbox's start-up that runs as root. That part never holds the agent's
+environment: secrets are exported
 under the names their author chose, and one called `LD_PRELOAD` or `PATH`
-pointing into the cache would otherwise steer what root runs. The step's
+pointing into the cache would otherwise steer what root runs. The agent's
 variables are read by the agent user's own shell, after the drop; root gets
 only the proxy's, to install `runtime: system:` packages before that drop,
 and touches the cache only as the agent user. The package
-snapshots it restores carry a seal made with a key per account that no step
+snapshots it restores carry a seal made with a key per account that no agent
 ever holds; a snapshot that does not match its seal is not restored, and even
 a sealed one can only write package files where packages go
 ([system packages](agents#where-it-runs)).
@@ -41,12 +42,12 @@ the web) reaches the internet only through the egress proxy, which holds
 its list of sites per connection; where it is enforced
 (`network_enforce: true` in the account's or project's `AGENTS.md`, or
 `FOLDRUN_NETWORK_ENFORCE=1` on the install) its pod has no other route, and no way to the
-account's browser or search pods. A step that browses is held the same way where the
+account's browser or search pods. An agent that browses is held the same way where the
 install sets `FOLDRUN_BROWSE_ENFORCE=1`: its browser runs inside that walled pod
-([Browsing](network#browsing)); elsewhere a browsing step is not held to its list.
+([Browsing](network#browsing)); elsewhere a browsing agent is not held to its list.
 (The [browse service](network#the-browse-service), where an install runs it, sends
-such a step's eligible browse calls through the proxy from a pod outside the sandbox —
-the browser only: the step's other programs, and the calls the service does not
+such an agent's eligible browse calls through the proxy from a pod outside the sandbox —
+the browser only: the agent's other programs, and the calls the service does not
 serve, still reach sites directly.) The policy denies every private range (RFC1918) and the
 cloud metadata endpoint — the address that, on a cloud host, hands out the
 machine's own credentials. It cannot reach the platform's API, its
@@ -62,7 +63,7 @@ its labels — never by an address range, so an `ipBlock` on the pod CIDR
 admits nothing and every in-cluster rule is a selector; and a deny beats
 every allow, which is how a test run keeps every ordinary allow and loses
 the internet. Hubble records every flow and every drop, which is where a
-"why can't this step reach X" question is answered.
+"why can't this agent reach X" question is answered.
 
 What a run reaches on the internet, it reaches as itself. A tool that calls
 a third party does so with the secret the agent was granted, and nothing
@@ -78,15 +79,15 @@ with a message naming the path the agent probably meant. Three more things
 stay off limits inside the workspace: the secrets file, the run journal,
 and the generated index of a knowledge bundle.
 
-Refusals are counted per step and shown on the run page. Each one is a
+Refusals are counted per agent and shown on the run page. Each one is a
 wasted turn; a prompt that names the exact path brings the count to zero.
 
-**A run does not change its own configuration or code.** What a step
+**A run does not change its own configuration or code.** What an agent
 writes to `AGENTS.md`, `agents/`, `flows/`, `tools/`, `hooks/`, `skills/`,
 `evals/` or `scripts/` is not kept: the project keeps its own copy, and
 the run page lists each such path under "Not kept". A prompt injection
 cannot widen what later runs may do. Data comes back as before — `state/`,
-`storage/`, `memory/`, `knowledge/`. The one exception is a step a person
+`storage/`, `memory/`, `knowledge/`. The one exception is an agent a person
 approved before it ran (`!` or `approve: true`): the person read what it
 would do, so its changes to configuration and code are kept, and listed
 on the trail as "kept with approval". That is how an approved fix lands.
@@ -98,11 +99,11 @@ sees that a tool exists and calls it. Secrets are never written into a
 project, never in git, and reads of the vault return names, not values.
 
 On a cluster the value does not enter the sandbox either. The worker keeps
-it and the step sends its API and model requests through a per-step
-**egress proxy** with `${NAME}` placeholders; the proxy fills each one for
+it and the agent sends its API and model requests through an
+**egress proxy** of its own for that run with `${NAME}` placeholders; the proxy fills each one for
 the host it was granted to and forwards. A compromised script in the pod
-reads its environment and finds the name, not the key. The exception is a
-step whose script tools or Bash need the value in process (a browser seeding
+reads its environment and finds the name, not the key. The exception is an
+agent whose script tools or Bash need the value in process (a browser seeding
 cookies), which materialises its secrets into the sandbox and says so in the
 trace — unless the secret is [bound to sites](secrets#bound-to-sites): a bound
 secret never enters a sandbox, because the proxy fills it for those sites
@@ -115,11 +116,11 @@ secrets opens nothing without it.
 The egress proxy can run without that root key
 ([`FOLDRUN_EGRESS_MINIMAL_BOOT`](environment)). It is then given only what it
 uses, each derived from the root key for that one purpose: the public half
-of the key the worker signs every step's lease with, the key of the
+of the key the worker signs every agent's lease with, the key of the
 certificate authority it signs bound sites with, and the key that seals the
-identity signing keys. A lease is sealed under the step's own token, which
-the lease store never holds, so the proxy opens a step's credentials only
-when that step presents its token — and a lease nobody but the worker could
+identity signing keys. A lease is sealed under the agent's own token for that
+run, which the lease store never holds, so the proxy opens an agent's
+credentials only when that agent presents its token — and a lease nobody but the worker could
 have signed is refused.
 
 Backups are encrypted before they leave the server. The nightly archive —
@@ -128,7 +129,7 @@ are encrypted with age to a public key whose private half is not on the
 server, so a copy of the backup bucket opens nothing; the job refuses to run
 rather than ship anything unencrypted. See [Backups and restore](backups-and-restore).
 
-Wherever a step's children run on the host itself rather than in a sandbox
+Wherever an agent's child processes run on the host itself rather than in a sandbox
 — a script tool, a `verify:` shell, the model's own Bash tool on a laptop
 or the host executor, a tool test in the dashboard — they start from an
 allowlisted environment, never the platform's own: `PATH`, `HOME`, the
@@ -139,13 +140,13 @@ none of this: its environment is the boundary, assembled from the same
 rule before it starts.
 
 A run's record is scrubbed the same way its events are: a secret quoted in
-a step's reply, its conclusion or an `output: json` value is written as
+an agent's reply, its conclusion or an `output: json` value is written as
 `[redacted:NAME]`. Every hook and approval token derives from the vault's
 own key, created the first time anything asks — never from a constant.
 
 ## Capability is structural
 
-A step can do only what its agent's file grants: the tools it names, the
+An agent can do only what its file grants: the tools it names, the
 secrets it names, the colleagues it may consult. An agent with no tool that
 writes cannot write, whatever it is told or tricked into. This is the
 platform's answer to prompt injection: not a paragraph asking the model to
@@ -153,7 +154,7 @@ be careful, but a file in which the dangerous thing is absent.
 
 The pattern that follows from it, and that the reference desks use: the
 tool that *proposes* a change and the tool that *applies* it are two tools,
-and only the step after a human gate holds the second.
+and only the agent after a human gate holds the second.
 
 ### Flows published to outside agents
 
@@ -168,23 +169,23 @@ platform, by every door into the files (since 5 Nov 2026):
   history and the audit log ([accept_risk](a2a#secret-and-code-accept_risk)).
 - **Only an admin widens it.** Publishing is an admin's approval of what the
   flow's agents can reach. An editor's change that gives one of them a new
-  tool, secret, API, network, sub-agent or step, or takes a hook away, is
+  tool, secret, API, network, sub-agent or place in the flow, or takes a hook away, is
   refused; an admin's is audited
   ([details](a2a#an-editor-cannot-widen-a-published-flow)).
 
 ## Gates and the record
 
-A `!` on a step parks the run for a person, and the run cannot proceed
+A `!` on an agent's flow line parks the run for a person, and the run cannot proceed
 without a decision that is recorded — by whom, through which door, with
-what note. An emailed approve link decides **one step, once**: its token
-is bound to that step, expires (the flow's `approve_within:`, else a week),
+what note. An emailed approve link decides **one gate, once**: its token
+is bound to that agent's place in that run, expires (the flow's `approve_within:`, else a week),
 and — when the mail went to a named approver — decides as that person, so
 a forwarded link cannot walk past `approvers:`. Only a digest of a used
 token is kept, and a key rotation kills every old link. Share links are 24 random
 bytes; every failed fetch is the same 404.
 
 Every write to a project is a revision with an author; every sign-in, key
-use and role change is in the audit log; every step's tool calls, script
+use and role change is in the audit log; every agent's tool calls, script
 runs and refusals are in the run's events. A run can be reconstructed from
 its record.
 
@@ -200,7 +201,7 @@ never carry your content.
 
 | Carries | Never carries |
 |---|---|
-| ids: account, member, API key (its id, never the key), request, run, job, task, lease, pod | prompts, replies, a step's output |
+| ids: account, member, API key (its id, never the key), request, run, job, task, lease, pod | prompts, replies, an agent's output |
 | the names of your projects, flows, agents and evals | file names or contents, knowledge, memory |
 | counts, durations, bytes, dollars, HTTP status | tool or script arguments and results |
 | an error's class (`timeout`, `oom`, `disk_full`, `model_error`, `network_error`, `policy_denied`, `user_code_error`, `not_found`, `cancelled`, `platform_error`), its type, its errno or SQLSTATE, and where in **our** code it happened | an error's message or stack text, a model process's stderr, a query or its values |
@@ -219,7 +220,7 @@ It holds by construction, not by care:
 - **A second line at the collector.** The log shipper keeps a line only if
   it is such a line, and of it only those fields, each in its shape — a value
   that does not fit is deleted, not stored. It never reads the namespace where
-  steps run.
+  agents run.
 - **Tests.** A process inside the boundary tries every way to print a
   marker (an error's message, stack, name and code; a forged envelope; a
   raw write; an uncaught rejection) and the test reads the raw bytes; the
@@ -307,7 +308,7 @@ Signing in, in particular:
 
 - until a login has confirmed its email address, it can sign in and look
   around but cannot make anything that would outlast a password reset: no
-  API keys (including the one `foldrun login` makes), no two-step sign-in,
+  API keys (including the one `foldrun login` makes), no two-factor sign-in,
   no connected apps (MCP OAuth or machine clients), no team invites, no
   public file links and no webhook URLs, through the API or on a dashboard
   page (it sees that links and hooks exist, not their tokens). Files an
@@ -338,12 +339,12 @@ Signing in, in particular:
   account's mail provider must not be able to read a member's. On the hosted
   platform it fails closed when its own sender is missing; only a
   self-hosted install with no sender of its own uses the account's;
-- a password reset or change, two-step sign-in turned on or off, and a new
+- a password reset or change, two-factor sign-in turned on or off, and a new
   API key each send a notice to the person's address;
 - signing out ends the session on the server, not just in the browser;
-- changing your password or login address, or turning two-step sign-in
+- changing your password or login address, or turning two-factor sign-in
   on, signs out every other browser;
-- a two-step code works once; replacing a second factor means turning it
+- a two-factor code works once; replacing a second factor means turning it
   off first, which needs the password and a code;
 - wrong passwords are counted per account and per caller: someone failing
   as you locks out only their own address, never yours; a guesser spread
@@ -362,20 +363,20 @@ Signing in, in particular:
   confirms an address: an account whose address is not confirmed yet is
   mailed the password-reset link instead of a code, and setting a password
   there confirms it (and ends any other session on the account). The code replaces the password, not the second
-  factor: with two-step sign-in on, you are still asked for that code.
+  factor: with two-factor sign-in on, you are still asked for that code.
   Profile → Sessions shows which way each session signed in;
 - signing in with GitHub or GitLab reads only the provider's verified
   primary address and its id for you, and revokes the provider's token at
   once. An address that already has a login is linked only after you sign
   in once with the code mailed to it, in the same browser, so adding your
   address to someone else's GitHub account gets them nothing; the
-  two-step code is still asked ([Team and access](team-and-access#signing-in-with-github-or-gitlab));
+  two-factor code is still asked ([Team and access](team-and-access#signing-in-with-github-or-gitlab));
 - a passkey signs you in with your device's own lock (fingerprint, face or
   PIN) and no address typed. Add one in Profile → Passkeys; each is made for
   the site you add it on (foldrun's and CloudAgent's dashboards each have
   their own) and kept as a public key only. Every use asks the device for
   your fingerprint, face or PIN, so a passkey counts as two factors and no
-  two-step code follows it. Adding or removing one needs a sign-in in the
+  two-factor code follows it. Adding or removing one needs a sign-in in the
   last ten minutes, and each change is mailed to you. A challenge is used
   once, lives five minutes, and is answered only from the browser that asked
   for it; a passkey whose counter goes back (a copied device) is refused.
@@ -405,11 +406,11 @@ Signing in, in particular:
 - a reset link works once, even when it is opened twice at the same moment:
   the new password, the confirmed address and the end of the sessions open
   at that moment are written together or not at all. A sign-in that was
-  waiting for its two-step code when the password was reset has to start
+  waiting for its two-factor code when the password was reset has to start
   again. On an install with no database, sessions are signed cookies with no
   record to end, so a reset there does not sign out other browsers, and the
   once-only guarantee holds for one server process;
-- ten wrong two-step codes in a row pause codes from the app for up to a
+- ten wrong two-factor codes in a row pause codes from the app for up to a
   day and mail the person — a backup code still signs in, and the pause
   lifts by itself;
 - changing your login address only mails the new address a link, and the
@@ -476,8 +477,8 @@ screen. `--json` is exact too: JSON writes control characters as escapes.
 - A tool with write access to a third party — your repository, your CRM —
   is a write. Scope the credential to what the tool must do.
 - Bring-your-own-key credentials are yours; the platform stores them sealed
-  and hands them to your steps, and never sees the bill.
-- The CLI on your machine runs steps as you, in your project, unless
+  and hands them to your agents, and never sees the bill.
+- The CLI on your machine runs agents as you, in your project, unless
   `FOLDRUN_RUN_ISOLATION=container` is set. That is your laptop and your
   call. See [Running it yourself](self-hosting).
 

@@ -51,13 +51,13 @@ another's webhook flow and be accepted. Name no secret and nothing is
 signed, which is what every existing destination keeps doing. How to check
 it is under [Verifying a delivery](#verifying-a-delivery).
 
-A question an agent asks mid-step (`tools: [ask]`) goes out as
+A question an agent asks while it works (`tools: [ask]`) goes out as
 `awaiting-approval`, as a gate does, and its webhook body also carries
 `reason: "question"` and `question: { text, options, agent }`, so a receiver
 can tell the two apart and show the question. `events: [asking]` subscribes
 to questions alone, without the gates.
 
-A call a `tool.call` hook holds for a person ([hooks](hooks#ask-a-person))
+A call a `tool.before` hook holds for a person ([hooks](hooks#ask-a-person))
 goes out as `awaiting-approval` too, with `reason: "hook-approval"`, `gate`
 (the id to decide it with) and `approval: { tool, hooks, agent }`. It is a
 gate, not a question: `events: [asking]` does not receive it.
@@ -75,9 +75,9 @@ its weekly verdict. A test that fails, or parks at a gate, still sends.
 
 ## `blocked` — a run that finished but did nothing
 
-Every desk ends its last step on a verdict word: `GOOD`, `BAD`, `QUIET` or
+Every desk's last agent ends on a verdict word: `GOOD`, `BAD`, `QUIET` or
 `BLOCKED`. The platform reads that word from the run's summary and records it
-beside the status. A run can be `completed` — every step ran, nothing
+beside the status. A run can be `completed` — every agent ran, nothing
 crashed — and still be `BLOCKED`: the publisher checked, saw something
 wrong, and refused to push. That is a success of the machine and a failure
 of the work, and a green tick hid it.
@@ -144,7 +144,7 @@ charged 2,340 credits in a day", "⚠ blog-desk: daily has been running 52
 minutes". Test runs are left out.
 
 `stale_days` is about the agents rather than the runs: an agent whose latest
-step started more than that many days ago — or that has never run and whose
+work in a run started more than that many days ago — or that has never run and whose
 file has not changed in that long — is told once per idle spell, and again
 weekly while it stays idle: "blog-desk: agent fact-checker has not run in 45
 days". An agent nobody runs still holds its tools and secrets; this is the
@@ -166,10 +166,10 @@ Three watch for behaviour that is out of character rather than broken:
   new one is told: "blog-desk: agent researcher reached a site it never
   reached before — files.example.net". The first sign of a prompt injection,
   a changed tool or a moved dependency. An agent's first run only records
-  its sites. Steps whose sandbox has no egress proxy record none.
+  its sites. An agent whose sandbox has no egress proxy records none.
 
 To stop a loop rather than hear about it, see `limits: repeat` in
-[Tools](tools#limits--how-many-calls-a-step-may-make). `foldrun check` and a deploy refuse an
+[Tools](tools#limits--how-many-calls-an-agent-may-make). `foldrun check` and a deploy refuse an
 `alerts:` they cannot read (a share that is not one, an unknown key). They are
 listed with the other deliveries below.
 
@@ -198,7 +198,7 @@ destination and events simply says nothing.
 
 ## What arrives
 
-**The subject is the run's headline** — the first line of the last step's
+**The subject is the run's headline** — the first line of the last agent's
 reply — followed by its summary. Ids and costs are in the body. The subject
 is meant to be read on a phone: "BAD — 3 targets fell out of the top 20" is
 the whole message; "run-mtmv20up-oote completed" is not.
@@ -395,7 +395,7 @@ made yet is refused.
 | `failed` | a run failed; also a connection that needs reconnecting or is about to expire (a notice's body, with no `runId`) |
 | `completed` | a run finished (not a quiet flow's, nor a test run's) |
 | `blocked` | a run finished but did nothing ([above](#blocked--a-run-that-finished-but-did-nothing)) |
-| `awaiting-approval` | a run is held: a gate or an agent's question waits on a person, or a `wait: event` step waits for its event (the `text` says which; an agent's question has `reason: "question"`, and in a subscription's body `asking: true`) |
+| `awaiting-approval` | a run is held: a gate or an agent's question waits on a person, or an agent with `wait: event` waits for its event (the `text` says which; an agent's question has `reason: "question"`, and in a subscription's body `asking: true`) |
 | `quarantined`, `sla`, `budget`, `security`, `room`, `alert`, `provider`, `paused` | the notices described on this page |
 | `asking` | a filter: `awaiting-approval` only when it is an agent's question |
 | `*` | every event above |
@@ -429,7 +429,7 @@ secret (`webhook-id`, `webhook-timestamp`, `webhook-signature`), and also
 carries `X-Foldrun-Delivery`, `X-Foldrun-Event`, `X-Foldrun-Attempt` and
 `X-Foldrun-Subscription` (its `whs_…` id). Any Standard Webhooks library
 verifies it with the `whsec_…` secret as given — `new Webhook(secret)`,
-with no base64 step and no `whsec_` added: the examples under
+with no base64 decoding and no `whsec_` added: the examples under
 [Verifying a delivery](#verifying-a-delivery) start from a `notify:` secret,
 which is not in that form yet. `workspace` is `null` in an account-wide
 notice and in a subscription's test, not a project's name.
@@ -467,10 +467,10 @@ OpenAPI document's `webhooks` section says the same, from the same source.
 ## Approve and reject links
 
 A run parked on a person sends its notification with two links per waiting
-step — `links` carries every pair, `approveUrl`/`rejectUrl` the first.
+agent — `links` carries every pair, `approveUrl`/`rejectUrl` the first.
 Clicking one opens a page that shows what is waiting and asks for the
 decision — it never decides on the GET, because inbox link-checkers follow
-links. The token in a link is bound to that one step, to a moment (the
+links. The token in a link is bound to that one agent in that run, to a moment (the
 flow's `approve_within:`, else a week), and — when the mail went to an
 address in the flow's `approvers:` — to that person, so a forwarded mail
 decides as nobody. It is derived, never stored; a key rotation kills every

@@ -34,7 +34,7 @@ foldrun deploy             # push the account (or `deploy <workspace>`) to the p
 | `workspaces/<name>/` | one workspace: a desk, a pipeline, a product |
 | `workspaces/<name>/AGENTS.md` | that project's context and settings |
 | `workspaces/<name>/agents/<name>/agent.md` | one role: its persona, model, tools |
-| `workspaces/<name>/flows/<name>.md` | steps, in order, naming the agents that run them |
+| `workspaces/<name>/flows/<name>.md` | the agents it calls, in order and in groups |
 | `workspaces/<name>/knowledge/` | reference material agents read |
 | `workspaces/<name>/memory/` | what past runs learned — agents write here themselves |
 | `workspaces/<name>/evals/` | tests for agents, same idea as unit tests |
@@ -81,9 +81,9 @@ api workspaces/$WS/flows/<flow>/run -X POST   # start one
 | `/` | GET DELETE PATCH | the project itself |
 | `/deploy` | POST | what `foldrun deploy` calls |
 | `/source` | GET PUT PATCH DELETE | read and write single files |
-| `/runs` · `/runs/<id>` | GET · GET DELETE | list runs; one run, every step |
+| `/runs` · `/runs/<id>` | GET · GET DELETE | list runs; one run, every agent in it |
 | `/runs/<id>/stream` | GET | live events, server-sent |
-| `/runs/<id>/stop` · `/rerun` · `/approve` | POST | kill it; again from a step; release a gate |
+| `/runs/<id>/stop` · `/rerun` · `/approve` | POST | kill it; again from an agent; release a gate |
 | `/flows` · `/flows/<f>` · `/flows/<f>/run` | GET POST · POST DELETE PATCH · POST | list, create, edit, start |
 | `/agents` · `/agents/<a>/run` · `/agents/import` | GET POST · POST · GET POST | list agents, run one, copy one in from another project |
 | `/evals` · `/evals/<e>/run` | GET POST · POST | list evals, run one |
@@ -103,8 +103,8 @@ alone and refuse a key. The full reference with request and response shapes
 is the platform's `docs/api.md`.
 
 Debugging a failed run is usually: `foldrun runs --status failed`, `foldrun
-report <id>` to read which step failed and what it cost, fix the markdown,
-`foldrun deploy`, then `foldrun rerun <id> --from <step>`. `foldrun triggers`
+report <id>` to read which agent failed and what it cost, fix the markdown,
+`foldrun deploy`, then `foldrun rerun <id> --from <n>` (or `--agent <name>`). `foldrun triggers`
 answers "why did nothing run".
 
 An app that cannot run a terminal — Claude Desktop, Cursor's chat — or one
@@ -126,12 +126,12 @@ Messages are free and reach only your own account's sessions. What another sessi
 
 An app that would rather call tools than commands has the same through [MCP](mcp): `list_sessions`, `send_session_message`, `session_messages` and `mark_session_messages_read`.
 
-The same steps ship as a skill, `foldrun-sessions`, written where each coding agent finds its own: `~/.claude/skills/` for Claude Code and the shared `~/.agents/skills/` for Codex, Cursor, Gemini CLI, opencode and Copilot. `foldrun code` writes it when it starts in a terminal, the foldrun.ir setup writes it, and `foldrun guide --home` writes it on demand — only for an agent installed on the computer, and never over a skill of the same name that is not foldrun's. It loads only when a conversation needs it. `foldrun guide --home --off` takes it out, and koder then leaves it out.
+The same instructions ship as a skill, `foldrun-sessions`, written where each coding agent finds its own: `~/.claude/skills/` for Claude Code and the shared `~/.agents/skills/` for Codex, Cursor, Gemini CLI, opencode and Copilot. `foldrun code` writes it when it starts in a terminal, the foldrun.ir setup writes it, and `foldrun guide --home` writes it on demand — only for an agent installed on the computer, and never over a skill of the same name that is not foldrun's. It loads only when a conversation needs it. `foldrun guide --home --off` takes it out, and koder then leaves it out.
 
 ## Writing a flow
 
-A numbered list of steps. The number is the GROUP: same number means those
-steps run in parallel, and the flow waits for all of them before the next.
+A numbered list of the agents it calls. The number is the GROUP: same number
+means those agents run in parallel, and the flow waits for all of them before the next.
 
 ```markdown
 ---
@@ -139,7 +139,7 @@ trigger: manual          # manual | schedule | webhook | email | flow | once | w
 schedule: "0 9 * * 1"    # cron, when trigger: schedule
 timezone: Australia/Sydney
 owner: ana@example.com   # who answers for it; else the workspace's, else the account's
-model: sonnet            # a default for every step here
+model: sonnet            # a default for every agent in this flow
 effort: low
 overlap: skip            # skip | queue — what a second run does while one is live
 priority: normal         # high | normal | low — where its runs stand in the queue
@@ -156,40 +156,40 @@ a2a: { publish: false }  # true: outside agents may call it over A2A (admin only
 ```
 
 `3?.` is optional — it may be skipped. `4!.` needs a human to approve before
-it runs. `[[flow:other-flow]]` in place of an agent runs another flow as a
-step.
+it runs. `[[flow:other-flow]]` in place of an agent runs another flow in
+its place.
 
-Indented under a step, any of:
+Indented under a flow line, any of these rules for that agent:
 
 | | |
 |---|---|
 | `approve: true` | stop for a human (`!` is shorthand for this) |
 | `when: <MARKER>` | run only if a line of the previous result begins with it |
-| `when: rows of <path>` | run only if that CSV has a data row — for the steps after an `each:` |
-| `case: <value>` / `else: true` | branch on the previous step's result |
+| `when: rows of <path>` | run only if that CSV has a data row — for the agents after an `each:` |
+| `case: <value>` / `else: true` | branch on the previous agent's result |
 | `retry: 2` | re-run on failure, up to 5 |
-| `timeout: 900` | seconds before the step is cut off |
-| `verify: <shell>` | the step fails unless the command exits 0; the reply is in `$FOLDRUN_REPLY_FILE`, this attempt's id in `$FOLDRUN_STEP_ATTEMPT_ID` (stamp proof with it: a retry must not pass on an earlier attempt's); one line written to `$FOLDRUN_FAIL_RUN_FILE` with a non-zero exit ends the whole run, no retry or rescue |
+| `timeout: 900` | seconds before the agent is cut off |
+| `verify: <shell>` | the agent fails unless the command exits 0; the reply is in `$FOLDRUN_REPLY_FILE`, this attempt's id in `$FOLDRUN_STEP_ATTEMPT_ID` (stamp proof with it: a retry must not pass on an earlier attempt's); one line written to `$FOLDRUN_FAIL_RUN_FILE` with a non-zero exit ends the whole run, no retry or rescue |
 | `verify: judge: <claim>` | a model grades the claim against the output |
 | `verify: contains:` / `not-contains:` / `matches:` / `file:` | the cheap checks, no shell |
-| `model:` / `effort:` | override the flow's default for this step |
-| `max_output_tokens:` | the longest one reply may be, in tokens, for this step |
+| `model:` / `effort:` | override the flow's default for this agent |
+| `max_output_tokens:` | the longest one reply may be, in tokens, for this agent |
 | `loop: 3` / `until: <condition>` | repeat until it holds, at most 5 |
 | `each: lines` | run once per line of the previous result |
 | `each: rows of <path>` | run once per CSV row |
 | `max: 10` | cap how many iterations `each:` produces |
-| `on-fail: [[agent]]` | who handles it when this step fails |
+| `on-fail: [[agent]]` | who handles it when this agent fails |
 | `wait: 30m` | pause before running — `90s`, `30m`, `4h`, `3d` |
-| `wait: event` | hold until something POSTs the run's event URL; the body reaches the step |
+| `wait: event` | hold until something POSTs the run's event URL; the body reaches the agent |
 | `ask: <question>` | ask a human, use the answer |
 | `preview: draft/*.mdx` | what the approval box shows — paths under `storage/`, globs allowed |
-| `delegate: [[a]], [[b]]` | hand the step to whichever fits, up to 5 |
-| `output: json` | the reply ends with one JSON value; the next step gets it as data, `each: items` fans out over it |
+| `delegate: [[a]], [[b]]` | who this agent may hand follow-up work to, up to 5 |
+| `output: json` | the reply ends with one JSON value; the next agent gets it as data, `each: items` fans out over it |
 | `schema: {...}` | with `output: json` — the JSON Schema the value must satisfy; inline, a YAML block under the key, or a file path |
-| `each: items` | run once per element of the previous step's JSON array |
+| `each: items` | run once per element of the previous agent's JSON array |
 | `parallel: 3` | how many `each:` instances run at once — default all |
-| `max_turns: 20` | the most model turns before the step is stopped, beside `budget:` and `timeout:` |
-| `limits: {web.search: 10}` | this step's call limits, over the agent's key by key |
+| `max_turns: 20` | the most model turns before the agent is stopped, beside `budget:` and `timeout:` |
+| `limits: {web.search: 10}` | this agent's call limits in this flow, over its own key by key |
 
 A `verify:` with no assertion prefix is a **shell command**, not a sentence.
 `verify: the reply names the file it wrote` runs a program called `the` and
@@ -197,8 +197,8 @@ fails every run with `command not found`. The prefixes are `contains:`,
 `not-contains:`, `matches:`, `file:` and `judge:` — put `judge: ` in front of
 a claim in English. `foldrun check` errors on this.
 
-`matches:` and `contains:` test the step's **last turn**, so they grade the
-agent's prose. Where the step writes the artefact, verify the artefact
+`matches:` and `contains:` test the agent's **last turn**, so they grade the
+agent's prose. Where the agent writes the artefact, verify the artefact
 instead — the stronger check, and the one that does not depend on how the
 model phrased itself.
 
@@ -218,8 +218,8 @@ effort: low                 # how hard to think about it
 size: large                 # small | large | heavy — the sandbox it rents
 media: text                 # text | as-is — an image handed to it: read into text (no image tokens) or looked at itself
 resources: { memory: 4Gi }  # optional: cpu, memory, disk in numbers, over the size class
-tools: [web, read, ask, peers, text, my-folder-tool]  # built-ins and your own tools/, one list; `ask` lets it ask you mid-step, `peers` lets it message the steps running beside it, `text` reads images, PDFs, office files and recordings as text, `docs` reads a library's current docs, `video` renders Remotion video
-second_model: openai/gpt-5.5  # with tools: [debate, review]: another provider's model argues an idea or reviews code, in foldrun code and cloud steps; only what the agent sends it leaves
+tools: [web, read, ask, peers, text, my-folder-tool]  # built-ins and your own tools/, one list; `ask` lets it ask you while it works, `peers` lets it message the agents running beside it, `text` reads images, PDFs, office files and recordings as text, `docs` reads a library's current docs, `video` renders Remotion video
+second_model: openai/gpt-5.5  # with tools: [debate, review]: another provider's model argues an idea or reviews code, in foldrun code and in cloud runs; only what the agent sends it leaves
 disallowedTools: [Bash]     # subtract from what it would otherwise have
 skills: [house-style]       # from skills/, the library, or the platform's gallery (modern-website, xlsx, pdf, data-analysis, … — `foldrun gallery` lists them; by name only)
 hooks: [no-force-push]      # from hooks/ or the library: code at every tool call
@@ -231,14 +231,14 @@ agents: [writer]            # colleagues this one may consult (an answer, no too
 subagents: [researcher]     # colleagues it may delegate a job to (own context, own tools ≤ its own)
 sandbox: own                # delegated to: run each job in its own sandbox (own tools, secrets, network)
 secrets: [CRM_TOKEN]        # keys the agent uses itself; a tool's own come with the tool
-limits: {web.search: 40, crm: 20, calls: 300}  # per step; a call past a limit is refused, never run
+limits: {web.search: 40, crm: 20, calls: 300}  # each time it works in a run; a call past a limit is refused, never run
 network: [api.example.com]  # sites its sandbox may reach, added to the trusted list; open | trusted | none
 timezone: Australia/Sydney  # the calendar it works to — IANA name or UTC+10
 provider: {}                # BYOK for this agent, where the platform allows own keys (models.byok); account-wide: `foldrun account model set`
 permissionMode: plan        # plan = read-only, whatever else is granted
 runtime:                    # only if scripts need packages
   packages: [requests]
-  system: [ffmpeg]          # Debian packages, apt-installed before the step
+  system: [ffmpeg]          # Debian packages, apt-installed before it starts
 ---
 
 You research a topic and report what you found...
@@ -255,7 +255,7 @@ flow's, else the project's AGENTS.md, else the account's, else UTC. It sets
 versions the normal way (`pandas>=2`, `lodash@^4`). `system:` adds Debian
 packages — a program (`ffmpeg`), a library's headers for a pip package that
 compiles (`libcairo2-dev`, `python3-dev`), `build-essential` — installed with
-apt before the step starts and cached, so later runs only unpack them. An agent that
+apt before the agent starts and cached, so later runs only unpack them. An agent that
 finds it needs something mid-run installs it itself with the `install` tool
 (apt, pip or npm), which every agent has; declaring is only a speed-up.
 

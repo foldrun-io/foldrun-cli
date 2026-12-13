@@ -71,14 +71,14 @@ const CASES: [string, string[], any][] = [
   ["parallel", ["--agent", "fixer", "--group", "2"], { op: "insert", target: "fixer", at: { column: 1 } }],
   ["router", ["--agent", "researcher", "--instruction", "reply BUG or DOCS", "--cases", "BUG=writer,DOCS=editor", "--else", "fixer", "--after", "3"],
     { op: "router", router: "researcher", instruction: "reply BUG or DOCS", rail: 3, cases: [{ value: "BUG", target: "writer" }, { value: "DOCS", target: "editor" }], else: "fixer" }],
-  ["fan-out", ["--step", "2", "--each", "lines", "--max", "5"], { op: "options", step: 1, set: { each: "lines", max: "5" } }],
-  ["loop", ["--step", "editor", "--loop", "2", "--until", "SHIP", "--judge", "cites every source"], { op: "options", step: 2, set: { loop: "2", until: "SHIP", verify: "judge: cites every source" } }],
-  ["approval", ["--step", "3"], { op: "approve", step: 2, on: true }],
-  ["ask", ["--step", "1", "--question", "Which topic?"], { op: "options", step: 0, set: { ask: "Which topic?" } }],
-  ["wait", ["--step", "2", "--wait", "30m"], { op: "options", step: 1, set: { wait: "30m" } }],
-  ["wait (event)", ["--step", "2", "--wait", "event"], { op: "options", step: 1, set: { wait: "event" } }],
-  ["rescue", ["--step", "2", "--on-fail", "fixer"], { op: "options", step: 1, set: { "on-fail": "fixer" } }],
-  ["command", ["--step", "3", "--run", 'node "workspace/scripts/check.mjs" --strict'], { op: "options", step: 2, set: { run: 'node "workspace/scripts/check.mjs" --strict' } }],
+  ["fan-out", ["--at", "2", "--each", "lines", "--max", "5"], { op: "options", step: 1, set: { each: "lines", max: "5" } }],
+  ["loop", ["--at", "editor", "--loop", "2", "--until", "SHIP", "--judge", "cites every source"], { op: "options", step: 2, set: { loop: "2", until: "SHIP", verify: "judge: cites every source" } }],
+  ["approval", ["--at", "3"], { op: "approve", step: 2, on: true }],
+  ["ask", ["--at", "1", "--question", "Which topic?"], { op: "options", step: 0, set: { ask: "Which topic?" } }],
+  ["wait", ["--at", "2", "--wait", "30m"], { op: "options", step: 1, set: { wait: "30m" } }],
+  ["wait (event)", ["--at", "2", "--wait", "event"], { op: "options", step: 1, set: { wait: "event" } }],
+  ["rescue", ["--at", "2", "--on-fail", "fixer"], { op: "options", step: 1, set: { "on-fail": "fixer" } }],
+  ["command", ["--at", "3", "--run", 'node "workspace/scripts/check.mjs" --strict'], { op: "options", step: 2, set: { run: 'node "workspace/scripts/check.mjs" --strict' } }],
   ["subflow", ["--flow", "digest", "--after", "0"], { op: "insert", target: "digest", subflow: true, at: { rail: 0 } }],
 ];
 
@@ -96,10 +96,10 @@ for (const [label, args, edit] of CASES) {
 
 test("--off takes a pattern back off, to the byte", () => {
   const { root, ws } = desk();
-  run(root, "flow", "add", "publish", "ask", "--step", "1", "--question", "Which?");
-  run(root, "flow", "add", "publish", "approval", "--step", "2");
-  assert.equal(run(root, "flow", "add", "publish", "ask", "--step", "1", "--off").status, 0);
-  assert.equal(run(root, "flow", "add", "publish", "approval", "--step", "2", "--off").status, 0);
+  run(root, "flow", "add", "publish", "ask", "--at", "1", "--question", "Which?");
+  run(root, "flow", "add", "publish", "approval", "--at", "2");
+  assert.equal(run(root, "flow", "add", "publish", "ask", "--at", "1", "--off").status, 0);
+  assert.equal(run(root, "flow", "add", "publish", "approval", "--at", "2", "--off").status, 0);
   assert.equal(flowOf(ws), FLOW);
 });
 
@@ -134,17 +134,17 @@ test("an error that was there before the edit does not block it", () => {
   fs.writeFileSync(path.join(ws, "tools/broken/tool.md"), "---\nname: broken\ntransport: script\nrun: run.mjs\ndescription: gone\n---\n");
   const before = run(root, "check");
   assert.match(before.stdout, /tools\/broken/, "check does report it");
-  const r = run(root, "flow", "add", "publish", "approval", "--step", "3");
+  const r = run(root, "flow", "add", "publish", "approval", "--at", "3");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /refused/);
 });
 
 test("a value the grammar cannot read is refused in the parser's words", () => {
   const { root, ws } = desk();
-  const r = run(root, "flow", "add", "publish", "loop", "--step", "2", "--loop", "9");
+  const r = run(root, "flow", "add", "publish", "loop", "--at", "2", "--loop", "9");
   assert.equal(r.status, 1);
   assert.match(r.stderr, /loop: is a whole number of extra cycles, 1 to 5/);
-  const each = run(root, "flow", "add", "publish", "fan-out", "--step", "2", "--each", "columns");
+  const each = run(root, "flow", "add", "publish", "fan-out", "--at", "2", "--each", "columns");
   assert.match(each.stderr, /lines, items, or rows/);
   assert.equal(flowOf(ws), FLOW);
 });
@@ -153,7 +153,7 @@ test("usage errors name what is missing", () => {
   const { root } = desk();
   assert.match(run(root, "flow", "add", "publish").stderr, /the patterns are chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow/);
   assert.match(run(root, "flow", "add", "publish", "teleport").stderr, /"teleport" is not a pattern/);
-  assert.match(run(root, "flow", "add", "publish", "ask", "--question", "x").stderr, /which step\? --step <n> or --step <agent> — publish has 1 researcher, 2 writer, 3 editor/);
+  assert.match(run(root, "flow", "add", "publish", "ask", "--question", "x").stderr, /which step\? --at <n> or --at <agent> — publish has 1 researcher, 2 writer, 3 editor/);
   assert.match(run(root, "flow", "add", "publish", "parallel", "--agent", "fixer").stderr, /--group <1-3>/);
   assert.match(run(root, "flow", "add", "nope", "chain", "--agent", "fixer").stderr, /no flow "nope"/);
 });
@@ -208,10 +208,10 @@ test("a sub-agent with no description needs one: --description, or it refuses wi
 test("flow show draws the groups, the chips and each agent's team — plain text on a pipe", () => {
   const { root, ws } = desk();
   run(root, "flow", "add", "publish", "parallel", "--agent", "fixer", "--group", "2");
-  run(root, "flow", "add", "publish", "loop", "--step", "editor", "--loop", "2", "--until", "SHIP");
-  run(root, "flow", "add", "publish", "approval", "--step", "editor");
-  run(root, "flow", "add", "publish", "rescue", "--step", "researcher", "--on-fail", "fixer");
-  run(root, "flow", "add", "publish", "wait", "--step", "writer", "--wait", "4h");
+  run(root, "flow", "add", "publish", "loop", "--at", "editor", "--loop", "2", "--until", "SHIP");
+  run(root, "flow", "add", "publish", "approval", "--at", "editor");
+  run(root, "flow", "add", "publish", "rescue", "--at", "researcher", "--on-fail", "fixer");
+  run(root, "flow", "add", "publish", "wait", "--at", "writer", "--wait", "4h");
   run(root, "agent", "link", "writer", "--subagent", "fixer");
   run(root, "agent", "link", "writer", "--consult", "editor");
   run(root, "agent", "link", "writer", "--can-ask");
@@ -236,7 +236,7 @@ test("flow show draws the groups, the chips and each agent's team — plain text
 test("flow show marks a step whose agent runs a hook that may ask a person (FOL-792)", () => {
   const { root, ws } = desk();
   fs.mkdirSync(path.join(ws, "hooks/deletes"), { recursive: true });
-  fs.writeFileSync(path.join(ws, "hooks/deletes/hook.md"), "---\non: tool.call\ntool: Bash\ncan: [ask]\n---\nAsks before a delete.\n");
+  fs.writeFileSync(path.join(ws, "hooks/deletes/hook.md"), "---\non: tool.before\ntool: Bash\ncan: [ask]\n---\nAsks before a delete.\n");
   fs.writeFileSync(path.join(ws, "hooks/deletes/run.mjs"), 'console.log("{}")\n');
   const file = path.join(ws, "agents/editor/agent.md");
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^---\n/, "---\nhooks: [deletes]\n"));
@@ -287,7 +287,7 @@ test("--to edits the deployed copy with the canvas's own PATCH { edit }", async 
 test("--to with --dry-run, or an edit check refuses, sends no PATCH", async () => {
   const d = platformDesk();
   const s = await serve(d.routes);
-  const dry = await at(s.url, "flow", "add", "publish", "ask", "--to", "blog-desk", "--step", "1", "--question", "Which?", "--dry-run");
+  const dry = await at(s.url, "flow", "add", "publish", "ask", "--to", "blog-desk", "--at", "1", "--question", "Which?", "--dry-run");
   const bad = await at(s.url, "flow", "add", "publish", "chain", "--to", "blog-desk", "--agent", "ghost");
   s.close();
   assert.equal(dry.code, 0, dry.out);
@@ -321,14 +321,14 @@ test("flow show --to reads the deployed copy", async () => {
 
 test("flow add command: --run is required, --off takes it off, and a model option beside it is refused, nothing written", () => {
   const { root, ws } = desk();
-  assert.match(run(root, "flow", "add", "publish", "command", "--step", "3").stderr, /command: --run "<command>"/);
-  assert.equal(run(root, "flow", "add", "publish", "command", "--step", "3", "--run", "npm test").status, 0);
+  assert.match(run(root, "flow", "add", "publish", "command", "--at", "3").stderr, /command: --run "<command>"/);
+  assert.equal(run(root, "flow", "add", "publish", "command", "--at", "3", "--run", "npm test").status, 0);
   assert.match(flowOf(ws), /3\. \[\[editor\]\] — tighten it\n   run: npm test/);
-  assert.equal(run(root, "flow", "add", "publish", "command", "--step", "3", "--off").status, 0);
+  assert.equal(run(root, "flow", "add", "publish", "command", "--at", "3", "--off").status, 0);
   assert.equal(flowOf(ws), FLOW);
   fs.writeFileSync(path.join(ws, "flows/publish.md"), FLOW.replace("3. [[editor]] — tighten it", "3. [[editor]] — tighten it\n   model: opus"));
   const before = flowOf(ws);
-  const r = run(root, "flow", "add", "publish", "command", "--step", "3", "--run", "npm test");
+  const r = run(root, "flow", "add", "publish", "command", "--at", "3", "--run", "npm test");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /model: cannot go with run:/);
   assert.equal(flowOf(ws), before, "nothing written");

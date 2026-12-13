@@ -54,7 +54,7 @@ satisfy. The heading is the case's name, so make it the thing being checked.
 
 **Deterministic checks run first and cost nothing.** The judge only runs if they
 pass — there is no point paying a model to grade output already known to be
-wrong. The same vocabulary is a step's `verify:`, so a flow and an eval say
+wrong. The same vocabulary is a flow line's `verify:`, so a flow and an eval say
 "the output must mention the price" in one sentence.
 
 ## When they run
@@ -90,7 +90,7 @@ only an `expect:` list:
 ```markdown
 ---
 name: digest-quality
-flow: weekly-digest      # or agent: writer — that agent's steps, in any flow
+flow: weekly-digest      # or agent: writer — that agent's work, in any flow
 trigger: runs
 sample: 25               # percent of finished runs graded
 model: haiku             # the judge
@@ -105,7 +105,7 @@ expect:
   - not-contains: lorem ipsum
 ```
 
-- **What it grades.** For `flow:`, every step's reply joined; for `agent:`,
+- **What it grades.** For `flow:`, every agent's reply joined; for `agent:`,
   that agent's replies, in whichever flow it ran. The judge is also given
   the run's task, so it grades the reply against what was asked.
 - **Which runs.** Completed ones — a crash is already an
@@ -191,17 +191,17 @@ show|apply|dismiss <id> --to <workspace>`. The API: `POST
 
 ## Comparing models
 
-"Could this step run on the smallest model?" is answered from the cases you
+"Could this agent run on the smallest model?" is answered from the cases you
 already have. **Compare models** on an eval's card runs every case under two
 to four settings — a model (`haiku`, `sonnet`, `opus`, `fable`, a pinned version or a model id), an
-effort, and for a flow eval either every step or one agent's — and puts them
+effort, and for a flow eval either every agent in it or one agent — and puts them
 side by side: how many passed, what the runs and their judges cost, the cost
 and time per run, and each case under each setting, so you see where they
 differ.
 
-- **The model is forced on the steps**, so it wins over the agent's own
-  `model:` and the flow's defaults. "every step" forces all of a flow's
-  steps; naming an agent forces only that agent's.
+- **The model is forced on the agents**, so it wins over the agent's own
+  `model:` and the flow's defaults. "every agent" forces all of a flow's
+  agents; naming an agent forces only that one.
 - **Every run is a test run**, whatever the eval or the flow says about
   `live:` — a comparison is never the reason something was sent.
 - **The judge is the eval's own** and the same for every setting: what
@@ -248,7 +248,7 @@ foldrun eval            # the assertions
 foldrun run <agent>     # the real thing
 ```
 
-`check` is the typecheck: a step naming an agent that does not exist, a tool or
+`check` is the typecheck: a flow line naming an agent that does not exist, a tool or
 skill that resolves to nothing, a `delegate:` or `on-fail:` that names nobody,
 a cron that fires eleven times where you meant once. It costs nothing, so run
 it on every edit and let evals cover what only a model can answer.

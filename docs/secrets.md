@@ -55,7 +55,7 @@ NAME api.bank.example` — no wildcards): the egress proxy presents it on its
 own connection to those hosts, and the sandbox never holds the key. Two
 certificates bound to one host is refused, not guessed. A redirect to
 another site never carries it. Unbound, it stays out of the sandbox; save it
-with **export** only for a step that runs without the egress proxy, and it
+with **export** only for an agent that runs without the egress proxy, and it
 arrives as files (`$NAME_CERT`, `$NAME_KEY`, `$NAME_PASSPHRASE_FILE`). This
 is client authentication with a certificate — not OAuth's certificate-bound
 tokens (RFC 8705), which foldrun does not do.
@@ -143,18 +143,18 @@ else. The model never sees the value: it sees that a tool exists, calls it,
 and the script reads the variable. The assembled prompt names which secrets
 are available and says, in as many words, never to print or write them.
 
-A `verify:` command on a step runs with the same environment, so a check can
-call the same API the step did.
+A `verify:` command on a flow line runs with the same environment, so a check
+can call the same API the agent did.
 
 A value with a line break in it — a PEM key, a service-account JSON — cannot
 travel as an environment variable. It arrives as a file instead: a
-private file in the step's copy of the project, with the variable holding
+private file in the agent's copy of the project, with the variable holding
 its path, and the run log names the secret that was handed over that way.
 
 ## Where the value actually is
 
 On a cluster, the value is usually not in the sandbox at all. The worker
-holds it and hands the step a per-step address — the **egress proxy** —
+holds it and hands the agent's sandbox an address of its own — the **egress proxy** —
 and every `http` tool and the model call itself send their requests through
 it with `${NAME}` still in the header. The proxy fills the placeholder on
 the way out, for the one host that secret was granted to, and forwards.
@@ -165,8 +165,8 @@ secret is exchanged for a live token at the proxy too, so the recipe never
 crosses either.
 
 Script tools are the exception, because a script may need the value in
-process — the browser seeding a site's cookies, an ssh key. A step that
-grants such a script gets its declared secrets **materialised** into the
+process — the browser seeding a site's cookies, an ssh key. An agent that
+is granted such a script gets its declared secrets **materialised** into the
 sandbox as real values, and the run trace says so:
 
 ```
@@ -178,14 +178,13 @@ placeholders like everything else:
 
 ```yaml
 ---
-transport: script
 name: crm_sync
 run: sync.py
 secrets: proxied      # reads FOLDRUN_EGRESS, sends ${NAME} in its headers
 ---
 ```
 
-The proxy is an allowlist, not a door: a step may send only to the hosts
+The proxy is an allowlist, not a door: an agent may send only to the hosts
 its declared tools and provider name, and `${STRIPE_API_KEY}` in a request
 to api.resend.com stays literal. Every request through it is one line in
 the trace — `egress: POST api.resend.com/emails → 200 (312ms)
@@ -194,16 +193,16 @@ live in the worker's memory, or in Redis when the install has one — as
 ciphertext under the account's key, six-hour expiry — so a request may
 land on any worker behind the Service and still find its lease. Without
 a proxy configured (the CLI, a compose install without
-`FOLDRUN_EGRESS_URL`) a step materialises everything, as it always did.
+`FOLDRUN_EGRESS_URL`) an agent's sandbox gets everything materialised, as it always did.
 
 ## Bound to sites
 
 A secret can be **bound** to the sites it is for. A bound secret never
-enters a sandbox, whatever the step grants — Bash, a script tool, a browser.
+enters a sandbox, whatever the agent is granted — Bash, a script tool, a browser.
 The sandbox holds `${NAME}`; the [egress proxy](network#how-it-is-held), which
 every program's HTTPS goes through, fills it in requests to those sites and
 no other. This is how Anthropic's cloud sandboxes attach a network secret,
-and it closes the gap above: a step with Bash used to get every declared
+and it closes the gap above: an agent with Bash used to get every declared
 secret's real value.
 
 ```sh
@@ -233,8 +232,8 @@ gave it. A bound secret is filled over https only, never into a plain
 address the request connects to, not just the name it uses, and on an install
 with `FOLDRUN_EGRESS_ALLOW_PRIVATE=1` too; a client certificate and a WebSocket
 are held to it the same way. A `provider:` block's token keeps the sites of
-the secret it came from: one bound to another site is not sent to the model. A step with no egress proxy to fill it (an install without one, or an
-open browsing step) does not get the value either: the secret is withheld,
+the secret it came from: one bound to another site is not sent to the model. An agent with no egress proxy to fill it (an install without one, or an
+agent that browses with an open network) does not get the value either: the secret is withheld,
 and calls that need it fail saying why. Site binding is enforced at the
 sandbox; a run with no sandbox (a local `foldrun run`, a self-host without
 one) is the host's own process, with the host's own trust.
@@ -449,7 +448,7 @@ such as Salesforce's `instance_url`, are kept with the secret.
 The safest credential is none at all. A cloud that supports workload
 identity federation — AWS (`AssumeRoleWithWebIdentity`), Google Cloud
 (Workload Identity Federation), Microsoft Entra (federated credentials) —
-can trust **foldrun's signature** instead of a key you store: a step proves
+can trust **foldrun's signature** instead of a key you store: an agent's sandbox proves
 which account, project and agent it is, and the cloud gives it a
 short-lived credential of its own.
 
@@ -459,8 +458,8 @@ short-lived credential of its own.
    least to your account, and the audience you choose.
 2. `foldrun secrets set AWS_ID --kind identity --audience sts.amazonaws.com`
    (or Connections → Identity). Nothing secret is stored: only the audience.
-3. Name it in an agent's `secrets:`. The step gets **`$AWS_ID_FILE`**: a
-   token signed RS256, valid ten minutes, renewed while the step runs. Point
+3. Name it in an agent's `secrets:`. The agent gets **`$AWS_ID_FILE`**: a
+   token signed RS256, valid ten minutes, renewed while the agent runs. Point
    your cloud's SDK at it — for AWS, `AWS_ROLE_ARN` and
    `AWS_WEB_IDENTITY_TOKEN_FILE=$AWS_ID_FILE`; for Google, an
    `external_account` credential file whose `credential_source.file` is it;
@@ -472,16 +471,16 @@ What it is and is not:
   publishes what federation reads (issuer, JWKS, RS256, public subjects),
   and nothing more.
 - The subject and claims come from the platform's own record of the run,
-  never from the sandbox. A token is issued only to the step the identity
-  was granted to, only while its driver checks in, and never after the step
-  stops or ends.
-- Stopping a step stops renewal; it cannot recall a token already issued,
+  never from the sandbox. A token is issued only to the agent the identity
+  was granted to, only while its driver checks in, and never after that
+  agent's work in the run stops or ends.
+- Stopping the agent stops renewal; it cannot recall a token already issued,
   which expires within ten minutes on its own.
 - Within an account, a project or agent recreated under the same name
   is the same subject: pin your trust policy to the account at least.
 - Who may run or edit an agent that names the identity may use it — as
   with every secret.
-- Not on a laptop: only a sandboxed step on a platform whose operator set
+- Not on a laptop: only an agent in a sandbox on a platform whose operator set
   `FOLDRUN_OIDC_ISSUER` gets a token.
 
 ## How they are kept

@@ -1,11 +1,13 @@
 # Flows
 
-A flow is a numbered list of steps in a markdown file under `flows/`. Steps run
-in ascending group order, and each receives the results of **every** earlier
-group, oldest first — a group-3 reporter sees what group 1 measured, not only
-what group 2 diagnosed. Output passing is the default, not configuration.
-The handoff is capped (about 30,000 characters); over it, the oldest groups
-are dropped whole and the newest kept.
+A flow is a markdown file under `flows/` that calls agents in a pattern: one
+after another, side by side, on a branch, fanned out over a list, or in a
+loop. Each line of the flow is numbered, and the number is the agent's
+**group**. Groups run in ascending order, and each agent receives the results
+of **every** earlier group, oldest first — a group-3 reporter sees what group
+1 measured, not only what group 2 diagnosed. Output passing is the default,
+not configuration. The handoff is capped (about 30,000 characters); over it,
+the oldest groups are dropped whole and the newest kept.
 
 ```markdown
 ---
@@ -19,38 +21,69 @@ timezone: Australia/Sydney
 2. [[writer]] — turn the research into a 300-word digest at outputs/digest.md
 ```
 
-## The step line
+## The flow line
 
 ```
 <group><marker>. [[<agent>]] — <instruction>
 ```
 
-- **Group** — steps sharing a number run **in parallel**; the next group starts
-  when all of them finish and receives every result, labelled per agent. Steps
-  of one group can talk while they run when their agents hold `tools: [peers]`
-  (a writer asks the image-maker beside it for the file name instead of
-  guessing — [agents](agents.md#asking-a-colleague-beside-you)). A
-  gate (`!`, `ask:`, `wait: event`) holds its whole group, so a gated step
+- **Group** — agents sharing a number run **side by side**; the next group
+  starts when all of them finish and receives every result, labelled per
+  agent. Agents of one group can talk while they run when they hold
+  `tools: [peers]` (a writer asks the image-maker beside it for the file name
+  instead of guessing — [agents](agents.md#asking-a-colleague-beside-you)). A
+  gate (`!`, `ask:`, `wait: event`) holds its whole group, so a gated agent
   numbered the same as another starts beside it on approval, not after it —
   `check` warns about that, and about a gap in the numbers (3, 3, 4, 5, 5!, 7
-  is a renumbering that missed one step).
-- **Marker** — `?` makes the step optional (it fails without failing the flow);
-  `!` parks it for a human, the shorthand for `approve: true`.
+  is a renumbering that missed one line).
+- **Marker** — `?` makes the agent optional (it fails without failing the
+  flow); `!` parks it for a human, the shorthand for `approve: true`.
 - **Target** — the first link on the line is structural: the agent that runs,
   or `[[flow:name]]` for a whole flow composed in place. Cycles, and nesting
-  past three levels, are errors. Options under a `[[flow:name]]` line are not
-  applied to the nested steps — only `?` and the instruction carry — and
-  `check` names any it finds.
+  past three levels, are errors. Rules under a `[[flow:name]]` line are not
+  applied to the nested flow's agents — only `?` and the instruction carry —
+  and `check` names any it finds.
 - **Instruction** — everything after the dash. Other `[[links]]` in it resolve
   to real paths before the model sees them.
 
-Options are indented lines under the step.
+The agent's rules in this flow are indented lines under its flow line.
+When the same agent appears twice in a flow, its place is named by number and
+agent together: `3 · writer`.
+
+## The rules in five groups
+
+Every rule on a flow line does one of five jobs. The full list, with every
+detail, is in [Every rule on a flow line](#every-rule-on-a-flow-line) below.
+
+| group | rules | what they decide |
+|---|---|---|
+| **Quality** | `verify:` | did the agent do what it owed this time? A shell command or an assertion (`contains:`, `not-contains:`, `matches:`, `file:`, `judge:`); see [Quality](quality) for how it differs from check and evals |
+| **Failure handling** | `retry:`, `on-fail:` (the rescuer), `?` (optional) | what happens when the agent fails: try again, hand it to another agent, or carry on without it |
+| **Pattern** | `when:` / `case:` / `else:`, `loop:` / `until:`, `each:` / `max:` / `parallel:`, `delegate:`, `[[flow:name]]` | which agents run, how often, over what, and who is handed the work next |
+| **People** | `!` (`approve:`), `ask:`, `wait:` (and `preview:`, what the gate shows) | where the run parks for a person, a question or an outside event |
+| **Limits** | `timeout:`, `max_turns:`, `limits:` per agent; `budget:` once for the whole run, in the flow's frontmatter | how long, how many model turns, how many calls, and how much money |
+
+**The order on failure.** When an agent fails — its `verify:` does not hold,
+it errors, or it runs out of time or turns:
+
+1. `verify:` fails, and the failure counts as the agent failing.
+2. `retry:` tries the agent again, up to its count, waiting between tries.
+3. Still failing, `on-fail:` hands the work to the rescuer, with the failure
+   as context. The rescuer owes the same `verify:` (and `output:`, and a
+   loop's `until:`) the agent owed.
+4. Still failing, an optional agent (`?`) is passed and the flow continues;
+   otherwise the run fails.
+
+The rules that change a model or what the agent is handed (`model:`,
+`effort:`, `max_output_tokens:`, `output:` / `schema:`, `run:`, `context:`,
+`inputs:`, `reuse:`) sit beside these and are listed in the same table.
 
 ## What a gate shows
 
-A parked step's approval box shows the previous group's replies, rendered,
-and every file under `storage/` those replies name — images as pictures,
-markdown and text as text. `preview:` makes that explicit:
+An agent parked at a gate shows, in its approval box, the previous group's
+replies, rendered, and every file under `storage/` those replies name —
+images as pictures, markdown and text as text. `preview:` makes that
+explicit:
 
 ```
 5! [[publisher]] — commit and push
@@ -59,11 +92,11 @@ markdown and text as text. `preview:` makes that explicit:
 
 The globs are resolved against `storage/` at the moment the run parks, so
 the approver reads the whole article and sees its cover before saying GO,
-whether or not the reviewer remembered to name them. The rule for the step
+whether or not the reviewer remembered to name them. The rule for the agent
 before a gate is still to reply with a summary and name its files; the
 declaration is what makes the preview not depend on that.
 
-An instruction may wrap. Indent the continuation, the way an option is
+An instruction may wrap. Indent the continuation, the way a rule is
 indented, and the whole thing is one instruction:
 
 ```
@@ -73,16 +106,17 @@ indented, and the whole thing is one instruction:
    timeout: 900
 ```
 
-**An instruction ends where the step ends.** A line joins the instruction
-only if it follows the step line, or a line that already joined it, with
-nothing in between: the first blank line, option, unindented line, heading,
-bullet, quote or bold paragraph finishes the instruction, and everything
-after it is prose. Without that rule a flow's commentary below the last step
-became part of that step's orders — the indented *wrapped lines* of a bullet
-list read as instructions while the `- ` lines around them did not.
+**An instruction ends where its flow line ends.** A line joins the
+instruction only if it follows the flow line, or a line that already joined
+it, with nothing in between: the first blank line, rule, unindented line,
+heading, bullet, quote or bold paragraph finishes the instruction, and
+everything after it is prose. Without that rule a flow's commentary below the
+last line became part of the last agent's orders — the indented *wrapped
+lines* of a bullet list read as instructions while the `- ` lines around them
+did not.
 
-Unindented prose between steps stays prose and is ignored, so a flow file's
-commentary is undisturbed.
+Unindented prose between flow lines stays prose and is ignored, so a flow
+file's commentary is undisturbed.
 
 `foldrun check` notes every instruction that wraps. It is read in full, but
 the parser had to decide where it stopped, and the line under a wrapped
@@ -90,63 +124,64 @@ instruction is one edit away from being a paragraph. Prefer one line, however
 long, so what the agent is told does not depend on where the next paragraph
 begins.
 
-## Every step option
+## Every rule on a flow line
 
 These are all of them: the flow parser reads exactly this list (one list in
 `@foldrun/core`, `frontmatter-fields.ts`), and the dashboard's editor
-suggests each one as you type on the indented line under a step. An indented
-`word: …` that is not one of them is part of the step's instruction.
+suggests each one as you type on the indented line under an agent. An
+indented `word: …` that is not one of them is part of the agent's
+instruction.
 
-| option | |
+| rule | |
 |---|---|
 | `when:` | run only if the **previous group's** result has a line **beginning** with this marker — non-exclusive, every match runs. `when: rows of <path>` runs only if that CSV has a data row |
 | `case:` | exclusive branch: the **first** `case:` whose marker begins a line of the previous group's result runs, the rest are routed past |
 | `else:` | runs only when no `case:` in the group matched |
 | `each:` | fan out — `lines`, `items`, or `rows of <path>` |
 | `max:` | cap the fan-out (default 10, hard cap 20; dropped items are logged) |
-| `parallel:` | how many of an `each:` step's instances run at once (1 to 20); unset is all of them |
+| `parallel:` | how many instances of an `each:` agent run at once (1 to 20); unset is all of them |
 | `loop:` | send the flow back one group up to N times (capped at 5) |
 | `until:` | the marker that ends the loop |
 | `output:` | `json` — the reply must end with one ```json block, parsed and passed on losslessly |
 | `schema:` | with `output: json` — the JSON Schema the value must satisfy: one-line JSON, a YAML block under the key, or a file under the project |
-| `model:` | override the model for this step. A list is one model per attempt, the last repeating: `model: [haiku, sonnet]` with `retry: 1` tries the cheap model first and moves up only after a failed try; `[opus, sonnet]` makes the retry cheaper. A retry's wait names the model it moves to, when it changes |
-| `effort:` | override how hard it thinks for this step |
-| `max_output_tokens:` | the longest one model reply may be for this step, in tokens — over the flow's and the agent's |
-| `retry:` | attempts after the first, clamped to 5. Each retry waits — 15 s, 30 s, 1 m, 2 m, 4 m, jittered — holding no sandbox while it waits; a stop ends the wait. An attempt the cluster ended for want of memory or disk (OOMKilled, Evicted) is retried one `size:` class up. A step refused because the model usage cap is reached is not retried: the window resets in hours, not within the waits. An `outward` step whose check failed after its tools ran is not retried — the retry would send again; `check` and `deploy` warn on `retry:` on an outward step, because a failure mid-send is still retried |
+| `model:` | override the model for this agent in this flow. A list is one model per attempt, the last repeating: `model: [haiku, sonnet]` with `retry: 1` tries the cheap model first and moves up only after a failed try; `[opus, sonnet]` makes the retry cheaper. A retry's wait names the model it moves to, when it changes |
+| `effort:` | override how hard it thinks here |
+| `max_output_tokens:` | the longest one model reply may be here, in tokens — over the flow's and the agent's |
+| `retry:` | attempts after the first, clamped to 5. Each retry waits — 15 s, 30 s, 1 m, 2 m, 4 m, jittered — holding no sandbox while it waits; a stop ends the wait. An attempt the cluster ended for want of memory or disk (OOMKilled, Evicted) is retried one `size:` class up. An agent refused because the model usage cap is reached is not retried: the window resets in hours, not within the waits. An `outward` agent whose check failed after its tools ran is not retried — the retry would send again; `check` and `deploy` warn on `retry:` on an outward agent, because a failure mid-send is still retried |
 | `timeout:` | seconds, or `90s` / `15m` / `4h` / `3d` — **the only clock there is** |
-| `max_turns:` | the most model turns before the step is stopped (1 to 500) — the third bound beside `budget:` and `timeout:` |
-| `limits:` | this step's call limits, on one line — `limits: {web.search: 10, calls: 50}` — over the agent's, key by key. A call past one is refused, never run ([Tools](tools#limits--how-many-calls-a-step-may-make)) |
-| `verify:` | a shell command, or an assertion (`contains:`, `matches:`, `file:`, `judge:`). The shell runs in the agent's folder and gets the step's final turn in the file `$FOLDRUN_REPLY_FILE`; `workspace/…` reaches the project root there, and in `file: workspace/storage/x.md`; `node workspace/tools/x/check.mjs` runs as its own main module, so a check it makes counts ([Agents](agents#where-files-live-from-the-agents-point-of-view)). The check runs on what is left of the step's `timeout:` (at least 30 s of it); with no `timeout:` it has no clock either. A stop ends it |
+| `max_turns:` | the most model turns before the agent is stopped (1 to 500) — the third bound beside `budget:` and `timeout:` |
+| `limits:` | the agent's call limits in this flow, on one line — `limits: {web.search: 10, calls: 50}` — over the agent's own, key by key. A call past one is refused, never run ([Tools](tools#limits--how-many-calls-an-agent-may-make)) |
+| `verify:` | a shell command, or an assertion (`contains:`, `matches:`, `file:`, `judge:`). The shell runs in the agent's folder and gets the agent's final turn in the file `$FOLDRUN_REPLY_FILE`; `workspace/…` reaches the project root there, and in `file: workspace/storage/x.md`; `node workspace/tools/x/check.mjs` runs as its own main module, so a check it makes counts ([Agents](agents#where-files-live-from-the-agents-point-of-view)). The check runs on what is left of the agent's `timeout:` (at least 30 s of it); with no `timeout:` it has no clock either. A stop ends it |
 | `approve:` | park until a person releases it |
-| `ask:` | the same gate carrying a question; the typed answer reaches the prompt (a plain approval with no note reaches it as "approved with no note"). The run parks with no sandbox while it waits, so it costs nothing: prefer it to an agent's mid-step `ask_person`, whose wait is paid, for any question known before the step |
+| `ask:` | the same gate carrying a question; the typed answer reaches the prompt (a plain approval with no note reaches it as "approved with no note"). The run parks with no sandbox while it waits, so it costs nothing: prefer it to an agent's `ask_person` while it works, whose wait is paid, for any question known before the agent starts |
 | `preview:` | what the gate shows: paths under `storage/` (a `workspace/storage/` prefix is accepted), comma-separated, globs allowed — `draft/*.mdx, draft/images/*.webp`; at most 12 files |
 | `wait:` | `3d` (`s`/`m`/`h`/`d`, capped at 30 days) or `event` — the run page shows the event URL and can release it with a payload, recorded as released by you (approve with `payload`) |
-| `on-fail:` | another agent takes the step over, with the failure as context — and, for a gated step, the person's approval and answer, which it acts within. The rescuer owes what the step owed: its `verify:`, its `output:`, and a `loop:` step's `until:` marker (a loop that runs out of cycles goes to its rescuer too). A `verify:` that accepts `BLOCKED` never fails, so it never reaches the rescuer. A step refused by the model supply itself — a spent usage window, a credential refused — is not handed to a rescuer on the same supply (the same `provider:`, or both on the project's): it would be refused the same way, and the issue is filed as the cap or the credential |
-| `delegate:` | who the step's agent may hand follow-up work to, at most 5: the step runs on its own agent, ends its reply naming its picks (or none), and they run next |
-| `run:` | the step runs this shell command in its agent's sandbox and calls **no model** — see [Command steps](#command-steps) |
-| `context: inputs` | the step is handed its instruction and the files its `inputs:` names, not the earlier steps' results or data (`all`, the default, hands them on) — see [Reusing an answer](#reusing-an-answer) |
-| `inputs:` | the project files the step works from, `workspace/…` paths or globs, comma-separated, or `none` — named in its prompt, and pinned by `reuse:` |
+| `on-fail:` | another agent takes the work over, with the failure as context — and, for a gated agent, the person's approval and answer, which it acts within. The rescuer owes what the agent owed: its `verify:`, its `output:`, and a `loop:` line's `until:` marker (a loop that runs out of cycles goes to its rescuer too). A `verify:` that accepts `BLOCKED` never fails, so it never reaches the rescuer. An agent refused by the model supply itself — a spent usage window, a credential refused — is not handed to a rescuer on the same supply (the same `provider:`, or both on the project's): it would be refused the same way, and the issue is filed as the cap or the credential |
+| `delegate:` | who the agent may hand follow-up work to, at most 5: the agent does its own work, ends its reply naming its picks (or none), and they run next |
+| `run:` | the line runs this shell command in its agent's sandbox and calls **no model** — see [Commands in place of a model](#commands-in-place-of-a-model) |
+| `context: inputs` | the agent is handed its instruction and the files its `inputs:` names, not the earlier agents' results or data (`all`, the default, hands them on) — see [Reusing an answer](#reusing-an-answer) |
+| `inputs:` | the project files the agent works from, `workspace/…` paths or globs, comma-separated, or `none` — named in its prompt, and pinned by `reuse:` |
 | `reuse: true` | a read-only checker given exactly the same as an earlier run (same instruction, files, agent and model) takes that run's answer instead of running: nothing is charged — see [Reusing an answer](#reusing-an-answer) |
 
 ### What is retried without a `retry:`
 
-Some failures are the platform's or the network's, not the step's, and are
+Some failures are the platform's or the network's, not the agent's, and are
 tried again whoever wrote the flow:
 
 | what went wrong | what happens |
 |---|---|
-| the step's model connection was cut (the worker or the egress proxy restarted) | the step runs again, up to twice |
-| the model wrote a tool call out as text instead of making it, so nothing ran | the step runs again once, told what went wrong |
+| the agent's model connection was cut (the worker or the egress proxy restarted) | the agent runs again, up to twice |
+| the model wrote a tool call out as text instead of making it, so nothing ran | the agent runs again once, told what went wrong |
 | a connected account's token (`oauth2` secret) could not be refreshed for a network blip, a 5xx or a 429 | tried three times, about 1 s and 3 s apart; a refusal (revoked, wrong client) is not retried and mails the reconnect link |
 | a `web` provider timed out or answered busy | tried three times, about 2 s and 6 s apart (see the web tool) |
 
-A [command step](#command-steps) is never run again by itself: only its own
-`retry:` runs it again. None of the step-level ones runs again once a tool that can act outside the
-project has run in that attempt: the post may already be up. When a step
-still fails, the run says so — `notify:` sends `failed` (and `blocked`, for a
-run that finished but refused), and the run page's **Re-run from here**,
-`foldrun rerun <run-id> --from <n>` or `POST …/runs/<id>/rerun` start it
-again once the cause is fixed.
+A [command](#commands-in-place-of-a-model) is never run again by itself: only
+its own `retry:` runs it again. None of the platform's own re-runs of an agent
+happens once a tool that can act outside the project has run in that attempt:
+the post may already be up. When an agent still fails, the run says so —
+`notify:` sends `failed` (and `blocked`, for a run that finished but refused),
+and the run page's **Re-run from here**, `foldrun rerun <run-id> --from <n>`
+or `POST …/runs/<id>/rerun` start it again once the cause is fixed.
 
 ### Routing
 
@@ -160,15 +195,15 @@ again once the cause is fixed.
    else: true
 ```
 
-`when:` is the non-exclusive sibling — every matching step runs — which is why
-routing has its own vocabulary instead of a mode on `when:`.
+`when:` is the non-exclusive sibling — every matching agent runs — which is
+why routing has its own vocabulary instead of a mode on `when:`.
 
 **A marker leads a line.** `when: BLOCKED` and `case: BUG` look for a line
 that begins with the marker, not for the word anywhere in the text. Markdown in front of it is
 fine — a heading, a bullet, bold — and a longer word that merely starts the
 same way is not a match.
 
-**And it is the previous group's line.** The prompt hands a step every
+**And it is the previous group's line.** The prompt hands an agent every
 earlier group; a gate reads only the nearest earlier group that produced a
 result. A classifier's `BUG` two groups back does not reopen `case: BUG`
 after the debugger has answered it, and a group routed past entirely is
@@ -184,9 +219,9 @@ carefully an agent explained itself the more likely it was to trip its own
 condition. Write verdicts as headlines — the line leads with the marker,
 which is the house convention anyway — and both readings agree.
 
-**Or ask the data.** `when: rows of workspace/storage/queue.csv` runs the step
-only if that CSV has a data row — the same file, read the same way, as
-`each: rows of`. Use it for the steps after a fan-out:
+**Or ask the data.** `when: rows of workspace/storage/queue.csv` runs the
+agent only if that CSV has a data row — the same file, read the same way, as
+`each: rows of`. Use it for the agents after a fan-out:
 
 ```markdown
 1. [[scan]] — write every open item to storage/queue.csv
@@ -202,10 +237,11 @@ On a day with nothing in the queue the writer skips itself, and without the
 `when:` the sheet and the gate would still run — a skipped fan-out leaves no
 result, so there is no marker to read, and a person is asked to approve
 nothing. With it, the run ends after the scan. A missing file, a header on
-its own, or a path outside the project all skip, and the step says which.
+its own, or a path outside the project all skip, and the skipped agent says
+which.
 
 For `case:` it matters more, because routing is exclusive. A label picked
-out of a sentence does not merely run an extra step: "this is not a
+out of a sentence does not merely run an extra agent: "this is not a
 COMPLAINT, it is a QUESTION" used to reach the complaints handler and skip
 the right branch entirely.
 
@@ -224,7 +260,7 @@ contains the word but is a rejection, and reading it as a pass would end the
 loop with the correction unmade. Notes may follow on later lines, so an
 approval with a list of nits still passes. When no such line appears, the
 previous group and this one run again, at most `loop:` extra cycles; a loop
-that exhausts its budget fails the step.
+that exhausts its budget fails the editor.
 
 ### Fan-out
 
@@ -235,18 +271,19 @@ that exhausts its budget fails the step.
    max: 10
 ```
 
-`parallel: 2` under an `each:` step runs two instances at a time instead of
-all of them — for twenty browser steps against one site, or one vendor's
+`parallel: 2` under an `each:` agent runs two instances at a time instead of
+all of them — for twenty browsing agents against one site, or one vendor's
 rate limit. An instance waiting for a slot rents nothing, and the fan-out
 event says `6 instances, 2 at a time (parallel:)`. Unset is what fan-out
 always did: everything at once.
 
-`each: lines` splits what the previous step **concluded** — its final reply,
+`each: lines` splits what the previous agent **concluded** — its final reply,
 not every turn it wrote along the way — into non-empty lines (list markers
 stripped). An agent that narrates while it works ("Now let me write the
 file…") does not fan those sentences out. For a list that must survive
-exactly, have the step write a file and use `each: rows of`. `each: items` reads the array an earlier `output: json` step
-returned. `each: rows of workspace/storage/leads.csv` runs one instance per data
+exactly, have the earlier agent write a file and use `each: rows of`.
+`each: items` reads the array an earlier agent returned with `output: json`.
+`each: rows of workspace/storage/leads.csv` runs one instance per data
 row, each receiving the header plus its row. Instances run in parallel and are
 labelled by their item in the next group's context.
 
@@ -261,9 +298,10 @@ labelled by their item in the next group's context.
 ```
 
 `output: json` is the one structured handoff in the grammar: the value reaches
-the next group beside the prose as `<previous_step_data>` — a URL step 1 found
-arrives at step 3 as the URL, not as a re-reading of step 1's paragraph — and
-rides the run record as `data`. A shell `verify:` receives it on stdin.
+the next group beside the prose as `<previous_step_data>` — a URL `1 · extractor`
+found arrives at the agent in group 3 as the URL, not as a re-reading of the
+extractor's paragraph — and rides the run record as `data`. A shell `verify:`
+receives it on stdin.
 
 `schema:` says what shape that value must have:
 
@@ -281,9 +319,9 @@ rides the run record as `data`. A shell `verify:` receives it on stdin.
 
 One-line JSON works too (`schema: {"type": "array"}`), and so does a file
 under the project (`schema: workspace/schemas/lead.json`, JSON or YAML). The
-schema is quoted whole in the step's prompt, so the model is told what it
+schema is quoted whole in the agent's prompt, so the model is told what it
 must produce rather than left to guess from field names, and the value is
-checked where it is parsed. One that does not fit fails the step with the
+checked where it is parsed. One that does not fit fails the agent with the
 field named — `schema: the value does not fit — /0/url: does not match
 ^https://` — the same failure as no value at all. The check is the
 hand-written subset of JSON Schema: types, `required`, `properties`,
@@ -291,11 +329,11 @@ hand-written subset of JSON Schema: types, `required`, `properties`,
 `oneOf` / `allOf` / `not`, and a local `$ref`; formats are accepted and not
 checked, so a date that must be a date belongs in a `verify:`.
 
-### Command steps
+### Commands in place of a model
 
-Some steps need no model: run the tests, build the site, convert a file, call
-a script that already knows what to do. `run:` makes the step run that
-command, and the step passes when it exits 0:
+Some work needs no model: run the tests, build the site, convert a file, call
+a script that already knows what to do. `run:` on a flow line runs that
+command in place of the agent's model, and the line passes when it exits 0:
 
 ```markdown
 1. [[builder]] — Build and test.
@@ -312,65 +350,65 @@ command, and the step passes when it exits 0:
   tool does not open it, since the command uses none of the agent's tools.
   The agent must be allowed Bash
   (`tools: [code]`, not taken away by `disallowedTools:` or `permissionMode:
-  plan`), and every `tool.call` hook sees the command as a `Bash` call: it may
+  plan`), and every `tool.before` hook sees the command as a `Bash` call: it may
   refuse it or rewrite it, and a rewrite is checked again.
 - **No model is called and nothing is charged for tokens.** The sandbox's
-  compute is charged as for any step.
-- **Exit 0 passes; any other exit fails the step**, with the exit code (or
+  compute is charged as for any agent.
+- **Exit 0 passes; any other exit fails the line**, with the exit code (or
   the signal that ended it) and the last 4 KiB of stderr in the run's trail.
-  stdout (its first 64 KiB) is the step's result, which the next step reads.
-  The step's secrets are masked in both, however short, a value the cap cut
+  stdout (its first 64 KiB) is the result, which the next group reads.
+  The agent's secrets are masked in both, however short, a value the cap cut
   through included.
   The command gets the agent's environment and nothing a model uses: no MCP
   servers, APIs, colleagues or second model.
 - **Inputs arrive as files, never pasted into the command.** What the earlier
-  steps returned (the same text a model step reads as its previous results)
+  agents returned (the same text a model reads as its previous results)
   is in the file `$FOLDRUN_PREVIOUS_FILE`, an `each:`
   instance's item in `$FOLDRUN_ITEM_FILE` (for `each: items` also as JSON in
   `$FOLDRUN_ITEM_JSON_FILE`, so the string `"42"` and the number `42` stay
-  apart), what a `wait: event` received in `$FOLDRUN_EVENT_FILE`, the step's
-  own words in `$FOLDRUN_TASK_FILE` (the first step's has the run's task
-  after them; the file is there only when that text is not empty), and the previous
-  step's `output: json` value comes in on stdin. Nothing a model or a sender
-  wrote is ever spliced into the command's text.
+  apart), what a `wait: event` received in `$FOLDRUN_EVENT_FILE`, the line's
+  own instruction in `$FOLDRUN_TASK_FILE` (on the flow's first line it has the
+  run's task after it; the file is there only when that text is not empty),
+  and the previous agent's `output: json` value comes in on stdin. Nothing a
+  model or a sender wrote is ever spliced into the command's text.
 - **`output: json`** reads the whole of stdout as one JSON value (`false` and
-  `42` count), checked against `schema:` when the step has one.
+  `42` count), checked against `schema:` when the line has one.
 - **`verify:`, `timeout:`, `retry:`, `when:`, `case:`, `each:`, `approve:`,
-  `wait:` and `on-fail:` work as on any step.** `timeout:` and a stop end the
-  command's whole process group.
+  `wait:` and `on-fail:` work as on any flow line.** `timeout:` and a stop end
+  the command's whole process group.
 - **Never run again by itself.** A command may have deployed or pushed, so
   none of the platform's own retries applies to it; only its `retry:` runs it
   again, and only after a recorded failed exit (a non-zero code or the signal
   its `timeout:` sent). A command that exited 0 and then failed its `verify:`
   or `output: json` check is not retried (what it did is done), nor one whose
-  end never came back, and a command step interrupted by a platform restart
+  end never came back, and a command interrupted by a platform restart
   fails rather than start over. Its `on-fail:` rescuer takes over the same
   way: only when the attempt's command is recorded as failed, or as never
   started. A rescuer that does take over reads the command's exit code
   and stderr first, then its stdout.
-- **Only in a sandbox.** A step on your own machine (`foldrun run` with no
-  isolation) has no sandbox, so a command step there is refused; set
+- **Only in a sandbox.** An agent on your own machine (`foldrun run` with no
+  isolation) has no sandbox, so a command there is refused; set
   `FOLDRUN_RUN_ISOLATION=container` to run it in Docker. A flow made only of
-  command steps needs no model key to run there.
+  commands needs no model key to run there.
 - **What cannot go with it**: `model:`, `effort:`, `max_output_tokens:`,
   `max_turns:`, `delegate:`, `ask:`, `limits:` and `verify: judge:` (each is
-  about a model or its tool calls), and a `[[flow:…]]` step. `foldrun check`
-  names each one. A `[[flow:…]]` step is refused when the flow is loaded,
-  before any step runs; the others refuse the step when it starts (except
+  about a model or its tool calls), and a `[[flow:…]]` line. `foldrun check`
+  names each one. A `[[flow:…]]` line is refused when the flow is loaded,
+  before any agent runs; the others refuse the line when it starts (except
   `max_output_tokens:`, which a run just ignores, as it does the flow's and
-  the agent's) — a step refused that way is not retried, and one with `ask:`
+  the agent's) — a line refused that way is not retried, and one with `ask:`
   is never stopped to wait for an answer first, nor handed to its `on-fail:`
-  agent without the approval it needed. A flow of command steps whose steps
-  name an `on-fail:` agent still needs a model key: the rescuer is a model step.
+  agent without the approval it needed. A flow of commands that names an
+  `on-fail:` agent still needs a model key: the rescuer calls its model.
 
 On the canvas it is the **Command** block; from a terminal, `foldrun flow add
-<flow> command --step <n> --run "<command>"` (`--off` takes it off).
+<flow> command --at <n> --run "<command>"` (`--off` takes it off).
 
 ### Reusing an answer
 
 A flow that checks a site page by page asks the same question about the same
-page on every run, and pays for it each time. `reuse: true` lets a step take
-the answer an earlier run gave when it was given exactly the same thing:
+page on every run, and pays for it each time. `reuse: true` lets an agent
+take the answer an earlier run gave when it was given exactly the same thing:
 
 ```markdown
 1. [[checker]] — Check the pricing page against the plan.
@@ -384,57 +422,57 @@ the answer an earlier run gave when it was given exactly the same thing:
    reuse: true
 ```
 
-If only the about page changed since the last run, step 1 is answered from
-the kept answer, at no cost, and step 2 runs. The run page shows a reused
-step as **Reused**, with the run it came from.
+If only the about page changed since the last run, `1 · checker` is answered
+from the kept answer, at no cost, and `2 · checker` runs. The run page shows a
+reused answer as **Reused**, with the run it came from.
 
-- **`inputs:` says what the step reads.** Those files, the agent's own folder
+- **`inputs:` says what the agent reads.** Those files, the agent's own folder
   (`agents/<name>/`, without `outputs/` and `inputs/`) and the project's
   `AGENTS.md` are pinned: their bytes and times go into the key, and those
-  files, exactly as hashed, are **all the step's sandbox is given**. Nothing
-  else of the project or the library is there. A file the step should read
+  files, exactly as hashed, are **all the agent's sandbox is given**. Nothing
+  else of the project or the library is there. A file the agent should read
   belongs in `inputs:`.
-- **`context: inputs`** keeps the earlier steps' results and data out of the
-  step (its prompt, a command step's `$FOLDRUN_PREVIOUS_FILE` and stdin), and
+- **`context: inputs`** keeps the earlier agents' results and data out of
+  this one (its prompt, a command's `$FOLDRUN_PREVIOUS_FILE` and stdin), and
   the earlier turns of a conversation too, so the answer depends on the files
-  and not on how another step happened to word its summary. A rescuer
-  (`on-fail:`) and a step it delegates to are held the same way. What the
-  step itself asks for still reaches it: the body a `wait: event` received, a
+  and not on how another agent happened to word its summary. A rescuer
+  (`on-fail:`) and an agent it delegates to are held the same way. What the
+  agent itself asks for still reaches it: the body a `wait: event` received, a
   person's answer to its `ask:` or gate, and a message sent to it while it
-  runs. It works on any step, not only a reused one; `foldrun check` warns
-  when it has no `inputs:` beside it, and refuses it with `each: items` or
-  `each: lines` (each instance would be handed a piece of the earlier results:
-  use `each: rows of` a file in `inputs:`) and on a `[[flow:…]]` step (set it
-  on that flow's steps).
+  runs. It works on any flow line, not only a reused one; `foldrun check`
+  warns when it has no `inputs:` beside it, and refuses it with `each: items`
+  or `each: lines` (each instance would be handed a piece of the earlier
+  results: use `each: rows of` a file in `inputs:`) and on a `[[flow:…]]` line
+  (set it on that flow's own lines).
 - **The key** is everything the answer depends on: the project, the agent,
   its whole system prompt (the date is in it), the instruction, the model,
   provider, effort, `max_output_tokens:`, `max_turns:`, `limits:`, the pinned
-  files, the sandbox image and size, and the step's `verify:` and `output:`.
-  Change any of them and the step runs.
+  files, the sandbox image and size, and the line's `verify:` and `output:`.
+  Change any of them and the agent runs.
 - **Only a read-only checker may reuse.** Its agent has `tools: [read]` and
   `disallowedTools: [install]`, no `secrets:`, `hooks:`, `runtime:`,
   `mcpServers:`, `apis:`, `remotes:`, `agents:`, `subagents:` or `scripts:`,
-  and the step has no `approve`, `ask:`, `wait:`, `delegate:`, `loop:`,
+  and its flow line has no `approve`, `ask:`, `wait:`, `delegate:`, `loop:`,
   `until:`, `each:`, `run:` or `[[flow:…]]`, and only a `verify:` that reads
   the reply (`contains:`, `not-contains:`, `matches:`), checked again on the
-  kept answer. `foldrun check` names what stands in the way. A step that
-  cannot reuse runs as an ordinary step and says why on its trail.
+  kept answer. `foldrun check` names what stands in the way. An agent that
+  cannot reuse runs as usual and says why on its trail.
 - **Kept for 7 days**, from the run that produced it, and only when that
   attempt finished cleanly: no fallback provider, no message from a person
-  mid-step, no refused write, not a test run. A reused answer is never kept
-  again, so its age never renews.
+  while it worked, no refused write, not a test run. A reused answer is never
+  kept again, so its age never renews.
 - **Only in a sandbox, on an ordinary run**: not a test run, a conversation
   turn, an A2A or end-customer run, a run on a sent folder or one with
   uploaded files, a delegated job or a rescue.
-- **A loop that winds back runs the step again**: a loop asks again by design.
+- **A loop that winds back runs the agent again**: a loop asks again by design.
 - **To run everything fresh**, start the run with `fresh` (`foldrun run
   <flow> --fresh`, the run dialog's **Run fresh**, or `"fresh": true` on `POST
   /v1/workspaces/<ws>/flows/<flow>/run`). Its answers are kept for the next run.
 
 ### Verification is where arithmetic goes
 
-Step options are matched as **text**, deliberately. Anything that must be
-decided by a number belongs in a command that can be tested:
+The rules on a flow line are matched as **text**, deliberately. Anything that
+must be decided by a number belongs in a command that can be tested:
 
 ```markdown
    verify: jq -e '.total > 0'
@@ -442,25 +480,26 @@ decided by a number belongs in a command that can be tested:
    verify: judge: quotes the real price
 ```
 
-`contains:`, `not-contains:` and `matches:` (a JavaScript regular expression, case-insensitive; no inline `(?m)`, write `(^|\n)` for a line start) test the step's **conclusion** —
-its final reply, the same text the run's headline is read from — so a step
+`contains:`, `not-contains:` and `matches:` (a JavaScript regular expression, case-insensitive; no inline `(?m)`, write `(^|\n)` for a line start) test the agent's **conclusion** —
+its final reply, the same text the run's headline is read from — so an agent
 that narrated between tool calls and then opened its answer with `BAD — …`
-passes `matches: ^BAD\b`. `judge:` grades the same conclusion as "the reply", with everything the step wrote before it shown alongside as context, so a claim about the work can still be checked.
+passes `matches: ^BAD\b`. `judge:` grades the same conclusion as "the reply", with everything the agent wrote before it shown alongside as context, so a claim about the work can still be checked.
 
-The command sees what the step's scripts saw — its secrets, `FOLDRUN_RUN_ID`,
-`FOLDRUN_AGENT`, `FOLDRUN_WORKSPACE`, `FOLDRUN_DATE`, `TZ`, and `FOLDRUN_API_URL` (this install's own API, when it has a public address) — so a marker a step leaves on disk can
+The command sees what the agent's scripts saw — its secrets, `FOLDRUN_RUN_ID`,
+`FOLDRUN_AGENT`, `FOLDRUN_WORKSPACE`, `FOLDRUN_DATE`, `TZ`, and `FOLDRUN_API_URL` (this install's own API, when it has a public address) — so a marker an agent leaves on disk can
 be checked to name *this* run. That matters: a run's copy-back never
 propagates a deletion, so a marker from an earlier run rides into every later
 sandbox.
 
-The same holds inside one run: a file a failed attempt or an earlier step left
-is still there when a retry is checked. `FOLDRUN_STEP_ATTEMPT_ID` tells them
-apart. It is new each time a step's work starts over (a `retry:`, an
+The same holds inside one run: a file a failed attempt or an earlier agent
+left is still there when a retry is checked. `FOLDRUN_STEP_ATTEMPT_ID` tells
+them apart. It is new each time an agent's work starts over (a `retry:`, an
 `on-fail:` rescue, a `loop:` cycle, a re-run the platform makes in a fresh
-sandbox), different for every step, and the same for the step's scripts, its
-shell and its `verify:`. A secret cannot take its name. Have the step stamp
-its proof with it, and check the stamp (the `test -n` keeps a missing id from
-passing as equal to a missing file):
+sandbox), different for every agent in the run (`3 · writer` and `5 · writer`
+are two), and the same for the agent's
+scripts, its shell and its `verify:`. A secret cannot take its name. Have the
+agent stamp its proof with it, and check the stamp (the `test -n` keeps a
+missing id from passing as equal to a missing file):
 
 ```markdown
 2. [[publisher]] — Publish the draft, then write $FOLDRUN_STEP_ATTEMPT_ID to workspace/storage/draft/published.attempt
@@ -468,9 +507,9 @@ passing as equal to a missing file):
    verify: test -n "$FOLDRUN_STEP_ATTEMPT_ID" && test "$(cat workspace/storage/draft/published.attempt)" = "$FOLDRUN_STEP_ATTEMPT_ID"
 ```
 
-A run's record shows each step's last one as `attemptId`.
+A run's record shows each agent's last one as `attemptId`.
 
-**A check that ends the run.** A failed `verify:` fails the step, and then
+**A check that ends the run.** A failed `verify:` fails the agent, and then
 `retry:` and `on-fail:` have their turn. When the check finds something no
 further attempt can mend (the proof is another attempt's, the inputs are
 wrong), a shell check says so: it writes one line, the reason, to the file
@@ -480,16 +519,16 @@ named in `$FOLDRUN_FAIL_RUN_FILE` and exits non-zero.
    verify: test "$(cat workspace/storage/draft/published.attempt)" = "$FOLDRUN_STEP_ATTEMPT_ID" || { echo "the proof is not this attempt's" > "$FOLDRUN_FAIL_RUN_FILE"; exit 1; }
 ```
 
-The run then ends as failed: the step's remaining retries are not used, its
-`on-fail:` agent is not called, a `?` on the step does not let the run go on,
-and no later step starts. Steps already running beside it finish the
+The run then ends as failed: the agent's remaining retries are not used, its
+`on-fail:` rescuer is not called, a `?` on its line does not let the run go
+on, and no later agent starts. Agents already running beside it finish the
 attempt they are on; nothing new starts for them either (no retry, no
-rescue, no step still waiting for its turn). The reason
-is on the step's record as `failRun`. The file is made for each check, so
-nothing the step wrote can be in it; a check that exits 0 ends nothing,
-whatever it wrote. An exit code is not used for this on purpose: codes
-already mean things to shells and tools. A rescuer owes the same check, and
-its word counts the same.
+rescue, no agent still waiting for its turn). The reason is on the agent's
+record in the run as `failRun`. The file is made for each check, so nothing
+the agent wrote can be in it; a check that exits 0 ends nothing, whatever it
+wrote. An exit code is not used for this on purpose: codes already mean
+things to shells and tools. A rescuer owes the same check, and its word
+counts the same.
 
 `judge:` is a toolless fast-tier grading call; the other four cost
 nothing.
@@ -514,20 +553,20 @@ normal outcome, recorded as one.
 | `description` | what it is for |
 | `owner` | the person who answers for it — an email or a name; unset, the project's `owner:`, then the account's |
 | `trigger` | how it starts — see below |
-| `schedule` / `timezone` | 5-field cron, and the zone it fires in — which is also the calendar every step in this flow works to (see below) |
+| `schedule` / `timezone` | 5-field cron, and the zone it fires in — which is also the calendar every agent in this flow works to (see below) |
 | `at` | ISO 8601 instant, for `trigger: once` |
 | `after` / `on` | the flow to chain on, and whether on `completed` (default), `failed`, `blocked` or `any` |
 | `path` | the `storage/` prefix to watch, for `trigger: storage` |
 | `url` / `every` | what to poll and how often (default 15m), for `trigger: watch`; for `trigger: websocket`, the address to hold open (`wss://…`, or `https://…` with `protocol: sse`) |
 | `protocol` / `headers` / `query` / `protocols` / `send` | `trigger: websocket` — `websocket` (the default) or `sse`; headers and query values sent when it connects (a secret as `${NAME}`); WebSocket subprotocols; messages written once each time it opens — see [Held connections](#held-connections) |
 | `signature` / `signing_secret` | `standard` ([Standard Webhooks](https://www.standardwebhooks.com)) \| `github` \| `stripe` \| `slack` \| `hmac`, and the NAME of the vault entry to check it against — never the value (`foldrun check` warns: [secret/signing-secret-value](checks#secret-signing-secret-value)) |
-| `hooks` | `trigger: webhook` — delivery hooks (`on: delivery`) that answer at the door before any run: refuse, reply as the sender expects (a URL check, a signature, XML), or start — see [Delivery hooks](hooks#delivery-hooks) |
-| `delivery` | `trigger: webhook` — `body` (the default) hands the first step the body; `file` also hands it the whole request (method, URL, headers, exact bytes) at `inputs/webhook.json`, for a signature check of your own — see [Checking any sender's signature](#checking-any-senders-signature) |
+| `hooks` | `trigger: webhook` — delivery hooks (`on: webhook.before`) that answer at the door before any run: refuse, reply as the sender expects (a URL check, a signature, XML), or start — see [Delivery hooks](hooks#delivery-hooks) |
+| `delivery` | `trigger: webhook` — `body` (the default) hands the first agent the body; `file` also hands it the whole request (method, URL, headers, exact bytes) at `inputs/webhook.json`, for a signature check of your own — see [Checking any sender's signature](#checking-any-senders-signature) |
 | `filter` | for a `webhook`, `email`, `flow`, `storage` or `websocket` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
-| `model` / `effort` | defaults for every step |
-| `max_output_tokens` | every step's longest reply, in tokens, unless the step says (over the agent's) |
-| `budget` | USD per run — a number, or `unlimited`; unset is none. Once a run has spent it, the run asks a person before it starts its next step: continue once, continue with more, or stop ([a run's budget](#a-runs-budget)). A step already started finishes |
-| `compute` | what one run's steps may hold together at once — `{ vcpu: 2, memory: 4Gi, disk: 20Gi }`, any of them. Each run has its own; it only narrows the project's and account's. A step past it waits for one of its run's steps to finish; one bigger than it fails at once ([four levels](budgets-and-billing#compute-at-four-levels)) |
+| `model` / `effort` | defaults for every agent in the flow |
+| `max_output_tokens` | every agent's longest reply here, in tokens, unless its flow line says (over the agent's) |
+| `budget` | USD per run — a number, or `unlimited`; unset is none. Once a run has spent it, the run asks a person before it starts its next group: continue once, continue with more, or stop ([a run's budget](#a-runs-budget)). An agent already started finishes |
+| `compute` | what one run's agents may hold together at once — `{ vcpu: 2, memory: 4Gi, disk: 20Gi }`, any of them. Each run has its own; it only narrows the project's and account's. An agent past it waits for another of its run's agents to finish; one bigger than it fails at once ([four levels](budgets-and-billing#compute-at-four-levels)) |
 | `overlap` | `skip` or `queue` when a run is already live |
 | `issues` | `stay-open` (the default: a person resolves this flow's [issues](runs#issues)) or `auto-close` (a run that goes fine closes them) |
 | `priority` | `high`, `normal` or `low` — where this flow's runs stand in the queue against everyone else's |
@@ -536,7 +575,7 @@ normal outcome, recorded as one.
 | `debounce` | how long a burst of events must go quiet before it becomes one run |
 | `catchup` | `last` (default) or `none` — what a schedule does about a fire the platform slept through |
 | `disable_after` | consecutive failures after which this flow stops firing |
-| `pause_when` | a marker (`DONE`, `NOTHING LEFT`): when a step's reply in the flow's latest run leads a line with it, the schedule and every other trigger stop firing the flow, and you are told once — for a flow whose job can finish. Worked out from that run, so nothing needs un-setting: run the flow by hand when there is new work, and a run that does not say the marker resumes it. Test runs and stopped runs do not count |
+| `pause_when` | a marker (`DONE`, `NOTHING LEFT`): when an agent's reply in the flow's latest run leads a line with it, the schedule and every other trigger stop firing the flow, and you are told once — for a flow whose job can finish. Worked out from that run, so nothing needs un-setting: run the flow by hand when there is new work, and a run that does not say the marker resumes it. Test runs and stopped runs do not count |
 | `sla` | how long a run is expected to take; past it, one notification |
 | `approvers` | who may decide this flow's gates — addresses, or `admins` |
 | `approve_within` | how long a gate waits before the run is rejected |
@@ -547,10 +586,10 @@ Every duration here is written the way `wait:` is — `45s`, `10m`, `2h`, `3d`,
 or bare seconds — and capped at thirty days. A duration under a second
 counts as one second.
 
-### `timezone:` — the clock the steps work to
+### `timezone:` — the clock the agents work to
 
-`timezone:` is one value doing two jobs: the cron fires in it, and every step
-of the flow works to it. `TZ`, the date the agent is told, and `$FOLDRUN_DATE`
+`timezone:` is one value doing two jobs: the cron fires in it, and every agent
+in the flow works to it. `TZ`, the date the agent is told, and `$FOLDRUN_DATE`
 in its scripts and its `verify:` shell all follow it — so a flow scheduled at
 08:00 Sydney writes files stamped with the Sydney date, not the container's.
 
@@ -562,7 +601,7 @@ agent frontmatter → this flow's timezone: → workspace AGENTS.md →
 account AGENTS.md → FOLDRUN_TIMEZONE → UTC
 ```
 
-An agent that names its own zone overrides the flow's, for its steps only.
+An agent that names its own zone overrides the flow's, for its own work only.
 The value is either an IANA name (`Australia/Sydney`) or a plain fixed offset
 — `UTC+10`, `GMT-5`, `+10:00`, `-05:30`, or a bare `UTC`:
 
@@ -571,7 +610,7 @@ timezone: UTC+10
 ```
 
 `foldrun check` refuses anything else. A bad value that reaches a run never
-fails a step: the step falls through to the next level and says once, in the
+fails an agent: the agent falls through to the next level and says once, in the
 trace, what it could not read and what it used instead.
 
 ### Triggers
@@ -592,7 +631,7 @@ the dialog says so and links to the flow. An editor or above sees the button.
 | `storage` | a file lands under `path:` | the paths and who wrote them |
 | `watch` | the content at `url:` changes | the new content |
 | `websocket` | a message arrives on the connection the platform holds to `url:` | the message |
-| *(composed)* | another flow reaches a `[[flow:name]]` step | the previous step's results |
+| *(composed)* | another flow reaches a `[[flow:name]]` line | the previous group's results |
 
 `on: completed` does **not** fire after a run whose verdict is `BLOCKED`: a
 follow-up to a publish that refused itself should not run as if the publish
@@ -719,7 +758,7 @@ expects a challenge back; without a delivery hook a GET is refused.
 first, then the hooks decide what the sender hears and whether a run starts.
 
 **`delivery: file`** is for code that must run inside the run: the first
-step is also handed the whole request (method, public URL, the sender's
+agent is also handed the whole request (method, public URL, the sender's
 headers, exact bytes) at `inputs/webhook.json`.
 
 ```json
@@ -743,7 +782,7 @@ place for one that must stop a forgery before anything runs.
 
 `filter:` says which deliveries are this flow's. A GitHub hook for pull
 requests posts for drafts, bot pushes and label changes alike; without a
-filter each one is a run whose first step only says "not this one". With
+filter each one is a run whose first agent only says "not this one". With
 one, a delivery that does not match starts nothing — no sandbox, no model
 call — and the Triggers page lists it as *did not match the filter*, with the
 condition that held it back.
@@ -851,7 +890,7 @@ last event changed what a delivery must pass at the door (`signature:` or
 its secret's value, `filter:`, `idempotency:`, `delivery:`, a delivery
 hook or its code, or which hooks are start hooks), the burst is dropped
 and its trigger log says so: its deliveries never passed the new checks.
-A deploy that changes only the steps runs them.
+A deploy that changes only the flow's lines runs them.
 
 `catchup:` is what a schedule does about a fire that happened while nothing
 was running. `last` — the default, and the behaviour that always applied —
@@ -885,10 +924,10 @@ always allowed — stopping something needs no second opinion. An API key
 carries a role but no address, so a key passes this rule and only an
 `approvers:` list constrains it.
 
-The same rules decide a call a `tool.call` hook holds mid-step with
+The same rules decide a call a `tool.before` hook holds while an agent works, with
 `can: [ask]` ([hooks](hooks#ask-a-person)), with one more: a key made by hand
 cannot decide it, only a person (signed in, or their own `foldrun login`).
-Use `!` when the decision can be made before the step starts (the run parks,
+Use `!` when the decision can be made before the agent starts (the run parks,
 free); a hook's ask when it depends on the exact call (the sandbox waits,
 billed).
 
@@ -904,15 +943,15 @@ Unset, a gate waits indefinitely, which remains the default.
 
 `budget: 5` is a checkpoint, not a kill switch. Before each group starts,
 the run compares what it has spent with its budget; once it has spent it,
-the run **pauses and asks** a person before that group's steps start,
-instead of failing. A step already started always finishes: the run's
-budget never stops a step mid-turn and is never split between steps.
+the run **pauses and asks** a person before that group's agents start,
+instead of failing. An agent already started always finishes: the run's
+budget never stops an agent mid-turn and is never split between agents.
 
-What counts as spent: every step's model tokens at the list price, whoever
+What counts as spent: every agent's model tokens at the list price, whoever
 pays for them (the plan, the wallet or the account's own key), the second
 model's, and on the platform the sandbox seconds and traffic behind them.
-Tools the gateway charges on their own (`web_browse`, `docs_read`) and a
-step cut off before it reported its cost are not in it yet. Because it is
+Tools the gateway charges on their own (`web_browse`, `docs_read`) and an
+agent cut off before it reported its cost are not in it yet. Because it is
 checked between groups, a run can end above its budget: a fan-out started
 together, or a last group that crosses it (the run's last line says so).
 
@@ -928,12 +967,12 @@ The pause is a **budget gate**: one question for the whole group it holds
 with no approve link: the gate is answered on the run page or the CLI).
 Three answers:
 
-- **Continue once** — the held steps run; the budget stays, so the next
+- **Continue once** — the held agents run; the budget stays, so the next
   group asks again if the run is still over it.
 - **Continue with more** — the budget becomes what has been spent (or the
   budget, if higher) plus the amount (in credits where they are shown), kept
   in whole cents.
-- **Stop** — the held steps are skipped and the run fails, kind `budget`
+- **Stop** — the held agents are skipped and the run fails, kind `budget`
   (`over budget — $x spent of the run's $y budget; stopped at the budget
   gate …`). No `on-fail:` runs and nothing is retried.
 
@@ -951,7 +990,7 @@ Set it per run, over the flow's: `budget` on `POST …/flows/<flow>/run`,
 run), `foldrun run <flow> --budget 3` here, or the **Run with…** dialog's
 budget box. A local `foldrun run` asks at the terminal; with no terminal
 (CI, a pipe) it stops at the gate, "nobody to ask". Inside a
-`[[flow:…]]` step the parent run's budget is the one that counts.
+`[[flow:…]]` line the parent run's budget is the one that counts.
 
 The budget is your own cap, beside the money path: a plan's credit, then
 the wallet, still pay for every call, and an empty wallet still offers an
@@ -959,8 +998,8 @@ upgrade or a top-up. The project's and the account's caps over time still
 apply on top.
 
 An agent's own `budget:` — the most it may spend in one run — still stops
-its step mid-turn when that step's turns cross it, shared among the agent's
-steps running at once.
+the agent mid-turn when its turns cross it, shared among that agent's
+instances running at once.
 
 `overlap:` decides what a new fire does while a run of the same flow is live.
 `skip` consumes the occurrence — a cron refiring over yesterday's long run
@@ -980,19 +1019,19 @@ A flow's frontmatter may group its fields by the job they do:
 `governance:` (`owner`, `approvers`, `approve_within`, `budget`, `priority`),
 `guardrail:` (`throttle`, `debounce`, `overlap`, `disable_after`, `live`) and
 `observability:` (`issues`, `sla`). It reads exactly as the same fields at
-the top; a field written both ways is refused. Step options stay under their
-step. See [The four jobs](four-jobs).
+the top; a field written both ways is refused. The rules on a flow line stay
+under their line. See [The four jobs](four-jobs).
 
 ## Model resolution
 
-Nearest wins: the step, then the flow, then the agent's own frontmatter. The
+Nearest wins: the flow line, then the flow's frontmatter, then the agent's own frontmatter. The
 run trace names which level won, so "why did this run on haiku" is answerable
 from the run rather than by opening three files.
 
 The consequence people miss: a flow with `model: haiku` in its frontmatter
-runs **every** step on Haiku, whatever each agent's own `model:`
-says. To lift one step, put `model:` on that step. A file-composing step is
-the one to check — on the smallest model an agent asked to write a long file may
+runs **every** agent in it on Haiku, whatever each agent's own `model:`
+says. To lift one, put `model:` on its flow line. An agent that composes files
+is the one to check — on the smallest model an agent asked to write a long file may
 write it a line per call, re-sending its whole context each time; one
 translator did that 92 times and cost $22 for twelve lines. The run trace
 shows the tier (`model: haiku — flow`) and the write count.
@@ -1000,98 +1039,98 @@ shows the tier (`model: haiku — flow`) and the write count.
 ## Editing on the canvas
 
 The dashboard's Flows page lists each flow **collapsed**: its name, file,
-trigger and schedule, step count, the last runs and what they cost, Run flow,
+trigger and schedule, how many agents it calls, the last runs and what they cost, Run flow,
 and a count of what `foldrun check` flags. Click the name to open it (Expand
 all / Collapse all sit by the search); a flow whose check has errors starts
 open, a search opens the flows it matches, `#flow-<name>` in the URL opens that
 one, and each viewer's open or shut is remembered in their browser. Open, it
 shows each flow on a **canvas**: the trigger, then
-one column per group, left to right, parallel steps stacked in their column.
+one column per group, left to right, the agents of a group stacked in their column.
 `case:`/`else:` branches are labelled edges, `loop:` is an arc back to the
-group before, `on-fail:` a red dashed line to the rescuer, a `[[flow:x]]` step
-a dashed node, and a fan-out step a stack. Under each step hangs its agent's
+group before, `on-fail:` a red dashed line to the rescuer, a `[[flow:x]]` line
+a dashed node, and a fan-out agent a stack. Under each agent hangs its
 team: sub-agents (`subagents:`) on solid lines, consults (`agents:`) on dotted
 ones, plus the model, the tool count and whether it **may ask you** (`ask` in
 `tools:`). Problems `foldrun check` would report sit on the node they are about.
 
 The layout is worked out from the markdown every time — nothing about
-positions is saved. Dragging a step into a column runs it in parallel;
-between columns makes it its own step; a move the grammar cannot express (a
-`case:` step first, with nothing to route on) is refused with the reason.
+positions is saved. Dragging an agent into a column runs it beside the others;
+between columns gives it its own group; a move the grammar cannot express (a
+`case:` agent first, with nothing to route on) is refused with the reason.
 Everything a drop writes is ordinary flow grammar:
 
 | Palette block | What it writes |
 |---|---|
-| an agent, Chain | a new step in its own group where it is dropped |
-| Parallel | a new step in the group it is dropped on |
+| an agent, Chain | a new flow line in its own group where it is dropped |
+| Parallel | a new flow line in the group it is dropped on |
 | Run another flow | `N. [[flow:x]]` |
-| Router | a triage step, then one group of `case: X` steps and an optional `else: true` |
+| Router | a triage agent, then one group of `case: X` agents and an optional `else: true` |
 | Fan-out | `each: lines`, `items` or `rows of <path>`, and `max:` |
 | Evaluator loop | `loop: N`, `until: MARKER`, optionally `verify: judge: …` |
-| Approval gate | the `!` marker (`approve: true` on a `?` step) |
+| Approval gate | the `!` marker (`approve: true` on a `?` line) |
 | Ask a person before | `ask: <question>` |
 | Wait | `wait: 30m` or `wait: event` |
 | Rescue | `on-fail: [[agent]]` |
-| Command | `run: <command>` — the step runs a command, no model |
-| Orchestrator + workers, Consult | the agent added to `subagents:` / `agents:` in the step's **agent file** |
+| Command | `run: <command>` — the line runs a command, no model |
+| Orchestrator + workers, Consult | the agent added to `subagents:` / `agents:` in the **agent's own file** |
 
 The last row, and the "may ask you" toggle, edit the agent's own file, which
 every flow that uses the agent shares — the canvas says which flows before it
 writes. A sub-agent without a `description:` is asked for one first. The
 **List** tab is the older card view; the choice is remembered per browser.
 
-To **delete a step**, use the × on its node (shown on hover or focus, always
-on the selected step), the Delete or Backspace key on a selected step, or
-**Delete step** in the step's panel. It asks first, naming the step and what
-else changes: `case:`/`when:` steps after it that will now route on the step
-before, the groups that renumber, the other steps in a parallel group that
-stay. The step line and its indented options go; groups after an emptied one
-renumber so there is no gap; prose around the steps stays and the agent's own
-file is not touched. A delete that would give `foldrun check` a new error is
+To **remove an agent from the flow**, use the × on its node (shown on hover
+or focus, always on the selected node), the Delete or Backspace key on a
+selected node, or **Delete** in the agent's panel. It asks first, naming the
+agent and what else changes: `case:`/`when:` agents after it that will now
+route on the group before, the groups that renumber, the other agents in its
+group that stay. The flow line and its indented rules go; groups after an
+emptied one renumber so there is no gap; prose around the lines stays and the
+agent's own file is not touched. A delete that would give `foldrun check` a new error is
 refused. The × on a sub-agent or consult chip removes it from the agent's
 `subagents:` / `agents:` the same way, after the same confirm.
 
 ### Runs on the canvas, and the controls
 
 A canvas opens fitted to its card once the card is open — the whole flow
-across when it fits (a five-step flow on a laptop-width page), otherwise from
+across when it fits (a flow of five agents on a laptop-width page), otherwise from
 the trigger, to pan — and is as tall as the drawing. Once you pan or zoom, the
 view is yours until the page reloads.
 
-While a run of the flow is live, each step is coloured by where that run is —
+While a run of the flow is live, each agent is coloured by where that run is —
 pending, running, done, failed, skipped, waiting for you — with how long it
-has taken and what it has cost, updating as the run moves. Otherwise each step
+has taken and what it has cost, updating as the run moves. Otherwise each agent
 wears the last finished run's status, time and cost in grey. The squares above
 the canvas are the recent runs: click one to colour the canvas by it, × to go
-back. A step's record is found by agent and group order, since a run is not
+back. An agent's record is found by agent and group order, since a run is not
 the flow one for one: a fan-out's items and an `on-fail:` rescuer count
-towards the step they came from, and a `[[flow:x]]` step stands for the nested
-flow's steps — the steps after it are matched from the end of the run, so an
-agent the nested flow also runs is not taken for the one after it. A step
-added since that run has no record and shows none.
+towards the agent they came from, and a `[[flow:x]]` line stands for the
+nested flow's agents — the agents after it are matched from the end of the
+run, so an agent the nested flow also runs is not taken for the one after it.
+An agent added since that run has no record and shows none.
 
 | Control | What it does |
 |---|---|
-| ⋯ on a step, or right-click | **Run from here** (a new run from the last finished one, earlier steps carried — asks first unless that run was a test), **Test this step alone** (that agent once, with the step's instruction, as a test run), **Pause before** (the `!` marker on or off), Duplicate, Copy, Paste after, Fold the parallel group, Delete |
-| Duplicate (⌘/Ctrl+D) | a copy of the step and its options, in the same group |
-| Copy, Paste (⌘/Ctrl+C, V) | the step's markdown — its line and options — so it pastes into any flow, here or in another tab; pasted steps go after the selection and keep which of them ran in parallel |
+| ⋯ on an agent, or right-click | **Run from here** (a new run from the last finished one, earlier agents' results carried — asks first unless that run was a test), **Test this agent alone** (that agent once, with its instruction in this flow, as a test run), **Pause before** (the `!` marker on or off), Duplicate, Copy, Paste after, Fold the parallel group, Delete |
+| Duplicate (⌘/Ctrl+D) | a copy of the flow line and its rules, in the same group |
+| Copy, Paste (⌘/Ctrl+C, V) | the agent's markdown — its flow line and rules — so it pastes into any flow, here or in another tab; pasted lines go after the selection and keep which of them ran in parallel |
 | Undo, Redo (⌘/Ctrl+Z, Shift+⌘/Ctrl+Z) | the last 50 flow edits made on this canvas, each written back as a new revision; refused, and the history cleared, when the file changed some other way since |
-| Shift-click, Shift-drag | select several steps: drag them together (onto a column they join it, between columns they become one group), Delete removes them in one edit, Copy copies them |
-| ⌘/Ctrl+K | the canvas's commands: add a step or pattern, run or test-run the flow, go to step N, fold a group, the minimap, undo. Right after you touch a canvas; elsewhere it is the page's Find |
+| Shift-click, Shift-drag | select several agents: drag them together (onto a column they join it, between columns they become one group), Delete removes them in one edit, Copy copies them |
+| ⌘/Ctrl+K | the canvas's commands: add an agent or pattern, run or test-run the flow, go to agent N, fold a group, the minimap, undo. Right after you touch a canvas; elsewhere it is the page's Find |
 | M, ? | the minimap (remembered in this browser), the shortcut sheet |
 | Fold | a parallel group drawn as one node — a view choice, nothing is written |
-| ⚙ Options → Call limits | rows of key and count written as `limits: {web.search: 10, calls: 300}` on the step — a key is `web.<action>`, `web`, `calls` or one of the agent's tools, a count a whole number from 1; the node then shows a `limits:` chip |
+| ⚙ Options → Call limits | rows of key and count written as `limits: {web.search: 10, calls: 300}` on the flow line — a key is `web.<action>`, `web`, `calls` or one of the agent's tools, a count a whole number from 1; the node then shows a `limits:` chip |
 
 Starting a live run from the canvas always asks first. No shortcut fires while
 you type in a field or an editor.
 
 The same edits from a terminal, written by the same code: `foldrun flow add
 <flow> <pattern>` for a palette block (it prints the diff and refuses one
-`foldrun check` would call an error), `foldrun flow rm-step <flow> --step
-<n|agent>` for the delete, `foldrun flow dup-step <flow> --step <n|agent>`
-for Duplicate, `foldrun flow copy-step` and `foldrun flow paste` for Copy
-and Paste, `foldrun flow move-step <flow> --step <n|agent> --group <g> |
---after <g>` for a drag, `foldrun flow set <flow> --step <n|agent>
+`foldrun check` would call an error), `foldrun flow rm <flow> --at
+<n|agent>` for the delete, `foldrun flow dup <flow> --at <n|agent>`
+for Duplicate, `foldrun flow copy` and `foldrun flow paste` for Copy
+and Paste, `foldrun flow move <flow> --at <n|agent> --group <g> |
+--after <g>` for a drag, `foldrun flow set <flow> --at <n|agent>
 key=value …` for ⚙ Options (call limits included), `foldrun flow trigger`
 for the trigger picker, `foldrun flow draft "…"` for Draft with AI,
 `foldrun agent link <agent> --subagent | --consult | --can-ask` (and
@@ -1165,25 +1204,25 @@ Drafting needs the editor role.
 
 ## What the platform never does
 
-It sets **no clock of its own** — not on a step, a script tool, an HTTP tool, a
+It sets **no clock of its own** — not on an agent, a script tool, an HTTP tool, a
 verify command, a consult, or a wait for a person. Every limit that exists is
 one written in a markdown file. The run's events say which it is (`timeout:
-3000s` or `no timeout`) at every step start.
+3000s` or `no timeout`) each time an agent starts.
 
-Three bounds a step can carry, one each for money, time and turns:
+Three bounds an agent can carry in a flow, one each for money, time and turns:
 an agent's `budget:` stops it mid-turn (a flow's `budget:` never does: it
 asks before the next group);
 `timeout: 15m` stops it at the clock, whether or not a message has arrived
-— a step waiting on one long tool call is cut at the limit, with the files
+— an agent waiting on one long tool call is cut at the limit, with the files
 it wrote so far kept; `max_turns: 20` stops it after that many model turns
 (a reply and its tool calls is one), failing with `stopped after 20 turns
 (max_turns: in the flow file)` and what it spent on the record.
 
-A value the option cannot read is a check error, never a guess: `timeout:
+A value the rule cannot read is a check error, never a guess: `timeout:
 abc`, `retry: 9`, `loop: 0`, `each: columns`, `output: yaml` each fail
 `foldrun check` naming the line. Before this, `timeout: 15m` ran as one
 second.
 
-A required step failing fails the flow, and the remaining groups are skipped. A
+A required agent failing fails the flow, and the remaining groups are skipped. A
 project with one agent and no flows is normal — `foldrun run <agent>` runs it
-as a one-step flow, so there is a single execution path either way.
+as a flow of one agent, so there is a single execution path either way.

@@ -23,7 +23,7 @@ A self-hosted server has no billing: nothing is charged, and spend budgets
 
 ## Your own server
 
-One machine with Docker 28 or later (a step held to its [network list](network#how-it-is-held) needs it) — Linux or macOS, Intel/AMD (amd64) or ARM (arm64);
+One machine with Docker 28 or later (an agent held to its [network list](network#how-it-is-held) needs it) — Linux or macOS, Intel/AMD (amd64) or ARM (arm64);
 on Windows, inside WSL2 with Docker Desktop's WSL integration. One command:
 
 ```sh
@@ -35,11 +35,11 @@ there once (a fresh secret key, the address, the version), pulls the
 ready-made images for your machine's chip and starts foldrun on port 3900.
 
 **No Docker yet?** The installer offers to set it up, and asks before each
-step (`[y/N]`):
+change (`[y/N]`):
 
 | on | Docker missing | Docker stopped | Docker not reachable by you |
 |---|---|---|---|
-| **macOS** | installs Colima (a small Linux VM), `docker` and `docker-compose` with [Homebrew](https://brew.sh), then starts Colima with up to 4 CPUs and 8 GiB — enough for a `heavy` step | starts Colima, or opens Docker Desktop | — |
+| **macOS** | installs Colima (a small Linux VM), `docker` and `docker-compose` with [Homebrew](https://brew.sh), then starts Colima with up to 4 CPUs and 8 GiB — enough for a `heavy` agent | starts Colima, or opens Docker Desktop | — |
 | **Linux** | runs Docker's official script ([get.docker.com](https://get.docker.com): the engine and the Compose plugin) as root, through `sudo` | `sudo systemctl start docker` | adds you to the `docker` group (root-equivalent), and uses `sudo` for the rest of that run; the group applies from your next login |
 
 Answer after each question appears: anything typed ahead is lost while
@@ -95,7 +95,7 @@ To read the script before it runs (anything piped into a shell deserves it):
 [foldrun-web](https://github.com/foldrun-io/foldrun-web/tree/main/self-hosting).
 
 The platform runs in one container — the dashboard, the API, the scheduler
-and the queue — and every agent step runs in a throwaway container beside
+and the queue — and every agent in a run works in a throwaway container beside
 it, started through the Docker socket. The images are
 `ghcr.io/foldrun-io/platform` and `ghcr.io/foldrun-io/runner`, public, built
 from these repositories.
@@ -111,13 +111,13 @@ edit `~/foldrun/.env` and run `docker compose up -d` there.
 | `FOLDRUN_PUBLIC_URL` | `http://localhost:3900` | the address people open. CLI sign-in, approve links, password resets and shares are made with it |
 | `FOLDRUN_BIND` | `127.0.0.1` | where the dashboard listens. The default is this machine only — reach it over an SSH tunnel or a reverse proxy. `0.0.0.0` opens it to the network: sign up straight away, because the first account becomes the owner |
 | `FOLDRUN_VERSION` | the current `stable` | a version to pin, `vYYYY.MM.DD.N`; `stable` unpins. Give it to the installer: in `.env` by hand it holds only with `FOLDRUN_PINNED=yes` beside it, or the next installer run moves it to `stable` |
-| `ANTHROPIC_API_KEY` | none | the install's model key: every account's steps run on it. A step without it is refused with what to set |
+| `ANTHROPIC_API_KEY` | none | the install's model key: every account's agents run on it. An agent without it is refused with what to set |
 | `FOLDRUN_BYOK` | off | `1` lets each account bring its own model key (Settings → Models) or name a `provider:` in its files. Off, the default: every model call runs on the install's own credential above, and a `provider:` is refused ([`config/own-model-key`](checks.md#config-own-model-key)) |
 | `FOLDRUN_DIR` | `~/foldrun` | where the install lives (installer only) |
 | `FOLDRUN_DOCKER_SOCK` | `/var/run/docker.sock` | the Docker socket; rootless Docker is found by the installer |
 | `FOLDRUN_SETUP_TOKEN` | made once | the first account (the owner) is created only with this, through the printed `/signup?setup=…` link |
 | `FOLDRUN_INSTALL_DOCKER` | ask | `yes` installs or starts Docker without asking (for a script with no terminal); `no` never offers to |
-| `FOLDRUN_EGRESS_BIND` | `0.0.0.0` | the egress proxy's port 8090, which steps reach through `host.docker.internal`. On a server that faces a network, bind it to the Docker bridge (`172.17.0.1`); Docker-published ports skip host firewalls such as ufw |
+| `FOLDRUN_EGRESS_BIND` | `0.0.0.0` | the egress proxy's port 8090, which agents' sandboxes reach through `host.docker.internal`. On a server that faces a network, bind it to the Docker bridge (`172.17.0.1`); Docker-published ports skip host firewalls such as ufw |
 | `FOLDRUN_DATA_DIR` | a named volume | a host path for the data instead |
 
 `docker-compose.yml` lists the rest (concurrency, retention, gVisor, other
@@ -177,10 +177,10 @@ echo "FOLDRUN_BIND=127.0.0.1" >> .env
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-### Without step isolation
+### Without sandbox isolation
 
-Both ways set `FOLDRUN_RUN_ISOLATION=container`: each step runs in its own
-hardened container. A platform started without it runs agents inside the
+Both ways set `FOLDRUN_RUN_ISOLATION=container`: each agent in a run works in
+its own hardened container. A platform started without it runs agents inside the
 worker, with the worker's filesystem and vault. It boots like that only
 while one person could have written every agent, and says so once in its log
 ("Agents run with this worker's filesystem and vault access. Run only code
@@ -226,16 +226,16 @@ What is different from the platform, and why:
 
 - **No schedules.** Nothing is running when your laptop is closed. `foldrun
   run` is the trigger; cron on your own machine works if you want one.
-- **No sandbox by default.** Steps run as your user, in your project. Set
+- **No sandbox by default.** Agents run as your user, in your project. Set
   `FOLDRUN_RUN_ISOLATION=container` with Docker installed to get one hardened
-  container per step, the same executor the platform's single-box shape uses.
-  Without one, a step's file tools may not write the project's configuration
+  container for each agent in a run, the same executor the platform's single-box shape uses.
+  Without one, an agent's file tools may not write the project's configuration
   or code (`AGENTS.md`, agents, flows, tools, skills, evals, scripts), but its
-  shell is not confined: only a sandbox keeps those files out of a step's reach.
-- **Gates wait in the terminal.** A `!` step parks the run; `foldrun run`
+  shell is not confined: only a sandbox keeps those files out of an agent's reach.
+- **Gates wait in the terminal.** An agent marked `!` parks the run; `foldrun run`
   shows the approval and waits for your answer.
 - **Budgets cap, and nothing meters.** `budget:` stops a run at its cap; the
-  cost of each step is on the record. No invoice, because the model bill is
+  cost of each agent's work is on the record. No invoice, because the model bill is
   yours.
 
 ## Moving to the platform
@@ -345,8 +345,8 @@ node --experimental-strip-types scripts/vault-fleet.ts export [--tenant a,b]
 3. `vault-fleet.ts import`, then `verify --open`. Clean means every scope is a
    row that equals its file and every record opens. Fix what it names first: a
    record that does not open here will not open from the row either.
-4. Soak with the mirror on for as long as you like; `verify` again before the
-   next step.
+4. Soak with the mirror on for as long as you like; `verify` again before
+   moving on.
 5. Turn `secrets.mirror` off (it asks for a reason). From now on the files are
    not written. Watch `vault-fleet.ts verify --open --mirror-off`.
 

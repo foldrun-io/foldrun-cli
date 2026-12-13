@@ -1,4 +1,4 @@
-// `foldrun flow rm-step` — the canvas's delete, from a terminal. Pins: the
+// `foldrun flow rm` — the canvas's delete, from a terminal. Pins: the
 // bytes are core's removeStep; what else changes is said first; no terminal
 // needs --yes; --dry-run writes nothing; the agent's file is never touched;
 // --to sends the canvas's PATCH { edit: { op: "remove" } }.
@@ -52,18 +52,18 @@ const flowOf = (ws: string) => fs.readFileSync(path.join(ws, "flows/morning.md")
 
 test("--yes deletes the step, by agent name, with core's bytes; the agent file stays", () => {
   const { root, ws } = desk();
-  const r = run(root, "flow", "rm-step", "morning", "--step", "watchdog", "--yes");
+  const r = run(root, "flow", "rm", "morning", "--at", "watchdog", "--yes");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(flowOf(ws), removeStep(FLOW, 2));
   assert.match(flowOf(ws), /Notes below stay\./);
   assert.equal(fs.readFileSync(path.join(ws, "agents/watchdog/agent.md"), "utf8"), agent("watchdog"));
-  assert.match(r.stdout, /delete step 3 · watchdog/);
+  assert.match(r.stdout, /delete 3 · watchdog/);
   assert.match(r.stdout, /agents\/watchdog\/agent\.md is not touched/);
 });
 
 test("a middle step by number: its options go, the groups renumber, and it says so first", () => {
   const { root, ws } = desk();
-  const r = run(root, "flow", "rm-step", "morning", "--step", "2", "--yes");
+  const r = run(root, "flow", "rm", "morning", "--at", "2", "--yes");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /Group 3 after it renumbers to 2/);
   assert.doesNotMatch(flowOf(ws), /writer|retry: 2/);
@@ -72,11 +72,11 @@ test("a middle step by number: its options go, the groups renumber, and it says 
 
 test("no terminal and no --yes: refused, nothing written; --dry-run shows the diff and writes nothing", () => {
   const { root, ws } = desk();
-  const r = run(root, "flow", "rm-step", "morning", "--step", "3");
+  const r = run(root, "flow", "rm", "morning", "--at", "3");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /pass --yes/);
   assert.equal(flowOf(ws), FLOW);
-  const dry = run(root, "flow", "rm-step", "morning", "--step", "3", "--dry-run");
+  const dry = run(root, "flow", "rm", "morning", "--at", "3", "--dry-run");
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /- 3\. \[\[watchdog\]\]/);
   assert.match(dry.stdout, /--dry-run: nothing written/);
@@ -85,8 +85,8 @@ test("no terminal and no --yes: refused, nothing written; --dry-run shows the di
 
 test("usage: which step, and a step that is not there", () => {
   const { root } = desk();
-  assert.match(run(root, "flow", "rm-step", "morning").stderr, /which step\? --step <n> or --step <agent>/);
-  assert.match(run(root, "flow", "rm-step", "morning", "--step", "9", "--yes").stderr, /has no step 9/);
+  assert.match(run(root, "flow", "rm", "morning").stderr, /which step\? --at <n> or --at <agent>/);
+  assert.match(run(root, "flow", "rm", "morning", "--at", "9", "--yes").stderr, /has no step 9/);
 });
 
 test("--to sends the canvas's PATCH { edit: { op: remove } }", async () => {
@@ -102,7 +102,7 @@ test("--to sends the canvas's PATCH { edit: { op: remove } }", async () => {
     "/v1/workspaces/blog-desk": () => ({ name: "blog-desk" }),
     "PATCH /v1/workspaces/blog-desk/flows/morning": () => ({ ok: true }),
   });
-  const r = await at(s.url, "flow", "rm-step", "morning", "--to", "blog-desk", "--step", "watchdog", "--yes");
+  const r = await at(s.url, "flow", "rm", "morning", "--to", "blog-desk", "--at", "watchdog", "--yes");
   s.close();
   assert.equal(r.code, 0, r.out);
   const patch = s.seen.find((x) => x.method === "PATCH");

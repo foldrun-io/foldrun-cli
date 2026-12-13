@@ -16,10 +16,10 @@ whose supervisors cannot see what the agents did is not supervised.
 
 There is exactly one owner: the account's creator until they transfer it.
 Transferring asks for the owner's password again, and a code from their app
-when two-step sign-in is on — a session left open is not enough to give the
+when two-factor authentication is on — a session left open is not enough to give the
 account away. The owner is never re-roled or removed — transfer first. Nobody changes their
 own role, and an admin cannot make or remove another admin: an admin who can
-promote peers is an owner with extra steps.
+promote peers is an owner by another name.
 
 A refused call answers `403` with the role that was needed.
 
@@ -85,7 +85,7 @@ is bound to — only that address can accept it. It is sent through the
 account's email connection, or returned as a link to pass on yourself; an
 invite with no address is a link for one person, whoever opens it first.
 
-- **It works once.** Joining on it uses it up, in the same step that
+- **It works once.** Joining on it uses it up, in the same write that
   creates the member; a second person, or the same person again, is refused.
   It lasts seven days.
 - **One login, several accounts.** Someone who already has a login does not
@@ -182,7 +182,7 @@ role`, `team access`, `team remove` — and set your own name and timezone
 and yours now, in the projects both allow; a key is never an owner, so an
 owner's sign-in here is an admin, and inviting, changing or removing an admin
 stays in Settings → Team. The audit log marks each such act `via: foldrun
-login`. Transferring the account, your password, email, two-step sign-in and
+login`. Transferring the account, your password, email, two-factor authentication and
 sessions stay in the browser. Any other key — one made on the API keys page, a CI key — is refused all of these.
 A scoped admin sees and revokes only keys inside its own scope; a key wider
 than that, the owner's included, is not in its list.
@@ -209,7 +209,7 @@ An **A2A key** is a key of its own kind, for an outside agent calling your
 published flows over [A2A](a2a): one project, the flows it names, and how
 many tasks it may have open (`foldrun keys create partner --a2a --to leads
 --flows lead-finder`, or the API keys page). It opens only `/a2a/…` — every `/v1`
-route refuses it — so it can never read runs, change files, approve a step or
+route refuses it — so it can never read runs, change files, approve a gate or
 answer a question. It expires, is revoked and rotated like any key, and a
 rotated one keeps the tasks its predecessor made.
 
@@ -308,7 +308,7 @@ on; a provider that is not registered is simply not shown.
   the code mailed to that address, in the same browser; that links the
   provider account, and from then on the provider signs you in (even after
   you change the address at the provider).
-- Two-step sign-in still applies: with an authenticator on, you are asked
+- Two-factor authentication still applies: with an authenticator on, you are asked
   for its code after the provider, in the browser or in the terminal.
 - A sign-in this way shows as `github` or `gitlab` under Profile →
   Sessions, and `identity.linked` in the audit log records each link.

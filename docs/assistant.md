@@ -24,8 +24,8 @@ Only three things:
   tools, hooks, knowledge, evals and scripts, plus the account library and
   the account's `AGENTS.md`. It never reads `state/`, `storage/` or
   secrets.
-- **This project's runs**, when you ask about one: each step's status,
-  verify, errors and result, and one step in full. Run records are
+- **This project's runs**, when you ask about one: each agent's status,
+  verify, errors and result, and one agent's work in full. Run records are
   redacted as they are written, so no secret value is in them.
 
 It has no web access, no shell and no other tools. If the docs do not cover
@@ -40,7 +40,7 @@ page, and so does each [issue](runs#issues) under Needs attention and on the
 Issues page, for the issue's newest run. It opens the assistant with "Doctor:
 why did run <id> fail, and how do I fix it?" ready to send, in the project
 that run is in — from the account home too. The assistant reads the run, then the
-failing step in full and the files it names, and answers in this order:
+failing agent's work in full and the files it names, and answers in this order:
 
 1. **Cause**, one of four:
    - `platform`: foldrun itself, such as a pod, the worker or a proxy.
@@ -52,7 +52,7 @@ failing step in full and the files it names, and answers in this order:
 3. **The fix**. For `check` and `work` it proposes changed files as diffs:
    a verify that checks the artefact, a clearer instruction, an `on-fail:`
    rescuer. For `platform` and `outside` it says who must act.
-4. **Where to rerun from**: the step, or a fresh run.
+4. **Where to rerun from**: the agent, or a fresh run.
 
 It never proposes a verify that accepts BLOCKED, or removes a check to make
 a run pass. Nothing is saved or rerun by itself: you save the fix, then

@@ -107,7 +107,7 @@ person who leaves the account, or is made a viewer, takes their apps with
 them. The access token lasts an hour and opens `/v1/mcp` only — sent to any
 other route it is refused. Refresh tokens rotate on every use, and one used
 twice disconnects the app: someone else has a copy. **Machine clients.** A program with no person to approve it, such as a
-nightly job, a CI step or another service, can sign in with client
+nightly job, a CI pipeline or another service, can sign in with client
 credentials. An admin registers it in Connected apps
 (**Add a machine client**), or with `foldrun mcp clients add <name>`, choosing
 its role, its projects, and whether it may act or only read. It gets a
@@ -148,8 +148,8 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 | `check_workspace` | what `foldrun check` says about a workspace: findings with rule ids (`security: true` for the security rules alone) | `GET …/check` |
 | `run_flow` | start a flow (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)) | `POST …/flows/<flow>/run` |
 | `run_agent` | run one agent on a task of your own, in its own sandbox, no flow needed (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)); answers a run id at once — read it with `get_run` | `POST …/agents/<agent>/run` |
-| `decide_approval` | approve or reject a gate (`note`, `step`) | `POST …/runs/<id>/approve` |
-| `answer_question` | answer an agent's question mid-step | `POST …/runs/<id>/answer` |
+| `decide_approval` | approve or reject a gate (`note`, `step` — which waiting agent, its index in the run from 0) | `POST …/runs/<id>/approve` |
+| `answer_question` | answer an agent's question while it works | `POST …/runs/<id>/answer` |
 | `message_run` | say something to a running agent | `POST …/runs/<id>/message` |
 | `stop_run` | stop a run | `POST …/runs/<id>/stop` |
 | `list_sessions` | the project's conversations — koder sessions, local and cloud — newest first | `GET …/sessions` |
@@ -172,14 +172,14 @@ a tool of its own, so an app sees what your account does by name:
 
 | tool | takes | does |
 |---|---|---|
-| `flow__<project>__<flow>` | `task`; `input`, an object matching the flow's `a2a: input:` schema when it has one (then required); `test`, `context`, `inputs`, `customer` | `run_flow` on that flow; `input` reaches the first step as JSON |
+| `flow__<project>__<flow>` | `task`; `input`, an object matching the flow's `a2a: input:` schema when it has one (then required); `test`, `context`, `inputs`, `customer` | `run_flow` on that flow; `input` reaches the first agent as JSON |
 | `agent__<project>__<agent>` | `task` (required); `test`, `context`, `inputs`, `customer` | `run_agent` on that agent |
 
 The description is the flow's or agent's own. An `input` that does not match
 the schema is refused (`-32602`, naming each field), and starts nothing. Each
 answers a run id at once: read the run with `get_run`, stop it with
 `stop_run`. A key scoped to some projects lists only theirs; a viewer's key,
-and `?readonly=1`, list none (they cannot start runs). A flow with no steps,
+and `?readonly=1`, list none (they cannot start runs). A flow that calls no agent,
 a name too long for a tool name (64 characters) or with characters a tool
 name cannot hold, and anything past the first 2,000 in the account are left
 out; `run_flow` and `run_agent` still reach them.

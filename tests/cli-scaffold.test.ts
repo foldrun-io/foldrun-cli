@@ -66,7 +66,8 @@ test("tool new makes a folder with the program beside the definition", () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(exists(root, "workspaces/main/tools/uuid-service/tool.md"));
   assert.ok(exists(root, "workspaces/main/tools/uuid-service/run.mjs"), "the code is a file, not a fenced block");
-  assert.match(read(root, "workspaces/main/tools/uuid-service/tool.md"), /^transport: script$/m);
+  assert.match(read(root, "workspaces/main/tools/uuid-service/tool.md"), /^run: run\.mjs$/m);
+  assert.doesNotMatch(read(root, "workspaces/main/tools/uuid-service/tool.md"), /^transport:/m);
   assert.equal(run(root, "check").status, 0);
 });
 
@@ -76,12 +77,12 @@ test("--language picks the program's language, and --transport its kind", async 
   assert.ok(exists(root, "workspaces/main/tools/py-thing/run.py"));
 
   assert.equal(run(root, "tool", "new", "remote-api", "--transport", "http").status, 0);
-  assert.match(read(root, "workspaces/main/tools/remote-api.md"), /^transport: http$/m);
+  assert.match(read(root, "workspaces/main/tools/remote-api/tool.md"), /^base: /m);
 
   // A GraphQL API is one file too, with core's template (FOL-679).
   assert.equal(run(root, "tool", "new", "gh-api", "--transport", "graphql").status, 0);
-  assert.match(read(root, "workspaces/main/tools/gh-api.md"), /^transport: graphql$/m);
-  assert.match(read(root, "workspaces/main/tools/gh-api.md"), /^url: https:\/\//m);
+  assert.match(read(root, "workspaces/main/tools/gh-api/tool.md"), /^mutations: false/m);
+  assert.match(read(root, "workspaces/main/tools/gh-api/tool.md"), /^url: https:\/\//m);
 
   // A WebSocket tool too (FOL-681) — with a core that has its template;
   // an older one says so and writes nothing rather than a guess.
@@ -89,12 +90,12 @@ test("--language picks the program's language, and --transport its kind", async 
   const kinds = await import("@foldrun/core/kinds");
   if (typeof (kinds as Record<string, unknown>).websocketToolStarter === "function") {
     assert.equal(ws.status, 0, ws.stderr);
-    assert.match(read(root, "workspaces/main/tools/price-feed.md"), /^transport: websocket$/m);
-    assert.match(read(root, "workspaces/main/tools/price-feed.md"), /^url: wss:\/\//m);
+    assert.match(read(root, "workspaces/main/tools/price-feed/tool.md"), /^url: wss?:\/\//m);
+    assert.match(read(root, "workspaces/main/tools/price-feed/tool.md"), /^url: wss:\/\//m);
   } else {
     assert.equal(ws.status, 1);
     assert.match(ws.stderr, /--transport websocket needs a newer @foldrun\/core/);
-    assert.ok(!exists(root, "workspaces/main/tools/price-feed.md"));
+    assert.ok(!exists(root, "workspaces/main/tools/price-feed/tool.md"));
   }
 
   // A gRPC service is a folder: tool.md and the .proto it names, with core's
@@ -102,7 +103,7 @@ test("--language picks the program's language, and --transport its kind", async 
   const grpc = run(root, "tool", "new", "billing", "--transport", "grpc");
   if (typeof (kinds as Record<string, unknown>).grpcToolStarter === "function") {
     assert.equal(grpc.status, 0, grpc.stderr);
-    assert.match(read(root, "workspaces/main/tools/billing/tool.md"), /^transport: grpc$/m);
+    assert.match(read(root, "workspaces/main/tools/billing/tool.md"), /^target: /m);
     assert.match(read(root, "workspaces/main/tools/billing/tool.md"), /^proto: \[billing\.proto\]/m);
     assert.match(read(root, "workspaces/main/tools/billing/billing.proto"), /^service Example/m);
   } else {
@@ -114,7 +115,7 @@ test("--language picks the program's language, and --transport its kind", async 
   const bad = run(root, "tool", "new", "nope", "--transport", "carrier-pigeon");
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /--transport takes script, http, mcp, graphql, websocket or grpc/);
-  assert.ok(!exists(root, "workspaces/main/tools/nope.md"), "nothing was written");
+  assert.ok(!exists(root, "workspaces/main/tools/nope/tool.md"), "nothing was written");
 });
 
 test("in an account with two workspaces it asks which, and --to answers", () => {

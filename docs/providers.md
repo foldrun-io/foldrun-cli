@@ -19,7 +19,7 @@ platform admin turned them on.
 The simplest way to bring a key: **Settings → Models**, or
 `foldrun account model set <provider> --key <api key>`, or
 `PUT /v1/account/model`. Pick a name from the table below (or `custom`
-with a base URL and a format), paste an **API key**, and every step in
+with a base URL and a format), paste an **API key**, and every agent in
 every project runs on it. No `provider:` block is needed; one written in
 an agent, a project or the account's AGENTS.md still wins over it.
 
@@ -30,11 +30,11 @@ and the API show only its last four characters.
 
 **On a hosted platform every account brings its own key — or chooses
 [foldrun's models](#foldruns-models).** The platform's own model credential
-is for the operator's accounts (`FOLDRUN_PLATFORM_KEY_ACCOUNTS`); a step in
+is for the operator's accounts (`FOLDRUN_PLATFORM_KEY_ACCOUNTS`); an agent in
 any other account with neither is refused before it starts — "no model key: …" on the run — and
 an eval's judge or "draft with AI" says the same. Until it has one, every
-dashboard page says so in a banner, and **Add your model key** is the first
-step of [getting started](getting-started.md#the-checklist-on-the-dashboard).
+dashboard page says so in a banner, and **Add your model key** comes first
+in [getting started](getting-started.md#the-checklist-on-the-dashboard).
 A `provider:` block in the account's AGENTS.md counts as its key. A **Claude login token**
 (`sk-ant-oat…`, from `claude setup-token`) is refused as a customer's key:
 Anthropic's terms do not let a third-party product run its customers on
@@ -57,11 +57,11 @@ billed in credits at **foldrun's price list**
   or `PUT /v1/account/model` with `{ "source": "foldrun", "supply": "openai" }`.
   An admin chooses, as for the key. `foldrun account model use own` (or the
   same page) goes back: a key you stored is kept while you are on
-  foldrun's models, so switching back is one step.
+  foldrun's models, so switching back is one command.
   `--if-version <n>` (the `choiceVersion` that `foldrun account model --json`
   shows; `ifVersion` on the PUT) makes either refused (409) when someone
   chose since you read it, as the Settings page does.
-- **The order** a step's model is found in is unchanged but for one rung: a
+- **The order** an agent's model is found in is unchanged but for one rung: a
   `provider:` block in the agent, the project or the account's AGENTS.md
   first; then foldrun's models, when chosen; then the account's own key.
 - **Which model a family runs** there is the platform's map for that
@@ -78,7 +78,7 @@ billed in credits at **foldrun's price list**
   `medium`, `high`, so `xhigh` and `max` run as `high`. MiniMax takes all
   five. Qwen 3.8 runs `max` and `high` as `xhigh` (Alibaba's own mapping).
   Z.ai sends effort as written, and documents nothing about it. MiMo has no
-  effort setting, so none is sent. Where a level is changed the step's log
+  effort setting, so none is sent. Where a level is changed the agent's log
   says so. No provider is sent `temperature` or
   `top_p` — the reasoning models fix them.
 - **Where each provider processes the prompt** is its own: DeepSeek in
@@ -96,13 +96,13 @@ billed in credits at **foldrun's price list**
   to raise it. Calls also stop when the credit balance reaches zero.
 - **Never a silent fallback.** If foldrun's models are switched off,
   withdrawn for your account, or the chosen provider is not available, every
-  step is refused with the reason — it never runs on your stored key, or on
+  agent is refused with the reason — it never runs on your stored key, or on
   anything else, instead.
 - **Where it is metered:** every call on foldrun's keys goes through the
   platform's model gateway, whoever makes it — the agent, a `curl` from its
   sandbox, an eval's judge or grader, *draft with AI*, the dashboard
   assistant. The key never enters the sandbox. The run page shows
-  *foldrun models · OpenAI* as the step's credential.
+  *foldrun models · OpenAI* as the agent's credential.
 
 Not on self-hosted installs: there the account brings its own key.
 
@@ -114,7 +114,7 @@ checked against each provider's own documentation on 2026-09-02 and again on
 **Three formats.** `anthropic` endpoints are spoken to directly. `openai`
 endpoints (Chat Completions) and `responses` endpoints (OpenAI's newer
 Responses API) are reached through the runtime's own translator, a loopback
-server inside the run sandbox that lives for one step — the same server,
+server inside the run sandbox that lives as long as one agent's work — the same server,
 a second pair of mappings. An eval's `judge:` and "draft with AI" go through
 the same translator, started for that one call, so they work on any key a
 run works on. The dashboard's assistant does not: it needs an
@@ -286,7 +286,7 @@ So for Persian: write the rules your eval catches into the agent's prose
 first, and keep `haiku` if it passes them. A strict shape (a fixed format,
 an exact length) is checked best by a deterministic `verify:` on the
 artefact. Two runs per case is still a small sample: run the comparison on
-your own agent's cases with `repeat: 3` before moving a step to `haiku`.
+your own agent's cases with `repeat: 3` before moving an agent in a flow to `haiku`.
 
 ## Why a turn stopped
 
@@ -386,7 +386,7 @@ the response headers all along, and nothing read them.
 
 Now it does. On a refusal (401, 402, 403, 429) foldrun keeps the
 `anthropic-ratelimit-unified-*` headers and `retry-after` from that one
-response, and writes one line into the step's trace and onto the step's
+response, and writes one line into the agent's trace and onto its
 failure line — the line the run record shows, the desks' headlines quote and
 `foldrun report` reads:
 
@@ -396,7 +396,7 @@ overage is off (out of credits); it resets at 14:00 Sydney — no second
 supply is configured
 ```
 
-Reset times are told in the step's own timezone, resolved by the usual
+Reset times are told in the agent's own timezone, resolved by the usual
 cascade (agent → flow → project → account → `FOLDRUN_TIMEZONE` → UTC), so
 a run scheduled in Sydney is not told when its quota returns in UTC.
 
@@ -419,11 +419,11 @@ valid key was valid.
 asked us to wait 30s` — and one that named nothing says that instead of
 implying a wait nobody promised.
 
-**Where the step can go next is part of the sentence.** Every refusal line
+**Where the agent can go next is part of the sentence.** Every refusal line
 ends with one of three states: `trying the second supply`, `the second
 supply refused it too`, or `no second supply is configured`. The last is a
 deliberate arrangement, not a gap — a project with one provider and no
-fallback is a normal thing to run — and it is said out loud so a step never
+fallback is a normal thing to run — and it is said out loud so an agent never
 ends in silence over it.
 
 Nothing else from the response's headers is kept. The list is an allow-list

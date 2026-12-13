@@ -190,7 +190,7 @@ test("FOL-708: a flow of command steps only asks for no model key and no models 
     assert.doesNotMatch(r.out, /no model credential/, r.out);
     assert.doesNotMatch(r.out, /models: through/, r.out);
     assert.ok(!s.seen.some((x) => x.url.startsWith("/v1/me")), "the models door was not asked");
-    assert.match(r.out, /run: npm test|command/, "it reached the run itself:\n" + r.out);
+    assert.match(r.out, /run: npm test|command|a run: line runs/, "it reached the run itself:\n" + r.out);
   } finally {
     s.close();
     fs.rmSync(ws, { recursive: true, force: true });

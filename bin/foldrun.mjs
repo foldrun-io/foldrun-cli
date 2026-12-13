@@ -13,7 +13,7 @@
 //   foldrun probe <model>   can this model hold a tool loop? (live check)
 //   foldrun logs  [run-id]  recent runs, or one run's full event trail
 //   foldrun runs            what has run lately, across the account
-//   foldrun report <run-id> one run, whole: every step, what it cost, what it wrote
+//   foldrun report <run-id> one run, whole: every agent, what it cost, what it wrote
 //   foldrun approvals       what is waiting for a person, anywhere in the account
 //   foldrun inbox           what is waiting on YOU — assigned, started by you, the team's (read, dismiss)
 //   foldrun mcp             this account as MCP tools for an AI app (Claude, Cursor, Codex), over stdio
@@ -29,7 +29,7 @@
 //   foldrun team           who is in the account, their roles and workspaces; invite, role, access, remove
 //   foldrun team invites   the invites still out; `revoke <id>` takes one back
 //   foldrun restore <ws>   a workspace's source back to a point in its history (shows the change, asks)
-//   foldrun onboarding     the account's getting-started steps, the next one first
+//   foldrun onboarding     the account's getting-started checklist, the next item first
 //   foldrun billing        the balance, and what the money went on
 //   foldrun browser        a real Chrome on this computer for an AI app, over MCP — setup, open, close, reset, doctor, mcp
 //   foldrun gallery        the tools and skills the platform ships to every account — list, pull, upgrade <name>
@@ -49,7 +49,7 @@
 //   foldrun code  [dir]     code with an agent in a sandbox on the platform: it gets the folder, you apply its patch
 //                           (koder is the short name: `koder [dir]` is `foldrun code [dir]`)
 //   foldrun tool test <name>  exercise one tool alone — no model, no run
-//   foldrun hook <verb>     ls / add / test / rm — your own code at every tool call and step, and at a webhook's door
+//   foldrun hook <verb>     ls / add / test / rm — your own code before and after every tool call and agent, and at a webhook's door
 //   foldrun deploy [dir]    push this account — or one workspace — into an installation
 //   foldrun pull            bring the platform's account down into this folder
 //   foldrun status          what differs here from what is deployed — --platform [--history]: is the platform up
@@ -320,7 +320,7 @@ const HELP = `foldrun — agents are just folders
   foldrun new <name>        another project in this account — blank (--starter for the example researcher, writer and flow)
   foldrun agent new <name>  one more agent in this project (--to <workspace> in an account)
   foldrun agent new <name> --platform  make it in the DEPLOYED project, as the dashboard's New agent does (--to, --description, --model)
-  foldrun flow new <name>   one more flow — its first step names an agent you already have
+  foldrun flow new <name>   one more flow — its first line names an agent you already have
   foldrun flow new <name> --platform  make it in the deployed project from a shape (--pattern pipeline|review-loop|fan-out|debate|router, --to)
   foldrun tool new <name>   one more tool: a folder with its program beside it (--transport, --language; --platform in the deployed project, --template <gallery entry>)
   foldrun agent ls          the agents deployed in a project: model, last run, owner, description (--to, --json, --stale [days]) — flow ls the flows and how each fires
@@ -335,7 +335,7 @@ const HELP = `foldrun — agents are just folders
   foldrun code [dir] --resources cpu=2,memory=4Gi | balanced | off  what this computer allows foldrun for this session, without the start question and not kept (--no-resources: no limit; FOLDRUN_CODE_RESOURCES is the same for a script)
   koder [dir]               the short name for foldrun code: the same flags, the same session
   foldrun code [dir] -p "<task>"  a script's one turn (the short form of --task; flags may come between -p and the task, and a long or many-line task is never taken as the folder): --cloud sends a copy, --local runs here in the sandbox asking nothing (changes and commands only with --yes); --output-format text | json (one result object) | stream-json (one JSON event per line: system, message, tool_call, tool_result, error, result), --input-format stream-json (turns from stdin, one {"type":"user","text":"…"} per line); stdout holds only JSON, what a person reads goes to stderr; --yes applies the patch (cloud) or lets it change files (here)
-  foldrun code [dir]        code with an agent on the platform: each message sends the folder (a snapshot), the agent works on it in its own sandbox, and you apply the patch it hands back after git apply --check (--to — made, with its coder agent, after a yes when it does not exist; --agent <name> (default coder, added on first use with a yes), --task "…" one turn and exit, --yes send the folder and apply without asking, --test, --context <id>, --continue the last conversation of this folder, --verbose the platform's notes on each step too, --no-beep no bell when a long turn ends, --include-messages with --task: include the session messages waiting for the conversation)
+  foldrun code [dir]        code with an agent on the platform: each message sends the folder (a snapshot), the agent works on it in its own sandbox, and you apply the patch it hands back after git apply --check (--to — made, with its coder agent, after a yes when it does not exist; --agent <name> (default coder, added on first use with a yes), --task "…" one turn and exit, --yes send the folder and apply without asking, --test, --context <id>, --continue the last conversation of this folder, --verbose the platform's notes as it works too, --no-beep no bell when a long turn ends, --include-messages with --task: include the session messages waiting for the conversation)
   foldrun agent run <name> --no-task  run it with no instruction, on its own prompt alone — the dashboard's Run (--to, --wait, --test)
   foldrun agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]
   foldrun agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
@@ -343,30 +343,30 @@ const HELP = `foldrun — agents are just folders
   foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   foldrun flow add <flow> <pattern>  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow — diff shown, checked, --dry-run
-  foldrun flow rm-step <flow> --step <n|agent>  delete one step (its options too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
-  foldrun flow rm-step <flow> --step 2,4  delete several steps in one revision (one write, or one PATCH with --to), as the canvas's multi-select delete
-  foldrun flow dup-step <flow> --step <n|agent>  copy one step (marker and options) directly under it, in parallel with it — diff, checked, --dry-run
-  foldrun flow show <flow>  the flow as the canvas draws it: trigger, groups, step chips, each agent's team, check problems in place
+  foldrun flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
+  foldrun flow rm <flow> --at 2,4  take several out in one revision (one write, or one PATCH with --to), as the canvas's multi-select delete
+  foldrun flow dup <flow> --at <n|agent>  copy one agent's line (marker and rules) directly under it, in parallel with it — diff, checked, --dry-run
+  foldrun flow show <flow>  the flow as the canvas draws it: trigger, groups, agent chips, each agent's team, check problems in place
   foldrun flow run <flow>   start a flow on the platform — the same command as invoke
   foldrun flow inputs <flow>  its saved input sets, as "Run with…" lists them (this folder, or --to; --json)
   foldrun flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   foldrun flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   foldrun flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  foldrun flow set <flow> --step <n|agent> key=value …  the step editor: model, effort, max_output_tokens, retry, timeout, verify, when, case, else, loop, until, each, max, limits, instruction (key= clears) — diff, checked, --dry-run
+  foldrun flow set <flow> --at <n|agent> key=value …  the rules editor: model, effort, max_output_tokens, retry, timeout, verify, when, case, else, loop, until, each, max, limits, instruction (key= clears) — diff, checked, --dry-run
   foldrun flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
-  foldrun flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its steps (its compute:) — any of them, --clear for none
+  foldrun flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   foldrun flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
   foldrun flow filter <flow> --payload <file|-|json>   would this delivery start it? its filter: and the condition that held it back (--to <ws>: the deployed flow); exit 1 when not
-  foldrun flow move-step <flow> --step <n|agent>  drag a card: --group <g> runs it beside group g, --after <g> gives it its own group after g (0 = first) — diff, checked, --dry-run
-  foldrun flow copy-step <flow> --step <n|agent>[,<n>…]  the steps' markdown on stdout, as the canvas's Copy
-  foldrun flow paste <flow>  step markdown from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
+  foldrun flow move <flow> --at <n|agent>  drag a card: --group <g> runs it beside group g, --after <g> gives it its own group after g (0 = first) — diff, checked, --dry-run
+  foldrun flow copy <flow> --at <n|agent>[,<n>…]  those lines' markdown on stdout, as the canvas's Copy
+  foldrun flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   foldrun flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   foldrun assistant ["<message>"]  the dashboard's assistant (also: foldrun ai): answers from the foldrun docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
   foldrun assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   foldrun tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   foldrun hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   foldrun hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
-  foldrun hook test <name>  run one hook here on a sample event, as a step would: its answer and how long it took (--event '<json>'|@file; --to <workspace>: the deployed one, on the platform); a delivery hook's event is a request {method, url, headers, body, secrets} and the answer is what the sender hears
+  foldrun hook test <name>  run one hook here on a sample event, as a run would: its answer and how long it took (--event '<json>'|@file; --to <workspace>: the deployed one, on the platform); a delivery hook's event is a request {method, url, headers, body, secrets} and the answer is what the sender hears
   foldrun hook rm <name>    delete a hook folder — says which agents still turn it on, asks (--yes, --library)
   foldrun extract [dir]     move single-file script tools into folders (tool.md + run.*)
   foldrun run <target>      run an agent or flow HERE (target: name, or flow:name) — on the platform: flow run / invoke a flow, agent run one agent
@@ -374,7 +374,7 @@ const HELP = `foldrun — agents are just folders
   foldrun eval [name]       run one eval, or all of them (--to <workspace>: the deployed evals, run on the platform; --last reads their latest results, --run <id> one run's verdict, running nothing)
   foldrun eval new <name>   a new eval in the deployed project, its agent the first one there — edit its cases, then eval <name> --to (--to)
   foldrun eval compare <eval> --models haiku,sonnet --to <ws>  the cases under 2–4 models side by side (m:effort, --agent, --repeat, --max-usd; --list, --run <id>)
-  foldrun eval compare <eval> --models haiku@writer,opus:high@writer  an item's own @agent compares only that agent's steps in that setting (--agent is the default for items without one)
+  foldrun eval compare <eval> --models haiku@writer,opus:high@writer  an item's own @agent compares only that agent's places in that setting (--agent is the default for items without one)
   foldrun eval improve <eval> --to <ws>  ask the assistant for a proposed fix from the failures, wait for the draft (--no-wait)
   foldrun proposals --to <ws>            proposed fixes (--status ready, --eval) — show|apply|dismiss <id> (apply asks; --yes)
   foldrun eval grades <eval> --to <ws>   a grader's findings (trigger: runs): pass rate over --days (30), each graded run (--status fail, --limit); exit 1 on a failure
@@ -392,11 +392,11 @@ const HELP = `foldrun — agents are just folders
   foldrun runs rm <run-id>  delete a run's record and archived outputs (an admin); a live one is stopped first — asks first, --yes means it
   foldrun runs rm <run-id> <run-id>…  delete several: lists them, asks once, then deletes them in one runs/bulk call per project, as the dashboard does
   foldrun runs rm --until <30d|date>  delete every finished run that started before then — records, captured calls, archived outputs (an admin; --to <workspace>, --dry-run, --yes); live runs are left alone
-  foldrun report <run-id>   one run, whole: header, every step, what it wrote and what is still waiting
+  foldrun report <run-id>   one run, whole: header, every agent, what it wrote and what is still waiting
   foldrun report <run-id> patch  the patch a snapshot run made: the patch to stdout, what it changes to stderr; --apply puts it into --dir <folder> (default here) after git apply --check, asking first unless --yes (--agent <name> when several agents ran)
   foldrun report <run-id> get <agent>/<path>  download a file the run archived from that agent's outputs/ (--file <path>|-, --force)
-  foldrun report <run-id> --compare [<run-id>]  beside the flow's last good run (or the one named): changed files and what differs step by step (--json)
-  foldrun report <run-id> --tree  the run as one tree: step → model call → tool call, with what went wrong marked (--json)
+  foldrun report <run-id> --compare [<run-id>]  beside the flow's last good run (or the one named): changed files and what differs agent by agent (--json)
+  foldrun report <run-id> --tree  the run as one tree: agent → model call → tool call, with what went wrong marked (--json)
   foldrun report <run-id> --calls  also every model call, and the tool calls whose input and output were recorded
   foldrun report <run-id> call <call-id>  one tool call's recorded input and output, secrets masked (--json)
   foldrun report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
@@ -413,12 +413,12 @@ const HELP = `foldrun — agents are just folders
   foldrun issues            what went wrong, grouped, open until resolved (--to <workspace>, --all, --status, --json)
   foldrun issues show|ack|snooze|resolve|reopen <id>  one issue — snooze --for 1d, --until <ISO time> or --times 5, --note "…"
   foldrun issues doctor <id>  the run doctor on the issue's newest run, in its project: why, and the fix as diffs, saved on yes (--yes, --dry-run, --json)
-  foldrun approve <run-id>  release a waiting gate — asks first, --yes means it, --note "…" steers the step; --payload releases a wait: event step
-  foldrun reject <run-id>   refuse one, with --note as the reason; --event-wait rejects a step waiting on wait: event (the step fails, the run ends)
+  foldrun approve <run-id>  release a waiting gate — asks first, --yes means it, --note "…" steers the agent; --payload releases a wait: event
+  foldrun reject <run-id>   refuse one, with --note as the reason; --event-wait rejects an agent waiting on wait: event (it fails, the run ends)
   foldrun stop <run-id>     kill a run in flight — asks first, --yes means it
   foldrun stop --status running [--since 2h] [--until 1h] [--flow f]  every run a filter matches (runs/bulk): lists them, asks, stops only those (--dry-run, --to)
   foldrun stop <run-id> <run-id>…  stop several (runs/bulk): lists them, asks once (--dry-run, --yes)
-  foldrun answer <run-id> "…"  answer the question an agent is asking mid-step (--option <n> picks a choice)
+  foldrun answer <run-id> "…"  answer the question an agent is asking while it works (--option <n> picks a choice)
   foldrun message <run-id> "…" say something to a running agent — it hears it after its next tool call
   foldrun sessions                          the project's conversations, the most recently used first: id, turns, last agent and status (--limit, --to, --json)
   foldrun sessions send <conversation> "…"  message another conversation of the project — it waits until that session's person includes it in a turn (--from <conversation>, --to, --json)
@@ -427,7 +427,7 @@ const HELP = `foldrun — agents are just folders
   foldrun sessions share <email>   let someone into this project's shared session: invited as an editor if needed, then the line they paste (--to, --json)
   foldrun sessions join <account>/<project>  take the invite waiting for you and open that project's shared session
   foldrun sessions shared [all | send "…" | pull [dir] | publish [dir] | stop]  one cloud coding agent the project's editors take turns with; every member sees every turn; all: every one you can reach, in every team, with what is new since you last looked (--no-wait, --base, --note, --limit, --json)
-  foldrun rerun <run-id>    run it again from a step (--from <n>) or from an agent's step (--agent <name>); --instruction "…" tells that step something else this once; --wait
+  foldrun rerun <run-id>    run it again from a place (--from <n>) or from an agent (--agent <name>); --instruction "…" tells that agent something else this once; --wait
   foldrun rerun --status failed [--since 24h] [--until 2h] [--flow f]  rerun every run a filter matches, from --from <n> (default 1) — lists, asks (--dry-run, --to)
   foldrun rerun <run-id> <run-id>…  rerun several (runs/bulk), from --from <n> (default 1) — lists, asks once (--dry-run, --yes)
   foldrun observe           where the account fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <workspace> in full, --since <days>, --json)
@@ -435,8 +435,8 @@ const HELP = `foldrun — agents are just folders
   foldrun usage --session [id]  where one foldrun code conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
   foldrun usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
   foldrun usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
-  foldrun usage compute     cores, GiB and disk its running steps may hold — the account, each project, each live run — what they hold now, and the steps waiting for room (--json)
-  foldrun usage meters      what the period used, meter by meter: vCPU, RAM, step disk, storage, network with quantity, rate and credits, the plan fee, each step size, the two credit pots, and tokens by provider and model — your own key at 0 credits (--since <day>, --until <day>, --json)
+  foldrun usage compute     cores, GiB and disk its running agents may hold — the account, each project, each live run — what they hold now, and the agents waiting for room (--json)
+  foldrun usage meters      what the period used, meter by meter: vCPU, RAM, sandbox disk, storage, network with quantity, rate and credits, the plan fee, each sandbox size, the two credit pots, and tokens by provider and model — your own key at 0 credits (--since <day>, --until <day>, --json)
   foldrun usage rates       what each meter costs this account, its plan and the plans on offer, and the price list for foldrun's models (--json)
   foldrun usage budget      spend against each cap — the account's and each project's budget:, what is spent in its window (today, this week, this month) and how close it is (--to <workspace> for one, --json)
   foldrun schedule          every flow that fires on a clock, its cron line and the next times (--to <workspace>)
@@ -469,7 +469,7 @@ const HELP = `foldrun — agents are just folders
   foldrun account export    everything the platform holds about the account as one JSON file (owner only; --file <path>, --force)
   foldrun account limits    what the plan lets the account hold (projects, members, API keys, scheduled flows, shortest schedule, A2A publishing, accounts you own): each plan's figure and what is in use (--json)
   foldrun account connections  the same for every project you may see, each row naming its project (--json); --in: the team's ways in
-  foldrun account model     what steps run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in foldrun code)
+  foldrun account model     what agents run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in foldrun code)
   foldrun workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   foldrun workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
   foldrun workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
@@ -544,7 +544,7 @@ Signing in
   foldrun team invites link <id>     print a pending invite's copy link, to hand over yourself
   foldrun team invites mine          the invites waiting on you; join <id> or decline <id> answers one
   foldrun team git          the team's GitHub and GitLab connections (--json); connect github|gitlab [--existing] prints the address to finish it in your browser (an owner's or admin's); disconnect <id> (unlinks its projects; --yes); repos <id> [words]: what it reaches
-  foldrun onboarding        the account's getting-started steps, done or not, the next one first; --to <workspace> adds that project's checklist (--json)
+  foldrun onboarding        the account's getting-started checklist, done or not, the next item first; --to <workspace> adds that project's checklist (--json)
   foldrun preferences       your own settings on the platform — the theme; set theme system|light|dark (a key acts for whoever minted it)
   foldrun doctor            check the path to the platform: node, CLI, where its files are kept, model credential, account, DNS, a timed /v1/healthz, and the road test (small and 64 KiB calls at every address the API names)
   foldrun home              where foldrun keeps its files on this computer: ~/.foldrun, or the XDG config, state and cache folders when those are set and there is no ~/.foldrun (--json)
@@ -595,12 +595,12 @@ Options
   --apply                   report patch: put the patch into --dir (default this folder) after git apply --check, asking first unless --yes
   --dir <folder>            report patch: the folder --apply puts the patch into (default this one)
   --test                    run, invoke, code: a test run — nothing outward, state/ untouched, receipts on the run page
-  --fresh                   run, invoke: every reuse: step runs, looking up no kept answer (its answers are kept)
-  --file <path>             invoke, agent run: a file handed to the run (repeatable) — a storage path, or ./local-file uploaded to storage/inputs/ first; the first step finds them in inputs/ and can read images and PDFs (FOL-163)
+  --fresh                   run, invoke: every reuse: line runs, looking up no kept answer (its answers are kept)
+  --file <path>             invoke, agent run: a file handed to the run (repeatable) — a storage path, or ./local-file uploaded to storage/inputs/ first; the first agent finds them in inputs/ and can read images and PDFs (FOL-163)
   --require-customer        keys create: every run (or gateway call) with the key must name an end customer (FOL-168)
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
-  --context <id>            invoke, agent run, code: a turn of that conversation — the first step reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)
@@ -615,19 +615,19 @@ Options
   --existing                team git connect github: pick an installation your GitHub account already has, instead of installing the App
   --branch <name>           workspace repo link: the branch the project follows (default: the repository's own)
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
-  --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow step runs; flow draft: the existing flow to redraft
-  --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router step runs; rerun: from the first step that agent runs; report live: whose browser frame; source new: the agent the document belongs to
-  --instruction "<text>"    flow add: what a new step (chain, parallel, router) is told to do
-  --after <n>               flow add, flow move-step, flow paste: put the new group after the nth (0 = first); --before <n> before it (flow add); default last
-  --group <n>               flow add, flow move-step, flow paste: the group a step joins, in parallel
-  --step <n|agent>          flow add, flow rm-step, flow dup-step, flow set, flow move-step, flow copy-step: the step a pattern goes on (or is deleted, copied, edited, moved) — its place in the file (1 = the first) or the agent it runs
+  --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow line runs; flow draft: the existing flow to redraft
+  --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router line adds; rerun: from the first place that agent has; report live: whose browser frame; source new: the agent the document belongs to
+  --instruction "<text>"    flow add: what a new agent's line (chain, parallel, router) is told to do
+  --after <n>               flow add, flow move, flow paste: put the new group after the nth (0 = first); --before <n> before it (flow add); default last
+  --group <n>               flow add, flow move, flow paste: the group a line joins, in parallel
+  --at <n|agent>            flow add, flow rm, flow dup, flow set, flow move, flow copy: where a pattern goes on (or what is taken out, copied, edited, moved) — a place in the file (1 = the first) or an agent's name
   --cases <V=agent,…>       flow add: a router's branches, e.g. BUG=bugs,DOCS=docs; --else <agent> when none matches
   --each <e>                flow add: lines, items or "rows of <path>"; --max <n> caps it (1-20)
   --loop <n>                flow add: extra cycles, 1-5 (default 3); --until <MARKER> ends it (default APPROVED); --judge "<claim>" adds verify: judge:
-  --question "<text>"       flow add: the ask a person gets before the step; answer: which question of several (its id)
+  --question "<text>"       flow add: the ask a person gets before the agent starts; answer: which question of several (its id)
   --wait <span|event>       flow add: 90s, 30m, 4h, 3d or event
-  --on-fail <agent>         flow add: who takes the step over when it fails
-  --off                     flow add: take the pattern off the step instead (fan-out, loop, approval, ask, wait, rescue, command)
+  --on-fail <agent>         flow add: who takes the job over when it fails
+  --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
   --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
@@ -647,7 +647,7 @@ Options
   --mcp <url>               connect: an MCP server that signs in with OAuth, from its URL alone — the platform finds its sign-in (RFC 9728), registers foldrun there, saves the app (mcp-<host>) with the server as its resource, and runs the consent; the secret is bound to the server's host. The server must send iss (RFC 9207). --client-id <id> (a public client) when the server lets no app register itself; --scopes to ask for other scopes
   --subagent <name>         agent link, agent unlink: a worker it delegates to (subagents:)
   --consult <name>          agent link, agent unlink: a colleague it asks (agents:)
-  --can-ask                 agent link, agent unlink: ask in its tools — it may ask you mid-step
+  --can-ask                 agent link, agent unlink: ask in its tools — it may ask you while it works
   --remote <name>           agent link, agent unlink: an outside A2A agent in its remotes: (link: with --card, --secret)
   --isolated                agent link: with --subagent, sandbox: own on the worker — each job runs in its own sandbox with its own tools, secrets and network
   --backup <id>             backups request: the snapshot to restore from, as foldrun backups lists it (optional — --at names the point either way)
@@ -686,12 +686,12 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --step <n>                approve, reject: decide only that step; default is every step that is waiting
-  --payload <json|text|@f>  approve: release a step waiting on wait: event with this body, recorded as you
-  --event-wait              reject: refuse a step waiting on wait: event instead of a person's gate — it stops waiting, the step fails and the run ends
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
+  --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
+  --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
   --run <id>                eval --to: that eval run's verdict, by the id the run printed; runs nothing
-                            flow add … command: the command the step runs in its agent's sandbox, no model
+                            flow add … command: the command that line runs in its agent's sandbox, no model
   --stale [days]            agent ls: only agents not run in that many days (never run included); bare, those past alerts: stale_days
   --reason "<text>"         account pause, project pause: why — shown to everyone who opens it
   --stop                    account pause, project pause: also stop every run going now (asks; --yes to mean it)
@@ -728,13 +728,13 @@ Options
   --wait                    invoke, agent run: hold on and print the result
   --path <p>                tool test: the path an http tool should probe, appended to its base:
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
-  --on <event>              hook add: what it listens for — tool.call, tool.result, step.start, step.end, or delivery (a webhook, before any run)
-  --tool <pattern>          hook add: which tools a tool.call or tool.result hook sees — Bash, Write|Edit, mcp__* (default all)
+  --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
+  --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
   --library                 hook add, hook rm: in the account library (every project), not this project
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
-  --from <n>                invoke, flow run, rerun: start at step n; earlier steps are recorded as skipped (a bulk rerun defaults to 1)
+  --from <n>                invoke, flow run, rerun: start at place n; the earlier ones are recorded as skipped (a bulk rerun defaults to 1)
   --no-browser              login, connect, billing top-up/card/plan: print the address instead of opening it
   --provider <name>         connect: (deprecated — use --authorize-url, --token-url and --authorize-param) google, github, microsoft or linkedin
   --no-pkce                 connect, secrets clients add: leave PKCE off (only for an app with a secret whose provider refuses it)
@@ -775,7 +775,7 @@ Platform options (deploy, invoke, secrets, logs, keys)
   --overwrite               import: replace files the project already has with different text (refused otherwise)
   --overwrite               source share: replace a library file of the same path (refused otherwise)
   --dry-run                 source share: list what would move, move nothing
-  --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move-step, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
+  --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
   --no-runtimes             deploy: do not wait for the project's environments to be built
   --force                   deploy: deploy even while runs are in flight; pull, storage get, text: overwrite local files
   --yes                     deploy: allow deleting files this folder no longer has (asked otherwise; required with no terminal)

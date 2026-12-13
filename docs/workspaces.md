@@ -14,9 +14,9 @@ my-desk/
     agent.md           frontmatter, then the prompt
     knowledge/         given to this agent only
     memory/            what this agent learned
-    outputs/           this step's scratch — archived with the run
+    outputs/           this run's scratch — archived with the run
     scripts/           code this agent's tools run
-  flows/<name>.md      a numbered list of steps
+  flows/<name>.md      numbered lines that call agents
   tools/<name>.md      what may be called — an API, a script, an MCP server
   skills/<name>/       a capability, in the open Agent Skills format
   evals/<name>.md      tests
@@ -93,7 +93,7 @@ installation — or to hand someone a flow — export it as a `.zip`:
 
 - **A workspace:** Settings → **Export and import** → **Export project**.
 - **A flow:** **Export** on its card on the Flows page. The package holds the
-  flow, every flow it runs as a step, every agent those steps name (with
+  flow, every flow it runs in place (`[[flow:…]]`), every agent those flows name (with
   `on-fail:`, `delegate:` and the colleagues those agents consult or delegate to),
   and the project tools, skills and scripts they grant — including the
   script a single-file tool's `run:` names.
@@ -168,7 +168,7 @@ The frontmatter may also group these defaults by the job they do —
 `judge:` sets the model every grader here uses). A block reads exactly as the
 same keys at the top. See [The four jobs](four-jobs) for which key goes where.
 
-`network_enforce: true` refuses a site off a step's [`network:`](network)
+`network_enforce: true` refuses a site off an agent's [`network:`](network)
 list instead of only naming it in the trace. The account's `true` holds for
 every project; a project can add it for itself but not drop the
 account's. See [Network](network#report-only-then-refuse).
@@ -203,13 +203,13 @@ account AGENTS.md → FOLDRUN_TIMEZONE → UTC
 
 Whichever level wins sets `TZ`, the date in the agent's prompt, and
 `$FOLDRUN_DATE` in its scripts and its `verify:` shell — so "today" means the
-same thing to every part of a step. Each step's trace names the zone and the
+same thing to every part of an agent's work. Each agent's trace names the zone and the
 level it came from.
 
 The value is an IANA name (`Australia/Sydney`) or a plain fixed offset —
 `UTC+10`, `GMT-5`, `+10:00`, `-05:30`, or a bare `UTC`. `foldrun check` and a
 deploy both refuse anything else; a bad value that reaches a run falls through
-to the next level with one line in the trace rather than failing the step.
+to the next level with one line in the trace rather than failing the agent.
 
 ## Pausing runs — the kill switch
 
@@ -256,7 +256,7 @@ Three directories look alike and are not:
 
 | directory | who reads it next | survives a deploy | example |
 |---|---|---|---|
-| `outputs/` | this step, and the archive | no — it is the run's | a draft, a fetched page |
+| `outputs/` | this agent in this run, and the archive | no — it is the run's | a draft, a fetched page |
 | `storage/` | a person | yes | the weekly report, a CSV, an image |
 | `state/` | the next run | yes, and a deploy never overwrites it | a cursor, an append-only history |
 
@@ -280,7 +280,7 @@ memory an agent wrote that your deploy does not mention. Those belong to the
 platform, not to your source, and a deploy that reverted what an agent learned would
 make every run a little dumber.
 
-The agent engine's own files are not project content either. Each step
+The agent engine's own files are not project content either. Each agent
 runs in a sandbox on the Claude Agent SDK — the engine, whichever model
 answers — and the engine writes its settings and session transcripts in the
 agent's folder there (`agents/<name>/.claude.json`, `agents/<name>/.claude/`).

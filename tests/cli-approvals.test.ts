@@ -142,7 +142,7 @@ test("approvals --to keeps one workspace's gates", async () => {
   assert.doesNotMatch(r.out, /run-bbb/);
 });
 
-// FOL-167: a tool.call hook with can: [ask] holds one call for a person.
+// FOL-167: a tool.before hook with can: [ask] holds one call for a person.
 const held = {
   kind: "question",
   id: "q_held1",
@@ -204,7 +204,7 @@ test("reject --gate sends the note as the reason and needs no confirmation; an u
   assert.notEqual(bad.code, 0);
   assert.match(bad.out, /no call waiting on approval q_nope/);
   assert.notEqual(mixed.code, 0);
-  assert.match(mixed.out, /goes with neither --step, --raise/);
+  assert.match(mixed.out, /goes with neither --at, --raise/);
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 1, "only the reject was posted");
 });
 
@@ -234,12 +234,12 @@ test("answer refuses a held call by its id, and never picks one on its own", asy
   assert.equal(JSON.parse(posts[0].body).question, "q_plain", "the held call is passed over");
 });
 
-test("--gate with --step is refused before anything is posted", async () => {
+test("--gate with --at is refused before anything is posted", async () => {
   const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/approvals": () => ({ approvals: [], questions: [held] }) });
-  const r = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--step", "2", "--yes");
+  const r = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--at", "2", "--yes");
   s.close();
   assert.notEqual(r.code, 0);
-  assert.match(r.out, /neither --step/);
+  assert.match(r.out, /neither --at/);
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
 });
 
@@ -288,13 +288,13 @@ test("reject sends the note as the reason too, and needs no confirmation", async
   assert.deepEqual(JSON.parse(post.body), { decision: "reject", note: "the draft names a price", reason: "the draft names a price" });
 });
 
-test("--step decides one gate, by the number the report prints", async () => {
+test("--at decides one gate, by the number the report prints", async () => {
   const s = await serve({
     "/v1/workspaces": () => WORKSPACES,
     "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
     "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [2] }),
   });
-  const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--step", "3");
+  const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--at", "3");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "POST")!.body), { decision: "approve", step: 2 });
@@ -305,7 +305,7 @@ test("a step that is not waiting is refused, with the ones that are", async () =
     "/v1/workspaces": () => WORKSPACES,
     "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
   });
-  const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--step", "1");
+  const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--at", "1");
   s.close();
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /step 1 of run-aaa is not waiting on a person — 3 is/);
@@ -586,4 +586,30 @@ test("approve --gate with --note is refused (an approved call carries no guidanc
   assert.match(r.out, /--note does not reach the agent/);
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
   assert.match(list.out, /cat 'a\\\\tb' 'a\\tb'/);
+});
+
+test("the old --step is refused before anything is sent — never widened to every waiting gate", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [1, 2] }),
+  });
+  const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--step", "2");
+  s.close();
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.out, /--step is now --at/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
+});
+
+test("message --at counts from 1 like approve: --at 2 sends the API's step 1", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/workspaces/blog-desk/runs/run-aaa/message": () => ({ ok: true, step: 1, message: "m" }),
+  });
+  const r = await at(s.url, "message", "run-aaa", "look again", "--to", "blog-desk", "--at", "2");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "POST")!.body), { text: "look again", step: 1 });
+  assert.match(r.out, /agent 2/);
 });

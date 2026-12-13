@@ -81,7 +81,7 @@ function platformDesk() {
 
 test("flow set writes what the step editor writes: options, the instruction, key= clears", () => {
   const { root, ws } = desk();
-  const r = run(root, ["flow", "set", "publish", "--step", "writer", "model=opus", "timeout=900", "verify=judge: cites a source", "limits={web.search: 10}", "retry=", "instruction=draft it twice"]);
+  const r = run(root, ["flow", "set", "publish", "--at", "writer", "model=opus", "timeout=900", "verify=judge: cites a source", "limits={web.search: 10}", "retry=", "instruction=draft it twice"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const want = updateFlowStep(updateFlowStepInstruction(FLOW, 1, "draft it twice"), 1, { model: "opus", timeout: "900", verify: "judge: cites a source", limits: "{web.search: 10}", retry: null });
   assert.equal(flowOf(ws), want);
@@ -92,10 +92,10 @@ test("flow set writes what the step editor writes: options, the instruction, key
 
 test("flow set refuses what the editor would silently drop, and unknown keys", () => {
   const { root, ws } = desk();
-  const each = run(root, ["flow", "set", "publish", "--step", "2", "each=items"]);
+  const each = run(root, ["flow", "set", "publish", "--at", "2", "each=items"]);
   assert.equal(each.status, 1);
   assert.match(each.stderr, /flow add <flow> fan-out --each "items"/);
-  const bad = run(root, ["flow", "set", "publish", "--step", "2", "ask=Which?"]);
+  const bad = run(root, ["flow", "set", "publish", "--at", "2", "ask=Which?"]);
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /not a step option flow set writes/);
   const none = run(root, ["flow", "set", "publish", "model=max"]);
@@ -118,12 +118,12 @@ test("flow set refuses a value core's rewriter would drop or zero: effort, timeo
     ["loop=2.5", /loop=2\.5.*1 to 5/],
     ["max=50", /max=50.*1 to 20/],
   ] as const) {
-    const r = run(root, ["flow", "set", "publish", "--step", "2", pair]);
+    const r = run(root, ["flow", "set", "publish", "--at", "2", pair]);
     assert.equal(r.status, 1, `${pair}: ${r.stdout}${r.stderr}`);
     assert.match(r.stderr, why, pair);
     assert.equal(flowOf(ws), before, `${pair} left the file as it was`);
   }
-  const ok = run(root, ["flow", "set", "publish", "--step", "2", "timeout=1800", "effort=deep", "retry=0", "loop=5", "max=20"]);
+  const ok = run(root, ["flow", "set", "publish", "--at", "2", "timeout=1800", "effort=deep", "retry=0", "loop=5", "max=20"]);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.equal(flowOf(ws), updateFlowStep(before, 1, { timeout: "1800", effort: "deep", retry: "0", loop: "5", max: "20" }));
 });
@@ -132,14 +132,14 @@ test("flow set to what the step already says changes nothing — no reordering d
   const { root, ws } = desk();
   const before = FLOW.replace("   retry: 1\n", "   verify: judge: cites a source\n   retry: 1\n");
   fs.writeFileSync(path.join(ws, "flows/publish.md"), before);
-  const r = run(root, ["flow", "set", "publish", "--step", "2", "retry=1", "instruction=draft it"]);
+  const r = run(root, ["flow", "set", "publish", "--at", "2", "retry=1", "instruction=draft it"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /nothing to change/);
   assert.equal(flowOf(ws), before);
   const d = platformDesk();
   d.files["flows/publish.md"] = before;
   const s = await serve(d.routes);
-  const p = await at(s.url, "flow", "set", "publish", "--to", "blog-desk", "--step", "2", "retry=1");
+  const p = await at(s.url, "flow", "set", "publish", "--to", "blog-desk", "--at", "2", "retry=1");
   s.close();
   assert.equal(p.code, 0, p.out);
   assert.match(p.out, /nothing to change/);
@@ -150,7 +150,7 @@ test("flow with an unknown verb names every flow verb the dispatcher has", () =>
   const { root } = desk();
   const r = run(root, ["flow", "wibble"]);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /new, ls, add, rm-step, dup-step, show, run, hook, rotate-hook, set, trigger, move-step, copy-step, paste, draft are the verbs, not "wibble"/);
+  assert.match(r.stderr, /new, ls, add, rm, dup, show, run, hook, rotate-hook, set, trigger, move, copy, paste, draft are the verbs, not "wibble"/);
 });
 
 test("flow trigger writes the trigger picker's lines; a schedule needs its cron; --dry-run writes nothing", () => {
@@ -170,21 +170,21 @@ test("flow trigger writes the trigger picker's lines; a schedule needs its cron;
   assert.match(missing.stderr, /needs its cron line/);
 });
 
-test("flow move-step is the board's drag: beside a group, or its own group after one", () => {
+test("flow move is the board's drag: beside a group, or its own group after one", () => {
   const { root, ws } = desk();
-  const beside = run(root, ["flow", "move-step", "publish", "--step", "editor", "--group", "2"]);
+  const beside = run(root, ["flow", "move", "publish", "--at", "editor", "--group", "2"]);
   assert.equal(beside.status, 0, beside.stdout + beside.stderr);
   assert.equal(flowOf(ws), reorderFlowSteps(FLOW, [[0], [1, 2]]));
-  const own = run(root, ["flow", "move-step", "publish", "--step", "3", "--after", "0"]);
+  const own = run(root, ["flow", "move", "publish", "--at", "3", "--after", "0"]);
   assert.equal(own.status, 0, own.stdout + own.stderr);
   assert.equal(flowOf(ws), reorderFlowSteps(reorderFlowSteps(FLOW, [[0], [1, 2]]), [[2], [0], [1]]));
-  const both = run(root, ["flow", "move-step", "publish", "--step", "1", "--group", "1", "--after", "1"]);
+  const both = run(root, ["flow", "move", "publish", "--at", "1", "--group", "1", "--after", "1"]);
   assert.equal(both.status, 1);
 });
 
-test("flow copy-step prints core's step markdown, and flow paste puts it into another flow", () => {
+test("flow copy prints core's step markdown, and flow paste puts it into another flow", () => {
   const { root, ws } = desk();
-  const copy = run(root, ["flow", "copy-step", "publish", "--step", "2"]);
+  const copy = run(root, ["flow", "copy", "publish", "--at", "2"]);
   assert.equal(copy.status, 0, copy.stderr);
   assert.equal(copy.stdout, stepSource(FLOW, 1) + "\n");
   const digest = flowOf(ws, "digest");
@@ -202,7 +202,7 @@ test("flow copy-step prints core's step markdown, and flow paste puts it into an
 test("flow set --to sends the editor's PATCHes, each with the text it expects", async () => {
   const d = platformDesk();
   const s = await serve(d.routes);
-  const r = await at(s.url, "flow", "set", "publish", "--to", "blog-desk", "--step", "2", "instruction=draft it twice", "effort=high");
+  const r = await at(s.url, "flow", "set", "publish", "--to", "blog-desk", "--at", "2", "instruction=draft it twice", "effort=high");
   s.close();
   assert.equal(r.code, 0, r.out);
   const afterInstruction = updateFlowStepInstruction(FLOW, 1, "draft it twice");
@@ -212,11 +212,11 @@ test("flow set --to sends the editor's PATCHes, each with the text it expects", 
   ]);
 });
 
-test("flow trigger, move-step and paste --to send the dashboard's bodies", async () => {
+test("flow trigger, move and paste --to send the dashboard's bodies", async () => {
   const d = platformDesk();
   const s = await serve(d.routes);
   const t = await at(s.url, "flow", "trigger", "publish", "webhook", "--to", "blog-desk");
-  const m = await at(s.url, "flow", "move-step", "publish", "--to", "blog-desk", "--step", "1", "--after", "3");
+  const m = await at(s.url, "flow", "move", "publish", "--to", "blog-desk", "--at", "1", "--after", "3");
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-paste-")), "steps.md");
   fs.writeFileSync(file, "1. [[editor]] — once more\n");
   const p = await at(s.url, "flow", "paste", "publish", "--to", "blog-desk", "--group", "2", "--file", file);
@@ -789,7 +789,7 @@ test("workspace vocabulary prints each list the editor completes", async () => {
 });
 
 test("help names every new verb, and never runs one", async () => {
-  for (const [cmd, want] of [["flow", /flow set[\s\S]*flow trigger[\s\S]*flow move-step[\s\S]*flow copy-step[\s\S]*flow paste[\s\S]*flow draft/], ["library", /foldrun library/], ["find", /foldrun find/], ["changelog", /foldrun changelog/], ["preferences", /foldrun preferences/], ["api", /api version/], ["billing", /billing plans[\s\S]*top-up[\s\S]*billing card/], ["history", /history restore/], ["secrets", /--kind file\|ssh\|api\|service-account\|m2m[\s\S]*secrets clients/], ["schedule", /schedule tick/], ["workspaces", /workspaces demo/], ["report", /report <run-id> live[\s\S]*--follow/]] as const) {
+  for (const [cmd, want] of [["flow", /flow set[\s\S]*flow trigger[\s\S]*flow move[\s\S]*flow copy[\s\S]*flow paste[\s\S]*flow draft/], ["library", /foldrun library/], ["find", /foldrun find/], ["changelog", /foldrun changelog/], ["preferences", /foldrun preferences/], ["api", /api version/], ["billing", /billing plans[\s\S]*top-up[\s\S]*billing card/], ["history", /history restore/], ["secrets", /--kind file\|ssh\|api\|service-account\|m2m[\s\S]*secrets clients/], ["schedule", /schedule tick/], ["workspaces", /workspaces demo/], ["report", /report <run-id> live[\s\S]*--follow/]] as const) {
     const r = await cli([cmd, "--help"]);
     assert.equal(r.code, 0);
     assert.match(r.out, want, cmd);
@@ -855,14 +855,14 @@ test("identity: the issuer and subject to trust; secrets set --kind identity sto
 
 test("flow set writes max_output_tokens as the step editor does, and refuses what is not a number of tokens (3 Nov 2026)", () => {
   const { root, ws } = desk();
-  const r = run(root, ["flow", "set", "publish", "--step", "writer", "max_output_tokens=16000"]);
+  const r = run(root, ["flow", "set", "publish", "--at", "writer", "max_output_tokens=16000"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(flowOf(ws), updateFlowStep(FLOW, 1, { max_output_tokens: "16000" }));
   assert.match(flowOf(ws), /max_output_tokens: 16000/);
-  const bad = run(root, ["flow", "set", "publish", "--step", "writer", "max_output_tokens=lots"]);
+  const bad = run(root, ["flow", "set", "publish", "--at", "writer", "max_output_tokens=lots"]);
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /not a number of tokens, 1 to 1048576/);
-  const cleared = run(root, ["flow", "set", "publish", "--step", "writer", "max_output_tokens="]);
+  const cleared = run(root, ["flow", "set", "publish", "--at", "writer", "max_output_tokens="]);
   assert.equal(cleared.status, 0, cleared.stderr);
   assert.doesNotMatch(flowOf(ws), /max_output_tokens/);
 });
