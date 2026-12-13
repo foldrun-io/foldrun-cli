@@ -178,7 +178,6 @@ placeholders like everything else:
 
 ```yaml
 ---
-transport: script
 name: crm_sync
 run: sync.py
 secrets: proxied      # reads FOLDRUN_EGRESS, sends ${NAME} in its headers

@@ -542,20 +542,20 @@ does not read at all, inside a block, is only a note.
 
 ### config/graphql-operations
 
-*warn.* A `transport: graphql` tool where something under `operations:`
+*warn.* A GraphQL tool (`url:` with `operations:` or `mutations:`) where something under `operations:`
 will not become a tool: a document that does not parse, a `.graphql` file
 that is missing or not beside the tool file, an operation with no name, a
 subscription (not offered yet: it needs a stream), or a fragment the
 operation uses that is in another document. Each is left out and the rest
 are offered. When the list resolves nothing, the tool has no tools at all:
 it fails closed and never falls back to the generic query tool. A tool with
-no `url:` has nowhere to send and is reported on its `transport:` line. The
+no `url:` has nowhere to send. The
 check parses with the same code a run uses. See
 [GraphQL](tools#graphql--a-graphql-api-as-a-tool).
 
 ### config/websocket
 
-*warn.* A `transport: websocket` tool that will not open, or would send a
+*warn.* A WebSocket tool (a `ws://` or `wss://` `url:`) that will not open, or would send a
 secret in clear: no `url:`, a `url:` that is not `ws://` or `wss://`, a
 `${SECRET}` in `headers:` or `query:` of a `ws://` tool (a secret goes only
 over `wss://`), a `${SECRET}` written into `url:` itself (nothing fills it
@@ -581,7 +581,7 @@ connections](flows#held-connections).
 
 ### config/grpc-proto
 
-*warn.* A `transport: grpc` tool where something will not become a tool: a
+*warn.* A gRPC tool (`target:` and `proto:`) where something will not become a tool: a
 `target:` that is not `host:port`, a `.proto` file that is missing, not
 beside the tool file or does not parse, an import that cannot be found, a
 client-streaming or bidirectional method (not offered), a `services:` or
@@ -589,9 +589,36 @@ client-streaming or bidirectional method (not offered), a `services:` or
 whole number above 0. Each
 is left out and the rest are offered. When the list resolves nothing, the
 tool has no tools at all: it fails closed and never offers every method. A
-tool with neither `proto:` nor `reflection: true` has no methods and is
-reported on its `transport:` line. The check reads the files with the same
+tool with neither `proto:` nor `reflection: true` has no methods. The check reads the files with the same
 code a run uses. See [gRPC](tools#grpc--a-grpc-service-as-a-tool).
+
+### tool/transport-field
+
+*warn.* A tool that still says `transport:` (or the older `type: http`,
+`script` or `mcp`). What a tool is follows from its fields: `run:` is your
+code, `base:` an HTTP API, `url:` with `operations:` or `mutations:` a
+GraphQL API, a `ws://` or `wss://` `url:` a WebSocket, `target:` a gRPC
+service, `command:` or `url:` alone an MCP server. Where the line agrees
+with the fields, delete it; where it disagrees, the fields win; where the
+fields cannot tell (a GraphQL `url:` alone, a program in a fenced block),
+the message says what to write so the line can go. See
+[Tools](tools#tools).
+
+### tool/flat-file
+
+*warn.* A tool written as one file, `tools/<name>.md`. Every tool is a
+folder, `tools/<name>/tool.md`, beside the files it needs (its program,
+`.graphql` or `.proto` files, an OpenAPI document). The flat file still
+loads; move it into its folder (`foldrun extract` does it for a program
+written inside the file).
+
+### tool/scripts-field
+
+*warn.* A script granted through an agent's `scripts:`, or kept in the
+library's `scripts/` folder. Scripts live inside their tool:
+`tools/<name>/tool.md` with `run: run.py` and the program beside it,
+granted in `tools: [<name>]`. Both older ways still work; the message names
+the folder tool to write. A skill's own `scripts/` stays.
 
 ### config/invalid-frontmatter
 

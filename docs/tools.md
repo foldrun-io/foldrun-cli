@@ -1,15 +1,33 @@
 # Tools
 
-A tool is one markdown file describing something an agent may call. One noun
-for capability: `transport:` says how it connects, and an agent grants it by
-name in `tools:`.
+A tool is a folder describing something an agent may call: `tool.md`, and
+beside it whatever the tool needs (its code, an OpenAPI document, `.graphql`
+or `.proto` files). An agent grants it by name in `tools:`.
 
 ```
-tools/email.md             flat — a definition and nothing else
-tools/bounce-verify/       folder — tool.md plus the code it runs
+tools/email/               an API — tool.md is the whole of it
+  └── tool.md
+tools/bounce-verify/       your code — tool.md plus the program it runs
   ├── tool.md
   └── run.py
 ```
+
+There is no field that says what kind of tool it is: its fields say it.
+
+| written in `tool.md` | the tool is |
+|---|---|
+| `run: run.py` | your code, the program beside `tool.md` ([Script](#script--code-as-a-tool)) |
+| `base: https://…` | an HTTP API ([HTTP](#http--an-api-as-a-tool)) |
+| `url: https://…` with `operations:` or `mutations:` | a GraphQL API ([GraphQL](#graphql--a-graphql-api-as-a-tool)) |
+| `url: wss://…` | a WebSocket ([WebSocket](#websocket--a-live-connection-as-a-tool)) |
+| `target:` and `proto:` (or `reflection: true`) | a gRPC service ([gRPC](#grpc--a-grpc-service-as-a-tool)) |
+| `command:`, or `url: https://…` alone | an MCP server ([MCP](#mcp--someone-elses-tools)) |
+
+An older tool may still say `transport:` (or `type: http`). It is read only
+where the fields cannot tell, and `foldrun check` (`tool/transport-field`)
+says which line to delete or what to write instead. A single-file
+`tools/<name>.md` still loads; `foldrun extract` moves a program written
+inside one into its folder.
 
 Nothing is callable until an agent names it. That is the whole security model:
 reading one `agent.md` tells you its blast radius.
@@ -89,7 +107,6 @@ the reply's own verdict line: any of them is enough. So is a person.
 
 ```yaml
 ---
-transport: http
 name: google-ads
 description: The Google Ads API. GET /customers/… to read; POST to mutate.
 base: https://googleads.googleapis.com/v18
@@ -109,7 +126,6 @@ headers:
 | `rate` | calls per second from one agent — `5/s`, `100/m`; a call over the limit waits, it does not fail |
 | `openapi` | a URL or file; turns one generic tool into typed ones, one per operation |
 | `operations` | only these operations, by `operationId` or `METHOD /path`; the generic tool is withheld. It fails closed: if the document does not load or none of them resolve, the API has no tools that run, never the generic one. Keep an allowlisted document in the project, so a vendor renaming an operation cannot empty it |
-| `transport` | `graphql` makes the tool a GraphQL API: one `url`, named queries as its tools (see [GraphQL](#graphql--a-graphql-api-as-a-tool) below); `websocket` a socket the agent keeps open (see [WebSocket](#websocket--a-live-connection-as-a-tool)); `grpc` a gRPC service: one `target`, each method a tool (see [gRPC](#grpc--a-grpc-service-as-a-tool)); left out, it is the HTTP API described here |
 
 **The body is the manual.** Everything under a `tool.md`'s frontmatter goes
 to the model with the tool, after `description:` — how to call it, what it
@@ -126,7 +142,6 @@ protect against everyone else, so pair a read-only tool with a read-only key.
 
 ```yaml
 ---
-transport: graphql
 name: github
 description: GitHub's issues and pull requests. Read them; close one when asked.
 url: https://api.github.com/graphql
@@ -205,7 +220,6 @@ fails it.
 
 ```yaml
 ---
-transport: websocket
 name: prices
 description: Live prices. Subscribe to a pair, then read the ticks.
 url: wss://stream.example.com/v1
@@ -296,7 +310,6 @@ sent once, with its first reply shown (`foldrun tool test <name>
 
 ```yaml
 ---
-transport: grpc
 name: billing
 description: Invoices in the billing service. Read them; void one when asked.
 target: billing.example.com:443
@@ -379,7 +392,6 @@ fails it.
 
 ```yaml
 ---
-transport: script
 name: sql
 run: run.py
 description: >
@@ -435,7 +447,6 @@ prints, stdout and stderr together, is what the agent reads back.
 
 ```yaml
 ---
-transport: mcp
 name: linear
 url: https://mcp.linear.app/sse
 headers:
@@ -476,7 +487,6 @@ expiry if the server issued a refresh token, and the secret is bound to the serv
 
 ```yaml
 ---
-transport: mcp
 name: linear
 url: https://mcp.linear.app/mcp
 headers:
