@@ -59,7 +59,10 @@ test("hook add scaffolds hook.md + run.mjs; ls lists workspace and library hooks
   // The list is core's (HOOK_EVENTS): read from it, so a release that adds an event does not break this.
   const { HOOK_EVENTS } = await import("@foldrun/core/hooks");
   assert.ok(HOOK_EVENTS.includes("run.before") && HOOK_EVENTS.includes("tool.before"));
-  assert.ok((await run(root, "hook", "add", "x", "--on", "run.end")).out.includes(`--on takes ${HOOK_EVENTS.join(", ")} — not "run.end"`));
+  const wrong = (await run(root, "hook", "add", "x", "--on", "run.end")).out;
+  assert.ok(wrong.includes(`--on takes ${HOOK_EVENTS.join(", ")} — not "run.end"`));
+  // The platform's hooks are in it.
+  for (const on of ["approval.before", "secret.before", "network.before", "notify.before", "deploy.before", "deploy.after"]) assert.ok(wrong.includes(on), on);
   assert.match((await run(root, "hook", "add", "x", "--on", "agent.before", "--tool", "Bash")).out, /--tool only means something on tool\.before and tool\.after/);
   assert.match((await run(root, "hook", "add", "guard", "--on", "tool.before")).out, /refusing to overwrite/);
   assert.ok(!fs.existsSync(path.join(ws, "hooks/x")));
@@ -254,4 +257,46 @@ test("a start hook: add scaffolds its contract; test runs it in the engine; chec
   // secrets: on a start hook is refused by its definition.
   fs.writeFileSync(path.join(ws, "hooks/gate/hook.md"), "---\non: run.before\nsecrets: [KEY]\n---\n");
   assert.match((await run(root, "check")).out, /a run.before hook takes no secrets/);
+});
+
+test("the platform's hooks: add scaffolds each contract; test runs it in the engine; check wants deploy.* in AGENTS.md", async () => {
+  const { root, ws } = account();
+  for (const on of ["approval.before", "approval.after", "secret.before", "network.before", "notify.before", "deploy.before", "deploy.after"]) {
+    const name = on.replace(".", "-");
+    const add = await run(root, "hook", "add", name, "--on", on);
+    assert.equal(add.code, 0, add.out);
+    const md = fs.readFileSync(path.join(ws, `hooks/${name}/hook.md`), "utf8");
+    assert.match(md, new RegExp(`^---\\non: ${on.replace(".", "\\.")}\\ntimeout: 1`));
+    const code = fs.readFileSync(path.join(ws, `hooks/${name}/run.mjs`), "utf8");
+    assert.match(code, /export default function \(what\)/);
+    assert.doesNotMatch(code, /\bstep\b/i, "no 'step' in what a person reads");
+    // Each `hook test` is a new process, so the engine starts cold, and its start
+    // counts against the hook's timeout: ~1.4 s on a loaded laptop (13 Dec 2026).
+    fs.writeFileSync(path.join(ws, `hooks/${name}/hook.md`), md.replace("timeout: 1 ", "timeout: 3 "));
+    const t = await run(root, "hook", "test", name);
+    assert.equal(t.code, 0, t.out);
+    assert.match(t.out, new RegExp(`✓ ${name}\\s+${on.replace(".", "\\.")} · main`));
+  }
+  assert.match(fs.readFileSync(path.join(ws, "hooks/secret-before/run.mjs"), "utf8"), /NAME only — never its value/);
+
+  fs.writeFileSync(path.join(ws, "hooks/approval-before/run.mjs"), "export default (a) => a.by.email === a.startedBy ? { refuse: 'a second person approves' } : { note: 'ok' }");
+  const own = await run(root, "hook", "test", "approval-before", "--event", JSON.stringify({ gate: { kind: "approve" }, decision: "approve", by: { email: "ana@example.com" }, startedBy: "ana@example.com" }));
+  assert.equal(own.code, 0, own.out);
+  assert.match(own.out, /refused\s+a second person approves/);
+  fs.writeFileSync(path.join(ws, "hooks/notify-before/run.mjs"), "export default (n) => ({ body: { ...n.body, text: '[sales] ' + n.body.text } })");
+  const tagged = await run(root, "hook", "test", "notify-before");
+  assert.match(tagged.out, /body\s+\{"text":"\[sales\] ✗ leads failed/);
+  fs.writeFileSync(path.join(ws, "hooks/network-before/run.mjs"), "export default () => { throw new Error('nope') }");
+  const boom = await run(root, "hook", "test", "network-before");
+  assert.equal(boom.code, 1, boom.out);
+  assert.match(boom.out, /failed\s+.*nope.*held closed/);
+
+  // Named on a flow or an agent: approval/secret/network/notify are fine; deploy.* never runs there.
+  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: Does a thing.\nhooks: [secret-before, network-before, deploy-before]\n---\n\nYou do it.\n");
+  fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "flows/f.md"), "---\ntrigger: manual\nhooks: [approval-before, notify-before]\n---\n\n1. [[a]] — handle it\n");
+  fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nhooks: [deploy-after]\n---\n# main\n");
+  const check = await run(root, "check");
+  assert.match(check.out, /deploy-before is a deploy\.before hook; a deploy is the project's as a whole/);
+  assert.doesNotMatch(check.out, /approval-before|notify-before|secret-before|network-before|deploy-after/);
 });
