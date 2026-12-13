@@ -1138,18 +1138,23 @@ for the trigger picker, `foldrun flow draft "…"` for Draft with AI,
 the canvas itself, as text. Undo's counterpart is `foldrun history restore
 <path> --id <revision>`. See the [CLI reference](cli).
 
-### History
+### Versions
 
-**History** on a flow's card opens every revision of its file — who saved
-it, when and with what message — the same history `GET …/history` serves.
-Pick one to see what it changed, or **Compare with current** to see it
-against the file as it is now. **Restore this version** writes that
-revision's text back as a new revision, `restored <rev> from history`, so a
-restore is undone the same way. It is refused, and nothing is written, if the
-file changed after the drawer opened (a canvas edit in another tab, a
-deploy): reopen History to see the newer version first. From a terminal:
-`foldrun history flows/<file>.md --to <workspace>` lists the revisions and
-`foldrun history restore flows/<file>.md --id <revision>` restores one.
+Every file you edit in the dashboard has its saved versions in one place:
+the page's **•••** menu → **Versions** — a flow, an agent, an eval, a skill,
+a tool, a hook, a knowledge or memory file, the project's AGENTS.md
+(Settings) and the team library's files alike, and the open file in
+**Files**. The sheet lists the latest 200 versions — who saved it, when and with what
+message — the same list `GET …/history` serves (`GET /v1/library/<kind>/history`
+for the library; the CLI's `--limit` reaches older ones). Pick one to see how it differs from the file as it is now.
+**Restore this version** writes that version's text back as a new version,
+`restored <rev> from Versions`, so a restore is undone the same way. It is
+refused, and nothing is written, if the file changed after the sheet opened
+(a canvas edit in another tab, a deploy): reopen Versions to see the newer
+one first. From a terminal: `foldrun history flows/<file>.md --to <workspace>`
+lists the versions and `foldrun history restore flows/<file>.md --id <revision>`
+restores one; `--library` does the same for a library file
+(`foldrun history tools/<name>/tool.md --library`).
 
 ### Run with saved inputs
 

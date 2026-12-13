@@ -36847,29 +36847,36 @@ async function flagsCmd(positional, flags) {
 /**
  * `foldrun history [path] --to <workspace>` — every change to a deployed
  * workspace, newest first: who, what, which files. `--id <revision>` shows
- * one in full, as diffs.
+ * one in full, as diffs. `--library` reads the team library's versions
+ * instead, the file named `<kind>/<path>`.
  */
 async function historyCmd(positional, flags, layout) {
   const url = platformFor(flags, "history");
-  const ws = platformWorkspace(flags, layout, "history");
-  const file = positional[0];
-  const base = `/v1/workspaces/${enc(ws)}/history`;
+  // `--library`: the team library's versions, a file named <kind>/<path> as
+  // `foldrun library cat` names it (GET /v1/library/<kind>/history).
+  const lib = flags.library === true ? libraryHistoryTarget(positional[0], "history") : null;
+  const ws = lib ? null : platformWorkspace(flags, layout, "history");
+  const file = lib ? lib.path : positional[0];
+  // Each route written out where it is called, so the API-surface check sees both.
+  const get = (query) => (lib ? remoteCall(url, flags, `/v1/library/${enc(lib.kind)}/history?${query}`) : remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/history?${query}`));
+  const where = lib ? `the ${lib.kind} library` : ws;
+  const again = lib ? `foldrun history ${lib.kind}/${lib.path ?? "<path>"} --library --id <revision>` : `foldrun history --id <revision> --to ${ws}`;
   if (typeof flags.id === "string") {
-    const rev = await remoteCall(url, flags, `${base}?id=${enc(flags.id)}${file ? `&path=${enc(file)}` : ""}`);
+    const rev = await get(`id=${enc(flags.id)}${file ? `&path=${enc(file)}` : ""}`);
     console.log(`\n  ${c.bold(rev.id)}  ${c.dim(`${when(rev.at)} · ${rev.by}${rev.commit ? ` · ${String(rev.commit).slice(0, 7)}` : ""}`)}`);
     if (rev.message) console.log(`  ${rev.message}`);
     console.log();
     for (const f of rev.files ?? []) {
-      if (Array.isArray(f.diff)) printOps(f.path, f.diff);
+      if (Array.isArray(f.diff)) printOps(lib ? `${lib.kind}/${f.path}` : f.path, f.diff);
       else console.log(`  ${c.bold(f.path)}  ${c.dim("(no inline content)")}`);
       console.log();
     }
     return 0;
   }
   const limit = Number(flags.limit) > 0 ? Math.floor(Number(flags.limit)) : 30;
-  const { revisions = [] } = await remoteCall(url, flags, `${base}?limit=${limit}${file ? `&path=${enc(file)}` : ""}`);
+  const { revisions = [] } = await get(`limit=${limit}${file ? `&path=${enc(file)}` : ""}`);
   if (!revisions.length) {
-    console.log(`\n  ${c.dim(`no revisions${file ? ` of ${file}` : ""} in ${ws}`)}\n`);
+    console.log(`\n  ${c.dim(`no versions${file ? ` of ${file}` : ""} in ${where}`)}\n`);
     return 0;
   }
   const w = Math.max(...revisions.map((r) => String(r.by ?? "").length));
@@ -36879,8 +36886,19 @@ async function historyCmd(positional, flags, layout) {
     console.log(`  ${c.dim(r.id)}  ${c.dim(when(r.at))}  ${pad(r.by ?? "", w)}  ${firstLine(r.message, 60)}${r.commit ? c.dim(` ${String(r.commit).slice(0, 7)}`) : ""}`);
     console.log(`      ${c.dim(paths.slice(0, 4).join(", ") + (paths.length > 4 ? ` +${paths.length - 4} more` : ""))}`);
   }
-  console.log(`\n  ${c.dim(`foldrun history --id <revision> --to ${ws} for the diff · a path narrows it to one file`)}\n`);
+  console.log(`\n  ${c.dim(`${again} for the diff · a path narrows it to one file`)}\n`);
   return 0;
+}
+
+/** `<kind>/<path>` for `history --library`: the shelf and the file on it. */
+function libraryHistoryTarget(spec, verb) {
+  const usage = `\`foldrun ${verb} <kind>/<path> --library\` — kind is ${LIBRARY_KINDS_CLI.join(" | ")} (e.g. tools/my-tool/tool.md)`;
+  if (typeof spec !== "string" || !spec) throw new Error(usage);
+  const slash = spec.indexOf("/");
+  const kind = slash < 0 ? spec : spec.slice(0, slash);
+  const rest = slash < 0 ? "" : spec.slice(slash + 1);
+  if (!LIBRARY_KINDS_CLI.includes(kind)) throw new Error(usage);
+  return { kind, path: rest || null };
 }
 
 
@@ -37812,49 +37830,62 @@ async function assistantCmd(positional, flags, layout) {
 }
 
 /**
- * `foldrun history restore <path> --id <revision> --to <ws>` — the History
- * drawer's "Restore this version": the file is rewritten with that
+ * `foldrun history restore <path> --id <revision> --to <ws>` (or
+ * `<kind>/<path> --library`) — the Versions sheet's "Restore this version":
+ * the file is rewritten with that
  * revision's text as a new revision, so the restore is itself undoable.
  */
 async function historyRestoreCmd(positional, flags, layout) {
-  const file = positional[1];
-  if (!file || typeof flags.id !== "string") throw new Error("`foldrun history restore <path> --id <revision> --to <workspace>` — `foldrun history <path>` lists the revisions");
+  const spec = positional[1];
+  if (!spec || typeof flags.id !== "string") throw new Error("`foldrun history restore <path> --id <revision> --to <workspace>` (or `<kind>/<path> --library`) — `foldrun history <path>` lists the versions");
   const url = platformFor(flags, "history restore");
-  const ws = platformWorkspace(flags, layout, "history restore");
-  const rev = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/history?id=${enc(flags.id)}&path=${enc(file)}`);
+  const lib = flags.library === true ? libraryHistoryTarget(spec, "history restore") : null;
+  if (lib && !lib.path) throw new Error("`foldrun history restore <kind>/<path> --library --id <revision>` — name the file");
+  const ws = lib ? null : platformWorkspace(flags, layout, "history restore");
+  // The file as its routes take it (a library path is on its kind's shelf), and as a person reads it.
+  const file = lib ? lib.path : spec;
+  const shown = lib ? `${lib.kind}/${lib.path}` : spec;
+  const where = lib ? `the ${lib.kind} library` : ws;
+  const rev = lib
+    ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}/history?id=${enc(flags.id)}&path=${enc(file)}`)
+    : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/history?id=${enc(flags.id)}&path=${enc(file)}`);
   const f = (rev.files ?? [])[0];
-  if (!f) throw new Error(`revision ${flags.id} did not touch ${file}`);
-  if (f.after === null || f.after === undefined) throw new Error(`revision ${flags.id} deleted ${file} — \`foldrun source rm ${file} --to ${ws}\` does that`);
+  if (!f) throw new Error(`revision ${flags.id} did not touch ${shown}`);
+  if (f.after === null || f.after === undefined) throw new Error(lib ? `revision ${flags.id} deleted ${shown} — \`foldrun library rm ${shown}\` does that` : `revision ${flags.id} deleted ${file} — \`foldrun source rm ${file} --to ${ws}\` does that`);
+  // A file too large to keep inline is in the history as a note, not its text: never written back.
+  if (/^\[\d+ bytes — too large to keep inline\]$/.test(f.after)) throw new Error(`revision ${flags.id} of ${shown} was too large to keep whole, so it cannot be restored from the history`);
   let current = { content: null, sha256: null };
   try {
-    current = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(file)}`);
+    current = lib
+      ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}?path=${enc(file)}`)
+      : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(file)}`);
   } catch (err) {
-    if (!(err instanceof HttpError && err.status === 404)) throw err;
+    // The library answers a missing file with 400 "not found: …"; any other refusal is said.
+    if (!(err instanceof HttpError && (err.status === 404 || (lib && err.status === 400 && /not found/.test(`${err.message} ${JSON.stringify(err.body ?? "")}`))))) throw err;
   }
   const label = rev.commit ? String(rev.commit).slice(0, 7) : rev.id;
-  console.log(`\n  ${c.bold(file)} ${c.dim(`· back to ${label} (${when(rev.at)} · ${rev.by}) · ${ws}`)}\n`);
+  console.log(`\n  ${c.bold(shown)} ${c.dim(`· back to ${label} (${when(rev.at)} · ${rev.by}) · ${where}`)}\n`);
   if (current.content === f.after) {
     console.log(`  ${c.dim("it already reads that way — nothing to restore")}\n`);
     return 0;
   }
-  await printDiff(file, current.content ?? "", f.after);
+  await printDiff(shown, current.content ?? "", f.after);
   console.log();
   if (flags["dry-run"] === true) {
     console.log(`  ${c.dim("--dry-run: nothing written")}\n`);
     return 0;
   }
-  if (!(await confirmed(flags, "history restore", `Restore ${file} to ${label}? [y/N] `))) {
+  if (!(await confirmed(flags, "history restore", `Restore ${shown} to ${label}? [y/N] `))) {
     console.log(`\n  ${c.dim("nothing restored")}\n`);
     return 0;
   }
   // The dashboard's own message, so the two read alike in the history.
   // A restore is an exact version someone picked: saved unchecked, and it
   // says so when today's checks would refuse it, as the dashboard does (FOL-57).
-  const saved = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, {
-    method: "PUT",
-    body: JSON.stringify({ path: file, content: f.after, message: `restored ${label} from history`, ifMatch: current.sha256 ?? null }),
-  });
-  console.log(`  ${c.green("✓")} ${file} ${c.dim(`reads as it did at ${label} — a new revision; what it said before is still in the history`)}\n`);
+  // ifMatch: the file as read above; one changed since is refused (409), library and project alike.
+  const put = { method: "PUT", body: JSON.stringify({ path: file, content: f.after, message: `restored ${label} from Versions`, ifMatch: current.sha256 ?? null }) };
+  const saved = lib ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}`, put) : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, put);
+  console.log(`  ${c.green("✓")} ${shown} ${c.dim(`reads as it did at ${label} — a new version; what it said before is still in Versions`)}\n`);
   for (const i of (saved?.issues ?? []).filter((x) => x.level === "error")) console.log(`  ${c.amber("!")} ${c.dim("does not pass today's checks:")} ${i.where} — ${i.message}`);
   return 0;
 }

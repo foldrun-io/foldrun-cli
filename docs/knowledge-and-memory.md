@@ -84,9 +84,9 @@ Memory, State), as flows and agents do: a list with a **New** button, and a
 page for each one. The page reads the file the way it is meant to be read —
 a document rendered, a CSV or a JSON list of records as a table, other JSON
 as its keys — and under it the file itself in the same editor a flow has:
-line numbers, an **Edit**/**Read** switch for a document, **Save**, and
-**History** (every saved version, and "use this version", which asks first
-when it would replace unsaved edits). A viewer sees the editor read-only. The
+line numbers, an **Edit**/**Read** switch for a document and **Save**. Its
+saved versions are under the page's **•••** → **Versions**: each one, how it
+differs from the file now, and **Restore this version**. A viewer sees the editor read-only. The
 State list shows each file's type, size and when it changed; an empty list
 offers its **New** button in place. The top bar's **Create new** offers
 all of them. **Files** is the whole project as a tree, for anyone who wants

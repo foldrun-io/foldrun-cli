@@ -74,14 +74,14 @@ foldrun restore sales --to 2026-09-28T14:00 --dry-run   # what would change, wit
 foldrun restore sales --to 2026-09-28T14:00             # asks you to type the name, then does it
 ```
 
-`--to` takes a revision id (`r-…`, from the History page or `foldrun
+`--to` takes a revision id (`r-…`, from the Versions page or `foldrun
 history`), the commit a deploy named, a date or time (the last revision at
 or before it — a time without a zone is read in the server's timezone, so
 add `Z` or an offset to be exact), or an age: `90m`, `12h`, `3d`, `2w`.
 A revision's diff is that one change; its snapshot is the whole source as
 it stood on disk just after it, so two people saving at once each see the
-other's change in their snapshot. History holds snapshots from 17 October 2026: each project's starts with
-a "history starts here" revision, its source as it stood then, and nothing
+other's change in their snapshot. Versions hold snapshots from 17 October 2026: each project's starts with
+a "history starts here" revision (shown as "versions start here" in the dashboard), its source as it stood then, and nothing
 before it can be restored this way.
 
 - **Preview first.** The dry run lists every file that would change, come
@@ -108,7 +108,7 @@ POST /v1/workspaces/<ws>/restore
 { "to": "<to.id from the dry run>", "confirm": "<ws>", "expectRemoved": [ … ] }
 ```
 
-The project's History page lists every revision; open one and **Roll back
+The project's Versions page lists every revision; open one and **Roll back
 to this** does the same restore, by revision instead of by time, with its
 preview first.
 

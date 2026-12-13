@@ -285,8 +285,44 @@ test("history restore puts one file back as a revision left it, with ifMatch, on
   assert.equal(yes.code, 0, yes.out);
   assert.match(yes.out, /- 1\. \[\[writer\]\] — now[\s\S]*\+ 1\. \[\[writer\]\] — then/);
   assert.match(yes.out, /does not pass today's checks: flows\/publish\.md — no agent named writer/, "a restore that fails today's checks says so (FOL-57)");
-  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/workspaces/blog-desk/source", body: { path: "flows/publish.md", content: then, message: "restored abcdef1 from history", ifMatch: sha(now) } }]);
+  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/workspaces/blog-desk/source", body: { path: "flows/publish.md", content: then, message: "restored abcdef1 from Versions", ifMatch: sha(now) } }]);
   assert.equal(s.seen.find((x) => x.url.endsWith("/history"))!.query.get("path"), "flows/publish.md");
+});
+
+test("history --library lists a library file's versions, and restore writes one back with ifMatch", async () => {
+  const now = "---\nname: aweger\n---\nnow\n";
+  const then = "---\nname: aweger\n---\nthen\n";
+  const s = await serve({
+    "/v1/library/tools/history": (_b, q) =>
+      q.get("id")
+        ? { id: q.get("id"), at: "2026-12-01T00:00:00Z", by: "matt", commit: null, files: [{ path: q.get("path"), before: "x", after: then, diff: [] }] }
+        : { revisions: [{ id: "r-lib-1", at: "2026-12-01T00:00:00Z", by: "matt", message: "saved aweger", commit: null, paths: ["aweger/tool.md"] }] },
+    "/v1/library/tools": (_b, q) => ({ path: q.get("path"), content: now, sha256: sha(now) }),
+    "PUT /v1/library/tools": () => ({ ok: true }),
+  });
+  const list = await at(s.url, "history", "tools/aweger/tool.md", "--library");
+  const yes = await at(s.url, "history", "restore", "tools/aweger/tool.md", "--library", "--id", "r-lib-1", "--yes");
+  const bad = await at(s.url, "history", "nope/x.md", "--library");
+  s.close();
+  assert.equal(list.code, 0, list.out);
+  assert.match(list.out, /r-lib-1[\s\S]*saved aweger[\s\S]*aweger\/tool\.md/);
+  assert.equal(s.seen.find((x) => x.url === "/v1/library/tools/history" && !x.query.get("id"))!.query.get("path"), "aweger/tool.md", "the path is on the shelf, as every library route takes it");
+  assert.equal(yes.code, 0, yes.out);
+  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/library/tools", body: { path: "aweger/tool.md", content: then, message: "restored r-lib-1 from Versions", ifMatch: sha(now) } }]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, /kind is skills \| tools/);
+});
+
+test("history restore --library refuses a version the history kept only as a size note", async () => {
+  const s = await serve({
+    "/v1/library/tools/history": (_b, q) => ({ id: q.get("id"), at: "2026-12-01T00:00:00Z", by: "matt", commit: null, files: [{ path: q.get("path"), before: "x", after: "[300000 bytes — too large to keep inline]", diff: [] }] }),
+    "/v1/library/tools": () => ({ content: "now", sha256: "x" }),
+  });
+  const r = await at(s.url, "history", "restore", "tools/big/run.mjs", "--library", "--id", "r1", "--yes");
+  s.close();
+  assert.equal(r.code, 1);
+  assert.match(r.out, /too large to keep whole/);
+  assert.deepEqual(writes(s), [], "nothing written over the file");
 });
 
 // ------------------------------------------------------------ settings and account
