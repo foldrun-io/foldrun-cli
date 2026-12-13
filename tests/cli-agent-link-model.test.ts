@@ -84,3 +84,13 @@ test("--model --to sends the sheet's PATCH { set: { key: model } }", async () =>
   const sent = s.seen.filter((x: { method: string }) => x.method === "PATCH");
   assert.deepEqual(sent.map((x: { url: string; body: string }) => ({ url: x.url, body: JSON.parse(x.body) })), [{ url: "/v1/workspaces/desk/agents/writer", body: { set: { key: "model", value: "fable" } } }]);
 });
+
+test("--model refuses an edit that would lose a comment indented under model:", () => {
+  const { root, file } = desk();
+  const raw = WRITER.replace("model: haiku\n", "model: haiku\n  # cheap on purpose\n");
+  fs.writeFileSync(file("writer"), raw);
+  const r = cli(root, ["agent", "link", "writer", "--model", "opus"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /a comment under model: would be lost/);
+  assert.equal(fs.readFileSync(file("writer"), "utf8"), raw);
+});

@@ -16378,6 +16378,11 @@ function pickStep(steps, spec, flow) {
     const hits = labels.map((l, i) => (l.place === Number(want) ? i : -1)).filter((i) => i >= 0);
     if (!hits.length) throw new Error(`${flow} has no ${want} — ${list}`);
     if (hits.length > 1) throw new Error(`${want} in ${flow} runs ${hits.length} agents side by side — say which: ${quoted(hits)}`);
+    // Until 14 Dec 2026 a bare number was the nth line; where agents run
+    // side by side the two readings differ, and a script written for the
+    // old one must not act on another line without a word.
+    const old = Number(want) - 1;
+    if (steps[old] && old !== hits[0]) throw new Error(`--at ${want} is place ${want} (${quoted(hits)}) on the flow page, and was line ${want} (${quoted([old])}) before 14 Dec 2026 — say which: ${quoted([hits[0], old])}`);
     return hits[0];
   }
   const label = /^(\d+)([a-z]?)\s*(?:·|:|\.)\s*(\S.*)$/.exec(want);
@@ -16975,6 +16980,10 @@ async function agentModelCmd(name, flags, layout) {
   }
   // Read back as a run reads it: the line written is the model asked for.
   if ((await effectiveFront(next)).model !== model) throw new Error(`${rel}: model: would not read back as ${model} — edit the file itself`);
+  // A comment indented under model: is taken as part of its value by the
+  // line writer; refused rather than lost (as the agents route refuses it).
+  const comments = (t) => (t.match(/^\s*#.*$/gm) ?? []).length;
+  if (comments(next) < comments(raw)) throw new Error(`${rel}: a comment under model: would be lost — edit the file itself`);
   console.log(`\n  ${c.bold(name)} ${c.dim(`· model ${model} · ${desk.label}`)}\n`);
   await printDiff(rel, raw, next);
   const used = await flowsUsing(desk, name);
@@ -37342,7 +37351,9 @@ async function flowSetCmd(positional, flags, layout) {
     label: (m) => `set ${m.label}`,
     compute: async (raw, steps) => {
       const i = pickStep(steps, flags.at, flow);
-      const edits = rules.edits(i);
+      // The same instruction is no edit: rewriting it would fold its
+      // wrapped lines into one for no change.
+      const edits = rules.edits(i).filter((e) => !(e.op === "instruction" && e.text === (steps[i].instruction ?? "")));
       let next = raw;
       for (const e of edits) next = applyPatternEdit(next, e);
       // Each key is rewritten where it is written, so a value the line

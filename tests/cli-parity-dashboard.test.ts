@@ -939,11 +939,11 @@ test("flow set writes every rule the flow page writes, as its edits do, and clea
     ],
     ["2 · editor", { case: "GO" }, {}],
     ["2 · writer", { else: "true" }, {}],
-    ["3", { each: "items", max: "5", parallel: "2" }, {}],
+    ["3 · writer", { each: "items", max: "5", parallel: "2" }, {}],
     ["1", { inputs: "workspace/storage/a.md", reuse: "true" }, {}],
     ["3 · writer", { run: "npm test" }, {}],
   ];
-  const index = { "writer#2": 3, "2 · editor": 2, "2 · writer": 1, "3": 3, "3 · writer": 3, "1": 0 } as Record<string, number>;
+  const index = { "writer#2": 3, "2 · editor": 2, "2 · writer": 1, "3 · writer": 3, "1": 0 } as Record<string, number>;
   for (const [sel, set, markers] of passes) {
     const before = flowOf(ws);
     const pairs = [
@@ -1022,4 +1022,18 @@ test("flow set: agent#n counts lines in the file's order, and a clear of a line 
   const first = run(root, ["flow", "set", "publish", "--at", "writer#1", "retry=1"]);
   assert.equal(first.status, 0, first.stdout + first.stderr);
   assert.match(flowOf(ws), /3\. \[\[writer\]\] — late draft\n   retry: 1\n/);
+});
+
+test("flow set: a bare number that was another line before 14 Dec is refused with both names; an unchanged wrapped instruction is no edit", () => {
+  const { root, ws } = rulesDesk();
+  const r = run(root, ["flow", "set", "publish", "--at", "3", "retry=2"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /--at 3 is place 3 \("3 · writer"\) on the flow page, and was line 3 \("2 · editor"\) before 14 Dec 2026 — say which: "3 · writer", "2 · editor"/);
+  assert.equal(flowOf(ws), RULES_FLOW);
+  const wrapped = RULES_FLOW.replace("3. [[writer]] — draft it again\n", "3. [[writer]] — draft it\n   again\n");
+  fs.writeFileSync(path.join(ws, "flows/publish.md"), wrapped);
+  const same = run(root, ["flow", "set", "publish", "--at", "writer#2", "instruction=draft it again"]);
+  assert.equal(same.status, 0, same.stdout + same.stderr);
+  assert.match(same.stdout, /nothing to change/);
+  assert.equal(flowOf(ws), wrapped);
 });

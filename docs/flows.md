@@ -1038,14 +1038,14 @@ shows the tier (`model: haiku — flow`) and the write count.
 
 ## The flow page
 
-Open a flow (`/flows?flow=<name>`) and it is one page: the flow, then its
+Open a flow from the project's Flows list (`/dashboard/<workspace>/flows?flow=<name>`) and it is one page: the flow, then its
 runs and settings. **Visual | Text** switches between two views of the same
 file, with one shared undo. **Text** is the file in the code editor, the
 flow grammar highlighted and `foldrun check`'s findings on their lines; it
 saves through the same checked write as any file. **Visual** draws the flow
 as a **spine**, read top to bottom: what starts it, then each numbered place
-in order, named the way the CLI's `--at` names them (`3 · writer`, `3a ·
-writer` for a second card of the same agent in one place). Agents that run
+in order, named the way the CLI's `--at` names them (`3 · writer`; `3a · writer` and `3b · writer` when the same agent has two
+cards in one place). Agents that run
 together share a bracket, a route shows its labelled exits, a loop a return
 rail over what it repeats, a rescue a dashed branch under the card it takes
 over from.
@@ -1074,9 +1074,10 @@ over from.
   agent was given and what it answered, and the way to the whole trail on
   Runs.
 
-Nothing about the drawing is saved: each change is an edit of the markdown,
-refused when the file changed since the page read it, and the spine is read
-again from the file. The same edits from a terminal: `foldrun flow add`,
+Nothing about the drawing is saved: each change to the flow is an edit of
+its markdown, refused when the flow file changed since the page read it, and
+the spine is read again from the file. The agent sheet writes the agent's
+own file key by key, as `foldrun agent link` does. The same edits from a terminal: `foldrun flow add`,
 `foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …`
 (every rule the rules panel writes, `instruction=` included), `foldrun flow
 move`, `foldrun flow rm`, and `foldrun agent link <agent> --model <name>` (or
@@ -1084,6 +1085,9 @@ move`, `foldrun flow rm`, and `foldrun agent link <agent> --model <name>` (or
 ([CLI reference](cli)).
 
 ## Editing on the canvas
+
+This is the earlier canvas; the dashboard now shows [the flow page](#the-flow-page)
+above. The terminal commands at the end of this section are current.
 
 The dashboard's Flows page lists each flow **collapsed**: its name, file,
 trigger and schedule, how many agents it calls, the last runs and what they cost, Run flow,
