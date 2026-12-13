@@ -151,7 +151,7 @@ use a CSS selector for it.
 The cap is on what the model sees, not on what was kept. `mode: markdown`
 writes all of it to `outputs/page.md`, `meta` to `outputs/meta.json`,
 `table` to `outputs/tables.json`, `network` to `outputs/network.json`, an
-`extract` in `steps:` to `outputs/extracted.json` — the truncation line names the
+`extract` action to `outputs/extracted.json` — the truncation line names the
 file. Read the file with the next agent, or narrow the call: `wait_for` a
 specific section, `block="image,font,media"` so the page is text, or an
 `extract` whose rows are exactly what you wanted.

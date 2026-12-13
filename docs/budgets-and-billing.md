@@ -766,7 +766,7 @@ thing as JSON.
 
 Inside one run, each agent has its own money too (4 Dec 2026): on the run's
 page, in `foldrun report <run-id>`, and as `estimatedUsd` and `chargedUsd` on
-each entry of `agents` in `GET /v1/workspaces/<ws>/runs/<id>`. An agent's estimate is its own
+each entry of `steps` (one per agent) in `GET /v1/workspaces/<ws>/runs/<id>`. An agent's estimate is its own
 calls to foldrun's models and tools as the door metered them (every retry,
 and the attempt still going) plus its share of the run's compute; once the
 run is settled, its charge is its calls' share of each "foldrun's models"

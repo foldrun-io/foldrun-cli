@@ -67,7 +67,7 @@ the answer is the last line of JSON the hook prints:
 let raw = "";
 for await (const chunk of process.stdin) raw += chunk;
 const event = JSON.parse(raw);
-// { event: "tool.before", hook, run_id, agent, at, workspace,
+// { event: "tool.before", hook, run_id, step, agent, workspace,
 //   tool: { name: "Bash", input: { command: "git push --force" } }, subagent? }
 
 const cmd = String(event.tool?.input?.command ?? "");

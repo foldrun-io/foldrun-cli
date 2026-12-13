@@ -104,7 +104,7 @@ is the platform's `docs/api.md`.
 
 Debugging a failed run is usually: `foldrun runs --status failed`, `foldrun
 report <id>` to read which agent failed and what it cost, fix the markdown,
-`foldrun deploy`, then `foldrun rerun <id> --from <n|agent>`. `foldrun triggers`
+`foldrun deploy`, then `foldrun rerun <id> --from <n>` (or `--agent <name>`). `foldrun triggers`
 answers "why did nothing run".
 
 An app that cannot run a terminal — Claude Desktop, Cursor's chat — or one

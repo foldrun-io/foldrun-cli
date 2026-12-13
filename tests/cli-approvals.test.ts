@@ -600,3 +600,16 @@ test("the old --step is refused before anything is sent — never widened to eve
   assert.match(r.out, /--step is now --at/);
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
 });
+
+test("message --at counts from 1 like approve: --at 2 sends the API's step 1", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/workspaces/blog-desk/runs/run-aaa/message": () => ({ ok: true, step: 1, message: "m" }),
+  });
+  const r = await at(s.url, "message", "run-aaa", "look again", "--to", "blog-desk", "--at", "2");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "POST")!.body), { text: "look again", step: 1 });
+  assert.match(r.out, /agent 2/);
+});

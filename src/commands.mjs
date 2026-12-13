@@ -12239,15 +12239,17 @@ async function messageCmd(positional, flags, layout) {
   // when a parallel group has several running; the platform lists them.
   let step;
   if (flags.at !== undefined) {
-    if (typeof flags.at !== "string" || !/^\d+$/.test(flags.at)) throw new Error("`--at <n>` — the step's number in the run, from `foldrun runs <run-id>`");
-    step = Number(flags.at);
+    // Counted from 1, as `foldrun report` prints it and as approve/reject
+    // read it; the API's `step` counts from 0.
+    if (typeof flags.at !== "string" || !/^[1-9]\d*$/.test(flags.at)) throw new Error("`--at <n>` — the agent's number in the run, from 1, as `foldrun report <run-id>` prints it");
+    step = Number(flags.at) - 1;
   }
   const ws = await workspaceOfRun(url, flags, layout, runId);
   const sent = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/runs/${encodeURIComponent(runId)}/message`, {
     method: "POST",
     body: JSON.stringify(step === undefined ? { text } : { text, step }),
   });
-  const which = typeof sent?.step === "number" ? ` step ${sent.step}` : "";
+  const which = typeof sent?.step === "number" ? ` (agent ${sent.step + 1})` : "";
   console.log(`\n  ${c.green("✓")} sent to ${runId}${which} ${c.dim(`in ${ws} — it reaches the agent after its next tool call`)}\n`);
   return 0;
 }

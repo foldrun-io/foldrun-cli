@@ -1,9 +1,11 @@
 # Quality
 
 Three ways to know the work is right, each asking a different question at a
-different time. They share one set of assertions (`contains:`,
-`not-contains:`, `matches:`, `file:`, `judge:`), but a failure means
-something different in each, which is why they stay three.
+different time, and a failure means something different in each, which is
+why they stay three. Verify and evals share one set of assertions
+(`contains:`, `not-contains:`, `matches:`, `file:`, `judge:`); check only
+makes sure an assertion is written correctly; it never tests a reply against
+one or calls a `judge:`.
 
 | | when | it asks | a failure |
 |---|---|---|---|

@@ -7,9 +7,9 @@ reads when they were not there.
 
 ## The record
 
-Each run holds its agents in group order, as `agents` (an agent that appears
-twice in the flow has an entry for each place, told apart by `at`, its number
-in the flow). An entry carries:
+Each run holds its agents in group order, as `steps`: one entry per place in
+the flow, so an agent that appears twice has an entry for each, told apart by
+its index in `steps`. An entry carries:
 
 | field | what it is |
 |---|---|
@@ -142,7 +142,7 @@ attempt's `reason` is the last error that attempt wrote, so an agent that hit a
 refused site on its first try and its `timeout:` on the second shows
 `network` for one and `timeout` for the other. On the full run, an agent or
 attempt that did not fail has no `failure`. The answer of a run started with
-`?wait=true` is shorter: each of its `agents` has `failure` (null when that
+`?wait=true` is shorter: each of its `steps` has `failure` (null when that
 agent did not fail) and `tries`, one row per attempt with its `n`, `status` and
 `failure` (null likewise), so a try that failed before a later one succeeded
 says why without reading the run again. These are worked out when the run is

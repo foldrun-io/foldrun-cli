@@ -686,7 +686,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
