@@ -80,9 +80,11 @@ thinks — and `haiku` + `effort: max` is a real pairing: the cheap model, told
 to take its time.
 
 To change an agent's model without opening its file: **Edit agent
-definition…** on its card in the [flow page](flows#the-flow-page), or
-`foldrun agent link <agent> --model opus` — both rewrite only the `model:`
-line, and every flow that uses the agent gets it.
+definition…** on its card in the [flow page](flows#the-flow-page) (the
+deployed copy), or `foldrun agent link <agent> --model opus` (this folder,
+shipped by `foldrun deploy`; `--to <workspace>` edits the deployed copy). Both
+rewrite only the `model:` line. It is the agent's own default: a flow line's
+or a flow's `model:` still comes first ([model resolution](flows#model-resolution)).
 
 Match the model to the work, not to the importance of the desk. An agent that
 orders findings other agents produced is a `haiku` agent even when its output is

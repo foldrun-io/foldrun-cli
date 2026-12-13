@@ -1011,3 +1011,15 @@ test("flow add chain takes the new line's rules as key=value, as the page's + do
   assert.equal(p.code, 0, p.out);
   assert.deepEqual(writes(s).map((w) => w.body), [{ edit: { op: "insert", target: "editor", at: { rail: 3 }, options: { timeout: "600" } }, expect: sha(FLOW) }]);
 });
+
+test("flow set: agent#n counts lines in the file's order, and a clear of a line that parses as the default still lands", () => {
+  const { root, ws } = desk();
+  const text = "---\nname: publish\ntrigger: manual\n---\n\n1. [[researcher]] — find one topic\n3. [[writer]] — late draft\n2. [[writer]] — first draft\n   reuse: false\n";
+  fs.writeFileSync(path.join(ws, "flows/publish.md"), text);
+  const r = run(root, ["flow", "set", "publish", "--at", "writer#2", "reuse="]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(flowOf(ws), text.replace("   reuse: false\n", ""));
+  const first = run(root, ["flow", "set", "publish", "--at", "writer#1", "retry=1"]);
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  assert.match(flowOf(ws), /3\. \[\[writer\]\] — late draft\n   retry: 1\n/);
+});

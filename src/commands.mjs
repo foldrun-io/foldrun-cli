@@ -16368,7 +16368,12 @@ function pickStep(steps, spec, flow) {
   const list = labels.map((l) => l.label).join(", ");
   if (spec === undefined || spec === true || !String(spec).trim()) throw new Error(`which agent? --at <n>, --at <agent>, --at <agent>#<n> or --at "<n> · <agent>" — ${flow} has ${list || "none"}`);
   const want = String(spec).trim();
-  const quoted = (idx) => idx.map((i) => `"${labels[i].label}"`).join(", ");
+  // agent#n counts the agent's lines in the file's own order (the parser
+  // sorts its steps by group number, so index order is not file order).
+  const occurrences = (name) => labels.map((l, i) => (l.name === name ? i : -1)).filter((i) => i >= 0).sort((a, b) => (steps[a].line ?? a) - (steps[b].line ?? b));
+  const nth = (i) => `${labels[i].name}#${occurrences(labels[i].name).indexOf(i) + 1}`;
+  // A label --at reads back; past z a twin's letter would not, so its agent#n.
+  const quoted = (idx) => idx.map((i) => (/^[a-z]?$/.test(labels[i].letter) ? `"${labels[i].label}"` : nth(i))).join(", ");
   if (/^\d+$/.test(want)) {
     const hits = labels.map((l, i) => (l.place === Number(want) ? i : -1)).filter((i) => i >= 0);
     if (!hits.length) throw new Error(`${flow} has no ${want} — ${list}`);
@@ -16383,12 +16388,12 @@ function pickStep(steps, spec, flow) {
     if (hits.length > 1) throw new Error(`"${want}" is ${hits.length} lines of ${flow} — say which: ${quoted(hits)}`);
     return hits[0];
   }
-  const nth = /^(.+)#(\d+)$/.exec(want);
-  const name = nth ? nth[1].trim() : want;
-  const hits = labels.map((l, i) => (l.name === name ? i : -1)).filter((i) => i >= 0);
+  const hash = /^(.+)#(\d+)$/.exec(want);
+  const name = hash ? hash[1].trim() : want;
+  const hits = occurrences(name);
   if (!hits.length) throw new Error(`no line of ${flow} runs ${name} — ${list}`);
-  if (nth) {
-    const k = Number(nth[2]);
+  if (hash) {
+    const k = Number(hash[2]);
     if (k < 1 || k > hits.length) throw new Error(`${name} runs on ${hits.length} line${hits.length === 1 ? "" : "s"} of ${flow}, not ${k} — ${hits.map((_, j) => `${name}#${j + 1}`).join(", ")}`);
     return hits[k - 1];
   }
@@ -37247,16 +37252,6 @@ async function flowEditCmd(flags, layout, { flow, what, label, compute, bodies }
   return 0;
 }
 
-/** Two parsed flows that run the same: equal but for key order and the
- *  line numbers a reflow moves. */
-function sameFlow(a, b) {
-  const canon = (v) =>
-    Array.isArray(v) ? v.map(canon)
-    : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).filter((k) => k !== "line").sort().map((k) => [k, canon(v[k])]))
-    : v;
-  return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-}
-
 /**
  * key=value pairs, as `flow set` and `flow add` take them, read into the
  * edits the flow page's rules panel sends (core's PatternEdit), in its order:
@@ -37313,12 +37308,13 @@ async function ruleEdits(pairs, usage) {
     }
     options[key] = value === "" ? null : value;
   }
-  /** The edits for agent line `step`, in the order the rules panel sends them. */
+  /** The edits for agent line `step`, in the order the rules panel sends them.
+   *  @type {(step: number) => import("@foldrun/core/flow-patterns").PatternEdit[]} */
   const edits = (step) => [
-    ...(optional !== undefined ? [{ op: "optional", step, on: optional }] : []),
-    ...(approve !== undefined ? [{ op: "approve", step, on: approve }] : []),
-    ...(Object.keys(options).length ? [{ op: "options", step, set: options }] : []),
-    ...(instruction !== undefined ? [{ op: "instruction", step, text: instruction }] : []),
+    ...(optional !== undefined ? [{ op: /** @type {const} */ ("optional"), step, on: optional }] : []),
+    ...(approve !== undefined ? [{ op: /** @type {const} */ ("approve"), step, on: approve }] : []),
+    ...(Object.keys(options).length ? [{ op: /** @type {const} */ ("options"), step, set: options }] : []),
+    ...(instruction !== undefined ? [{ op: /** @type {const} */ ("instruction"), step, text: instruction }] : []),
   ];
   return { options, approve, optional, instruction, edits, keys: KEYS };
 }
@@ -37340,7 +37336,6 @@ async function flowSetCmd(positional, flags, layout) {
   if (!flow || !pairs.length) throw new Error(usage);
   const rules = await ruleEdits(pairs, usage);
   const { applyPatternEdit } = await patterns();
-  const { parseFlow } = await core();
   return flowEditCmd(flags, layout, {
     flow,
     what: "flow set",
@@ -37350,9 +37345,9 @@ async function flowSetCmd(positional, flags, layout) {
       const edits = rules.edits(i);
       let next = raw;
       for (const e of edits) next = applyPatternEdit(next, e);
-      // A value the line already has, written again, parses the same: no
-      // diff and, on the platform, no revision.
-      if (next !== raw && sameFlow(parseFlow("flow.md", raw), parseFlow("flow.md", next))) next = raw;
+      // Each key is rewritten where it is written, so a value the line
+      // already has comes back as the same text: no diff, no revision. A
+      // clear always lands, even of a line that parses as the default.
       return { next, meta: { edits, label: placeLabels(steps)[i].label } };
     },
     bodies: (_raw, m) => [{ body: { edits: m.edits }, after: null }],
