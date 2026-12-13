@@ -12,6 +12,26 @@ edited by a person.
 
 <!-- releases -->
 
+## [57.0.0] — 2026-12-13
+
+### Breaking changes
+
+- the old verbs and --step are gone, with no alias. (f22852f)
+- `foldrun flow rm-step` is gone (it was never deprecated)
+- `foldrun flow dup-step` is gone (it was never deprecated)
+- `foldrun flow move-step` is gone (it was never deprecated)
+- `foldrun flow copy-step` is gone (it was never deprecated)
+- the `--step` flag is gone (it was never deprecated)
+
+### New in the public API
+
+- `foldrun flow rm`
+- `foldrun flow dup`
+- `foldrun flow move`
+- `foldrun flow copy`
+
+- feat(cli)!: no "step" — flow rm|dup|move|copy, --at <n|agent>, new hook event names; core 53 (#737) ([f22852f](https://github.com/foldrun-io/foldrun-cli/commit/f22852f))
+
 ## [56.1.1] — 2026-12-12
 
 ### deps
