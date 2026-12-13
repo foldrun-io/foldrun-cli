@@ -534,10 +534,9 @@ const KEY_NOTES = {
     ["1. [[agent]]", "the NUMBER is the group: same number runs in parallel, and the flow waits"],
   ],
   tools: [
-    ["transport", "script | http | mcp | graphql | websocket | grpc — script is a program in this folder"],
     ["name", "what an agent puts in its tools: list"],
     ["description", "the model reads this to decide when to call it"],
-    ["run", "the program, relative to this folder"],
+    ["run", "your code, beside tool.md — run: makes it a code tool (base: an HTTP API, command: or url: an MCP server)"],
   ],
 };
 
