@@ -381,7 +381,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
@@ -858,7 +858,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
@@ -1421,7 +1421,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
@@ -1557,7 +1557,7 @@ Options:
   koder approve <run-id>  release a waiting gate — asks first, --yes means it, --note "…" steers the agent; --payload releases a wait: event
 
 Options:
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
   --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
@@ -2235,7 +2235,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
@@ -2748,7 +2748,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
@@ -3030,6 +3030,9 @@ Options:
 === koder help message (exit 0)
 
   koder message <run-id> "…" say something to a running agent — it hears it after its next tool call
+
+Options:
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
 
 `koder --help` for everything.
 
@@ -3468,7 +3471,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
@@ -3955,7 +3958,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
@@ -4079,7 +4082,7 @@ Options:
   koder reject <run-id>   refuse one, with --note as the reason; --event-wait rejects an agent waiting on wait: event (it fails, the run ends)
 
 Options:
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
 
@@ -4457,7 +4460,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note
@@ -5174,7 +5177,7 @@ Options
   --new-client              connect: enter a new OAuth client even when one is saved for the secret
   --ask                     sessions send claude:<id> | codex:<id>: answer from the end of its transcript now (the plan's model) instead of leaving the message for the live session
   --settings <file>         sessions hook install: the Claude Code settings file to add the hook to (default ~/.claude/settings.json)
-  --at <n>                  approve, reject: decide only that place; default is every one that is waiting
+  --at <n>                  approve, reject, message: only that agent, by its number from 1 as report prints it; approve/reject default to every one that is waiting
   --payload <json|text|@f>  approve: release an agent waiting on wait: event with this body, recorded as you
   --event-wait              reject: refuse an agent waiting on wait: event instead of a person's gate — it stops waiting, fails, and the run ends
   --note "<text>"           approve, reject: guidance the agent reads — or the reason for a refusal; billing credit: the ledger line's note

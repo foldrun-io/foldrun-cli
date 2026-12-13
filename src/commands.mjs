@@ -563,7 +563,7 @@ function anyAgentIn(dir) {
  * places is the bug this codebase keeps producing, and a scaffold that drifts
  * from the validator writes files `foldrun check` then rejects.
  *
- * A new tool is a `transport: script` folder by default — its program in a
+ * A new tool is a code folder by default (`run:` and its program) — its program in a
  * file beside it, because a tool whose code is a fenced block gets no linter,
  * no formatter and no way to run it except through a run.
  */
@@ -1733,9 +1733,9 @@ async function checkProblems(workspace, flags = {}) {
     }
     if (asType === noun) {
       note("warn", rel, `\`type: ${noun}\` is OKF's field — delete it, the path says what this is`);
-    } else if (asType && rel.startsWith("tools/") && TRANSPORTS.has(asType.toLowerCase())) {
-      note("warn", rel, `\`type: ${asType}\` is the old spelling — use \`transport: ${asType}\``);
     }
+    // A tool's old `type: http|script|mcp` is core's tool/transport-field
+    // finding now (it says which line to delete); not repeated here.
   }
 
   // Knowledge and memory are OKF bundles. The conformance rule lives in
@@ -1777,7 +1777,7 @@ async function checkProblems(workspace, flags = {}) {
 /**
  * Hooks, checked with core's own reader so check and a run agree: a hook
  * folder that is not a hook, a `hooks:` name that resolves to nothing (a run
- * refuses that step rather than run it unguarded), and a tool.call hook on an
+ * refuses that step rather than run it unguarded), and a tool.before hook on an
  * agent whose web search or fetch the model provider runs on its own servers
  * — those calls never pass foldrun's dispatch, so the hook never sees them.
  * A core from before hooks has no reader, and then there is nothing to say.
@@ -1882,9 +1882,6 @@ const GALLERY_SKILLS = new Set([
   "modern-website", "motion-video", "cloudhost-deploy",
   "xlsx", "docx", "pptx", "pdf", "data-analysis", "skill-creator", "mcp-builder", "webapp-testing",
 ]);
-
-/** Transports a pre-v0.1 tool could put in `type:`. */
-const TRANSPORTS = new Set(["http", "script", "mcp"]);
 
 /** Frontmatter block of a file, or null if it has none. */
 function readFrontmatter(file) {
@@ -14442,6 +14439,9 @@ async function decideCmd(decision, runId, flags, layout) {
     );
   }
 
+  if (flags.at !== undefined && !(typeof flags.at === "string" && /^[1-9][0-9]*$/.test(flags.at))) {
+    throw new Error(`--at takes the agent's number in the flow, counted from 1${typeof flags.at === "string" ? ` — not "${flags.at}"` : ""}`);
+  }
   const only = flags.at === undefined ? null : Number(flags.at) - 1;
   if (only !== null && !waiting.some(({ index }) => index === only)) {
     throw new Error(
@@ -15722,8 +15722,8 @@ const HOOK_ANSWER = {
   "tool.after": `{}`,
   "agent.before": `{}`,
   "agent.after": `{}`,
-  delivery: `{ start: true }`,
-  start: `{ allow: true }`,
+  "webhook.before": `{ start: true }`,
+  "run.before": `{ allow: true }`,
 };
 
 /** A sample event per kind, for `hook test` with no --event. */
@@ -15732,8 +15732,8 @@ const HOOK_SAMPLE = {
   "tool.after": { tool: { name: "Bash", input: { command: "ls" }, result: "agent.md\n" } },
   "agent.before": { prompt: "Find three sources." },
   "agent.after": { reply: "Done." },
-  delivery: { method: "POST", url: "https://example.com/v1/hooks/acme/sales/inbound?token=test", headers: { "content-type": "application/json" }, body: '{"event":"test"}', secrets: {} },
-  start: { door: "rest", account: "acme", project: "sales", target: { kind: "flow", name: "leads" }, caller: { kind: "person", id: "u_1", email: "ana@example.com" }, task: "Find three leads.", taskTruncated: false, inputs: [], test: true },
+  "webhook.before": { method: "POST", url: "https://example.com/v1/hooks/acme/sales/inbound?token=test", headers: { "content-type": "application/json" }, body: '{"event":"test"}', secrets: {} },
+  "run.before": { door: "rest", account: "acme", project: "sales", target: { kind: "flow", name: "leads" }, caller: { kind: "person", id: "u_1", email: "ana@example.com" }, task: "Find three leads.", taskTruncated: false, inputs: [], test: true },
 };
 
 /** A start hook's run.mjs (In/Out S3): a function a door calls before a new run exists. */
@@ -15760,7 +15760,7 @@ function startRunTemplate(name) {
 export default function (start) {
   // Decide here. This one allows every start.
   void start;
-  return ${HOOK_ANSWER.start};
+  return ${HOOK_ANSWER["run.before"]};
 }
 `;
 }
@@ -15793,7 +15793,7 @@ export default function (req, foldrun) {
   // Decide here. This one starts every delivery.
   void req;
   void foldrun;
-  return ${HOOK_ANSWER.delivery};
+  return ${HOOK_ANSWER["webhook.before"]};
 }
 `;
 }
@@ -15807,17 +15807,17 @@ function hookRunTemplate(name, on) {
 // In:  one JSON object on stdin — the event:
 //        { event, hook, run_id, step, agent, workspace,
 //          tool: { name, input }        (tool.before, tool.after; + result on tool.after)
-//          prompt                       (step.start)
-//          reply                        (step.end) }
+//          prompt                       (agent.before)
+//          reply                        (agent.after) }
 // Out: one JSON object on stdout, the last line printed:
-//        tool.call    { decision: "allow" | "deny", reason, input, note }
+//        tool.before  { decision: "allow" | "deny", reason, input, note }
 //                     input replaces the tool's whole input; a deny needs a reason
-//        step.start   { context, note }   context is added to the step's prompt
-//        step.end     { reply, note }     reply replaces the step's reply
-//        tool.result  { note }            a line on the run's trail
+//        agent.before { context, note }   context is added to the agent's prompt
+//        agent.after  { reply, note }     reply replaces the agent's reply
+//        tool.after   { note }            a line on the run's trail
 // Exit 0 with an answer. Exit 2 denies, with stderr as the reason.
-// Anything else is a failure: a gate (tool.call, step.start) that fails
-// refuses; a watcher (tool.result, step.end) that fails is recorded.
+// Anything else is a failure: a gate (tool.before, agent.before) that fails
+// refuses; a watcher (tool.after, agent.after) that fails is recorded.
 // No secrets and no model key reach this process.
 
 let raw = "";
