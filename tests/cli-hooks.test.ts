@@ -300,3 +300,18 @@ test("the platform's hooks: add scaffolds each contract; test runs it in the eng
   assert.match(check.out, /deploy-before is a deploy\.before hook; a deploy is the project's as a whole/);
   assert.doesNotMatch(check.out, /approval-before|notify-before|secret-before|network-before|deploy-after/);
 });
+
+test("a deploy here asks the live copy's deploy.before hook, and its refusal stops it (core deployProject)", async () => {
+  const { root, ws } = account();
+  fs.mkdirSync(path.join(ws, "hooks/freeze"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "hooks/freeze/hook.md"), "---\non: deploy.before\ntimeout: 3\n---\n");
+  fs.writeFileSync(path.join(ws, "hooks/freeze/run.mjs"), "export default (d) => d.files.added.some((p) => p.startsWith('knowledge/')) ? { refuse: 'no new knowledge this week' } : {}");
+  fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nhooks: [freeze]\n---\n# main\n");
+  const first = await run(root, "deploy", "main", "--yes");
+  assert.equal(first.code, 0, first.out);
+  fs.mkdirSync(path.join(ws, "knowledge"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "knowledge/new.md"), "---\ntype: note\n---\n# new\n");
+  const no = await run(root, "deploy", "main", "--yes");
+  assert.equal(no.code, 1, no.out);
+  assert.match(no.out, /hook freeze refused this deploy: no new knowledge this week — main was not deployed/);
+});

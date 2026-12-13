@@ -9739,6 +9739,10 @@ async function confirmRemovals(workspace, removed, flags) {
  *  single-workspace path print the same four lines. */
 async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   const { planDeploy, deployWorkspace, deployedCommit } = await core();
+  // deploy.before / deploy.after around a deploy here, as the platform asks
+  // them (core deploy-project.ts); a core from before them deploys without.
+  /** @type {any} */
+  const deployProject = await import("@foldrun/core/deploy-project").then((m) => /** @type {any} */ (m).deployProject).catch(() => null);
   // Say where this is going and ask before anything is deleted. On
   // 2026-09-30 a deploy went to the machine's default profile (not the
   // account meant) and deleted the platform's storage/ outputs and trigger
@@ -9769,7 +9773,7 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
       ? deployOverHttp(url, workspace, files, flags, expectRemoved)
       : flags["dry-run"]
         ? planDeploy(tenant, workspace, files)
-        : deployWorkspace(tenant, workspace, files, {
+        : (deployProject ?? deployWorkspace)(tenant, workspace, files, {
             commit: flags.commit ?? null,
             force: flags.force === true,
             expectRemoved,
@@ -9809,6 +9813,15 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   // Advisory: the deploy still proceeds. The outward-without-a-gate lint the
   // same as `foldrun check`, surfaced so an API push is not the last to hear.
   for (const w of plan.warnings ?? []) console.log(`    ${c.amber("!")} ${c.bold(w.where)}  ${w.message}`);
+  for (const l of plan.hooks ?? []) console.log(`    ${c.dim("hook")} ${oneLine(l)}`);
+  if (plan.refusedBy) {
+    console.log(`\n  ${c.red("✗")} ${plan.refusedBy.failed ? `the deploy.before hook ${plan.refusedBy.hook} failed (${oneLine(plan.refusedBy.reason)})` : `hook ${plan.refusedBy.hook} refused this deploy: ${oneLine(plan.refusedBy.reason)}`} — ${workspace} was not deployed\n`);
+    return 1;
+  }
+  if (plan.changedSinceAsked) {
+    console.log(`\n  ${c.amber("·")} ${workspace} changed while its deploy.before hooks were asked — nothing was deployed; deploy again\n`);
+    return 1;
+  }
   if (plan.blockedBy.length && !flags.force) {
     console.log(
       `\n  ${c.amber("⏸")} ${plan.blockedBy.length} run${plan.blockedBy.length === 1 ? " is" : "s are"} still using these files: ` +
