@@ -482,8 +482,8 @@ const HELP = `foldrun — agents are just folders
   foldrun notifications     what mail you get, category by category, and which are always sent (--json)
   foldrun notifications set <category> on|off  turn one off or back on — account-wide, or --to <workspace> for run-alerts and approvals
   foldrun flags             the feature flags for this account: each on or off, and why — set for this account, for every account, a staged rollout, or the default (--json). Read-only: the platform's operator changes them
-  foldrun history [path]    every change to a deployed project, newest first (--id <revision> for its diff, --limit, --to)
-  foldrun history restore <path> --id <revision>  put one file back as that revision left it, as a new revision — diff, asks (--yes, --dry-run, --to)
+  foldrun history [path]    every change to a deployed project, newest first (--id <revision> for its diff, --limit, --to); --library: a team library file's versions, named <kind>/<path>
+  foldrun history restore <path> --id <revision>  put one file back as that revision left it, as a new version — diff, asks (--yes, --dry-run, --to; --library for <kind>/<path>)
   foldrun restore <ws> --to <revision|time|age>  put a project's source back as it was then — shows the change, asks for the name typed back (--dry-run: the diff only, --yes)
   foldrun backups           how the account is backed up (encrypted?), when it last was, the snapshots it is in — also request --what runs|state|storage|everything --at "<when>" [--to <ws>] [--backup <id>] [--note]
   foldrun backups requests  every restore asked of the platform team, and where each stands (--json)
