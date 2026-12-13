@@ -142,7 +142,7 @@ test("approvals --to keeps one workspace's gates", async () => {
   assert.doesNotMatch(r.out, /run-bbb/);
 });
 
-// FOL-167: a tool.call hook with can: [ask] holds one call for a person.
+// FOL-167: a tool.before hook with can: [ask] holds one call for a person.
 const held = {
   kind: "question",
   id: "q_held1",
@@ -586,4 +586,17 @@ test("approve --gate with --note is refused (an approved call carries no guidanc
   assert.match(r.out, /--note does not reach the agent/);
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
   assert.match(list.out, /cat 'a\\\\tb' 'a\\tb'/);
+});
+
+test("the old --step is refused before anything is sent — never widened to every waiting gate", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [1, 2] }),
+  });
+  const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--step", "2");
+  s.close();
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.out, /--step is now --at/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
 });

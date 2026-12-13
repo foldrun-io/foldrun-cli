@@ -728,8 +728,8 @@ Options
   --wait                    invoke, agent run: hold on and print the result
   --path <p>                tool test: the path an http tool should probe, appended to its base:
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
-  --on <event>              hook add: what it listens for — tool.call, tool.result, step.start, step.end, or delivery (a webhook, before any run)
-  --tool <pattern>          hook add: which tools a tool.call or tool.result hook sees — Bash, Write|Edit, mcp__* (default all)
+  --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
+  --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
   --library                 hook add, hook rm: in the account library (every project), not this project
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens

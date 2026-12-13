@@ -274,7 +274,7 @@ test("frontmatter values: what does nothing is a warning with what to write; ali
       "config/unknown-field flows/f.md:4",
     ].sort());
     const text = foldrun("check", ws, "--local").stdout;
-    assert.match(text, /`timeout:` is not read on an agent — it is a step option/);
+    assert.match(text, /`timeout:` is not read on an agent — it is a flow option/);
     assert.match(text, /`schedule:` "every day" has 3 fields|`schedule:` "every day" has 2 fields/);
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });

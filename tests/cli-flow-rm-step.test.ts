@@ -57,7 +57,7 @@ test("--yes deletes the step, by agent name, with core's bytes; the agent file s
   assert.equal(flowOf(ws), removeStep(FLOW, 2));
   assert.match(flowOf(ws), /Notes below stay\./);
   assert.equal(fs.readFileSync(path.join(ws, "agents/watchdog/agent.md"), "utf8"), agent("watchdog"));
-  assert.match(r.stdout, /delete step 3 · watchdog/);
+  assert.match(r.stdout, /delete 3 · watchdog/);
   assert.match(r.stdout, /agents\/watchdog\/agent\.md is not touched/);
 });
 

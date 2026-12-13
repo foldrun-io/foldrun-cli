@@ -1,6 +1,6 @@
 // `foldrun hook ls / add / test / rm`, and what `foldrun check` says about
 // hooks: a folder that is not a hook, a `hooks:` name that resolves to
-// nothing (an error — a run refuses that step), and a tool.call hook on an
+// nothing (an error — a run refuses that step), and a tool.before hook on an
 // agent whose web search the model provider runs (a warning — those calls
 // never reach the hook). Local verbs through the real binary in a temp
 // account; `hook test --to` against a fake platform.
@@ -29,43 +29,43 @@ const run = (root: string, ...args: string[]) => cli(args, { cwd: root, env: { F
 
 test("hook add scaffolds hook.md + run.mjs; ls lists workspace and library hooks; test runs the template and it allows", async () => {
   const { root, ws } = account();
-  const add = await run(root, "hook", "add", "guard", "--on", "tool.call", "--tool", "Write|Edit");
+  const add = await run(root, "hook", "add", "guard", "--on", "tool.before", "--tool", "Write|Edit");
   assert.equal(add.code, 0, add.out);
-  assert.match(fs.readFileSync(path.join(ws, "hooks/guard/hook.md"), "utf8"), /^---\non: tool\.call\ntool: "Write\|Edit"\n/);
+  assert.match(fs.readFileSync(path.join(ws, "hooks/guard/hook.md"), "utf8"), /^---\non: tool\.before\ntool: "Write\|Edit"\n/);
   const code = fs.readFileSync(path.join(ws, "hooks/guard/run.mjs"), "utf8");
   assert.match(code, /exit 2 denies/i);
   assert.match(code, /decision: "allow"/);
-  const lib = await run(root, "hook", "add", "audit", "--on", "step.end", "--library");
+  const lib = await run(root, "hook", "add", "audit", "--on", "agent.after", "--library");
   assert.equal(lib.code, 0, lib.out);
   assert.ok(fs.existsSync(path.join(root, "library/hooks/audit/run.mjs")));
 
   const ls = await run(root, "hook", "ls");
   assert.equal(ls.code, 0, ls.out);
-  assert.match(ls.out, /guard\s+workspace\s+tool\.call\s+Write\|Edit/);
-  assert.match(ls.out, /audit\s+library\s+step\.end/);
+  assert.match(ls.out, /guard\s+workspace\s+tool\.before\s+Write\|Edit/);
+  assert.match(ls.out, /audit\s+library\s+agent\.after/);
   const json = JSON.parse((await run(root, "hook", "ls", "--json")).out);
-  assert.deepEqual(json.map((h: { name: string; scope: string; on: string }) => [h.name, h.scope, h.on]), [["guard", "workspace", "tool.call"], ["audit", "account", "step.end"]]);
+  assert.deepEqual(json.map((h: { name: string; scope: string; on: string }) => [h.name, h.scope, h.on]), [["guard", "workspace", "tool.before"], ["audit", "account", "agent.after"]]);
 
   const t = await run(root, "hook", "test", "guard", "--event", '{"tool":{"name":"Write","input":{"file_path":"x"}}}');
   assert.equal(t.code, 0, t.out);
-  assert.match(t.out, /✓ guard\s+tool\.call · main · \d+ms/);
+  assert.match(t.out, /✓ guard\s+tool\.before · main · \d+ms/);
   assert.match(t.out, /decision\s+allow/);
   const w = await run(root, "hook", "test", "audit");
   assert.equal(w.code, 0, w.out);
-  assert.match(w.out, /no --event, so a sample step\.end event/);
-  assert.match(w.out, /audit\s+step\.end · library/);
+  assert.match(w.out, /no --event, so a sample agent\.after event/);
+  assert.match(w.out, /audit\s+agent\.after · library/);
 
   // Wrong --on, --tool on a step event, an existing name: refused, nothing written.
-  assert.match((await run(root, "hook", "add", "x", "--on", "run.end")).out, /--on takes tool\.call, tool\.result, step\.start, step\.end, delivery, start — not "run\.end"/);
-  assert.match((await run(root, "hook", "add", "x", "--on", "step.start", "--tool", "Bash")).out, /--tool only means something on tool\.call and tool\.result/);
-  assert.match((await run(root, "hook", "add", "guard", "--on", "tool.call")).out, /refusing to overwrite/);
+  assert.match((await run(root, "hook", "add", "x", "--on", "run.end")).out, /--on takes tool\.before, tool\.after, agent\.before, agent\.after, webhook\.before, run\.before — not "run\.end"/);
+  assert.match((await run(root, "hook", "add", "x", "--on", "agent.before", "--tool", "Bash")).out, /--tool only means something on tool\.before and tool\.after/);
+  assert.match((await run(root, "hook", "add", "guard", "--on", "tool.before")).out, /refusing to overwrite/);
   assert.ok(!fs.existsSync(path.join(ws, "hooks/x")));
   fs.rmSync(root, { recursive: true, force: true });
 });
 
 test("hook test: exit 2 is a deny with stderr as the reason; a hook that crashes is a failure and exits 1", async () => {
   const { root, ws } = account();
-  await run(root, "hook", "add", "no-rm", "--on", "tool.call", "--tool", "Bash");
+  await run(root, "hook", "add", "no-rm", "--on", "tool.before", "--tool", "Bash");
   fs.writeFileSync(path.join(ws, "hooks/no-rm/run.mjs"), 'process.stderr.write("not rm -rf"); process.exit(2);\n');
   const deny = await run(root, "hook", "test", "no-rm", "--event", '{"tool":{"name":"Bash","input":{"command":"rm -rf /"}}}');
   assert.equal(deny.code, 0, deny.out);
@@ -82,7 +82,7 @@ test("hook test: exit 2 is a deny with stderr as the reason; a hook that crashes
 
 test("hook rm names the agents that still turn it on, needs --yes without a terminal, and deletes the folder", async () => {
   const { root, ws } = account("---\nname: a\ndescription: Does a thing.\nhooks: [guard]\n---\n\nYou do it.\n");
-  await run(root, "hook", "add", "guard", "--on", "tool.call");
+  await run(root, "hook", "add", "guard", "--on", "tool.before");
   const pipe = await run(root, "hook", "rm", "guard");
   assert.equal(pipe.code, 1);
   assert.match(pipe.out, /pass --yes/);
@@ -98,16 +98,16 @@ test("hook rm names the agents that still turn it on, needs --yes without a term
 test("check: a bad hook.md and a hook folder with no run.mjs are errors; a library hook is checked once, as library/", async () => {
   const { root, ws } = account();
   fs.mkdirSync(path.join(ws, "hooks/bad"), { recursive: true });
-  fs.writeFileSync(path.join(ws, "hooks/bad/hook.md"), "---\non: step.start\ntool: Bash\ntimeout: 500\n---\n");
+  fs.writeFileSync(path.join(ws, "hooks/bad/hook.md"), "---\non: agent.before\ntool: Bash\ntimeout: 500\n---\n");
   fs.writeFileSync(path.join(ws, "hooks/bad/run.mjs"), 'console.log("{}");\n');
   fs.mkdirSync(path.join(ws, "hooks/half"), { recursive: true });
-  fs.writeFileSync(path.join(ws, "hooks/half/hook.md"), "---\non: tool.call\n---\n");
+  fs.writeFileSync(path.join(ws, "hooks/half/hook.md"), "---\non: tool.before\n---\n");
   fs.mkdirSync(path.join(root, "library/hooks/late"), { recursive: true });
-  fs.writeFileSync(path.join(root, "library/hooks/late/hook.md"), "---\non: step.end\ntimeout: 0\n---\n");
+  fs.writeFileSync(path.join(root, "library/hooks/late/hook.md"), "---\non: agent.after\ntimeout: 0\n---\n");
   fs.writeFileSync(path.join(root, "library/hooks/late/run.mjs"), "\n");
   const r = await run(root, "check");
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /error\s+hooks\/bad\/hook\.md\s+tool: only means something on tool\.call and tool\.result/);
+  assert.match(r.out, /error\s+hooks\/bad\/hook\.md\s+tool: only means something on tool\.before and tool\.after/);
   assert.match(r.out, /error\s+hooks\/half\s+no run\.mjs beside hook\.md/);
   assert.match(r.out, /library\/hooks\/late\/hook\.md\s+timeout: is seconds, 1 to 120/);
   fs.rmSync(root, { recursive: true, force: true });
@@ -117,8 +117,8 @@ test("check: a hooks: name in an agent or AGENTS.md that is in neither hooks/ no
   const { root, ws } = account("---\nname: a\ndescription: Does a thing.\nhooks: [guard, ghost]\n---\n\nYou do it.\n");
   fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nhooks: [phantom]\n---\n# main\n");
   fs.writeFileSync(path.join(root, "AGENTS.md"), "---\nhooks: [shared]\n---\n# acct\n");
-  await run(root, "hook", "add", "guard", "--on", "tool.call");
-  await run(root, "hook", "add", "shared", "--on", "step.start", "--library");
+  await run(root, "hook", "add", "guard", "--on", "tool.before");
+  await run(root, "hook", "add", "shared", "--on", "agent.before", "--library");
   const r = await run(root, "check");
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /error\s+agents\/a\s+hooks: \[ghost\] — no hooks\/ghost\/hook\.md in this project or the account library/);
@@ -127,12 +127,12 @@ test("check: a hooks: name in an agent or AGENTS.md that is in neither hooks/ no
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test("check: a tool.call hook on an agent whose web search runs at the model provider is a warning; a search API is not", async () => {
+test("check: a tool.before hook on an agent whose web search runs at the model provider is a warning; a search API is not", async () => {
   const agent = (search: string) => `---\nname: a\ndescription: Does a thing.\ntools: [web]\nhooks: [guard]\nweb:\n  search: ${search}\n---\n\nYou do it.\n`;
   const { root, ws } = account(agent("anthropic"));
-  await run(root, "hook", "add", "guard", "--on", "tool.call");
+  await run(root, "hook", "add", "guard", "--on", "tool.before");
   const r = await run(root, "check");
-  assert.match(r.out, /warn\s+agents\/a\s+web\.search: anthropic runs on the model provider's servers, so tool\.call hook guard never sees those calls/);
+  assert.match(r.out, /warn\s+agents\/a\s+web\.search: anthropic runs on the model provider's servers, so tool\.before hook guard never sees those calls/);
   fs.writeFileSync(path.join(ws, "agents/a/agent.md"), agent("brave"));
   const ok = await run(root, "check");
   assert.doesNotMatch(ok.out, /never sees/);
@@ -141,12 +141,12 @@ test("check: a tool.call hook on an agent whose web search runs at the model pro
 
 test("hook test --to posts { event } to the deployed workspace's hooks/<name>/test and prints the answer", async () => {
   const s = await serve({
-    "POST /v1/workspaces/blog-desk/hooks/guard/test": () => ({ on: "tool.call", ok: true, decision: "deny", reason: "no pushes", ms: 12 }),
+    "POST /v1/workspaces/blog-desk/hooks/guard/test": () => ({ on: "tool.before", ok: true, decision: "deny", reason: "no pushes", ms: 12 }),
   });
   const r = await at(s.url, "hook", "test", "guard", "--to", "blog-desk", "--event", '{"tool":{"name":"Bash","input":{"command":"git push"}}}');
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /guard\s+tool\.call · blog-desk · 12ms/);
+  assert.match(r.out, /guard\s+tool\.before · blog-desk · 12ms/);
   assert.match(r.out, /decision\s+deny/);
   assert.match(r.out, /reason\s+no pushes/);
   const post = s.seen.find((x) => x.method === "POST")!;
@@ -168,10 +168,10 @@ test("hook --help names every verb and touches nothing", async () => {
 test("hook ls --to <ws> reads the DEPLOYED workspace's hooks: who turns each on, and what they did lately", async () => {
   const doc = {
     hooks: [
-      { name: "no-rm-rf", scope: "workspace", path: "hooks/no-rm-rf", onFor: ["writer"], on: "tool.call", tool: "Bash", timeoutSec: 10, description: "refuses rm -rf" },
+      { name: "no-rm-rf", scope: "workspace", path: "hooks/no-rm-rf", onFor: ["writer"], on: "tool.before", tool: "Bash", timeoutSec: 10, description: "refuses rm -rf" },
       { name: "audit", scope: "account", path: "hooks/audit", onFor: [], error: "run.mjs is missing" },
     ],
-    recent: [{ runId: "run-1", flow: "publish", agent: "writer", step: 2, t: "2026-10-13T01:02:03Z", record: { hook: "no-rm-rf", event: "tool.call", did: "deny", tool: "Bash", reason: "rm -rf is refused", ms: 4 } }],
+    recent: [{ runId: "run-1", flow: "publish", agent: "writer", step: 2, t: "2026-10-13T01:02:03Z", record: { hook: "no-rm-rf", event: "tool.before", did: "deny", tool: "Bash", reason: "rm -rf is refused", ms: 4 } }],
   };
   const s = await serve({ "/v1/workspaces/blog-desk/hooks": (_b: unknown, q: URLSearchParams) => ({ ...doc, q: q.toString() }) });
   const r = await at(s.url, "hook", "ls", "--to", "blog-desk", "--runs", "200", "--all");
@@ -182,17 +182,17 @@ test("hook ls --to <ws> reads the DEPLOYED workspace's hooks: who turns each on,
   assert.equal(s.seen[0].query.get("runs"), "200");
   assert.equal(s.seen[0].query.get("all"), "1");
   assert.equal(r.code, 1, "an invalid hook fails the listing, as locally");
-  assert.match(r.out, /✓ no-rm-rf\s+workspace\s+tool\.call\s+Bash\s+on for writer — refuses rm -rf/);
+  assert.match(r.out, /✓ no-rm-rf\s+workspace\s+tool\.before\s+Bash\s+on for writer — refuses rm -rf/);
   assert.match(r.out, /✗ audit\s+library\s+run\.mjs is missing/);
-  assert.match(r.out, /2026-10-13 01:02\s+no-rm-rf deny tool\.call Bash\s+run-1 step 2 writer — rm -rf is refused/);
+  assert.match(r.out, /2026-10-13 01:02\s+no-rm-rf deny tool\.before Bash\s+run-1 step 2 writer — rm -rf is refused/);
   assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))).hooks, doc.hooks);
 });
 
 test("a delivery hook: add scaffolds the door contract; test runs it in the door's engine; check wants it in a webhook flow's hooks:", async () => {
   const { root, ws } = account();
-  const add = await run(root, "hook", "add", "door", "--on", "delivery");
+  const add = await run(root, "hook", "add", "door", "--on", "webhook.before");
   assert.equal(add.code, 0, add.out);
-  assert.match(fs.readFileSync(path.join(ws, "hooks/door/hook.md"), "utf8"), /^---\non: delivery\nsecrets: \[\]/);
+  assert.match(fs.readFileSync(path.join(ws, "hooks/door/hook.md"), "utf8"), /^---\non: webhook.before\nsecrets: \[\]/);
   assert.match(fs.readFileSync(path.join(ws, "hooks/door/run.mjs"), "utf8"), /export default function \(req, foldrun\)/);
   const t = await run(root, "hook", "test", "door");
   assert.equal(t.code, 0, t.out);
@@ -214,17 +214,17 @@ test("a delivery hook: add scaffolds the door contract; test runs it in the door
   fs.writeFileSync(path.join(ws, "flows/in.md"), "---\ntrigger: webhook\nhooks: [door]\n---\n\n1. [[a]] — handle it\n");
   fs.writeFileSync(path.join(ws, "flows/cron.md"), "---\ntrigger: manual\nhooks: [door]\n---\n\n1. [[a]] — handle it\n");
   const check = await run(root, "check");
-  assert.match(check.out, /door is a delivery hook \(on: delivery\)/);
-  assert.match(check.out, /delivery hooks run only at a webhook's door/);
+  assert.match(check.out, /door is a webhook.before hook \(on: webhook.before\)/);
+  assert.match(check.out, /webhook.before hooks run only at a webhook's door/);
   assert.doesNotMatch(check.out, /flows\/in\.md.*hooks:/);
 });
 
 test("a start hook: add scaffolds its contract; test runs it in the engine; check takes it in a flow, an agent and AGENTS.md", async () => {
   const { root, ws } = account();
-  const add = await run(root, "hook", "add", "gate", "--on", "start");
+  const add = await run(root, "hook", "add", "gate", "--on", "run.before");
   assert.equal(add.code, 0, add.out);
   const md = fs.readFileSync(path.join(ws, "hooks/gate/hook.md"), "utf8");
-  assert.match(md, /^---\non: start\ntimeout: 1/);
+  assert.match(md, /^---\non: run.before\ntimeout: 1/);
   assert.doesNotMatch(md, /secrets:/);
   assert.match(fs.readFileSync(path.join(ws, "hooks/gate/run.mjs"), "utf8"), /return \{ allow: true \}/);
   const t = await run(root, "hook", "test", "gate");
@@ -249,6 +249,6 @@ test("a start hook: add scaffolds its contract; test runs it in the engine; chec
   const check = await run(root, "check");
   assert.doesNotMatch(check.out, /gate/);
   // secrets: on a start hook is refused by its definition.
-  fs.writeFileSync(path.join(ws, "hooks/gate/hook.md"), "---\non: start\nsecrets: [KEY]\n---\n");
-  assert.match((await run(root, "check")).out, /a start hook takes no secrets/);
+  fs.writeFileSync(path.join(ws, "hooks/gate/hook.md"), "---\non: run.before\nsecrets: [KEY]\n---\n");
+  assert.match((await run(root, "check")).out, /a run.before hook takes no secrets/);
 });

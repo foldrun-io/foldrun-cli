@@ -236,7 +236,7 @@ test("flow show draws the groups, the chips and each agent's team — plain text
 test("flow show marks a step whose agent runs a hook that may ask a person (FOL-792)", () => {
   const { root, ws } = desk();
   fs.mkdirSync(path.join(ws, "hooks/deletes"), { recursive: true });
-  fs.writeFileSync(path.join(ws, "hooks/deletes/hook.md"), "---\non: tool.call\ntool: Bash\ncan: [ask]\n---\nAsks before a delete.\n");
+  fs.writeFileSync(path.join(ws, "hooks/deletes/hook.md"), "---\non: tool.before\ntool: Bash\ncan: [ask]\n---\nAsks before a delete.\n");
   fs.writeFileSync(path.join(ws, "hooks/deletes/run.mjs"), 'console.log("{}")\n');
   const file = path.join(ws, "agents/editor/agent.md");
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^---\n/, "---\nhooks: [deletes]\n"));

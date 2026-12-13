@@ -1817,10 +1817,10 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
   } catch {
     // no provider table: the provider-side search warning is skipped
   }
-  // A delivery hook (on: delivery) runs at a webhook's door, named in a
+  // A delivery hook (on: webhook.before) runs at a webhook's door, named in a
   // flow's hooks:; a step hook is an agent's or AGENTS.md's. Each in the
   // wrong place is an error: a flow would refuse every delivery, and an
-  // agent would run without the guard it names. A start hook (on: start)
+  // agent would run without the guard it names. A start hook (on: run.before)
   // may be named in any of them: it is asked before a new run of that flow
   // or agent (or, in AGENTS.md, of every flow and agent there) is made.
   const onOf = (n) => h.resolveHooks({ workspaceRoot: workspace, libraryRoot, names: [n] }).hooks[0]?.on;
@@ -1828,9 +1828,9 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
     for (const n of names) {
       const on = onOf(n);
       if (!on) continue;
-      if (on === "start") continue;
-      if (door && on !== "delivery") note("error", where, `hooks: [${n}] — ${n} is on: ${on}, a step's hook; a flow's hooks: are delivery hooks (on: delivery), run at its webhook before any run, or start hooks (on: start), asked before a new run`);
-      if (!door && on === "delivery") note("error", where, `hooks: [${n}] — ${n} is a delivery hook (on: delivery); it runs at a webhook flow's door — name it in that flow's hooks:, not here`);
+      if (on === "run.before") continue;
+      if (door && on !== "webhook.before") note("error", where, `hooks: [${n}] — ${n} is on: ${on}, an agent's hook; a flow's hooks: are webhook.before hooks (on: webhook.before), run at its webhook before any run, or start hooks (on: run.before), asked before a new run`);
+      if (!door && on === "webhook.before") note("error", where, `hooks: [${n}] — ${n} is a webhook.before hook (on: webhook.before); it runs at a webhook flow's door — name it in that flow's hooks:, not here`);
     }
   };
   wrongPlace("account AGENTS.md", accountNames, false);
@@ -1840,8 +1840,8 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
     const names = h.hookNames(f.hooks);
     if (!names.length) continue;
     const where = `flows/${file}`;
-    const delivery = names.filter((n) => onOf(n) === "delivery");
-    if (delivery.length && f.trigger !== "webhook") note("warn", where, `hooks: [${delivery.join(", ")}] — delivery hooks run only at a webhook's door; this flow's trigger is ${f.trigger ?? "manual"}, so they never run`);
+    const delivery = names.filter((n) => onOf(n) === "webhook.before");
+    if (delivery.length && f.trigger !== "webhook") note("warn", where, `hooks: [${delivery.join(", ")}] — webhook.before hooks run only at a webhook's door; this flow's trigger is ${f.trigger ?? "manual"}, so they never run`);
     missing(where, names);
     wrongPlace(where, names, true);
   }
@@ -1852,7 +1852,7 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
     wrongPlace(`agents/${a.name}`, own, false);
     if (!resolveSearch || !f.web || typeof f.web !== "object" || Array.isArray(f.web)) continue;
     const { hooks } = h.resolveHooks({ workspaceRoot: workspace, libraryRoot, names: [...accountNames, ...workspaceNames, ...own] });
-    const gates = hooks.filter((x) => x.on === "tool.call").map((x) => x.name);
+    const gates = hooks.filter((x) => x.on === "tool.before").map((x) => x.name);
     if (!gates.length) continue;
     for (const action of ["search", "fetch"]) {
       if (f.web[action] === undefined) continue;
@@ -1861,7 +1861,7 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
       note(
         "warn",
         `agents/${a.name}`,
-        `web.${action}: ${r.provider} runs on the model provider's servers, so tool.call hook${gates.length === 1 ? "" : "s"} ${gates.join(", ")} never see${gates.length === 1 ? "s" : ""} those calls — leave web.${action}: unset (or name a ${action} API) for foldrun's own dispatch, which hooks guard`,
+        `web.${action}: ${r.provider} runs on the model provider's servers, so tool.before hook${gates.length === 1 ? "" : "s"} ${gates.join(", ")} never see${gates.length === 1 ? "s" : ""} those calls — leave web.${action}: unset (or name a ${action} API) for foldrun's own dispatch, which hooks guard`,
       );
     }
   }
@@ -15717,33 +15717,33 @@ const libraryRootOf = (layout) => path.join(layout.accountRoot, "library");
 
 /** What a new run.mjs answers, per event: a gate allows, a watcher notes nothing. */
 const HOOK_ANSWER = {
-  "tool.call": `{ decision: "allow" }`,
-  "tool.result": `{}`,
-  "step.start": `{}`,
-  "step.end": `{}`,
+  "tool.before": `{ decision: "allow" }`,
+  "tool.after": `{}`,
+  "agent.before": `{}`,
+  "agent.after": `{}`,
   delivery: `{ start: true }`,
   start: `{ allow: true }`,
 };
 
 /** A sample event per kind, for `hook test` with no --event. */
 const HOOK_SAMPLE = {
-  "tool.call": { tool: { name: "Bash", input: { command: "ls" } } },
-  "tool.result": { tool: { name: "Bash", input: { command: "ls" }, result: "agent.md\n" } },
-  "step.start": { prompt: "Find three sources." },
-  "step.end": { reply: "Done." },
+  "tool.before": { tool: { name: "Bash", input: { command: "ls" } } },
+  "tool.after": { tool: { name: "Bash", input: { command: "ls" }, result: "agent.md\n" } },
+  "agent.before": { prompt: "Find three sources." },
+  "agent.after": { reply: "Done." },
   delivery: { method: "POST", url: "https://example.com/v1/hooks/acme/sales/inbound?token=test", headers: { "content-type": "application/json" }, body: '{"event":"test"}', secrets: {} },
   start: { door: "rest", account: "acme", project: "sales", target: { kind: "flow", name: "leads" }, caller: { kind: "person", id: "u_1", email: "ana@example.com" }, task: "Find three leads.", taskTruncated: false, inputs: [], test: true },
 };
 
 /** A start hook's run.mjs (In/Out S3): a function a door calls before a new run exists. */
 function startRunTemplate(name) {
-  return `// ${name} — a foldrun start hook (on: start): asked before any new run is
+  return `// ${name} — a foldrun run.before hook: asked before any new run is
 // made at a door — the REST API, MCP, the run socket, A2A, a webhook, an
 // email, a held stream. A replay of a start already accepted is answered
 // before it, so one start is asked once. It runs in a sandboxed JavaScript
 // engine on foldrun's servers: no Node, no filesystem, no network, no import,
 // no secrets — only the start itself. It answers at once (one second unless
-// hook.md's timeout: says up to three; three for every start hook together).
+// hook.md's timeout: says up to three; three for every run.before hook together).
 //
 // start: { door, account, project, target: { kind: "flow" | "agent", name },
 //          caller: { kind, id?, email?, label?, serviceAccount? },
@@ -15766,7 +15766,7 @@ export default function (start) {
 
 /** A delivery hook's run.mjs: a function the door calls, not a process. */
 function doorRunTemplate(name) {
-  return `// ${name} — a foldrun delivery hook (on: delivery): your code at a flow's
+  return `// ${name} — a foldrun webhook.before hook: your code at a flow's
 // webhook, before any run exists. It runs in a sandboxed JavaScript engine on
 // foldrun's servers: no Node, no filesystem, no network, no import — only what
 // it is handed. It answers at once (one second unless hook.md's timeout: says
@@ -15798,14 +15798,14 @@ export default function (req, foldrun) {
 }
 
 function hookRunTemplate(name, on) {
-  if (on === "delivery") return doorRunTemplate(name);
-  if (on === "start") return startRunTemplate(name);
+  if (on === "webhook.before") return doorRunTemplate(name);
+  if (on === "run.before") return startRunTemplate(name);
   return `// ${name} — a foldrun hook (on: ${on}). Self-contained: Node's built-ins only,
 // no relative imports — it runs from a copy taken when the step starts.
 //
 // In:  one JSON object on stdin — the event:
 //        { event, hook, run_id, step, agent, workspace,
-//          tool: { name, input }        (tool.call, tool.result; + result on tool.result)
+//          tool: { name, input }        (tool.before, tool.after; + result on tool.after)
 //          prompt                       (step.start)
 //          reply                        (step.end) }
 // Out: one JSON object on stdout, the last line printed:
@@ -15907,7 +15907,7 @@ async function hookLsCmd(flags, layout) {
     return 0;
   }
   if (!hooks.length) {
-    console.log(`\n  ${c.dim("no hooks — `foldrun hook add <name> --on tool.call` makes one")}\n`);
+    console.log(`\n  ${c.dim("no hooks — `foldrun hook add <name> --on tool.before` makes one")}\n`);
     return 0;
   }
   console.log();
@@ -15929,7 +15929,7 @@ async function hookLsCmd(flags, layout) {
 async function hookAddCmd(positional, flags, layout) {
   const h = await needHooksCore();
   const name = positional[1];
-  if (!name) throw new Error("which hook? `foldrun hook add <name> --on tool.call|tool.result|step.start|step.end|delivery|start`");
+  if (!name) throw new Error("which hook? `foldrun hook add <name> --on tool.before|tool.after|agent.before|agent.after|run.before|webhook.before`");
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) {
     throw new Error(`"${name}" is not a hook name — lowercase letters, digits and dashes, e.g. no-rm-rf`);
   }
@@ -15939,8 +15939,8 @@ async function hookAddCmd(positional, flags, layout) {
   }
   const tool = typeof flags.tool === "string" ? flags.tool.trim() : undefined;
   if (flags.tool !== undefined && !tool) throw new Error("--tool takes a tool name or pattern, like Bash, Write|Edit or mcp__*");
-  if (tool && on !== "tool.call" && on !== "tool.result") {
-    throw new Error(`--tool only means something on tool.call and tool.result, not ${on}`);
+  if (tool && on !== "tool.before" && on !== "tool.after") {
+    throw new Error(`--tool only means something on tool.before and tool.after, not ${on}`);
   }
   const root = flags.library === true ? libraryRootOf(layout) : workspaceDirFor(flags, layout);
   const rel = `hooks/${name}`;
@@ -15948,8 +15948,8 @@ async function hookAddCmd(positional, flags, layout) {
     "---",
     `on: ${on}`,
     ...(tool ? [`tool: ${/[|*:]/.test(tool) ? JSON.stringify(tool) : tool}`] : []),
-    ...(on === "delivery" ? ["secrets: []          # vault secrets it is handed as req.secrets", "timeout: 1           # seconds, 1 to 3"] : []),
-    ...(on === "start" ? ["timeout: 1           # seconds, 1 to 3 (3 for every start hook together)"] : []),
+    ...(on === "webhook.before" ? ["secrets: []          # vault secrets it is handed as req.secrets", "timeout: 1           # seconds, 1 to 3"] : []),
+    ...(on === "run.before" ? ["timeout: 1           # seconds, 1 to 3 (3 for every start hook together)"] : []),
     `description: What ${name} checks, in one line.`,
     "---",
     "",
@@ -15965,7 +15965,7 @@ async function hookAddCmd(positional, flags, layout) {
   console.log(`    ${c.dim(`${rel}/hook.md`)}\n    ${c.dim(`${rel}/run.mjs`)}`);
   console.log(`\n  ${c.bold("Next")}
     edit ${path.join(where, "run.mjs")}
-    hooks: [${name}]${" ".repeat(4)}${c.dim(on === "delivery" ? "in a webhook flow's frontmatter — it runs at the door, before any run" : on === "start" ? "in a flow's or agent's frontmatter — or in AGENTS.md for every flow and agent; asked before each new run" : "in an agent's frontmatter — or in AGENTS.md for every agent")}
+    hooks: [${name}]${" ".repeat(4)}${c.dim(on === "webhook.before" ? "in a webhook flow's frontmatter — it runs at the door, before any run" : on === "run.before" ? "in a flow's or agent's frontmatter — or in AGENTS.md for every flow and agent; asked before each new run" : "in an agent's frontmatter — or in AGENTS.md for every agent")}
     foldrun hook test ${name}${" ".repeat(4)}${c.dim("run it on a sample event, here")}\n`);
   return 0;
 }
@@ -15984,11 +15984,11 @@ function readHookEvent(raw, on) {
 }
 
 function printHookAnswer(name, on, a, where) {
-  if (on === "delivery") return printDoorAnswer(name, a, where);
-  if (on === "start") return printStartAnswer(name, a, where);
+  if (on === "webhook.before") return printDoorAnswer(name, a, where);
+  if (on === "run.before") return printStartAnswer(name, a, where);
   const mark = !a.ok ? c.red("✗") : a.decision === "deny" ? c.amber("■") : a.decision === "ask" ? c.amber("?") : c.green("✓");
   console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${on ?? "?"} · ${where} · ${a.ms ?? 0}ms`)}`);
-  if (!a.ok) console.log(`  ${c.red("failed")}  ${a.failure ?? "no reason given"}${on === "tool.call" || on === "step.start" ? c.dim(" — a gate that fails refuses") : ""}`);
+  if (!a.ok) console.log(`  ${c.red("failed")}  ${a.failure ?? "no reason given"}${on === "tool.before" || on === "agent.before" ? c.dim(" — a gate that fails refuses") : ""}`);
   if (a.decision) console.log(`  ${pad("decision", 9)} ${a.decision === "deny" ? c.amber("deny") : a.decision === "ask" ? c.amber("ask — the call waits for a person (can: [ask])") : "allow"}`);
   if (a.reason) console.log(`  ${pad("reason", 9)} ${a.reason}`);
   if (a.input) console.log(`  ${pad("input", 9)} ${JSON.stringify(a.input)}`);
@@ -16071,7 +16071,7 @@ async function hookTestCmd(positional, flags, layout) {
     const url = platformFor(flags, "hook test");
     const ws = flags.to;
     let event = {};
-    if (flags.event !== undefined) event = readHookEvent(flags.event, "tool.call").event;
+    if (flags.event !== undefined) event = readHookEvent(flags.event, "tool.before").event;
     const r = /** @type {any} */ (await remoteCall(
       url,
       flags,
@@ -16089,8 +16089,8 @@ async function hookTestCmd(positional, flags, layout) {
   const def = r.hooks[0];
   const { event, sample } = readHookEvent(flags.event, def.on);
   if (sample) console.log(`\n  ${c.dim(`no --event, so a sample ${def.on} event: ${JSON.stringify(event)}`)}`);
-  if (def.on === "delivery") return doorTestHere(def, event, def.scope === "account" ? "library" : path.basename(ws));
-  if (def.on === "start") return startTestHere(def, event, def.scope === "account" ? "library" : path.basename(ws));
+  if (def.on === "webhook.before") return doorTestHere(def, event, def.scope === "account" ? "library" : path.basename(ws));
+  if (def.on === "run.before") return startTestHere(def, event, def.scope === "account" ? "library" : path.basename(ws));
   const full = { event: def.on, hook: def.name, run_id: null, step: null, agent: null, workspace: path.basename(ws), ...event };
   const a = await h.runHook(def, full, { cwd: ws, env: process.env });
   return printHookAnswer(name, def.on, a, def.scope === "account" ? "library" : path.basename(ws));
@@ -40464,6 +40464,9 @@ export async function run(command, positional, flags, workspace, layout) {
   // reading of "no layout given", and the one every command handled before
   // account folders existed.
   layout ??= { kind: "flat", accountRoot: path.resolve(workspace ?? ".", ".."), workspacesDir: null, workspaceDir: path.resolve(workspace ?? "."), workspace: path.basename(path.resolve(workspace ?? ".")), workspaces: [path.basename(path.resolve(workspace ?? "."))] };
+  // `--step` was renamed `--at` (13 Dec 2026, no alias). Refuse it outright:
+  // ignored, it would widen `approve --step 2` to every waiting gate.
+  if (flags.step !== undefined) throw new Error("--step is now --at — the place in the flow (a number, or an agent's name where the command takes one)");
   switch (command) {
     case "login":
       // `foldrun login` signs this machine in to the platform. `foldrun login
@@ -40751,6 +40754,10 @@ export async function run(command, positional, flags, workspace, layout) {
       // `new` scaffolds a file; `add`, `rm` and `show` are the canvas; `run` is
       // `invoke`, spelled the way `agent run` is; `rotate-hook` a new URL.
       if (positional[0] === "add") return flowAddCmd(positional, flags, layout);
+      // The old verbs (renamed 13 Dec 2026, no alias) say their new name
+      // instead of falling through to scaffolding a file of that name.
+      const renamedVerb = { "rm-step": "rm", "dup-step": "dup", "move-step": "move", "copy-step": "copy" }[positional[0]];
+      if (renamedVerb) throw new Error(`flow ${positional[0]} is now flow ${renamedVerb} (and --step is now --at)`);
       if (positional[0] === "rm") return flowRmStepCmd(positional, flags, layout);
       if (positional[0] === "dup") return flowDupStepCmd(positional, flags, layout);
       if (positional[0] === "show") return flowShowCmd(positional, flags, layout);
