@@ -20,7 +20,7 @@ key for CI should open the one project it deploys:
 `foldrun keys create ci --workspaces leads`.
 
 `--commit` records which commit of your own repository the files came from;
-the project page and its History show it.
+the project page and its Versions show it.
 
 ## Your own GitHub or GitLab
 
@@ -53,15 +53,15 @@ A deploy while a run is in flight — including one parked at an approval gate
 would mean the agent in group 3 reads files the agent in group 1 never saw. `foldrun deploy --force`
 overrides that when you mean it.
 
-## History and rollback
+## Versions and rollback
 
 Every change to a project is a revision — a deploy, a dashboard edit, an
-import — with who, when and a diff, on the project's History page and at
+import — with who, when and a diff, on the project's Versions page and at
 `/v1/workspaces/<ws>/history`. Every revision also keeps a snapshot of the
 whole source as it stood just after it: the platform's own deploy history,
 so rolling back never needs a repository.
 
-A rollback is **Roll back to this** on a History row, or
+A rollback is **Roll back to this** on a Versions row, or
 `foldrun restore <ws> --to <revision|time|age>`, and it lands as a **new
 revision** — history moves forward, never rewrites. **Preview** beside it
 shows first what it would change, add and remove, with diffs, and any run in

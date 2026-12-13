@@ -123,7 +123,7 @@ see a preview, with nothing written yet:
 
 An import never deletes anything, and it is all or nothing: a file it cannot
 write (a folder already in its place, a link on the way) refuses the whole
-import before anything is written. It lands as one revision, so History can
+import before anything is written. It lands as one revision, so Versions can
 restore what it replaced. A project package imported under a new name makes
 that project. A `.zip` of a project folder made by hand (a Mac's
 Compress included) imports the same way.
