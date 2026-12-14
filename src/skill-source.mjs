@@ -19,6 +19,9 @@ import path from "node:path";
 /** The sources with a home of their own on this computer. */
 export const SKILL_HOMES = /** @type {const} */ (["claude", "codex"]);
 
+/** This system's path separators: `\` is one only on Windows (elsewhere it is a character of a name). */
+const SEP = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+
 /**
  * The folders a source keeps its skills in, in the order they are read.
  * @param {"claude" | "codex"} kind
@@ -31,8 +34,8 @@ export function skillRoots(kind, env = process.env, home = os.homedir()) {
   // A relative one's leading `..`s are walked from the real folder it was started in, as the system does.
   const set = (/** @type {string | undefined} */ v, /** @type {string} */ dflt) => {
     if (!v) return path.resolve(dflt);
-    if (path.isAbsolute(v)) return v.split(/[\\/]+/).includes("..") ? v : path.resolve(v);
-    const parts = v.split(/[\\/]+/).filter((x) => x && x !== ".");
+    if (path.isAbsolute(v)) return v.split(SEP).includes("..") ? v : path.resolve(v);
+    const parts = v.split(SEP).filter((x) => x && x !== ".");
     let lead = 0;
     while (parts[lead] === "..") lead++;
     let here = process.cwd();
@@ -46,7 +49,7 @@ export function skillRoots(kind, env = process.env, home = os.homedir()) {
     return rest.includes("..") ? `${base}${path.sep}${rest.join(path.sep)}` : path.resolve(base, ...rest);
   };
   /** @param {string} base */
-  const skills = (base) => (base.split(/[\\/]+/).includes("..") ? `${base}${path.sep}skills` : path.join(base, "skills"));
+  const skills = (base) => (base.split(SEP).includes("..") ? `${base}${path.sep}skills` : path.join(base, "skills"));
   if (kind === "claude") return [skills(set(env.CLAUDE_CONFIG_DIR, path.join(home, ".claude")))];
   return [skills(set(env.CODEX_HOME, path.join(home, ".codex"))), path.resolve(home, ".agents", "skills")];
 }
@@ -199,7 +202,7 @@ function linkAnywhere(p) {
 
 function rootState(root, home = os.homedir()) {
   // A `..` left in a configured folder: not read (normalised it could be another folder than the system's).
-  if (root.split(/[\\/]+/).includes("..")) return "link";
+  if (root.split(SEP).includes("..")) return "link";
   const st = lstat(root);
   const up = lstat(path.dirname(root));
   if (!st || !up) return null;
@@ -403,7 +406,7 @@ async function sourceOf(spec, o) {
   {
     // After the root (a drive or UNC share on Windows), by this system's separators.
     const root = path.isAbsolute(spec) ? path.parse(spec).root : "";
-    const parts = spec.slice(root.length).split(process.platform === "win32" ? /[\\/]+/ : /\/+/);
+    const parts = spec.slice(root.length).split(SEP);
     let at = root ? path.resolve(root) : cwd;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i] ?? "";

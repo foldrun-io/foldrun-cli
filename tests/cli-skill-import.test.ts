@@ -359,6 +359,13 @@ test("a name that is taken: refused without --overwrite; --as imports it under a
   s2.close();
   assert.equal(clash.code, 1, clash.out);
   assert.match(clash.out, /already in project desk — --as <name> .*--overwrite/);
+  // The platform's own reason, when it gives one: an overwrite is not offered where it would not settle it.
+  const s3 = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : failing(409, { code: "clash", error: "the skill folder notes already declares the name pdf-tidy" })) });
+  const named = await run(s3.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  s3.close();
+  assert.equal(named.code, 1, named.out);
+  assert.match(named.out, /notes already declares the name pdf-tidy — nothing was written; --as <name>/);
+  assert.doesNotMatch(named.out, /--overwrite/);
 });
 
 test("no terminal and no --yes: refused after the review; claude: alone prints the list; --json is the answer", async () => {

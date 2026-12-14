@@ -18671,7 +18671,8 @@ async function skillImportRun(url, flags, where, src, io) {
     const code = typeof body.code === "string" ? body.code : typeof body.error?.code === "string" ? body.error.code : "";
     const said = plainText(typeof body.error === "string" ? body.error : typeof body.error?.message === "string" ? body.error.message : typeof body.message === "string" ? body.message : "");
     let msg;
-    if (res.status === 409 && code === "clash") msg = `a skill of that name is already in ${into} — ${hint("as")} imports it under another name, ${hint("overwrite")} replaces it (History can restore it)`;
+    // The platform's own reason first: not every clash is one an overwrite settles (another folder may claim the name).
+    if (res.status === 409 && code === "clash") msg = said ? `${S.oneLine(said)} — nothing was written${/overwrite/i.test(said) && flags.overwrite !== true ? ` (${hint("overwrite")} replaces it)` : ""}; ${hint("as")} imports it under another name` : `a skill of that name is already in ${into} — ${hint("as")} imports it under another name${flags.overwrite === true ? "" : `, or ${hint("overwrite")} may replace it (History can restore it)`}`;
     else if (res.status === 409 && code === "stale") msg = "the skill or where it goes changed since the review — nothing was written; run the import again to review it as it is now";
     else if (res.status === 422 && code === "blocked") {
       // --json: the refusal itself on stdout, the rule and the file with it, for a script to read.
