@@ -607,7 +607,10 @@ export async function packageBytes(spec, bytes) {
       throw new Error(`${spec} holds nothing a project imports (no AGENTS.md, agents/, flows/, skills/ … at its top) — nothing was sent; to import a skill, name its own folder (the one with SKILL.md), or zip that folder alone`);
     }
   }
-  return zip(entries.map((/** @type {{ path: string, data: Buffer }} */ e) => ({ path: e.path, data: e.data })));
+  const out = zip(entries.map((/** @type {{ path: string, data: Buffer }} */ e) => ({ path: e.path, data: e.data })));
+  // The platform takes a package of at most 20 MB in one request: said here, before it is sent (Codex).
+  if (out.length > 20 * 1024 * 1024) throw new Error(`${spec} comes to ${Math.ceil(out.length / 1024 / 1024)} MB zipped — the platform takes a package of at most 20 MB; nothing was sent`);
+  return out;
 }
 
 /** The most a package zip may be (core's package reader unpacks at most 50 MB). */
@@ -723,6 +726,8 @@ export async function skillBytes(src, left = []) {
     throw new Error(oneLine(err instanceof Error ? err.message : String(err)));
   }
   if (!same()) throw new Error(`${oneLine(src.dir)} changed while it was read — run the import again`);
+  // Every way of naming a folder (a path, claude:, codex:, the list) gets the same check, on the files read (Codex).
+  if (namesHoldProject(read.files.map((/** @type {{ path: string }} */ f) => f.path))) throw new Error(`${oneLine(src.dir)} holds a SKILL.md and a project's own files (AGENTS.md, agents/, flows/ …), so whether it is a skill or a project cannot be told — nothing was sent; import the skill's own folder`);
   // A name a zip cannot carry as it is (a backslash, a file's own character on this system, is a folder break
   // in a zip): refused, not sent under another layout.
   const top = path.basename(src.dir);
