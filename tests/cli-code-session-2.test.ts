@@ -544,6 +544,18 @@ test("trimConversation: a screenshot never costs the conversation its turns (Hos
   assert.equal((fifty.at(-2) as any).content[1].type, "image", "the newest kept");
 });
 
+test("withoutOldImages: a failed turn's images all go, an empty one too; `only` picks which (Codex)", async () => {
+  const { withoutOldImages, IMAGE_LEFT_NOTE } = await import("../src/code-session.mjs");
+  const img = (d: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: d } });
+  const turn = [{ role: "user", content: [{ type: "text", text: "look" }, img("QUJD")] }, { role: "assistant", content: [{ type: "tool_use", id: "m", name: "mcp__x__shot", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "m", content: [img("")] }] }];
+  const out = withoutOldImages(turn, 0, 0) as any[];
+  assert.deepEqual(out[0].content[1], { type: "text", text: IMAGE_LEFT_NOTE });
+  assert.deepEqual(out[2].content[0].content[0], { type: "text", text: IMAGE_LEFT_NOTE }, "an empty image goes too");
+  const mine = withoutOldImages([{ role: "user", content: [img("b2xk"), img("QUJD")] }], 0, 0, (b: any) => b.source.data === "QUJD") as any[];
+  assert.equal(mine[0].content[0].type, "image", "an earlier turn's image stays");
+  assert.deepEqual(mine[0].content[1], { type: "text", text: IMAGE_LEFT_NOTE });
+});
+
 test("nextConversation: a compacted turn goes on from the compacted conversation (FOL-213)", async () => {
   const { nextConversation, validConversation } = await import("../src/code-session.mjs");
   const u = (t: string) => ({ role: "user", content: [{ type: "text", text: t }] });

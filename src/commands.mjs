@@ -27998,6 +27998,13 @@ async function codeLocalTurn(s, text) {
   let historyAtStart = null;
   /** @type {any[]} */
   let turnSoFar = [];
+  /** The images the person sent with this turn, by their data: a turn that does not finish keeps none of them, wherever
+   *  they went (the turn, or the engine's compacted conversation), since one may be why it failed (Codex). */
+  /** @type {Set<string>} */
+  let turnImageData = new Set();
+  /** Every image of the turn's own messages goes; in what the engine compacted, only the person's of this turn. */
+  const unfinished = (/** @type {any[]} */ part) => withoutOldImages(part, 0, 0);
+  const ownImagesOut = (/** @type {any[] | null} */ list) => (list && turnImageData.size ? withoutOldImages(list, 0, 0, (b) => turnImageData.has(b.source.data)) : list);
   /** Where in the turn a message sent into it became its own user turn,
    *  until the model answers it; -1 when none waits. */
   let unansweredAt = -1;
@@ -28922,6 +28929,7 @@ async function codeLocalTurn(s, text) {
     // Images the person chose to send as they are (FOL-268): in this turn, and kept in the conversation.
     const turnImages = Array.isArray(s.turnImages) ? s.turnImages : [];
     delete s.turnImages;
+    turnImageData = new Set(turnImages.map((/** @type {any} */ i) => String(i.data)));
     const imageBlocks = turnImages.map((/** @type {any} */ i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } }));
     const turn = [{ role: "user", content: [{ type: "text", text }, ...imageBlocks] }];
     rewindTurn = idle ? 0 : rewindNextTurn(rewindJournal);
@@ -30268,7 +30276,7 @@ async function codeLocalTurn(s, text) {
       const note = cancel.asked ? `${cutReply ? `${cutReply}\n\n` : ""}(stopped by the person before I finished)` : kept ? `${kept}\n\n${ending}` : ending;
       // A turn that did not finish keeps no image of its own: it may be the image the model refused, and kept it would
       // go with every later message and fail each the same way (Codex). The person sends it again if it is wanted.
-      s.localHistory = trimConversation(nextConversation({ history, turn: done ? turn : withoutOldImages(turn, 0), compacted, done, note }));
+      s.localHistory = trimConversation(nextConversation({ history, turn: done ? turn : unfinished(turn), compacted: done ? compacted : ownImagesOut(compacted), done, note }));
       saveEngineConversation(s, s.localHistory);
     }
   } catch (err) {
@@ -30289,13 +30297,13 @@ async function codeLocalTurn(s, text) {
     if (historyAtStart && turnSoFar.length) {
       // What was asked and answered on the way is kept: a message sent into
       // the turn and its answer included (Codex).
-      // Its images are not kept: one may be why it failed (Codex).
-      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: withoutOldImages(turnSoFar, 0), compacted, done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
+      // Its images are not kept unless what is left is a finished exchange: one may be why it failed (Codex).
+      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: gaveBack ? turnSoFar : unfinished(turnSoFar), compacted: gaveBack ? compacted : ownImagesOut(compacted), done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
       saveEngineConversation(s, s.localHistory);
     } else if (compacted) {
       // Compacted before it failed: the summary was paid for and is kept;
       // the compacted conversation ends on a user turn, the note answers it.
-      s.localHistory = trimConversation([...compacted, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }] }]);
+      s.localHistory = trimConversation([.../** @type {any[]} */ (ownImagesOut(compacted)), { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }] }]);
       saveEngineConversation(s, s.localHistory);
     } else if (s.localHistory) {
       s.localHistory = trimConversation([...s.localHistory, { role: "user", content: [{ type: "text", text }] }, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }] }]);

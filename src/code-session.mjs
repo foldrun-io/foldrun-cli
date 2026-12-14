@@ -1675,12 +1675,14 @@ const isImageData = (b) => b?.type === "image" && b.source?.type === "base64" &&
 /**
  * The conversation with its images, newest first, kept up to `budget` bytes of image data and `most` images; each
  * older one becomes a short note, in the person's message or in a tool's result alike. The list given is never changed.
- * @param {any[]} list @param {number} budget @param {number} [most]
+ * `only`, when given, picks the images this applies to; the others are left as they are and not counted.
+ * @param {any[]} list @param {number} budget @param {number} [most] @param {(b: any) => boolean} [only]
  */
-export function withoutOldImages(list, budget, most = Infinity) {
+export function withoutOldImages(list, budget, most = Infinity, only) {
   let used = 0;
   let count = 0;
   const keep = (/** @type {any} */ b) => {
+    if (only && !only(b)) return true;
     used += b.source.data.length;
     count += 1;
     return used <= budget && count <= most;
