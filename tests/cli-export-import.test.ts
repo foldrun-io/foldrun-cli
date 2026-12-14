@@ -10,7 +10,9 @@ import path from "node:path";
 import { serve, at, raw } from "./fake-platform.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cli-pkg-"));
-const ZIP = Buffer.from("PK\u0003\u0004fake zip bytes");
+// A real zip (its list is read before it is sent): one agent, as an export holds.
+const { zip } = await import("@foldrun/core");
+const ZIP: Buffer = zip([{ path: "agents/writer/agent.md", data: Buffer.from("---\nname: writer\n---\nWrites.\n") }]);
 
 const plan = (over: Record<string, unknown> = {}) => ({
   dryRun: true,

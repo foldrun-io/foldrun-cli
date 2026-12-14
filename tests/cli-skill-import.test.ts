@@ -13,6 +13,8 @@ import { serve, cli, failing } from "./fake-platform.ts";
 import { skillSource, listSkillHome, skillRoots, namesHoldSkill, skillBytes, oneLine } from "../src/skill-source.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cli-skill-import-"));
+// Its fixtures (12 MB of them for the size limit) gone however the file is run (Codex).
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 /** A home with a Claude Code and a Codex skills folder in it. */
 function home() {
@@ -113,9 +115,9 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   assert.equal(await kindOf([["project/foldrun-package.json", "{}"], ["project/SKILL.md", "x"]]), "package");
   // Its kind is told by its names alone: a file past the skill limits keeps it a skill, refused by the skill review.
   assert.equal(await kindOf([["SKILL.md", "x"], ["scripts/big.bin", Buffer.alloc(6 * 1024 * 1024)]]), "archive");
-  // Not a zip this can read the list of: a package as it always was, unless it names a SKILL.md (then not sent unseen).
+  // Not a zip this can read the list of: never sent unseen, a package or not (Codex).
   fs.writeFileSync(zip, "PK not a zip");
-  assert.equal((await skillSource(zip, o)).kind, "package");
+  await assert.rejects(skillSource(zip, o), /not a zip whose list of files can be read here/);
   fs.writeFileSync(zip, "PK unlisted SKILL.md .env");
   await assert.rejects(skillSource(zip, o), /not a zip whose list of files can be read here/);
   // What is classified is what is sent: the bytes are read once.
@@ -666,6 +668,7 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesHoldSkill(e("pkg/foldrun-package.json", "pkg/SKILL.md")), false);
   assert.equal(namesLookLikeSkill(e("AGENTS.md", "knowledge/SKILL.md")), false);
   assert.equal(namesHoldSkill(e("knowledge/SKILL.md")), false);
+  assert.equal(namesHoldSkill(e("library/SKILL.md")), true);
 });
 
 test("a zip's list is read only from an end record that fits it: one inside a comment is not taken (Codex)", async () => {
