@@ -20204,7 +20204,7 @@ async function codeTurn(s, task, include = []) {
     // Its text as sent must be the packed file's (Codex): edited in between, it is not sent.
     if (agreed && extra && typeof extra.raw === "string" && extra.rel && pack.paths.includes(extra.rel)) {
       // The whole file, header included: a tool limit added in between must not ride on the old text (Codex).
-      if (typeof pack.kept !== "string" || pack.kept.slice(0, SLASH_FILE_CHARS) !== extra.raw) {
+      if (typeof pack.kept !== "string" || pack.kept !== extra.raw) {
         const why = `${plainText(extra.file)} changed while it was being sent — not sent; run it again`;
         if (typeof s.flags?.task === "string") s.scriptRefused = why;
         console.log(`  ${c.red("✗")} ${c.dim(why)}\n`);
@@ -30422,7 +30422,7 @@ export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) 
   const cmd = commands.find((x) => `/${x.name}` === name);
   const named = cmd ? null : (folderSkills(dir).find((x) => `/${x.name}` === name && !commands.some((k) => k.name === x.name)) ?? null);
   // A skill only the model may start is not sent as words for it to start (Codex).
-  if (named && !personSkill(named)) return { refuse: `${plainText(named.file)} is started only by the model (user-invocable: false) — not by /${plainText(named.name)}` };
+  if (named && !personSkill(named)) return { refuse: `${plainText(named.file)} cannot be started by name (user-invocable: false) — /${plainText(named.name)} is not sent` };
   const skill = named;
   const file = cmd ?? skill;
   if (!file) return null;

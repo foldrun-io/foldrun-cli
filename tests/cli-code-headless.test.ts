@@ -880,7 +880,7 @@ test("a /command's or /skill's file is not read where credentials live (FOL-799,
   }
 });
 
-test("a skill is sent only with the header it was listed with, read from the same bytes (FOL-799, Codex); a model-only skill is refused by name; a pipe in a command's place does not hold koder", async () => {
+test("a skill is sent only with the header it was listed with, read from the same bytes (FOL-799, Codex); a skill a person may not start is refused by name; a pipe in a command's place does not hold koder", async () => {
   const { readSlashBody, scriptSlashTurn } = await import("../src/commands.mjs");
   const { folderSkills, skillMatchesText } = await import("../src/code-context.mjs");
   const d = repo();
@@ -893,7 +893,7 @@ test("a skill is sent only with the header it was listed with, read from the sam
   assert.equal(skillMatchesText(seen, "---\nname: s\ndescription: S.\ndisallowed-tools: Write\n---\nDo s.\n"), false);
   fs.mkdirSync(path.join(d, ".claude/skills/m"), { recursive: true });
   fs.writeFileSync(path.join(d, ".claude/skills/m/SKILL.md"), "---\nname: m\ndescription: M.\nuser-invocable: false\n---\nDo m.\n");
-  assert.match(String((await scriptSlashTurn(d, "/m now", "local", "code-x") as any).refuse), /started only by the model/);
+  assert.match(String((await scriptSlashTurn(d, "/m now", "local", "code-x") as any).refuse), /cannot be started by name/);
   execFileSync("mkfifo", [path.join(d, "PIPE.md")]);
   const t0 = Date.now();
   assert.deepEqual(await readSlashBody("PIPE.md", [d]), { text: null, cut: false });
