@@ -18672,9 +18672,16 @@ async function skillImportRun(url, flags, where, src, io) {
       // --json: the refusal itself on stdout, the rule and the file with it, for a script to read.
       const found = Array.isArray(body.findings) ? body.findings : Array.isArray(body.error?.findings) ? body.error.findings : [];
       if (json) console.log(JSON.stringify(body, null, 2));
-      else if (found.length) showSkillFindings(found.filter((/** @type {any} */ f) => (f?.level ?? "block") === "block"));
-      else if (said) console.log(`  ${c.red("✗")} ${said}`);
-      msg = `refused — the skill has findings that cannot be installed${found.length || said ? ` (${json ? "the JSON above" : "above"})` : ""}; nothing was written`;
+      const blocks = found.filter((/** @type {any} */ f) => (f?.level ?? "block") === "block");
+      let shownAbove = json;
+      if (!json && blocks.length) {
+        showSkillFindings(blocks);
+        shownAbove = true;
+      } else if (!json && said) {
+        console.log(`  ${c.red("✗")} ${said}`);
+        shownAbove = true;
+      }
+      msg = `refused — the skill has findings that cannot be installed${shownAbove ? ` (${json ? "the JSON above" : "above"})` : ""}; nothing was written`;
     } else if (res.status === 400 && code === "bad-archive") msg = `${label} cannot be imported${said ? `: ${said}` : ""}`;
     else msg = `${said || `import → HTTP ${res.status}`}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 404 ? " — this platform may not import skills yet (foldrun update, or a newer platform)" : ""}`;
     throw new HttpError(msg, res.status, body);

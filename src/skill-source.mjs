@@ -446,6 +446,10 @@ export async function skillBytes(src) {
     throw new Error(oneLine(err instanceof Error ? err.message : String(err)));
   }
   if (!same()) throw new Error(`${oneLine(src.dir)} changed while it was read — run the import again`);
+  // A name a zip cannot carry as it is (a backslash, a file's own character on this system, is a folder break
+  // in a zip): refused, not sent under another layout.
+  const odd = read.files.find((/** @type {{ path: string }} */ f) => f.path.includes("\\"));
+  if (odd) throw new Error(`${oneLine(odd.path)}: a backslash in a file name cannot go in a skill — rename it`);
   const top = path.basename(src.dir);
   return zip(read.files.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
 }

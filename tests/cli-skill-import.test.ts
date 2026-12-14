@@ -164,6 +164,10 @@ test("a folder is read without following a link inside it, and zipped under its 
   fs.mkdirSync(path.join(claude, "pdf-tidy"));
   fs.writeFileSync(path.join(claude, "pdf-tidy", "SKILL.md"), "other");
   await assert.rejects(skillBytes(checked), /changed since it was checked/);
+  // A backslash in a file name: a zip would make it a folder, so it is refused.
+  fs.writeFileSync(path.join(claude, "notes", "a\\b.txt"), "x");
+  await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /backslash in a file name/);
+  fs.rmSync(path.join(claude, "notes", "a\\b.txt"));
   // A link inside the skill: refused by core's reader, nothing sent.
   fs.symlinkSync("/etc/passwd", path.join(claude, "notes", "passwd"));
   await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /is a link/);
