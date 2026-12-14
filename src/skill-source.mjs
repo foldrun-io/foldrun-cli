@@ -165,8 +165,9 @@ export function namesHoldSkill(entries) {
   // As core's unzip reads them: folders and macOS's own __MACOSX/ and .DS_Store left out, `\` as `/`, `.` and
   // empty parts dropped — so the kind is told from the names the skill reader will see.
   const names = entries
+    .filter((e) => !e.path.endsWith("/")) // a folder by its raw name, as core's unzip tells one
     .map((e) => e.path.replaceAll("\\", "/"))
-    .filter((p) => !p.endsWith("/") && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p) && !p.split("/").some((c) => c.toLowerCase() === ".git"))
+    .filter((p) => !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p) && !p.split("/").some((c) => c.toLowerCase() === ".git"))
     .map((p) => p.split("/").filter((x) => x !== "" && x !== ".").join("/"))
     .filter(Boolean);
   if (!names.length || names.includes("foldrun-package.json")) return false;
@@ -491,6 +492,7 @@ async function sourceOf(spec, o) {
     if (!read && !isSkill && bytes.includes("SKILL.md")) throw new Error(unreadable(spec));
     // The bytes read are the ones classified: a file cut short or rewritten while it was read is refused.
     const again = skillFile || namesHoldSkill(zipEntryNames(bytes) ?? []);
+    if (!isSkill && namesLookLikeSkill(zipEntryNames(bytes) ?? [])) throw new Error(ambiguous(spec));
     if (bytes.length !== size || again !== isSkill) throw new Error(`${spec} changed while it was read — run the import again`);
     return isSkill ? { kind: "archive", file: abs, label: spec, bytes } : { kind: "package", file: abs, bytes };
   } finally {
@@ -533,6 +535,7 @@ function linkedPackage(raw, spec, why, o) {
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
     if (!read && bytes.includes("SKILL.md")) throw new Error(unreadable(spec));
+    if (namesLookLikeSkill(zipEntryNames(bytes) ?? [])) throw new Error(ambiguous(spec));
     if (bytes.length !== size || namesHoldSkill(zipEntryNames(bytes) ?? [])) throw new Error(`${spec} changed while it was read — run the import again`);
     return { kind: "package", file: raw, bytes };
   } finally {
@@ -562,6 +565,8 @@ export async function skillBytes(src, left = []) {
       .filter((e) => !e.path.endsWith("/"))
       .map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"))
       .filter((p) => DOTENV.test(p));
+    // A repository's own folder (its history, its config) is not the skill: refused, as the folder import leaves it.
+    if (names.some((e) => !e.path.endsWith("/") && e.path.replaceAll("\\", "/").split("/").some((c) => c.toLowerCase() === ".git"))) throw new Error("it holds a .git folder (a repository's history and settings) and an archive is sent as it is — zip the skill without it, or import the folder (its .git stays here)");
     if (envs.length) throw new Error(`it holds ${envs.map((p) => oneLine(p)).join(", ")} — an .env file may hold secrets and an archive is sent as it is: take them out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
     return src.bytes;
   }

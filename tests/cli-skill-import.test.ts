@@ -605,6 +605,7 @@ test("an .env file left out is said, on stderr with --json; an archive holding o
   assert.equal(s1.seen.length, 0);
   // A name ending in a backslash is a file to core's reader, so it is checked as one.
   await assert.rejects(skillBytes({ kind: "archive", bytes: mk([{ path: "SKILL.md", data: Buffer.from("x") }, { path: ".env\\", data: Buffer.from("K=v") }]) }), /an \.env file may hold secrets/);
+  await assert.rejects(skillBytes({ kind: "archive", bytes: mk([{ path: "SKILL.md", data: Buffer.from("x") }, { path: ".git/config", data: Buffer.from("[remote]") }]) }), /holds a \.git folder/);
   // One whose list of files cannot be read is not sent unseen.
   await assert.rejects(skillBytes({ kind: "archive", bytes: Buffer.from("not a zip at all") }), /list of files cannot be read/);
   fs.writeFileSync(path.join(claude, "pdf-tidy", ".env"), "API_KEY=x\n");
