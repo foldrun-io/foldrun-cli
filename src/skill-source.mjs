@@ -285,8 +285,9 @@ function readAt(fd, at, length) {
   return buf.subarray(0, got);
 }
 
-/** The most a .skill may be: well past what the platform takes (25 MB of files, unpacked). */
-export const SKILL_ARCHIVE_MAX = 64 * 1024 * 1024;
+/** The most a skill may be as sent, zipped: what the platform's import takes in one request (its body
+ *  limit, 10 MB). Unpacked, its files may be more (25 MB, core's SKILL_IMPORT_LIMITS). */
+export const SKILL_ARCHIVE_MAX = 10 * 1024 * 1024;
 
 /**
  * What a source names. A file is read here, once: its bytes are what is
@@ -394,7 +395,7 @@ async function sourceOf(spec, o) {
   }
   if (!st.isFile()) throw new Error(`${spec} is not a file or a folder`);
   const skillFile = /\.skill$/i.test(abs);
-  const tooLarge = `${spec} is too large to be a skill (at most ${SKILL_ARCHIVE_MAX / 1024 / 1024} MB)`;
+  const tooLarge = `${spec} is too large to send as a skill (the platform takes at most ${SKILL_ARCHIVE_MAX / 1024 / 1024} MB zipped)`;
   let opened;
   try {
     opened = openPlain(abs, st);

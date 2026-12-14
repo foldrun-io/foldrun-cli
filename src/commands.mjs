@@ -18606,6 +18606,9 @@ async function importSkillCmd(src, flags, layout) {
     const picked = await pickOne({ title: `Import a ${tool} skill`, subtitle: `from ${roots}`, choices: found.map((x) => ({ v: x.name, name: plainText(S.oneLine(x.name)), note: plainText(clipCells(S.oneLine(x.description), 60)) })) });
     if (!picked) return 0;
     const chosen = await S.skillSource(`${src.from}:${picked}`);
+    // The folder listed, not another of that name found since (Codex: an earlier home gained one).
+    const listed = found.find((x) => x.name === picked);
+    if (chosen.kind !== "folder" || !listed || path.resolve(chosen.dir) !== path.resolve(listed.dir)) throw new Error(`${S.oneLine(`${src.from}:${picked}`)} changed since it was listed — run the import again`);
     return importSkillCmd(chosen, flags, layout);
   }
   if (src.kind === "package") throw new Error("a package is not a skill");
@@ -18641,6 +18644,8 @@ async function skillImportRun(url, flags, where, src, io) {
     // core's refusal (a link, a special file, too large) is the message
     throw new Error(`${label}: ${S.oneLine(err instanceof Error ? err.message : String(err))}`);
   });
+  // What the platform takes in one request, checked before anything is sent (a dry run too).
+  if (bytes.length > S.SKILL_ARCHIVE_MAX) throw new Error(`${label} is ${humanBytes(bytes.length)} zipped — the platform takes a skill of at most ${S.SKILL_ARCHIVE_MAX / 1024 / 1024} MB zipped; nothing was sent`);
   if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs the name to install it under: --as <name>");
   const json = flags.json === true;
   if (json && flags.yes !== true && flags["dry-run"] !== true) throw new Error("--json asks nothing: add --yes to install, or --dry-run for the review alone");
@@ -34344,9 +34349,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           const picked = await pickOne({ title: `Import a ${src.from === "claude" ? "Claude Code" : "Codex"} skill`, subtitle: opts.library ? "into your account's library" : s.ws ? `into project ${plainText(String(s.ws))}` : "from this computer", choices: found.map((x) => ({ v: x.name, name: plainText(S.oneLine(x.name)), note: plainText(clipCells(S.oneLine(x.description), 60)) })) });
           if (!picked) continue;
+          const listed = found.find((x) => x.name === picked);
           src = await S.skillSource(`${src.from}:${picked}`);
+          // The folder listed, not another of that name found since.
+          if (src.kind !== "folder" || !listed || path.resolve(src.dir) !== path.resolve(listed.dir)) {
+            say(`${sayData(S.oneLine(picked))} changed since it was listed — run the import again`);
+            continue;
+          }
         }
-        if (src.kind === "list" || src.kind === "package") {
+        if (src.kind === "package") {
           say(`${sayData(String(left[0]))} is a foldrun package, not a skill — \`foldrun import\` takes a package in`);
           continue;
         }

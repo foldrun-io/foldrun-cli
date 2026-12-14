@@ -490,3 +490,23 @@ test("every finding that needs an OK is shown, however many", async () => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /host-39\.example\.com/);
 });
+
+test("a skill past what the platform takes in one request (10 MB zipped) is refused before anything is sent", async () => {
+  const { h, claude } = home();
+  const crypto = await import("node:crypto");
+  // A folder: three files the reader takes (under 5 MB each) that zip past 10 MB.
+  const big = path.join(claude, "big");
+  fs.mkdirSync(big);
+  fs.writeFileSync(path.join(big, "SKILL.md"), "---\nname: big\ndescription: big\n---\n");
+  for (const n of [1, 2, 3]) fs.writeFileSync(path.join(big, `blob${n}.bin`), crypto.randomBytes(4 * 1024 * 1024));
+  const s = await serve({});
+  const r = await run(s.url, h, "import", "claude:big", "--to", "desk", "--dry-run");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /at most 10 MB zipped; nothing was sent/);
+  assert.equal(s.seen.length, 0);
+  // A .skill file past it: refused before its payload is read.
+  const file = path.join(tmp, "huge.skill");
+  fs.writeFileSync(file, Buffer.alloc(11 * 1024 * 1024));
+  await assert.rejects(skillSource(file, { cwd: tmp, env: env(h), home: h }), /at most 10 MB zipped/);
+});
