@@ -176,7 +176,7 @@ const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools
  *  @param {string[]} names */
 function namesHoldProject(names) {
   // agents/openai.yaml is a Codex skill's own sidecar, not a project's agent (Codex).
-  return names.some((p) => p === "AGENTS.md" || (/^(agents|flows|evals|workspaces)\//.test(p) && p !== "agents/openai.yaml"));
+  return names.some((p) => p === "AGENTS.md" || p === "project.md" || (/^(agents|flows|evals|workspaces)\//.test(p) && p !== "agents/openai.yaml"));
 }
 
 /** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
@@ -573,6 +573,8 @@ export async function packageBytes(spec, bytes) {
     throw new Error(`${spec} cannot be read as a package: ${oneLine(err instanceof Error ? err.message : String(err))} — nothing was sent`);
   }
   refusePackageNames(spec, entries);
+  // What is sent is what was classified: entries read differently here that hold a skill are refused (Codex).
+  if (namesHoldSkill(entries) || namesLookLikeSkill(entries)) throw new Error(`${spec} changed while it was read — run the import again`);
   return zip(entries.map((/** @type {{ path: string, data: Buffer }} */ e) => ({ path: e.path, data: e.data })));
 }
 

@@ -676,6 +676,8 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesHoldSkill(e("SKILL.md", "AGENTS.md", "agents/w/agent.md")), false);
   assert.equal(namesLookLikeSkill(e("SKILL.md", "AGENTS.md", "agents/w/agent.md")), true);
   assert.equal(namesHoldSkill(e("SKILL.md", "agents/openai.yaml")), true);
+  assert.equal(namesHoldSkill(e("SKILL.md", "project.md")), false);
+  assert.equal(namesHoldSkill(e("p/SKILL.md", "p/project.md")), false);
   assert.equal(namesHoldSkill(e("project/SKILL.md", "project/AGENTS.md", "project/agents/w/agent.md")), false);
   assert.equal(namesLookLikeSkill(e("project/SKILL.md", "project/AGENTS.md", "project/agents/w/agent.md")), true);
 });
@@ -729,4 +731,5 @@ test("a package is sent rebuilt from the files its list names: bytes it no longe
   assert.equal(out.includes("stale-bytes"), false);
   assert.deepEqual(unzip(out).map((x: any) => x.path), ["agents/w/agent.md"]);
   await assert.rejects(packageBytes("p.zip", zip([{ path: "agents/w/.env", data: Buffer.from("K=1") }])), /an \.env file may hold secrets/);
+  await assert.rejects(packageBytes("p.zip", zip([{ path: "tidy/SKILL.md", data: Buffer.from("x") }])), /changed while it was read/);
 });
