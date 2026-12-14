@@ -189,7 +189,10 @@ export function namesLookLikeSkill(entries) {
     .map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"))
     .filter((p) => p && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p));
   if (names.some((p) => p === "foldrun-package.json" || /^[^/]+\/foldrun-package\.json$/.test(p))) return false;
-  return names.some((p) => /^[^/]+\/SKILL\.md$/.test(p));
+  if (names.some((p) => /^[^/]+\/SKILL\.md$/.test(p))) return true;
+  // A skill deeper down with a .env anywhere (Codex): sent as a package, the .env would leave this computer before
+  // any review. A hand-zipped project with skills/<n>/SKILL.md and no .env is still a package.
+  return names.some((p) => /(^|\/)SKILL\.md$/.test(p)) && names.some((p) => /(^|\/)\.env(\.[^/]*)?$/i.test(p));
 }
 
 /**

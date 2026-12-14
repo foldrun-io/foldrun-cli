@@ -647,3 +647,13 @@ test("a skill past what the platform takes in one request (10 MB zipped) is refu
   fs.writeFileSync(file, Buffer.alloc(11 * 1024 * 1024));
   await assert.rejects(skillSource(file, { cwd: tmp, env: env(h), home: h }), /at most 10 MB zipped/);
 });
+
+test("a zip with no manifest, a skill deeper down and a .env is refused before anything is sent; without the .env it is still a package (Codex)", async () => {
+  const { namesLookLikeSkill, namesHoldSkill } = await import("../src/skill-source.mjs");
+  const e = (...ps: string[]) => ps.map((p) => ({ path: p }));
+  assert.equal(namesLookLikeSkill(e("skills/x/SKILL.md", "skills/x/.env")), true);
+  assert.equal(namesLookLikeSkill(e("a/skills/x/SKILL.md", ".env.local")), true);
+  assert.equal(namesLookLikeSkill(e("skills/x/SKILL.md", "agents/a/agent.md")), false);
+  assert.equal(namesLookLikeSkill(e("foldrun-package.json", "skills/x/SKILL.md", "skills/x/.env")), false);
+  assert.equal(namesHoldSkill(e("skills/x/SKILL.md", "skills/x/.env")), false);
+});
