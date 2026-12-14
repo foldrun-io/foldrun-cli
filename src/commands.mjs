@@ -9738,11 +9738,19 @@ async function confirmRemovals(workspace, removed, flags) {
 /** One workspace, pushed and reported. Extracted so the account loop and the
  *  single-workspace path print the same four lines. */
 async function deployOne(url, tenant, workspace, files, flags, layout, from) {
-  const { planDeploy, deployWorkspace, deployedCommit } = await core();
+  const { planDeploy, deployedCommit } = await core();
   // deploy.before / deploy.after around a deploy here, as the platform asks
-  // them (core deploy-project.ts); a core from before them deploys without.
+  // them (core deploy-project.ts). The pinned core has it: one that will not
+  // load is said, never a deploy written without the hooks.
   /** @type {any} */
-  const deployProject = await import("@foldrun/core/deploy-project").then((m) => /** @type {any} */ (m).deployProject).catch(() => null);
+  let deployProject = null;
+  if (!url && !flags["dry-run"]) {
+    try {
+      deployProject = /** @type {any} */ (await import("@foldrun/core/deploy-project")).deployProject;
+    } catch (err) {
+      throw new Error(`this CLI's @foldrun/core cannot ask deploy.before hooks (${err instanceof Error ? err.message : String(err)}) — nothing was deployed; reinstall it (npm i -g foldrun@latest)`);
+    }
+  }
   // Say where this is going and ask before anything is deleted. On
   // 2026-09-30 a deploy went to the machine's default profile (not the
   // account meant) and deleted the platform's storage/ outputs and trigger
@@ -9773,7 +9781,7 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
       ? deployOverHttp(url, workspace, files, flags, expectRemoved)
       : flags["dry-run"]
         ? planDeploy(tenant, workspace, files)
-        : (deployProject ?? deployWorkspace)(tenant, workspace, files, {
+        : deployProject(tenant, workspace, files, {
             commit: flags.commit ?? null,
             force: flags.force === true,
             expectRemoved,

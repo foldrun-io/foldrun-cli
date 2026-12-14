@@ -315,3 +315,24 @@ test("a deploy here asks the live copy's deploy.before hook, and its refusal sto
   assert.equal(no.code, 1, no.out);
   assert.match(no.out, /hook freeze refused this deploy: no new knowledge this week — main was not deployed/);
 });
+
+test("a deploy here whose core cannot load deployProject is refused, never written without its deploy.before hooks", async () => {
+  const { root, ws } = account();
+  fs.mkdirSync(path.join(ws, "hooks/freeze"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "hooks/freeze/hook.md"), "---\non: deploy.before\n---\n");
+  fs.writeFileSync(path.join(ws, "hooks/freeze/run.mjs"), "export default () => ({ refuse: 'frozen' })");
+  fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nhooks: [freeze]\n---\n# main\n");
+  // A core whose deploy-project module will not load (a broken install, an error as it starts).
+  const breaker = path.join(root, "break-deploy-project.mjs");
+  fs.writeFileSync(breaker, [
+    'import { register } from "node:module";',
+    'register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) { if (s === "@foldrun/core/deploy-project") throw new Error("broken on purpose"); return next(s, c); }`));',
+  ].join("\n"));
+  assert.equal((await run(root, "deploy", "main", "--yes")).code, 0, "the first deploy: no live copy, nothing to ask");
+  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: Changed.\n---\n\nYou do it.\n");
+  const r = await cli(["deploy", "main", "--yes"], { cwd: root, env: { FOLDRUN_DATA: path.join(root, ".foldrun"), NODE_OPTIONS: `--import ${breaker}` } });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /broken on purpose/);
+  assert.match(r.out, /nothing was deployed/);
+  assert.match(fs.readFileSync(path.join(root, ".foldrun/default/workspaces/main/agents/a/agent.md"), "utf8"), /Does a thing/, "the live copy is unchanged");
+});
