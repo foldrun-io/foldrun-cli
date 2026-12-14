@@ -35,7 +35,7 @@ import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, 
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
-import { foldersDown, folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
+import { foldersDown, frontmatterLines, folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
@@ -30309,31 +30309,76 @@ async function* stdinMessages() {
  *  64 KiB on a pipe when the bin exited straight after the write). */
 /**
  * A /command's or /skill's file is read into the message before the turn knows whether its sandbox is up, so it is
- * held to the stricter rule (FOL-799, Codex): not read when its real path is inside a place credentials live, nor when
- * a folder of the session overlaps one (where a turn without the sandbox reads nothing). The reason, or null.
- * @param {string} file @param {string[]} dirs
+ * held to the stricter rule (FOL-799, Codex): nothing is read when a folder of the session overlaps a place
+ * credentials live (where a turn without the sandbox reads nothing). The reason, or null.
+ * @param {string[]} dirs
  */
-export async function slashFileHeld(file, dirs) {
+export async function slashFoldersHeld(dirs) {
   const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
   if (!places) return "the list of credential places could not be loaded";
-  // The file readBody opens: named from the repository's top, not from where foldrun was started (Codex).
-  const top = dirs[0] ? /** @type {string} */ (foldersDown(dirs[0])[0]) : process.cwd();
-  const abs = path.isAbsolute(file) ? file : path.join(top, file);
-  const inside = overlapOf(abs, places);
-  if (inside) return `${plainText(file)} is in ${inside}, where credentials live`;
-  // Another name of a file in foldrun's own folders (a hard link) is refused as a Read of it is (Codex).
-  try {
-    const kind = ownLinks()(fs.statSync(abs, { bigint: true }));
-    if (kind) return `${plainText(file)} is another name of a file in foldrun's own folders${kind === "unchecked" ? " (or could not be checked)" : ""}`;
-  } catch {
-    // not there: readBody says so
-  }
   for (const d of dirs) {
     const held = overlapOf(d, places);
     if (held) return `this folder overlaps ${held}, where credentials live — a command's or skill's text is read only in a project folder`;
   }
   return null;
 }
+
+/**
+ * The text a /command or /skill sends, read from one opened descriptor (FOL-799, Codex): the file opened is the one
+ * checked — its real path inside the repository and not in a place credentials live, and not another name (a hard
+ * link) of a file in foldrun's own folders. `{ held }` when it may not be read; text null when it cannot be.
+ * @param {string} file named from the repository's top, as folderSkills and folderCommands give it
+ * @param {string[]} dirs the session's folder first
+ * @returns {Promise<{ held: string } | { text: string | null, cut: boolean }>}
+ */
+export async function readSlashBody(file, dirs) {
+  const folders = await slashFoldersHeld(dirs);
+  if (folders) return { held: folders };
+  const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
+  if (!places) return { held: "the list of credential places could not be loaded" };
+  const top = /** @type {string} */ (foldersDown(/** @type {string} */ (dirs[0]))[0]);
+  const abs = path.isAbsolute(file) ? file : path.join(top, file);
+  let fd;
+  try {
+    fd = fs.openSync(abs, "r");
+  } catch {
+    return { text: null, cut: false };
+  }
+  try {
+    const st = fs.fstatSync(fd, { bigint: true });
+    if (!st.isFile()) return { text: null, cut: false };
+    // The path, as it is now, names the file that was opened: what is checked below is what is read.
+    let real;
+    try {
+      real = fs.realpathSync.native(abs);
+      const now = fs.statSync(real, { bigint: true });
+      if (now.dev !== st.dev || now.ino !== st.ino) return { held: `${plainText(file)} changed while it was read` };
+    } catch {
+      return { held: `${plainText(file)} changed while it was read` };
+    }
+    let topReal = top;
+    try {
+      topReal = fs.realpathSync.native(top);
+    } catch {
+      // as written
+    }
+    if (!insideFolder(topReal, real)) return { text: null, cut: false };
+    const inside = overlapOf(real, places);
+    if (inside) return { held: `${plainText(file)} is in ${inside}, where credentials live` };
+    const kind = ownLinks()(st);
+    if (kind) return { held: `${plainText(file)} is another name of a file in foldrun's own folders${kind === "unchecked" ? " (or could not be checked)" : ""}` };
+    const max = SLASH_FILE_CHARS + 1;
+    const buf = Buffer.alloc(Math.min(Number(st.size), max * 4));
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    const text = buf.subarray(0, n).toString("utf8").slice(0, max);
+    return { text: frontmatterLines(text.slice(0, SLASH_FILE_CHARS)).body.trim() || null, cut: text.length > SLASH_FILE_CHARS };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The longest command or skill file sent as one message, as readBody (code-context.mjs) reads it. */
+const SLASH_FILE_CHARS = 40_000;
 
 /**
  * A script's task that starts with `/<name>` (foldrun code -p "/review 42"): the folder's own command, or a
@@ -30351,16 +30396,18 @@ export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) 
   const rest = (slash[2] ?? "").trim();
   const builtIn = new Set(CODE_COMMANDS.map(([n]) => String(n).split(" ")[0]));
   if (builtIn.has(name)) return null;
+  // Nothing of the folder is read — not even the list of its skills — where a turn could not read it (Codex).
+  if (mode === "local") {
+    const held = await slashFoldersHeld([dir, ...extraDirs]);
+    if (held) return { refuse: held };
+  }
   const commands = folderCommands(dir).filter((x) => !builtIn.has(`/${x.name}`));
   const cmd = commands.find((x) => `/${x.name}` === name);
   const skill = cmd ? null : (folderSkills(dir).find((x) => `/${x.name}` === name && personSkill(x) && !commands.some((k) => k.name === x.name)) ?? null);
   const file = cmd ?? skill;
   if (!file) return null;
-  if (mode === "local") {
-    const held = await slashFileHeld(file.file, [dir, ...extraDirs]);
-    if (held) return { refuse: held };
-  }
-  const read = readBody(dir, file.file);
+  const read = mode === "local" ? await readSlashBody(file.file, [dir, ...extraDirs]) : readBody(dir, file.file);
+  if ("held" in read) return { refuse: read.held };
   if (!read.text || read.cut) return { refuse: `${plainText(file.file)} ${read.cut ? "is too long to send as one message (40,000 characters at most)" : "is empty or cannot be read"}` };
   const limited = !cmd && skill !== null && skillLimits(skill);
   if (mode !== "local") {
@@ -30371,7 +30418,8 @@ export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) 
   }
   // What follows the name, as written (an escaped last space is part of it).
   const tail = (slash[2] ?? "").replace(/^\s+/, "");
-  const at = /** @type {any} */ (skill) && mode !== "local" ? { ...skill, dir: undefined } : skill;
+  // ${CLAUDE_SKILL_DIR} is the skill's folder as a path from anywhere here; in the cloud, left as written.
+  const at = skill ? { ...skill, dir: mode === "local" && skill.dir ? path.resolve(/** @type {string} */ (foldersDown(dir)[0]), skill.dir) : undefined } : skill;
   const message = cmd ? expandCommand(read.text, rest) : skillMessage(/** @type {any} */ (at), read.text, tail, { projectDir: mode === "local" ? dir : ".", ...(typeof context === "string" ? { sessionId: context } : {}) });
   return { message, limit: limited ? /** @type {any} */ (skill).limit : null, file: file.file };
 }
@@ -34285,13 +34333,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const skill = listed ? (folderSkills(dir).find((x) => x.name === listed.name && personSkill(x)) ?? null) : null;
       const file = cmd ?? skill;
       if (file) {
-        // Read only where a turn may read it (FOL-799, Codex).
-        const held = s.mode === "local" ? await slashFileHeld(file.file, [dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])]) : null;
-        if (held) {
-          console.log(`  ${c.red("✗")} ${c.dim(`${held} — not read`)}\n`);
+        // Read only where a turn may read it, from the file that was checked (FOL-799, Codex).
+        const read = s.mode === "local" ? await readSlashBody(file.file, [dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])]) : readBody(dir, file.file);
+        if ("held" in read) {
+          console.log(`  ${c.red("✗")} ${c.dim(`${read.held} — not read`)}\n`);
           continue;
         }
-        const read = readBody(dir, file.file);
         const body = read.text;
         if (!body || read.cut) {
           // Never half a procedure sent as the whole (Codex).
@@ -34324,7 +34371,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // In the cloud the folders are the uploaded copy's, named from its top; a skill outside the copy has none there.
         // In the cloud: this computer cannot be sure the skill's folder went up with the copy, so
         // ${CLAUDE_SKILL_DIR} is left as written there rather than naming a path that may not exist (Codex).
-        const skillAt = /** @type {any} */ (skill) && s.mode === "cloud" ? { ...skill, dir: undefined } : skill;
+        const skillAt = skill ? { ...skill, dir: s.mode !== "cloud" && skill.dir ? path.resolve(/** @type {string} */ (foldersDown(dir)[0]), skill.dir) : undefined } : skill;
         // What follows the name as typed (an escaped last space is part of it), when it is the same words.
         const rawTail = COMMAND_LINE.exec(line)?.[2] ?? "";
         const skillArgs = rawTail.trim() === rest ? rawTail.replace(/^\s+/, "") : rest;

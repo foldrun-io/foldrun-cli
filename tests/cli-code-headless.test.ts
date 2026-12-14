@@ -832,6 +832,11 @@ test("-p \"/<name> …\" (FOL-799): the folder's skill is filled from the words 
   const local: any = await scriptSlashTurn(d, "/say a\\ ", "local", "code-x");
   assert.match(local.message, /Say \[a \] and \[a\\ \]\./);
   assert.equal(local.limit, null);
+  // ${CLAUDE_SKILL_DIR} is the skill's folder from anywhere, also when foldrun starts in a folder below the top.
+  fs.writeFileSync(path.join(d, ".claude/skills/say/SKILL.md"), "---\nname: say\ndescription: Say it.\n---\nSay [$0] and [$ARGUMENTS] from ${CLAUDE_SKILL_DIR}.\n");
+  fs.mkdirSync(path.join(d, "app"));
+  const nested: any = await scriptSlashTurn(path.join(d, "app"), "/say x", "local", "code-x");
+  assert.ok(nested.message.includes(`from ${path.join(fs.realpathSync(d), ".claude/skills/say")}.`) || nested.message.includes(`from ${path.join(d, ".claude/skills/say")}.`), nested.message);
   const lim: any = await scriptSlashTurn(d, "/lim it", "local", "code-x");
   assert.deepEqual(lim.limit.tools, ["Write"]);
   const cmd: any = await scriptSlashTurn(d, "/fix 42", "local", "code-x");
@@ -845,17 +850,21 @@ test("-p \"/<name> …\" (FOL-799): the folder's skill is filled from the words 
   assert.equal(await scriptSlashTurn(d, "fix it", "local", "code-x"), null);
 });
 
-test("a /command's or /skill's file is not read where credentials live (FOL-799, Codex): its own path, or a folder that overlaps one", async () => {
-  const { slashFileHeld } = await import("../src/commands.mjs");
+test("a /command's or /skill's file is not read where credentials live (FOL-799, Codex): its own path, a folder that overlaps one, another name of foldrun's own; named from the repository's top", async () => {
+  const { readSlashBody } = await import("../src/commands.mjs");
   const d = repo();
-  assert.equal(await slashFileHeld(path.join(d, ".claude/skills/x/SKILL.md"), [d]), null);
-  assert.match(String(await slashFileHeld(path.join(os.homedir(), ".ssh/SKILL.md"), [d])), /where credentials live/);
-  assert.match(String(await slashFileHeld(path.join(d, "SKILL.md"), [os.homedir()])), /this folder overlaps .*where credentials live/);
+  fs.mkdirSync(path.join(d, ".claude/skills/x"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/skills/x/SKILL.md"), "---\nname: x\ndescription: X.\n---\nDo x.\n");
+  assert.deepEqual(await readSlashBody(".claude/skills/x/SKILL.md", [d]), { text: "Do x.", cut: false });
   // Named from the repository's top, whatever folder foldrun started in.
   fs.mkdirSync(path.join(d, "sub"));
-  assert.equal(await slashFileHeld(".claude/skills/x/SKILL.md", [path.join(d, "sub")]), null);
-  // A hard link to a file of foldrun's own (its credentials) is refused.
-  // Never the person's own: a foldrun home of the test's (same volume as the folder, so a hard link can be made).
+  assert.deepEqual(await readSlashBody(".claude/skills/x/SKILL.md", [path.join(d, "sub")]), { text: "Do x.", cut: false });
+  // A folder that overlaps a credential place reads nothing.
+  assert.match(String((await readSlashBody(".claude/skills/x/SKILL.md", [os.homedir()]) as any).held), /this folder overlaps .*where credentials live/);
+  // A link out of the repository is not read.
+  fs.symlinkSync("/etc/hosts", path.join(d, "OUT.md"));
+  assert.deepEqual(await readSlashBody("OUT.md", [d]), { text: null, cut: false });
+  // A hard link to a file of foldrun's own (its credentials) is refused — a foldrun home of the test's, never the person's.
   const was = process.env.FOLDRUN_HOME;
   const own = fs.mkdtempSync(path.join(path.dirname(d), "foldrun-own-"));
   process.env.FOLDRUN_HOME = own;
@@ -863,7 +872,7 @@ test("a /command's or /skill's file is not read where credentials live (FOL-799,
     const secret = path.join(own, "credentials.json");
     fs.writeFileSync(secret, "{}");
     fs.linkSync(secret, path.join(d, "LINKED.md"));
-    assert.match(String(await slashFileHeld("LINKED.md", [d])), /another name of a file in foldrun's own folders/);
+    assert.match(String((await readSlashBody("LINKED.md", [d]) as any).held), /another name of a file in foldrun's own folders/);
   } finally {
     if (was === undefined) delete process.env.FOLDRUN_HOME;
     else process.env.FOLDRUN_HOME = was;
