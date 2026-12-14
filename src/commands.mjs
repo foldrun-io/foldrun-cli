@@ -35,7 +35,7 @@ import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, 
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
-import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
+import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillLimits, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
@@ -28369,6 +28369,11 @@ async function codeLocalTurn(s, text) {
       }
       // Stopped at the limit (FOL-600): nothing of that step runs.
       if (loopStopped && !child) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: /** @type {const} */ (true) });
+      // A turn a skill started, with tools it turns off (disallowed-tools, FOL-799): refused before any allow path.
+      {
+        const no = skillTurnRefusal(/** @type {any} */ (s).skillLimit, name, input);
+        if (no) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${no}. Do the skill's work without it.` });
+      }
       return canUseToolPast(name, input, opts, child, readsOnly);
     };
     /**
@@ -29640,6 +29645,17 @@ async function codeLocalTurn(s, text) {
             ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
           },
         });
+    // A turn a skill started (FOL-799): the tools it turns off whole are not offered at all — server tools included,
+    // which never pass canUseTool.
+    {
+      const off = /** @type {any} */ (s).skillLimit?.tools;
+      if (Array.isArray(off) && off.length && !idle) {
+        const o = /** @type {any} */ (queryArgs.options);
+        o.tools = o.tools.filter((/** @type {string} */ t) => !off.includes(t));
+        o.extraTools = o.extraTools.filter((/** @type {any} */ t) => !off.includes(t.name));
+        if (Array.isArray(o.serverTools)) o.serverTools = o.serverTools.filter((/** @type {any} */ t) => !off.includes(t.name));
+      }
+    }
     // What this request offers ahead of the conversation: the tools, their descriptions and the server tools. The
     // cache of the last turn holds that prefix; the idle summary must offer exactly the same, or skip.
     toolsOptsNow = { tools: queryArgs.options.tools, extraTools: queryArgs.options.extraTools, serverTools: queryArgs.options.serverTools, systemPrompt: queryArgs.options.systemPrompt, systemTail: queryArgs.options.systemTail };
@@ -34168,10 +34184,21 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.cloudExtra = { file: file.file, rel: uploadPathOf(dir, file.file), lines: body.split("\n").length };
         }
         // The prompt the command or skill sends is a prompt like any other: your UserPromptSubmit hooks see it first (Codex).
-        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {{ name: string, file: string }} */ (skill), body, rest);
+        // A skill that turns tools off for its turn (disallowed-tools, FOL-799): a cloud turn cannot be narrowed here.
+        if (!cmd && skill && skillLimits(skill) && s.mode === "cloud") {
+          console.log(`  ${c.red("✗")} ${c.dim(`${plainText(file.file)} turns tools off for its turn (disallowed-tools), which a turn in the cloud cannot do yet — /where local+cloud runs it on this computer`)}\n`);
+          continue;
+        }
+        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skill), body, rest, { projectDir: dir, ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
         const cmdHookAdded = s.mode !== "local" ? "" : await promptHooks(s, message, say);
         if (cmdHookAdded === null) continue;
-        await runTurn(s.mode, withHookContext(message, cmdHookAdded), line);
+        // For this turn only: the tools the skill turns off are not offered, and a call of one is refused.
+        if (!cmd && skill && skillLimits(skill)) /** @type {any} */ (s).skillLimit = skill.limit;
+        try {
+          await runTurn(s.mode, withHookContext(message, cmdHookAdded), line);
+        } finally {
+          delete (/** @type {any} */ (s).skillLimit);
+        }
         continue;
       }
       const near = slashMatches(name, prompt.slash).slice(0, 3).map((x) => x.name);

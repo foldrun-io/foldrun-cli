@@ -162,7 +162,9 @@ test("skills: .claude/skills, skills/ and a foldrun project's own; name and desc
   // For an agent whose working folder is a subfolder: the path as that folder reads it.
   fs.mkdirSync(path.join(d, "pkg"));
   assert.equal(folderSkills(path.join(d, "pkg"), { relativeTo: path.join(d, "pkg") }).find((k) => k.name === "house-style")!.file, path.join("..", "skills", "House Style", "SKILL.md"));
-  assert.match(skillMessage(skills[1]!, "Notes go in NOTES.md", "for 1.0"), /skill "release-notes"[\s\S]*Notes go in NOTES\.md[\s\S]*What to do with it: for 1\.0$/);
+  assert.match(skillMessage(skills[1]!, "Notes go in NOTES.md", "for 1.0"), /skill "release-notes"[\s\S]*Notes go in NOTES\.md\n\nARGUMENTS: for 1\.0$/);
+  assert.match(skillMessage({ name: "x", file: "x/SKILL.md", args: ["v"], dir: "/s" }, "Tag $v from ${CLAUDE_SKILL_DIR}.", "1.0"), /Tag 1\.0 from \/s\.$/);
+  assert.match(skillMessage({ name: "x", file: "x/SKILL.md" }, "Do it.", ""), /Do it\.\n\nDo what the skill is for now\.$/);
 });
 
 test("skills written for Claude Code or Codex: who may start one, when_to_use, argument-hint, Codex's openai.yaml (FOL-799)", () => {
@@ -584,7 +586,8 @@ test("on a terminal: / shows the commands under the line, typing narrows them, â
     const second = JSON.parse(s.seen.filter((x) => x.method === "POST" && x.url.endsWith("/agents/coder/run"))[1]!.body).task as string;
     assert.match(second, /^Use this folder's skill "release-notes"/);
     assert.match(second, /Notes go in NOTES\.md, newest first\./);
-    assert.match(second, /What to do with it: for 1\.0$/);
+    // What follows the name, given to the skill as Claude Code gives it (FOL-799).
+    assert.match(second, /ARGUMENTS: for 1\.0$/);
 
     // A name that is no command: what is near it is offered.
     await t.type("/statu");

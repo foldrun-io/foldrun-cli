@@ -2044,3 +2044,53 @@ test("three ways to work (FOL-258, FOL-263): /where local takes the agent's clou
   }
   s.close();
 });
+
+test("/<skill> with arguments and disallowed-tools (FOL-799): the words fill $name, the tools it turns off are not offered and a call of one is refused, for that turn only", { skip: canSandbox ? false : "needs the sandbox", timeout: 120_000 }, async () => {
+  const d = repo();
+  fs.mkdirSync(path.join(d, ".claude/skills/ship"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/skills/ship/SKILL.md"), "---\nname: ship\ndescription: Ship a build.\narguments: [target]\ndisallowed-tools: Write Bash(git push *)\n---\nShip to $target from ${CLAUDE_SKILL_DIR}.\n");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "w1", name: "Write", input: { file_path: "x.txt", content: "x" } }]),
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "git -C . push origin main" } }]),
+    () => sse([{ type: "text", text: "Shipped." }]),
+    () => sse([{ type: "text", text: "Hello." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-skl/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-skl", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_SANDBOX: "" });
+  try {
+    let at = await t.until(/\w ❯ /);
+    t.send("/ship staging\r");
+    at = await t.until(/Shipped\./, at, 60_000);
+    at = await t.until(/\w ❯ /, at);
+    // The words fill $target; ${CLAUDE_SKILL_DIR} is the skill's folder.
+    const first = JSON.stringify(asked[0].messages.at(-1));
+    assert.match(first, /Ship to staging from [^"]*\.claude\/skills\/ship\./);
+    // Write is not offered in that turn; Bash is, but `git push` is refused, past a flag.
+    const names = (asked[0].tools ?? []).map((x: any) => x.name);
+    assert.ok(!names.includes("Write") && names.includes("Bash"), names.join(","));
+    // A call of it anyway is refused (not offered, so not enabled).
+    assert.match(JSON.stringify(asked[1].messages.at(-1)), /Tool Write is not enabled|turns Write off/);
+    assert.match(JSON.stringify(asked[2].messages.at(-1)), /turns `Bash\(git push \*\)` off/);
+    // The next turn has every tool again.
+    t.send("hi\r");
+    at = await t.until(/Hello\./, at, 60_000);
+    assert.ok((asked[3].tools ?? []).some((x: any) => x.name === "Write"));
+    t.send("/quit\r");
+    assert.equal(await t.ended(), 0);
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
