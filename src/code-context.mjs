@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { insideFolder, KODER_LOGO } from "./code-session.mjs";
 import { DEPLOY_GUIDE, deployPointer } from "./code-deploy.mjs";
 import { skillInvoke, skillChooseText, readCodexSkillYaml, modelMayStart, personMayStart, CODEX_SKILL_YAML_MAX } from "@foldrun/core/skill-fields";
+import { frontmatterOf } from "@foldrun/core/frontmatter-read";
 
 /** The instruction files a folder may hold, in the order they are read. */
 export const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md", path.join(".claude", "CLAUDE.md"), "CLAUDE.local.md"];
@@ -209,16 +210,33 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
       if (!file) continue;
       const text = readInside(top, file, 8_000) ?? "";
       const { data, body } = frontmatterLines(text);
+      // A header that opens and does not close inside what was read is a
+      // skill whose settings cannot be known: left out, never offered as
+      // open to everyone (FOL-799, Codex).
+      if (/^\uFEFF?---\r?\n/.test(text) && body === text) continue;
+      // Who may start it is read as the runner reads YAML (a `# comment`
+      // after a flag, a quoted value): the light core reader, the plain
+      // lines when it cannot parse.
+      /** @type {Record<string, unknown>} */
+      let yaml = data;
+      try {
+        yaml = frontmatterOf(text);
+      } catch {
+        yaml = data;
+      }
       const name = String(data.name || e.name).toLowerCase().replace(/\s+/g, "-");
       if (!NAME.test(name) || found.has(name)) continue;
-      const description = oneLine(skillChooseText(data) || body.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "", 300);
+      const description = oneLine(skillChooseText(yaml) || data.description || body.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "", 300);
       // The same cap the runner reads it with (64 KiB), so a policy check
       // accepts is one koder honours.
       // Over the cap it is not read at all, as the runner refuses it.
       const codexFile = path.join(path.dirname(file), "agents", "openai.yaml");
+      // A regular file of its own, inside the skill's folder, as the runner
+      // reads it (readPlainText rooted there): a link is not followed.
       let codexText = /** @type {string | null} */ (null);
       try {
-        if (fs.statSync(codexFile).size <= CODEX_SKILL_YAML_MAX) codexText = readInside(top, codexFile, CODEX_SKILL_YAML_MAX);
+        const st = fs.lstatSync(codexFile);
+        if (st.isFile() && st.size <= CODEX_SKILL_YAML_MAX && insideFolder(fs.realpathSync(path.dirname(file)), fs.realpathSync(codexFile))) codexText = readInside(top, codexFile, CODEX_SKILL_YAML_MAX);
       } catch {
         codexText = null;
       }
@@ -237,7 +255,7 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
         name,
         description,
         file: path.relative(from, file),
-        invoke: skillInvoke(data, codex),
+        invoke: skillInvoke(yaml, codex),
         ...(data["argument-hint"] ? { hint: oneLine(data["argument-hint"], 60) } : {}),
         ...(codex.displayName ? { label: oneLine(codex.displayName, 60) } : {}),
       });
@@ -310,6 +328,9 @@ export function expandCommand(/** @type {string} */ body, /** @type {string} */ 
   const out = body.replace(/\$ARGUMENTS|\$([1-9])/g, (_m, n) => (n ? (words[Number(n) - 1] ?? "") : typed));
   return (has || !typed ? out : `${out}\n\n${typed}`).trim();
 }
+
+/** Whether the model is offered this skill. */
+export const modelSkill = (/** @type {{ invoke?: string }} */ k) => modelMayStart(/** @type {any} */ (k.invoke ?? "both"));
 
 /** Whether a person may start this skill by name (`/<skill>`). */
 export const personSkill = (/** @type {{ invoke?: string }} */ k) => personMayStart(/** @type {any} */ (k.invoke ?? "both"));
@@ -425,7 +446,9 @@ export function cloudBrief(dir, sent) {
   // Paths only: the copy holds the files as they were approved, and the
   // agent reads names and descriptions there — nothing read from disk after
   // the yes rides in the message (Codex).
-  const skills = /** @type {string[]} */ (folderSkills(dir).map((k) => inCopy(k.file)).filter(Boolean));
+  // A skill only a person may start is not offered to the cloud's model
+  // either (FOL-799).
+  const skills = /** @type {string[]} */ (folderSkills(dir).filter((k) => modelMayStart(k.invoke)).map((k) => inCopy(k.file)).filter(Boolean));
   // A folder with neither gets no note: its message goes as typed.
   if (!files.length && !skills.length) return "";
   return [

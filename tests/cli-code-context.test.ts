@@ -193,6 +193,24 @@ test("skills written for Claude Code or Codex: who may start one, when_to_use, a
     ".agents/skills/late/agents/openai.yaml": `${"# pad\n".repeat(3000)}policy:\n  allow_implicit_invocation: false\n`,
   });
   assert.equal(folderSkills(far).find((k) => k.name === "late")!.invoke, "person");
+  // Read as YAML: a comment after the flag still counts; a header that never closes inside the read is left out;
+  // a linked sidecar is not followed (the runner does not follow it either).
+  const more = repo({
+    ".claude/skills/commented/SKILL.md": "---\nname: commented\ndescription: C.\ndisable-model-invocation: true # manual only\n---\nx\n",
+    ".claude/skills/long/SKILL.md": `---\nname: long\ndisable-model-invocation: true\ndescription: ${"x".repeat(9000)}\n---\nx\n`,
+    ".claude/skills/linked/SKILL.md": "---\nname: linked\ndescription: L.\n---\nx\n",
+    "shared/openai.yaml": "policy:\n  allow_implicit_invocation: false\n",
+  });
+  fs.mkdirSync(path.join(more, ".claude/skills/linked/agents"));
+  fs.symlinkSync(path.join(more, "shared/openai.yaml"), path.join(more, ".claude/skills/linked/agents/openai.yaml"));
+  const m = Object.fromEntries(folderSkills(more).map((k) => [k.name, k]));
+  assert.equal(m.commented!.invoke, "person");
+  assert.equal(m.long, undefined);
+  assert.equal(m.linked!.invoke, "both");
+  // The cloud's first message names no person-only skill.
+  const brief = cloudBrief(d, new Set([".claude/skills/deploy/SKILL.md", ".claude/skills/style/SKILL.md", "skills/plain/SKILL.md"]));
+  assert.match(brief, /skills\/plain\/SKILL\.md/);
+  assert.doesNotMatch(brief, /deploy/);
 });
 
 test("the folder's own commands: .claude/commands/<name>.md, a subfolder as <folder>:<name>; $ARGUMENTS and $1 filled once, what was typed never read as a placeholder", () => {
