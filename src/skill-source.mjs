@@ -550,7 +550,9 @@ async function sourceOf(spec, o) {
     // Where only a skill is wanted (koder's /setup skills import), a package is said without reading it.
     if (!isSkill && o.skillOnly) return { kind: "package", file: abs, bytes: null };
     // A package is read whole, as fs.readFileSync did, up to what it would read (2 GB): past that it is refused, not allocated.
-    if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
+    // The most a package may be, read as the platform reads one (50 MB unpacked, so no more zipped): past it,
+    // refused before it is read whole (Codex).
+    if (size > PACKAGE_MAX) throw new Error(`${spec} is ${Math.ceil(size / 1024 / 1024)} MB — a package is at most ${PACKAGE_MAX / 1024 / 1024} MB; nothing was sent`);
     const bytes = readAt(fd, 0, size);
     // Unlisted and naming a SKILL.md: perhaps a skill this cannot look inside — not sent unseen.
     // The bytes read are the ones classified: a file cut short or rewritten while it was read is refused.
@@ -597,6 +599,9 @@ export async function packageBytes(spec, bytes) {
   return zip(entries.map((/** @type {{ path: string, data: Buffer }} */ e) => ({ path: e.path, data: e.data })));
 }
 
+/** The most a package zip may be (core's package reader unpacks at most 50 MB). */
+const PACKAGE_MAX = 50 * 1024 * 1024;
+
 /** @param {string} spec */
 const unreadable = (spec) => `${spec} is not a zip whose list of files can be read here — nothing was sent (a package comes from \`foldrun export\`; a skill is a folder, a .skill or a .zip of one)`;
 
@@ -633,7 +638,9 @@ function linkedPackage(raw, spec, why, o) {
     if (namesLookLikeSkill(listed)) throw new Error(ambiguous(spec));
     refusePackageNames(spec, listed);
     if (o.skillOnly) return { kind: "package", file: raw, bytes: null };
-    if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
+    // The most a package may be, read as the platform reads one (50 MB unpacked, so no more zipped): past it,
+    // refused before it is read whole (Codex).
+    if (size > PACKAGE_MAX) throw new Error(`${spec} is ${Math.ceil(size / 1024 / 1024)} MB — a package is at most ${PACKAGE_MAX / 1024 / 1024} MB; nothing was sent`);
     const bytes = readAt(fd, 0, size);
     const now = zipEntryNames(bytes);
     if (read && !now) throw new Error(`${spec} changed while it was read — run the import again`);

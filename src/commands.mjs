@@ -18663,9 +18663,10 @@ async function skillImportRun(url, flags, where, src, io) {
   if (json && flags.yes !== true && flags["dry-run"] !== true) throw new Error("--json asks nothing: add --yes to install, or --dry-run for the review alone");
   const hint = io.hint ?? ((/** @type {"as" | "overwrite"} */ w) => (w === "as" ? "--as <name>" : "--overwrite"));
   const into = "ws" in where ? `project ${where.ws}` : "the library";
-  const token = await renewedToken(url, flags);
   /** @param {Record<string, string>} q */
   const send = async (q) => {
+    // Resolved for each request: a sign-in switched while the question was open is not where the apply goes (Codex).
+    const token = await renewedToken(url, flags);
     const qs = new URLSearchParams("ws" in where ? { kind: "skill", ...q } : q);
     if (typeof flags.as === "string") qs.set("as", flags.as);
     if ("from" in src && src.from) qs.set("from", src.from);
