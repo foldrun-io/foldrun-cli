@@ -323,6 +323,12 @@ test("codex:<name> takes the first real skill folder of that name, as the list d
   fs.symlinkSync(path.join(h, ".claude"), path.join(h3, ".claude"));
   assert.deepEqual(listSkillHome("claude", env(h3), h3), []);
   await assert.rejects(skillSource("claude:notes", { env: env(h3), home: h3 }), /or the folder it is in is a link/);
+  // A link further up, under the home folder: $CODEX_HOME at ~/dots/codex where ~/dots is a link.
+  const h4 = fs.mkdtempSync(path.join(tmp, "home-"));
+  fs.symlinkSync(h, path.join(h4, "dots"));
+  const e4 = { HOME: h4, CODEX_HOME: path.join(h4, "dots", ".codex") } as NodeJS.ProcessEnv;
+  assert.equal(listSkillHome("codex", e4, h4).some((x) => x.root.startsWith(path.join(h4, "dots"))), false);
+  await assert.rejects(skillSource("codex:review", { env: e4, home: h4 }), /is a link/);
 });
 
 test("an answer that is no skill review is refused before anything is shown or applied; the platform's refusal is said and nothing asked", async () => {
@@ -357,6 +363,7 @@ test("an overwrite shows the files it keeps; a refusal exits 1 with --json --dry
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--dry-run");
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /kept \(1\)[\s\S]*skills\/pdf-tidy\/old\.sh/);
+  assert.match(r.out, /replaced \(1\)[\s\S]*~ skills\/pdf-tidy\/SKILL\.md/);
   s.close();
   const no = review({ installable: false, refusal: "skills/pdf-tidy/x.bin is already there and would be kept, but cannot be reviewed — remove it, or import under a new name (as)" });
   const s2 = await serve({ "POST /v1/workspaces/desk/import": () => no });

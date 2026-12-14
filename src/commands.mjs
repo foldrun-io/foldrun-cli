@@ -18705,6 +18705,11 @@ async function skillImportRun(url, flags, where, src, io) {
     console.log(`  ${c.bold("files")} ${c.dim(`(${files.length}) · ${add.length} new · ${over.length ? c.amber(`${over.length} would be replaced`) : "0 replaced"}`)}`);
     for (const f of files.slice(0, 20)) console.log(`    ${plainText(String(f?.path ?? ""))} ${c.dim(typeof f?.bytes === "number" ? humanBytes(f.bytes) : "")}`);
     if (files.length > 20) console.log(`    ${c.dim(`… ${files.length - 20} more`)}`);
+    // What an overwrite changes is named, every one: a yes covers only what was seen.
+    if (over.length) {
+      console.log(`  ${c.bold("replaced")} ${c.dim(`(${over.length}) — already in the folder with other text${flags.overwrite === true ? "" : "; only with --overwrite"}`)}`);
+      for (const p of over) console.log(`    ${c.amber("~")} ${plainText(String(p))}`);
+    }
     // What an overwrite leaves in the folder: nothing is deleted, so these stay part of the skill.
     if (kept.length) {
       console.log(`  ${c.bold("kept")} ${c.dim(`(${kept.length}) — already in the folder, not in the import; nothing is deleted, so they stay part of the skill`)}`);
@@ -34295,6 +34300,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const found = S.listSkillHome(src.from);
           if (!found.length) {
             say(`no ${src.from === "claude" ? "Claude Code" : "Codex"} skills in ${S.skillRoots(src.from).map((r) => S.tilde(r)).join(" or ")}`);
+            continue;
+          }
+          // No list to pick from where it cannot be seen: the names, to type.
+          if (!process.stdin.isTTY || !process.stdout.isTTY) {
+            const from = src.from;
+            say(`${found.map((x) => `${from}:${plainText(x.name)}`).join(" · ")} — /setup skills import <one of them>`);
             continue;
           }
           const picked = await pickOne({ title: `Import a ${src.from === "claude" ? "Claude Code" : "Codex"} skill`, subtitle: `into ${opts.library ? "your account's library" : `project ${plainText(String(s.ws))}`}`, choices: found.map((x) => ({ v: x.name, name: plainText(x.name), note: plainText(clipCells(x.description, 60)) })) });

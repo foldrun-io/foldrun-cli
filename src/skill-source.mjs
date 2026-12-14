@@ -71,7 +71,7 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
   const found = new Map();
   for (const root of skillRoots(kind, env, home)) {
     // The folder, or the one it is in, a link: never read through it (import its target by path).
-    if (rootState(root) !== "ok") continue;
+    if (rootState(root, home) !== "ok") continue;
     let entries;
     try {
       entries = fs.readdirSync(root);
@@ -117,12 +117,21 @@ export function namesHoldSkill(entries) {
  * link, so nothing is read through one. Null when it is not there.
  * @param {string} root @returns {null | "ok" | "link"}
  */
-function rootState(root) {
+function rootState(root, home = os.homedir()) {
   const st = lstat(root);
   const up = lstat(path.dirname(root));
   if (!st || !up) return null;
   if (st.isSymbolicLink() || up.isSymbolicLink()) return "link";
-  return st.isDirectory() && up.isDirectory() ? "ok" : null;
+  if (!st.isDirectory() || !up.isDirectory()) return null;
+  // Every folder between the home folder (or, for a configured folder elsewhere, the folder it is in) and the
+  // skills folder is a real one: the real path is the path as written below that base.
+  const base = root.startsWith(home + path.sep) ? home : path.dirname(path.dirname(root));
+  try {
+    if (fs.realpathSync(root) !== path.join(fs.realpathSync(base), path.relative(base, root))) return "link";
+  } catch {
+    return null;
+  }
+  return "ok";
 }
 
 /** The names in a .zip, read from its central directory alone — nothing is
@@ -197,7 +206,7 @@ export async function skillSource(spec, o = {}) {
     /** @type {string | null} */
     let problem = null;
     for (const root of skillRoots(from, env, home)) {
-      const state = rootState(root);
+      const state = rootState(root, home);
       if (state === "link") {
         problem ??= `${tilde(root, home)} or the folder it is in is a link — foldrun never reads skills through a link; import the folder by its own path`;
         continue;
