@@ -1830,9 +1830,12 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
       if (on === "run.before") continue;
       // The platform's hooks (core platform-hooks.ts) are named where their
       // event is decided: a deploy is a project's as a whole, so deploy.*
-      // named on a flow or an agent is never asked.
+      // named on a flow or an agent is never asked. notify.before reads the
+      // flow a message is about, or the agent of a direct run, never an
+      // agent's part in a flow (core askNotifyBefore).
       if (on in PLATFORM_HOOK) {
         if (on.startsWith("deploy.") && where !== "AGENTS.md" && where !== "account AGENTS.md") note("warn", where, `hooks: [${n}] — ${n} is a ${on} hook; a deploy is the project's as a whole, so it is asked only when named in AGENTS.md — here it never runs`);
+        if (on === "notify.before" && where.startsWith("agents/")) note("warn", where, `hooks: [${n}] — ${n} is a notify.before hook; on an agent it is asked only for messages about this agent's own runs, never when it works in a flow — name it in the flow's hooks: or AGENTS.md for those`);
         continue;
       }
       if (door && on !== "webhook.before") note("error", where, `hooks: [${n}] — ${n} is on: ${on}, an agent's hook; a flow's hooks: are webhook.before hooks (on: webhook.before), run at its webhook before any run, or start hooks (on: run.before), asked before a new run`);
@@ -15811,7 +15814,7 @@ const PLATFORM_HOOK = {
     when: "before an alert or a notify: message leaves, by webhook or email",
     gets: "what: { account, project, kind: run | alert, status, channel: webhook | email, to, run_id, flow, body, test }\n//        to is the webhook's host or the email address; body is what would be sent",
     answers: "//   {}                              it is sent as it is\n//   { body: { … } }                 it is sent with this body instead\n//   { refuse: \"why\" }               it is not sent\n// A throw or a timeout: it is not sent.",
-    where: "in AGENTS.md, or a flow's frontmatter",
+    where: "in AGENTS.md, or a flow's frontmatter (an agent's is asked only for its own runs)",
   },
   "deploy.before": {
     when: "before a deploy, import or restore replaces the project's files; the copy live now decides",

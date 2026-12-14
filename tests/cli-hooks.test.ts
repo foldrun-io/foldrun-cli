@@ -299,6 +299,10 @@ test("the platform's hooks: add scaffolds each contract; test runs it in the eng
   const check = await run(root, "check");
   assert.match(check.out, /deploy-before is a deploy\.before hook; a deploy is the project's as a whole/);
   assert.doesNotMatch(check.out, /approval-before|notify-before|secret-before|network-before|deploy-after/);
+  // notify.before on an agent: asked for that agent's own runs only (core askNotifyBefore reads the run's target), never for its work in a flow.
+  fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: Does a thing.\nhooks: [notify-before]\n---\n\nYou do it.\n");
+  const agentNotify = await run(root, "check");
+  assert.match(agentNotify.out, /notify-before is a notify\.before hook; on an agent it is asked only for messages about this agent's own runs/);
 });
 
 test("a deploy here asks the live copy's deploy.before hook, and its refusal stops it (core deployProject)", async () => {
