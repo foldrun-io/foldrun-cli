@@ -510,8 +510,10 @@ async function sourceOf(spec, o) {
     })();
     const proj = ["AGENTS.md", "project.md"].some((n) => top.includes(n)) || (top.includes("workspaces") && lstat(path.join(abs, "workspaces"))?.isDirectory()) ||
       ["agents", "flows"].some((d) => {
+        // Never read through a link: only a real folder is looked in, and only a real agent folder (Codex).
+        if (!lstat(path.join(abs, d))?.isDirectory()) return false;
         try {
-          return fs.readdirSync(path.join(abs, d)).some((n) => (d === "agents" ? lstat(path.join(abs, d, n, "agent.md"))?.isFile() : /\.md$/.test(n)));
+          return fs.readdirSync(path.join(abs, d)).some((n) => (d === "agents" ? lstat(path.join(abs, d, n))?.isDirectory() && lstat(path.join(abs, d, n, "agent.md"))?.isFile() : /\.md$/.test(n)));
         } catch {
           return false;
         }
