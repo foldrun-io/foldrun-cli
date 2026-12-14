@@ -2322,7 +2322,35 @@ folder, then report the verdict in one sentence.
 | `name` | defaults to the folder's name |
 | `description` | **required**: what it does and when to use it. A skill without one is never loaded, because the model chooses skills by their descriptions |
 | `when` | run tags: the skill is loaded only on runs carrying one of them |
-| `license`, `compatibility`, `metadata`, `allowed-tools` | the Agent Skills format's optional fields. Accepted and carried, not read by foldrun |
+| `license`, `compatibility`, `metadata` | the Agent Skills format's optional fields. Accepted and carried, not read by foldrun |
+| `disable-model-invocation` | Claude Code's: `true` means only a person starts the skill (`/<skill>` in koder). It is never offered to a model, not even one whose `skills:` names it |
+| `user-invocable` | Claude Code's: `false` means only the model starts it; koder leaves it out of the `/` list. Both together leave nobody to start it, and `foldrun check` says so |
+| `when_to_use` | Claude Code's: more on when to use it. It is added to the description the model chooses by |
+| `argument-hint` | Claude Code's: the hint koder shows while you type `/<skill>` |
+
+Flags read as Claude Code reads them: `true`/`false`, `yes`/`no`, `on`/`off`,
+`1`/`0`. A Codex skill keeps these in `agents/openai.yaml` beside its
+`SKILL.md`, and foldrun reads that too:
+
+```yaml
+interface:
+  display_name: "Weather"            # the skill's label
+policy:
+  allow_implicit_invocation: false   # only a person starts it
+```
+
+A policy foldrun cannot read (YAML that does not parse, a value that is not
+true or false, a file over 64 KiB) is ignored, so only `SKILL.md`'s own
+settings decide, and `foldrun check` says so on the `openai.yaml`.
+
+Claude Code has more skill fields, which a skill copied from it may carry:
+`allowed-tools`, `disallowed-tools`, `model`, `effort`, `context`, `agent`,
+`background`, `hooks`, `paths`, `shell` and `arguments`. The skill still
+loads, and these do nothing in it here: in foldrun the agent decides its
+model (`model:`, `effort:`), its tools (`tools:`, `disallowedTools:`), its
+sub-agents (`subagents:`, instead of `context: fork`) and its hooks
+(`hooks:`). `foldrun check` notes each one with where its setting lives
+([skill/portability](checks#skill-portability)).
 
 Only names and descriptions sit in context; the agent reads the full file when
 a task matches. So an agent can carry many skills for a few tokens each — which
