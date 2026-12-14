@@ -661,6 +661,9 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesLookLikeSkill(e("pkg/foldrun-package.json", "pkg/agents/a.md", "tidy/SKILL.md", "tidy/.env")), true);
   assert.equal(namesLookLikeSkill(e("pkg/foldrun-package.json", "pkg/skills/x/SKILL.md", "pkg/skills/x/.env")), false);
   assert.equal(namesLookLikeSkill(e("tidy/skill.md", "tidy/.env")), true);
+  assert.equal(namesLookLikeSkill(e("skill.md", "run.sh", ".git/config")), true);
+  assert.equal(namesLookLikeSkill(e("skills/foldrun-package.json", "skills/tidy/SKILL.md", "skills/tidy/.env")), true);
+  assert.equal(namesHoldSkill(e("pkg/foldrun-package.json", "pkg/SKILL.md")), false);
 });
 
 test("an archive is sent rebuilt from the files the skill reader takes out of it (Codex)", async () => {

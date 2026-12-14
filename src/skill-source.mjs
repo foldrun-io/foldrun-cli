@@ -158,6 +158,17 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
 /** `~/x` for a path under the home folder. @param {string} p @param {string} [home] */
 export const tilde = (p, home = os.homedir()) => (p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p);
 
+/** Where core's package reader (readPackage) finds a manifest: at the top, or in the archive's one top folder
+ *  when everything is in it and that folder is not one of a project's own (agents, skills, memory …). Nowhere
+ *  else is a zip a package. @param {string[]} names */
+function namesHoldManifest(names) {
+  if (names.includes("foldrun-package.json")) return true;
+  const tops = new Set(names.map((p) => p.split("/")[0]));
+  const [top] = [...tops];
+  const own = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state"];
+  return tops.size === 1 && !!top && names.every((p) => p.includes("/")) && !own.includes(top) && names.includes(`${top}/foldrun-package.json`);
+}
+
 /** A `.zip` holding one skill, by its names alone: SKILL.md at the top, or in
  *  its one top folder, and no package manifest. Anything else is a package.
  *  @param {Array<{ path: string }>} entries */
@@ -170,12 +181,12 @@ export function namesHoldSkill(entries) {
     .filter((p) => !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p) && !p.split("/").some((c) => c.toLowerCase() === ".git"))
     .map((p) => p.split("/").filter((x) => x !== "" && x !== ".").join("/"))
     .filter(Boolean);
-  if (!names.length || names.includes("foldrun-package.json")) return false;
+  if (!names.length || namesHoldManifest(names)) return false;
   if (names.includes("SKILL.md")) return true;
   const tops = new Set(names.map((p) => (p.includes("/") ? p.split("/")[0] : "")));
   const [top] = [...tops];
   // A package zipped by hand inside one folder keeps its manifest there: still a package.
-  return tops.size === 1 && !!top && names.includes(`${top}/SKILL.md`) && !names.includes(`${top}/foldrun-package.json`);
+  return tops.size === 1 && !!top && names.includes(`${top}/SKILL.md`);
 }
 
 /**
@@ -188,10 +199,10 @@ export function namesLookLikeSkill(entries) {
     .filter((e) => !e.path.endsWith("/"))
     .map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"))
     .filter((p) => p && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p));
-  // A manifest makes it a package only where core's package reader finds one: at the top, or in the archive's
-  // one top folder (Codex) — not beside a skill's folder in another.
-  const tops = new Set(names.map((p) => p.split("/")[0]));
-  if (names.includes("foldrun-package.json") || (tops.size === 1 && names.some((p) => /^[^/]+\/foldrun-package\.json$/.test(p)))) return false;
+  // A manifest makes it a package only where core's package reader finds one (Codex).
+  if (namesHoldManifest(names)) return false;
+  // A skill.md at the top in another casing: not a skill as written, and not to be sent as a package either.
+  if (names.some((p) => /^skill\.md$/i.test(p))) return true;
   // Any casing of SKILL.md (a skill written on a case-blind disk): refused here rather than sent as a package (Codex).
   if (names.some((p) => /^[^/]+\/skill\.md$/i.test(p))) return true;
   // A skill deeper down with a .env anywhere (Codex): sent as a package, the .env would leave this computer before
