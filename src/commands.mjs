@@ -18663,14 +18663,17 @@ async function skillImportRun(url, flags, where, src, io) {
   if (json && flags.yes !== true && flags["dry-run"] !== true) throw new Error("--json asks nothing: add --yes to install, or --dry-run for the review alone");
   const hint = io.hint ?? ((/** @type {"as" | "overwrite"} */ w) => (w === "as" ? "--as <name>" : "--overwrite"));
   const into = "ws" in where ? `project ${where.ws}` : "the library";
-  const route = "ws" in where ? `/v1/workspaces/${enc(where.ws)}/import` : "/v1/library/skills/import";
   const token = await renewedToken(url, flags);
   /** @param {Record<string, string>} q */
   const send = async (q) => {
     const qs = new URLSearchParams("ws" in where ? { kind: "skill", ...q } : q);
     if (typeof flags.as === "string") qs.set("as", flags.as);
     if ("from" in src && src.from) qs.set("from", src.from);
-    const res = await remoteFetch(url, `${route}?${qs}`, { method: "POST", body: bytes, headers: { "content-type": "application/zip" } }, { token, seconds: timeoutSeconds(flags) });
+    // One call per route, each written out: what the dashboard's coverage scan reads (surface-coverage).
+    const init = { method: "POST", body: bytes, headers: { "content-type": "application/zip" } };
+    const res = "ws" in where
+      ? await remoteFetch(url, `/v1/workspaces/${enc(where.ws)}/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) })
+      : await remoteFetch(url, `/v1/library/skills/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) });
     const text = await res.text();
     /** @type {any} */
     let body = {};
