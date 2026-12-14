@@ -133,10 +133,23 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   fs.writeFileSync(path.join(tmp, "notes", "SKILL.md"), "x");
   await assert.rejects(skillSource("linked-parent/../notes", o), /goes back up out of a link/);
   await assert.rejects(skillSource("missing/../notes", o), /not a folder here/);
+  // A package reached through a link is imported as it always was (a "latest.zip" link to an export).
+  const pkgDir = fs.mkdtempSync(path.join(tmp, "pkg-"));
+  fs.writeFileSync(path.join(pkgDir, "export.zip"), makeZip([{ path: "foldrun-package.json", data: Buffer.from("{}") }]));
+  fs.symlinkSync(path.join(pkgDir, "export.zip"), path.join(pkgDir, "latest.zip"));
+  const viaPkg = await skillSource(path.join(pkgDir, "latest.zip"), o);
+  assert.equal(viaPkg.kind, "package");
+  assert.equal((viaPkg as { bytes: Buffer }).bytes.subarray(0, 2).toString(), "PK");
+  fs.symlinkSync(pkgDir, path.join(tmp, "pkg-link"));
+  assert.equal((await skillSource("pkg-link/export.zip", o)).kind, "package");
+  // …but a .skill or a skill zip through one is not.
+  fs.writeFileSync(path.join(pkgDir, "s.zip"), makeZip([{ path: "SKILL.md", data: Buffer.from("x") }]));
+  await assert.rejects(skillSource("pkg-link/s.zip", o), /a folder on the way to .* is a link/);
   // A package is said without being read where only a skill is wanted.
   fs.writeFileSync(zip, makeZip([{ path: "foldrun-package.json", data: Buffer.from("{}") }]));
   assert.deepEqual(await skillSource(zip, { ...o, skillOnly: true }), { kind: "package", file: zip, bytes: null });
-  // A file that is a link is refused, never read through.
+  // A skill file that is a link is refused, never read through.
+  fs.writeFileSync(zip, makeZip([{ path: "SKILL.md", data: Buffer.from("x") }]));
   fs.symlinkSync(zip, path.join(tmp, "via-link.zip"));
   await assert.rejects(skillSource(path.join(tmp, "via-link.zip"), o), /is a link/);
 });

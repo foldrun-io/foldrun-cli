@@ -404,6 +404,8 @@ async function sourceOf(spec, o) {
   }
   // `link/..` is the link target's parent to the system, but path.resolve would drop both: a `..` after a
   // link is refused before anything is normalised, so the folder read is the one named.
+  /** Why this path reaches through a link, if it does: a skill is never read so; a package still is (below). */
+  let linked = "";
   {
     // After the root (a drive or UNC share on Windows), by this system's separators.
     const root = path.isAbsolute(spec) ? path.parse(spec).root : "";
@@ -415,18 +417,25 @@ async function sourceOf(spec, o) {
       if (part === ".." && parts.slice(0, i).some((x) => x && x !== "." && x !== "..")) {
         // Back up out of a real folder only: not a link, not a file, not something that is not there.
         const here = lstat(at);
-        if (here?.isSymbolicLink()) throw new Error(`${spec} goes back up out of a link — name the real path`);
+        if (here?.isSymbolicLink()) {
+          linked ||= `${spec} goes back up out of a link — name the real path`;
+          break;
+        }
         if (!here?.isDirectory()) throw new Error(`${spec} goes back up out of ${path.basename(at)}, which is not a folder here — name the real path`);
       }
       at = part === ".." ? path.dirname(at) : path.join(at, part);
     }
   }
   const abs = path.resolve(cwd, spec);
-  const st = lstat(abs);
-  if (!st) throw new Error(`${spec} does not exist — a skill folder, a .skill or .zip, claude:<name> or codex:<name>`);
-  if (st.isSymbolicLink()) throw new Error(`${spec} is a link — name the folder or file it points at`);
+  const st = linked ? null : lstat(abs);
+  if (!linked && !st) throw new Error(`${spec} does not exist — a skill folder, a .skill or .zip, claude:<name> or codex:<name>`);
+  if (!linked && st?.isSymbolicLink()) linked = `${spec} is a link — name the folder or file it points at`;
   // No folder on the way to it is a link either, from the top (the system's own /tmp → /private/tmp aside).
-  if (linkAnywhere(abs)) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
+  if (!linked && linkAnywhere(abs)) linked = `a folder on the way to ${spec} is a link — name the real path`;
+  // Through a link: a package is imported as it always was (the system follows the path as written); a skill
+  // or a folder is refused.
+  if (linked) return linkedPackage(path.isAbsolute(spec) ? spec : `${cwd}${path.sep}${spec}`, spec, linked, o);
+  if (!st) throw new Error(`${spec} does not exist`);
   if (st.isDirectory()) {
     if (!lstat(path.join(abs, "SKILL.md"))?.isFile()) throw new Error(`${spec} has no SKILL.md — a skill is a folder with a SKILL.md (a package to import is a .zip)`);
     const seen = checkedIdentity(abs);
@@ -458,6 +467,37 @@ async function sourceOf(spec, o) {
     const again = skillFile || namesHoldSkill(zipEntryNames(bytes) ?? []);
     if (bytes.length !== size || again !== isSkill) throw new Error(`${spec} changed while it was read — run the import again`);
     return isSkill ? { kind: "archive", file: abs, label: spec, bytes } : { kind: "package", file: abs, bytes };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * A path that reaches through a link: read as the system follows it, for a package only (as `foldrun import`
+ * always read one); a skill, a .skill or a folder so reached is refused with `why`.
+ * @param {string} raw the path as written, for the system to resolve @param {string} spec @param {string} why
+ * @param {{ skillOnly?: boolean }} o
+ * @returns {{ kind: "package", file: string, bytes: Buffer | null }}
+ */
+function linkedPackage(raw, spec, why, o) {
+  let fd;
+  try {
+    fd = fs.openSync(raw, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+  } catch {
+    // Not a file it can open (a folder, nothing there): why the path was not taken as it stands.
+    throw new Error(why);
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (st.isDirectory()) throw new Error(why);
+    if (!st.isFile()) throw new Error(`${spec} is not a file or a folder`);
+    const size = st.size;
+    if (/\.skill$/i.test(raw) || namesHoldSkill(namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? [])) throw new Error(why);
+    if (o.skillOnly) return { kind: "package", file: raw, bytes: null };
+    if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
+    const bytes = readAt(fd, 0, size);
+    if (bytes.length !== size || namesHoldSkill(zipEntryNames(bytes) ?? [])) throw new Error(`${spec} changed while it was read — run the import again`);
+    return { kind: "package", file: raw, bytes };
   } finally {
     fs.closeSync(fd);
   }
