@@ -10,6 +10,29 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { insideFolder, KODER_LOGO } from "./code-session.mjs";
 import { DEPLOY_GUIDE, deployPointer } from "./code-deploy.mjs";
+import { createRequire } from "node:module";
+
+/** Core's skill reader (YAML, gray-matter), loaded only when a folder has a
+ *  skill: a session with none starts without it (FOL-265's light start).
+ *  @returns {typeof import("@foldrun/core/skill-fields")} */
+let skillFieldsMod = /** @type {any} */ (undefined);
+const skillFields = () => {
+  if (skillFieldsMod === undefined) {
+    try {
+      skillFieldsMod = createRequire(import.meta.url)("@foldrun/core/skill-fields");
+    } catch {
+      // Node 22.0–22.11 cannot require an ES module without a flag, and
+      // preloadSkillReader (an import()) did not run first: no reader, and
+      // folderSkills leaves out a skill whose settings it cannot read. Tried
+      // again next time, in case the preload has since filled it.
+      return null;
+    }
+  }
+  return skillFieldsMod;
+};
+/** Who may start a skill, by its `invoke` (core skill-fields): no YAML needed. */
+const modelMay = (/** @type {string | undefined} */ invoke) => invoke === undefined || invoke === "both" || invoke === "model";
+const personMay = (/** @type {string | undefined} */ invoke) => invoke === undefined || invoke === "both" || invoke === "person";
 
 /** The instruction files a folder may hold, in the order they are read. */
 export const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md", path.join(".claude", "CLAUDE.md"), "CLAUDE.local.md"];
@@ -183,18 +206,45 @@ function entries(/** @type {string} */ folder) {
  * The skills of a folder: `<skills dir>/<name>/SKILL.md`, in the folder and
  * every folder above it up to the repository's top, plus each foldrun
  * project's own (`workspaces/<project>/skills`). The nearest of a name wins.
- * @returns {Array<{ name: string, description: string, file: string }>}
+ * `invoke` says who may start it (core skill-fields: Claude Code's
+ * `disable-model-invocation` / `user-invocable`, Codex's agents/openai.yaml
+ * policy); `hint` is Claude Code's `argument-hint` (FOL-799).
+ * @returns {Array<SkillEntry>}
  */
-export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?: string }} */ opts = {}) {
-  const folders = foldersDown(dir);
-  const top = /** @type {string} */ (folders[0]);
-  /** @type {Map<string, { name: string, description: string, file: string }>} */
-  const found = new Map();
+/** @typedef {{ name: string, description: string, file: string, invoke: import("@foldrun/core/skill-fields").SkillInvoke, hint?: string, label?: string }} SkillEntry */
+
+/** Every folder a skill of `dir` may sit in, nearest last. */
+function skillRoots(/** @type {string[]} */ folders) {
   const roots = [];
   for (const folder of [...folders].reverse()) {
     for (const d of SKILL_DIRS) roots.push(path.join(folder, d));
     for (const ws of entries(path.join(folder, "workspaces"))) if (ws.isDirectory()) roots.push(path.join(folder, "workspaces", ws.name, "skills"));
   }
+  return roots;
+}
+
+/**
+ * Load core's skill reader ahead of folderSkills when the folder has a
+ * skills folder at all: an `import()`, so it works on every Node 22 (one
+ * before 22.12 cannot require an ES module), and a folder without skills
+ * never loads it (FOL-265's light start).
+ */
+export async function preloadSkillReader(/** @type {string} */ dir) {
+  if (skillFieldsMod) return;
+  if (!skillRoots(foldersDown(dir)).some((r) => fs.existsSync(r))) return;
+  try {
+    skillFieldsMod = await import("@foldrun/core/skill-fields");
+  } catch {
+    /* folderSkills tries again, and leaves out what it cannot read */
+  }
+}
+
+export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?: string }} */ opts = {}) {
+  const folders = foldersDown(dir);
+  const top = /** @type {string} */ (folders[0]);
+  /** @type {Map<string, SkillEntry>} */
+  const found = new Map();
+  const roots = skillRoots(folders);
   for (const root of roots) {
     for (const e of entries(root)) {
       if (found.size >= MAX_SKILLS) break;
@@ -203,9 +253,21 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
       if (!file) continue;
       const text = readInside(top, file, 8_000) ?? "";
       const { data, body } = frontmatterLines(text);
+      // Who may start it is read as the runner reads the header (core's
+      // lenient read: a `# comment` after a flag, an unquoted colon). One
+      // that opens and does not close inside what was read, or that the
+      // runner cannot read at all, is left out, never offered as open to all;
+      // so is every skill with a header when the reader cannot load (FOL-799).
+      const sf = skillFields();
+      const front = sf ? sf.readSkillFront(text) : null;
+      if (front ? front.cut || front.failed : /^\uFEFF?---/.test(text) || fs.existsSync(path.join(path.dirname(file), "agents", "openai.yaml"))) continue;
+      const yaml = front?.data ?? {};
       const name = String(data.name || e.name).toLowerCase().replace(/\s+/g, "-");
       if (!NAME.test(name) || found.has(name)) continue;
-      const description = oneLine(data.description || body.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "", 300);
+      const description = oneLine((sf ? sf.skillChooseText(yaml) : "") || data.description || body.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "", 300);
+      // A Codex sidecar, read by core as the runner reads it: a regular file
+      // inside the skill's folder, no link, no FIFO, at most 64 KiB.
+      const codex = sf ? sf.readCodexSkillDir(path.dirname(file)) : {};
       // From the repository's top (how a skill is known), or — for an agent
       // whose working folder is `relativeTo` — as that folder reads it.
       let from = top;
@@ -216,7 +278,16 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
           from = path.resolve(opts.relativeTo);
         }
       }
-      found.set(name, { name, description, file: path.relative(from, file) });
+      found.set(name, {
+        name,
+        description,
+        file: path.relative(from, file),
+        invoke: sf ? sf.skillInvoke(yaml, codex) : "both",
+        // `argument-hint: [issue-number]` (Claude Code's own example) is a
+        // list to YAML: shown as written; a quoted one with a comment, as its value.
+        ...(typeof yaml["argument-hint"] === "string" && yaml["argument-hint"].trim() ? { hint: oneLine(yaml["argument-hint"], 60) } : Array.isArray(yaml["argument-hint"]) && data["argument-hint"] ? { hint: oneLine(data["argument-hint"], 60) } : {}),
+        ...(codex.displayName ? { label: oneLine(codex.displayName, 60) } : {}),
+      });
     }
   }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -287,13 +358,21 @@ export function expandCommand(/** @type {string} */ body, /** @type {string} */ 
   return (has || !typed ? out : `${out}\n\n${typed}`).trim();
 }
 
+/** Whether the model is offered this skill. */
+export const modelSkill = (/** @type {{ invoke?: string }} */ k) => modelMay(k.invoke);
+
+/** Whether a person may start this skill by name (`/<skill>`). */
+export const personSkill = (/** @type {{ invoke?: string }} */ k) => personMay(k.invoke);
+
 /** A skill as the message that uses it. */
 export function skillMessage(/** @type {{ name: string, file: string }} */ skill, /** @type {string} */ body, /** @type {string} */ args) {
   return [`Use this folder's skill "${skill.name}" (${skill.file}) — follow it exactly:`, "", body, "", args.trim() ? `What to do with it: ${args.trim()}` : "Do what the skill is for now."].join("\n");
 }
 
 /** The skills, as the list the agent is given: a name, when to use it, where to read it. */
-export function skillsNote(/** @type {Array<{ name: string, description: string, file: string }>} */ skills) {
+export function skillsNote(/** @type {Array<{ name: string, description: string, file: string, invoke?: string }>} */ all) {
+  // A skill only a person may start is never in the model's list (FOL-799).
+  const skills = all.filter((k) => modelMay(k.invoke));
   if (!skills.length) return "";
   return [
     "Skills in this folder — a skill is a written procedure. When a task matches one, read its file with the Read tool first and follow it; do not guess what it says:",
@@ -396,7 +475,9 @@ export function cloudBrief(dir, sent) {
   // Paths only: the copy holds the files as they were approved, and the
   // agent reads names and descriptions there — nothing read from disk after
   // the yes rides in the message (Codex).
-  const skills = /** @type {string[]} */ (folderSkills(dir).map((k) => inCopy(k.file)).filter(Boolean));
+  // A skill only a person may start is not offered to the cloud's model
+  // either (FOL-799).
+  const skills = /** @type {string[]} */ (folderSkills(dir).filter(modelSkill).map((k) => inCopy(k.file)).filter(Boolean));
   // A folder with neither gets no note: its message goes as typed.
   if (!files.length && !skills.length) return "";
   return [

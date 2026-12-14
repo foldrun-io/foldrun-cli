@@ -1745,7 +1745,7 @@ test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background
     // What ran on inside the sandbox is ended before the server starts: nothing changes what it runs unasked.
     assert.match(result(1), /ended 1 process group commands inside the sandbox had left running[\s\S]*job o1 is running/);
     assert.equal(fs.readFileSync(path.join(d, "live.txt"), "utf8"), "while-live\n");
-    assert.match(result(3), /no background job o1 in this step/, "Bash's jobs are not the outside ones, even when let through");
+    assert.match(result(3), /no background job o1 for this agent/, "Bash's jobs are not the outside ones, even when let through");
     assert.match(result(5), /srv-hi/, "the wait read it, unasked");
     assert.doesNotMatch(result(5), /srv-sneak/);
     t.send("/quit\r");

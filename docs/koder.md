@@ -528,7 +528,9 @@ What `/model`'s list of models (**Model…**) shows, and what it checks.
   `.agents/skills/`, `skills/`, `library/skills/` or a project's own
   `workspaces/<project>/skills/`. The agent is given each skill's name and
   description and reads the file when a task matches; `/<skill>` asks for
-  one by name.
+  one by name. A skill with `disable-model-invocation: true` (or Codex's
+  `allow_implicit_invocation: false`) is only started by `/<skill>`; one with
+  `user-invocable: false` is left out of the `/` list.
 - **Commands**: `.claude/commands/<name>.md` is `/<name>` (a file in a
   subfolder is `/<folder>:<name>`); optional frontmatter `description:` and
   `argument-hint:` show in the list.
