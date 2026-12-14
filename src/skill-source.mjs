@@ -97,7 +97,13 @@ export const tilde = (p, home = os.homedir()) => (p === home || p.startsWith(hom
  *  its one top folder, and no package manifest. Anything else is a package.
  *  @param {Array<{ path: string }>} entries */
 export function namesHoldSkill(entries) {
-  const names = entries.map((e) => e.path).filter((p) => !p.endsWith("/"));
+  // As core's unzip reads them: folders and macOS's own __MACOSX/ and .DS_Store left out, `\` as `/`, `.` and
+  // empty parts dropped — so the kind is told from the names the skill reader will see.
+  const names = entries
+    .map((e) => e.path.replaceAll("\\", "/"))
+    .filter((p) => !p.endsWith("/") && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p))
+    .map((p) => p.split("/").filter((x) => x !== "" && x !== ".").join("/"))
+    .filter(Boolean);
   if (!names.length || names.includes("foldrun-package.json")) return false;
   if (names.includes("SKILL.md")) return true;
   const tops = new Set(names.map((p) => (p.includes("/") ? p.split("/")[0] : "")));

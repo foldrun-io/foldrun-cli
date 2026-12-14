@@ -112,6 +112,8 @@ test("names that hold a skill: SKILL.md at the top or in the one top folder", ()
   assert.equal(namesHoldSkill([{ path: "a/" }, { path: "a/SKILL.md" }, { path: "a/x.py" }]), true);
   assert.equal(namesHoldSkill([{ path: "a/SKILL.md" }, { path: "b/x" }]), false);
   assert.equal(namesHoldSkill([{ path: "agents/w/agent.md" }]), false);
+  // A Finder zip: its __MACOSX/ tree and ./ are not what the skill reader sees.
+  assert.equal(namesHoldSkill([{ path: "./notes/SKILL.md" }, { path: "__MACOSX/notes/._SKILL.md" }, { path: "notes/.DS_Store" }]), true);
 });
 
 test("a folder is read without following a link inside it, and zipped under its own name", async () => {
@@ -206,6 +208,9 @@ test("a 422 blocked at apply lists the findings; a 409 stale says run again", as
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /opens a shell to another machine/);
   assert.match(r.out, /refused/);
+  const asJson = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--json");
+  assert.equal(asJson.code, 1, asJson.out);
+  assert.equal(JSON.parse(asJson.out.slice(asJson.out.indexOf("{"), asJson.out.lastIndexOf("}") + 1)).findings[0].rule, "skill/reverse-shell");
   answer = failing(409, { code: "stale" });
   const again = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   s.close();

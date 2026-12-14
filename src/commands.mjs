@@ -18657,8 +18657,10 @@ async function skillImportRun(url, flags, where, src, io) {
     if (res.status === 409 && code === "clash") msg = `a skill of that name is already in ${into} — ${hint("as")} imports it under another name, ${hint("overwrite")} replaces it (History can restore it)`;
     else if (res.status === 409 && code === "stale") msg = "the skill or where it goes changed since the review — nothing was written; run the import again to review it as it is now";
     else if (res.status === 422 && code === "blocked") {
-      if (!json && Array.isArray(body.findings)) showSkillFindings(body.findings.filter((/** @type {any} */ f) => f?.level === "block"));
-      msg = "refused — the skill has findings that cannot be installed (above); nothing was written";
+      // --json: the refusal itself on stdout, the rule and the file with it, for a script to read.
+      if (json) console.log(JSON.stringify(body, null, 2));
+      else if (Array.isArray(body.findings)) showSkillFindings(body.findings.filter((/** @type {any} */ f) => f?.level === "block"));
+      msg = `refused — the skill has findings that cannot be installed (${json ? "the JSON above" : "above"}); nothing was written`;
     } else if (res.status === 400 && code === "bad-archive") msg = `${src.label} cannot be imported${said ? `: ${said}` : ""}`;
     else msg = `${said || `import → HTTP ${res.status}`}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 404 ? " — this platform may not import skills yet (foldrun update, or a newer platform)" : ""}`;
     throw new HttpError(msg, res.status, body);
@@ -34308,10 +34310,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           asks: async (q) => /^y(es)?$/i.test((await promptVisible(`  ${q}`)).trim()),
           hint: (w) => (w === "as" ? "as <name>" : "overwrite"),
         });
-        // Into this folder's project: the skills list is read again, so a skill the folder now has shows.
+        // Into this folder's project: the skills list is read again, so a skill the folder now has shows. The
+        // import wrote to the project on the platform, not to these files: said, so nobody types /<skill> for it here.
         if (code === 0 && !opts.library) {
           readOwn();
           prompt.slash = suggestions();
+          say(`it is in project ${plainText(String(s.ws))} on the platform — the project's agents and flows can use it now; this folder's own skills (/setup skills) are the files here, so it is not one of them until it is in this folder too`);
         }
       } catch (err) {
         say(explain(err));

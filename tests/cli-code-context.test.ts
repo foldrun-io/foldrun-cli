@@ -641,6 +641,7 @@ test("on a terminal: /setup skills import claude:<name> shows the review, asks, 
     at = await t.until(/Install pdf-tidy into project desk — 1 finding above needs your OK\? \[y\/N\]/, at);
     await t.type("y\r");
     at = await t.until(/pdf-tidy installed in project desk/, at);
+    at = await t.until(/on the platform — the project's agents and flows can use it now/, at);
     at = await t.until(/desk ❯ /, at);
     const posts = s.seen.filter((x) => x.method === "POST" && x.url === `${WS}/import`);
     assert.equal(posts.length, 2);
