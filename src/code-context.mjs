@@ -288,8 +288,8 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
         ...(typeof yaml["argument-hint"] === "string" && yaml["argument-hint"].trim() ? { hint: oneLine(yaml["argument-hint"], 60) } : Array.isArray(yaml["argument-hint"]) && data["argument-hint"] ? { hint: oneLine(data["argument-hint"], 60) } : {}),
         ...(codex.displayName ? { label: oneLine(codex.displayName, 60) } : {}),
         // For `/<skill> …` (FOL-799): the names its words take, the tools it turns off for that turn, its folder.
-        args: sf ? sf.skillArgNames(yaml) : [],
-        limit: sf ? sf.skillToolLimit(yaml) : { tools: [], patterns: [] },
+        args: sf?.skillArgNames ? sf.skillArgNames(yaml) : [],
+        limit: sf?.skillToolLimit ? sf.skillToolLimit(yaml) : { tools: [], patterns: [] },
         dir: path.dirname(file),
       });
     }
@@ -373,7 +373,7 @@ export function skillMessage(/** @type {{ name: string, file: string, args?: str
   const sf = skillFields();
   // What follows `/<skill>` filled in as Claude Code fills it ($ARGUMENTS, $0, $name, ${CLAUDE_SKILL_DIR}), and
   // added as `ARGUMENTS: …` when nothing in the skill takes it (FOL-799).
-  if (sf) {
+  if (sf?.expandSkillBody) {
     const filled = sf.expandSkillBody(body, args, { names: skill.args ?? [], ...(skill.dir ? { skillDir: skill.dir } : {}), ...(ctx.projectDir ? { projectDir: ctx.projectDir } : {}), ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}) });
     return [`Use this folder's skill "${skill.name}" (${skill.file}) — follow it exactly:`, "", filled, ...(args.trim() ? [] : ["", "Do what the skill is for now."])].join("\n");
   }
@@ -381,14 +381,15 @@ export function skillMessage(/** @type {{ name: string, file: string, args?: str
 }
 
 /** Whether a skill turns any tool off for the turn it starts (`disallowed-tools`). */
-export const skillLimits = (/** @type {{ limit?: { tools: string[], patterns: unknown[] } }} */ k) => Boolean(k.limit && (k.limit.tools.length || k.limit.patterns.length));
+export const skillLimitsOn = (/** @type {{ tools: string[], patterns: unknown[] } | undefined} */ limit) => Boolean(limit && (limit.tools.length || limit.patterns.length));
+export const skillLimits = (/** @type {{ limit?: { tools: string[], patterns: unknown[] } }} */ k) => skillLimitsOn(k.limit);
 
 /** Why a call is refused in a turn a skill started, or null (core's reading of `disallowed-tools`). */
 export function skillTurnRefusal(/** @type {any} */ limit, /** @type {string} */ name, /** @type {Record<string, unknown>} */ input) {
   if (!limit) return null;
   const sf = skillFields();
   // The limit was read by core; without it now, nothing is let through that the limit names.
-  if (!sf) return limit.tools.includes(name) || limit.patterns.some((/** @type {{ tool: string }} */ p) => p.tool === name) ? "the skill this turn follows turns this tool off (disallowed-tools)" : null;
+  if (!sf?.skillToolRefusal) return limit.tools.includes(name) || limit.patterns.some((/** @type {{ tool: string }} */ p) => p.tool === name) ? "the skill this turn follows turns this tool off (disallowed-tools)" : null;
   return sf.skillToolRefusal(limit, name, input);
 }
 
