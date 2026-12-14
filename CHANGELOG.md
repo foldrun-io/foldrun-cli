@@ -12,6 +12,23 @@ edited by a person.
 
 <!-- releases -->
 
+## [59.2.0] — 2026-12-14
+
+- fix(code): bash_outside keeps to a skill's Bash limits; effort left as written (not known before the turn) (Codex) ([6b3420b](https://github.com/foldrun-io/foldrun-cli/commit/6b3420b))
+- fix(code): server tools filtered before the prompt is written, waits on running cloud jobs allowed, effort filled (Codex) ([bb73aab](https://github.com/foldrun-io/foldrun-cli/commit/bb73aab))
+- fix(code): no sub-agent or cloud job in a limited turn, raw argument text kept, skill folder left as written in the cloud (Codex) ([a5e2e58](https://github.com/foldrun-io/foldrun-cli/commit/a5e2e58))
+- fix(code): no own-sandbox sub-agent in a limited turn, whole-server MCP limits on the offered list, cloud paths from the uploaded copy, cloud refusal before upload state, older core tolerated (Codex) ([715cb13](https://github.com/foldrun-io/foldrun-cli/commit/715cb13))
+- feat(code): /<skill> fills its arguments as Claude Code does, and turns its disallowed-tools off for that turn (FOL-799) ([e034bbd](https://github.com/foldrun-io/foldrun-cli/commit/e034bbd))
+
+### deps
+
+- @foldrun/core 55.3.0 ([3f4349b](https://github.com/foldrun-io/foldrun-cli/commit/3f4349b))
+- @foldrun/core 55.3.0 (skill arguments and limits) ([892fed8](https://github.com/foldrun-io/foldrun-cli/commit/892fed8))
+
+### docs
+
+- sync from foldrun-docs (skill arguments and limits) ([c01b1ff](https://github.com/foldrun-io/foldrun-cli/commit/c01b1ff))
+
 ## [59.1.0] — 2026-12-14
 
 - test(code): core's job message says 'for this agent' since the step word went (core 55) ([110e096](https://github.com/foldrun-io/foldrun-cli/commit/110e096))
