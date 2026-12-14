@@ -660,6 +660,18 @@ test("on a terminal: /setup skills import claude:<name> shows the review, asks, 
     // A name that is not there: said, with what is.
     await t.type("/setup skills import claude:nope\r");
     at = await t.until(/no Claude Code skill named nope .*there: pdf-tidy/, at);
+    // From /setup's list: the answer is one source, spaces and all.
+    const spaced = path.join(d, "My Skill");
+    fs.mkdirSync(spaced);
+    fs.writeFileSync(path.join(spaced, "SKILL.md"), "---\nname: my-skill\n---\n");
+    await t.type("/setup\r");
+    at = await t.until(/Import a skill…/, at);
+    await t.type("\x1b[B\x1b[B\r");
+    at = await t.until(/Import a skill — a folder, a \.skill/, at);
+    await t.type(`${spaced}\r`);
+    at = await t.until(/\[y\/N\]/, at);
+    await t.type("n\r");
+    at = await t.until(/nothing written/, at);
     // claude: alone opens the list; Esc picks none.
     await t.type("/setup skills import claude:\r");
     at = await t.until(/Import a Claude Code skill/, at);

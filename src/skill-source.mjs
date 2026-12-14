@@ -95,9 +95,21 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
       const dir = path.join(root, name);
       if (!lstat(dir)?.isDirectory()) continue; // a link is never a directory to lstat
       const md = path.join(dir, "SKILL.md");
+      // Inside the real skills folder, before and after its description is read: a folder swapped for a link
+      // in between is left out.
+      const inside = () => {
+        try {
+          return fs.realpathSync(dir) === path.join(fs.realpathSync(root), name);
+        } catch {
+          return false;
+        }
+      };
+      if (!inside()) continue;
       const mdSt = lstat(md);
       if (!mdSt?.isFile()) continue;
-      found.set(name, { name, dir, root, description: descriptionOf(md, mdSt) });
+      const description = descriptionOf(md, mdSt);
+      if (!inside()) continue;
+      found.set(name, { name, dir, root, description });
     }
   }
   return [...found.values()];
@@ -335,7 +347,10 @@ export async function skillSource(spec, o = {}) {
       const part = parts[i] ?? "";
       if (!part || part === ".") continue;
       if (part === ".." && parts.slice(0, i).some((x) => x && x !== "." && x !== "..")) {
-        if (lstat(at)?.isSymbolicLink()) throw new Error(`${spec} goes back up out of a link — name the real path`);
+        // Back up out of a real folder only: not a link, not a file, not something that is not there.
+        const here = lstat(at);
+        if (here?.isSymbolicLink()) throw new Error(`${spec} goes back up out of a link — name the real path`);
+        if (!here?.isDirectory()) throw new Error(`${spec} goes back up out of ${path.basename(at)}, which is not a folder here — name the real path`);
       }
       at = part === ".." ? path.dirname(at) : path.join(at, part);
     }

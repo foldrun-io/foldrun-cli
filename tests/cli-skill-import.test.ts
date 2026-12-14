@@ -121,6 +121,7 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   fs.mkdirSync(path.join(tmp, "notes"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "notes", "SKILL.md"), "x");
   await assert.rejects(skillSource("linked-parent/../notes", o), /goes back up out of a link/);
+  await assert.rejects(skillSource("missing/../notes", o), /not a folder here/);
   // A package is said without being read where only a skill is wanted.
   fs.writeFileSync(zip, makeZip([{ path: "foldrun-package.json", data: Buffer.from("{}") }]));
   assert.deepEqual(await skillSource(zip, { ...o, skillOnly: true }), { kind: "package", file: zip, bytes: null });

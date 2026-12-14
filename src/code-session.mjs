@@ -344,7 +344,7 @@ export function commandMenu(name, st) {
         choices: [
           { v: "/setup instructions", name: "Instructions", note: "the files it reads here (AGENTS.md, CLAUDE.md)" },
           { v: "/setup skills", name: "Skills", note: "the ones this folder holds — /<skill> uses one" },
-          { v: "/setup skills import ", name: "Import a skill…", note: "from a folder, a .skill, Claude Code or Codex — reviewed, then installed on your yes", ask: "a folder, a .skill, claude: or codex: (alone lists them)" },
+          { v: "/setup skills import ", name: "Import a skill…", note: "from a folder, a .skill, Claude Code or Codex — reviewed, then installed on your yes", ask: "a folder, a .skill, claude: or codex: (alone lists them)", quote: true },
           { v: "/setup agents", name: "Sub-agents", note: "the agents it can hand a job to" },
           { v: "/setup mcp", name: "MCP servers", note: "start, stop, add or remove one" },
           { v: "/setup hooks", name: "Hooks", note: "your commands before and after tool calls, on a message, at the end of a reply" },
