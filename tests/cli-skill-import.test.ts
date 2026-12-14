@@ -64,6 +64,12 @@ test("$CLAUDE_CONFIG_DIR and $CODEX_HOME are where the skills are read from", ()
   assert.deepEqual(skillRoots("claude", { CLAUDE_CONFIG_DIR: cfg }, h), [path.join(cfg, "skills")]);
   assert.deepEqual(listSkillHome("claude", { CLAUDE_CONFIG_DIR: cfg }, h).map((x) => x.name), ["other"]);
   assert.deepEqual(skillRoots("codex", { CODEX_HOME: cfg }, h), [path.join(cfg, "skills"), path.join(h, ".agents", "skills")]);
+  // A `..` in the setting is not normalised into another folder: nothing is read from it.
+  const { h: h2, claude: c2 } = home();
+  const dotted = { HOME: h2, CLAUDE_CONFIG_DIR: `${h2}/elsewhere/../.claude`, CODEX_HOME: "" } as NodeJS.ProcessEnv;
+  assert.ok(skillRoots("claude", dotted, h2)[0]?.includes(".."));
+  assert.deepEqual(listSkillHome("claude", dotted, h2), []);
+  assert.ok(fs.existsSync(path.join(c2, "notes")));
 });
 
 test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and a link is refused, never followed", async () => {
@@ -214,6 +220,7 @@ const review = (over: Record<string, unknown> = {}) => ({
   planDigest: "p-1",
   plan: { add: ["skills/pdf-tidy/SKILL.md", "skills/pdf-tidy/scripts/run.sh"], overwrite: [] },
   blocking: false,
+  installable: true,
   ...over,
 });
 
@@ -452,6 +459,17 @@ test("an answer that is no skill review is refused before anything is shown or a
   assert.match(r.out, /did not answer with a skill review/);
   assert.doesNotMatch(r.out, /found nothing/);
   assert.equal(s.seen.length, 1);
+  // A review with no verdict (blocking, installable) is no review: never read as a yes.
+  for (const gone of ["blocking", "installable"]) {
+    const partial = review();
+    delete (partial as Record<string, unknown>)[gone];
+    const s3 = await serve({ "POST /v1/workspaces/desk/import": () => partial });
+    const r3 = await run(s3.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+    s3.close();
+    assert.equal(r3.code, 1, r3.out);
+    assert.match(r3.out, /did not answer with a skill review/);
+    assert.equal(s3.seen.length, 1);
+  }
 
   const s2 = await serve({ "POST /v1/workspaces/desk/import": () => review({ installable: false, refusal: "another skill is already called pdf-tidy — import under a new name (as)" }) });
   const r2 = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");

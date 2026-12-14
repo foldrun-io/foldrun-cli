@@ -25,10 +25,32 @@ export const SKILL_HOMES = /** @type {const} */ (["claude", "codex"]);
  * @param {NodeJS.ProcessEnv} [env] @param {string} [home]
  */
 export function skillRoots(kind, env = process.env, home = os.homedir()) {
-  // Absolute, as the tools themselves read a relative setting: from where they were started.
-  if (kind === "claude") return [path.resolve(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "skills")];
-  return [path.resolve(env.CODEX_HOME || path.join(home, ".codex"), "skills"), path.resolve(home, ".agents", "skills")];
+  // Absolute, as the tools themselves read a relative setting: from where they were started. A setting with a
+  // `..` in it is not normalised into another folder (after a link the system reads it otherwise): it names
+  // no folder here: it is kept as written, and never read from (rootState).
+  // A relative one's leading `..`s are walked from the real folder it was started in, as the system does.
+  const set = (/** @type {string | undefined} */ v, /** @type {string} */ dflt) => {
+    if (!v) return path.resolve(dflt);
+    if (path.isAbsolute(v)) return v.split(/[\\/]+/).includes("..") ? v : path.resolve(v);
+    const parts = v.split(/[\\/]+/).filter((x) => x && x !== ".");
+    let lead = 0;
+    while (parts[lead] === "..") lead++;
+    let here = process.cwd();
+    try {
+      here = fs.realpathSync(here);
+    } catch {
+      /* as it is */
+    }
+    const base = path.resolve(here, ...parts.slice(0, lead));
+    const rest = parts.slice(lead);
+    return rest.includes("..") ? `${base}${path.sep}${rest.join(path.sep)}` : path.resolve(base, ...rest);
+  };
+  /** @param {string} base */
+  const skills = (base) => (base.split(/[\\/]+/).includes("..") ? `${base}${path.sep}skills` : path.join(base, "skills"));
+  if (kind === "claude") return [skills(set(env.CLAUDE_CONFIG_DIR, path.join(home, ".claude")))];
+  return [skills(set(env.CODEX_HOME, path.join(home, ".codex"))), path.resolve(home, ".agents", "skills")];
 }
+
 
 /** lstat, or null when there is nothing there. @param {string} p */
 const lstat = (p) => {
@@ -176,6 +198,8 @@ function linkAnywhere(p) {
 }
 
 function rootState(root, home = os.homedir()) {
+  // A `..` left in a configured folder: not read (normalised it could be another folder than the system's).
+  if (root.split(/[\\/]+/).includes("..")) return "link";
   const st = lstat(root);
   const up = lstat(path.dirname(root));
   if (!st || !up) return null;
@@ -335,7 +359,7 @@ async function sourceOf(spec, o) {
     for (const root of skillRoots(from, env, home)) {
       const state = rootState(root, home);
       if (state === "link") {
-        problem ??= `${tilde(root, home)} or the folder it is in is a link — foldrun never reads skills through a link; import the folder by its own path`;
+        problem ??= `${tilde(root, home)} or the folder it is in is a link — foldrun never reads skills through a link (nor a setting that goes back up with ..); import the folder by its own path`;
         continue;
       }
       if (!state) continue;
