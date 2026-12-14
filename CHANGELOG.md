@@ -12,6 +12,27 @@ edited by a person.
 
 <!-- releases -->
 
+## [58.0.0] — 2026-12-14
+
+### Breaking changes
+
+- `flow … --at <n>` takes a bare number as the place in the flow (as the flow page numbers it) and `agent#n` for an agent's nth line; a script that passed the old meaning of a number now names another line, or is refused when it is ambiguous (140ffd6). da4309b said so mid-line, where the release does not read it. (b39330f)
+
+- fix(flow)!: mark da4309b's break for the release — a bare --at number is the place in the flow ([b39330f](https://github.com/foldrun-io/foldrun-cli/commit/b39330f))
+- test(hooks): --on's refusal lists core's HOOK_EVENTS, read from core (54.0.0 added run.after, model.*, approval.* …) ([37a9179](https://github.com/foldrun-io/foldrun-cli/commit/37a9179))
+- fix(flow): Codex review round 2 — a bare --at number that meant another line before is refused; an unchanged instruction is no edit; agent link --model keeps comments ([140ffd6](https://github.com/foldrun-io/foldrun-cli/commit/140ffd6))
+- fix(flow): Codex review — flow set clears always land; agent#n in file order; labels past z suggested as agent#n; PatternEdit types ([367afed](https://github.com/foldrun-io/foldrun-cli/commit/367afed))
+- feat(flow): flow set writes every rule the flow page writes; --at names lines as the page does; agent link --model ([da4309b](https://github.com/foldrun-io/foldrun-cli/commit/da4309b))
+- feat(cli): history --library reads and restores a team library file's versions ([4f87df2](https://github.com/foldrun-io/foldrun-cli/commit/4f87df2))
+
+### deps
+
+- @foldrun/core 54.0.0 (five parts: hook load wording, modelWordProblem, declaredModel, flow rules) ([f31b696](https://github.com/foldrun-io/foldrun-cli/commit/f31b696))
+
+### docs
+
+- sync the bundled docs with the five-parts docs (no step, hooks, versions, flow page) ([8c9e2bc](https://github.com/foldrun-io/foldrun-cli/commit/8c9e2bc))
+
 ## [57.0.0] — 2026-12-13
 
 ### Breaking changes
