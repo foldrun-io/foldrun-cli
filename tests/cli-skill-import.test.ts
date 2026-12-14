@@ -85,11 +85,26 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   fs.writeFileSync(file, "PK");
   assert.equal((await skillSource(file, o)).kind, "archive");
   // A .zip is a skill by its names, else the package it always was.
+  const { zip: makeZip } = (await import("@foldrun/core")) as unknown as { zip: (e: Array<{ path: string; data: Buffer }>) => Buffer };
   const zip = path.join(tmp, "x.zip");
-  fs.writeFileSync(zip, "PK");
-  assert.equal((await skillSource(zip, { ...o, zipNames: async () => [{ path: "notes/SKILL.md" }, { path: "notes/a.md" }] })).kind, "archive");
-  assert.equal((await skillSource(zip, { ...o, zipNames: async () => [{ path: "foldrun-package.json" }, { path: "SKILL.md" }] })).kind, "package");
-  assert.equal((await skillSource(zip, { ...o, zipNames: async () => null })).kind, "package");
+  const kindOf = async (entries: Array<[string, Buffer | string]>) => {
+    fs.writeFileSync(zip, makeZip(entries.map(([p, d]) => ({ path: p, data: Buffer.from(d) }))));
+    return (await skillSource(zip, o)).kind;
+  };
+  assert.equal(await kindOf([["notes/SKILL.md", "x"], ["notes/a.md", "y"]]), "archive");
+  assert.equal(await kindOf([["foldrun-package.json", "{}"], ["SKILL.md", "x"]]), "package");
+  // Its kind is told by its names alone: a file past the skill limits keeps it a skill, refused by the skill review.
+  assert.equal(await kindOf([["SKILL.md", "x"], ["scripts/big.bin", Buffer.alloc(6 * 1024 * 1024)]]), "archive");
+  fs.writeFileSync(zip, "PK not a zip");
+  assert.equal((await skillSource(zip, o)).kind, "package");
+  // What is classified is what is sent: the bytes are read once.
+  fs.writeFileSync(zip, makeZip([{ path: "SKILL.md", data: Buffer.from("x") }]));
+  const got = await skillSource(zip, o);
+  fs.writeFileSync(zip, "changed since");
+  assert.equal((got as { bytes: Buffer }).bytes.subarray(0, 2).toString(), "PK");
+  // A file that is a link is refused, never read through.
+  fs.symlinkSync(zip, path.join(tmp, "via-link.zip"));
+  await assert.rejects(skillSource(path.join(tmp, "via-link.zip"), o), /is a link/);
 });
 
 test("names that hold a skill: SKILL.md at the top or in the one top folder", () => {
@@ -297,6 +312,11 @@ test("codex:<name> takes the first real skill folder of that name, as the list d
   fs.symlinkSync(path.join(h, ".claude", "skills"), path.join(h2, ".claude", "skills"));
   assert.deepEqual(listSkillHome("claude", env(h2), h2), []);
   await assert.rejects(skillSource("claude:notes", { env: env(h2), home: h2 }), /is a link — foldrun never reads skills through a link/);
+  // ~/.claude itself a link: the same.
+  const h3 = fs.mkdtempSync(path.join(tmp, "home-"));
+  fs.symlinkSync(path.join(h, ".claude"), path.join(h3, ".claude"));
+  assert.deepEqual(listSkillHome("claude", env(h3), h3), []);
+  await assert.rejects(skillSource("claude:notes", { env: env(h3), home: h3 }), /or the folder it is in is a link/);
 });
 
 test("an answer that is no skill review is refused before anything is shown or applied; the platform's refusal is said and nothing asked", async () => {
@@ -323,6 +343,23 @@ test("an answer that is no skill review is refused before anything is shown or a
   assert.equal(r3.code, 1, r3.out);
   assert.match(r3.out, /could not be read — whether pdf-tidy was written is unknown/);
   assert.doesNotMatch(r3.out, /installed in/);
+});
+
+test("an overwrite shows the files it keeps; a refusal exits 1 with --json --dry-run as without", async () => {
+  const { h } = home();
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"], keep: ["skills/pdf-tidy/old.sh"] } }) });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--dry-run");
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /kept \(1\)[\s\S]*skills\/pdf-tidy\/old\.sh/);
+  s.close();
+  const no = review({ installable: false, refusal: "skills/pdf-tidy/x.bin is already there and would be kept, but cannot be reviewed — remove it, or import under a new name (as)" });
+  const s2 = await serve({ "POST /v1/workspaces/desk/import": () => no });
+  const plain = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--dry-run");
+  const json = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--dry-run", "--json");
+  s2.close();
+  assert.equal(plain.code, 1, plain.out);
+  assert.match(plain.out, /cannot be reviewed .*--as <name>/);
+  assert.equal(json.code, 1, json.out);
 });
 
 test("every finding that needs an OK is shown, however many", async () => {

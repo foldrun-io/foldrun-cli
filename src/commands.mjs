@@ -18506,12 +18506,12 @@ async function importCmd(positional, flags, layout) {
   // A skill (owner, 14 Dec 2026): a folder with SKILL.md, a .skill, a .zip
   // holding one, or one of this computer's Claude Code or Codex skills.
   const S = await import("./skill-source.mjs");
-  const src = await S.skillSource(file, { zipNames: S.zipNames });
+  const src = await S.skillSource(file);
   if (src.kind !== "package") return importSkillCmd(src, flags, layout);
   if (flags.library === true || typeof flags.as === "string") throw new Error(`${file} is a package, not a skill — --library and --as are for importing a skill`);
   const url = platformFor(flags, "import");
   const ws = platformWorkspace(flags, layout, "import");
-  const bytes = fs.readFileSync(file);
+  const bytes = src.bytes;
   const token = await renewedToken(url, flags);
   const send = async (query) => {
     const res = await remoteFetch(
@@ -18621,7 +18621,7 @@ async function importSkillCmd(src, flags, layout) {
  * Returns the exit code; `onDone` hears where it went.
  * @param {string} url @param {Record<string, any>} flags
  * @param {{ ws: string } | { library: true }} where
- * @param {{ kind: "folder", from?: "claude" | "codex", dir: string, label: string } | { kind: "archive", file: string, label: string }} src
+ * @param {{ kind: "folder", from?: "claude" | "codex", dir: string, label: string } | { kind: "archive", file: string, label: string, bytes: Buffer }} src
  * @param {{ asks: (question: string) => Promise<boolean>, hint?: (what: "as" | "overwrite") => string }} io
  */
 async function skillImportRun(url, flags, where, src, io) {
@@ -18677,9 +18677,14 @@ async function skillImportRun(url, flags, where, src, io) {
   const findings = Array.isArray(review.findings) ? review.findings : [];
   const blocking = review.blocking === true || findings.some((/** @type {any} */ f) => f?.level === "block");
   const asking = findings.filter((/** @type {any} */ f) => f?.level === "confirm");
-  if (json && (flags["dry-run"] === true || blocking)) {
+  const kept = Array.isArray(plan.keep) ? plan.keep : [];
+  // One verdict for every format: refused on a blocking finding, or when the platform says these options cannot go through.
+  const refused = blocking || review.installable === false;
+  const refusal = plainText(typeof review.refusal === "string" && review.refusal ? review.refusal : blocking ? "the security review found what a skill must not do" : "the platform says it cannot be installed as asked");
+  const refusalHints = [/\(as\)|new name/i.test(refusal) ? hint("as") : "", /overwrite/i.test(refusal) && flags.overwrite !== true ? hint("overwrite") : ""].filter(Boolean).join(", ");
+  if (json && (flags["dry-run"] === true || refused)) {
     console.log(JSON.stringify(review, null, 2));
-    return blocking ? 1 : 0;
+    return refused ? 1 : 0;
   }
   if (!json) {
     const from = { claude: "Claude Code", codex: "Codex", plain: "a plain skill" }[String(review.source)] ?? plainText(String(review.source ?? "?"));
@@ -18698,17 +18703,16 @@ async function skillImportRun(url, flags, where, src, io) {
     console.log(`  ${c.bold("files")} ${c.dim(`(${files.length}) · ${add.length} new · ${over.length ? c.amber(`${over.length} would be replaced`) : "0 replaced"}`)}`);
     for (const f of files.slice(0, 20)) console.log(`    ${plainText(String(f?.path ?? ""))} ${c.dim(typeof f?.bytes === "number" ? humanBytes(f.bytes) : "")}`);
     if (files.length > 20) console.log(`    ${c.dim(`… ${files.length - 20} more`)}`);
+    // What an overwrite leaves in the folder: nothing is deleted, so these stay part of the skill.
+    if (kept.length) {
+      console.log(`  ${c.bold("kept")} ${c.dim(`(${kept.length}) — already in the folder, not in the import; nothing is deleted, so they stay part of the skill`)}`);
+      for (const k of kept) console.log(`    ${c.amber("=")} ${plainText(String(k))}`);
+    }
   }
-  if (blocking) {
-    console.log(`\n  ${c.red("✗")} cannot be installed while a blocking finding stands — nothing written\n`);
-    return 1;
-  }
-  // The platform's own word that these options cannot go through (a name another skill declares, a kept file
-  // that cannot be reviewed): said as it is, and nothing is asked or sent.
-  if (review.installable === false && !(over.length && flags.overwrite !== true)) {
-    const why = plainText(typeof review.refusal === "string" && review.refusal ? review.refusal : "the platform says it cannot be installed as asked");
-    if (json) console.error(why);
-    else console.log(`\n  ${c.red("✗")} ${why} — nothing written${/\bas\b|rename|new name/i.test(why) ? ` (${hint("as")})` : ""}\n`);
+  // Refused: a blocking finding, or the platform's own word that these options cannot go through (a name another
+  // skill declares, a kept file that cannot be reviewed, a folder taken) — said as it is; nothing is asked or sent.
+  if (refused) {
+    console.log(`\n  ${c.red("✗")} ${blocking ? "cannot be installed while a blocking finding stands" : refusal} — nothing written${!blocking && refusalHints ? ` (${refusalHints})` : ""}\n`);
     return 1;
   }
   if (flags["dry-run"] === true) {
@@ -34283,7 +34287,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       try {
         const S = await import("./skill-source.mjs");
-        let src = await S.skillSource(/** @type {string} */ (left[0]), { cwd: dir, zipNames: S.zipNames });
+        let src = await S.skillSource(/** @type {string} */ (left[0]), { cwd: dir });
         if (src.kind === "list") {
           const found = S.listSkillHome(src.from);
           if (!found.length) {

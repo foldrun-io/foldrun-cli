@@ -70,8 +70,8 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
   /** @type {Map<string, { name: string, dir: string, root: string, description: string }>} */
   const found = new Map();
   for (const root of skillRoots(kind, env, home)) {
-    // The folder itself a link: never read through it (import its target by path).
-    if (!lstat(root)?.isDirectory()) continue;
+    // The folder, or the one it is in, a link: never read through it (import its target by path).
+    if (rootState(root) !== "ok") continue;
     let entries;
     try {
       entries = fs.readdirSync(root);
@@ -106,14 +106,73 @@ export function namesHoldSkill(entries) {
 }
 
 /**
- * What a source names, before anything is read.
- *   { kind: "list", from }              claude: / codex: with no name
- *   { kind: "folder", from?, dir, label } a skill folder here
- *   { kind: "archive", file, label }    a .skill, or a .zip that holds a skill
- *   { kind: "package", file }           a .zip that is a foldrun package (the old import)
+ * A skills folder that may be read: it, and the folder it is in (~/.claude,
+ * $CLAUDE_CONFIG_DIR, ~/.codex, ~/.agents), are real folders — neither is a
+ * link, so nothing is read through one. Null when it is not there.
+ * @param {string} root @returns {null | "ok" | "link"}
+ */
+function rootState(root) {
+  const st = lstat(root);
+  const up = lstat(path.dirname(root));
+  if (!st || !up) return null;
+  if (st.isSymbolicLink() || up.isSymbolicLink()) return "link";
+  return st.isDirectory() && up.isDirectory() ? "ok" : null;
+}
+
+/** The names in a .zip, read from its central directory alone — nothing is
+ *  unpacked, so no size limit decides what kind it is. Null when the
+ *  directory cannot be read (a ZIP64 archive, or no zip at all).
+ *  @param {Buffer} buf @returns {Array<{ path: string }> | null} */
+export function zipEntryNames(buf) {
+  const from = Math.max(0, buf.length - 22 - 0xffff);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= from; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return null;
+  const count = buf.readUInt16LE(eocd + 10);
+  const offset = buf.readUInt32LE(eocd + 16);
+  if (count === 0xffff || offset === 0xffffffff) return null;
+  /** @type {Array<{ path: string }>} */
+  const out = [];
+  let p = offset;
+  for (let n = 0; n < count; n++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) return null;
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    if (p + 46 + nameLen > buf.length) return null;
+    out.push({ path: buf.toString("utf8", p + 46, p + 46 + nameLen) });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+
+/** A file's bytes, opened without following a link and proved a plain file
+ *  on the descriptor: what is classified is what is sent. @param {string} file */
+function readNoFollow(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error(`${file} is not a plain file`);
+    return fs.readFileSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * What a source names. A file is read here, once: its bytes are what is
+ * classified and what is sent.
+ *   { kind: "list", from }                    claude: / codex: with no name
+ *   { kind: "folder", from?, dir, label }     a skill folder (read when sent, by core, no link followed)
+ *   { kind: "archive", file, label, bytes }   a .skill, or a .zip whose names hold one skill
+ *   { kind: "package", file, bytes }          any other .zip: a foldrun package, the import it always was
  * Throws with what to type instead when it names nothing usable.
- * @param {string} spec @param {{ cwd?: string, env?: NodeJS.ProcessEnv, home?: string, zipNames?: (file: string) => Promise<Array<{ path: string }> | null> }} [o]
- * @returns {Promise<{ kind: "list", from: "claude" | "codex" } | { kind: "folder", from?: "claude" | "codex", dir: string, label: string } | { kind: "archive", file: string, label: string } | { kind: "package", file: string }>}
+ * @param {string} spec @param {{ cwd?: string, env?: NodeJS.ProcessEnv, home?: string }} [o]
+ * @returns {Promise<{ kind: "list", from: "claude" | "codex" } | { kind: "folder", from?: "claude" | "codex", dir: string, label: string } | { kind: "archive", file: string, label: string, bytes: Buffer } | { kind: "package", file: string, bytes: Buffer }>}
  */
 export async function skillSource(spec, o = {}) {
   const env = o.env ?? process.env;
@@ -132,12 +191,12 @@ export async function skillSource(spec, o = {}) {
     /** @type {string | null} */
     let problem = null;
     for (const root of skillRoots(from, env, home)) {
-      const rootSt = lstat(root);
-      if (!rootSt) continue;
-      if (rootSt.isSymbolicLink()) {
-        problem ??= `${tilde(root, home)} is a link — foldrun never reads skills through a link; import the folder by its own path`;
+      const state = rootState(root);
+      if (state === "link") {
+        problem ??= `${tilde(root, home)} or the folder it is in is a link — foldrun never reads skills through a link; import the folder by its own path`;
         continue;
       }
+      if (!state) continue;
       const dir = path.join(root, name);
       const st = lstat(dir);
       if (!st) continue;
@@ -165,35 +224,30 @@ export async function skillSource(spec, o = {}) {
     return { kind: "folder", dir: abs, label: spec };
   }
   if (!st.isFile()) throw new Error(`${spec} is not a file or a folder`);
-  if (/\.skill$/i.test(abs)) return { kind: "archive", file: abs, label: spec };
-  const names = o.zipNames ? await o.zipNames(abs) : null;
-  if (names && namesHoldSkill(names)) return { kind: "archive", file: abs, label: spec };
-  return { kind: "package", file: abs };
+  let bytes;
+  try {
+    bytes = readNoFollow(abs);
+  } catch (err) {
+    throw new Error(`${spec} could not be read as a plain file${/** @type {any} */ (err)?.code === "ELOOP" ? " — it is a link now" : ""}`);
+  }
+  if (/\.skill$/i.test(abs)) return { kind: "archive", file: abs, label: spec, bytes };
+  const names = zipEntryNames(bytes);
+  if (names && namesHoldSkill(names)) return { kind: "archive", file: abs, label: spec, bytes };
+  return { kind: "package", file: abs, bytes };
 }
 
 /**
- * The bytes to send for a skill source: an archive as it is (the platform
- * unpacks and reviews it), a folder read by core without following a link
- * and zipped under its own name.
- * @param {{ kind: "folder", dir: string } | { kind: "archive", file: string }} src
+ * The bytes to send for a skill source: an archive's, as read when it was
+ * named (the platform unpacks and reviews it); a folder read by core without
+ * following a link and zipped under its own name.
+ * @param {{ kind: "folder", dir: string } | { kind: "archive", bytes: Buffer }} src
  * @returns {Promise<Buffer>}
  */
 export async function skillBytes(src) {
-  if (src.kind === "archive") return fs.readFileSync(src.file);
+  if (src.kind === "archive") return src.bytes;
   const { readSkillFolder } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
   const { zip } = /** @type {any} */ (await import("@foldrun/core"));
   const read = readSkillFolder(src.dir);
   const top = path.basename(src.dir);
   return zip(read.files.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
-}
-
-/** The names in a .zip, or null when it cannot be read (left to the platform to say why). @param {string} file */
-export async function zipNames(file) {
-  try {
-    const { unzip } = /** @type {any} */ (await import("@foldrun/core"));
-    // core's skill-import limits (1000 files, 5 MB one, 25 MB all): a larger archive is not a skill.
-    return unzip(fs.readFileSync(file), { maxEntries: 1000, maxFileBytes: 5 * 1024 * 1024, maxTotalBytes: 25 * 1024 * 1024 });
-  } catch {
-    return null;
-  }
 }
