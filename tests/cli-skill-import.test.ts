@@ -139,6 +139,7 @@ test("a refusal naming a path or skill is said on one line, whatever the name ho
   const { h } = home();
   await assert.rejects(skillSource("claude:no\u001b[2Jpe", { env: env(h), home: h }), (err: Error) => !/\u001b/.test(err.message) && /no\?\[2Jpe/.test(err.message));
   await assert.rejects(skillSource("missing\nfolder", { cwd: tmp, env: env(h), home: h }), (err: Error) => !err.message.includes("\n"));
+  await assert.rejects(skillSource("~/missing/../.claude/skills/notes", { cwd: tmp, env: env(h), home: h }), /not a folder here/);
   // `~/` is this person's home where no shell expanded it.
   const fromHome = await skillSource("~/.claude/skills/notes", { cwd: tmp, env: env(h), home: h });
   assert.equal(fromHome.kind, "folder");
@@ -164,6 +165,11 @@ test("a folder is read without following a link inside it, and zipped under its 
   const bytes = await skillBytes({ kind: "folder", dir: path.join(claude, "pdf-tidy") });
   const { unzip } = (await import("@foldrun/core")) as unknown as { unzip: (b: Buffer) => Array<{ path: string; data: Buffer }> };
   assert.deepEqual(unzip(bytes).map((e) => e.path).sort(), ["pdf-tidy/SKILL.md", "pdf-tidy/scripts/run.sh"]);
+  // A worktree's .git file (where its repository is) and the Finder's .DS_Store are never sent.
+  fs.writeFileSync(path.join(claude, "pdf-tidy", ".git"), "gitdir: /Users/someone/secret/repo/.git/worktrees/x\n");
+  fs.writeFileSync(path.join(claude, "pdf-tidy", ".DS_Store"), "x");
+  const plain = await skillBytes({ kind: "folder", dir: path.join(claude, "pdf-tidy") });
+  assert.deepEqual(unzip(plain).map((e) => e.path).sort(), ["pdf-tidy/SKILL.md", "pdf-tidy/scripts/run.sh"]);
   // A folder swapped since it was checked: refused, nothing read.
   const checked = (await skillSource(path.join(claude, "pdf-tidy"), { cwd: tmp })) as { kind: "folder"; dir: string; seen: { dev: number; ino: number; real: string } };
   fs.renameSync(path.join(claude, "pdf-tidy"), path.join(claude, "pdf-tidy-was"));

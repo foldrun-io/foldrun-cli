@@ -364,7 +364,8 @@ async function sourceOf(spec, o) {
     throw new Error(`no ${from === "claude" ? "Claude Code" : "Codex"} skill named ${name} in ${roots}${there.length ? ` — there: ${there.slice(0, 12).join(", ")}${there.length > 12 ? " …" : ""}` : ""}`);
   }
   // `~/…` as typed where no shell expands it (koder's /setup skills import): this person's home.
-  if (spec === "~" || /^~[\\/]/.test(spec)) spec = path.join(home, spec.slice(1));
+  // The prefix only: what follows stays as typed (its `..` and links are checked below, not normalised away).
+  if (spec === "~" || /^~[\\/]/.test(spec)) spec = home.replace(/[\\/]+$/, "") + spec.slice(1);
   const cwd = path.resolve(o.cwd ?? process.cwd());
   // `link/..` is the link target's parent to the system, but path.resolve would drop both: a `..` after a
   // link is refused before anything is normalised, so the folder read is the one named.
@@ -459,5 +460,8 @@ export async function skillBytes(src) {
   if (top.includes("\\")) throw new Error(`${oneLine(top)}: a backslash in the folder's name cannot go in a skill — rename it`);
   const odd = read.files.find((/** @type {{ path: string }} */ f) => f.path.includes("\\"));
   if (odd) throw new Error(`${oneLine(odd.path)}: a backslash in a file name cannot go in a skill — rename it`);
-  return zip(read.files.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
+  // What the skill reader drops is not sent at all: a worktree's `.git` file names where its repository is
+  // on this computer; __MACOSX/ and .DS_Store are the Finder's.
+  const sent = read.files.filter((/** @type {{ path: string }} */ f) => !/(^|\/)__MACOSX\//.test(f.path) && !/(^|\/)\.DS_Store$/.test(f.path) && !f.path.split("/").some((c) => c.toLowerCase() === ".git"));
+  return zip(sent.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
 }
