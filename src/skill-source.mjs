@@ -125,7 +125,8 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
       continue;
     }
     for (const name of entries.sort()) {
-      if (name.startsWith(".") || found.has(name)) continue;
+      // Only what can be picked: a name with a backslash is no skill name (refused by name, and a zip would split it).
+      if (name.startsWith(".") || found.has(name) || name.includes("\\")) continue;
       const dir = path.join(root, name);
       const dirSt = lstat(dir);
       if (!dirSt?.isDirectory()) continue; // a link is never a directory to lstat

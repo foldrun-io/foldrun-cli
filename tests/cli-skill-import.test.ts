@@ -44,7 +44,12 @@ function home() {
 const env = (h: string) => ({ HOME: h, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" }) as NodeJS.ProcessEnv;
 
 test("claude: and codex: list only real skill folders — never a link, a dot-folder or a folder without SKILL.md", () => {
-  const { h } = home();
+  const { h, claude: cl } = home();
+  if (process.platform !== "win32") {
+    // A name with a backslash cannot be picked (no skill name holds one): not offered.
+    fs.mkdirSync(path.join(cl, "odd\\name"));
+    fs.writeFileSync(path.join(cl, "odd\\name", "SKILL.md"), "x");
+  }
   const e = env(h);
   assert.deepEqual(listSkillHome("claude", e, h).map((x) => x.name), ["notes", "pdf-tidy"]);
   assert.equal(listSkillHome("claude", e, h).find((x) => x.name === "pdf-tidy")?.description, "Tidies PDFs");
@@ -192,13 +197,15 @@ test("a folder is read without following a link inside it, and zipped under its 
   fs.mkdirSync(path.join(claude, "pdf-tidy"));
   fs.writeFileSync(path.join(claude, "pdf-tidy", "SKILL.md"), "other");
   await assert.rejects(skillBytes(checked), /changed since it was checked/);
-  // A backslash in a file name: a zip would make it a folder, so it is refused.
-  fs.writeFileSync(path.join(claude, "notes", "a\\b.txt"), "x");
-  await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /backslash in a file name/);
-  fs.rmSync(path.join(claude, "notes", "a\\b.txt"));
-  fs.mkdirSync(path.join(tmp, "team\\notes"));
-  fs.writeFileSync(path.join(tmp, "team\\notes", "SKILL.md"), "x");
-  await assert.rejects(skillBytes({ kind: "folder", dir: path.join(tmp, "team\\notes") }), /backslash in the folder's name/);
+  // A backslash in a file name (a name's character off Windows): a zip would make it a folder, so it is refused.
+  if (process.platform !== "win32") {
+    fs.writeFileSync(path.join(claude, "notes", "a\\b.txt"), "x");
+    await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /backslash in a file name/);
+    fs.rmSync(path.join(claude, "notes", "a\\b.txt"));
+    fs.mkdirSync(path.join(tmp, "team\\notes"));
+    fs.writeFileSync(path.join(tmp, "team\\notes", "SKILL.md"), "x");
+    await assert.rejects(skillBytes({ kind: "folder", dir: path.join(tmp, "team\\notes") }), /backslash in the folder's name/);
+  }
   // A link inside the skill: refused by core's reader, nothing sent.
   fs.symlinkSync("/etc/passwd", path.join(claude, "notes", "passwd"));
   await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /is a link/);

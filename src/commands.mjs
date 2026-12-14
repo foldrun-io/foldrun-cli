@@ -18507,12 +18507,15 @@ async function importCmd(positional, flags, layout) {
   // A skill (owner, 14 Dec 2026): a folder with SKILL.md, a .skill, a .zip
   // holding one, or one of this computer's Claude Code or Codex skills.
   const S = await import("./skill-source.mjs");
-  const src = await S.skillSource(file);
+  // Told apart from its names first: a package is read whole only once its options and destination hold.
+  const src = await S.skillSource(file, { skillOnly: true });
   if (src.kind !== "package") return importSkillCmd(src, flags, layout);
   if (flags.library !== undefined || flags.as !== undefined) throw new Error(`${S.oneLine(file)} is a package, not a skill — --library and --as are for importing a skill`);
   const url = platformFor(flags, "import");
   const ws = platformWorkspace(flags, layout, "import");
-  const bytes = /** @type {Buffer} */ (src.bytes);
+  const whole = await S.skillSource(file);
+  if (whole.kind !== "package" || !whole.bytes) throw new Error(`${S.oneLine(file)} changed while it was read — run the import again`);
+  const bytes = whole.bytes;
   const token = await renewedToken(url, flags);
   const send = async (query) => {
     const res = await remoteFetch(
