@@ -517,7 +517,12 @@ function linkedPackage(raw, spec, why, o) {
  * @returns {Promise<Buffer>}
  */
 export async function skillBytes(src, left = []) {
-  if (src.kind === "archive") return src.bytes;
+  if (src.kind === "archive") {
+    // An archive is sent as it is: one holding a .env file is refused here, before anything leaves.
+    const envs = (zipEntryNames(src.bytes) ?? []).map((e) => e.path.replaceAll("\\", "/")).filter((p) => !p.endsWith("/") && DOTENV.test(p));
+    if (envs.length) throw new Error(`it holds ${envs.map((p) => oneLine(p)).join(", ")} — an .env file may hold secrets and an archive is sent as it is: take them out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
+    return src.bytes;
+  }
   const { readSkillFolder } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
   const { zip } = /** @type {any} */ (await import("@foldrun/core"));
   // The folder read is the folder that was checked, before and after: one swapped for a link, or moved, is refused.

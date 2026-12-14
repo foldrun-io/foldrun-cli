@@ -576,8 +576,17 @@ test("a blocking finding the platform explains says its reason and remedy", asyn
   assert.match(r.out, /old\.sh, which an overwrite keeps, cannot be reviewed .* — nothing written \(--as <name>/);
 });
 
-test("an .env file left out is said, on stderr with --json", async () => {
+test("an .env file left out is said, on stderr with --json; an archive holding one is refused before anything is sent", async () => {
   const { h, claude } = home();
+  const { zip: mk } = (await import("@foldrun/core")) as unknown as { zip: (e: Array<{ path: string; data: Buffer }>) => Buffer };
+  const arch = path.join(tmp, "with-env.skill");
+  fs.writeFileSync(arch, mk([{ path: "SKILL.md", data: Buffer.from("x") }, { path: "config/.env.local", data: Buffer.from("K=v") }]));
+  const s0 = await serve({});
+  const a = await run(s0.url, h, "import", arch, "--to", "desk", "--dry-run");
+  s0.close();
+  assert.notEqual(a.code, 0);
+  assert.match(a.out, /holds config\/\.env\.local — an \.env file may hold secrets/);
+  assert.equal(s0.seen.length, 0);
   fs.writeFileSync(path.join(claude, "pdf-tidy", ".env"), "API_KEY=x\n");
   const s = await serve({ "POST /v1/workspaces/desk/import": () => review() });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
