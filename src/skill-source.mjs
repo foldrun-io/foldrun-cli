@@ -19,6 +19,9 @@ import path from "node:path";
 /** The sources with a home of their own on this computer. */
 export const SKILL_HOMES = /** @type {const} */ (["claude", "codex"]);
 
+/** A .env file (`.env`, `.env.local`, `prod.env`): core's skill review leaves these out as holding secrets. */
+const DOTENV = /(?:^|\/)(?:\.env(?:\.[^/]*)?|[^/]+\.env)$/i;
+
 /** This system's path separators: `\` is one only on Windows (elsewhere it is a character of a name). */
 const SEP = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 
@@ -507,10 +510,13 @@ function linkedPackage(raw, spec, why, o) {
  * The bytes to send for a skill source: an archive's, as read when it was
  * named (the platform unpacks and reviews it); a folder read by core without
  * following a link and zipped under its own name.
+ * A folder's .env files (a skill's scripts may keep keys there) never leave this computer: left out before
+ * anything is sent, each named in `left` for the person to be told.
  * @param {{ kind: "folder", dir: string, seen?: { dev: number, ino: number, real: string } } | { kind: "archive", bytes: Buffer }} src
+ * @param {string[]} [left]
  * @returns {Promise<Buffer>}
  */
-export async function skillBytes(src) {
+export async function skillBytes(src, left = []) {
   if (src.kind === "archive") return src.bytes;
   const { readSkillFolder } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
   const { zip } = /** @type {any} */ (await import("@foldrun/core"));
@@ -540,5 +546,11 @@ export async function skillBytes(src) {
   // What the skill reader drops is not sent at all: a worktree's `.git` file names where its repository is
   // on this computer; __MACOSX/ and .DS_Store are the Finder's.
   const sent = read.files.filter((/** @type {{ path: string }} */ f) => !/(^|\/)__MACOSX\//.test(f.path) && !/(^|\/)\.DS_Store$/.test(f.path) && !f.path.split("/").some((c) => c.toLowerCase() === ".git"));
-  return zip(sent.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
+  // The same .env rule the platform's review leaves such files out by — applied here, so they are never sent.
+  const kept = sent.filter((/** @type {{ path: string }} */ f) => {
+    if (!DOTENV.test(f.path)) return true;
+    left.push(f.path);
+    return false;
+  });
+  return zip(kept.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
 }

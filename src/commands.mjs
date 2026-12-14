@@ -18643,10 +18643,14 @@ async function skillImportRun(url, flags, where, src, io) {
   const S = await import("./skill-source.mjs");
   // What the person named, on one line: a folder's name is anyone's to choose.
   const label = S.oneLine(src.label);
-  const bytes = await S.skillBytes(src).catch((err) => {
+  /** @type {string[]} */
+  const leftHere = [];
+  const bytes = await S.skillBytes(src, leftHere).catch((err) => {
     // core's refusal (a link, a special file, too large) is the message
     throw new Error(`${label}: ${S.oneLine(err instanceof Error ? err.message : String(err))}`);
   });
+  // Said before anything is sent: what stayed on this computer.
+  if (leftHere.length && flags.json !== true) console.log(`  ${c.dim(`not sent — an .env file may hold secrets (put values in the vault: foldrun secrets set NAME): ${leftHere.map((x) => plainText(S.oneLine(x))).join(", ")}`)}`);
   // What the platform takes in one request, checked before anything is sent (a dry run too).
   if (bytes.length > S.SKILL_ARCHIVE_MAX) throw new Error(`${label} is ${humanBytes(bytes.length)} zipped — the platform takes a skill of at most ${S.SKILL_ARCHIVE_MAX / 1024 / 1024} MB zipped; nothing was sent`);
   if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs the name to install it under: --as <name>");

@@ -199,6 +199,16 @@ test("a folder is read without following a link inside it, and zipped under its 
   const bytes = await skillBytes({ kind: "folder", dir: path.join(claude, "pdf-tidy") });
   const { unzip } = (await import("@foldrun/core")) as unknown as { unzip: (b: Buffer) => Array<{ path: string; data: Buffer }> };
   assert.deepEqual(unzip(bytes).map((e) => e.path).sort(), ["pdf-tidy/SKILL.md", "pdf-tidy/scripts/run.sh"]);
+  // A .env file (a skill's scripts may keep keys there) never leaves this computer, and is named.
+  fs.writeFileSync(path.join(claude, "pdf-tidy", ".env"), "API_KEY=secret\n");
+  fs.writeFileSync(path.join(claude, "pdf-tidy", "scripts", "prod.env"), "X=1\n");
+  const left: string[] = [];
+  const noEnv = await skillBytes({ kind: "folder", dir: path.join(claude, "pdf-tidy") }, left);
+  assert.deepEqual(unzip(noEnv).map((e) => e.path).sort(), ["pdf-tidy/SKILL.md", "pdf-tidy/scripts/run.sh"]);
+  assert.deepEqual(left.sort(), [".env", "scripts/prod.env"]);
+  assert.ok(!noEnv.includes(Buffer.from("API_KEY=secret")));
+  fs.rmSync(path.join(claude, "pdf-tidy", ".env"));
+  fs.rmSync(path.join(claude, "pdf-tidy", "scripts", "prod.env"));
   // A worktree's .git file (where its repository is) and the Finder's .DS_Store are never sent.
   fs.writeFileSync(path.join(claude, "pdf-tidy", ".git"), "gitdir: /Users/someone/secret/repo/.git/worktrees/x\n");
   fs.writeFileSync(path.join(claude, "pdf-tidy", ".DS_Store"), "x");
