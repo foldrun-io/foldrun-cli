@@ -1036,7 +1036,58 @@ write it a line per call, re-sending its whole context each time; one
 translator did that 92 times and cost $22 for twelve lines. The run trace
 shows the tier (`model: haiku — flow`) and the write count.
 
+## The flow page
+
+Open a flow from the project's Flows list (`/dashboard/<workspace>/flows?flow=<name>`) and it is one page: the flow, then its
+runs and settings. **Visual | Text** switches between two views of the same
+file, with one shared undo. **Text** is the file in the code editor, the
+flow grammar highlighted and `foldrun check`'s findings on their lines; it
+saves through the same checked write as any file. **Visual** draws the flow
+as a **spine**, read top to bottom: what starts it, then each numbered place
+in order, named the way the CLI's `--at` names them (`3 · writer`; `3a · writer` and `3b · writer` when the same agent has two
+cards in one place). Agents that run
+together share a bracket, a route shows its labelled exits, a loop a return
+rail over what it repeats, a rescue a dashed branch under the card it takes
+over from.
+
+- **+** before, between and after every place opens the picker: an agent of
+  the project, **New agent…**, or a shape — **Route by outcome** (a deciding
+  agent and where each outcome goes), **Run together**, **Run for each
+  item** (each line, item or CSV row), **Run another flow**. Type to search;
+  ↑/↓ and Enter choose.
+- **New agent…** opens a sheet that writes the agent's own file
+  (`agents/<name>/agent.md`: its role, model and tools) and then its line in
+  this flow. A retry after a failure redoes only what did not succeed; a
+  name already taken offers that agent instead.
+- A card opens the agent's **rules in this flow**: its instruction, the
+  behaviors it has, and **Add behavior** — every rule a flow line takes,
+  found by what it does, in Control, Quality and failure, People and timing,
+  Execution, and More options. **Save to this flow** writes them as one
+  edit, so the diff is exactly what changed and one undo takes it back.
+- The card's menu: **Add agent alongside…**, **Move…** (or drag; routes and
+  loops stay where they are), **Edit agent definition…** — the agent's own
+  file: role, model, tools, sub-agents and the agents it consults, saved
+  with its own button (every flow that uses the agent gets the change, and
+  the sheet says which before it writes) — and **Remove from flow**.
+- **Show last run** (or the run in progress) lays a run over the spine: a
+  status per agent, followed live while it runs. A status opens what that
+  agent was given and what it answered, and the way to the whole trail on
+  Runs.
+
+Nothing about the drawing is saved: each change to the flow is an edit of
+its markdown, refused when the flow file changed since the page read it, and
+the spine is read again from the file. The agent sheet writes the agent's
+own file key by key, as `foldrun agent link` does. The same edits from a terminal: `foldrun flow add`,
+`foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …`
+(every rule the rules panel writes, `instruction=` included), `foldrun flow
+move`, `foldrun flow rm`, and `foldrun agent link <agent> --model <name>` (or
+`--subagent`, `--consult`, `--can-ask`) for the agent sheet
+([CLI reference](cli)).
+
 ## Editing on the canvas
+
+This is the earlier canvas; the dashboard now shows [the flow page](#the-flow-page)
+above. The terminal commands at the end of this section are current.
 
 The dashboard's Flows page lists each flow **collapsed**: its name, file,
 trigger and schedule, how many agents it calls, the last runs and what they cost, Run flow,
@@ -1131,25 +1182,30 @@ The same edits from a terminal, written by the same code: `foldrun flow add
 for Duplicate, `foldrun flow copy` and `foldrun flow paste` for Copy
 and Paste, `foldrun flow move <flow> --at <n|agent> --group <g> |
 --after <g>` for a drag, `foldrun flow set <flow> --at <n|agent>
-key=value …` for ⚙ Options (call limits included), `foldrun flow trigger`
+key=value …` for ⚙ Options (every rule a flow line takes, call limits included), `foldrun flow trigger`
 for the trigger picker, `foldrun flow draft "…"` for Draft with AI,
 `foldrun agent link <agent> --subagent | --consult | --can-ask` (and
 `unlink`) for the docks and the toggle, and `foldrun flow show <flow>` for
 the canvas itself, as text. Undo's counterpart is `foldrun history restore
 <path> --id <revision>`. See the [CLI reference](cli).
 
-### History
+### Versions
 
-**History** on a flow's card opens every revision of its file — who saved
-it, when and with what message — the same history `GET …/history` serves.
-Pick one to see what it changed, or **Compare with current** to see it
-against the file as it is now. **Restore this version** writes that
-revision's text back as a new revision, `restored <rev> from history`, so a
-restore is undone the same way. It is refused, and nothing is written, if the
-file changed after the drawer opened (a canvas edit in another tab, a
-deploy): reopen History to see the newer version first. From a terminal:
-`foldrun history flows/<file>.md --to <workspace>` lists the revisions and
-`foldrun history restore flows/<file>.md --id <revision>` restores one.
+Every file you edit in the dashboard has its saved versions in one place:
+the page's **•••** menu → **Versions** — a flow, an agent, an eval, a skill,
+a tool, a hook, a knowledge or memory file, the project's AGENTS.md
+(Settings) and the team library's files alike, and the open file in
+**Files**. The sheet lists the latest 200 versions — who saved it, when and with what
+message — the same list `GET …/history` serves (`GET /v1/library/<kind>/history`
+for the library; the CLI's `--limit` reaches older ones). Pick one to see how it differs from the file as it is now.
+**Restore this version** writes that version's text back as a new version,
+`restored <rev> from Versions`, so a restore is undone the same way. It is
+refused, and nothing is written, if the file changed after the sheet opened
+(a canvas edit in another tab, a deploy): reopen Versions to see the newer
+one first. From a terminal: `foldrun history flows/<file>.md --to <workspace>`
+lists the versions and `foldrun history restore flows/<file>.md --id <revision>`
+restores one; `--library` does the same for a library file
+(`foldrun history tools/<name>/tool.md --library`).
 
 ### Run with saved inputs
 

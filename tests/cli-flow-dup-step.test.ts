@@ -71,8 +71,8 @@ test("--dry-run shows the diff and writes nothing", () => {
 
 test("usage: which step, and a step that is not there", () => {
   const { root } = desk();
-  assert.match(run(root, "flow", "dup", "morning").stderr, /which step\? --at <n> or --at <agent>/);
-  assert.match(run(root, "flow", "dup", "morning", "--at", "9").stderr, /has no step 9/);
+  assert.match(run(root, "flow", "dup", "morning").stderr, /which agent\? --at <n>, --at <agent>/);
+  assert.match(run(root, "flow", "dup", "morning", "--at", "9").stderr, /has no 9 — /);
 });
 
 test("--to sends the canvas's PATCH { edit: { op: duplicate } }", async () => {

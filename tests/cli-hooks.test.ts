@@ -56,7 +56,10 @@ test("hook add scaffolds hook.md + run.mjs; ls lists workspace and library hooks
   assert.match(w.out, /audit\s+agent\.after · library/);
 
   // Wrong --on, --tool on a step event, an existing name: refused, nothing written.
-  assert.match((await run(root, "hook", "add", "x", "--on", "run.end")).out, /--on takes tool\.before, tool\.after, agent\.before, agent\.after, webhook\.before, run\.before — not "run\.end"/);
+  // The list is core's (HOOK_EVENTS): read from it, so a release that adds an event does not break this.
+  const { HOOK_EVENTS } = await import("@foldrun/core/hooks");
+  assert.ok(HOOK_EVENTS.includes("run.before") && HOOK_EVENTS.includes("tool.before"));
+  assert.ok((await run(root, "hook", "add", "x", "--on", "run.end")).out.includes(`--on takes ${HOOK_EVENTS.join(", ")} — not "run.end"`));
   assert.match((await run(root, "hook", "add", "x", "--on", "agent.before", "--tool", "Bash")).out, /--tool only means something on tool\.before and tool\.after/);
   assert.match((await run(root, "hook", "add", "guard", "--on", "tool.before")).out, /refusing to overwrite/);
   assert.ok(!fs.existsSync(path.join(ws, "hooks/x")));

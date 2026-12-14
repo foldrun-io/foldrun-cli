@@ -27,7 +27,7 @@ The same findings appear in four other places, from the same rules in
 - **A save**: saving a file in the dashboard editor checks the project as
   it would be with that file. An error a deploy would refuse is refused
   there too and nothing is written, because a saved file goes live at once;
-  **Save anyway** writes it. Warnings never stop a save. A History restore
+  **Save anyway** writes it. Warnings never stop a save. A Versions restore
   is saved as picked and says when it fails today's checks. Files a deploy
   does not carry, such as `state/`, are not checked. Through the API it is
   `check: true` on `PUT …/source`, and every save answers with the

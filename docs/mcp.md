@@ -208,7 +208,7 @@ build an automation, not only drive one: `create_workspace`, then
 
 - **A file written is live at once.** The next run reads it; there is no
   separate deploy. Each write is a revision in the project's
-  [History](deploying#history-and-rollback), so a mistake is undone from there.
+  [Versions](deploying#versions-and-rollback), so a mistake is undone from there.
 - **It is checked as a deploy checks it.** A file with an error (a flow
   naming an agent that is not there, frontmatter YAML cannot read) is
   refused with `HTTP 422` and its issues, and nothing is written. Warnings

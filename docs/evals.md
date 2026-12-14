@@ -169,7 +169,7 @@ improve: true        # 5 failed grades nobody has looked at → a proposal
   else the assistant proposes is left out, and the proposal says so.
 - **Nothing is written until you apply it.** Apply checks that every file
   still reads what the proposal was drawn against and can be written, then
-  writes them all, each a revision by you (so History can take it back). A
+  writes them all, each a revision by you (so Versions can take it back). A
   file someone changed since is refused — dismiss it and propose again. A
   check error the deploy would refuse blocks Apply.
 - **At most one open proposal per eval**, and the automatic ones at most one
