@@ -596,6 +596,17 @@ export async function packageBytes(spec, bytes) {
   refusePackageNames(spec, entries);
   // What is sent is what was classified: entries read differently here that hold a skill are refused (Codex).
   if (namesHoldSkill(entries) || namesLookLikeSkill(entries)) throw new Error(`${spec} changed while it was read — run the import again`);
+  // Nothing a project imports (after the one wrapper folder core's package reader looks through): refused here,
+  // not sent whole to learn that — a skill zipped too deep in a repository is the usual case (Codex).
+  {
+    const names = entries.map((/** @type {{ path: string }} */ e) => e.path);
+    const tops = new Set(names.map((p) => p.split("/")[0]));
+    const [one] = [...tops];
+    const inner = tops.size === 1 && names.every((p) => p.includes("/")) && !AUTHORED_TOPS.includes(String(one)) ? names.map((p) => p.slice(String(one).length + 1)) : names;
+    if (!inner.some((p) => p === "AGENTS.md" || p === "project.md" || p === "foldrun-package.json" || ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts"].includes(p.split("/")[0]) && p.includes("/"))) {
+      throw new Error(`${spec} holds nothing a project imports (no AGENTS.md, agents/, flows/, skills/ … at its top) — nothing was sent; to import a skill, name its own folder (the one with SKILL.md), or zip that folder alone`);
+    }
+  }
   return zip(entries.map((/** @type {{ path: string, data: Buffer }} */ e) => ({ path: e.path, data: e.data })));
 }
 

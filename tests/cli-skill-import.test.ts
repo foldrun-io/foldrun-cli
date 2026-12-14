@@ -733,6 +733,7 @@ test("a package is sent rebuilt from the files its list names: bytes it no longe
   assert.deepEqual(unzip(out).map((x: any) => x.path), ["agents/w/agent.md"]);
   await assert.rejects(packageBytes("p.zip", zip([{ path: "agents/w/.env", data: Buffer.from("K=1") }])), /an \.env file may hold secrets/);
   await assert.rejects(packageBytes("p.zip", zip([{ path: "tidy/SKILL.md", data: Buffer.from("x") }])), /changed while it was read/);
+  await assert.rejects(packageBytes("p.zip", zip([{ path: "repo/.claude/skills/tidy/SKILL.md", data: Buffer.from("x") }, { path: "repo/README.md", data: Buffer.from("r") }])), /nothing a project imports/);
 });
 
 test("a dry run that would replace files without --overwrite fails as the install would, in both formats (Codex)", async () => {
