@@ -31045,7 +31045,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             process.stderr.write(`koder: ${plainText(slashTurn.file)}\n`);
             if (slashTurn.limit) /** @type {any} */ (s).skillLimit = slashTurn.limit;
           }
-          const sent = slashTurn && "message" in slashTurn ? slashTurn.message : task;
+          // `\/name` sends a line that starts with /, as at the prompt (Codex).
+          const sent = slashTurn && "message" in slashTurn ? slashTurn.message : task.startsWith("\\/") ? task.slice(1) : task;
           try {
             if (slashTurn && "refuse" in slashTurn) {
               s.lastTurnWhy = slashTurn.refuse;
@@ -31111,7 +31112,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // Its file rides in the message: the turn checks it against the very snapshot it sends (as at the prompt).
           if (slashTurn) s.cloudExtra = { file: slashTurn.file, rel: uploadPathOf(dir, slashTurn.file), lines: slashTurn.message.split("\n").length, raw: slashTurn.raw };
-          status = String(await codeTurn(s, [carry, slashTurn ? slashTurn.message : task].filter(Boolean).join("\n\n"), await messagesForTurn(s, false)));
+          status = String(await codeTurn(s, [carry, slashTurn ? slashTurn.message : task.startsWith("\\/") ? task.slice(1) : task].filter(Boolean).join("\n\n"), await messagesForTurn(s, false)));
           if ((s.turns ?? 0) > before) s.cloudBriefed = s.context;
           applied = (s.applied?.length ?? 0) > patches;
         }

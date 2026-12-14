@@ -2139,11 +2139,16 @@ test("-p \"/<skill> …\" is the skill too (FOL-799, found on dev): its words fi
     assert.match(JSON.stringify(asked[2].messages.at(-1)), /turns `Bash\(rm \*\)` off/);
     assert.ok(fs.existsSync(path.join(d, "victim.txt")), "rm was refused");
     assert.ok(!fs.existsSync(path.join(d, "wrote.txt")), "Write was refused");
+    // `\/tidy` sends the line itself, starting with /, as at the prompt.
+    const lit = await run(["code", d, "-p", "\\/tidy victim.txt", "--local", "--yes", "--to", "desk", "--context", "code-skp", "--url", s.url, "--token", "k", "--output-format", "json"]);
+    assert.equal(lit.code, 0, lit.err);
+    assert.match(JSON.stringify(asked[3].messages.at(-1)), /"\/tidy victim\.txt"|\/tidy victim\.txt/);
+    assert.doesNotMatch(JSON.stringify(asked[3].messages.at(-1)), /Remove victim/);
     // In the cloud a skill that turns tools off is refused, and nothing is started.
     const c = await run(["code", d, "-p", "/tidy victim.txt", "--cloud", "--yes", "--to", "desk", "--context", "code-skp", "--url", s.url, "--token", "k", "--output-format", "json"]);
     assert.equal(c.code, 1);
     assert.match(c.out, /turns tools off for its turn/);
-    assert.equal(asked.length, 3);
+    assert.equal(asked.length, 4);
   } finally {
     s.close();
   }
