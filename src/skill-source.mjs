@@ -108,7 +108,8 @@ export function namesHoldSkill(entries) {
   if (names.includes("SKILL.md")) return true;
   const tops = new Set(names.map((p) => (p.includes("/") ? p.split("/")[0] : "")));
   const [top] = [...tops];
-  return tops.size === 1 && !!top && names.includes(`${top}/SKILL.md`);
+  // A package zipped by hand inside one folder keeps its manifest there: still a package.
+  return tops.size === 1 && !!top && names.includes(`${top}/SKILL.md`) && !names.includes(`${top}/foldrun-package.json`);
 }
 
 /**
@@ -122,6 +123,17 @@ export function namesHoldSkill(entries) {
 function linkBelow(base, p) {
   try {
     return fs.realpathSync(p) !== path.join(fs.realpathSync(base), path.relative(base, p));
+  } catch {
+    return true;
+  }
+}
+
+/** An absolute path's real path is the path as written, save the system's own top-level aliases (macOS's
+ *  /tmp, /var and /etc are /private/…): no folder of it is a link anyone made. @param {string} p */
+function linkAnywhere(p) {
+  const written = process.platform === "darwin" && /^\/(?:tmp|var|etc)(?:\/|$)/.test(p) ? `/private${p}` : p;
+  try {
+    return fs.realpathSync(p) !== written;
   } catch {
     return true;
   }
@@ -173,15 +185,28 @@ export function zipEntryNames(buf) {
 
 /** A file's bytes, opened without following a link and proved a plain file
  *  on the descriptor: what is classified is what is sent. @param {string} file */
-function readNoFollow(file) {
+function readNoFollow(file, max = Infinity) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
-    if (!fs.fstatSync(fd).isFile()) throw new Error(`${file} is not a plain file`);
-    return fs.readFileSync(fd);
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) throw new Error(`${file} is not a plain file`);
+    if (st.size > max) return null;
+    // As large as it was when opened, never more: a file still growing is not read past that.
+    const buf = Buffer.alloc(st.size);
+    let got = 0;
+    while (got < buf.length) {
+      const n = fs.readSync(fd, buf, got, buf.length - got, got);
+      if (n === 0) break;
+      got += n;
+    }
+    return buf.subarray(0, got);
   } finally {
     fs.closeSync(fd);
   }
 }
+
+/** The most a .skill may be: well past what the platform takes (25 MB of files, unpacked). */
+export const SKILL_ARCHIVE_MAX = 64 * 1024 * 1024;
 
 /**
  * What a source names. A file is read here, once: its bytes are what is
@@ -243,21 +268,24 @@ export async function skillSource(spec, o = {}) {
   if (st.isSymbolicLink()) throw new Error(`${spec} is a link — name the folder or file it points at`);
   // No folder on the way to it is a link either, from where it is named from: this folder for a path under it,
   // else the home folder for one under that, else the folder it is in (a system's own /tmp → /private/tmp is above).
-  const base = abs.startsWith(cwd + path.sep) ? cwd : abs.startsWith(home + path.sep) ? home : path.dirname(abs);
-  if (linkBelow(base, abs)) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
+  const base = abs.startsWith(cwd + path.sep) ? cwd : abs.startsWith(home + path.sep) ? home : null;
+  if (base ? linkBelow(base, abs) : linkAnywhere(abs)) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
   if (st.isDirectory()) {
     if (!lstat(path.join(abs, "SKILL.md"))?.isFile()) throw new Error(`${spec} has no SKILL.md — a skill is a folder with a SKILL.md (a package to import is a .zip)`);
     return { kind: "folder", dir: abs, label: spec };
   }
   if (!st.isFile()) throw new Error(`${spec} is not a file or a folder`);
+  const skillFile = /\.skill$/i.test(abs);
   let bytes;
   try {
-    bytes = readNoFollow(abs);
+    // A .skill is read only up to what a skill can be; a .zip past that is no skill, and goes as a package.
+    bytes = readNoFollow(abs, skillFile ? SKILL_ARCHIVE_MAX : Infinity);
   } catch (err) {
     throw new Error(`${spec} could not be read as a plain file${/** @type {any} */ (err)?.code === "ELOOP" ? " — it is a link now" : ""}`);
   }
-  if (/\.skill$/i.test(abs)) return { kind: "archive", file: abs, label: spec, bytes };
-  const names = zipEntryNames(bytes);
+  if (!bytes) throw new Error(`${spec} is too large to be a skill (at most ${SKILL_ARCHIVE_MAX / 1024 / 1024} MB)`);
+  if (skillFile) return { kind: "archive", file: abs, label: spec, bytes };
+  const names = bytes.length <= SKILL_ARCHIVE_MAX ? zipEntryNames(bytes) : null;
   if (names && namesHoldSkill(names)) return { kind: "archive", file: abs, label: spec, bytes };
   return { kind: "package", file: abs, bytes };
 }

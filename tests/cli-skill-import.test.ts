@@ -93,6 +93,7 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   };
   assert.equal(await kindOf([["notes/SKILL.md", "x"], ["notes/a.md", "y"]]), "archive");
   assert.equal(await kindOf([["foldrun-package.json", "{}"], ["SKILL.md", "x"]]), "package");
+  assert.equal(await kindOf([["project/foldrun-package.json", "{}"], ["project/SKILL.md", "x"]]), "package");
   // Its kind is told by its names alone: a file past the skill limits keeps it a skill, refused by the skill review.
   assert.equal(await kindOf([["SKILL.md", "x"], ["scripts/big.bin", Buffer.alloc(6 * 1024 * 1024)]]), "archive");
   fs.writeFileSync(zip, "PK not a zip");
@@ -105,6 +106,13 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   // A folder on the way that is a link: refused, as the leaf is.
   fs.symlinkSync(claude, path.join(tmp, "linked-parent"));
   await assert.rejects(skillSource("linked-parent/notes", o), /a folder on the way to .* is a link/);
+  // Outside this folder and the home folder, from the top: a real path is taken, one through a link is not.
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-skill-outside-"));
+  fs.mkdirSync(path.join(outside, "real", "s"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "real", "s", "SKILL.md"), "x");
+  fs.symlinkSync(path.join(outside, "real"), path.join(outside, "via"));
+  assert.equal((await skillSource(path.join(outside, "real", "s"), o)).kind, "folder");
+  await assert.rejects(skillSource(path.join(outside, "via", "s"), o), /a folder on the way to .* is a link/);
   // A file that is a link is refused, never read through.
   fs.symlinkSync(zip, path.join(tmp, "via-link.zip"));
   await assert.rejects(skillSource(path.join(tmp, "via-link.zip"), o), /is a link/);
@@ -215,6 +223,11 @@ test("a 422 blocked at apply lists the findings; a 409 stale says run again", as
   const asJson = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--json");
   assert.equal(asJson.code, 1, asJson.out);
   assert.equal(JSON.parse(asJson.out.slice(asJson.out.indexOf("{"), asJson.out.lastIndexOf("}") + 1)).findings[0].rule, "skill/reverse-shell");
+  // The API's nested error shape: the findings beside the code.
+  answer = failing(422, { error: { code: "blocked", message: "blocked", findings: [{ rule: "skill/keychain", level: "block", file: "y.sh", message: "lists the keychain" }] } });
+  const nested = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  assert.equal(nested.code, 1, nested.out);
+  assert.match(nested.out, /lists the keychain/);
   answer = failing(409, { code: "stale" });
   const again = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   s.close();

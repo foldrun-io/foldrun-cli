@@ -18659,8 +18659,9 @@ async function skillImportRun(url, flags, where, src, io) {
     else if (res.status === 409 && code === "stale") msg = "the skill or where it goes changed since the review — nothing was written; run the import again to review it as it is now";
     else if (res.status === 422 && code === "blocked") {
       // --json: the refusal itself on stdout, the rule and the file with it, for a script to read.
+      const found = Array.isArray(body.findings) ? body.findings : Array.isArray(body.error?.findings) ? body.error.findings : [];
       if (json) console.log(JSON.stringify(body, null, 2));
-      else if (Array.isArray(body.findings)) showSkillFindings(body.findings.filter((/** @type {any} */ f) => f?.level === "block"));
+      else showSkillFindings(found.filter((/** @type {any} */ f) => (f?.level ?? "block") === "block"));
       msg = `refused — the skill has findings that cannot be installed (${json ? "the JSON above" : "above"}); nothing was written`;
     } else if (res.status === 400 && code === "bad-archive") msg = `${src.label} cannot be imported${said ? `: ${said}` : ""}`;
     else msg = `${said || `import → HTTP ${res.status}`}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 404 ? " — this platform may not import skills yet (foldrun update, or a newer platform)" : ""}`;
@@ -18752,7 +18753,7 @@ async function skillImportRun(url, flags, where, src, io) {
     return 0;
   }
   const written = done.written;
-  console.log(`\n  ${c.green("✓")} ${c.bold(plainText(String(done.name ?? name)))} installed in ${c.bold(into)} ${c.dim(`— ${written.length} file${written.length === 1 ? "" : "s"}; History undoes it`)}\n`);
+  console.log(`\n  ${c.green("✓")} ${c.bold(plainText(String(done.name ?? name)))} installed in ${c.bold(into)} ${c.dim(`— ${written.length} file${written.length === 1 ? "" : "s"}${done.revision ? `; History undoes it (revision ${plainText(String(done.revision))})` : ""}`)}\n`);
   return 0;
 }
 
