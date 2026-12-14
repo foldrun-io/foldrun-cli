@@ -380,6 +380,23 @@ export function skillMessage(/** @type {{ name: string, file: string, args?: str
   return [`Use this folder's skill "${skill.name}" (${skill.file}) — follow it exactly:`, "", body, "", args.trim() ? `What to do with it: ${args.trim()}` : "Do what the skill is for now."].join("\n");
 }
 
+/**
+ * Whether the text about to be sent for a skill says what the skill was listed with (FOL-799, Codex): who may start
+ * it, the names its words take and the tools it turns off, read from these very bytes. A header that cannot be read,
+ * or no reader, is false.
+ * @param {{ invoke?: string, args?: string[], limit?: unknown, dir?: string }} skill @param {string} text
+ */
+export function skillMatchesText(skill, text) {
+  const sf = skillFields();
+  if (!sf) return false;
+  const front = sf.readSkillFront(text);
+  if (!front || front.cut || front.failed) return false;
+  const yaml = front.data ?? {};
+  const codex = skill.dir ? sf.readCodexSkillDir(skill.dir) : {};
+  const key = (/** @type {unknown} */ invoke, /** @type {unknown} */ args, /** @type {unknown} */ limit) => JSON.stringify([invoke ?? null, args ?? [], limit ?? null]);
+  return key(sf.skillInvoke(yaml, codex), sf.skillArgNames ? sf.skillArgNames(yaml) : [], sf.skillToolLimit ? sf.skillToolLimit(yaml) : { tools: [], patterns: [] }) === key(skill.invoke, skill.args, skill.limit);
+}
+
 /** Whether a skill turns any tool off for the turn it starts (`disallowed-tools`). */
 export const skillLimitsOn = (/** @type {{ tools: string[], patterns: unknown[] } | undefined} */ limit) => Boolean(limit && (limit.tools.length || limit.patterns.length));
 export const skillLimits = (/** @type {{ limit?: { tools: string[], patterns: unknown[] } }} */ k) => skillLimitsOn(k.limit);

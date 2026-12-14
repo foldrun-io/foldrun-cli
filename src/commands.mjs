@@ -35,7 +35,7 @@ import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, 
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
-import { foldersDown, frontmatterLines, folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
+import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
@@ -18625,9 +18625,9 @@ async function snapshotCmd(positional, flags, layout) {
  * `snapshot push`, `agent run --snapshot` and `foldrun code`, so the three
  * send exactly the same thing.
  */
-export async function packFolder(dir) {
+export async function packFolder(dir, /** @type {string | null} */ keep = null) {
   const got = await collectFolder(dir);
-  return packEntries(got.entries, got);
+  return packEntries(got.entries, got, keep);
 }
 
 /**
@@ -18655,7 +18655,7 @@ export async function packRepos(repos) {
 }
 
 /** The files collectFolder found, packed: the archive, and what the preview names. @param {any[]} entries @param {{ left: string[], unscanned: string[], untracked: string[] }} named */
-async function packEntries(entries, named) {
+async function packEntries(entries, named, /** @type {string | null} */ keep = null) {
   const { packSnapshot, SnapshotRefused } = await import("@foldrun/core/snapshot-archive");
   let packed;
   try {
@@ -18666,12 +18666,10 @@ async function packEntries(entries, named) {
   }
   const summary = `${packed.files} file${packed.files === 1 ? "" : "s"}, ${packed.bytes} bytes (${packed.archive.length} compressed)`;
   const paths = entries.map((e) => e.path);
-  // A file's packed text, by its path: a /command's text in the message is checked against the copy sent (Codex).
-  const textOf = (/** @type {string} */ rel) => {
-    const e = entries.find((x) => x.path === rel);
-    return e ? Buffer.from(e.content).toString("utf8") : null;
-  };
-  return { packed, left: named.left, unscanned: named.unscanned, summary, paths, untracked: named.untracked, textOf };
+  // The one file a /command's text in the message is checked against, as packed (Codex) — only that one is kept.
+  const one = keep ? entries.find((x) => x.path === keep) : undefined;
+  const kept = one ? Buffer.from(one.content).toString("utf8") : null;
+  return { packed, left: named.left, unscanned: named.unscanned, summary, paths, untracked: named.untracked, kept };
 }
 
 /** What packFolder sends of a git folder, before it is packed: the files, what was left out, what was not scanned, what git does not track yet. */
@@ -20185,7 +20183,7 @@ async function codeTurn(s, task, include = []) {
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let phasesTimer;
   try {
-    const pack = await packFolder(dir);
+    const pack = await packFolder(dir, s.cloudExtra?.rel ?? null);
     const { packed } = pack;
     if (cancel.asked) return "cancelled";
     // Asked before anything leaves (FOL-212): what is sent is `packed`, the
@@ -20204,9 +20202,9 @@ async function codeTurn(s, task, include = []) {
     const extra = s.cloudExtra;
     delete s.cloudExtra;
     // Its text as sent must be the packed file's (Codex): edited in between, it is not sent.
-    if (agreed && extra && typeof extra.body === "string" && extra.rel && pack.paths.includes(extra.rel)) {
-      const packedText = pack.textOf?.(extra.rel);
-      if (typeof packedText !== "string" || frontmatterLines(packedText.slice(0, SLASH_FILE_CHARS)).body.trim() !== extra.body) {
+    if (agreed && extra && typeof extra.raw === "string" && extra.rel && pack.paths.includes(extra.rel)) {
+      // The whole file, header included: a tool limit added in between must not ride on the old text (Codex).
+      if (typeof pack.kept !== "string" || pack.kept.slice(0, SLASH_FILE_CHARS) !== extra.raw) {
         const why = `${plainText(extra.file)} changed while it was being sent — not sent; run it again`;
         if (typeof s.flags?.task === "string") s.scriptRefused = why;
         console.log(`  ${c.red("✗")} ${c.dim(why)}\n`);
@@ -30344,12 +30342,15 @@ export async function slashFoldersHeld(dirs) {
  * link) of a file in foldrun's own folders. `{ held }` when it may not be read; text null when it cannot be.
  * @param {string} file named from the repository's top, as folderSkills and folderCommands give it
  * @param {string[]} dirs the session's folder first
- * @returns {Promise<{ held: string } | { text: string | null, cut: boolean }>}
+ * @param {{ guard?: boolean }} [opts] guard false (a cloud turn, whose upload has its own checks): no credential checks
+ * @returns {Promise<{ held: string } | { text: string | null, cut: boolean, raw?: string }>}
  */
-export async function readSlashBody(file, dirs) {
-  const folders = await slashFoldersHeld(dirs);
-  if (folders) return { held: folders };
-  const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
+export async function readSlashBody(file, dirs, { guard = true } = {}) {
+  if (guard) {
+    const folders = await slashFoldersHeld(dirs);
+    if (folders) return { held: folders };
+  }
+  const places = guard ? await credentialPlaces([credentialsDir(), configDir(), cacheDir()]) : [];
   if (!places) return { held: "the list of credential places could not be loaded" };
   const top = /** @type {string} */ (foldersDown(/** @type {string} */ (dirs[0]))[0]);
   const abs = path.isAbsolute(file) ? file : path.join(top, file);
@@ -30379,29 +30380,18 @@ export async function readSlashBody(file, dirs) {
       // as written
     }
     if (!insideFolder(topReal, real)) return { text: null, cut: false };
-    const inside = overlapOf(real, places);
+    const inside = guard ? overlapOf(real, places) : null;
     if (inside) return { held: `${plainText(file)} is in ${inside}, where credentials live` };
-    const kind = ownLinks()(st);
+    const kind = guard ? ownLinks()(st) : "";
     if (kind) return { held: `${plainText(file)} is another name of a file in foldrun's own folders${kind === "unchecked" ? " (or could not be checked)" : ""}` };
     const max = SLASH_FILE_CHARS + 1;
     const buf = Buffer.alloc(Math.min(Number(st.size), max * 4));
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const text = buf.subarray(0, n).toString("utf8").slice(0, max);
-    return { text: frontmatterLines(text.slice(0, SLASH_FILE_CHARS)).body.trim() || null, cut: text.length > SLASH_FILE_CHARS };
+    return { text: frontmatterLines(text.slice(0, SLASH_FILE_CHARS)).body.trim() || null, cut: text.length > SLASH_FILE_CHARS, raw: text.slice(0, SLASH_FILE_CHARS) };
   } finally {
     fs.closeSync(fd);
   }
-}
-
-/**
- * Whether a skill read for its header before its text was read is still the same afterwards (Codex): who may start
- * it, its argument names and the tools it turns off are those of the text that is sent, or the turn is refused.
- * @param {string} dir @param {any} skill
- */
-export function skillUnchanged(dir, skill) {
-  const now = folderSkills(dir).find((x) => x.name === skill.name && x.file === skill.file);
-  const key = (/** @type {any} */ k) => JSON.stringify([k?.invoke ?? null, k?.args ?? [], k?.limit ?? null]);
-  return Boolean(now) && key(now) === key(skill);
 }
 
 /** The longest command or skill file sent as one message, as readBody (code-context.mjs) reads it. */
@@ -30414,7 +30404,7 @@ const SLASH_FILE_CHARS = 40_000;
  * null: not one of the folder's own, sent as written. { refuse }: it cannot run as this turn. { message, limit }:
  * what the turn sends, and the tools its skill turns off for that turn.
  * @param {string} dir @param {string} task @param {string} mode @param {string | undefined} context
- * @returns {Promise<null | { refuse: string } | { message: string, limit: any, file: string, body: string }>}
+ * @returns {Promise<null | { refuse: string } | { message: string, limit: any, file: string, raw: string }>}
  */
 export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) {
   const slash = COMMAND_LINE.exec(task);
@@ -30430,12 +30420,16 @@ export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) 
   }
   const commands = folderCommands(dir).filter((x) => !builtIn.has(`/${x.name}`));
   const cmd = commands.find((x) => `/${x.name}` === name);
-  const skill = cmd ? null : (folderSkills(dir).find((x) => `/${x.name}` === name && personSkill(x) && !commands.some((k) => k.name === x.name)) ?? null);
+  const named = cmd ? null : (folderSkills(dir).find((x) => `/${x.name}` === name && !commands.some((k) => k.name === x.name)) ?? null);
+  // A skill only the model may start is not sent as words for it to start (Codex).
+  if (named && !personSkill(named)) return { refuse: `${plainText(named.file)} is started only by the model (user-invocable: false) — not by /${plainText(named.name)}` };
+  const skill = named;
   const file = cmd ?? skill;
   if (!file) return null;
-  const read = mode === "local" ? await readSlashBody(file.file, [dir, ...extraDirs]) : readBody(dir, file.file);
+  const read = await readSlashBody(file.file, [dir, ...extraDirs], { guard: mode === "local" });
   if ("held" in read) return { refuse: read.held };
-  if (skill && !skillUnchanged(dir, skill)) return { refuse: `${plainText(file.file)} changed while it was read — run it again` };
+  // What it was listed with is what these bytes say, or nothing is sent (Codex).
+  if (skill && !skillMatchesText(skill, read.raw ?? "")) return { refuse: `${plainText(file.file)} changed while it was read — run it again` };
   if (!read.text || read.cut) return { refuse: `${plainText(file.file)} ${read.cut ? "is too long to send as one message (40,000 characters at most)" : "is empty or cannot be read"}` };
   const limited = !cmd && skill !== null && skillLimits(skill);
   if (mode !== "local") {
@@ -30449,7 +30443,7 @@ export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) 
   // ${CLAUDE_SKILL_DIR} is the skill's folder as a path from anywhere here; in the cloud, left as written.
   const at = skill ? { ...skill, dir: mode === "local" && skill.dir ? path.resolve(/** @type {string} */ (foldersDown(dir)[0]), skill.dir) : undefined } : skill;
   const message = cmd ? expandCommand(read.text, rest) : skillMessage(/** @type {any} */ (at), read.text, tail, { projectDir: mode === "local" ? dir : ".", ...(typeof context === "string" ? { sessionId: context } : {}) });
-  return { message, limit: limited ? /** @type {any} */ (skill).limit : null, file: file.file, body: read.text };
+  return { message, limit: limited ? /** @type {any} */ (skill).limit : null, file: file.file, raw: read.raw ?? "" };
 }
 
 async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<string, any>} */ flags, /** @type {any} */ layout) {
@@ -31113,7 +31107,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             break;
           }
           // Its file rides in the message: the turn checks it against the very snapshot it sends (as at the prompt).
-          if (slashTurn) s.cloudExtra = { file: slashTurn.file, rel: uploadPathOf(dir, slashTurn.file), lines: slashTurn.message.split("\n").length, body: slashTurn.body };
+          if (slashTurn) s.cloudExtra = { file: slashTurn.file, rel: uploadPathOf(dir, slashTurn.file), lines: slashTurn.message.split("\n").length, raw: slashTurn.raw };
           status = String(await codeTurn(s, [carry, slashTurn ? slashTurn.message : task].filter(Boolean).join("\n\n"), await messagesForTurn(s, false)));
           if ((s.turns ?? 0) > before) s.cloudBriefed = s.context;
           applied = (s.applied?.length ?? 0) > patches;
@@ -34362,12 +34356,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const file = cmd ?? skill;
       if (file) {
         // Read only where a turn may read it, from the file that was checked (FOL-799, Codex).
-        const read = s.mode === "local" ? await readSlashBody(file.file, [dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])]) : readBody(dir, file.file);
+        const read = await readSlashBody(file.file, [dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])], { guard: s.mode === "local" });
         if ("held" in read) {
           console.log(`  ${c.red("✗")} ${c.dim(`${read.held} — not read`)}\n`);
           continue;
         }
-        if (skill && !skillUnchanged(dir, skill)) {
+        if (skill && !skillMatchesText(skill, read.raw ?? "")) {
           console.log(`  ${c.red("✗")} ${c.dim(`${plainText(file.file)} changed while it was read — run it again`)}\n`);
           continue;
         }
@@ -34397,7 +34391,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // Whether its file is part of the upload is decided by the turn
           // itself, against the very snapshot it sends (Codex).
-          s.cloudExtra = { file: file.file, rel: uploadPathOf(dir, file.file), lines: body.split("\n").length, body };
+          s.cloudExtra = { file: file.file, rel: uploadPathOf(dir, file.file), lines: body.split("\n").length, raw: read.raw ?? "" };
         }
         // The prompt the command or skill sends is a prompt like any other: your UserPromptSubmit hooks see it first (Codex).
         // In the cloud the folders are the uploaded copy's, named from its top; a skill outside the copy has none there.

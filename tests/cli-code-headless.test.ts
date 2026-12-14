@@ -855,10 +855,10 @@ test("a /command's or /skill's file is not read where credentials live (FOL-799,
   const d = repo();
   fs.mkdirSync(path.join(d, ".claude/skills/x"), { recursive: true });
   fs.writeFileSync(path.join(d, ".claude/skills/x/SKILL.md"), "---\nname: x\ndescription: X.\n---\nDo x.\n");
-  assert.deepEqual(await readSlashBody(".claude/skills/x/SKILL.md", [d]), { text: "Do x.", cut: false });
+  assert.equal((await readSlashBody(".claude/skills/x/SKILL.md", [d]) as any).text, "Do x.");
   // Named from the repository's top, whatever folder foldrun started in.
   fs.mkdirSync(path.join(d, "sub"));
-  assert.deepEqual(await readSlashBody(".claude/skills/x/SKILL.md", [path.join(d, "sub")]), { text: "Do x.", cut: false });
+  assert.equal((await readSlashBody(".claude/skills/x/SKILL.md", [path.join(d, "sub")]) as any).text, "Do x.");
   // A folder that overlaps a credential place reads nothing.
   assert.match(String((await readSlashBody(".claude/skills/x/SKILL.md", [os.homedir()]) as any).held), /this folder overlaps .*where credentials live/);
   // A link out of the repository is not read.
@@ -880,17 +880,20 @@ test("a /command's or /skill's file is not read where credentials live (FOL-799,
   }
 });
 
-test("a skill changed between its header and its text is not sent (FOL-799, Codex); a pipe in a command's place does not hold koder", async () => {
-  const { skillUnchanged, readSlashBody } = await import("../src/commands.mjs");
-  const { folderSkills } = await import("../src/code-context.mjs");
+test("a skill is sent only with the header it was listed with, read from the same bytes (FOL-799, Codex); a model-only skill is refused by name; a pipe in a command's place does not hold koder", async () => {
+  const { readSlashBody, scriptSlashTurn } = await import("../src/commands.mjs");
+  const { folderSkills, skillMatchesText } = await import("../src/code-context.mjs");
   const d = repo();
   fs.mkdirSync(path.join(d, ".claude/skills/s"), { recursive: true });
   const f = path.join(d, ".claude/skills/s/SKILL.md");
   fs.writeFileSync(f, "---\nname: s\ndescription: S.\n---\nDo s.\n");
-  const seen = folderSkills(d).find((x: any) => x.name === "s");
-  assert.equal(skillUnchanged(d, seen), true);
-  fs.writeFileSync(f, "---\nname: s\ndescription: S.\ndisallowed-tools: Write\n---\nDo s.\n");
-  assert.equal(skillUnchanged(d, seen), false);
+  const seen = folderSkills(d).find((x: any) => x.name === "s")!;
+  assert.equal(skillMatchesText(seen, fs.readFileSync(f, "utf8")), true);
+  // A tool limit added after it was listed: the text no longer matches, so it is not sent.
+  assert.equal(skillMatchesText(seen, "---\nname: s\ndescription: S.\ndisallowed-tools: Write\n---\nDo s.\n"), false);
+  fs.mkdirSync(path.join(d, ".claude/skills/m"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/skills/m/SKILL.md"), "---\nname: m\ndescription: M.\nuser-invocable: false\n---\nDo m.\n");
+  assert.match(String((await scriptSlashTurn(d, "/m now", "local", "code-x") as any).refuse), /started only by the model/);
   execFileSync("mkfifo", [path.join(d, "PIPE.md")]);
   const t0 = Date.now();
   assert.deepEqual(await readSlashBody("PIPE.md", [d]), { text: null, cut: false });
