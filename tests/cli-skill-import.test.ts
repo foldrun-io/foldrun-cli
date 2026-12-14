@@ -589,6 +589,17 @@ test("an .env file left out is said, on stderr with --json; an archive holding o
   assert.equal(s0.seen.length, 0);
   // A name the reader would tidy into .env counts as one.
   await assert.rejects(skillBytes({ kind: "archive", bytes: mk([{ path: "SKILL.md", data: Buffer.from("x") }, { path: "./x/.env/.", data: Buffer.from("K=v") }]) }), /holds .*\.env.* an \.env file may hold secrets/);
+  // A skill's folder with a file beside it and no manifest is neither a skill nor a package: refused, nothing sent.
+  const mixed = path.join(tmp, "mixed.zip");
+  fs.writeFileSync(mixed, mk([{ path: "notes/SKILL.md", data: Buffer.from("x") }, { path: "notes/.env", data: Buffer.from("K=v") }, { path: "README.md", data: Buffer.from("r") }]));
+  const s1 = await serve({});
+  const m = await run(s1.url, h, "import", mixed, "--to", "desk", "--dry-run");
+  s1.close();
+  assert.notEqual(m.code, 0);
+  assert.match(m.out, /holds a skill's folder with other files beside it/);
+  assert.equal(s1.seen.length, 0);
+  // A name ending in a backslash is a file to core's reader, so it is checked as one.
+  await assert.rejects(skillBytes({ kind: "archive", bytes: mk([{ path: "SKILL.md", data: Buffer.from("x") }, { path: ".env\\", data: Buffer.from("K=v") }]) }), /an \.env file may hold secrets/);
   // One whose list of files cannot be read is not sent unseen.
   await assert.rejects(skillBytes({ kind: "archive", bytes: Buffer.from("not a zip at all") }), /list of files cannot be read/);
   fs.writeFileSync(path.join(claude, "pdf-tidy", ".env"), "API_KEY=x\n");

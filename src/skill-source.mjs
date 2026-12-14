@@ -178,6 +178,20 @@ export function namesHoldSkill(entries) {
 }
 
 /**
+ * A zip that is neither: a skill's folder (`<top>/SKILL.md`) with files beside it, and no package manifest.
+ * Sent as a package it would carry the skill's files (a .env too) past the skill checks; it is refused here.
+ * @param {Array<{ path: string }>} entries
+ */
+export function namesLookLikeSkill(entries) {
+  const names = entries
+    .filter((e) => !e.path.endsWith("/"))
+    .map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"))
+    .filter((p) => p && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p));
+  if (names.some((p) => p === "foldrun-package.json" || /^[^/]+\/foldrun-package\.json$/.test(p))) return false;
+  return names.some((p) => /^[^/]+\/SKILL\.md$/.test(p));
+}
+
+/**
  * A skills folder that may be read: it, and the folder it is in (~/.claude,
  * $CLAUDE_CONFIG_DIR, ~/.codex, ~/.agents), are real folders — neither is a
  * link, so nothing is read through one. Null when it is not there.
@@ -459,7 +473,9 @@ async function sourceOf(spec, o) {
     // Its kind from its directory alone, before its payload is read: a skill is held to the skill limit
     // without reading it; a package (which may be larger) is read whole, as it always was. One descriptor
     // throughout, and never past the size it had when opened: what is classified is what is sent.
-    const isSkill = skillFile || namesHoldSkill(namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? []);
+    const listed = namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? [];
+    const isSkill = skillFile || namesHoldSkill(listed);
+    if (!isSkill && namesLookLikeSkill(listed)) throw new Error(ambiguous(spec));
     if (isSkill && size > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
     // Where only a skill is wanted (koder's /setup skills import), a package is said without reading it.
     if (!isSkill && o.skillOnly) return { kind: "package", file: abs, bytes: null };
@@ -474,6 +490,9 @@ async function sourceOf(spec, o) {
     fs.closeSync(fd);
   }
 }
+
+/** @param {string} spec */
+const ambiguous = (spec) => `${spec} holds a skill's folder with other files beside it, and no package manifest — nothing was sent; zip the skill's folder alone (or import the folder)`;
 
 /**
  * A path that reaches through a link: read as the system follows it, for a package only (as `foldrun import`
@@ -495,7 +514,9 @@ function linkedPackage(raw, spec, why, o) {
     if (st.isDirectory()) throw new Error(why);
     if (!st.isFile()) throw new Error(`${spec} is not a file or a folder`);
     const size = st.size;
-    if (/\.skill$/i.test(raw) || namesHoldSkill(namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? [])) throw new Error(why);
+    const listed = namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? [];
+    if (/\.skill$/i.test(raw) || namesHoldSkill(listed)) throw new Error(why);
+    if (namesLookLikeSkill(listed)) throw new Error(ambiguous(spec));
     if (o.skillOnly) return { kind: "package", file: raw, bytes: null };
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
@@ -524,9 +545,9 @@ export async function skillBytes(src, left = []) {
     if (!names) throw new Error("its list of files cannot be read here (not a plain zip) — nothing was sent; unzip it and import the folder");
     // As core's reader names them: `\` as `/`, empty and `.` parts dropped (`a/.env/.` is `a/.env`).
     const envs = names
-      .map((e) => e.path.replaceAll("\\", "/"))
-      .filter((p) => !p.endsWith("/"))
-      .map((p) => p.split("/").filter((x) => x !== "" && x !== ".").join("/"))
+      // A folder is told by its raw name (core's unzip: a trailing "/" only), then the name tidied.
+      .filter((e) => !e.path.endsWith("/"))
+      .map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"))
       .filter((p) => DOTENV.test(p));
     if (envs.length) throw new Error(`it holds ${envs.map((p) => oneLine(p)).join(", ")} — an .env file may hold secrets and an archive is sent as it is: take them out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
     return src.bytes;
