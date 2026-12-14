@@ -34,7 +34,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -30266,7 +30266,9 @@ async function codeLocalTurn(s, text) {
       const ending = `(this turn did not finish${reason ? `: ${reason}` : ""})`;
       const kept = partial || cutReply;
       const note = cancel.asked ? `${cutReply ? `${cutReply}\n\n` : ""}(stopped by the person before I finished)` : kept ? `${kept}\n\n${ending}` : ending;
-      s.localHistory = trimConversation(nextConversation({ history, turn, compacted, done, note }));
+      // A turn that did not finish keeps no image of its own: it may be the image the model refused, and kept it would
+      // go with every later message and fail each the same way (Codex). The person sends it again if it is wanted.
+      s.localHistory = trimConversation(nextConversation({ history, turn: done ? turn : withoutOldImages(turn, 0), compacted, done, note }));
       saveEngineConversation(s, s.localHistory);
     }
   } catch (err) {
@@ -30287,7 +30289,8 @@ async function codeLocalTurn(s, text) {
     if (historyAtStart && turnSoFar.length) {
       // What was asked and answered on the way is kept: a message sent into
       // the turn and its answer included (Codex).
-      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: turnSoFar, compacted, done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
+      // Its images are not kept: one may be why it failed (Codex).
+      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: withoutOldImages(turnSoFar, 0), compacted, done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
       saveEngineConversation(s, s.localHistory);
     } else if (compacted) {
       // Compacted before it failed: the summary was paid for and is kept;

@@ -1673,15 +1673,17 @@ export const IMAGE_LEFT_NOTE = "[An image was here; it was taken out of the conv
 const isImageData = (b) => b?.type === "image" && b.source?.type === "base64" && typeof b.source.data === "string";
 
 /**
- * The conversation with its images, newest first, kept up to `budget` bytes of image data; each older one becomes a
- * short note, in the person's message or in a tool's result alike. The list given is never changed.
- * @param {any[]} list @param {number} budget
+ * The conversation with its images, newest first, kept up to `budget` bytes of image data and `most` images; each
+ * older one becomes a short note, in the person's message or in a tool's result alike. The list given is never changed.
+ * @param {any[]} list @param {number} budget @param {number} [most]
  */
-export function withoutOldImages(list, budget) {
+export function withoutOldImages(list, budget, most = Infinity) {
   let used = 0;
+  let count = 0;
   const keep = (/** @type {any} */ b) => {
     used += b.source.data.length;
-    return used <= budget;
+    count += 1;
+    return used <= budget && count <= most;
   };
   /** @param {any[]} blocks */
   const pass = (blocks) => {
@@ -1735,12 +1737,13 @@ function budgetedImageBytes(m) {
  * The conversation kept between turns: at most `maxBytes` of words and calls, and at most `imageBytes` of images.
  * Images are counted apart (owner, 15 Dec 2026, Hosein's report): one screenshot is often bigger than the whole
  * text allowance, and counting it there dropped every turn, the image's own included, so the agent forgot the topic
- * after each image. Older images become a note first; whole turns go only for the words. 8 MB of kept images leaves
- * room under the 32 MB a request may be for a new prompt's own images (at most 20 MB) and the words (Codex).
+ * after each image. Older images become a note first; whole turns go only for the words. 8 MB and 50 kept images leave
+ * room under what one request may carry (32 MB, 100 images) for a new prompt's own (at most 20 MB, 20) and the
+ * words (Codex).
  * @param {any[]} list
  */
-export function trimConversation(list, maxBytes = 1_500_000, imageBytes = 8_000_000) {
-  list = withoutOldImages(list, imageBytes);
+export function trimConversation(list, maxBytes = 1_500_000, imageBytes = 8_000_000, imagesMost = 50) {
+  list = withoutOldImages(list, imageBytes, imagesMost);
   // Each message's size without the image data budgeted above (anything else, a tool's input included, counts whole),
   // measured once: the list's own JSON is the messages', the commas between them and its brackets.
   const per = list.map((m) => Buffer.byteLength(JSON.stringify(m)) - budgetedImageBytes(m));
