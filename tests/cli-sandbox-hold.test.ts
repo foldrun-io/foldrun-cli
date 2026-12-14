@@ -93,7 +93,11 @@ test("a real job inside is held still from the moment the hold returns: it write
   // A writer that keeps rewriting the script, and a child of it in a group of its own doing the same.
   const child = spawn("/bin/sh", ["-c", `( exec perl -e 'use POSIX; setsid(); my $n = 0; while (1) { $n++; open(F, ">", "${file}.2"); print F $n; close F; select(undef,undef,undef,0.02) }' ) & i=0; while :; do i=$((i+1)); echo "echo changed $i" > "${file}"; sleep 0.02; done`], { detached: true, stdio: "ignore" });
   try {
-    await new Promise((r) => setTimeout(r, 300));
+    // Both writers running before the hold: the setsid child writes ${file}.2 only once it is in its own
+    // group (a fixed 300 ms was too short on a busy CI runner, and only one group was held).
+    for (const until = Date.now() + 10_000; Date.now() < until; await new Promise((r) => setTimeout(r, 25))) {
+      if (fs.existsSync(`${file}.2`) && fs.readFileSync(file, "utf8") !== "echo approved\n") break;
+    }
     const held = holdGroups(new Set([child.pid!]), new Set());
     assert.equal(held.ok, true, held.why);
     assert.ok(held.count >= 2, "the setsid child is held too");

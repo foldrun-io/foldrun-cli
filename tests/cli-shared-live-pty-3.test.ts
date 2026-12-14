@@ -32,6 +32,16 @@ function platform(model: (n: number) => unknown = () => modelSse([{ type: "text"
   return { sharedPosts, asked, writers, ends, routes, setMe: (v: unknown) => (me = v) };
 }
 
+
+/** The prompt can show before the fake platform has seen the stream request: wait for it before ending it. */
+async function lastEnd(p: { ends: (() => void)[] }, ms = 10_000): Promise<() => void> {
+  const until = Date.now() + ms;
+  while (!p.ends.length && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+  const end = p.ends.at(-1);
+  if (!end) throw new Error("the shared stream was never opened");
+  return end;
+}
+
 test("in a shared window, commands of the private conversation are refused, with no picker and nothing done", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
@@ -150,7 +160,7 @@ test("the profile signed in as someone else meanwhile: the shared session stops 
     at = await t.until(/shared · acme\/desk ❯ /, at);
     const opened = s.seen.filter((x: any) => x.url === `${WS}/shared-agent/stream`).length;
     creds("other-co", "bo@example.com", "fr_api_other");
-    p.ends.at(-1)!();
+    (await lastEnd(p))();
     at = await t.until(/now signs in as bo@example\.com[\s\S]*left the shared session/, at, 15_000);
     await new Promise((r) => setTimeout(r, 2_500));
     assert.equal(s.seen.filter((x: any) => x.url === `${WS}/shared-agent/stream`).length, opened, "no stream opened with the other sign-in");
@@ -224,7 +234,7 @@ test("access taken away: the stream's end leaves the shared window with one line
     assert.equal(p.sharedPosts[1].prompt, "add the footer");
     // Access taken away: one line, back to the window's own conversation, never reconnected.
     p.writers.at(-1)!(ev("end", { reason: "access" }));
-    p.ends.at(-1)!();
+    (await lastEnd(p))();
     at = await t.until(/you no longer have access to the shared session of acme\/desk/, at);
     // The prompt is drawn again at once (on the same row): it no longer reads "shared".
     at = await t.until(/(?<!\/)desk ❯ /, at);
