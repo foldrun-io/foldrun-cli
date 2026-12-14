@@ -322,8 +322,8 @@ test("a deploy here asks the live copy's deploy.before hook, and its refusal sto
   assert.match(no.out, /hook freeze refused this deploy: no new knowledge this week — main was not deployed/);
 });
 
-// A Node loader (NODE_OPTIONS --import) breaks the module: Node only, not under KODER_RUNTIME=bun.
-test("a deploy here whose core cannot load deployProject is refused, never written without its deploy.before hooks", { skip: /bun/.test(process.env.KODER_RUNTIME ?? "") && "a Node loader; Bun does not read NODE_OPTIONS --import" }, async () => {
+// A Node loader (NODE_OPTIONS --import) breaks the module: only where cli() starts Node.
+test("a deploy here whose core cannot load deployProject is refused, never written without its deploy.before hooks", { skip: /^bun/.test(path.basename(process.env.KODER_RUNTIME || process.execPath)) && "a Node loader; Bun does not read NODE_OPTIONS --import" }, async () => {
   const { root, ws } = account();
   fs.mkdirSync(path.join(ws, "hooks/freeze"), { recursive: true });
   fs.writeFileSync(path.join(ws, "hooks/freeze/hook.md"), "---\non: deploy.before\n---\n");
@@ -367,6 +367,9 @@ test("hook test says what a failing platform hook really does: a rejection stand
     const name = on.replace(".", "-");
     assert.equal((await run(root, "hook", "add", name, "--on", on)).code, 0);
     fs.writeFileSync(path.join(ws, `hooks/${name}/run.mjs`), "export default () => { throw new Error('nope') }");
+    // Cold-start headroom (see the contract test above): the hook must fail by throwing, not by a slow engine.
+    const md = path.join(ws, `hooks/${name}/hook.md`);
+    fs.writeFileSync(md, fs.readFileSync(md, "utf8").replace(/^timeout: 1\b/m, "timeout: 3"));
   }
   const approve = await run(root, "hook", "test", "approval-before");
   assert.equal(approve.code, 1, approve.out);
