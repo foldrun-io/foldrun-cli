@@ -2377,8 +2377,10 @@ Ship to $target. The checklist is in ${CLAUDE_SKILL_DIR}/checklist.md.
 The others do nothing in a skill here: `allowed-tools` never pre-approves a
 tool (a skill may come from anywhere); in foldrun the agent decides its
 model (`model:`, `effort:`), its tools (`tools:`, `disallowedTools:`), its
-sub-agents (`subagents:`, instead of `context: fork`) and its hooks
-(`hooks:`); a skill's `` !`command` `` lines are not run. An agent reads a
+sub-agents (`subagents:`, instead of `context: fork` with its `agent` and
+`background`) and its hooks (`hooks:`); `paths` (file globs that load a skill
+in Claude Code) is a skill's `when:` tags here; a skill's `` !`command` ``
+lines are not run, so `shell` (bash or powershell for them) is not used either. An agent reads a
 skill itself, so `arguments` and `disallowed-tools` do nothing for an agent.
 `foldrun check` notes each one with where its setting lives
 ([skill/portability](checks#skill-portability)).
