@@ -32636,7 +32636,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // A file name is a file name: "copy" or "--thinking" typed there is not the command's word (Codex).
           // One value however it is spelled (a folder with spaces in its name, or one called "library"): quoted.
-          const one = choice.quote === true ? `"${more.replace(/"/g, '\\"')}"` : more;
+          const one = choice.quote === true ? `"${more.replace(/["\\]/g, "\\$&")}"` : more;
           chosen = `${picked}${choice.path === true && /^(copy$|-)/i.test(more) ? `./${more}` : one}`;
         } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && JSON.stringify(accentColour(picked.slice("/theme accent ".length))) !== JSON.stringify(accentColour(readCodePrefs().accent) ?? "mono")) && !(key === "/theme band" && JSON.stringify(picked === "/theme band off" ? null : accentColour(picked.slice("/theme band ".length))) !== JSON.stringify(bandColour())) && !(key === "/theme" && /^\/theme (auto|dark|light)$/.test(picked) && picked !== `/theme ${readCodePrefs().theme ?? "auto"}`)) chosen = key; // the band too: another session may have saved another since the list opened (Codex) // the accent in use but not the one kept (KODER_ACCENT, another session's save): Enter keeps it (Codex)
         const again = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/.exec(chosen.trim());
@@ -34285,7 +34285,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       /** @type {string[]} */
       const words = [];
       // "…" may hold \" for a quote (what /setup's list writes); '…' holds anything but '.
-      for (const m of rest.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)) words.push(m[1] !== undefined ? m[1].replace(/\\"/g, '"') : (m[2] ?? m[3] ?? ""));
+      // A Windows path's own backslashes stay as typed; only \" and \\ are read as one character.
+      for (const m of rest.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)) words.push(m[1] !== undefined ? m[1].replace(/\\(["\\])/g, "$1") : (m[2] ?? m[3] ?? ""));
       /** @type {Record<string, any>} */
       const opts = {};
       /** @type {string[]} */

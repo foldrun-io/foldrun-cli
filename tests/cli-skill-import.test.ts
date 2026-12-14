@@ -139,6 +139,8 @@ test("a refusal naming a path or skill is said on one line, whatever the name ho
   const { h } = home();
   await assert.rejects(skillSource("claude:no\u001b[2Jpe", { env: env(h), home: h }), (err: Error) => !/\u001b/.test(err.message) && /no\?\[2Jpe/.test(err.message));
   await assert.rejects(skillSource("missing\nfolder", { cwd: tmp, env: env(h), home: h }), (err: Error) => !err.message.includes("\n"));
+  // A name with a newline stays a name of that home, never a path here.
+  await assert.rejects(skillSource("claude:a\nb", { cwd: tmp, env: env(h), home: h }), /no Claude Code skill named a\?b/);
 });
 
 test("names that hold a skill: SKILL.md at the top or in the one top folder", () => {

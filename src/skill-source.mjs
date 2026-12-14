@@ -88,6 +88,8 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
     let realRoot;
     try {
       realRoot = fs.realpathSync(root);
+      // The resolution held is itself the link-free path: one taken after a swap is not trusted.
+      if (realRoot !== expectedReal(root, home)) continue;
     } catch {
       continue;
     }
@@ -311,7 +313,8 @@ export async function skillSource(spec, o = {}) {
 async function sourceOf(spec, o) {
   const env = o.env ?? process.env;
   const home = o.home ?? os.homedir();
-  const m = /^(claude|codex):(.*)$/i.exec(spec);
+  // The name is everything after the colon, whatever it holds (a newline too): it stays a name, never a path.
+  const m = /^(claude|codex):([\s\S]*)$/i.exec(spec);
   if (m) {
     const from = /** @type {"claude" | "codex"} */ (m[1].toLowerCase());
     const name = m[2] ?? "";
