@@ -30998,14 +30998,16 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const historyFile = path.join(credentialsDir(), "code-history");
   // The folder's own commands and skills (24 Nov 2026): read at the start
   // and after every turn — the agent may have written one.
-  /** @type {{ commands: ReturnType<typeof folderCommands>, skills: ReturnType<typeof folderSkills> }} */
-  const own = { commands: [], skills: [] };
+  /** all: every skill of the folder (/setup skills); skills: the ones a person may type (FOL-799).
+   *  @type {{ commands: ReturnType<typeof folderCommands>, skills: ReturnType<typeof folderSkills>, all: ReturnType<typeof folderSkills> }} */
+  const own = { commands: [], skills: [], all: [] };
   const builtIn = new Set(CODE_COMMANDS.map(([n]) => String(n).split(" ")[0]));
   const readOwn = () => {
     own.commands = folderCommands(dir).filter((x) => !builtIn.has(`/${x.name}`));
     // A skill only the model may start (`user-invocable: false`) is not a
     // person's to type (FOL-799).
-    own.skills = folderSkills(dir).filter((x) => personSkill(x) && !builtIn.has(`/${x.name}`) && !own.commands.some((k) => k.name === x.name));
+    own.all = folderSkills(dir);
+    own.skills = own.all.filter((x) => personSkill(x) && !builtIn.has(`/${x.name}`) && !own.commands.some((k) => k.name === x.name));
   };
   readOwn();
   /** What "/" offers: foldrun code's commands, then the folder's commands and skills.
@@ -31013,13 +31015,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const suggestions = () => [
     ...CODE_COMMANDS.map(([n, d]) => ({ name: String(n).split(" ")[0], hint: String(n).split(" ").slice(1).join(" "), desc: String(d) })),
     ...own.commands.map((x) => ({ name: `/${x.name}`, hint: x.hint, desc: plainText(x.description || `this folder's command (${x.file})`), kind: "command" })),
-    ...own.skills.map((x) => ({ name: `/${x.name}`, hint: x.hint || "[what to do]", desc: plainText(x.description || `this folder's skill (${x.file})`), kind: "skill" })),
+    ...own.skills.map((x) => ({ name: `/${x.name}`, hint: x.hint || "[what to do]", desc: plainText(`${x.label ? `${x.label} — ` : ""}${x.description || `this folder's skill (${x.file})`}`), kind: "skill" })),
   ];
   const prompt = { history: readHistory(historyFile), files: folderFiles(dir), slash: suggestions() };
   const completer = codeCompleter(() => prompt.files, () => [...own.commands, ...own.skills].map((x) => `/${x.name}`));
   {
     const notes = folderInstructions(dir).files.map((f) => f.path);
-    const bits = [notes.length ? `reads ${notes.join(", ")}` : null, own.skills.length ? `${own.skills.length} skill${own.skills.length === 1 ? "" : "s"}` : null, own.commands.length ? `${own.commands.length} command${own.commands.length === 1 ? "" : "s"} of this folder` : null].filter(Boolean);
+    const bits = [notes.length ? `reads ${notes.join(", ")}` : null, own.all.length ? `${own.all.length} skill${own.all.length === 1 ? "" : "s"}` : null, own.commands.length ? `${own.commands.length} command${own.commands.length === 1 ? "" : "s"} of this folder` : null].filter(Boolean);
     if (bits.length) console.log(`    ${c.grey(plainText(bits.join("  ·  ")))}\n`);
   }
   // Coming back to a conversation (FOL-576): where it stood, before the first prompt. Not for a script's turn.
@@ -33819,10 +33821,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       continue;
     }
     if (name === "#skills") {
-      if (!own.skills.length) say("no skills in this folder — a skill is a folder with a SKILL.md (a name, a description, the procedure) under .claude/skills/ or skills/; the agent reads one when a task matches it");
+      if (!own.all.length) say("no skills in this folder — a skill is a folder with a SKILL.md (a name, a description, the procedure) under .claude/skills/ or skills/; the agent reads one when a task matches it");
       else {
-        const w = Math.min(28, Math.max(...own.skills.map((k) => k.name.length)) + 1);
-        console.log(`${own.skills.map((k) => `  ${c.bold(`/${plainText(k.name)}`.padEnd(w + 1))} ${c.dim(plainText(clipCells(k.description || k.file, Math.max(20, (process.stdout.columns || 80) - w - 6))))}`).join("\n")}`);
+        const w = Math.min(28, Math.max(...own.all.map((k) => k.name.length)) + 1);
+        // Who may start each one, when it is not both (FOL-799).
+        const who = (/** @type {{ invoke?: string }} */ k) => (k.invoke === "person" ? "only you start it · " : k.invoke === "model" ? "only the agent starts it · " : k.invoke === "nobody" ? "nobody may start it · " : "");
+        console.log(`${own.all.map((k) => `  ${c.bold(`/${plainText(k.name)}`.padEnd(w + 1))} ${c.dim(plainText(clipCells(`${who(k)}${k.label ? `${k.label} — ` : ""}${k.description || k.file}`, Math.max(20, (process.stdout.columns || 80) - w - 6))))}`).join("\n")}`);
         say("the agent uses one when a task matches it — /<skill> [what to do] asks for one by name");
       }
       continue;

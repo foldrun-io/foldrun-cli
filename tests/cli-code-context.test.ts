@@ -12,7 +12,7 @@ import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { serve, raw } from "./fake-platform.ts";
 import {
-  folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, personSkill, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
+  folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, personSkill, CODEX_YAML_MAX, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
 import { sessionMessageOf, sessionSendDescription, withParent, goalVerdict, goalLeft, withoutGoalLine, usageBlock, startTicker } from "../src/commands.mjs";
 
@@ -165,6 +165,11 @@ test("skills: .claude/skills, skills/ and a foldrun project's own; name and desc
   assert.match(skillMessage(skills[1]!, "Notes go in NOTES.md", "for 1.0"), /skill "release-notes"[\s\S]*Notes go in NOTES\.md[\s\S]*What to do with it: for 1\.0$/);
 });
 
+test("koder reads an agents/openai.yaml up to the runner's own cap", async () => {
+  const core = await import("@foldrun/core/skill-fields");
+  assert.equal(CODEX_YAML_MAX, core.CODEX_SKILL_YAML_MAX);
+});
+
 test("skills written for Claude Code or Codex: who may start one, when_to_use, argument-hint, Codex's openai.yaml (FOL-799)", () => {
   const d = repo({
     ".claude/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: Ship the app.\ndisable-model-invocation: true\nargument-hint: \"[env]\"\n---\nGo.\n",
@@ -207,6 +212,9 @@ test("skills written for Claude Code or Codex: who may start one, when_to_use, a
   assert.equal(m.commented!.invoke, "person");
   assert.equal(m.long, undefined);
   assert.equal(m.linked!.invoke, "both");
+  // Read as the runner reads it: an unquoted colon in the description does not drop the flag.
+  const colon = repo({ ".claude/skills/ship/SKILL.md": "---\nname: ship\ndescription: Deploy: production\ndisable-model-invocation: true # manual only\n---\nx\n" });
+  assert.equal(folderSkills(colon)[0]!.invoke, "person");
   // The cloud's first message names no person-only skill.
   const brief = cloudBrief(d, new Set([".claude/skills/deploy/SKILL.md", ".claude/skills/style/SKILL.md", "skills/plain/SKILL.md"]));
   assert.match(brief, /skills\/plain\/SKILL\.md/);
