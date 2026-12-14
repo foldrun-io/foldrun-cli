@@ -879,3 +879,20 @@ test("a /command's or /skill's file is not read where credentials live (FOL-799,
     fs.rmSync(own, { recursive: true, force: true });
   }
 });
+
+test("a skill changed between its header and its text is not sent (FOL-799, Codex); a pipe in a command's place does not hold koder", async () => {
+  const { skillUnchanged, readSlashBody } = await import("../src/commands.mjs");
+  const { folderSkills } = await import("../src/code-context.mjs");
+  const d = repo();
+  fs.mkdirSync(path.join(d, ".claude/skills/s"), { recursive: true });
+  const f = path.join(d, ".claude/skills/s/SKILL.md");
+  fs.writeFileSync(f, "---\nname: s\ndescription: S.\n---\nDo s.\n");
+  const seen = folderSkills(d).find((x: any) => x.name === "s");
+  assert.equal(skillUnchanged(d, seen), true);
+  fs.writeFileSync(f, "---\nname: s\ndescription: S.\ndisallowed-tools: Write\n---\nDo s.\n");
+  assert.equal(skillUnchanged(d, seen), false);
+  execFileSync("mkfifo", [path.join(d, "PIPE.md")]);
+  const t0 = Date.now();
+  assert.deepEqual(await readSlashBody("PIPE.md", [d]), { text: null, cut: false });
+  assert.ok(Date.now() - t0 < 5000);
+});
