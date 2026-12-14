@@ -18748,7 +18748,7 @@ async function skillImportRun(url, flags, where, src, io) {
       // Every one, before the question: a conversion may leave a file out (Codex).
       for (const x of conv) {
         const line = typeof x === "string" ? x : `${x?.file ? `${x.file}: ` : ""}${x?.change ?? ""}${x?.reason ? ` — ${x.reason}` : ""}`;
-        console.log(`    ${c.dim("~")} ${c.dim(plainText(clipCells(S.oneLine(line), 140)))}`);
+        console.log(`    ${c.dim("~")} ${c.dim(plainText(S.oneLine(line)))}`);
       }
     }
     const files = Array.isArray(review.files) ? review.files : [];

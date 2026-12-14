@@ -746,3 +746,13 @@ test("a dry run that would replace files without --overwrite fails as the instal
   assert.equal(json.code, 1, json.out);
   assert.equal(s.seen.length, 2, "the reviews alone");
 });
+
+test("a folder holding a SKILL.md and a project's own files is refused before anything is sent (Codex)", async () => {
+  const d = fs.mkdtempSync(path.join(tmp, "proj-"));
+  fs.writeFileSync(path.join(d, "SKILL.md"), "---\nname: p\ndescription: P.\n---\nP.\n");
+  fs.writeFileSync(path.join(d, "AGENTS.md"), "# project\n");
+  await assert.rejects(skillSource(d), /cannot be told — nothing was sent/);
+  fs.rmSync(path.join(d, "AGENTS.md"));
+  fs.mkdirSync(path.join(d, "agents", "openai.yaml.d"), { recursive: true });
+  assert.equal((await skillSource(d)).kind, "folder");
+});

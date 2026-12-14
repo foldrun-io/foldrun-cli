@@ -500,6 +500,23 @@ async function sourceOf(spec, o) {
   if (!st) throw new Error(`${spec} does not exist`);
   if (st.isDirectory()) {
     if (!lstat(path.join(abs, "SKILL.md"))?.isFile()) throw new Error(`${spec} has no SKILL.md — a skill is a folder with a SKILL.md (a package to import is a .zip)`);
+    // A project's own files beside the SKILL.md (AGENTS.md, project.md, an agent, a flow): not sent as a skill (Codex).
+    const top = (() => {
+      try {
+        return fs.readdirSync(abs);
+      } catch {
+        return [];
+      }
+    })();
+    const proj = ["AGENTS.md", "project.md"].some((n) => top.includes(n)) || (top.includes("workspaces") && lstat(path.join(abs, "workspaces"))?.isDirectory()) ||
+      ["agents", "flows"].some((d) => {
+        try {
+          return fs.readdirSync(path.join(abs, d)).some((n) => (d === "agents" ? lstat(path.join(abs, d, n, "agent.md"))?.isFile() : /\.md$/.test(n)));
+        } catch {
+          return false;
+        }
+      });
+    if (proj) throw new Error(`${spec} holds a SKILL.md and a project's own files (AGENTS.md, agents/, flows/ …), so whether it is a skill or a project cannot be told — nothing was sent; import the skill's own folder`);
     const seen = checkedIdentity(abs);
     if (!seen) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
     return { kind: "folder", dir: abs, label: spec, seen };
