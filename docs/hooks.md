@@ -384,7 +384,10 @@ door it comes through: the REST API (the dashboard and the CLI use it), an
 AI app over MCP, the run socket, an outside agent over A2A, a webhook, an
 email, and a WebSocket or event stream the platform holds for a flow. A
 re-run asks too, one run or many (`…/runs/bulk`, each item its own answer).
-It answers `{ allow: true }` and the run is made, or `{ refuse: "why" }`
+So do the runs nobody starts by hand: a schedule's fire (`trigger:
+schedule` and `once`), a watched page that changed, a flow chained on a run
+that ended, files landing under a storage flow's `path:`, and each case of an
+eval. It answers `{ allow: true }` and the run is made, or `{ refuse: "why" }`
 and nothing is: no run, no charge, and the caller hears your sentence.
 
 Turn one on by naming it in `hooks:`, the same list agent hooks use:
@@ -424,13 +427,13 @@ export default function (start) {
 
 | field | |
 |---|---|
-| `door` | `rest`, `mcp`, `socket` (the run socket), `a2a`, `webhook`, `email`, `stream` (a WebSocket or event stream the platform holds) |
+| `door` | `rest`, `mcp`, `socket` (the run socket), `a2a`, `webhook`, `email`, `stream` (a WebSocket or event stream the platform holds); for the runs nobody starts by hand, `schedule` (a schedule's fire or a `once`), `watch` (a watched page that changed), `flow` (a flow chained on a run that ended), `storage` (files under a storage flow's `path:`), `eval` (one case of an eval) |
 | `account`, `project` | where the run would be made |
 | `target` | `{ kind: "flow" \| "agent", name }` |
-| `caller` | `{ kind, id?, email?, label?, serviceAccount? }`, as the door authenticated it: `person` (signed in, or their own `foldrun login` key), `api-key`, `app` (an OAuth app or an MCP connection), `service-account` or `a2a-key` (an A2A key, owned by a service account or by a person), `flow-token` (a webhook's or inbox's token: no person), `unattributed` (a debounced burst, or a message on a held stream) |
-| `task` | what the run is told, at most 16 KB; `taskTruncated: true` when it was cut. A webhook's task is its body as the run sees it (after a delivery hook's `input:`); an email's is the message; an A2A task's is its text and data |
+| `caller` | `{ kind, id?, email?, label?, serviceAccount? }`, as the door authenticated it: `person` (signed in, or their own `foldrun login` key), `api-key`, `app` (an OAuth app or an MCP connection), `service-account` or `a2a-key` (an A2A key, owned by a service account or by a person), `flow-token` (a webhook's or inbox's token: no person), `unattributed` (a debounced burst, a message on a held stream, or a run nobody starts by hand: a schedule, a watch, a chained or storage run, an eval case) |
+| `task` | what the run is told, at most 16 KB; `taskTruncated: true` when it was cut. A webhook's task is its body as the run sees it (after a delivery hook's `input:`); an email's is the message; an A2A task's is its text and data; a watch's is the page; a chained run's is the run it follows (its id, flow, status and result); a storage run's is a `by:` line (who wrote them) and the `storage/…` paths that landed, one per line — paths, never the files' contents; an eval case's is the case's task; a schedule's is empty |
 | `inputs` | the storage paths the run is handed |
-| `test` | a test run |
+| `test` | a test run. An eval case is one unless the eval or its flow says `live: true` (a comparison always is), so a rule like "not at weekends" can let test runs through with `if (start.test) return { allow: true }` |
 | `customer` | the end customer named, when there is one |
 | `rerunOf`, `from` | a re-run: the run it repeats, and the agent it starts from |
 | `collapsed` | a debounced burst: how many deliveries it holds |
@@ -450,16 +453,32 @@ any From line.
   delivery the flow's `idempotency:` has seen. A start a hook **refused** is
   not kept for its key: the same key may try again, and the hooks are asked
   again.
-- **A debounced burst** is asked once, when it fires, with the burst's
-  collapsed task; a refusal lets the burst go (nobody is waiting on the
-  line), busy tries it again on the next minute. A burst whose door checks
-  changed by a deploy since it was held (which hooks are start hooks, a
-  delivery hook's code) is dropped, and its trigger log says why
-  ([flows](flows.md)).
-- **Not asked:** scheduled runs, a flow started by another flow (chained or
-  `[[flow:x]]`), agents resuming after an approval or a wait, reads and
-  streams, `/v1/messages`, eval runs, and turns of the project's shared
-  coding agent.
+- **A debounced burst** (a webhook's, an email's, a stream's, a watch's, a
+  chained or a storage flow's) is asked once, when it fires, with the
+  burst's last task and how many it collapsed (`collapsed`). With two or
+  more, the task is the last delivery's body followed by a blank line and a
+  note, `(N events collapsed by debounce: Ss)`, so a hook that parses it as
+  JSON reads up to that note or uses `collapsed`; a refusal lets the burst go
+  (nobody is waiting on the line), busy tries it again on the next minute.
+  A burst whose door checks changed by a deploy since it was held (which
+  hooks are start hooks, a delivery hook's code) is dropped, and its trigger
+  log says why ([flows](flows.md)).
+- **A run nobody starts by hand** (a schedule, a watch, a chained or storage
+  run) that a hook refuses, or that fails or runs out of time, is not made:
+  that fire or change is in the flow's trigger history (Triggers) and in the
+  audit log as `run.start_refused`; it is not asked again and opens no issue.
+  When the hooks are too busy to be asked (the engine is full, or the minute
+  has spent its time on hooks), a schedule's fire or a page's change is
+  asked again on the next minute for up to five minutes, then written down
+  as not started; a chained or storage run is asked again three times over a
+  few seconds. The minute's other flows are never held up by it.
+- **An eval case** is asked as its own run, door `eval`, with the flow or
+  agent it runs and its `test`. Refused, the case is not run and says why;
+  the rest of the eval goes on.
+- **Not asked:** a flow run inline inside another (`[[flow:x]]`: it is part
+  of that run), a run going on after an approval or a wait (the same run),
+  reads and streams, `/v1/messages`, and turns of the project's shared coding
+  agent.
 
 ### What the caller hears
 
@@ -469,6 +488,8 @@ any From line.
 | A2A | a JSON-RPC error, reason `PERMISSION_DENIED`, with the same sentence | reason `BUSY` |
 | webhook, email | `403` with the sentence; the delivery log says `hook-refused` | `503`, `Retry-After` |
 | bulk re-run | that item `ok: false`, `code: "start_refused"` | `code: "start_hooks_busy"` |
+| schedule, watch, chained or storage run | not made; the trigger history and the audit log say why | asked again (above) |
+| eval case | the case is not run: `not run — refused by …` | the case is not run: `not run — too many … hooks` |
 
 A hook that throws, runs out of time or answers anything else refuses with
 `it failed (…)` in place of a reason. Every refusal is in the account's audit
