@@ -28373,7 +28373,9 @@ async function codeLocalTurn(s, text) {
       // Work handed elsewhere (a sub-agent, which may go to the cloud; a cloud job) cannot keep to the limit: refused too (Codex).
       {
         const lim = /** @type {any} */ (s).skillLimit;
-        if (skillLimitsOn(lim) && (name === AGENT_TOOL || name === CLOUD_AGENTS_TOOL)) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn follows a skill that turns tools off; work handed to a sub-agent or a cloud job could not keep to that. Do it in this turn." });
+        // A wait on cloud jobs already running starts nothing: allowed, unless the skill turns that tool off itself.
+        const waitOnly = name === CLOUD_AGENTS_TOOL && input && typeof input === "object" && "wait" in input && !("tasks" in input) && !("task" in input);
+        if (skillLimitsOn(lim) && (name === AGENT_TOOL || (name === CLOUD_AGENTS_TOOL && !waitOnly))) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn follows a skill that turns tools off; work handed to a sub-agent or a cloud job could not keep to that. Do it in this turn." });
         const no = skillTurnRefusal(lim, name, input);
         if (no) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${no}. Do the skill's work without it.` });
       }
@@ -29448,7 +29450,9 @@ async function codeLocalTurn(s, text) {
     // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked
     // (Codex) — only foldrun's own docs, held to library foldrun by the gateway (FOL-628).
     // Without the sandbox (FOL-616, Codex) only the gateway's reading tools go: server tools never pass canUseTool.
-    const serverTools = (await serverToolsAsked).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
+    // A turn a skill started (FOL-799): a server tool it turns off is gone before the prompt is written from this list (Codex).
+    const skillOff = skillLimitsOn(/** @type {any} */ (s).skillLimit) && !idle ? (/** @type {string} */ n) => skillTurnRefusal({ tools: /** @type {any} */ (s).skillLimit.tools, patterns: [] }, n, {}) !== null : () => false;
+    const serverTools = (await serverToolsAsked).filter((t) => (!down || WALLS_DOWN_SERVER_TOOLS.has(t.name)) && !skillOff(t.name));
     const queryArgs = ({
           prompt: text,
           options: {
@@ -34204,7 +34208,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // What follows the name as typed (an escaped last space is part of it), when it is the same words.
         const rawTail = COMMAND_LINE.exec(line)?.[2] ?? "";
         const skillArgs = rawTail.trim() === rest ? rawTail.replace(/^\s+/, "") : rest;
-        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skillAt), body, skillArgs, { ...(s.mode === "cloud" ? { projectDir: "." } : { projectDir: dir }), ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
+        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skillAt), body, skillArgs, { ...(typeof s.effort === "string" && s.effort !== "default" ? { effort: s.effort } : {}), ...(s.mode === "cloud" ? { projectDir: "." } : { projectDir: dir }), ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
         const cmdHookAdded = s.mode !== "local" ? "" : await promptHooks(s, message, say);
         if (cmdHookAdded === null) continue;
         // For this turn only: the tools the skill turns off are not offered, and a call of one is refused.

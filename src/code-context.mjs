@@ -369,12 +369,12 @@ export const modelSkill = (/** @type {{ invoke?: string }} */ k) => modelMay(k.i
 export const personSkill = (/** @type {{ invoke?: string }} */ k) => personMay(k.invoke);
 
 /** A skill as the message that uses it. */
-export function skillMessage(/** @type {{ name: string, file: string, args?: string[], dir?: string }} */ skill, /** @type {string} */ body, /** @type {string} */ args, /** @type {{ projectDir?: string, sessionId?: string }} */ ctx = {}) {
+export function skillMessage(/** @type {{ name: string, file: string, args?: string[], dir?: string }} */ skill, /** @type {string} */ body, /** @type {string} */ args, /** @type {{ projectDir?: string, sessionId?: string, effort?: string }} */ ctx = {}) {
   const sf = skillFields();
   // What follows `/<skill>` filled in as Claude Code fills it ($ARGUMENTS, $0, $name, ${CLAUDE_SKILL_DIR}), and
   // added as `ARGUMENTS: …` when nothing in the skill takes it (FOL-799).
   if (sf?.expandSkillBody) {
-    const filled = sf.expandSkillBody(body, args, { names: skill.args ?? [], ...(skill.dir ? { skillDir: skill.dir } : {}), ...(ctx.projectDir ? { projectDir: ctx.projectDir } : {}), ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}) });
+    const filled = sf.expandSkillBody(body, args, { names: skill.args ?? [], ...(skill.dir ? { skillDir: skill.dir } : {}), ...(ctx.projectDir ? { projectDir: ctx.projectDir } : {}), ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}), ...(ctx.effort ? { effort: ctx.effort } : {}) });
     return [`Use this folder's skill "${skill.name}" (${skill.file}) — follow it exactly:`, "", filled, ...(args.trim() ? [] : ["", "Do what the skill is for now."])].join("\n");
   }
   return [`Use this folder's skill "${skill.name}" (${skill.file}) — follow it exactly:`, "", body, "", args.trim() ? `What to do with it: ${args.trim()}` : "Do what the skill is for now."].join("\n");
