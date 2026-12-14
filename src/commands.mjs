@@ -1828,6 +1828,16 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
       const on = onOf(n);
       if (!on) continue;
       if (on === "run.before") continue;
+      // The platform's hooks (core platform-hooks.ts) are named where their
+      // event is decided: a deploy is a project's as a whole, so deploy.*
+      // named on a flow or an agent is never asked. notify.before reads the
+      // flow a message is about, or the agent of a direct run, never an
+      // agent's part in a flow (core askNotifyBefore).
+      if (on in PLATFORM_HOOK) {
+        if (on.startsWith("deploy.") && where !== "AGENTS.md" && where !== "account AGENTS.md") note("warn", where, `hooks: [${n}] — ${n} is a ${on} hook; a deploy is the project's as a whole, so it is asked only when named in AGENTS.md — here it never runs`);
+        if (on === "notify.before" && where.startsWith("agents/")) note("warn", where, `hooks: [${n}] — ${n} is a notify.before hook; on an agent it is asked only for messages about this agent's own runs, never when it works in a flow — name it in the flow's hooks: or AGENTS.md for those`);
+        continue;
+      }
       if (door && on !== "webhook.before") note("error", where, `hooks: [${n}] — ${n} is on: ${on}, an agent's hook; a flow's hooks: are webhook.before hooks (on: webhook.before), run at its webhook before any run, or start hooks (on: run.before), asked before a new run`);
       if (!door && on === "webhook.before") note("error", where, `hooks: [${n}] — ${n} is a webhook.before hook (on: webhook.before); it runs at a webhook flow's door — name it in that flow's hooks:, not here`);
     }
@@ -2508,6 +2518,8 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
     blockedBy: body.blockedBy ?? [],
     preserved: body.preserved ?? 0,
     commit: body.commit ?? null,
+    // What the project's deploy.before / deploy.after hooks said (a refusal is a 403).
+    hooks: Array.isArray(body.hooks) ? body.hooks : [],
   };
 }
 
@@ -9731,7 +9743,19 @@ async function confirmRemovals(workspace, removed, flags) {
 /** One workspace, pushed and reported. Extracted so the account loop and the
  *  single-workspace path print the same four lines. */
 async function deployOne(url, tenant, workspace, files, flags, layout, from) {
-  const { planDeploy, deployWorkspace, deployedCommit } = await core();
+  const { planDeploy, deployedCommit } = await core();
+  // deploy.before / deploy.after around a deploy here, as the platform asks
+  // them (core deploy-project.ts). The pinned core has it: one that will not
+  // load is said, never a deploy written without the hooks.
+  /** @type {any} */
+  let deployProject = null;
+  if (!url && !flags["dry-run"]) {
+    try {
+      deployProject = /** @type {any} */ (await import("@foldrun/core/deploy-project")).deployProject;
+    } catch (err) {
+      throw new Error(`this CLI's @foldrun/core cannot ask deploy.before hooks (${err instanceof Error ? err.message : String(err)}) — nothing was deployed; reinstall it (npm i -g foldrun@latest)`);
+    }
+  }
   // Say where this is going and ask before anything is deleted. On
   // 2026-09-30 a deploy went to the machine's default profile (not the
   // account meant) and deleted the platform's storage/ outputs and trigger
@@ -9762,7 +9786,7 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
       ? deployOverHttp(url, workspace, files, flags, expectRemoved)
       : flags["dry-run"]
         ? planDeploy(tenant, workspace, files)
-        : deployWorkspace(tenant, workspace, files, {
+        : deployProject(tenant, workspace, files, {
             commit: flags.commit ?? null,
             force: flags.force === true,
             expectRemoved,
@@ -9802,6 +9826,15 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   // Advisory: the deploy still proceeds. The outward-without-a-gate lint the
   // same as `foldrun check`, surfaced so an API push is not the last to hear.
   for (const w of plan.warnings ?? []) console.log(`    ${c.amber("!")} ${c.bold(w.where)}  ${w.message}`);
+  for (const l of plan.hooks ?? []) console.log(`    ${c.dim("hook")} ${oneLine(l)}`);
+  if (plan.refusedBy) {
+    console.log(`\n  ${c.red("✗")} ${plan.refusedBy.failed ? `the deploy.before hook ${plan.refusedBy.hook} failed (${oneLine(plan.refusedBy.reason)})` : `hook ${plan.refusedBy.hook} refused this deploy: ${oneLine(plan.refusedBy.reason)}`} — ${workspace} was not deployed\n`);
+    return 1;
+  }
+  if (plan.changedSinceAsked) {
+    console.log(`\n  ${c.amber("·")} ${workspace} changed while its deploy.before hooks were asked — nothing was deployed; deploy again\n`);
+    return 1;
+  }
   if (plan.blockedBy.length && !flags.force) {
     console.log(
       `\n  ${c.amber("⏸")} ${plan.blockedBy.length} run${plan.blockedBy.length === 1 ? " is" : "s are"} still using these files: ` +
@@ -15724,6 +15757,13 @@ const HOOK_ANSWER = {
   "agent.after": `{}`,
   "webhook.before": `{ start: true }`,
   "run.before": `{ allow: true }`,
+  "approval.before": `{}`,
+  "approval.after": `{}`,
+  "secret.before": `{}`,
+  "network.before": `{}`,
+  "notify.before": `{}`,
+  "deploy.before": `{}`,
+  "deploy.after": `{}`,
 };
 
 /** A sample event per kind, for `hook test` with no --event. */
@@ -15734,7 +15774,82 @@ const HOOK_SAMPLE = {
   "agent.after": { reply: "Done." },
   "webhook.before": { method: "POST", url: "https://example.com/v1/hooks/acme/sales/inbound?token=test", headers: { "content-type": "application/json" }, body: '{"event":"test"}', secrets: {} },
   "run.before": { door: "rest", account: "acme", project: "sales", target: { kind: "flow", name: "leads" }, caller: { kind: "person", id: "u_1", email: "ana@example.com" }, task: "Find three leads.", taskTruncated: false, inputs: [], test: true },
+  // The platform's hooks — the dashboard's Test samples (foldrun-web server/hooks.ts), so both test the same.
+  "approval.before": { account: "acme", project: "sales", run_id: "run-test", target: { kind: "flow", name: "leads" }, gate: { kind: "approve", agent: "publisher", at: 3 }, decision: "approve", by: { email: "bo@example.com", role: "editor", via: "by a human" }, startedBy: "ana@example.com", note: "Looks right.", test: true },
+  "approval.after": { account: "acme", project: "sales", run_id: "run-test", target: { kind: "flow", name: "leads" }, gate: { kind: "approve", agent: "publisher", at: 3 }, decision: "approve", by: { email: "bo@example.com", role: "editor", via: "by a human" }, startedBy: "ana@example.com", note: "Looks right.", test: true },
+  "secret.before": { account: "acme", project: "sales", run_id: "run-test", agent: "researcher", target: { kind: "flow", name: "leads" }, test: true, secret: "CRM_TOKEN", host: "api.crm.example", method: "POST", path: "/v1/contacts" },
+  "network.before": { account: "acme", project: "sales", run_id: "run-test", agent: "researcher", target: { kind: "flow", name: "leads" }, test: true, host: "api.crm.example", port: 443 },
+  "notify.before": { account: "acme", project: "sales", kind: "run", status: "failed", channel: "webhook", to: "hooks.slack.com", run_id: "run-test", flow: "leads", body: { text: "✗ leads failed at researcher — sales/run-test · $0.0400", status: "failed" }, test: true },
+  "deploy.before": { account: "acme", project: "sales", door: "deploy", by: { name: "ana@example.com", role: "editor", person: true }, commit: null, isNew: false, files: { added: ["flows/weekly.md"], updated: ["AGENTS.md"], removed: [], truncated: false } },
+  "deploy.after": { account: "acme", project: "sales", door: "deploy", by: { name: "ana@example.com", role: "editor", person: true }, commit: null, isNew: false, files: { added: ["flows/weekly.md"], updated: ["AGENTS.md"], removed: [], truncated: false } },
 };
+
+/** The platform's own hooks (core platform-hooks.ts): what each is handed and may answer. */
+const PLATFORM_HOOK = {
+  "approval.before": {
+    when: "when a person decides a gate (approve or reject a ! gate, answer an ask: or an agent's question, raise a budget), before the decision stands",
+    gets: "what: { account, project, run_id, target, gate: { kind, agent, at, id?, question?, tool? },\n//        decision: approve | reject | answer, by: { email, role, via }, startedBy, note?, answer?, raise?, test }",
+    answers: "//   {}                              the decision stands\n//   { note: \"…\" }                   it stands, and the note is written on the run\n//   { refuse: \"why\" }               the decision is not taken; the person is told why\n// A throw or a timeout refuses an approval or an answer; a rejection still goes through.",
+    where: "in AGENTS.md, or a flow's or agent's frontmatter — asked when a person decides one of its gates",
+  },
+  "approval.after": {
+    when: "after a person has decided a gate; it only watches",
+    gets: "what: the same as approval.before's, once the decision stands",
+    answers: "//   {} or { note: \"…\" }            the note is written on the run\n// Nothing it answers changes the decision.",
+    where: "in AGENTS.md, or a flow's or agent's frontmatter",
+  },
+  "secret.before": {
+    when: "when the egress proxy is about to fill one of your secrets into a request — once per secret, site and method in each agent's attempt",
+    gets: "what: { account, project, run_id, agent, target, test, secret, host, method, path }\n//        secret is the NAME only — never its value; path has no query",
+    answers: "//   {}                              the secret is filled in\n//   { refuse: \"why\" }               the request is refused (403) with your words\n// A throw or a timeout refuses.",
+    where: "in AGENTS.md, or a flow's or agent's frontmatter",
+  },
+  "network.before": {
+    when: "when an agent's sandbox first reaches a site through the egress proxy — once per site in each agent's attempt, after network: allowed it",
+    gets: "what: { account, project, run_id, agent, target, test, host, port }",
+    answers: "//   {}                              the site may be reached\n//   { refuse: \"why\" }               every request to it in this attempt is refused (403)\n// A throw or a timeout refuses.",
+    where: "in AGENTS.md, or a flow's or agent's frontmatter",
+  },
+  "notify.before": {
+    when: "before an alert or a notify: message leaves, by webhook or email",
+    gets: "what: { account, project, kind: run | alert, status, channel: webhook | email, to, run_id, flow, body, test }\n//        to is the webhook's host or the email address; body is what would be sent",
+    answers: "//   {}                              it is sent as it is\n//   { body: { … } }                 it is sent with this body instead\n//   { refuse: \"why\" }               it is not sent\n// A throw or a timeout: it is not sent.",
+    where: "in AGENTS.md, or a flow's frontmatter (an agent's is asked only for its own runs)",
+  },
+  "deploy.before": {
+    when: "before a deploy, import or restore replaces the project's files; the copy live now decides",
+    gets: "what: { account, project, door: deploy | import | restore, by: { name, role, person }, commit, isNew,\n//        files: { added, updated, removed, truncated } }",
+    answers: "//   {} or { note: \"…\" }            the deploy goes ahead\n//   { refuse: \"why\" }               nothing is deployed; the deployer is told why\n// A throw or a timeout refuses — except a deploy that changes this hook's own folder.",
+    where: "in the project's or the account's AGENTS.md",
+  },
+  "deploy.after": {
+    when: "once a deploy is live; it only watches",
+    gets: "what: the same as deploy.before's",
+    answers: "//   {} or { note: \"…\" }            the note comes back to the deployer and goes in the audit log",
+    where: "in the project's or the account's AGENTS.md",
+  },
+};
+
+/** A platform hook's run.mjs: a function the platform calls in its engine. */
+function platformRunTemplate(name, on) {
+  const p = PLATFORM_HOOK[on];
+  return `// ${name} — a foldrun ${on} hook: asked ${p.when}.
+// It runs in a sandboxed JavaScript engine on foldrun's servers: no Node, no
+// filesystem, no network, no import, no secrets — only what it is handed. It
+// answers at once (one second unless hook.md's timeout: says up to three).
+//
+// ${p.gets}
+//
+// Answer:
+${p.answers}
+
+export default function (what) {
+  // Decide here. This one lets everything through.
+  void what;
+  return ${HOOK_ANSWER[on]};
+}
+`;
+}
 
 /** A start hook's run.mjs (In/Out S3): a function a door calls before a new run exists. */
 function startRunTemplate(name) {
@@ -15801,6 +15916,7 @@ export default function (req, foldrun) {
 function hookRunTemplate(name, on) {
   if (on === "webhook.before") return doorRunTemplate(name);
   if (on === "run.before") return startRunTemplate(name);
+  if (PLATFORM_HOOK[on]) return platformRunTemplate(name, on);
   return `// ${name} — a foldrun hook (on: ${on}). Self-contained: Node's built-ins only,
 // no relative imports — it runs from a copy taken when the step starts.
 //
@@ -15930,7 +16046,7 @@ async function hookLsCmd(flags, layout) {
 async function hookAddCmd(positional, flags, layout) {
   const h = await needHooksCore();
   const name = positional[1];
-  if (!name) throw new Error("which hook? `foldrun hook add <name> --on tool.before|tool.after|agent.before|agent.after|run.before|webhook.before`");
+  if (!name) throw new Error("which hook? `foldrun hook add <name> --on <event>` — tool.before, tool.after, agent.before, agent.after, run.before, webhook.before, approval.before, approval.after, secret.before, network.before, notify.before, deploy.before or deploy.after");
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) {
     throw new Error(`"${name}" is not a hook name — lowercase letters, digits and dashes, e.g. no-rm-rf`);
   }
@@ -15951,6 +16067,7 @@ async function hookAddCmd(positional, flags, layout) {
     ...(tool ? [`tool: ${/[|*:]/.test(tool) ? JSON.stringify(tool) : tool}`] : []),
     ...(on === "webhook.before" ? ["secrets: []          # vault secrets it is handed as req.secrets", "timeout: 1           # seconds, 1 to 3"] : []),
     ...(on === "run.before" ? ["timeout: 1           # seconds, 1 to 3 (3 for every start hook together)"] : []),
+    ...(PLATFORM_HOOK[on] ? ["timeout: 1           # seconds, 1 to 3"] : []),
     `description: What ${name} checks, in one line.`,
     "---",
     "",
@@ -15966,7 +16083,7 @@ async function hookAddCmd(positional, flags, layout) {
   console.log(`    ${c.dim(`${rel}/hook.md`)}\n    ${c.dim(`${rel}/run.mjs`)}`);
   console.log(`\n  ${c.bold("Next")}
     edit ${path.join(where, "run.mjs")}
-    hooks: [${name}]${" ".repeat(4)}${c.dim(on === "webhook.before" ? "in a webhook flow's frontmatter — it runs at the door, before any run" : on === "run.before" ? "in a flow's or agent's frontmatter — or in AGENTS.md for every flow and agent; asked before each new run" : "in an agent's frontmatter — or in AGENTS.md for every agent")}
+    hooks: [${name}]${" ".repeat(4)}${c.dim(on === "webhook.before" ? "in a webhook flow's frontmatter — it runs at the door, before any run" : on === "run.before" ? "in a flow's or agent's frontmatter — or in AGENTS.md for every flow and agent; asked before each new run" : PLATFORM_HOOK[on] ? PLATFORM_HOOK[on].where : "in an agent's frontmatter — or in AGENTS.md for every agent")}
     foldrun hook test ${name}${" ".repeat(4)}${c.dim("run it on a sample event, here")}\n`);
   return 0;
 }
@@ -15984,9 +16101,10 @@ function readHookEvent(raw, on) {
   return { event, sample: false };
 }
 
-function printHookAnswer(name, on, a, where) {
+function printHookAnswer(name, on, a, where, event) {
   if (on === "webhook.before") return printDoorAnswer(name, a, where);
   if (on === "run.before") return printStartAnswer(name, a, where);
+  if (PLATFORM_HOOK[on]) return printPlatformAnswer(name, on, a, where, event);
   const mark = !a.ok ? c.red("✗") : a.decision === "deny" ? c.amber("■") : a.decision === "ask" ? c.amber("?") : c.green("✓");
   console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${on ?? "?"} · ${where} · ${a.ms ?? 0}ms`)}`);
   if (!a.ok) console.log(`  ${c.red("failed")}  ${a.failure ?? "no reason given"}${on === "tool.before" || on === "agent.before" ? c.dim(" — a gate that fails refuses") : ""}`);
@@ -16027,6 +16145,60 @@ function printStartAnswer(name, a, where) {
   for (const l of a.logs ?? []) console.log(`  ${pad("log", 9)} ${c.dim(oneLine(l))}`);
   console.log();
   return a.ok ? 0 : 1;
+}
+
+/** What the platform does when a platform hook fails on this event (core
+ *  platform-hooks.ts): each event's own policy, not one rule for `.before`. */
+function platformFailureMeans(name, on, event) {
+  const e = /** @type {any} */ (event ?? HOOK_SAMPLE[on] ?? {});
+  if (on === "approval.before") return e.decision === "reject" ? "the rejection still stands" : `the ${e.decision === "answer" ? "answer" : "approval"} is refused`;
+  if (on === "deploy.before") {
+    const f = e.files && typeof e.files === "object" ? e.files : {};
+    const list = (x) => (Array.isArray(x) ? x : []);
+    const mends = [...list(f.added), ...list(f.updated), ...list(f.removed)].some((p) => typeof p === "string" && p.startsWith(`hooks/${name}/`));
+    if (mends) return `this deploy changes hooks/${name}/, so it goes ahead`;
+    // The event lists at most 500 paths of each kind; the platform decides on all of them.
+    if (f.truncated === true) return `nothing is deployed, unless a path past the event's list changes hooks/${name}/`;
+    return `nothing is deployed — a deploy that changes hooks/${name}/ goes ahead`;
+  }
+  if (on === "secret.before") return "the request is refused";
+  if (on === "network.before") return "the site is refused";
+  if (on === "notify.before") return "the message is not sent";
+  return "it only watches; nothing changes";
+}
+
+/** A platform hook's answer: what the platform would do. */
+function printPlatformAnswer(name, on, a, where, event) {
+  const refused = a.decision === "deny" || !!a.refuse;
+  const mark = !a.ok ? c.red("✗") : refused ? c.amber("■") : c.green("✓");
+  console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${on} · ${where} · ${a.ms ?? 0}ms`)}`);
+  if (!a.ok) console.log(`  ${c.red("failed")}  ${oneLine(a.failure ?? "no reason given")}${c.dim(` — ${platformFailureMeans(name, on, event)}`)}`);
+  else if (refused) console.log(`  ${pad("refused", 9)} ${oneLine(a.reason ?? a.refuse?.reason ?? "")}`);
+  else console.log(`  ${pad("goes", 9)} ${on.endsWith(".before") ? "ahead" : c.dim("(watches only)")}`);
+  if (a.note) console.log(`  ${pad("note", 9)} ${oneLine(a.note)}`);
+  if (a.body !== undefined) console.log(`  ${pad("body", 9)} ${JSON.stringify(a.body)}`);
+  console.log();
+  return a.ok ? 0 : 1;
+}
+
+/** A platform hook, here, in the engine the platform runs it in (core platform-hooks.ts). */
+async function platformTestHere(def, event, where) {
+  let ph;
+  try {
+    ph = /** @type {any} */ (await import("@foldrun/core/platform-hooks"));
+  } catch {
+    throw new Error(`this CLI's @foldrun/core cannot run ${def.on} hooks — update it (npm i -g foldrun@latest)`);
+  }
+  const v = await ph.runPlatformHooks([def], def.on, event, { failClosed: true });
+  const r = v.results[0] ?? { did: "none", ms: 0 };
+  return printPlatformAnswer(def.name, def.on, {
+    ok: r.did !== "error",
+    ...(r.did === "refuse" ? { decision: "deny", reason: r.text } : {}),
+    ...(r.did === "note" || r.did === "rewrite" ? { note: r.text } : {}),
+    ...(r.did === "error" ? { failure: r.text } : {}),
+    ...(v.body !== undefined ? { body: v.body } : {}),
+    ms: r.ms ?? 0,
+  }, where, event);
 }
 
 /** A start hook, here, in the engine the doors run it in (core start-hooks.ts). */
@@ -16080,7 +16252,7 @@ async function hookTestCmd(positional, flags, layout) {
       { method: "POST", body: JSON.stringify({ event }) },
     ));
     const a = r?.answer ?? r ?? {};
-    return printHookAnswer(name, r?.on ?? a.on, { ok: a.ok !== false, ...a }, ws);
+    return printHookAnswer(name, r?.on ?? a.on, { ok: a.ok !== false, ...a }, ws, flags.event !== undefined ? event : undefined);
   }
   const h = await needHooksCore();
   const ws = workspaceDirFor({ ...flags, to: undefined }, layout);
@@ -16092,6 +16264,7 @@ async function hookTestCmd(positional, flags, layout) {
   if (sample) console.log(`\n  ${c.dim(`no --event, so a sample ${def.on} event: ${JSON.stringify(event)}`)}`);
   if (def.on === "webhook.before") return doorTestHere(def, event, def.scope === "account" ? "library" : path.basename(ws));
   if (def.on === "run.before") return startTestHere(def, event, def.scope === "account" ? "library" : path.basename(ws));
+  if (PLATFORM_HOOK[def.on]) return platformTestHere(def, event, def.scope === "account" ? "library" : path.basename(ws));
   const full = { event: def.on, hook: def.name, run_id: null, step: null, agent: null, workspace: path.basename(ws), ...event };
   const a = await h.runHook(def, full, { cwd: ws, env: process.env });
   return printHookAnswer(name, def.on, a, def.scope === "account" ? "library" : path.basename(ws));
