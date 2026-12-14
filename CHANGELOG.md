@@ -12,6 +12,84 @@ edited by a person.
 
 <!-- releases -->
 
+## [59.3.0] — 2026-12-14
+
+### New in the public API
+
+- `foldrun import claude`
+
+- fix(import): a skill's own AGENTS.md does not make it a project (Codex) ([665b3e8](https://github.com/foldrun-io/foldrun-cli/commit/665b3e8))
+- fix(import): the project check on every way a folder is named; a rebuilt package past 20 MB said before it is sent (Codex) ([e56cc93](https://github.com/foldrun-io/foldrun-cli/commit/e56cc93))
+- fix(import): one sign-in for review and apply; a zip with nothing a project imports is refused, not sent (Codex) ([7eb7447](https://github.com/foldrun-io/foldrun-cli/commit/7eb7447))
+- fix(import): a package past 50 MB refused before it is read; the sign-in resolved for each request (Codex) ([0812e8e](https://github.com/foldrun-io/foldrun-cli/commit/0812e8e))
+- fix(import): the project check never reads through a link (Codex) ([60fbdb6](https://github.com/foldrun-io/foldrun-cli/commit/60fbdb6))
+- fix(import): a folder with a SKILL.md and a project's files asks which; conversions shown whole (Codex) ([e638beb](https://github.com/foldrun-io/foldrun-cli/commit/e638beb))
+- fix(import): a local-only session asks before a skill leaves for review; every file shown; a dry run fails where the install would (Codex) ([52a4c7c](https://github.com/foldrun-io/foldrun-cli/commit/52a4c7c))
+- fix(import): a project known by its own files, not a skill's evals/; a review must carry its files and conversions (Codex) ([bcad666](https://github.com/foldrun-io/foldrun-cli/commit/bcad666))
+- fix(import): every conversion shown before the question; a .skill past the limit refused before its list is read; a null error body (Codex) ([3ab547a](https://github.com/foldrun-io/foldrun-cli/commit/3ab547a))
+- fix(import): project.md marks a project; a package read differently than classified is refused (Codex) ([0bfd3bb](https://github.com/foldrun-io/foldrun-cli/commit/0bfd3bb))
+- fix(import): a package is sent rebuilt from the files its list names; a linked export still imports (Codex) ([65e8a20](https://github.com/foldrun-io/foldrun-cli/commit/65e8a20))
+- fix(import): Codex's agents/openai.yaml stays a skill's; project files inside the one folder ask too; a .skill link is never opened (Codex) ([2ded823](https://github.com/foldrun-io/foldrun-cli/commit/2ded823))
+- fix(import): nothing sent as a package holds a .env or a .git folder; a top SKILL.md beside a project's files asks which (Codex) ([63dcbc0](https://github.com/foldrun-io/foldrun-cli/commit/63dcbc0))
+- fix(import): a zip whose list cannot be read is never sent; library/SKILL.md is a skill; test fixtures removed (Codex) ([191f0b6](https://github.com/foldrun-io/foldrun-cli/commit/191f0b6))
+- fix(import): a project folder's SKILL.md stays a package's document; an unreadable zip searched as bytes (Codex) ([974a272](https://github.com/foldrun-io/foldrun-cli/commit/974a272))
+- fix(import): a zip's list only from an end record that fits; knowledge/SKILL.md stays a package's; an overwrite review must list what it keeps (Codex) ([b408b0d](https://github.com/foldrun-io/foldrun-cli/commit/b408b0d))
+- fix(import): a zip is a package only where core's package reader finds its manifest; a top skill.md in any casing is refused (Codex) ([edca919](https://github.com/foldrun-io/foldrun-cli/commit/edca919))
+- fix(import): any casing of skill.md is refused before a package upload; an archive's list is read once from the bytes sent (Codex) ([08c08bc](https://github.com/foldrun-io/foldrun-cli/commit/08c08bc))
+- fix(import): an archive is sent rebuilt from the files the reader takes; every .env spelling; a manifest only where core reads one (Codex) ([66e187c](https://github.com/foldrun-io/foldrun-cli/commit/66e187c))
+- fix(import): a manifestless zip with a deeper skill and a .env is refused before it is sent; core pinned exactly (Codex) ([255fe91](https://github.com/foldrun-io/foldrun-cli/commit/255fe91))
+- fix(import): skill import — Codex round 39 ([08fcc3c](https://github.com/foldrun-io/foldrun-cli/commit/08fcc3c))
+- fix(import): skill import — Codex round 38 ([97c53c0](https://github.com/foldrun-io/foldrun-cli/commit/97c53c0))
+- fix(import): skill import — Codex round 37 ([b7e39f2](https://github.com/foldrun-io/foldrun-cli/commit/b7e39f2))
+- fix(import): skill import — Codex round 36 ([c62a4ba](https://github.com/foldrun-io/foldrun-cli/commit/c62a4ba))
+- fix(import): skill import — Codex round 35 ([60a80f1](https://github.com/foldrun-io/foldrun-cli/commit/60a80f1))
+- fix(import): skill import — Codex round 34 ([60ce6fe](https://github.com/foldrun-io/foldrun-cli/commit/60ce6fe))
+- fix(import): skill import — Codex round 33 ([7a9f997](https://github.com/foldrun-io/foldrun-cli/commit/7a9f997))
+- fix(import): skill import — Codex round 32 ([4a0dadb](https://github.com/foldrun-io/foldrun-cli/commit/4a0dadb))
+- fix(import): skill import — Codex round 31 ([0c38cf3](https://github.com/foldrun-io/foldrun-cli/commit/0c38cf3))
+- fix(import): skill import — Codex round 30 ([20a53a5](https://github.com/foldrun-io/foldrun-cli/commit/20a53a5))
+- fix(import): skill import — Codex round 29 ([e3b43f3](https://github.com/foldrun-io/foldrun-cli/commit/e3b43f3))
+- fix(import): skill import — Codex round 28 ([2ce91e6](https://github.com/foldrun-io/foldrun-cli/commit/2ce91e6))
+- test(code): the koder skill-import review carries its verdict ([315bb3d](https://github.com/foldrun-io/foldrun-cli/commit/315bb3d))
+- fix(import): skill import — Codex round 27 ([57823d0](https://github.com/foldrun-io/foldrun-cli/commit/57823d0))
+- fix(import): skill import — Codex round 26 ([21884f6](https://github.com/foldrun-io/foldrun-cli/commit/21884f6))
+- fix(import): skill import — Codex round 25 ([f16896c](https://github.com/foldrun-io/foldrun-cli/commit/f16896c))
+- fix(import): skill import — Codex round 24 ([e68f661](https://github.com/foldrun-io/foldrun-cli/commit/e68f661))
+- fix(import): skill import — Codex round 23 ([2cb3c14](https://github.com/foldrun-io/foldrun-cli/commit/2cb3c14))
+- fix(import): skill import — Codex round 22 ([61d14f1](https://github.com/foldrun-io/foldrun-cli/commit/61d14f1))
+- fix(import): skill import — Codex round 21 ([602b7c2](https://github.com/foldrun-io/foldrun-cli/commit/602b7c2))
+- fix(import): skill import — Codex round 20 ([f7d91e7](https://github.com/foldrun-io/foldrun-cli/commit/f7d91e7))
+- fix(import): skill import — Codex round 19 ([10c6385](https://github.com/foldrun-io/foldrun-cli/commit/10c6385))
+- fix(import): skill import — Codex round 18 ([ecf2a68](https://github.com/foldrun-io/foldrun-cli/commit/ecf2a68))
+- fix(import): skill import — Codex round 17 ([51b3225](https://github.com/foldrun-io/foldrun-cli/commit/51b3225))
+- fix(import): skill import — Codex round 16 ([3f122fa](https://github.com/foldrun-io/foldrun-cli/commit/3f122fa))
+- fix(import): skill import — Codex round 15 ([1ac005a](https://github.com/foldrun-io/foldrun-cli/commit/1ac005a))
+- fix(import): skill import — Codex round 14 ([fae62cb](https://github.com/foldrun-io/foldrun-cli/commit/fae62cb))
+- fix(import): skill import — Codex round 13 ([ed65ac7](https://github.com/foldrun-io/foldrun-cli/commit/ed65ac7))
+- fix(import): skill import — Codex round 12 ([e6258ea](https://github.com/foldrun-io/foldrun-cli/commit/e6258ea))
+- fix(import): skill import — Codex round 11 ([6f39885](https://github.com/foldrun-io/foldrun-cli/commit/6f39885))
+- fix(import): skill import — Codex round 10 ([d7dbb46](https://github.com/foldrun-io/foldrun-cli/commit/d7dbb46))
+- fix(import): skill import — Codex round 9 ([2be1d0e](https://github.com/foldrun-io/foldrun-cli/commit/2be1d0e))
+- fix(import): skill import — Codex round 8 ([6445f01](https://github.com/foldrun-io/foldrun-cli/commit/6445f01))
+- fix(import): skill import — Codex round 7 ([9bb914b](https://github.com/foldrun-io/foldrun-cli/commit/9bb914b))
+- fix(import): skill import — Codex round 6 ([20f0f5c](https://github.com/foldrun-io/foldrun-cli/commit/20f0f5c))
+- fix(import): skill import — Codex round 5 ([27d610c](https://github.com/foldrun-io/foldrun-cli/commit/27d610c))
+- fix(import): skill import — Codex round 4 ([160d4d8](https://github.com/foldrun-io/foldrun-cli/commit/160d4d8))
+- fix(import): skill import — Codex round 3 ([06ba329](https://github.com/foldrun-io/foldrun-cli/commit/06ba329))
+- fix(import): skill import — Codex round 2 ([570947c](https://github.com/foldrun-io/foldrun-cli/commit/570947c))
+- fix(import): skill import — Codex round 1 ([37a3155](https://github.com/foldrun-io/foldrun-cli/commit/37a3155))
+- feat(import): skills from a folder, a .skill, Claude Code or Codex — foldrun import and /setup skills import ([e7a7593](https://github.com/foldrun-io/foldrun-cli/commit/e7a7593))
+
+### deps
+
+- @foldrun/core 55.4.0 (skill import); one call per import route, as the dashboard's coverage scan reads them ([f9cb463](https://github.com/foldrun-io/foldrun-cli/commit/f9cb463))
+
+### docs
+
+- sync from foldrun-docs (deploy.before and skill import) ([6133220](https://github.com/foldrun-io/foldrun-cli/commit/6133220))
+- sync from foldrun-docs (skill import answers, foldrun-ignore) ([3cfefcc](https://github.com/foldrun-io/foldrun-cli/commit/3cfefcc))
+- sync from foldrun-docs (skill import) ([c5a8377](https://github.com/foldrun-io/foldrun-cli/commit/c5a8377))
+
 ## [59.2.2] — 2026-12-14
 
 - fix(code): -p "\/name" sends a line that starts with /, as at the prompt (Codex) ([bc4d4d7](https://github.com/foldrun-io/foldrun-cli/commit/bc4d4d7))
