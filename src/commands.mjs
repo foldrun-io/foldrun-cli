@@ -20199,6 +20199,11 @@ async function codeTurn(s, task, include = []) {
     const extra = s.cloudExtra;
     delete s.cloudExtra;
     if (agreed && extra && !(extra.rel && pack.paths.includes(extra.rel))) {
+      // A script's turn asks nothing: text the upload did not hold is not sent (FOL-799, Codex).
+      if (typeof s.flags?.task === "string") {
+        console.log(`  ${c.red("✗")} ${c.dim(`${plainText(extra.file)} is not part of the folder's upload, and -p asks nothing — not sent; run it with --local, or add the file to the folder's git`)}\n`);
+        return "failed";
+      }
       let answer;
       try {
         answer = bypassYes(s, `send the text of ${plainText(extra.file)} too?`) ? "y" : await cancellablePrompt(`    ${plainText(extra.file)} is not part of the folder's upload — send its text (${extra.lines} line${extra.lines === 1 ? "" : "s"}) to the cloud with this message? [y/N] `, cancel);
@@ -28832,6 +28837,12 @@ async function codeLocalTurn(s, text) {
       s.wallsDown = down;
       said(() => sayNoSandbox(no, { turn: true }));
       walls = null;
+      // A /command or /skill sends its file's text in the message: with reads held, that text is not sent either (Codex).
+      if (held && typeof s.turnFromFile === "string") {
+        s.lastTurnWhy = `there is no sandbox this turn and this folder overlaps ${held}, so ${plainText(s.turnFromFile)} was not read or sent`;
+        said(() => console.log(`  ${c.red("✗")} ${c.dim(s.lastTurnWhy)}\n`));
+        return;
+      }
     }
     // Inside the walls a command is not asked, so it starts without the keys exported in the person's shell.
     const inside = walls ? sandboxEnv(own) : null;
@@ -30875,6 +30886,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // so a client may wait for a result before it sends the next (Codex).
       const fromStdin = flags.task === "\u0000stdin";
       const tasks = fromStdin ? stdinMessages() : (async function* () { yield String(flags.task).trim(); })();
+      // The task as written, for a /<skill>'s words: an escaped last space is part of them (Codex).
+      const asTyped = (/** @type {string} */ t) => (!fromStdin && t === String(flags.task).trim() ? String(flags.task).replace(/^\s+/, "") : t);
       console.log(`\n  ${c.bold(koderFrom(flags))} ${c.dim(plainText(`· the ${agent} agent · project ${ws} · ${homeTilde(dir)} · session ${s.context}`))}\n`);
       await resolvePending(s, "follow");
       for await (const task of tasks) {
@@ -30913,10 +30926,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.turnCarriedMid = [];
           delete s.turnRead;
           // `/<skill> …` as the task: the skill's text, filled, and its tool limits for this turn (FOL-799).
-          const slashTurn = await scriptSlashTurn(dir, task, "local", s.context);
+          const slashTurn = await scriptSlashTurn(dir, asTyped(task), "local", s.context);
           if (slashTurn && "message" in slashTurn) {
             process.stderr.write(`koder: ${plainText(slashTurn.file)}\n`);
             if (slashTurn.limit) /** @type {any} */ (s).skillLimit = slashTurn.limit;
+            /** @type {any} */ (s).turnFromFile = slashTurn.file;
           }
           const sent = slashTurn && "message" in slashTurn ? slashTurn.message : task;
           try {
@@ -30963,6 +30977,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             }
           } finally {
             delete (/** @type {any} */ (s).skillLimit);
+            delete (/** @type {any} */ (s).turnFromFile);
             process.off("SIGINT", mark);
             // Never sent: offered again. Sent: settled used (the model read them) or freed, with a last try (Codex).
             if (Array.isArray(s.turnPending)) for (const m of s.turnPending) s.shownMessages?.delete(m.id);
@@ -30975,13 +30990,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const now = was === null ? null : await folderState(dir);
           applied = was !== null && now !== null ? was !== now : [...s.headless.before].some(([f, d]) => fileDigest(f) !== d) || s.headless.commands === true;
         } else {
-          const slashTurn = await scriptSlashTurn(dir, task, "cloud", s.context);
+          const slashTurn = await scriptSlashTurn(dir, asTyped(task), "cloud", s.context);
           if (slashTurn && "refuse" in slashTurn) {
             process.stderr.write(`koder: ${slashTurn.refuse}\n`);
             if (machine) emit({ type: "result", schema: 1, status: "failed", is_error: true, error: slashTurn.refuse, session_id: s.context, where: "cloud" });
             code = 1;
             break;
           }
+          // Its file rides in the message: the turn checks it against the very snapshot it sends (as at the prompt).
+          if (slashTurn) s.cloudExtra = { file: slashTurn.file, rel: uploadPathOf(dir, slashTurn.file), lines: slashTurn.message.split("\n").length };
           status = String(await codeTurn(s, [carry, slashTurn ? slashTurn.message : task].filter(Boolean).join("\n\n"), await messagesForTurn(s, false)));
           if ((s.turns ?? 0) > before) s.cloudBriefed = s.context;
           applied = (s.applied?.length ?? 0) > patches;
@@ -34271,10 +34288,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (cmdHookAdded === null) continue;
         // For this turn only: the tools the skill turns off are not offered, and a call of one is refused.
         if (!cmd && skill && skillLimits(skill)) /** @type {any} */ (s).skillLimit = /** @type {any} */ (skill).limit;
+        /** @type {any} */ (s).turnFromFile = file.file;
         try {
           await runTurn(s.mode, withHookContext(message, cmdHookAdded), line);
         } finally {
           delete (/** @type {any} */ (s).skillLimit);
+          delete (/** @type {any} */ (s).turnFromFile);
         }
         continue;
       }
