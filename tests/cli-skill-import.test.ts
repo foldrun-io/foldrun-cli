@@ -675,6 +675,9 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesHoldSkill(e("SKILL.md", "scripts/run.sh", "references/a.md")), true);
   assert.equal(namesHoldSkill(e("SKILL.md", "AGENTS.md", "agents/w/agent.md")), false);
   assert.equal(namesLookLikeSkill(e("SKILL.md", "AGENTS.md", "agents/w/agent.md")), true);
+  assert.equal(namesHoldSkill(e("SKILL.md", "agents/openai.yaml")), true);
+  assert.equal(namesHoldSkill(e("project/SKILL.md", "project/AGENTS.md", "project/agents/w/agent.md")), false);
+  assert.equal(namesLookLikeSkill(e("project/SKILL.md", "project/AGENTS.md", "project/agents/w/agent.md")), true);
 });
 
 test("a zip's list is read only from an end record that fits it: one inside a comment is not taken (Codex)", async () => {

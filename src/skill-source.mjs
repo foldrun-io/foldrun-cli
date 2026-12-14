@@ -175,7 +175,8 @@ const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools
 /** A project's own files at the top of a zip: what a hand-zipped project holds and a skill never does.
  *  @param {string[]} names */
 function namesHoldProject(names) {
-  return names.some((p) => p === "AGENTS.md" || /^(agents|flows|evals|workspaces)\//.test(p));
+  // agents/openai.yaml is a Codex skill's own sidecar, not a project's agent (Codex).
+  return names.some((p) => p === "AGENTS.md" || (/^(agents|flows|evals|workspaces)\//.test(p) && p !== "agents/openai.yaml"));
 }
 
 /** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
@@ -202,7 +203,9 @@ export function namesHoldSkill(entries) {
   const [top] = [...tops];
   // A package zipped by hand inside one folder keeps its manifest there: still a package.
   // A project's own folder (knowledge/SKILL.md) is a package's document, as core's package reader keeps it (Codex).
-  return tops.size === 1 && !!top && !AUTHORED_TOPS.includes(top) && names.includes(`${top}/SKILL.md`);
+  // Inside the one top folder, the same question: a project's files beside the SKILL.md make it neither (Codex).
+  const inner = names.map((p) => p.slice(top.length + 1));
+  return tops.size === 1 && !!top && !AUTHORED_TOPS.includes(top) && names.includes(`${top}/SKILL.md`) && !namesHoldProject(inner);
 }
 
 /**
@@ -570,6 +573,8 @@ const ambiguous = (spec) => `${spec} holds a skill (a SKILL.md) beside other fil
  * @returns {{ kind: "package", file: string, bytes: Buffer | null }}
  */
 function linkedPackage(raw, spec, why, o) {
+  // Where a package cannot be what is meant (a .skill, or only a skill is wanted), the link is not opened at all (Codex).
+  if (/\.skill$/i.test(raw) || o.skillOnly) throw new Error(why);
   let fd;
   try {
     fd = fs.openSync(raw, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
