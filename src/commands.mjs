@@ -2515,6 +2515,8 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
     blockedBy: body.blockedBy ?? [],
     preserved: body.preserved ?? 0,
     commit: body.commit ?? null,
+    // What the project's deploy.before / deploy.after hooks said (a refusal is a 403).
+    hooks: Array.isArray(body.hooks) ? body.hooks : [],
   };
 }
 

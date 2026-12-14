@@ -336,3 +336,20 @@ test("a deploy here whose core cannot load deployProject is refused, never writt
   assert.match(r.out, /nothing was deployed/);
   assert.match(fs.readFileSync(path.join(root, ".foldrun/default/workspaces/main/agents/a/agent.md"), "utf8"), /Does a thing/, "the live copy is unchanged");
 });
+
+test("a deploy over the API prints what the platform's deploy hooks said", async () => {
+  const { root } = account();
+  const fake = await serve({
+    "/v1/workspaces/main/deploy": (body: string) => ({ ok: true, added: ["AGENTS.md"], updated: [], removed: [], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: "c0ffee", ...(JSON.parse(body).dryRun ? {} : { hooks: ["hook audit (deploy.after): logged to #deploys"] }) }),
+    "/v1/me": () => ({ actor: { kind: "user", email: "dev@example.com" }, account: "acct", role: "owner", workspaces: null }),
+    "/v1/workspaces/main/runtimes": () => ({ runtimes: [] }),
+  });
+  try {
+    const r = await run(root, "deploy", "main", "--yes", "--url", fake.url, "--token", "k");
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /deployed/);
+    assert.match(r.out, /hook audit \(deploy\.after\): logged to #deploys/);
+  } finally {
+    fake.close();
+  }
+});
