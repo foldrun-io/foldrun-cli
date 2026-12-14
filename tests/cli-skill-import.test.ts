@@ -140,6 +140,16 @@ test("a refusal naming a path or skill is said on one line, whatever the name ho
   await assert.rejects(skillSource("claude:no\u001b[2Jpe", { env: env(h), home: h }), (err: Error) => !/\u001b/.test(err.message) && /no\?\[2Jpe/.test(err.message));
   await assert.rejects(skillSource("missing\nfolder", { cwd: tmp, env: env(h), home: h }), (err: Error) => !err.message.includes("\n"));
   await assert.rejects(skillSource("~/missing/../.claude/skills/notes", { cwd: tmp, env: env(h), home: h }), /not a folder here/);
+  // `..` from a folder reached by a link is its real parent's, as the system reads it.
+  const realBase = fs.mkdtempSync(path.join(tmp, "realbase-"));
+  fs.mkdirSync(path.join(realBase, "work"));
+  fs.mkdirSync(path.join(realBase, "notes"));
+  fs.writeFileSync(path.join(realBase, "notes", "SKILL.md"), "---\nname: notes\n---\n");
+  const viaLink = path.join(tmp, `via-${path.basename(realBase)}`);
+  fs.symlinkSync(path.join(realBase, "work"), viaLink);
+  const up = await skillSource("../notes", { cwd: viaLink, env: env(h), home: h });
+  assert.equal(up.kind, "folder");
+  assert.equal(fs.realpathSync((up as { dir: string }).dir), fs.realpathSync(path.join(realBase, "notes")));
   // `~/` is this person's home where no shell expanded it.
   const fromHome = await skillSource("~/.claude/skills/notes", { cwd: tmp, env: env(h), home: h });
   assert.equal(fromHome.kind, "folder");

@@ -366,7 +366,14 @@ async function sourceOf(spec, o) {
   // `~/…` as typed where no shell expands it (koder's /setup skills import): this person's home.
   // The prefix only: what follows stays as typed (its `..` and links are checked below, not normalised away).
   if (spec === "~" || /^~[\\/]/.test(spec)) spec = home.replace(/[\\/]+$/, "") + spec.slice(1);
-  const cwd = path.resolve(o.cwd ?? process.cwd());
+  // A relative path is walked from the folder this really is: `..` from a folder reached by a link is the
+  // link target's parent to the system, so it is to this too.
+  let cwd = path.resolve(o.cwd ?? process.cwd());
+  try {
+    cwd = fs.realpathSync(cwd);
+  } catch {
+    /* not there: what is named under it is not either, said below */
+  }
   // `link/..` is the link target's parent to the system, but path.resolve would drop both: a `..` after a
   // link is refused before anything is normalised, so the folder read is the one named.
   {
@@ -416,6 +423,8 @@ async function sourceOf(spec, o) {
     if (isSkill && size > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
     // Where only a skill is wanted (koder's /setup skills import), a package is said without reading it.
     if (!isSkill && o.skillOnly) return { kind: "package", file: abs, bytes: null };
+    // A package is read whole, as fs.readFileSync did, up to what it would read (2 GB): past that it is refused, not allocated.
+    if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
     // The bytes read are the ones classified: a file cut short or rewritten while it was read is refused.
     const again = skillFile || namesHoldSkill(zipEntryNames(bytes) ?? []);
