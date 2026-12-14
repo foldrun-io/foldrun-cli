@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [59.2.1] — 2026-12-14
+
+- build(deps-dev): Bump @types/node ([25cef11](https://github.com/foldrun-io/foldrun-cli/commit/25cef11))
+
+### docs
+
+- sync tools.md (Claude Code skill fields not acted on here) ([3c35792](https://github.com/foldrun-io/foldrun-cli/commit/3c35792))
+
 ## [59.2.0] — 2026-12-14
 
 - fix(code): bash_outside keeps to a skill's Bash limits; effort left as written (not known before the turn) (Codex) ([6b3420b](https://github.com/foldrun-io/foldrun-cli/commit/6b3420b))
