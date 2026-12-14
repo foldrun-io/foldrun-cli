@@ -819,3 +819,90 @@ test("localStreamFeed: a local turn's remark, call and result become stream-json
   main({ type: "assistant", message: { content: [{ type: "text", text: "I'll search." }, { type: "server_tool_use", id: "g3", name: "web_search", input: {} }, { type: "web_search_tool_result", tool_use_id: "g3", content: [] }] } }, 7100);
   assert.deepEqual(lines.map((l) => [l.type, l.tool ?? l.text, l.ms ?? null]), [["message", "I'll search.", null], ["tool_call", "web_search", null], ["tool_result", "web_search", 1000]]);
 });
+
+test("-p \"/<name> …\" (FOL-799): the folder's skill is filled from the words as written, a command expands, a limited skill is refused in the cloud, a built-in or unknown name goes as written", async () => {
+  const { scriptSlashTurn } = await import("../src/commands.mjs");
+  const d = repo();
+  fs.mkdirSync(path.join(d, ".claude/skills/say"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/skills/say/SKILL.md"), "---\nname: say\ndescription: Say it.\n---\nSay [$0] and [$ARGUMENTS].\n");
+  fs.mkdirSync(path.join(d, ".claude/skills/lim"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/skills/lim/SKILL.md"), "---\nname: lim\ndescription: Limited.\ndisallowed-tools: Write\n---\nDo $ARGUMENTS.\n");
+  fs.mkdirSync(path.join(d, ".claude/commands"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/commands/fix.md"), "Fix issue $ARGUMENTS.\n");
+  const local: any = await scriptSlashTurn(d, "/say a\\ ", "local", "code-x");
+  assert.match(local.message, /Say \[a \] and \[a\\ \]\./);
+  assert.equal(local.limit, null);
+  // ${CLAUDE_SKILL_DIR} is the skill's folder from anywhere, also when foldrun starts in a folder below the top.
+  fs.writeFileSync(path.join(d, ".claude/skills/say/SKILL.md"), "---\nname: say\ndescription: Say it.\n---\nSay [$0] and [$ARGUMENTS] from ${CLAUDE_SKILL_DIR}.\n");
+  fs.mkdirSync(path.join(d, "app"));
+  const nested: any = await scriptSlashTurn(path.join(d, "app"), "/say x", "local", "code-x");
+  assert.ok(nested.message.includes(`from ${path.join(fs.realpathSync(d), ".claude/skills/say")}.`) || nested.message.includes(`from ${path.join(d, ".claude/skills/say")}.`), nested.message);
+  const lim: any = await scriptSlashTurn(d, "/lim it", "local", "code-x");
+  assert.deepEqual(lim.limit.tools, ["Write"]);
+  const cmd: any = await scriptSlashTurn(d, "/fix 42", "local", "code-x");
+  assert.match(cmd.message, /Fix issue 42\./);
+  const cloud: any = await scriptSlashTurn(d, "/lim it", "cloud", "code-x");
+  assert.match(cloud.refuse, /turns tools off for its turn/);
+  const cloudOk: any = await scriptSlashTurn(d, "/say hi", "cloud", "code-x");
+  assert.match(cloudOk.message, /Say \[hi\]/);
+  assert.equal(await scriptSlashTurn(d, "/help", "local", "code-x"), null);
+  assert.equal(await scriptSlashTurn(d, "/nope x", "local", "code-x"), null);
+  assert.equal(await scriptSlashTurn(d, "fix it", "local", "code-x"), null);
+});
+
+test("a /command's or /skill's file is not read where credentials live (FOL-799, Codex): its own path, a folder that overlaps one, another name of foldrun's own; named from the repository's top", async () => {
+  const { readSlashBody } = await import("../src/commands.mjs");
+  const d = repo();
+  fs.mkdirSync(path.join(d, ".claude/skills/x"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/skills/x/SKILL.md"), "---\nname: x\ndescription: X.\n---\nDo x.\n");
+  assert.equal((await readSlashBody(".claude/skills/x/SKILL.md", [d]) as any).text, "Do x.");
+  // Named from the repository's top, whatever folder foldrun started in.
+  fs.mkdirSync(path.join(d, "sub"));
+  assert.equal((await readSlashBody(".claude/skills/x/SKILL.md", [path.join(d, "sub")]) as any).text, "Do x.");
+  // A folder that overlaps a credential place reads nothing.
+  assert.match(String((await readSlashBody(".claude/skills/x/SKILL.md", [os.homedir()]) as any).held), /this folder overlaps .*where credentials live/);
+  // A link out of the repository is not read.
+  fs.symlinkSync("/etc/hosts", path.join(d, "OUT.md"));
+  assert.deepEqual(await readSlashBody("OUT.md", [d]), { text: null, cut: false });
+  // A hard link to a file of foldrun's own (its credentials) is refused — a foldrun home of the test's, never the person's.
+  const was = process.env.FOLDRUN_HOME;
+  const own = fs.mkdtempSync(path.join(path.dirname(d), "foldrun-own-"));
+  process.env.FOLDRUN_HOME = own;
+  try {
+    const secret = path.join(own, "credentials.json");
+    fs.writeFileSync(secret, "{}");
+    fs.linkSync(secret, path.join(d, "LINKED.md"));
+    assert.match(String((await readSlashBody("LINKED.md", [d]) as any).held), /another name of a file in foldrun's own folders/);
+  } finally {
+    if (was === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = was;
+    fs.rmSync(own, { recursive: true, force: true });
+  }
+});
+
+test("a skill is sent only with the header it was listed with, read from the same bytes (FOL-799, Codex); a skill a person may not start is refused by name", async () => {
+  const { scriptSlashTurn } = await import("../src/commands.mjs");
+  const { folderSkills, skillMatchesText } = await import("../src/code-context.mjs");
+  const d = repo();
+  fs.mkdirSync(path.join(d, ".claude/skills/s"), { recursive: true });
+  const f = path.join(d, ".claude/skills/s/SKILL.md");
+  fs.writeFileSync(f, "---\nname: s\ndescription: S.\n---\nDo s.\n");
+  const seen = folderSkills(d).find((x: any) => x.name === "s")!;
+  assert.equal(skillMatchesText(seen, fs.readFileSync(f, "utf8")), true);
+  // A tool limit added after it was listed: the text no longer matches, so it is not sent.
+  assert.equal(skillMatchesText(seen, "---\nname: s\ndescription: S.\ndisallowed-tools: Write\n---\nDo s.\n"), false);
+  fs.mkdirSync(path.join(d, ".claude/skills/m"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/skills/m/SKILL.md"), "---\nname: m\ndescription: M.\nuser-invocable: false\n---\nDo m.\n");
+  assert.match(String((await scriptSlashTurn(d, "/m now", "local", "code-x") as any).refuse), /cannot be started by name/);
+  // Another skill put in its place, same settings, other name: not sent under this one's name.
+  assert.equal(skillMatchesText(seen, "---\nname: other\ndescription: S.\n---\nDo other.\n"), false);
+});
+
+test("a pipe in a command's place does not hold koder (FOL-799, Codex)", { skip: process.platform === "win32" ? "no mkfifo on Windows" : false }, async () => {
+  const { readSlashBody } = await import("../src/commands.mjs");
+  const d = repo();
+  execFileSync("mkfifo", [path.join(d, "PIPE.md")]);
+  const t0 = Date.now();
+  assert.deepEqual(await readSlashBody("PIPE.md", [d]), { text: null, cut: false });
+  assert.ok(Date.now() - t0 < 5000);
+});
