@@ -12,6 +12,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [59.3.1] — 2026-12-14
+
+- test(sandbox): hold only once both writers run — the setsid child's group exists only after it starts ([433c3b1](https://github.com/foldrun-io/foldrun-cli/commit/433c3b1))
+- test(koder): wait for the shared stream before ending it — the prompt can show first ([2d0d77c](https://github.com/foldrun-io/foldrun-cli/commit/2d0d77c))
+
 ## [59.3.0] — 2026-12-14
 
 ### New in the public API
