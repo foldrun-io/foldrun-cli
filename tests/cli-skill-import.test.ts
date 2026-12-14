@@ -481,6 +481,17 @@ test("--as with no name is refused before anything is sent; an overwrite review 
   assert.equal(s.seen.length, 1, "nothing applied");
 });
 
+test("the review's names and paths are shown one to a line: a newline or a direction mark in one is a ?", async () => {
+  const { h } = home();
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ findings: [{ rule: "skill/network", level: "confirm", file: "a\nb.sh", message: "calls\u202ehost" }], files: [{ path: "x\ny.md", bytes: 1 }], plan: { add: [], overwrite: ["SKILL.md"], keep: ["old\nfake.md"] } }) });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run", "--overwrite");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /calls\?host a\?b\.sh/);
+  assert.match(r.out, /x\?y\.md/);
+  assert.match(r.out, /= old\?fake\.md/);
+});
+
 test("every finding that needs an OK is shown, however many", async () => {
   const { h } = home();
   const many = Array.from({ length: 40 }, (_, i) => ({ rule: "skill/network", level: "confirm", file: "a.sh", line: i + 1, message: `calls host-${i}.example.com` }));

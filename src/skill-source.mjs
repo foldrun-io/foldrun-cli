@@ -76,10 +76,10 @@ function descriptionOf(file, seen = /** @type {fs.Stats | null} */ (null)) {
  * not the person's. The first folder of a name wins, in skillRoots' order.
  * @param {"claude" | "codex"} kind
  * @param {NodeJS.ProcessEnv} [env] @param {string} [home]
- * @returns {Array<{ name: string, dir: string, root: string, description: string }>}
+ * @returns {Array<{ name: string, dir: string, root: string, description: string, id: { dev: number, ino: number } }>}
  */
 export function listSkillHome(kind, env = process.env, home = os.homedir()) {
-  /** @type {Map<string, { name: string, dir: string, root: string, description: string }>} */
+  /** @type {Map<string, { name: string, dir: string, root: string, description: string, id: { dev: number, ino: number } }>} */
   const found = new Map();
   for (const root of skillRoots(kind, env, home)) {
     // The folder, or the one it is in, a link: never read through it (import its target by path).
@@ -102,7 +102,8 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
     for (const name of entries.sort()) {
       if (name.startsWith(".") || found.has(name)) continue;
       const dir = path.join(root, name);
-      if (!lstat(dir)?.isDirectory()) continue; // a link is never a directory to lstat
+      const dirSt = lstat(dir);
+      if (!dirSt?.isDirectory()) continue; // a link is never a directory to lstat
       const md = path.join(dir, "SKILL.md");
       // Inside the real skills folder, before and after its description is read: a folder swapped for a link
       // in between is left out.
@@ -118,7 +119,8 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
       if (!mdSt?.isFile()) continue;
       const description = descriptionOf(md, mdSt);
       if (!inside()) continue;
-      found.set(name, { name, dir, root, description });
+      // Which folder it was, for a pick from this list to be held to (a folder replaced at the path since is another).
+      found.set(name, { name, dir, root, description, id: { dev: dirSt.dev, ino: dirSt.ino } });
     }
   }
   return [...found.values()];

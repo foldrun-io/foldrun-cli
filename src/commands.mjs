@@ -18608,7 +18608,7 @@ async function importSkillCmd(src, flags, layout) {
     const chosen = await S.skillSource(`${src.from}:${picked}`);
     // The folder listed, not another of that name found since (Codex: an earlier home gained one).
     const listed = found.find((x) => x.name === picked);
-    if (chosen.kind !== "folder" || !listed || path.resolve(chosen.dir) !== path.resolve(listed.dir)) throw new Error(`${S.oneLine(`${src.from}:${picked}`)} changed since it was listed — run the import again`);
+    if (chosen.kind !== "folder" || !listed || path.resolve(chosen.dir) !== path.resolve(listed.dir) || chosen.seen.dev !== listed.id.dev || chosen.seen.ino !== listed.id.ino) throw new Error(`${S.oneLine(`${src.from}:${picked}`)} changed since it was listed — run the import again`);
     return importSkillCmd(chosen, flags, layout);
   }
   if (src.kind === "package") throw new Error("a package is not a skill");
@@ -18680,7 +18680,7 @@ async function skillImportRun(url, flags, where, src, io) {
       const blocks = found.filter((/** @type {any} */ f) => (f?.level ?? "block") === "block");
       let shownAbove = json;
       if (!json && blocks.length) {
-        showSkillFindings(blocks);
+        showSkillFindings(blocks, S.oneLine);
         shownAbove = true;
       } else if (!json && said) {
         console.log(`  ${c.red("✗")} ${said}`);
@@ -18698,7 +18698,7 @@ async function skillImportRun(url, flags, where, src, io) {
   if (review?.kind !== "skill" || typeof review.digest !== "string" || !review.digest || typeof review.name !== "string" || !Array.isArray(review.findings) || typeof review.plan !== "object" || review.plan === null || !Array.isArray(review.plan.add) || !Array.isArray(review.plan.overwrite) || (flags.overwrite === true && (typeof review.planDigest !== "string" || !review.planDigest))) {
     throw new Error("the platform did not answer with a skill review — nothing was written (it may not import skills yet: a newer platform, or `foldrun update`)");
   }
-  const name = plainText(String(review.name ?? "?"));
+  const name = plainText(S.oneLine(String(review.name ?? "?")));
   const plan = review.plan ?? {};
   const add = Array.isArray(plan.add) ? plan.add : [];
   const over = Array.isArray(plan.overwrite) ? plan.overwrite : [];
@@ -18715,31 +18715,31 @@ async function skillImportRun(url, flags, where, src, io) {
     return refused ? 1 : 0;
   }
   if (!json) {
-    const from = { claude: "Claude Code", codex: "Codex", plain: "a plain skill" }[String(review.source)] ?? plainText(String(review.source ?? "?"));
+    const from = { claude: "Claude Code", codex: "Codex", plain: "a plain skill" }[String(review.source)] ?? plainText(S.oneLine(String(review.source ?? "?")));
     console.log(`\n  ${c.bold(`skill ${name}`)} ${c.dim(`from ${plainText(label)} (${from})`)} → ${c.bold(into)}`);
-    showSkillFindings(findings);
+    showSkillFindings(findings, S.oneLine);
     const conv = Array.isArray(review.conversion) ? review.conversion : [];
     if (conv.length) {
       console.log(`  ${c.bold("converted")} ${c.dim(`(${conv.length})`)}`);
       for (const x of conv.slice(0, 20)) {
         const line = typeof x === "string" ? x : `${x?.file ? `${x.file}: ` : ""}${x?.change ?? ""}${x?.reason ? ` — ${x.reason}` : ""}`;
-        console.log(`    ${c.dim("~")} ${c.dim(plainText(clipCells(line, 140)))}`);
+        console.log(`    ${c.dim("~")} ${c.dim(plainText(clipCells(S.oneLine(line), 140)))}`);
       }
       if (conv.length > 20) console.log(`    ${c.dim(`… ${conv.length - 20} more`)}`);
     }
     const files = Array.isArray(review.files) ? review.files : [];
     console.log(`  ${c.bold("files")} ${c.dim(`(${files.length}) · ${add.length} new · ${over.length ? c.amber(`${over.length} would be replaced`) : "0 replaced"}`)}`);
-    for (const f of files.slice(0, 20)) console.log(`    ${plainText(String(f?.path ?? ""))} ${c.dim(typeof f?.bytes === "number" ? humanBytes(f.bytes) : "")}`);
+    for (const f of files.slice(0, 20)) console.log(`    ${plainText(S.oneLine(String(f?.path ?? "")))} ${c.dim(typeof f?.bytes === "number" ? humanBytes(f.bytes) : "")}`);
     if (files.length > 20) console.log(`    ${c.dim(`… ${files.length - 20} more`)}`);
     // What an overwrite changes is named, every one: a yes covers only what was seen.
     if (over.length) {
       console.log(`  ${c.bold("replaced")} ${c.dim(`(${over.length}) — already in the folder with other text${flags.overwrite === true ? "" : "; only with --overwrite"}`)}`);
-      for (const p of over) console.log(`    ${c.amber("~")} ${plainText(String(p))}`);
+      for (const p of over) console.log(`    ${c.amber("~")} ${plainText(S.oneLine(String(p)))}`);
     }
     // What an overwrite leaves in the folder: nothing is deleted, so these stay part of the skill.
     if (kept.length) {
       console.log(`  ${c.bold("kept")} ${c.dim(`(${kept.length}) — already in the folder, not in the import; nothing is deleted, so they stay part of the skill`)}`);
-      for (const k of kept) console.log(`    ${c.amber("=")} ${plainText(String(k))}`);
+      for (const k of kept) console.log(`    ${c.amber("=")} ${plainText(S.oneLine(String(k)))}`);
     }
   }
   // Refused: a blocking finding, or the platform's own word that these options cannot go through (a name another
@@ -18782,7 +18782,7 @@ async function skillImportRun(url, flags, where, src, io) {
 }
 
 /** A skill review's findings, grouped: what refuses it, what needs an OK, what is said. @param {any[]} findings */
-function showSkillFindings(findings) {
+function showSkillFindings(findings, /** @type {(s: string) => string} */ one = (x) => x) {
   const groups = /** @type {const} */ ([
     ["block", "cannot install", c.red("✗")],
     ["confirm", "needs your OK", c.amber("!")],
@@ -18799,8 +18799,10 @@ function showSkillFindings(findings) {
     // What refuses it or asks for an OK is shown whole: a yes covers only what was seen. Notes are cut at 30.
     const shownHere = level === "info" ? these.slice(0, 30) : these;
     for (const f of shownHere) {
-      const at = `${f?.file ?? ""}${typeof f?.line === "number" ? `:${f.line}` : ""}`;
-      console.log(`    ${mark} ${plainText(level === "info" ? clipCells(String(f?.message ?? ""), 140) : String(f?.message ?? ""))} ${c.dim(plainText(`${at ? `${at} ` : ""}${f?.rule ? `(${f.rule})` : ""}`))}`);
+      // Each on one line: a file's name is the skill author's to choose.
+      const at = `${one(String(f?.file ?? ""))}${typeof f?.line === "number" ? `:${f.line}` : ""}`;
+      const said = one(String(f?.message ?? ""));
+      console.log(`    ${mark} ${plainText(level === "info" ? clipCells(said, 140) : said)} ${c.dim(plainText(`${at ? `${at} ` : ""}${f?.rule ? `(${one(String(f.rule))})` : ""}`))}`);
     }
     if (these.length > shownHere.length) console.log(`    ${c.dim(`… ${these.length - shownHere.length} more notes`)}`);
   }
@@ -34352,7 +34354,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const listed = found.find((x) => x.name === picked);
           src = await S.skillSource(`${src.from}:${picked}`);
           // The folder listed, not another of that name found since.
-          if (src.kind !== "folder" || !listed || path.resolve(src.dir) !== path.resolve(listed.dir)) {
+          if (src.kind !== "folder" || !listed || path.resolve(src.dir) !== path.resolve(listed.dir) || src.seen.dev !== listed.id.dev || src.seen.ino !== listed.id.ino) {
             say(`${sayData(S.oneLine(picked))} changed since it was listed — run the import again`);
             continue;
           }
