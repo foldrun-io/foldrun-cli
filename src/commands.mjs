@@ -18503,6 +18503,7 @@ async function exportCmd(positional, flags, layout) {
 async function importCmd(positional, flags, layout) {
   const file = positional[0];
   if (!file) throw new Error("what to import? `foldrun import <file.zip>` (a package — `foldrun export` or the dashboard's Export makes one), or a skill: `foldrun import <folder|file.skill>`, `claude:<name>`, `codex:<name>`");
+  if (positional.length > 1) throw new Error(`one at a time: \`foldrun import <source>\` — ${positional.length} were given (a path with spaces goes in quotes)`);
   // A skill (owner, 14 Dec 2026): a folder with SKILL.md, a .skill, a .zip
   // holding one, or one of this computer's Claude Code or Codex skills.
   const S = await import("./skill-source.mjs");
@@ -34337,7 +34338,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         /** @type {{ ws: string } | { library: true }} */
         const where = opts.library ? { library: true } : { ws: String(s.ws) };
         let installed = false;
-        await skillImportRun(s.url, { ...s.flags, library: opts.library === true, overwrite: opts.overwrite === true, as: opts.as, yes: false, json: false, "dry-run": false }, where, src, {
+        // The session's own sign-in, pinned: a sign-in changed under the same profile since is not where it goes.
+        await skillImportRun(s.url, { ...pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account), library: opts.library === true, overwrite: opts.overwrite === true, as: opts.as, yes: false, json: false, "dry-run": false }, where, src, {
           asks: async (q) => /^y(es)?$/i.test((await promptVisible(`  ${q}`)).trim()),
           hint: (w) => (w === "as" ? "as <name>" : "overwrite"),
           installed: () => {

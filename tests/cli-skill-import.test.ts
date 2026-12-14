@@ -209,6 +209,12 @@ test("--library and --to together are refused before anything is sent; a relativ
   assert.notEqual(r.code, 0);
   assert.match(r.out, /one place: --library .* or --to/);
   assert.equal(s.seen.length, 0);
+  const s4 = await serve({});
+  const two = await run(s4.url, h, "import", "claude:pdf-tidy", "codex:review", "--to", "desk", "--yes");
+  s4.close();
+  assert.notEqual(two.code, 0);
+  assert.match(two.out, /one at a time/);
+  assert.equal(s4.seen.length, 0);
   const s2 = await serve({});
   const noTo = await run(s2.url, h, "import", "claude:pdf-tidy", "--yes", "--to");
   s2.close();

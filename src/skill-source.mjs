@@ -40,12 +40,14 @@ const lstat = (p) => {
 };
 
 /** A skill folder's one-line description, from SKILL.md's header, read short. @param {string} file */
-function descriptionOf(file) {
+function descriptionOf(file, seen = /** @type {fs.Stats | null} */ (null)) {
   let fd;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
     const st = fs.fstatSync(fd);
     if (!st.isFile()) return "";
+    // The SKILL.md that was listed: one reached through a folder swapped for a link since is another file.
+    if (seen && (st.dev !== seen.dev || st.ino !== seen.ino)) return "";
     const buf = Buffer.alloc(4096);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const text = buf.subarray(0, n).toString("utf8");
@@ -93,8 +95,9 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
       const dir = path.join(root, name);
       if (!lstat(dir)?.isDirectory()) continue; // a link is never a directory to lstat
       const md = path.join(dir, "SKILL.md");
-      if (!lstat(md)?.isFile()) continue;
-      found.set(name, { name, dir, root, description: descriptionOf(md) });
+      const mdSt = lstat(md);
+      if (!mdSt?.isFile()) continue;
+      found.set(name, { name, dir, root, description: descriptionOf(md, mdSt) });
     }
   }
   return [...found.values()];
