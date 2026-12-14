@@ -139,6 +139,10 @@ test("a refusal naming a path or skill is said on one line, whatever the name ho
   const { h } = home();
   await assert.rejects(skillSource("claude:no\u001b[2Jpe", { env: env(h), home: h }), (err: Error) => !/\u001b/.test(err.message) && /no\?\[2Jpe/.test(err.message));
   await assert.rejects(skillSource("missing\nfolder", { cwd: tmp, env: env(h), home: h }), (err: Error) => !err.message.includes("\n"));
+  // `~/` is this person's home where no shell expanded it.
+  const fromHome = await skillSource("~/.claude/skills/notes", { cwd: tmp, env: env(h), home: h });
+  assert.equal(fromHome.kind, "folder");
+  assert.equal((fromHome as { dir: string }).dir, path.join(h, ".claude", "skills", "notes"));
   await assert.rejects(skillSource("", { cwd: tmp, env: env(h), home: h }), /no source given/);
   await assert.rejects(skillSource("  ", { cwd: tmp, env: env(h), home: h }), /no source given/);
   // A name with a newline stays a name of that home, never a path here.

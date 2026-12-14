@@ -363,6 +363,8 @@ async function sourceOf(spec, o) {
     const there = listSkillHome(from, env, home).map((x) => oneLine(x.name));
     throw new Error(`no ${from === "claude" ? "Claude Code" : "Codex"} skill named ${name} in ${roots}${there.length ? ` — there: ${there.slice(0, 12).join(", ")}${there.length > 12 ? " …" : ""}` : ""}`);
   }
+  // `~/…` as typed where no shell expands it (koder's /setup skills import): this person's home.
+  if (spec === "~" || /^~[\\/]/.test(spec)) spec = path.join(home, spec.slice(1));
   const cwd = path.resolve(o.cwd ?? process.cwd());
   // `link/..` is the link target's parent to the system, but path.resolve would drop both: a `..` after a
   // link is refused before anything is normalised, so the folder read is the one named.
