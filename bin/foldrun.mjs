@@ -499,6 +499,8 @@ const HELP = `foldrun — agents are just folders
   foldrun pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   foldrun export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   foldrun import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  foldrun import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  foldrun import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   foldrun snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   foldrun status [workspace]  per project: what is added, changed or gone since the last deploy
   foldrun status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -671,7 +673,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -730,7 +732,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only

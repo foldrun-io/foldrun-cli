@@ -194,6 +194,8 @@ The platform — agents are just folders
   koder pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   koder export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   koder snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   koder status [workspace]  per project: what is added, changed or gone since the last deploy
   koder status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -366,7 +368,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -425,7 +427,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
@@ -671,6 +673,8 @@ foldrun — agents are just folders
   foldrun pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   foldrun export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   foldrun import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  foldrun import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  foldrun import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   foldrun snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   foldrun status [workspace]  per project: what is added, changed or gone since the last deploy
   foldrun status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -843,7 +847,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -902,7 +906,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
@@ -1037,7 +1041,7 @@ Options:
   --secret <NAME>           agent link --remote: a vault secret NAME sent to the remote as a bearer token
   --model <model>           agent new --platform, agent link: haiku, sonnet, opus, fable (latest), opus-5.5, or an id (agent link: its own model:, alone)
   --list                    agent import: list what could be imported, import nothing
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --add <site>              agent network: add a site to its network: list (repeatable)
   --remove <site>           agent network: take a site off its network: list (repeatable)
@@ -1234,6 +1238,8 @@ foldrun — agents are just folders
   koder pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   koder export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   koder snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   koder status [workspace]  per project: what is added, changed or gone since the last deploy
   koder status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -1406,7 +1412,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -1465,7 +1471,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
@@ -2048,6 +2054,8 @@ foldrun — agents are just folders
   koder pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   koder export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   koder snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   koder status [workspace]  per project: what is added, changed or gone since the last deploy
   koder status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -2220,7 +2228,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -2279,7 +2287,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
@@ -2370,7 +2378,7 @@ Options:
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --to <workspace>          deploy: the project on the platform to deploy to (default: the folder name); invoke, flow run, agent run, connect, secrets, storage, runs, logs, report: the project on the platform it acts on; flow add/show, agent link: edit or show the deployed copy instead of this folder; hook test: run the deployed hook on the platform; hook ls: list the deployed project's hooks and what they did lately; restore <ws>: the commit, date or age to put it back to (3d, 2026-09-28T14:00)
 
@@ -2561,6 +2569,8 @@ foldrun — agents are just folders
   koder pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   koder export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   koder snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   koder status [workspace]  per project: what is added, changed or gone since the last deploy
   koder status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -2733,7 +2743,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -2792,7 +2802,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
@@ -2861,9 +2871,13 @@ work without one. `koder login` is for the hosted platform, or your own.
 === koder help import (exit 0)
 
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
 
 Options:
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, workspace set name, team remove, team git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --overwrite               import: replace files the project already has with different text (refused otherwise)
   --dry-run                 deploy: check and report, change nothing; flow add, flow set, flow trigger, flow compute, flow move, flow paste, flow draft, assistant, history restore, agent link, agent unlink: show the diff, write nothing; restore <ws>: the diff only, restore nothing; import: the preview only, write nothing; stop, rerun (bulk): list what matches, touch nothing
 
@@ -3284,6 +3298,8 @@ foldrun — agents are just folders
   koder pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   koder export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   koder snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   koder status [workspace]  per project: what is added, changed or gone since the last deploy
   koder status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -3456,7 +3472,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -3515,7 +3531,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
@@ -3771,6 +3787,8 @@ foldrun — agents are just folders
   koder pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   koder export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   koder snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   koder status [workspace]  per project: what is added, changed or gone since the last deploy
   koder status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -3943,7 +3961,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -4002,7 +4020,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
@@ -4273,6 +4291,8 @@ foldrun — agents are just folders
   koder pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   koder export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   koder snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   koder status [workspace]  per project: what is added, changed or gone since the last deploy
   koder status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -4445,7 +4465,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -4504,7 +4524,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
@@ -4795,7 +4815,7 @@ Options:
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --engine <e>              text, storage text: the parser that reads the file (docling)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, workspace vocabulary, flags, projects, workspaces show, agent ls, flow ls, agent import --list, backups requests, team, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
   --all                     runs: every run that matches, every page; secrets workspaces: every project may use the account secret again; storage ls: every project's storage; storage shares: expired and revoked links too; mcp connections: the disconnected ones too; team invite, team access: every project
@@ -4990,6 +5010,8 @@ foldrun — agents are just folders
   koder pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
   koder export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   koder import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
+  koder import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
+  koder import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   koder snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <workspace>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
   koder status [workspace]  per project: what is added, changed or gone since the last deploy
   koder status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
@@ -5162,7 +5184,7 @@ Options
   --json                    text, storage text: the whole result — text, kind, format, pages, OCR pages, engine, warnings, cached
   --ttl <days>              storage share: how long the link works (default 7); --forever: it never expires (keys create: the key never expires)
   --into <folder/>          storage put: upload under that folder of storage/
-  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets
+  --as <path>               storage put: the path one uploaded file lands at; agent import: the name the copy gets; import (a skill): the name it is installed under
   --csv                     billing statement: the CSV file instead of the table
   --csv                     audit: the log as CSV, for an auditor (--file <path> to save it)
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
@@ -5221,7 +5243,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm: in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only

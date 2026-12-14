@@ -550,6 +550,43 @@ equivalent: foldrun does not run a skill's `!` command blocks, and loads
 skills on run tags (`when:`), not on files. See
 [Skills](tools#skills--procedure-not-capability).
 
+### Skill safety rules
+
+*warning* in `foldrun check`; **blocking** when the skill is
+[imported](tools#importing-a-skill). Code or text in a skill that does
+something a procedure should not:
+
+| Rule | What it finds |
+|---|---|
+| `skill/decode-run` | decodes base64 or hex and runs the result |
+| `skill/unsafe-load` | `pickle`, `dill` or `marshal` loads, or Python's `yaml.load` without a safe loader |
+| `skill/download-run` | downloads a program and runs it |
+| `skill/reverse-shell` | wires a network socket to a shell |
+| `skill/credential-read` | reads private SSH keys, AWS, Claude or Codex logins, `.netrc`, gh, docker, gcloud or kube credentials |
+| `skill/keychain` | reads or deletes keychain entries |
+| `skill/persistence` | launchd, cron, systemd, login items, scheduled tasks, the Windows Run key, or edits to shell startup files |
+| `skill/destructive` | `rm -r` of a home or system folder, `mkfs`, `dd` to a disk, a fork bomb |
+| `skill/agent-override` | tells the agent to drop its rules, hide what it does, or act without asking |
+
+*info*, and an OK asked for on import:
+
+| Rule | What it finds |
+|---|---|
+| `skill/shell-injection` | Claude Code's `` !`command` `` lines and ```` ```! ```` blocks — foldrun never runs them before the skill is read |
+| `skill/network` | the hosts it contacts (import only) |
+| `skill/env-read` | environment variables it reads (import only) |
+| `skill/install` | packages it installs (import only) |
+| `skill/write-outside` | writes outside its own folder (import only) |
+
+The importer also blocks a skill holding a written key (`secret/hardcoded`),
+hidden Unicode (`content/hidden-unicode`) or `curl | sh`
+(`supply-chain/pipe-to-shell`, except a sentence warning against it), and
+asks about override phrases (`content/injection-phrase`), a file it leaves
+out, a Claude plugin folder it cannot bring, and a skill with no
+description. In `foldrun check`, `<!-- foldrun-ignore <rule>: <reason> -->` on the line
+before accepts a finding in your own skill; an import never reads it, so a
+blocking finding there is fixed in the skill, not ignored.
+
 ### config/misplaced
 
 *error.* A setting inside the wrong job's block — `network:` under

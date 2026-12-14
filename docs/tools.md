@@ -2402,6 +2402,45 @@ for an agent whose `skills:` names them; your own skill of the same name wins.
 test for moving text out of an agent body: is it procedure (not role), does it
 apply to some runs rather than all, and does more than one agent need it?
 
+### Importing a skill
+
+A skill you already have elsewhere — in Claude Code (`~/.claude/skills`),
+in Codex (`~/.codex/skills`, `~/.agents/skills`), a `.skill` or `.zip`
+file, or a plain folder — comes into a project or the account library in
+one step, from the dashboard (**Import skill** on a project's Skills page
+or on Library → Skills), the CLI (`foldrun import claude:<name>`,
+`codex:<name>`, a folder or a file) or koder (`/setup skills import`).
+
+Who wrote it does not matter; every import is reviewed the same way:
+
+1. **Unpacked on its own.** Exactly one skill with a `SKILL.md`. Refused:
+   a path that leaves the skill, a link, a special file, two names that
+   differ only in case, an encrypted entry, a compiled program (whatever its
+   name), a name with hidden characters, more than 1,000 files, 5 MB in one
+   file or 25 MB in all (an uploaded archive is at most 10 MB).
+2. **Reviewed for safety.** Every file goes through the scanner's
+   [skill safety rules](checks#skill-safety-rules) and its other rules. A
+   **blocking** finding (a key written in it, decode-and-run, a reverse
+   shell, reading your SSH, cloud or Claude and Codex logins, persistence,
+   wiping a home folder, text telling the agent to ignore its rules…) stops
+   the import. Lesser findings (the hosts it reaches, the packages it
+   installs, environment it reads, Claude Code `` !`command` `` lines,
+   which foldrun never runs) are shown in plain words and need your OK.
+3. **Converted.** `${CLAUDE_SKILL_DIR}/x` becomes the path the skill will
+   have here (`workspace/skills/<name>/x`, or the library's); a Codex
+   `agents/openai.yaml` is kept as it is (foldrun reads it); each change is
+   listed with its reason.
+4. **Installed on your confirm**, into `skills/<name>/` or
+   `library/skills/<name>/`, as one revision (History undoes it), with a
+   small `.import.json` beside it saying where it came from. Nothing is
+   deleted. A name already taken needs a new name or Overwrite; what you
+   install is exactly what you were shown — if the file or the folder
+   changed in between, the install is refused and you look again.
+
+The review is a first line, not proof. The second is where the skill runs:
+in the cloud inside the project's sandbox and `network:`, on a laptop inside
+koder's sandbox and its questions.
+
 ## Secrets
 
 Names in `secrets:`, values in the vault. A secret may also be an **OAuth2

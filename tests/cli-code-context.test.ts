@@ -438,7 +438,7 @@ test("a command typed alone opens one list (FOL-259): every choice is a line the
   assert.equal(commandMenu("/theme accent", { accent: "amber" })!.tick, "/theme accent amber");
   assert.equal(commandMenu("/model", { thinking: true })!.choices[2]!.v, "/model thinking off");
   // /setup: what the agent reads and reaches; its MCP servers are a list of their own.
-  assert.deepEqual(commandMenu("/setup", {})!.choices.map((x) => x.v), ["/setup instructions", "/setup skills", "/setup agents", "/setup mcp", "/setup hooks", "/setup dirs", "/setup dirs ", "/setup check"]);
+  assert.deepEqual(commandMenu("/setup", {})!.choices.map((x) => x.v), ["/setup instructions", "/setup skills", "/setup skills import ", "/setup agents", "/setup mcp", "/setup hooks", "/setup dirs", "/setup dirs ", "/setup check"]);
   // A hidden or broken server is listed by /setup mcp, never offered an action; a server is removed from its own file.
   assert.deepEqual(commandMenu("/setup mcp", full)!.choices.map((x) => x.v), ["/setup mcp ", "/setup mcp off kit", "/setup mcp tools kit", "/setup mcp restart kit", "/setup mcp on web", "/setup mcp add ", "/setup mcp rm kit --project", "/setup mcp rm web", "/setup mcp forget "]);
   // /where: the tick is where it works now.
@@ -613,6 +613,75 @@ test("on a terminal: / shows the commands under the line, typing narrows them, �
     await t.type("/quit\r");
     assert.equal(await t.done, 0);
     if (process.env.SHOW_SCREEN) console.log(t.out());
+  } finally {
+    t.child.kill();
+    s.close();
+  }
+});
+
+test("on a terminal: /setup skills import claude:<name> shows the review, asks, then installs it with the digest reviewed; claude: alone lists them (owner, 14 Dec 2026)", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+  const d = repo({ "a.txt": "a\n" });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const claude = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-claude-"));
+  fs.mkdirSync(path.join(claude, "skills", "pdf-tidy"), { recursive: true });
+  fs.writeFileSync(path.join(claude, "skills", "pdf-tidy", "SKILL.md"), "---\nname: pdf-tidy\ndescription: Tidies PDFs\n---\n\nTidy it.\n");
+  const review = { kind: "skill", name: "pdf-tidy", source: "claude", findings: [{ rule: "skill/network", level: "confirm", file: "SKILL.md", message: "calls api.example.com" }], conversion: [], files: [{ path: "SKILL.md", bytes: 50 }], digest: "d-9", planDigest: "p-9", plan: { add: ["skills/pdf-tidy/SKILL.md"], overwrite: [] }, blocking: false, installable: true };
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
+    [`POST ${WS}/import`]: (_b, q) => (q.get("dryRun") ? review : { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md"], digest: "d-9" }),
+  });
+  const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home, { CLAUDE_CONFIG_DIR: claude });
+  try {
+    let at = await t.until(/desk ❯ /);
+    await t.type("/setup skills import claude:pdf-tidy\r");
+    at = await t.until(/skill pdf-tidy from claude:pdf-tidy \(Claude Code\) → project desk/, at);
+    at = await t.until(/calls api\.example\.com/, at);
+    at = await t.until(/Install pdf-tidy into project desk — 1 finding above needs your OK\? \[y\/N\]/, at);
+    await t.type("y\r");
+    at = await t.until(/pdf-tidy installed in project desk/, at);
+    at = await t.until(/on the platform — the project's agents and flows can use it now/, at);
+    at = await t.until(/desk ❯ /, at);
+    const posts = s.seen.filter((x) => x.method === "POST" && x.url === `${WS}/import`);
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0]!.query.get("dryRun"), "1");
+    assert.equal(posts[0]!.query.get("kind"), "skill");
+    assert.equal(posts[1]!.query.get("expect"), "d-9");
+    // A "no" writes nothing.
+    await t.type("/setup skills import claude:pdf-tidy\r");
+    at = await t.until(/\[y\/N\]/, at);
+    await t.type("n\r");
+    at = await t.until(/nothing written/, at);
+    const afterNo = at;
+    at = await t.until(/desk ❯ /, at);
+    assert.doesNotMatch(t.out().slice(afterNo, at), /can use it now/, "a no is not an install");
+    assert.equal(s.seen.filter((x) => x.method === "POST" && x.url === `${WS}/import`).length, 3, "only the review was sent again");
+    // A name that is not there: said, with what is.
+    await t.type("/setup skills import claude:nope\r");
+    at = await t.until(/no Claude Code skill named nope .*there: pdf-tidy/, at);
+    // From /setup's list: the answer is one source, spaces and all.
+    const spaced = path.join(d, "My Skill");
+    fs.mkdirSync(spaced);
+    fs.writeFileSync(path.join(spaced, "SKILL.md"), "---\nname: my-skill\n---\n");
+    await t.type("/setup\r");
+    at = await t.until(/Import a skill…/, at);
+    await t.type("\x1b[B\x1b[B\r");
+    at = await t.until(/Import a skill — a folder, a \.skill/, at);
+    await t.type(`${spaced}\r`);
+    at = await t.until(/\[y\/N\]/, at);
+    await t.type("n\r");
+    at = await t.until(/nothing written/, at);
+    // claude: alone opens the list; Esc picks none.
+    await t.type("/setup skills import claude:\r");
+    at = await t.until(/Import a Claude Code skill/, at);
+    at = await t.until(/pdf-tidy/, at);
+    await t.type("\x1b");
+    at = await t.until(/desk ❯ /, at);
+    await t.type("/setup skills import\r");
+    at = await t.until(/\/setup skills import <folder\|file\.skill/, at);
+    await t.type("/quit\r");
+    assert.equal(await t.done, 0);
   } finally {
     t.child.kill();
     s.close();
