@@ -35,7 +35,7 @@ import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, 
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
-import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
+import { foldersDown, folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
@@ -30316,8 +30316,18 @@ async function* stdinMessages() {
 export async function slashFileHeld(file, dirs) {
   const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
   if (!places) return "the list of credential places could not be loaded";
-  const inside = overlapOf(file, places);
+  // The file readBody opens: named from the repository's top, not from where foldrun was started (Codex).
+  const top = dirs[0] ? /** @type {string} */ (foldersDown(dirs[0])[0]) : process.cwd();
+  const abs = path.isAbsolute(file) ? file : path.join(top, file);
+  const inside = overlapOf(abs, places);
   if (inside) return `${plainText(file)} is in ${inside}, where credentials live`;
+  // Another name of a file in foldrun's own folders (a hard link) is refused as a Read of it is (Codex).
+  try {
+    const kind = ownLinks()(fs.statSync(abs, { bigint: true }));
+    if (kind) return `${plainText(file)} is another name of a file in foldrun's own folders${kind === "unchecked" ? " (or could not be checked)" : ""}`;
+  } catch {
+    // not there: readBody says so
+  }
   for (const d of dirs) {
     const held = overlapOf(d, places);
     if (held) return `this folder overlaps ${held}, where credentials live — a command's or skill's text is read only in a project folder`;

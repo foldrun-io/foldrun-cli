@@ -851,4 +851,22 @@ test("a /command's or /skill's file is not read where credentials live (FOL-799,
   assert.equal(await slashFileHeld(path.join(d, ".claude/skills/x/SKILL.md"), [d]), null);
   assert.match(String(await slashFileHeld(path.join(os.homedir(), ".ssh/SKILL.md"), [d])), /where credentials live/);
   assert.match(String(await slashFileHeld(path.join(d, "SKILL.md"), [os.homedir()])), /this folder overlaps .*where credentials live/);
+  // Named from the repository's top, whatever folder foldrun started in.
+  fs.mkdirSync(path.join(d, "sub"));
+  assert.equal(await slashFileHeld(".claude/skills/x/SKILL.md", [path.join(d, "sub")]), null);
+  // A hard link to a file of foldrun's own (its credentials) is refused.
+  // Never the person's own: a foldrun home of the test's (same volume as the folder, so a hard link can be made).
+  const was = process.env.FOLDRUN_HOME;
+  const own = fs.mkdtempSync(path.join(path.dirname(d), "foldrun-own-"));
+  process.env.FOLDRUN_HOME = own;
+  try {
+    const secret = path.join(own, "credentials.json");
+    fs.writeFileSync(secret, "{}");
+    fs.linkSync(secret, path.join(d, "LINKED.md"));
+    assert.match(String(await slashFileHeld("LINKED.md", [d])), /another name of a file in foldrun's own folders/);
+  } finally {
+    if (was === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = was;
+    fs.rmSync(own, { recursive: true, force: true });
+  }
 });
