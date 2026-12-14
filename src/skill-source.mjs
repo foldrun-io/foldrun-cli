@@ -559,6 +559,23 @@ function refusePackageNames(spec, entries) {
   if (git) throw new Error(`${spec} holds a .git folder (a repository's history and settings) — nothing was sent; zip it without it`);
 }
 
+/**
+ * A package's bytes as sent: rebuilt from the files its list names, read as the platform's package reader reads
+ * them (the same limits), so bytes an archive kept that its list no longer names never leave (Codex).
+ * @param {string} spec @param {Buffer} bytes @returns {Promise<Buffer>}
+ */
+export async function packageBytes(spec, bytes) {
+  const { zip, unzip } = /** @type {any} */ (await import("@foldrun/core"));
+  let entries;
+  try {
+    entries = unzip(bytes, { maxEntries: 5000, maxFileBytes: 10 * 1024 * 1024, maxTotalBytes: 50 * 1024 * 1024 });
+  } catch (err) {
+    throw new Error(`${spec} cannot be read as a package: ${oneLine(err instanceof Error ? err.message : String(err))} — nothing was sent`);
+  }
+  refusePackageNames(spec, entries);
+  return zip(entries.map((/** @type {{ path: string, data: Buffer }} */ e) => ({ path: e.path, data: e.data })));
+}
+
 /** @param {string} spec */
 const unreadable = (spec) => `${spec} is not a zip whose list of files can be read here — nothing was sent (a package comes from \`foldrun export\`; a skill is a folder, a .skill or a .zip of one)`;
 
@@ -573,8 +590,8 @@ const ambiguous = (spec) => `${spec} holds a skill (a SKILL.md) beside other fil
  * @returns {{ kind: "package", file: string, bytes: Buffer | null }}
  */
 function linkedPackage(raw, spec, why, o) {
-  // Where a package cannot be what is meant (a .skill, or only a skill is wanted), the link is not opened at all (Codex).
-  if (/\.skill$/i.test(raw) || o.skillOnly) throw new Error(why);
+  // A .skill cannot be a package: the link is not opened at all (Codex).
+  if (/\.skill$/i.test(raw)) throw new Error(why);
   let fd;
   try {
     fd = fs.openSync(raw, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));

@@ -713,3 +713,20 @@ test("an overwrite review that does not say which files it keeps is not confirme
   assert.match(r.out, /which files an overwrite keeps/);
   assert.equal(s.seen.length, 1, "the review alone");
 });
+
+test("a package is sent rebuilt from the files its list names: bytes it no longer names stay here (Codex)", async () => {
+  const { packageBytes } = await import("../src/skill-source.mjs");
+  const { zip, unzip } = await import("@foldrun/core");
+  const kept = zip([{ path: "agents/w/agent.md", data: Buffer.from("w") }]);
+  // A stale payload before the listed one (as an archive changed in place keeps it): not in what is sent.
+  const stale = Buffer.concat([Buffer.from("SECRET=stale-bytes"), kept]);
+  const fixed = Buffer.from(stale);
+  const eocd = fixed.length - 22;
+  fixed.writeUInt32LE(fixed.readUInt32LE(eocd + 16) + 18, eocd + 16);
+  const cdAt = fixed.readUInt32LE(eocd + 16);
+  fixed.writeUInt32LE(fixed.readUInt32LE(cdAt + 42) + 18, cdAt + 42);
+  const out = await packageBytes("p.zip", fixed);
+  assert.equal(out.includes("stale-bytes"), false);
+  assert.deepEqual(unzip(out).map((x: any) => x.path), ["agents/w/agent.md"]);
+  await assert.rejects(packageBytes("p.zip", zip([{ path: "agents/w/.env", data: Buffer.from("K=1") }])), /an \.env file may hold secrets/);
+});

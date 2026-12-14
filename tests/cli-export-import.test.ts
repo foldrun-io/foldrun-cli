@@ -68,6 +68,21 @@ test("import --dry-run previews and writes nothing", async () => {
   assert.match(r.out, /nothing written/);
 });
 
+test("a package through a link still imports, sent rebuilt from the files its list names (Codex)", async () => {
+  const real = path.join(tmp, "export-1.zip");
+  fs.writeFileSync(real, ZIP);
+  const link = path.join(tmp, "latest.zip");
+  fs.rmSync(link, { force: true });
+  fs.symlinkSync(real, link);
+  const s = await serve({ "POST /v1/workspaces/fresh/import": () => plan() });
+  const r = await at(s.url, "import", link, "--to", "fresh", "--dry-run");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.equal(s.seen.length, 1);
+  // The fake platform keeps bodies as text: the zip's names are still there to read.
+  assert.ok(s.seen[0]!.body.startsWith("PK") && s.seen[0]!.body.includes("agents/writer/agent.md"));
+});
+
 test("import --yes previews then applies", async () => {
   const file = path.join(tmp, "p.zip");
   fs.writeFileSync(file, ZIP);

@@ -18515,7 +18515,7 @@ async function importCmd(positional, flags, layout) {
   const ws = platformWorkspace(flags, layout, "import");
   const whole = await S.skillSource(file);
   if (whole.kind !== "package" || !whole.bytes) throw new Error(`${S.oneLine(file)} changed while it was read — run the import again`);
-  const bytes = whole.bytes;
+  const bytes = await S.packageBytes(S.oneLine(file), whole.bytes);
   const token = await renewedToken(url, flags);
   const send = async (query) => {
     const res = await remoteFetch(
