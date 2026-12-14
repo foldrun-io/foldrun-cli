@@ -139,6 +139,8 @@ test("a refusal naming a path or skill is said on one line, whatever the name ho
   const { h } = home();
   await assert.rejects(skillSource("claude:no\u001b[2Jpe", { env: env(h), home: h }), (err: Error) => !/\u001b/.test(err.message) && /no\?\[2Jpe/.test(err.message));
   await assert.rejects(skillSource("missing\nfolder", { cwd: tmp, env: env(h), home: h }), (err: Error) => !err.message.includes("\n"));
+  await assert.rejects(skillSource("", { cwd: tmp, env: env(h), home: h }), /no source given/);
+  await assert.rejects(skillSource("  ", { cwd: tmp, env: env(h), home: h }), /no source given/);
   // A name with a newline stays a name of that home, never a path here.
   await assert.rejects(skillSource("claude:a\nb", { cwd: tmp, env: env(h), home: h }), /no Claude Code skill named a\?b/);
 });
@@ -168,6 +170,9 @@ test("a folder is read without following a link inside it, and zipped under its 
   fs.writeFileSync(path.join(claude, "notes", "a\\b.txt"), "x");
   await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /backslash in a file name/);
   fs.rmSync(path.join(claude, "notes", "a\\b.txt"));
+  fs.mkdirSync(path.join(tmp, "team\\notes"));
+  fs.writeFileSync(path.join(tmp, "team\\notes", "SKILL.md"), "x");
+  await assert.rejects(skillBytes({ kind: "folder", dir: path.join(tmp, "team\\notes") }), /backslash in the folder's name/);
   // A link inside the skill: refused by core's reader, nothing sent.
   fs.symlinkSync("/etc/passwd", path.join(claude, "notes", "passwd"));
   await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /is a link/);

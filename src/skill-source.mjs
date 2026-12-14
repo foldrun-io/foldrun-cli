@@ -311,6 +311,8 @@ export async function skillSource(spec, o = {}) {
 /** skillSource's work. @param {string} spec @param {{ cwd?: string, env?: NodeJS.ProcessEnv, home?: string, skillOnly?: boolean }} o
  *  @returns {ReturnType<typeof skillSource>} */
 async function sourceOf(spec, o) {
+  // Nothing named is no source (never this folder by accident: `.` says that).
+  if (!spec.trim()) throw new Error("no source given — a skill folder (`.` for this one), a .skill or .zip, claude:<name> or codex:<name>");
   const env = o.env ?? process.env;
   const home = o.home ?? os.homedir();
   // The name is everything after the colon, whatever it holds (a newline too): it stays a name, never a path.
@@ -448,8 +450,9 @@ export async function skillBytes(src) {
   if (!same()) throw new Error(`${oneLine(src.dir)} changed while it was read — run the import again`);
   // A name a zip cannot carry as it is (a backslash, a file's own character on this system, is a folder break
   // in a zip): refused, not sent under another layout.
+  const top = path.basename(src.dir);
+  if (top.includes("\\")) throw new Error(`${oneLine(top)}: a backslash in the folder's name cannot go in a skill — rename it`);
   const odd = read.files.find((/** @type {{ path: string }} */ f) => f.path.includes("\\"));
   if (odd) throw new Error(`${oneLine(odd.path)}: a backslash in a file name cannot go in a skill — rename it`);
-  const top = path.basename(src.dir);
   return zip(read.files.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
 }
