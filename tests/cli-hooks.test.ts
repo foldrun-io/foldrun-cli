@@ -289,7 +289,7 @@ test("the platform's hooks: add scaffolds each contract; test runs it in the eng
   fs.writeFileSync(path.join(ws, "hooks/network-before/run.mjs"), "export default () => { throw new Error('nope') }");
   const boom = await run(root, "hook", "test", "network-before");
   assert.equal(boom.code, 1, boom.out);
-  assert.match(boom.out, /failed\s+.*nope.*held closed/);
+  assert.match(boom.out, /failed\s+.*nope.*the site is refused/);
 
   // Named on a flow or an agent: approval/secret/network/notify are fine; deploy.* never runs there.
   fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: Does a thing.\nhooks: [secret-before, network-before, deploy-before]\n---\n\nYou do it.\n");
@@ -352,4 +352,28 @@ test("a deploy over the API prints what the platform's deploy hooks said", async
   } finally {
     fake.close();
   }
+});
+
+test("hook test says what a failing platform hook really does: a rejection stands; a deploy that mends the hook goes ahead", async () => {
+  const { root, ws } = account();
+  for (const on of ["approval.before", "deploy.before", "secret.before"]) {
+    const name = on.replace(".", "-");
+    assert.equal((await run(root, "hook", "add", name, "--on", on)).code, 0);
+    fs.writeFileSync(path.join(ws, `hooks/${name}/run.mjs`), "export default () => { throw new Error('nope') }");
+  }
+  const approve = await run(root, "hook", "test", "approval-before");
+  assert.equal(approve.code, 1, approve.out);
+  assert.match(approve.out, /failed\s+.*nope.*the approval is refused/);
+  const reject = await run(root, "hook", "test", "approval-before", "--event", JSON.stringify({ gate: { kind: "approve" }, decision: "reject", by: { email: "bo@example.com" } }));
+  assert.equal(reject.code, 1, reject.out);
+  assert.match(reject.out, /failed\s+.*nope.*the rejection still stands/);
+  assert.doesNotMatch(reject.out, /held closed|refused/);
+  const deploy = await run(root, "hook", "test", "deploy-before");
+  assert.equal(deploy.code, 1, deploy.out);
+  assert.match(deploy.out, /failed\s+.*nope.*nothing is deployed/);
+  const mend = await run(root, "hook", "test", "deploy-before", "--event", JSON.stringify({ files: { added: [], updated: ["hooks/deploy-before/run.mjs"], removed: [], truncated: false } }));
+  assert.equal(mend.code, 1, mend.out);
+  assert.match(mend.out, /failed\s+.*nope.*this deploy changes hooks\/deploy-before\/, so it goes ahead/);
+  const secret = await run(root, "hook", "test", "secret-before");
+  assert.match(secret.out, /failed\s+.*nope.*the request is refused/);
 });

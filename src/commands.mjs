@@ -16098,10 +16098,10 @@ function readHookEvent(raw, on) {
   return { event, sample: false };
 }
 
-function printHookAnswer(name, on, a, where) {
+function printHookAnswer(name, on, a, where, event) {
   if (on === "webhook.before") return printDoorAnswer(name, a, where);
   if (on === "run.before") return printStartAnswer(name, a, where);
-  if (PLATFORM_HOOK[on]) return printPlatformAnswer(name, on, a, where);
+  if (PLATFORM_HOOK[on]) return printPlatformAnswer(name, on, a, where, event);
   const mark = !a.ok ? c.red("✗") : a.decision === "deny" ? c.amber("■") : a.decision === "ask" ? c.amber("?") : c.green("✓");
   console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${on ?? "?"} · ${where} · ${a.ms ?? 0}ms`)}`);
   if (!a.ok) console.log(`  ${c.red("failed")}  ${a.failure ?? "no reason given"}${on === "tool.before" || on === "agent.before" ? c.dim(" — a gate that fails refuses") : ""}`);
@@ -16144,12 +16144,28 @@ function printStartAnswer(name, a, where) {
   return a.ok ? 0 : 1;
 }
 
+/** What the platform does when a platform hook fails on this event (core
+ *  platform-hooks.ts): each event's own policy, not one rule for `.before`. */
+function platformFailureMeans(name, on, event) {
+  const e = /** @type {any} */ (event ?? HOOK_SAMPLE[on] ?? {});
+  if (on === "approval.before") return e.decision === "reject" ? "the rejection still stands" : `the ${e.decision === "answer" ? "answer" : "approval"} is refused`;
+  if (on === "deploy.before") {
+    const f = e.files ?? {};
+    const mends = [...(f.added ?? []), ...(f.updated ?? []), ...(f.removed ?? [])].some((p) => typeof p === "string" && p.startsWith(`hooks/${name}/`));
+    return mends ? `this deploy changes hooks/${name}/, so it goes ahead` : `nothing is deployed — a deploy that changes hooks/${name}/ goes ahead`;
+  }
+  if (on === "secret.before") return "the request is refused";
+  if (on === "network.before") return "the site is refused";
+  if (on === "notify.before") return "the message is not sent";
+  return "it only watches; nothing changes";
+}
+
 /** A platform hook's answer: what the platform would do. */
-function printPlatformAnswer(name, on, a, where) {
+function printPlatformAnswer(name, on, a, where, event) {
   const refused = a.decision === "deny" || !!a.refuse;
   const mark = !a.ok ? c.red("✗") : refused ? c.amber("■") : c.green("✓");
   console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${on} · ${where} · ${a.ms ?? 0}ms`)}`);
-  if (!a.ok) console.log(`  ${c.red("failed")}  ${oneLine(a.failure ?? "no reason given")}${on.endsWith(".before") ? c.dim(" — held closed") : ""}`);
+  if (!a.ok) console.log(`  ${c.red("failed")}  ${oneLine(a.failure ?? "no reason given")}${c.dim(` — ${platformFailureMeans(name, on, event)}`)}`);
   else if (refused) console.log(`  ${pad("refused", 9)} ${oneLine(a.reason ?? a.refuse?.reason ?? "")}`);
   else console.log(`  ${pad("goes", 9)} ${on.endsWith(".before") ? "ahead" : c.dim("(watches only)")}`);
   if (a.note) console.log(`  ${pad("note", 9)} ${oneLine(a.note)}`);
@@ -16175,7 +16191,7 @@ async function platformTestHere(def, event, where) {
     ...(r.did === "error" ? { failure: r.text } : {}),
     ...(v.body !== undefined ? { body: v.body } : {}),
     ms: r.ms ?? 0,
-  }, where);
+  }, where, event);
 }
 
 /** A start hook, here, in the engine the doors run it in (core start-hooks.ts). */
@@ -16229,7 +16245,7 @@ async function hookTestCmd(positional, flags, layout) {
       { method: "POST", body: JSON.stringify({ event }) },
     ));
     const a = r?.answer ?? r ?? {};
-    return printHookAnswer(name, r?.on ?? a.on, { ok: a.ok !== false, ...a }, ws);
+    return printHookAnswer(name, r?.on ?? a.on, { ok: a.ok !== false, ...a }, ws, flags.event !== undefined ? event : undefined);
   }
   const h = await needHooksCore();
   const ws = workspaceDirFor({ ...flags, to: undefined }, layout);
