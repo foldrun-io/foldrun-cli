@@ -1666,8 +1666,70 @@ export function nextConversation({ history, turn, compacted, done, note }) {
   return [...history, turn[0], ending];
 }
 
-export function trimConversation(list, maxBytes = 1_500_000) {
-  const size = (/** @type {unknown} */ x) => Buffer.byteLength(JSON.stringify(x));
+/** What an image taken out of the kept conversation leaves in its place. */
+export const IMAGE_LEFT_NOTE = "[An image was here; it was taken out of the conversation to keep it small. Ask the person to send it again if you need to look at it.]";
+
+/** An image block that carries its bytes (the person's, or one a tool such as Read returned). @param {any} b */
+const isImageData = (b) => b?.type === "image" && b.source?.type === "base64" && typeof b.source.data === "string";
+
+/**
+ * The conversation with its images, newest first, kept up to `budget` bytes of image data; each older one becomes a
+ * short note, in the person's message or in a tool's result alike. The list given is never changed.
+ * @param {any[]} list @param {number} budget
+ */
+export function withoutOldImages(list, budget) {
+  let used = 0;
+  const keep = (/** @type {any} */ b) => {
+    used += b.source.data.length;
+    return used <= budget;
+  };
+  /** @param {any[]} blocks */
+  const pass = (blocks) => {
+    let changed = false;
+    const out = [...blocks];
+    for (let j = out.length - 1; j >= 0; j--) {
+      const b = out[j];
+      if (isImageData(b)) {
+        if (!keep(b)) {
+          out[j] = { type: "text", text: IMAGE_LEFT_NOTE };
+          changed = true;
+        }
+      } else if (b?.type === "tool_result" && Array.isArray(b.content)) {
+        const inner = pass(b.content);
+        if (inner !== b.content) {
+          out[j] = { ...b, content: inner };
+          changed = true;
+        }
+      }
+    }
+    return changed ? out : blocks;
+  };
+  let changedAny = false;
+  const out = [...list];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const m = out[i];
+    if (!Array.isArray(m?.content)) continue;
+    const content = pass(m.content);
+    if (content !== m.content) {
+      out[i] = { ...m, content };
+      changedAny = true;
+    }
+  }
+  return changedAny ? out : list;
+}
+
+/**
+ * The conversation kept between turns: at most `maxBytes` of words and calls, and at most `imageBytes` of images.
+ * Images are counted apart (owner, 15 Dec 2026, Hosein's report): one screenshot is often bigger than the whole
+ * text allowance, and counting it there dropped every turn, the image's own included, so the agent forgot the topic
+ * after each image. Older images become a note first; whole turns go only for the words.
+ * @param {any[]} list
+ */
+export function trimConversation(list, maxBytes = 1_500_000, imageBytes = 15_000_000) {
+  list = withoutOldImages(list, imageBytes);
+  // An image counts as its block without its bytes: those have their own allowance above.
+  const light = (/** @type {string} */ _k, /** @type {any} */ v) => (isImageData(v) ? { type: "image" } : v);
+  const size = (/** @type {unknown} */ x) => Buffer.byteLength(JSON.stringify(x, light));
   if (size(list) <= maxBytes) return list;
   // A turn the person began: their words, and no answers to the model's
   // calls (a message sent mid-turn rides with those, and cannot start one).

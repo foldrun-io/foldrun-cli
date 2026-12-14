@@ -503,6 +503,34 @@ test("trimConversation: whole turns from the front, still starting with the pers
   assert.equal(trimConversation([{ role: "user", content: [{ type: "text", text: "é".repeat(150) }] }, { role: "assistant", content: [{ type: "text", text: "ok" }] }], 200).length, 0, "bytes, not characters");
 });
 
+test("trimConversation: a screenshot never costs the conversation its turns (Hosein, 14 Dec 2026)", async () => {
+  const { trimConversation, IMAGE_LEFT_NOTE } = await import("../src/code-session.mjs");
+  const u = (t: string) => ({ role: "user", content: [{ type: "text", text: t }] });
+  const a = (t: string) => ({ role: "assistant", content: [{ type: "text", text: t }] });
+  const img = (n: number) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(n) } });
+  // A 1.5 MB screenshot, as the person sent it: bigger than the words' whole allowance.
+  const sent = [u("we are fixing the login page"), a("ok"), { role: "user", content: [{ type: "text", text: "what is wrong here?" }, img(2_000_000)] }, a("the button overlaps")];
+  const kept = trimConversation(sent);
+  assert.equal(kept.length, 4, "every turn stays");
+  assert.equal(kept, sent, "nothing to change: the same list");
+  // One the agent looked at with Read, inside a tool's result.
+  const read = [u("check the header"), { role: "assistant", content: [{ type: "tool_use", id: "r", name: "Read", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "r", content: [img(2_000_000)] }] }, a("looks right")];
+  assert.equal(trimConversation(read).length, 4);
+  // Past the images' allowance: the older ones become a note, the newest stays, the turns stay — and the list given is not changed.
+  const two = [{ role: "user", content: [{ type: "text", text: "first" }, img(600)] }, a("seen"), ...read.slice(1, 3).map((m) => ({ ...m })), a("ok")];
+  const cut = trimConversation(two, 1_500_000, 1_000);
+  assert.equal(cut.length, two.length);
+  assert.deepEqual((cut[0] as any).content[1], { type: "text", text: IMAGE_LEFT_NOTE }, "the older image is a note");
+  assert.equal((two[0] as any).content[1].type, "image", "the list given is left as it was");
+  // The newest is past the allowance on its own too: both go, inside the tool's result as well.
+  assert.deepEqual((cut[3] as any).content[0].content[0], { type: "text", text: IMAGE_LEFT_NOTE });
+  const roomy = trimConversation(two, 1_500_000, 2_000_300);
+  assert.equal((roomy[3] as any).content[0].content[0].type, "image", "the newest kept first");
+  assert.deepEqual((roomy[0] as any).content[1], { type: "text", text: IMAGE_LEFT_NOTE });
+  // The words still have their own limit: a long text history is cut by whole turns as before.
+  assert.equal(trimConversation([...sent, u("x".repeat(400)), a("ok")], 600).length, 2);
+});
+
 test("nextConversation: a compacted turn goes on from the compacted conversation (FOL-213)", async () => {
   const { nextConversation, validConversation } = await import("../src/code-session.mjs");
   const u = (t: string) => ({ role: "user", content: [{ type: "text", text: t }] });
