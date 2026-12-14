@@ -12,6 +12,20 @@ edited by a person.
 
 <!-- releases -->
 
+## [59.0.0] — 2026-12-14
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 55.0.0, a new major. (c05b3c2)
+
+### deps
+
+- @foldrun/core 55.0.0 ([c05b3c2](https://github.com/foldrun-io/foldrun-cli/commit/c05b3c2))
+
+### docs
+
+- sync the bundled api.md and hooks.md from foldrun-docs main ([8fd33de](https://github.com/foldrun-io/foldrun-cli/commit/8fd33de))
+
 ## [58.0.0] — 2026-12-14
 
 ### Breaking changes
