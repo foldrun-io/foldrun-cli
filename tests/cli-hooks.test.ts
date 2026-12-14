@@ -270,9 +270,8 @@ test("the platform's hooks: add scaffolds each contract; test runs it in the eng
     const code = fs.readFileSync(path.join(ws, `hooks/${name}/run.mjs`), "utf8");
     assert.match(code, /export default function \(what\)/);
     assert.doesNotMatch(code, /\bstep\b/i, "no 'step' in what a person reads");
-    // Each `hook test` is a new process, so the engine starts cold, and its start
-    // counts against the hook's timeout: ~1.4 s on a loaded laptop (13 Dec 2026).
-    fs.writeFileSync(path.join(ws, `hooks/${name}/hook.md`), md.replace("timeout: 1 ", "timeout: 3 "));
+    // The scaffold as written (timeout: 1): a cold engine in a new process answered
+    // in 20–100 ms here, 20 at once beside 30 busy cores (14 Dec 2026).
     const t = await run(root, "hook", "test", name);
     assert.equal(t.code, 0, t.out);
     assert.match(t.out, new RegExp(`✓ ${name}\\s+${on.replace(".", "\\.")} · main`));
