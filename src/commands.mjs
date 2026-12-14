@@ -28370,8 +28370,11 @@ async function codeLocalTurn(s, text) {
       // Stopped at the limit (FOL-600): nothing of that step runs.
       if (loopStopped && !child) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: /** @type {const} */ (true) });
       // A turn a skill started, with tools it turns off (disallowed-tools, FOL-799): refused before any allow path.
+      // Work handed elsewhere (a sub-agent, which may go to the cloud; a cloud job) cannot keep to the limit: refused too (Codex).
       {
-        const no = skillTurnRefusal(/** @type {any} */ (s).skillLimit, name, input);
+        const lim = /** @type {any} */ (s).skillLimit;
+        if (skillLimitsOn(lim) && (name === AGENT_TOOL || name === CLOUD_AGENTS_TOOL)) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn follows a skill that turns tools off; work handed to a sub-agent or a cloud job could not keep to that. Do it in this turn." });
+        const no = skillTurnRefusal(lim, name, input);
         if (no) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${no}. Do the skill's work without it.` });
       }
       return canUseToolPast(name, input, opts, child, readsOnly);
@@ -34195,9 +34198,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         // The prompt the command or skill sends is a prompt like any other: your UserPromptSubmit hooks see it first (Codex).
         // In the cloud the folders are the uploaded copy's, named from its top; a skill outside the copy has none there.
-        const cloudRel = s.mode === "cloud" && skill ? s.cloudExtra?.rel : undefined;
-        const skillAt = /** @type {any} */ (skill) && s.mode === "cloud" ? { ...skill, dir: cloudRel ? path.posix.dirname(String(cloudRel)) : undefined } : skill;
-        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skillAt), body, rest, { ...(s.mode === "cloud" ? { projectDir: "." } : { projectDir: dir }), ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
+        // In the cloud: this computer cannot be sure the skill's folder went up with the copy, so
+        // ${CLAUDE_SKILL_DIR} is left as written there rather than naming a path that may not exist (Codex).
+        const skillAt = /** @type {any} */ (skill) && s.mode === "cloud" ? { ...skill, dir: undefined } : skill;
+        // What follows the name as typed (an escaped last space is part of it), when it is the same words.
+        const rawTail = COMMAND_LINE.exec(line)?.[2] ?? "";
+        const skillArgs = rawTail.trim() === rest ? rawTail.replace(/^\s+/, "") : rest;
+        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skillAt), body, skillArgs, { ...(s.mode === "cloud" ? { projectDir: "." } : { projectDir: dir }), ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
         const cmdHookAdded = s.mode !== "local" ? "" : await promptHooks(s, message, say);
         if (cmdHookAdded === null) continue;
         // For this turn only: the tools the skill turns off are not offered, and a call of one is refused.
