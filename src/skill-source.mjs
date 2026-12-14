@@ -50,8 +50,17 @@ function descriptionOf(file) {
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const text = buf.subarray(0, n).toString("utf8");
     if (!/^---\r?\n/.test(text)) return "";
-    const m = /^description:\s*["']?(.*?)["']?\s*$/m.exec(text.split(/\r?\n---\s*(?:\r?\n|$)/)[0] ?? "");
-    return (m?.[1] ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim();
+    const lines = (text.split(/\r?\n---\s*(?:\r?\n|$)/)[0] ?? "").split(/\r?\n/);
+    const at = lines.findIndex((l) => /^description:/.test(l));
+    if (at < 0) return "";
+    let value = (lines[at] ?? "").replace(/^description:\s*/, "");
+    // A folded or literal block (`>`, `|`, with a chomping sign): its indented lines, as one line.
+    if (/^[>|][+-]?\s*$/.test(value)) {
+      const more = [];
+      for (let i = at + 1; i < lines.length && /^\s+\S|^\s*$/.test(lines[i] ?? ""); i++) more.push((lines[i] ?? "").trim());
+      value = more.filter(Boolean).join(" ");
+    } else value = value.replace(/^(["'])(.*)\1\s*$/, "$2");
+    return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim();
   } catch {
     return "";
   } finally {
@@ -185,11 +194,13 @@ export function zipEntryNames(buf) {
 
 /** A file's bytes, opened without following a link and proved a plain file
  *  on the descriptor: what is classified is what is sent. @param {string} file */
-function readNoFollow(file, max = Infinity) {
+function readNoFollow(file, max = Infinity, seen = /** @type {fs.Stats | null} */ (null)) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile()) throw new Error(`${file} is not a plain file`);
+    // The very file that was checked: a folder on the way swapped for a link since then opens another one.
+    if (seen && (st.dev !== seen.dev || st.ino !== seen.ino)) throw new Error(`${file} changed while it was read`);
     if (st.size > max) return null;
     // As large as it was when opened, never more: a file still growing is not read past that.
     const buf = Buffer.alloc(st.size);
@@ -278,15 +289,19 @@ export async function skillSource(spec, o = {}) {
   const skillFile = /\.skill$/i.test(abs);
   let bytes;
   try {
-    // A .skill is read only up to what a skill can be; a .zip past that is no skill, and goes as a package.
-    bytes = readNoFollow(abs, skillFile ? SKILL_ARCHIVE_MAX : Infinity);
+    // A .skill is read only up to what a skill can be; a .zip whole (a package may be larger), its kind by its names.
+    bytes = readNoFollow(abs, skillFile ? SKILL_ARCHIVE_MAX : Infinity, st);
   } catch (err) {
     throw new Error(`${spec} could not be read as a plain file${/** @type {any} */ (err)?.code === "ELOOP" ? " — it is a link now" : ""}`);
   }
-  if (!bytes) throw new Error(`${spec} is too large to be a skill (at most ${SKILL_ARCHIVE_MAX / 1024 / 1024} MB)`);
+  const tooLarge = `${spec} is too large to be a skill (at most ${SKILL_ARCHIVE_MAX / 1024 / 1024} MB)`;
+  if (!bytes) throw new Error(tooLarge);
   if (skillFile) return { kind: "archive", file: abs, label: spec, bytes };
-  const names = bytes.length <= SKILL_ARCHIVE_MAX ? zipEntryNames(bytes) : null;
-  if (names && namesHoldSkill(names)) return { kind: "archive", file: abs, label: spec, bytes };
+  const names = zipEntryNames(bytes);
+  if (names && namesHoldSkill(names)) {
+    if (bytes.length > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
+    return { kind: "archive", file: abs, label: spec, bytes };
+  }
   return { kind: "package", file: abs, bytes };
 }
 

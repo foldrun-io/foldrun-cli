@@ -48,6 +48,8 @@ test("claude: and codex: list only real skill folders — never a link, a dot-fo
   const e = env(h);
   assert.deepEqual(listSkillHome("claude", e, h).map((x) => x.name), ["notes", "pdf-tidy"]);
   assert.equal(listSkillHome("claude", e, h).find((x) => x.name === "pdf-tidy")?.description, "Tidies PDFs");
+  fs.writeFileSync(path.join(h, ".claude", "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: >-\n  Keeps notes\n  tidy.\nother: x\n---\n");
+  assert.equal(listSkillHome("claude", e, h).find((x) => x.name === "notes")?.description, "Keeps notes tidy.");
   // ~/.codex/skills first, then ~/.agents/skills; the first of a name wins.
   const codex = listSkillHome("codex", e, h);
   assert.deepEqual(codex.map((x) => x.name), ["review", "shared"]);
@@ -194,6 +196,12 @@ test("--library and --to together are refused before anything is sent; a relativ
   assert.notEqual(r.code, 0);
   assert.match(r.out, /one place: --library .* or --to/);
   assert.equal(s.seen.length, 0);
+  const s2 = await serve({});
+  const noTo = await run(s2.url, h, "import", "claude:pdf-tidy", "--yes", "--to");
+  s2.close();
+  assert.notEqual(noTo.code, 0);
+  assert.match(noTo.out, /--to needs the project's name/);
+  assert.equal(s2.seen.length, 0);
   assert.deepEqual(listSkillHome("claude", { CLAUDE_CONFIG_DIR: path.relative(process.cwd(), path.join(h, ".claude")) }, h).map((x) => x.name), ["notes", "pdf-tidy"]);
 });
 

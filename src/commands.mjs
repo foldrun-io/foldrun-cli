@@ -18609,6 +18609,7 @@ async function importSkillCmd(src, flags, layout) {
   }
   if (src.kind === "package") throw new Error("a package is not a skill");
   const url = platformFor(flags, "import");
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to needs the project's name: --to <workspace>");
   if (flags.library === true && typeof flags.to === "string") throw new Error("one place: --library (the account library) or --to <workspace> (a project), not both");
   /** @type {{ ws: string } | { library: true }} */
   const where = flags.library === true ? { library: true } : { ws: platformWorkspace(flags, layout, "import") };
