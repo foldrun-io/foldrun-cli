@@ -102,6 +102,9 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   const got = await skillSource(zip, o);
   fs.writeFileSync(zip, "changed since");
   assert.equal((got as { bytes: Buffer }).bytes.subarray(0, 2).toString(), "PK");
+  // A folder on the way that is a link: refused, as the leaf is.
+  fs.symlinkSync(claude, path.join(tmp, "linked-parent"));
+  await assert.rejects(skillSource("linked-parent/notes", o), /a folder on the way to .* is a link/);
   // A file that is a link is refused, never read through.
   fs.symlinkSync(zip, path.join(tmp, "via-link.zip"));
   await assert.rejects(skillSource(path.join(tmp, "via-link.zip"), o), /is a link/);
@@ -293,6 +296,12 @@ test("a package .zip still imports as a package; --library on one is refused", a
   s.close();
   assert.notEqual(lib.code, 0);
   assert.match(lib.out, /is a package, not a skill/);
+  const s3 = await serve({});
+  const bareAs = await run(s3.url, h, "import", file, "--to", "desk", "--yes", "--as");
+  s3.close();
+  assert.notEqual(bareAs.code, 0);
+  assert.match(bareAs.out, /is a package, not a skill/);
+  assert.equal(s3.seen.length, 0);
   // A skill .zip goes the skill way.
   const skillZip = path.join(tmp, "skill.zip");
   fs.writeFileSync(skillZip, zip([{ path: "notes/SKILL.md", data: Buffer.from("---\nname: notes\n---\n") }]));

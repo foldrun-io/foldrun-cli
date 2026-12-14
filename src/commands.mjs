@@ -18508,7 +18508,7 @@ async function importCmd(positional, flags, layout) {
   const S = await import("./skill-source.mjs");
   const src = await S.skillSource(file);
   if (src.kind !== "package") return importSkillCmd(src, flags, layout);
-  if (flags.library === true || typeof flags.as === "string") throw new Error(`${file} is a package, not a skill — --library and --as are for importing a skill`);
+  if (flags.library !== undefined || flags.as !== undefined) throw new Error(`${file} is a package, not a skill — --library and --as are for importing a skill`);
   const url = platformFor(flags, "import");
   const ws = platformWorkspace(flags, layout, "import");
   const bytes = src.bytes;
@@ -34317,6 +34317,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           continue;
         }
         if (noDestination()) continue;
+        // Installing is asked: with no terminal to ask on, nothing is read as an answer (a script: foldrun import --yes).
+        if (!process.stdin.isTTY) {
+          say("installing a skill is asked, and there is no terminal to ask on — `foldrun import <source> --yes` (or --dry-run) in a script");
+          continue;
+        }
         /** @type {{ ws: string } | { library: true }} */
         const where = opts.library ? { library: true } : { ws: String(s.ws) };
         let installed = false;

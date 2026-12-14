@@ -117,6 +117,16 @@ export function namesHoldSkill(entries) {
  * link, so nothing is read through one. Null when it is not there.
  * @param {string} root @returns {null | "ok" | "link"}
  */
+/** Is any folder from `base` down to `p` a link? Its real path is then not the path as written below `base`.
+ *  @param {string} base @param {string} p */
+function linkBelow(base, p) {
+  try {
+    return fs.realpathSync(p) !== path.join(fs.realpathSync(base), path.relative(base, p));
+  } catch {
+    return true;
+  }
+}
+
 function rootState(root, home = os.homedir()) {
   const st = lstat(root);
   const up = lstat(path.dirname(root));
@@ -126,12 +136,7 @@ function rootState(root, home = os.homedir()) {
   // Every folder between the home folder (or, for a configured folder elsewhere, the folder it is in) and the
   // skills folder is a real one: the real path is the path as written below that base.
   const base = root.startsWith(home + path.sep) ? home : path.dirname(path.dirname(root));
-  try {
-    if (fs.realpathSync(root) !== path.join(fs.realpathSync(base), path.relative(base, root))) return "link";
-  } catch {
-    return null;
-  }
-  return "ok";
+  return linkBelow(base, root) ? "link" : "ok";
 }
 
 /** The names in a .zip, read from its central directory alone — nothing is
@@ -231,10 +236,15 @@ export async function skillSource(spec, o = {}) {
     const there = listSkillHome(from, env, home).map((x) => x.name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "?"));
     throw new Error(`no ${from === "claude" ? "Claude Code" : "Codex"} skill named ${name} in ${roots}${there.length ? ` — there: ${there.slice(0, 12).join(", ")}${there.length > 12 ? " …" : ""}` : ""}`);
   }
-  const abs = path.resolve(o.cwd ?? process.cwd(), spec);
+  const cwd = path.resolve(o.cwd ?? process.cwd());
+  const abs = path.resolve(cwd, spec);
   const st = lstat(abs);
   if (!st) throw new Error(`${spec} does not exist — a skill folder, a .skill or .zip, claude:<name> or codex:<name>`);
   if (st.isSymbolicLink()) throw new Error(`${spec} is a link — name the folder or file it points at`);
+  // No folder on the way to it is a link either, from where it is named from: this folder for a path under it,
+  // else the home folder for one under that, else the folder it is in (a system's own /tmp → /private/tmp is above).
+  const base = abs.startsWith(cwd + path.sep) ? cwd : abs.startsWith(home + path.sep) ? home : path.dirname(abs);
+  if (linkBelow(base, abs)) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
   if (st.isDirectory()) {
     if (!lstat(path.join(abs, "SKILL.md"))?.isFile()) throw new Error(`${spec} has no SKILL.md — a skill is a folder with a SKILL.md (a package to import is a .zip)`);
     return { kind: "folder", dir: abs, label: spec };
