@@ -18650,7 +18650,12 @@ async function skillImportRun(url, flags, where, src, io) {
     throw new Error(`${label}: ${S.oneLine(err instanceof Error ? err.message : String(err))}`);
   });
   // Said before anything is sent: what stayed on this computer.
-  if (leftHere.length && flags.json !== true) console.log(`  ${c.dim(`not sent — an .env file may hold secrets (put values in the vault: foldrun secrets set NAME): ${leftHere.map((x) => plainText(S.oneLine(x))).join(", ")}`)}`);
+  // With --json on stderr, so stdout stays the answer alone.
+  if (leftHere.length) {
+    const note = `not sent — an .env file may hold secrets (put values in the vault: foldrun secrets set NAME): ${leftHere.map((x) => plainText(S.oneLine(x))).join(", ")}`;
+    if (flags.json === true) console.error(note);
+    else console.log(`  ${c.dim(note)}`);
+  }
   // What the platform takes in one request, checked before anything is sent (a dry run too).
   if (bytes.length > S.SKILL_ARCHIVE_MAX) throw new Error(`${label} is ${humanBytes(bytes.length)} zipped — the platform takes a skill of at most ${S.SKILL_ARCHIVE_MAX / 1024 / 1024} MB zipped; nothing was sent`);
   if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs the name to install it under: --as <name>");

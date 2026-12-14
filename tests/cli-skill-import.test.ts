@@ -576,6 +576,18 @@ test("a blocking finding the platform explains says its reason and remedy", asyn
   assert.match(r.out, /old\.sh, which an overwrite keeps, cannot be reviewed .* — nothing written \(--as <name>/);
 });
 
+test("an .env file left out is said, on stderr with --json", async () => {
+  const { h, claude } = home();
+  fs.writeFileSync(path.join(claude, "pdf-tidy", ".env"), "API_KEY=x\n");
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => review() });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
+  const j = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run", "--json");
+  s.close();
+  assert.match(r.out, /not sent — an \.env file may hold secrets .*: \.env/);
+  assert.match(j.out, /not sent — an \.env file/);
+  assert.equal(JSON.parse(j.out.slice(j.out.indexOf("{"))).kind, "skill");
+});
+
 test("every finding that needs an OK is shown, however many", async () => {
   const { h } = home();
   const many = Array.from({ length: 40 }, (_, i) => ({ rule: "skill/network", level: "confirm", file: "a.sh", line: i + 1, message: `calls host-${i}.example.com` }));
