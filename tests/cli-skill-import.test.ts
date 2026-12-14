@@ -71,7 +71,9 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   const o = { env: env(h), home: h, cwd: tmp };
   assert.deepEqual(await skillSource("claude:", o), { kind: "list", from: "claude" });
   assert.deepEqual(await skillSource("codex:", o), { kind: "list", from: "codex" });
-  assert.deepEqual(await skillSource("claude:pdf-tidy", o), { kind: "folder", from: "claude", dir: path.join(claude, "pdf-tidy"), label: "claude:pdf-tidy" });
+  const { seen, ...named } = (await skillSource("claude:pdf-tidy", o)) as { seen: { real: string } };
+  assert.deepEqual(named, { kind: "folder", from: "claude", dir: path.join(claude, "pdf-tidy"), label: "claude:pdf-tidy" });
+  assert.equal(seen.real, fs.realpathSync(path.join(claude, "pdf-tidy")), "the folder as checked, to be read as it was");
   assert.equal(((await skillSource("codex:shared", o)) as { dir: string }).dir, path.join(h, ".agents", "skills", "shared"));
   await assert.rejects(skillSource("claude:linked", o), /is a link — foldrun never follows a link/);
   await assert.rejects(skillSource("claude:../elsewhere", o), /named by its folder/);
@@ -135,6 +137,12 @@ test("a folder is read without following a link inside it, and zipped under its 
   const bytes = await skillBytes({ kind: "folder", dir: path.join(claude, "pdf-tidy") });
   const { unzip } = (await import("@foldrun/core")) as unknown as { unzip: (b: Buffer) => Array<{ path: string; data: Buffer }> };
   assert.deepEqual(unzip(bytes).map((e) => e.path).sort(), ["pdf-tidy/SKILL.md", "pdf-tidy/scripts/run.sh"]);
+  // A folder swapped since it was checked: refused, nothing read.
+  const checked = (await skillSource(path.join(claude, "pdf-tidy"), { cwd: tmp })) as { kind: "folder"; dir: string; seen: { dev: number; ino: number; real: string } };
+  fs.renameSync(path.join(claude, "pdf-tidy"), path.join(claude, "pdf-tidy-was"));
+  fs.mkdirSync(path.join(claude, "pdf-tidy"));
+  fs.writeFileSync(path.join(claude, "pdf-tidy", "SKILL.md"), "other");
+  await assert.rejects(skillBytes(checked), /changed since it was checked/);
   // A link inside the skill: refused by core's reader, nothing sent.
   fs.symlinkSync("/etc/passwd", path.join(claude, "notes", "passwd"));
   await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /is a link/);

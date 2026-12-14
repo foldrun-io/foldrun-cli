@@ -161,59 +161,80 @@ function rootState(root, home = os.homedir()) {
 }
 
 /** The names in a .zip, read from its central directory alone — nothing is
- *  unpacked, so no size limit decides what kind it is. Null when the
- *  directory cannot be read (a ZIP64 archive, or no zip at all).
- *  @param {Buffer} buf @returns {Array<{ path: string }> | null} */
-export function zipEntryNames(buf) {
-  const from = Math.max(0, buf.length - 22 - 0xffff);
+ *  unpacked, so no size limit decides what kind it is. `read(at, length)`
+ *  gives bytes of the archive; only its end and its directory are read.
+ *  Null when the directory cannot be read (a ZIP64 archive, or no zip at all).
+ *  @param {number} size @param {(at: number, length: number) => Buffer} read
+ *  @returns {Array<{ path: string }> | null} */
+function namesOfZip(size, read) {
+  if (size < 22) return null;
+  const tailLen = Math.min(size, 22 + 0xffff);
+  const tail = read(size - tailLen, tailLen);
   let eocd = -1;
-  for (let i = buf.length - 22; i >= from; i--) {
-    if (buf.readUInt32LE(i) === 0x06054b50) {
+  for (let i = tail.length - 22; i >= 0; i--) {
+    if (tail.readUInt32LE(i) === 0x06054b50) {
       eocd = i;
       break;
     }
   }
   if (eocd < 0) return null;
-  const count = buf.readUInt16LE(eocd + 10);
-  const offset = buf.readUInt32LE(eocd + 16);
-  if (count === 0xffff || offset === 0xffffffff) return null;
+  const count = tail.readUInt16LE(eocd + 10);
+  const cdSize = tail.readUInt32LE(eocd + 12);
+  const cdOffset = tail.readUInt32LE(eocd + 16);
+  if (count === 0xffff || cdOffset === 0xffffffff || cdSize === 0xffffffff) return null;
+  if (cdOffset + cdSize > size || cdSize > 64 * 1024 * 1024) return null;
+  const cd = read(cdOffset, cdSize);
   /** @type {Array<{ path: string }>} */
   const out = [];
-  let p = offset;
+  let p = 0;
   for (let n = 0; n < count; n++) {
-    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) return null;
-    const nameLen = buf.readUInt16LE(p + 28);
-    const extraLen = buf.readUInt16LE(p + 30);
-    const commentLen = buf.readUInt16LE(p + 32);
-    if (p + 46 + nameLen > buf.length) return null;
-    out.push({ path: buf.toString("utf8", p + 46, p + 46 + nameLen) });
+    if (p + 46 > cd.length || cd.readUInt32LE(p) !== 0x02014b50) return null;
+    const nameLen = cd.readUInt16LE(p + 28);
+    const extraLen = cd.readUInt16LE(p + 30);
+    const commentLen = cd.readUInt16LE(p + 32);
+    if (p + 46 + nameLen > cd.length) return null;
+    out.push({ path: cd.toString("utf8", p + 46, p + 46 + nameLen) });
     p += 46 + nameLen + extraLen + commentLen;
   }
   return out;
 }
 
-/** A file's bytes, opened without following a link and proved a plain file
- *  on the descriptor: what is classified is what is sent. @param {string} file */
-function readNoFollow(file, max = Infinity, seen = /** @type {fs.Stats | null} */ (null)) {
+/** The names in a .zip held in memory. @param {Buffer} buf */
+export const zipEntryNames = (buf) => namesOfZip(buf.length, (at, length) => buf.subarray(at, at + length));
+
+/** A file opened without following a link, proved a plain file on the
+ *  descriptor and — when `seen` is given — the very file that was checked
+ *  (a folder on the way swapped for a link since then opens another one).
+ *  @param {string} file @param {fs.Stats | null} seen */
+function openPlain(file, seen) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile()) throw new Error(`${file} is not a plain file`);
-    // The very file that was checked: a folder on the way swapped for a link since then opens another one.
     if (seen && (st.dev !== seen.dev || st.ino !== seen.ino)) throw new Error(`${file} changed while it was read`);
-    if (st.size > max) return null;
-    // As large as it was when opened, never more: a file still growing is not read past that.
-    const buf = Buffer.alloc(st.size);
-    let got = 0;
-    while (got < buf.length) {
-      const n = fs.readSync(fd, buf, got, buf.length - got, got);
-      if (n === 0) break;
-      got += n;
-    }
-    return buf.subarray(0, got);
-  } finally {
+    return { fd, size: st.size };
+  } catch (err) {
     fs.closeSync(fd);
+    throw err;
   }
+}
+
+/** What a folder was when it was checked: its device, inode and real path. @param {string} dir */
+function identity(dir) {
+  const st = fs.lstatSync(dir);
+  return { dev: st.dev, ino: st.ino, real: fs.realpathSync(dir) };
+}
+
+/** `length` bytes at `at` from a descriptor, no more. @param {number} fd @param {number} at @param {number} length */
+function readAt(fd, at, length) {
+  const buf = Buffer.alloc(length);
+  let got = 0;
+  while (got < length) {
+    const n = fs.readSync(fd, buf, got, length - got, at + got);
+    if (n === 0) break;
+    got += n;
+  }
+  return buf.subarray(0, got);
 }
 
 /** The most a .skill may be: well past what the platform takes (25 MB of files, unpacked). */
@@ -228,7 +249,7 @@ export const SKILL_ARCHIVE_MAX = 64 * 1024 * 1024;
  *   { kind: "package", file, bytes }          any other .zip: a foldrun package, the import it always was
  * Throws with what to type instead when it names nothing usable.
  * @param {string} spec @param {{ cwd?: string, env?: NodeJS.ProcessEnv, home?: string }} [o]
- * @returns {Promise<{ kind: "list", from: "claude" | "codex" } | { kind: "folder", from?: "claude" | "codex", dir: string, label: string } | { kind: "archive", file: string, label: string, bytes: Buffer } | { kind: "package", file: string, bytes: Buffer }>}
+ * @returns {Promise<{ kind: "list", from: "claude" | "codex" } | { kind: "folder", from?: "claude" | "codex", dir: string, label: string, seen: { dev: number, ino: number, real: string } } | { kind: "archive", file: string, label: string, bytes: Buffer } | { kind: "package", file: string, bytes: Buffer }>}
  */
 export async function skillSource(spec, o = {}) {
   const env = o.env ?? process.env;
@@ -265,7 +286,7 @@ export async function skillSource(spec, o = {}) {
         problem ??= `${tilde(dir, home)} has no SKILL.md — a skill is a folder with a SKILL.md`;
         continue;
       }
-      return { kind: "folder", from, dir, label: `${from}:${name}` };
+      return { kind: "folder", from, dir, label: `${from}:${name}`, seen: identity(dir) };
     }
     if (problem) throw new Error(problem);
     // Folder names are anyone's to choose: what a terminal would act on is shown as "?".
@@ -277,46 +298,58 @@ export async function skillSource(spec, o = {}) {
   const st = lstat(abs);
   if (!st) throw new Error(`${spec} does not exist — a skill folder, a .skill or .zip, claude:<name> or codex:<name>`);
   if (st.isSymbolicLink()) throw new Error(`${spec} is a link — name the folder or file it points at`);
-  // No folder on the way to it is a link either, from where it is named from: this folder for a path under it,
-  // else the home folder for one under that, else the folder it is in (a system's own /tmp → /private/tmp is above).
-  const base = abs.startsWith(cwd + path.sep) ? cwd : abs.startsWith(home + path.sep) ? home : null;
-  if (base ? linkBelow(base, abs) : linkAnywhere(abs)) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
+  // No folder on the way to it is a link either, from the top (the system's own /tmp → /private/tmp aside).
+  if (linkAnywhere(abs)) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
   if (st.isDirectory()) {
     if (!lstat(path.join(abs, "SKILL.md"))?.isFile()) throw new Error(`${spec} has no SKILL.md — a skill is a folder with a SKILL.md (a package to import is a .zip)`);
-    return { kind: "folder", dir: abs, label: spec };
+    return { kind: "folder", dir: abs, label: spec, seen: identity(abs) };
   }
   if (!st.isFile()) throw new Error(`${spec} is not a file or a folder`);
   const skillFile = /\.skill$/i.test(abs);
-  let bytes;
+  const tooLarge = `${spec} is too large to be a skill (at most ${SKILL_ARCHIVE_MAX / 1024 / 1024} MB)`;
+  let opened;
   try {
-    // A .skill is read only up to what a skill can be; a .zip whole (a package may be larger), its kind by its names.
-    bytes = readNoFollow(abs, skillFile ? SKILL_ARCHIVE_MAX : Infinity, st);
+    opened = openPlain(abs, st);
   } catch (err) {
     throw new Error(`${spec} could not be read as a plain file${/** @type {any} */ (err)?.code === "ELOOP" ? " — it is a link now" : ""}`);
   }
-  const tooLarge = `${spec} is too large to be a skill (at most ${SKILL_ARCHIVE_MAX / 1024 / 1024} MB)`;
-  if (!bytes) throw new Error(tooLarge);
-  if (skillFile) return { kind: "archive", file: abs, label: spec, bytes };
-  const names = zipEntryNames(bytes);
-  if (names && namesHoldSkill(names)) {
-    if (bytes.length > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
-    return { kind: "archive", file: abs, label: spec, bytes };
+  const { fd, size } = opened;
+  try {
+    // Its kind from its directory alone, before its payload is read: a skill is held to the skill limit
+    // without reading it; a package (which may be larger) is read whole, as it always was. One descriptor
+    // throughout, and never past the size it had when opened: what is classified is what is sent.
+    const isSkill = skillFile || namesHoldSkill(namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? []);
+    if (isSkill && size > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
+    const bytes = readAt(fd, 0, size);
+    return isSkill ? { kind: "archive", file: abs, label: spec, bytes } : { kind: "package", file: abs, bytes };
+  } finally {
+    fs.closeSync(fd);
   }
-  return { kind: "package", file: abs, bytes };
 }
 
 /**
  * The bytes to send for a skill source: an archive's, as read when it was
  * named (the platform unpacks and reviews it); a folder read by core without
  * following a link and zipped under its own name.
- * @param {{ kind: "folder", dir: string } | { kind: "archive", bytes: Buffer }} src
+ * @param {{ kind: "folder", dir: string, seen?: { dev: number, ino: number, real: string } } | { kind: "archive", bytes: Buffer }} src
  * @returns {Promise<Buffer>}
  */
 export async function skillBytes(src) {
   if (src.kind === "archive") return src.bytes;
   const { readSkillFolder } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
   const { zip } = /** @type {any} */ (await import("@foldrun/core"));
+  // The folder read is the folder that was checked, before and after: one swapped for a link, or moved, is refused.
+  const same = () => {
+    try {
+      const now = identity(src.dir);
+      return !src.seen || (now.dev === src.seen.dev && now.ino === src.seen.ino && now.real === src.seen.real);
+    } catch {
+      return false;
+    }
+  };
+  if (!same()) throw new Error(`${src.dir} changed since it was checked — run the import again`);
   const read = readSkillFolder(src.dir);
+  if (!same()) throw new Error(`${src.dir} changed while it was read — run the import again`);
   const top = path.basename(src.dir);
   return zip(read.files.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
 }

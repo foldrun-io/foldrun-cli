@@ -18629,7 +18629,7 @@ async function importSkillCmd(src, flags, layout) {
  * Returns the exit code; `onDone` hears where it went.
  * @param {string} url @param {Record<string, any>} flags
  * @param {{ ws: string } | { library: true }} where
- * @param {{ kind: "folder", from?: "claude" | "codex", dir: string, label: string } | { kind: "archive", file: string, label: string, bytes: Buffer }} src
+ * @param {{ kind: "folder", from?: "claude" | "codex", dir: string, label: string, seen?: { dev: number, ino: number, real: string } } | { kind: "archive", file: string, label: string, bytes: Buffer }} src
  * @param {{ asks: (question: string) => Promise<boolean>, hint?: (what: "as" | "overwrite") => string, installed?: (name: string) => void }} io
  */
 async function skillImportRun(url, flags, where, src, io) {
