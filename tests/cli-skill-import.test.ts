@@ -656,4 +656,18 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesLookLikeSkill(e("skills/x/SKILL.md", "agents/a/agent.md")), false);
   assert.equal(namesLookLikeSkill(e("foldrun-package.json", "skills/x/SKILL.md", "skills/x/.env")), false);
   assert.equal(namesHoldSkill(e("skills/x/SKILL.md", "skills/x/.env")), false);
+  // Every .env spelling the shared rule knows, and a manifest only where core's package reader finds one.
+  assert.equal(namesLookLikeSkill(e("skills/notes/SKILL.md", "skills/notes/prod.env")), true);
+  assert.equal(namesLookLikeSkill(e("pkg/foldrun-package.json", "pkg/agents/a.md", "tidy/SKILL.md", "tidy/.env")), true);
+  assert.equal(namesLookLikeSkill(e("pkg/foldrun-package.json", "pkg/skills/x/SKILL.md", "pkg/skills/x/.env")), false);
+});
+
+test("an archive is sent rebuilt from the files the skill reader takes out of it (Codex)", async () => {
+  const { skillBytes } = await import("../src/skill-source.mjs");
+  const { zip, unzip } = await import("@foldrun/core");
+  const bytes = zip([{ path: "tidy/SKILL.md", data: Buffer.from("---\nname: tidy\ndescription: T.\n---\nTidy.\n") }, { path: "tidy/run.sh", data: Buffer.from("echo hi\n") }]);
+  const out = await skillBytes({ kind: "archive", bytes });
+  assert.deepEqual(unzip(out).map((x: any) => x.path).sort(), ["tidy/SKILL.md", "tidy/run.sh"]);
+  const top = zip([{ path: "SKILL.md", data: Buffer.from("---\nname: t\ndescription: T.\n---\nT.\n") }]);
+  assert.deepEqual(unzip(await skillBytes({ kind: "archive", bytes: top })).map((x: any) => x.path), ["SKILL.md"]);
 });

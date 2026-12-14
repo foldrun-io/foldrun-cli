@@ -188,11 +188,14 @@ export function namesLookLikeSkill(entries) {
     .filter((e) => !e.path.endsWith("/"))
     .map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"))
     .filter((p) => p && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p));
-  if (names.some((p) => p === "foldrun-package.json" || /^[^/]+\/foldrun-package\.json$/.test(p))) return false;
+  // A manifest makes it a package only where core's package reader finds one: at the top, or in the archive's
+  // one top folder (Codex) — not beside a skill's folder in another.
+  const tops = new Set(names.map((p) => p.split("/")[0]));
+  if (names.includes("foldrun-package.json") || (tops.size === 1 && names.some((p) => /^[^/]+\/foldrun-package\.json$/.test(p)))) return false;
   if (names.some((p) => /^[^/]+\/SKILL\.md$/.test(p))) return true;
   // A skill deeper down with a .env anywhere (Codex): sent as a package, the .env would leave this computer before
   // any review. A hand-zipped project with skills/<n>/SKILL.md and no .env is still a package.
-  return names.some((p) => /(^|\/)SKILL\.md$/.test(p)) && names.some((p) => /(^|\/)\.env(\.[^/]*)?$/i.test(p));
+  return names.some((p) => /(^|\/)SKILL\.md$/.test(p)) && names.some((p) => DOTENV.test(p));
 }
 
 /**
@@ -571,7 +574,20 @@ export async function skillBytes(src, left = []) {
     // A repository's own folder (its history, its config) is not the skill: refused, as the folder import leaves it.
     if (names.some((e) => !e.path.endsWith("/") && e.path.replaceAll("\\", "/").split("/").some((c) => c.toLowerCase() === ".git"))) throw new Error("it holds a .git folder (a repository's history and settings) and an archive is sent as it is — zip the skill without it, or import the folder (its .git stays here)");
     if (envs.length) throw new Error(`it holds ${envs.map((p) => oneLine(p)).join(", ")} — an .env file may hold secrets and an archive is sent as it is: take them out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
-    return src.bytes;
+    // What is sent is rebuilt from the files the skill reader takes out of it, as the platform's reads it (Codex):
+    // bytes an archive kept that its list no longer names (one changed in place) never leave this computer.
+    const { readSkillArchive: readArchive } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
+    const { zip: zipUp } = /** @type {any} */ (await import("@foldrun/core"));
+    let got;
+    try {
+      got = readArchive(src.bytes);
+    } catch (err) {
+      throw new Error(`${oneLine(err instanceof Error ? err.message : String(err))} — nothing was sent`);
+    }
+    const files = /** @type {Array<{ path: string, bytes: Buffer }>} */ (got.files);
+    const env = files.find((f) => DOTENV.test(f.path));
+    if (env) throw new Error(`it holds ${oneLine(env.path)} — an .env file may hold secrets: take it out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
+    return zipUp(files.map((f) => ({ path: got.folder ? `${got.folder}/${f.path}` : f.path, data: f.bytes })));
   }
   const { readSkillFolder } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
   const { zip } = /** @type {any} */ (await import("@foldrun/core"));
