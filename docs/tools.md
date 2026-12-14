@@ -2343,13 +2343,44 @@ A policy foldrun cannot read (YAML that does not parse, a value that is not
 true or false, a file over 64 KiB) is ignored, so only `SKILL.md`'s own
 settings decide, and `foldrun check` says so on the `openai.yaml`.
 
-Claude Code has more skill fields, which a skill copied from it may carry:
-`allowed-tools`, `disallowed-tools`, `model`, `effort`, `context`, `agent`,
-`background`, `hooks`, `paths`, `shell` and `arguments`. The skill still
-loads, and these do nothing in it here: in foldrun the agent decides its
+Claude Code has more skill fields, which a skill copied from it may carry.
+Two of them work when a person starts the skill in koder with
+`/<skill> …` ([koder](koder#what-the-agent-reads-in-your-folder)):
+
+- `arguments:` names the words typed after the name, and the skill's text
+  uses them as Claude Code does: `$ARGUMENTS` is all of it as typed,
+  `$0`, `$1`… (or `$ARGUMENTS[0]`…) one word each, counted from 0 and split
+  as a shell splits words (`"two words"` is one), `$name` the word
+  `arguments:` names. `${CLAUDE_SKILL_DIR}` is the skill's folder and
+  `${CLAUDE_PROJECT_DIR}` the project's. When nothing in the skill takes
+  what was typed, it is added at the end as `ARGUMENTS: …`. `\$` keeps a
+  `$` as written.
+- `disallowed-tools:` turns tools off for the turn the skill starts:
+  `Write`, an MCP server (`mcp__crm`), or a command by pattern
+  (`Bash(git push *)`). A command line naming those words in order is
+  refused, wherever they stand in it. This steers the turn; it is not a
+  security wall (the sandbox and koder's questions are). In that turn the
+  agent hands no work to a sub-agent or a cloud job, which could not keep to
+  the limit, and a skill with this field is started on this computer, not in
+  the cloud.
+
+```markdown
+---
+name: ship
+description: Ship a build to an environment.
+arguments: [target]
+disallowed-tools: Bash(git push *) Write
+---
+Ship to $target. The checklist is in ${CLAUDE_SKILL_DIR}/checklist.md.
+```
+
+The others do nothing in a skill here: `allowed-tools` never pre-approves a
+tool (a skill may come from anywhere); in foldrun the agent decides its
 model (`model:`, `effort:`), its tools (`tools:`, `disallowedTools:`), its
 sub-agents (`subagents:`, instead of `context: fork`) and its hooks
-(`hooks:`). `foldrun check` notes each one with where its setting lives
+(`hooks:`); a skill's `` !`command` `` lines are not run. An agent reads a
+skill itself, so `arguments` and `disallowed-tools` do nothing for an agent.
+`foldrun check` notes each one with where its setting lives
 ([skill/portability](checks#skill-portability)).
 
 Only names and descriptions sit in context; the agent reads the full file when
