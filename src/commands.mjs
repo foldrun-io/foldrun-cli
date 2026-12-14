@@ -20182,8 +20182,11 @@ async function codeTurn(s, task, include = []) {
   let phases = null;
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let phasesTimer;
+  // A command's or skill's file that rides in this message: taken now, so a turn that stops early leaves none for the next (Codex).
+  const extra = s.cloudExtra;
+  delete s.cloudExtra;
   try {
-    const pack = await packFolder(dir, s.cloudExtra?.rel ?? null);
+    const pack = await packFolder(dir, extra?.rel ?? null);
     const { packed } = pack;
     if (cancel.asked) return "cancelled";
     // Asked before anything leaves (FOL-212): what is sent is `packed`, the
@@ -20199,8 +20202,6 @@ async function codeTurn(s, task, include = []) {
     // A command or skill whose text rides in the message: when its file is
     // not in this snapshot (ignored by git, behind a link, above the folder)
     // the upload preview did not show it — asked on its own, here.
-    const extra = s.cloudExtra;
-    delete s.cloudExtra;
     // Its text as sent must be the packed file's (Codex): edited in between, it is not sent.
     if (agreed && extra && typeof extra.raw === "string" && extra.rel && pack.paths.includes(extra.rel)) {
       // The whole file, header included: a tool limit added in between must not ride on the old text (Codex).
@@ -30413,6 +30414,8 @@ export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) 
   const rest = (slash[2] ?? "").trim();
   const builtIn = new Set(CODE_COMMANDS.map(([n]) => String(n).split(" ")[0]));
   if (builtIn.has(name)) return null;
+  // The header reader, loaded before the lookup: a skill made by an earlier turn is read with its limits (Codex).
+  await preloadSkillReader(dir).catch(() => undefined);
   // Nothing of the folder is read — not even the list of its skills — where a turn could not read it (Codex).
   if (mode === "local") {
     const held = await slashFoldersHeld([dir, ...extraDirs]);
