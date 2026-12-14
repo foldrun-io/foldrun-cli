@@ -519,7 +519,10 @@ function linkedPackage(raw, spec, why, o) {
 export async function skillBytes(src, left = []) {
   if (src.kind === "archive") {
     // An archive is sent as it is: one holding a .env file is refused here, before anything leaves.
-    const envs = (zipEntryNames(src.bytes) ?? []).map((e) => e.path.replaceAll("\\", "/")).filter((p) => !p.endsWith("/") && DOTENV.test(p));
+    const names = zipEntryNames(src.bytes);
+    // Its list of files unread (an archive this reader does not take): nothing is sent unseen.
+    if (!names) throw new Error("its list of files cannot be read here (not a plain zip) — nothing was sent; unzip it and import the folder");
+    const envs = names.map((e) => e.path.replaceAll("\\", "/")).filter((p) => !p.endsWith("/") && DOTENV.test(p));
     if (envs.length) throw new Error(`it holds ${envs.map((p) => oneLine(p)).join(", ")} — an .env file may hold secrets and an archive is sent as it is: take them out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
     return src.bytes;
   }

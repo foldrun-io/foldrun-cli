@@ -587,6 +587,8 @@ test("an .env file left out is said, on stderr with --json; an archive holding o
   assert.notEqual(a.code, 0);
   assert.match(a.out, /holds config\/\.env\.local — an \.env file may hold secrets/);
   assert.equal(s0.seen.length, 0);
+  // One whose list of files cannot be read is not sent unseen.
+  await assert.rejects(skillBytes({ kind: "archive", bytes: Buffer.from("not a zip at all") }), /list of files cannot be read/);
   fs.writeFileSync(path.join(claude, "pdf-tidy", ".env"), "API_KEY=x\n");
   const s = await serve({ "POST /v1/workspaces/desk/import": () => review() });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
