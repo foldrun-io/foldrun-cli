@@ -18713,7 +18713,7 @@ async function skillImportRun(url, flags, where, src, io) {
   const review = await send({ dryRun: "1", ...(flags.overwrite === true ? { overwrite: "1" } : {}) });
   // Nothing is shown as a verdict, or applied, unless it is a skill review: an answer of another shape (an older
   // platform, a proxy's page) is no review, and an empty digest would apply nothing anyone saw.
-  if (review?.kind !== "skill" || typeof review.digest !== "string" || !review.digest || typeof review.name !== "string" || !Array.isArray(review.findings) || typeof review.plan !== "object" || review.plan === null || !Array.isArray(review.plan.add) || !Array.isArray(review.plan.overwrite) || typeof review.blocking !== "boolean" || typeof review.installable !== "boolean" || (flags.overwrite === true && (typeof review.planDigest !== "string" || !review.planDigest))) {
+  if (review?.kind !== "skill" || typeof review.digest !== "string" || !review.digest || typeof review.name !== "string" || !Array.isArray(review.findings) || !Array.isArray(review.conversion) || !Array.isArray(review.files) || typeof review.plan !== "object" || review.plan === null || !Array.isArray(review.plan.add) || !Array.isArray(review.plan.overwrite) || typeof review.blocking !== "boolean" || typeof review.installable !== "boolean" || (flags.overwrite === true && (typeof review.planDigest !== "string" || !review.planDigest))) {
     throw new Error("the platform did not answer with a skill review — nothing was written (it may not import skills yet: a newer platform, or `foldrun update`)");
   }
   const name = plainText(S.oneLine(String(review.name ?? "?")));

@@ -677,6 +677,7 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesLookLikeSkill(e("SKILL.md", "AGENTS.md", "agents/w/agent.md")), true);
   assert.equal(namesHoldSkill(e("SKILL.md", "agents/openai.yaml")), true);
   assert.equal(namesHoldSkill(e("SKILL.md", "project.md")), false);
+  assert.equal(namesHoldSkill(e("my-skill/SKILL.md", "my-skill/evals/evals.json")), true);
   assert.equal(namesHoldSkill(e("p/SKILL.md", "p/project.md")), false);
   assert.equal(namesHoldSkill(e("project/SKILL.md", "project/AGENTS.md", "project/agents/w/agent.md")), false);
   assert.equal(namesLookLikeSkill(e("project/SKILL.md", "project/AGENTS.md", "project/agents/w/agent.md")), true);

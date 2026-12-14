@@ -175,8 +175,9 @@ const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools
 /** A project's own files at the top of a zip: what a hand-zipped project holds and a skill never does.
  *  @param {string[]} names */
 function namesHoldProject(names) {
-  // agents/openai.yaml is a Codex skill's own sidecar, not a project's agent (Codex).
-  return names.some((p) => p === "AGENTS.md" || p === "project.md" || (/^(agents|flows|evals|workspaces)\//.test(p) && p !== "agents/openai.yaml"));
+  // By what only a project holds: an agent's agent.md, a flow, a project folder. A skill's own evals/ and
+  // Codex's agents/openai.yaml are a skill's (Codex).
+  return names.some((p) => p === "AGENTS.md" || p === "project.md" || /^agents\/[^/]+\/agent\.md$/.test(p) || /^flows\/[^/]+\.md$/.test(p) || p.startsWith("workspaces/"));
 }
 
 /** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
