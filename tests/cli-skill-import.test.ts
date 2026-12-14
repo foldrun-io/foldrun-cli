@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serve, cli, failing } from "./fake-platform.ts";
-import { skillSource, listSkillHome, skillRoots, namesHoldSkill, skillBytes } from "../src/skill-source.mjs";
+import { skillSource, listSkillHome, skillRoots, namesHoldSkill, skillBytes, oneLine } from "../src/skill-source.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cli-skill-import-"));
 
@@ -120,6 +120,11 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   // A file that is a link is refused, never read through.
   fs.symlinkSync(zip, path.join(tmp, "via-link.zip"));
   await assert.rejects(skillSource(path.join(tmp, "via-link.zip"), o), /is a link/);
+});
+
+test("a skill's name or description is shown on one line: what breaks or reorders a line is a ?", () => {
+  assert.equal(oneLine("a\nb\u202ec\td"), "a?b?c?d");
+  assert.equal(oneLine("pdf-tidy"), "pdf-tidy");
 });
 
 test("names that hold a skill: SKILL.md at the top or in the one top folder", () => {

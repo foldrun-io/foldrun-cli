@@ -225,6 +225,30 @@ function identity(dir) {
   return { dev: st.dev, ino: st.ino, real: fs.realpathSync(dir) };
 }
 
+/** The real path a folder must have for no folder on the way to it to be a link: as written below the home
+ *  folder for one under it (its skills homes), else as written from the top, the system's own aliases aside.
+ *  @param {string} p @param {string} [home] */
+function expectedReal(p, home) {
+  if (home && p.startsWith(home + path.sep)) return path.join(fs.realpathSync(home), path.relative(home, p));
+  return process.platform === "darwin" && /^\/(?:tmp|var|etc)(?:\/|$)/.test(p) ? `/private${p}` : p;
+}
+
+/** A folder's identity, taken once and proved to be the link-free path: the check and what is read later are
+ *  the same resolution, so nothing can change between them. Null when a folder on the way is a link.
+ *  @param {string} dir @param {string} [home] */
+function checkedIdentity(dir, home) {
+  try {
+    const id = identity(dir);
+    return id.real === expectedReal(dir, home) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A name or description on one line, shown as it is: what would break the line, or reorder or hide what
+ *  follows, is shown as "?". @param {string} s */
+export const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "?");
+
 /** `length` bytes at `at` from a descriptor, no more. @param {number} fd @param {number} at @param {number} length */
 function readAt(fd, at, length) {
   const buf = Buffer.alloc(length);
@@ -286,11 +310,16 @@ export async function skillSource(spec, o = {}) {
         problem ??= `${tilde(dir, home)} has no SKILL.md — a skill is a folder with a SKILL.md`;
         continue;
       }
-      return { kind: "folder", from, dir, label: `${from}:${name}`, seen: identity(dir) };
+      const seen = checkedIdentity(dir, home);
+      if (!seen) {
+        problem ??= `a folder on the way to ${tilde(dir, home)} is a link — foldrun never reads skills through a link`;
+        continue;
+      }
+      return { kind: "folder", from, dir, label: `${from}:${name}`, seen };
     }
     if (problem) throw new Error(problem);
     // Folder names are anyone's to choose: what a terminal would act on is shown as "?".
-    const there = listSkillHome(from, env, home).map((x) => x.name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "?"));
+    const there = listSkillHome(from, env, home).map((x) => oneLine(x.name));
     throw new Error(`no ${from === "claude" ? "Claude Code" : "Codex"} skill named ${name} in ${roots}${there.length ? ` — there: ${there.slice(0, 12).join(", ")}${there.length > 12 ? " …" : ""}` : ""}`);
   }
   const cwd = path.resolve(o.cwd ?? process.cwd());
@@ -302,7 +331,9 @@ export async function skillSource(spec, o = {}) {
   if (linkAnywhere(abs)) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
   if (st.isDirectory()) {
     if (!lstat(path.join(abs, "SKILL.md"))?.isFile()) throw new Error(`${spec} has no SKILL.md — a skill is a folder with a SKILL.md (a package to import is a .zip)`);
-    return { kind: "folder", dir: abs, label: spec, seen: identity(abs) };
+    const seen = checkedIdentity(abs);
+    if (!seen) throw new Error(`a folder on the way to ${spec} is a link — name the real path`);
+    return { kind: "folder", dir: abs, label: spec, seen };
   }
   if (!st.isFile()) throw new Error(`${spec} is not a file or a folder`);
   const skillFile = /\.skill$/i.test(abs);

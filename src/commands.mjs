@@ -18598,11 +18598,11 @@ async function importSkillCmd(src, flags, layout) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
       console.log(`\n  ${c.bold(`${tool} skills`)} ${c.dim(`in ${roots}`)}`);
       const w = Math.min(32, Math.max(...found.map((x) => x.name.length)) + 2);
-      for (const x of found) console.log(`  ${plainText(`${src.from}:${x.name}`).padEnd(w + src.from.length + 1)} ${c.dim(plainText(clipCells(x.description, 70)))}`);
+      for (const x of found) console.log(`  ${plainText(`${src.from}:${S.oneLine(x.name)}`).padEnd(w + src.from.length + 1)} ${c.dim(plainText(clipCells(S.oneLine(x.description), 70)))}`);
       console.log(`\n  ${c.dim(`foldrun import ${src.from}:<name> imports one`)}\n`);
       return 0;
     }
-    const picked = await pickOne({ title: `Import a ${tool} skill`, subtitle: `from ${roots}`, choices: found.map((x) => ({ v: x.name, name: plainText(x.name), note: plainText(clipCells(x.description, 60)) })) });
+    const picked = await pickOne({ title: `Import a ${tool} skill`, subtitle: `from ${roots}`, choices: found.map((x) => ({ v: x.name, name: plainText(S.oneLine(x.name)), note: plainText(clipCells(S.oneLine(x.description), 60)) })) });
     if (!picked) return 0;
     const chosen = await S.skillSource(`${src.from}:${picked}`);
     return importSkillCmd(chosen, flags, layout);
@@ -34317,10 +34317,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           // No list to pick from where it cannot be seen: the names, to type.
           if (!process.stdin.isTTY || !process.stdout.isTTY) {
             const from = src.from;
-            say(`${found.map((x) => `${from}:${plainText(x.name)}`).join(" · ")} — /setup skills import <one of them>`);
+            say(`${found.map((x) => `${from}:${plainText(S.oneLine(x.name))}`).join(" · ")} — /setup skills import <one of them>`);
             continue;
           }
-          const picked = await pickOne({ title: `Import a ${src.from === "claude" ? "Claude Code" : "Codex"} skill`, subtitle: opts.library ? "into your account's library" : s.ws ? `into project ${plainText(String(s.ws))}` : "from this computer", choices: found.map((x) => ({ v: x.name, name: plainText(x.name), note: plainText(clipCells(x.description, 60)) })) });
+          const picked = await pickOne({ title: `Import a ${src.from === "claude" ? "Claude Code" : "Codex"} skill`, subtitle: opts.library ? "into your account's library" : s.ws ? `into project ${plainText(String(s.ws))}` : "from this computer", choices: found.map((x) => ({ v: x.name, name: plainText(S.oneLine(x.name)), note: plainText(clipCells(S.oneLine(x.description), 60)) })) });
           if (!picked) continue;
           src = await S.skillSource(`${src.from}:${picked}`);
         }
