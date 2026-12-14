@@ -34,7 +34,7 @@ export const CODE_GROUPS = [
   ] },
   { group: "What it can use", commands: [
     ["/permissions [strict|relaxed|web ask|bypass|sandbox …|resources …|rm <n>|reset]", "what the agent may do without asking (web ask|bypass: whether its search, fetch and cloud browse are asked first — not by default) (and resources: the CPU and memory this computer allows foldrun): strict asks for every command, relaxed lets the ones that only look run; sandbox [on|off|allow <site>|deny <site>]: the walls its commands run in on this computer; the rules kept for this folder (rm <n>; reset asks everything again)"],
-    ["/setup [instructions|skills|agents|mcp …|hooks …|dirs [path]|check]", "what the agent reads and reaches here — instructions: the files it reads (AGENTS.md, CLAUDE.md); skills: the ones this folder holds (/<skill> [what to do] uses one); agents: the sub-agents it can hand a job to, and your project's agents a cloud job can run as; mcp [on|off|tools|add|rm …]: MCP servers, each started only with your yes, every tool call asked; hooks [on|off [n]]: your hooks in Claude Code's format (its settings files), PreToolUse, PostToolUse, UserPromptSubmit and Stop, each run only with your yes; dirs [path]: another folder it may read without asking; check: what a session needs (node, git, the folder, your sign-in, the project and its agent)"],
+    ["/setup [instructions|skills [import <source>]|agents|mcp …|hooks …|dirs [path]|check]", "what the agent reads and reaches here — instructions: the files it reads (AGENTS.md, CLAUDE.md); skills: the ones this folder holds (/<skill> [what to do] uses one); skills import <folder|file.skill|claude:<name>|codex:<name>> [library] [as <name>] [overwrite]: a skill from elsewhere into your project (or library), reviewed for security first, installed on your yes; agents: the sub-agents it can hand a job to, and your project's agents a cloud job can run as; mcp [on|off|tools|add|rm …]: MCP servers, each started only with your yes, every tool call asked; hooks [on|off [n]]: your hooks in Claude Code's format (its settings files), PreToolUse, PostToolUse, UserPromptSubmit and Stop, each run only with your yes; dirs [path]: another folder it may read without asking; check: what a session needs (node, git, the folder, your sign-in, the project and its agent)"],
   ] },
   { group: "Changes", commands: [
     ["/diff", "what is changed in the folder now (git diff)"],
@@ -344,6 +344,7 @@ export function commandMenu(name, st) {
         choices: [
           { v: "/setup instructions", name: "Instructions", note: "the files it reads here (AGENTS.md, CLAUDE.md)" },
           { v: "/setup skills", name: "Skills", note: "the ones this folder holds — /<skill> uses one" },
+          { v: "/setup skills import ", name: "Import a skill…", note: "from a folder, a .skill, Claude Code or Codex — reviewed, then installed on your yes", ask: "a folder, a .skill, claude: or codex: (alone lists them)" },
           { v: "/setup agents", name: "Sub-agents", note: "the agents it can hand a job to" },
           { v: "/setup mcp", name: "MCP servers", note: "start, stop, add or remove one" },
           { v: "/setup hooks", name: "Hooks", note: "your commands before and after tool calls, on a message, at the end of a reply" },

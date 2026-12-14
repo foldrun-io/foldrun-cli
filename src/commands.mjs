@@ -18502,8 +18502,13 @@ async function exportCmd(positional, flags, layout) {
  */
 async function importCmd(positional, flags, layout) {
   const file = positional[0];
-  if (!file) throw new Error("which package? `foldrun import <file.zip> [--to <workspace>]` — `foldrun export` or the dashboard's Export makes one");
-  if (!fs.existsSync(file)) throw new Error(`${file} does not exist`);
+  if (!file) throw new Error("what to import? `foldrun import <file.zip>` (a package — `foldrun export` or the dashboard's Export makes one), or a skill: `foldrun import <folder|file.skill>`, `claude:<name>`, `codex:<name>`");
+  // A skill (owner, 14 Dec 2026): a folder with SKILL.md, a .skill, a .zip
+  // holding one, or one of this computer's Claude Code or Codex skills.
+  const S = await import("./skill-source.mjs");
+  const src = await S.skillSource(file, { zipNames: S.zipNames });
+  if (src.kind !== "package") return importSkillCmd(src, flags, layout);
+  if (flags.library === true || typeof flags.as === "string") throw new Error(`${file} is a package, not a skill — --library and --as are for importing a skill`);
   const url = platformFor(flags, "import");
   const ws = platformWorkspace(flags, layout, "import");
   const bytes = fs.readFileSync(file);
@@ -18567,6 +18572,182 @@ async function importCmd(positional, flags, layout) {
   if (needs.length) console.log(`  ${c.dim("set what it still needs before its first run — `foldrun secrets set <NAME>` for secrets")}`);
   console.log();
   return 0;
+}
+
+/**
+ * `foldrun import <folder|file.skill|file.zip|claude:<name>|codex:<name>>` — a
+ * skill from elsewhere into the project (or, --library, the account library):
+ * `claude:` / `codex:` alone lists that computer's skills to pick from.
+ * @param {Awaited<ReturnType<typeof import("./skill-source.mjs").skillSource>>} src
+ * @param {Record<string, any>} flags @param {any} layout
+ */
+async function importSkillCmd(src, flags, layout) {
+  const S = await import("./skill-source.mjs");
+  if (src.kind === "list") {
+    const found = S.listSkillHome(src.from);
+    const roots = S.skillRoots(src.from).map((r) => S.tilde(r)).join(" and ");
+    const tool = src.from === "claude" ? "Claude Code" : "Codex";
+    if (flags.json === true) {
+      console.log(JSON.stringify({ from: src.from, roots: S.skillRoots(src.from), skills: found.map((x) => ({ name: x.name, path: x.dir, description: x.description })) }, null, 2));
+      return 0;
+    }
+    if (!found.length) {
+      console.log(`\n  ${c.dim(`no ${tool} skills in ${roots}`)}\n`);
+      return 0;
+    }
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      console.log(`\n  ${c.bold(`${tool} skills`)} ${c.dim(`in ${roots}`)}`);
+      const w = Math.min(32, Math.max(...found.map((x) => x.name.length)) + 2);
+      for (const x of found) console.log(`  ${plainText(`${src.from}:${x.name}`).padEnd(w + src.from.length + 1)} ${c.dim(plainText(clipCells(x.description, 70)))}`);
+      console.log(`\n  ${c.dim(`foldrun import ${src.from}:<name> imports one`)}\n`);
+      return 0;
+    }
+    const picked = await pickOne({ title: `Import a ${tool} skill`, subtitle: `from ${roots}`, choices: found.map((x) => ({ v: x.name, name: plainText(x.name), note: plainText(clipCells(x.description, 60)) })) });
+    if (!picked) return 0;
+    const chosen = await S.skillSource(`${src.from}:${picked}`);
+    return importSkillCmd(chosen, flags, layout);
+  }
+  if (src.kind === "package") throw new Error("a package is not a skill");
+  const url = platformFor(flags, "import");
+  /** @type {{ ws: string } | { library: true }} */
+  const where = flags.library === true ? { library: true } : { ws: platformWorkspace(flags, layout, "import") };
+  return skillImportRun(url, flags, where, src, { asks: (q) => confirmed(flags, "import", q) });
+}
+
+/**
+ * One skill import against the platform, for `foldrun import` and koder's
+ * `/setup skills import`: the review (POST …?dryRun=1), shown; refused on a
+ * blocking finding; asked; then applied with the digest that was reviewed.
+ * Returns the exit code; `onDone` hears where it went.
+ * @param {string} url @param {Record<string, any>} flags
+ * @param {{ ws: string } | { library: true }} where
+ * @param {{ kind: "folder", from?: "claude" | "codex", dir: string, label: string } | { kind: "archive", file: string, label: string }} src
+ * @param {{ asks: (question: string) => Promise<boolean>, hint?: (what: "as" | "overwrite") => string }} io
+ */
+async function skillImportRun(url, flags, where, src, io) {
+  const S = await import("./skill-source.mjs");
+  const bytes = await S.skillBytes(src).catch((err) => {
+    // core's refusal (a link, a special file, too large) is the message
+    throw new Error(`${src.label}: ${err instanceof Error ? err.message : String(err)}`);
+  });
+  const json = flags.json === true;
+  if (json && flags.yes !== true && flags["dry-run"] !== true) throw new Error("--json asks nothing: add --yes to install, or --dry-run for the review alone");
+  const hint = io.hint ?? ((/** @type {"as" | "overwrite"} */ w) => (w === "as" ? "--as <name>" : "--overwrite"));
+  const into = "ws" in where ? `project ${where.ws}` : "the library";
+  const route = "ws" in where ? `/v1/workspaces/${enc(where.ws)}/import` : "/v1/library/skills/import";
+  const token = await renewedToken(url, flags);
+  /** @param {Record<string, string>} q */
+  const send = async (q) => {
+    const qs = new URLSearchParams("ws" in where ? { kind: "skill", ...q } : q);
+    if (typeof flags.as === "string") qs.set("as", flags.as);
+    if ("from" in src && src.from) qs.set("from", src.from);
+    const res = await remoteFetch(url, `${route}?${qs}`, { method: "POST", body: bytes, headers: { "content-type": "application/zip" } }, { token, seconds: timeoutSeconds(flags) });
+    const text = await res.text();
+    /** @type {any} */
+    let body = {};
+    try {
+      body = text.trim() ? JSON.parse(text) : {};
+    } catch {
+      /* not JSON — the status says enough */
+    }
+    if (res.ok) return body;
+    const code = typeof body.code === "string" ? body.code : typeof body.error?.code === "string" ? body.error.code : "";
+    const said = plainText(typeof body.error === "string" ? body.error : typeof body.error?.message === "string" ? body.error.message : typeof body.message === "string" ? body.message : "");
+    let msg;
+    if (res.status === 409 && code === "clash") msg = `a skill of that name is already in ${into} — ${hint("as")} imports it under another name, ${hint("overwrite")} replaces it (History can restore it)`;
+    else if (res.status === 409 && code === "stale") msg = "the skill or where it goes changed since the review — nothing was written; run the import again to review it as it is now";
+    else if (res.status === 422 && code === "blocked") {
+      if (!json && Array.isArray(body.findings)) showSkillFindings(body.findings.filter((/** @type {any} */ f) => f?.level === "block"));
+      msg = "refused — the skill has findings that cannot be installed (above); nothing was written";
+    } else if (res.status === 400 && code === "bad-archive") msg = `${src.label} cannot be imported${said ? `: ${said}` : ""}`;
+    else msg = `${said || `import → HTTP ${res.status}`}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 404 ? " — this platform may not import skills yet (foldrun update, or a newer platform)" : ""}`;
+    throw new HttpError(msg, res.status, body);
+  };
+
+  const review = await send({ dryRun: "1", ...(flags.overwrite === true ? { overwrite: "1" } : {}) });
+  const name = plainText(String(review.name ?? "?"));
+  const plan = review.plan ?? {};
+  const add = Array.isArray(plan.add) ? plan.add : [];
+  const over = Array.isArray(plan.overwrite) ? plan.overwrite : [];
+  const findings = Array.isArray(review.findings) ? review.findings : [];
+  const blocking = review.blocking === true || findings.some((/** @type {any} */ f) => f?.level === "block");
+  const asking = findings.filter((/** @type {any} */ f) => f?.level === "confirm");
+  if (json && (flags["dry-run"] === true || blocking)) {
+    console.log(JSON.stringify(review, null, 2));
+    return blocking ? 1 : 0;
+  }
+  if (!json) {
+    const from = { claude: "Claude Code", codex: "Codex", plain: "a plain skill" }[String(review.source)] ?? plainText(String(review.source ?? "?"));
+    console.log(`\n  ${c.bold(`skill ${name}`)} ${c.dim(`from ${plainText(src.label)} (${from})`)} → ${c.bold(into)}`);
+    showSkillFindings(findings);
+    const conv = Array.isArray(review.conversion) ? review.conversion : [];
+    if (conv.length) {
+      console.log(`  ${c.bold("converted")} ${c.dim(`(${conv.length})`)}`);
+      for (const x of conv.slice(0, 20)) {
+        const line = typeof x === "string" ? x : `${x?.file ? `${x.file}: ` : ""}${x?.change ?? ""}${x?.reason ? ` — ${x.reason}` : ""}`;
+        console.log(`    ${c.dim("~")} ${c.dim(plainText(clipCells(line, 140)))}`);
+      }
+      if (conv.length > 20) console.log(`    ${c.dim(`… ${conv.length - 20} more`)}`);
+    }
+    const files = Array.isArray(review.files) ? review.files : [];
+    console.log(`  ${c.bold("files")} ${c.dim(`(${files.length}) · ${add.length} new · ${over.length ? c.amber(`${over.length} would be replaced`) : "0 replaced"}`)}`);
+    for (const f of files.slice(0, 20)) console.log(`    ${plainText(String(f?.path ?? ""))} ${c.dim(typeof f?.bytes === "number" ? humanBytes(f.bytes) : "")}`);
+    if (files.length > 20) console.log(`    ${c.dim(`… ${files.length - 20} more`)}`);
+  }
+  if (blocking) {
+    console.log(`\n  ${c.red("✗")} cannot be installed while a blocking finding stands — nothing written\n`);
+    return 1;
+  }
+  if (flags["dry-run"] === true) {
+    console.log(`\n  ${c.dim("(--dry-run: nothing written)")}\n`);
+    return 0;
+  }
+  if (over.length && flags.overwrite !== true) {
+    if (!json) console.log(`\n  ${c.dim(`nothing written — a skill named ${name} is already in ${into}; ${hint("as")} imports it under another name, ${hint("overwrite")} replaces it (History can restore it)`)}\n`);
+    else console.error(`a skill named ${name} is already in ${into} — ${hint("as")} or ${hint("overwrite")}`);
+    return 1;
+  }
+  if (!json) {
+    const q = `Install ${name} into ${into}${asking.length ? ` — ${asking.length} finding${asking.length === 1 ? "" : "s"} above need${asking.length === 1 ? "s" : ""} your OK` : ""}? [y/N] `;
+    if (!(await io.asks(q))) {
+      console.log(`\n  ${c.dim("nothing written")}\n`);
+      return 0;
+    }
+  }
+  const done = await send({
+    expect: String(review.digest ?? ""),
+    ...(flags.overwrite === true ? { overwrite: "1", ...(review.planDigest ? { expectPlan: String(review.planDigest) } : {}) } : {}),
+  });
+  if (json) {
+    console.log(JSON.stringify(done, null, 2));
+    return 0;
+  }
+  const written = Array.isArray(done.written) ? done.written : [];
+  console.log(`\n  ${c.green("✓")} ${c.bold(plainText(String(done.name ?? name)))} installed in ${c.bold(into)} ${c.dim(`— ${written.length} file${written.length === 1 ? "" : "s"}; History undoes it`)}\n`);
+  return 0;
+}
+
+/** A skill review's findings, grouped: what refuses it, what needs an OK, what is said. @param {any[]} findings */
+function showSkillFindings(findings) {
+  const groups = /** @type {const} */ ([
+    ["block", "cannot install", c.red("✗")],
+    ["confirm", "needs your OK", c.amber("!")],
+    ["info", "for your information", c.dim("·")],
+  ]);
+  if (!findings.length) {
+    console.log(`  ${c.green("✓")} ${c.dim("the security review found nothing")}`);
+    return;
+  }
+  for (const [level, title, mark] of groups) {
+    const these = findings.filter((f) => (f?.level ?? "info") === level || (level === "info" && !["block", "confirm"].includes(f?.level)));
+    if (!these.length) continue;
+    console.log(`  ${c.bold(title)} ${c.dim(`(${these.length})`)}`);
+    for (const f of these.slice(0, 30)) {
+      const at = `${f?.file ?? ""}${typeof f?.line === "number" ? `:${f.line}` : ""}`;
+      console.log(`    ${mark} ${plainText(clipCells(String(f?.message ?? ""), 140))} ${c.dim(plainText(`${at ? `${at} ` : ""}${f?.rule ? `(${f.rule})` : ""}`))}`);
+    }
+    if (these.length > 30) console.log(`    ${c.dim(`… ${these.length - 30} more`)}`);
+  }
 }
 
 /**
@@ -32489,6 +32670,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       else if (name === "/theme") name = "#theme";
       else if (name === "/setup" && w0 === "instructions" && !after) [name, rest] = ["#memory", ""];
       else if (name === "/setup" && w0 === "skills" && !after) [name, rest] = ["#skills", ""];
+      // A skill from elsewhere into the project or the library (owner, 14 Dec 2026): an option of /setup skills.
+      else if (name === "/setup" && w0 === "skills" && /^import(?:\s|$)/i.test(after)) [name, rest] = ["#skill-import", after.replace(/^import\s*/i, "")];
       else if (name === "/setup" && w0 === "agents" && !after) [name, rest] = ["#agents", ""];
       else if (name === "/setup" && w0 === "mcp") [name, rest] = ["#mcp", after];
       else if (name === "/setup" && w0 === "hooks") [name, rest] = ["#hooks", after];
@@ -32511,7 +32694,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     if (name === "/setup") {
       // Typed alone without a terminal, or with a word it does not have: what it holds.
-      say(`${rest ? `/setup has no ${sayData(rest.split(/\s+/)[0] ?? "")} — ` : ""}/setup instructions · skills · agents · mcp [on|off|tools|add|rm …] · hooks [on|off [n]] · dirs [path] · check`);
+      say(`${rest ? `/setup has no ${sayData(rest.split(/\s+/)[0] ?? "")} — ` : ""}/setup instructions · skills [import <source>] · agents · mcp [on|off|tools|add|rm …] · hooks [on|off [n]] · dirs [path] · check`);
       continue;
     }
     if (name === "/update") {
@@ -34048,6 +34231,68 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const who = (/** @type {{ invoke?: string }} */ k) => (k.invoke === "person" ? "only you start it · " : k.invoke === "model" ? "only the agent starts it · " : k.invoke === "nobody" ? "nobody may start it · " : "");
         console.log(`${own.all.map((k) => `  ${c.bold(`/${plainText(k.name)}`.padEnd(w + 1))} ${c.dim(plainText(clipCells(`${who(k)}${k.label ? `${k.label} — ` : ""}${k.description || k.file}`, Math.max(20, (process.stdout.columns || 80) - w - 6))))}`).join("\n")}`);
         say("the agent uses one when a task matches it — /<skill> [what to do] asks for one by name");
+      }
+      continue;
+    }
+    if (name === "#skill-import") {
+      const usage = "/setup skills import <folder|file.skill|file.zip|claude:<name>|codex:<name>> [library] [as <name>] [overwrite] — claude: or codex: alone lists that computer's skills";
+      /** @type {string[]} */
+      const words = [];
+      for (const m of rest.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) words.push(m[1] ?? m[2] ?? m[3] ?? "");
+      /** @type {Record<string, any>} */
+      const opts = {};
+      /** @type {string[]} */
+      const left = [];
+      for (let i = 0; i < words.length; i++) {
+        const w = /** @type {string} */ (words[i]);
+        const k = w.replace(/^--/, "").toLowerCase();
+        if (k === "library") opts.library = true;
+        else if (k === "overwrite") opts.overwrite = true;
+        else if (k === "as" && words[i + 1]) opts.as = words[++i];
+        else left.push(w);
+      }
+      if (left.length !== 1) {
+        say(left.length ? `one source at a time — ${usage}` : usage);
+        continue;
+      }
+      if (!s.url) {
+        say("importing a skill needs your foldrun sign-in — `foldrun login`, then start again");
+        continue;
+      }
+      if (!opts.library && !s.ws) {
+        say(`this session has no project to import into — add library to put it in your account's library`);
+        continue;
+      }
+      try {
+        const S = await import("./skill-source.mjs");
+        let src = await S.skillSource(/** @type {string} */ (left[0]), { cwd: dir, zipNames: S.zipNames });
+        if (src.kind === "list") {
+          const found = S.listSkillHome(src.from);
+          if (!found.length) {
+            say(`no ${src.from === "claude" ? "Claude Code" : "Codex"} skills in ${S.skillRoots(src.from).map((r) => S.tilde(r)).join(" or ")}`);
+            continue;
+          }
+          const picked = await pickOne({ title: `Import a ${src.from === "claude" ? "Claude Code" : "Codex"} skill`, subtitle: `into ${opts.library ? "your account's library" : `project ${plainText(String(s.ws))}`}`, choices: found.map((x) => ({ v: x.name, name: plainText(x.name), note: plainText(clipCells(x.description, 60)) })) });
+          if (!picked) continue;
+          src = await S.skillSource(`${src.from}:${picked}`);
+        }
+        if (src.kind === "list" || src.kind === "package") {
+          say(`${sayData(String(left[0]))} is a foldrun package, not a skill — \`foldrun import\` takes a package in`);
+          continue;
+        }
+        /** @type {{ ws: string } | { library: true }} */
+        const where = opts.library ? { library: true } : { ws: String(s.ws) };
+        const code = await skillImportRun(s.url, { ...s.flags, library: opts.library === true, overwrite: opts.overwrite === true, as: opts.as, yes: false, json: false, "dry-run": false }, where, src, {
+          asks: async (q) => /^y(es)?$/i.test((await promptVisible(`  ${q}`)).trim()),
+          hint: (w) => (w === "as" ? "as <name>" : "overwrite"),
+        });
+        // Into this folder's project: the skills list is read again, so a skill the folder now has shows.
+        if (code === 0 && !opts.library) {
+          readOwn();
+          prompt.slash = suggestions();
+        }
+      } catch (err) {
+        say(explain(err));
       }
       continue;
     }

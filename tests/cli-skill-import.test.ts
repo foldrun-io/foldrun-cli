@@ -1,0 +1,284 @@
+// `foldrun import` of a skill (owner, 14 Dec 2026; foldrun-infra docs/skill-import-plan.md):
+// a folder, a .skill, claude:<name>, codex:<name>; the review shown, refused on a blocking
+// finding, applied only with the digest that was reviewed.
+//
+//   node --test tests/cli-skill-import.test.ts
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { serve, cli, failing } from "./fake-platform.ts";
+import { skillSource, listSkillHome, skillRoots, namesHoldSkill, skillBytes } from "../src/skill-source.mjs";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cli-skill-import-"));
+
+/** A home with a Claude Code and a Codex skills folder in it. */
+function home() {
+  const h = fs.mkdtempSync(path.join(tmp, "home-"));
+  const skill = (dir: string, name: string, description = `does ${name}`) => {
+    fs.mkdirSync(path.join(dir, name, "scripts"), { recursive: true });
+    fs.writeFileSync(path.join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\n\nDo ${name}.\n`);
+    fs.writeFileSync(path.join(dir, name, "scripts", "run.sh"), "echo hi\n");
+  };
+  const claude = path.join(h, ".claude", "skills");
+  const codex = path.join(h, ".codex", "skills");
+  const agents = path.join(h, ".agents", "skills");
+  for (const d of [claude, codex, agents]) fs.mkdirSync(d, { recursive: true });
+  skill(claude, "pdf-tidy", "Tidies PDFs");
+  skill(claude, "notes");
+  skill(codex, "review");
+  skill(agents, "shared");
+  skill(agents, "review", "the second one of that name");
+  // Not skills: a folder with no SKILL.md, a file, a dot-folder, and a link out.
+  fs.mkdirSync(path.join(claude, "empty"));
+  fs.writeFileSync(path.join(claude, "README.md"), "x");
+  skill(codex, ".system");
+  const outside = path.join(h, "elsewhere");
+  skill(outside, "secret-skill");
+  fs.symlinkSync(path.join(outside, "secret-skill"), path.join(claude, "linked"));
+  return { h, claude, codex, agents, outside };
+}
+
+const env = (h: string) => ({ HOME: h, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" }) as NodeJS.ProcessEnv;
+
+test("claude: and codex: list only real skill folders — never a link, a dot-folder or a folder without SKILL.md", () => {
+  const { h } = home();
+  const e = env(h);
+  assert.deepEqual(listSkillHome("claude", e, h).map((x) => x.name), ["notes", "pdf-tidy"]);
+  assert.equal(listSkillHome("claude", e, h).find((x) => x.name === "pdf-tidy")?.description, "Tidies PDFs");
+  // ~/.codex/skills first, then ~/.agents/skills; the first of a name wins.
+  const codex = listSkillHome("codex", e, h);
+  assert.deepEqual(codex.map((x) => x.name), ["review", "shared"]);
+  assert.equal(codex[0]!.root, path.join(h, ".codex", "skills"));
+});
+
+test("$CLAUDE_CONFIG_DIR and $CODEX_HOME are where the skills are read from", () => {
+  const { h } = home();
+  const cfg = path.join(h, "cfg");
+  fs.mkdirSync(path.join(cfg, "skills", "other"), { recursive: true });
+  fs.writeFileSync(path.join(cfg, "skills", "other", "SKILL.md"), "---\nname: other\n---\n");
+  assert.deepEqual(skillRoots("claude", { CLAUDE_CONFIG_DIR: cfg }, h), [path.join(cfg, "skills")]);
+  assert.deepEqual(listSkillHome("claude", { CLAUDE_CONFIG_DIR: cfg }, h).map((x) => x.name), ["other"]);
+  assert.deepEqual(skillRoots("codex", { CODEX_HOME: cfg }, h), [path.join(cfg, "skills"), path.join(h, ".agents", "skills")]);
+});
+
+test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and a link is refused, never followed", async () => {
+  const { h, claude } = home();
+  const o = { env: env(h), home: h, cwd: tmp };
+  assert.deepEqual(await skillSource("claude:", o), { kind: "list", from: "claude" });
+  assert.deepEqual(await skillSource("codex:", o), { kind: "list", from: "codex" });
+  assert.deepEqual(await skillSource("claude:pdf-tidy", o), { kind: "folder", from: "claude", dir: path.join(claude, "pdf-tidy"), label: "claude:pdf-tidy" });
+  assert.equal(((await skillSource("codex:shared", o)) as { dir: string }).dir, path.join(h, ".agents", "skills", "shared"));
+  await assert.rejects(skillSource("claude:linked", o), /is a link — foldrun never follows a link/);
+  await assert.rejects(skillSource("claude:../elsewhere", o), /named by its folder/);
+  await assert.rejects(skillSource("claude:.hidden", o), /named by its folder/);
+  await assert.rejects(skillSource("claude:empty", o), /has no SKILL\.md/);
+  await assert.rejects(skillSource("claude:nope", o), /no Claude Code skill named nope .*there: notes, pdf-tidy/);
+  // A folder here.
+  const folder = path.join(claude, "notes");
+  assert.equal((await skillSource(folder, o)).kind, "folder");
+  await assert.rejects(skillSource(path.join(claude, "linked"), o), /is a link/);
+  await assert.rejects(skillSource(path.join(claude, "empty"), o), /has no SKILL\.md/);
+  const file = path.join(tmp, "x.skill");
+  fs.writeFileSync(file, "PK");
+  assert.equal((await skillSource(file, o)).kind, "archive");
+  // A .zip is a skill by its names, else the package it always was.
+  const zip = path.join(tmp, "x.zip");
+  fs.writeFileSync(zip, "PK");
+  assert.equal((await skillSource(zip, { ...o, zipNames: async () => [{ path: "notes/SKILL.md" }, { path: "notes/a.md" }] })).kind, "archive");
+  assert.equal((await skillSource(zip, { ...o, zipNames: async () => [{ path: "foldrun-package.json" }, { path: "SKILL.md" }] })).kind, "package");
+  assert.equal((await skillSource(zip, { ...o, zipNames: async () => null })).kind, "package");
+});
+
+test("names that hold a skill: SKILL.md at the top or in the one top folder", () => {
+  assert.equal(namesHoldSkill([{ path: "SKILL.md" }]), true);
+  assert.equal(namesHoldSkill([{ path: "a/" }, { path: "a/SKILL.md" }, { path: "a/x.py" }]), true);
+  assert.equal(namesHoldSkill([{ path: "a/SKILL.md" }, { path: "b/x" }]), false);
+  assert.equal(namesHoldSkill([{ path: "agents/w/agent.md" }]), false);
+});
+
+test("a folder is read without following a link inside it, and zipped under its own name", async () => {
+  const { claude } = home();
+  const bytes = await skillBytes({ kind: "folder", dir: path.join(claude, "pdf-tidy") });
+  const { unzip } = (await import("@foldrun/core")) as unknown as { unzip: (b: Buffer) => Array<{ path: string; data: Buffer }> };
+  assert.deepEqual(unzip(bytes).map((e) => e.path).sort(), ["pdf-tidy/SKILL.md", "pdf-tidy/scripts/run.sh"]);
+  // A link inside the skill: refused by core's reader, nothing sent.
+  fs.symlinkSync("/etc/passwd", path.join(claude, "notes", "passwd"));
+  await assert.rejects(skillBytes({ kind: "folder", dir: path.join(claude, "notes") }), /is a link/);
+});
+
+// ---------------------------------------------------------------- against the platform
+
+const review = (over: Record<string, unknown> = {}) => ({
+  kind: "skill",
+  name: "pdf-tidy",
+  source: "claude",
+  findings: [
+    { rule: "skill/network", level: "confirm", file: "scripts/run.sh", line: 1, message: "calls api.example.com" },
+    { rule: "skill/converted", level: "info", file: "SKILL.md", message: "allowed-tools has no meaning here" },
+  ],
+  conversion: [{ file: "SKILL.md", change: "allowed-tools dropped", reason: "foldrun grants tools per agent" }],
+  files: [{ path: "SKILL.md", bytes: 60 }, { path: "scripts/run.sh", bytes: 8 }],
+  digest: "d-1",
+  planDigest: "p-1",
+  plan: { add: ["skills/pdf-tidy/SKILL.md", "skills/pdf-tidy/scripts/run.sh"], overwrite: [] },
+  blocking: false,
+  ...over,
+});
+
+const run = (url: string, h: string, ...args: string[]) => cli([...args, "--url", url, "--token", "k"], { env: { HOME: h, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" }, cwd: tmp });
+
+test("foldrun import claude:<name> --yes: reviews (dryRun), shows it, then applies with the digest reviewed", async () => {
+  const { h } = home();
+  const s = await serve({
+    "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md", "skills/pdf-tidy/scripts/run.sh"], digest: "d-1" }),
+  });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.equal(s.seen.length, 2);
+  const [dry, apply] = s.seen;
+  assert.equal(dry!.query.get("kind"), "skill");
+  assert.equal(dry!.query.get("dryRun"), "1");
+  assert.equal(dry!.query.get("from"), "claude");
+  assert.equal(dry!.headers["content-type"], "application/zip");
+  assert.ok(dry!.body.startsWith("PK") && dry!.body.includes("pdf-tidy/SKILL.md"), "the skill, zipped under its folder's name");
+  assert.equal(apply!.query.get("dryRun"), null);
+  assert.equal(apply!.query.get("expect"), "d-1");
+  assert.equal(apply!.query.get("overwrite"), null);
+  assert.equal(apply!.body, dry!.body, "the bytes reviewed are the bytes applied");
+  assert.ok(apply!.headers["idempotency-key"]);
+  assert.match(r.out, /skill pdf-tidy from claude:pdf-tidy \(Claude Code\) → project desk/);
+  assert.match(r.out, /needs your OK \(1\)[\s\S]*calls api\.example\.com/);
+  assert.match(r.out, /for your information \(1\)/);
+  assert.match(r.out, /allowed-tools dropped — foldrun grants tools per agent/);
+  assert.match(r.out, /pdf-tidy installed in project desk/);
+});
+
+test("--library sends it to the library route; --dry-run sends only the review", async () => {
+  const { h } = home();
+  const s = await serve({ "POST /v1/library/skills/import": () => review({ source: "codex", name: "review" }) });
+  const r = await run(s.url, h, "import", "codex:review", "--library", "--dry-run");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.equal(s.seen.length, 1);
+  assert.equal(s.seen[0]!.query.get("kind"), null);
+  assert.equal(s.seen[0]!.query.get("from"), "codex");
+  assert.match(r.out, /→ the library/);
+  assert.match(r.out, /nothing written/);
+});
+
+test("a blocking finding refuses it: nothing is applied", async () => {
+  const { h, claude } = home();
+  const s = await serve({
+    "POST /v1/workspaces/desk/import": () => review({ blocking: true, findings: [{ rule: "skill/decode-run", level: "block", file: "scripts/run.sh", line: 3, message: "decodes base64 and runs it" }] }),
+  });
+  const r = await run(s.url, h, "import", path.join(claude, "notes"), "--to", "desk", "--yes");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.equal(s.seen.length, 1, "only the review was sent");
+  assert.match(r.out, /cannot install \(1\)[\s\S]*decodes base64 and runs it .*scripts\/run\.sh:3 \(skill\/decode-run\)/);
+  assert.match(r.out, /cannot be installed/);
+});
+
+test("a 422 blocked at apply lists the findings; a 409 stale says run again", async () => {
+  const { h } = home();
+  let answer: unknown = failing(422, { code: "blocked", findings: [{ rule: "skill/reverse-shell", level: "block", file: "x.sh", message: "opens a shell to another machine" }] });
+  const s = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : answer) });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /opens a shell to another machine/);
+  assert.match(r.out, /refused/);
+  answer = failing(409, { code: "stale" });
+  const again = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  s.close();
+  assert.equal(again.code, 1, again.out);
+  assert.match(again.out, /changed since the review .*run the import again/);
+});
+
+test("a name that is taken: refused without --overwrite; --as imports it under another name; a 409 clash says so", async () => {
+  const { h } = home();
+  const taken = review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"] } });
+  const s = await serve({
+    "POST /v1/workspaces/desk/import": (_b, q) => {
+      if (q.get("as") === "pdf-tidy-2") return q.get("dryRun") ? review({ name: "pdf-tidy-2" }) : { kind: "skill", name: "pdf-tidy-2", written: ["skills/pdf-tidy-2/SKILL.md"], digest: "d-2" };
+      if (q.get("dryRun")) return taken;
+      return q.get("overwrite") ? { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md"], digest: "d-1" } : failing(409, { code: "clash" });
+    },
+  });
+  const refused = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  assert.equal(refused.code, 1, refused.out);
+  assert.match(refused.out, /--as <name> imports it under another name, --overwrite replaces it/);
+  assert.equal(s.seen.length, 1);
+
+  const renamed = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--as", "pdf-tidy-2");
+  assert.equal(renamed.code, 0, renamed.out);
+  assert.equal(s.seen.at(-1)!.query.get("as"), "pdf-tidy-2");
+  assert.equal(s.seen.at(-2)!.query.get("as"), "pdf-tidy-2", "the review was of the new name too");
+  assert.match(renamed.out, /pdf-tidy-2 installed/);
+
+  const replaced = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--overwrite");
+  assert.equal(replaced.code, 0, replaced.out);
+  assert.equal(s.seen.at(-1)!.query.get("overwrite"), "1");
+  assert.equal(s.seen.at(-1)!.query.get("expectPlan"), "p-1");
+  assert.equal(s.seen.at(-1)!.query.get("expect"), "d-1");
+
+  // A clash the review did not see (another import since): the 409 says what to do.
+  const s2 = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : failing(409, { code: "clash" })) });
+  const clash = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  s.close();
+  s2.close();
+  assert.equal(clash.code, 1, clash.out);
+  assert.match(clash.out, /already in project desk — --as <name> .*--overwrite/);
+});
+
+test("no terminal and no --yes: refused after the review; claude: alone prints the list; --json is the answer", async () => {
+  const { h } = home();
+  const s = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md"], digest: "d-1" }) });
+  const asked = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk");
+  assert.notEqual(asked.code, 0);
+  assert.match(asked.out, /--yes/);
+  assert.equal(s.seen.length, 1);
+
+  const listed = await run(s.url, h, "import", "claude:");
+  assert.equal(listed.code, 0, listed.out);
+  assert.match(listed.out, /claude:notes/);
+  assert.match(listed.out, /claude:pdf-tidy +Tidies PDFs/);
+  assert.doesNotMatch(listed.out, /linked|empty|README/);
+  const listedJson = await run(s.url, h, "import", "codex:", "--json");
+  assert.deepEqual(JSON.parse(listedJson.out.slice(listedJson.out.indexOf("{"))).skills.map((x: { name: string }) => x.name), ["review", "shared"]);
+
+  const noYes = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--json");
+  assert.notEqual(noYes.code, 0);
+  assert.match(noYes.out, /--json asks nothing/);
+  const json = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--json", "--yes");
+  s.close();
+  assert.equal(json.code, 0, json.out);
+  assert.deepEqual(JSON.parse(json.out.slice(json.out.indexOf("{"))).written, ["skills/pdf-tidy/SKILL.md"]);
+});
+
+test("a package .zip still imports as a package; --library on one is refused", async () => {
+  const { h } = home();
+  const { zip } = (await import("@foldrun/core")) as unknown as { zip: (e: Array<{ path: string; data: Buffer }>) => Buffer };
+  const file = path.join(tmp, "pkg.zip");
+  fs.writeFileSync(file, zip([{ path: "foldrun-package.json", data: Buffer.from("{}") }, { path: "flows/a.md", data: Buffer.from("x") }]));
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => ({ kind: "flow", name: "a", added: [], overwritten: [], unchanged: ["flows/a.md"] }) });
+  const r = await run(s.url, h, "import", file, "--to", "desk", "--dry-run");
+  assert.equal(r.code, 0, r.out);
+  assert.equal(s.seen[0]!.query.get("kind"), null);
+  const lib = await run(s.url, h, "import", file, "--library");
+  s.close();
+  assert.notEqual(lib.code, 0);
+  assert.match(lib.out, /is a package, not a skill/);
+  // A skill .zip goes the skill way.
+  const skillZip = path.join(tmp, "skill.zip");
+  fs.writeFileSync(skillZip, zip([{ path: "notes/SKILL.md", data: Buffer.from("---\nname: notes\n---\n") }]));
+  const s2 = await serve({ "POST /v1/workspaces/desk/import": () => review({ name: "notes", source: "plain" }) });
+  const r2 = await run(s2.url, h, "import", skillZip, "--to", "desk", "--dry-run");
+  s2.close();
+  assert.equal(r2.code, 0, r2.out);
+  assert.equal(s2.seen[0]!.query.get("kind"), "skill");
+  assert.match(r2.out, /skill notes from .*skill\.zip \(a plain skill\)/);
+});
