@@ -18731,9 +18731,12 @@ async function skillImportRun(url, flags, where, src, io) {
   const refused = blocking || review.installable === false;
   const refusal = plainText(typeof review.refusal === "string" && review.refusal ? review.refusal : blocking ? "the security review found what a skill must not do" : "the platform says it cannot be installed as asked");
   const refusalHints = [/\(as\)|new name/i.test(refusal) ? hint("as") : "", /overwrite/i.test(refusal) && flags.overwrite !== true ? hint("overwrite") : ""].filter(Boolean).join(", ");
-  if (json && (flags["dry-run"] === true || refused)) {
+  // Files it would replace, without --overwrite: refused here, so a dry run never passes what the install refuses (Codex).
+  const clash = over.length > 0 && flags.overwrite !== true;
+  if (json && (flags["dry-run"] === true || refused || clash)) {
     console.log(JSON.stringify(review, null, 2));
-    return refused ? 1 : 0;
+    if (clash && !refused) console.error(`a skill named ${name} is already in ${into} — ${hint("as")} or ${hint("overwrite")}`);
+    return refused || clash ? 1 : 0;
   }
   if (!json) {
     const from = { claude: "Claude Code", codex: "Codex", plain: "a plain skill" }[String(review.source)] ?? plainText(S.oneLine(String(review.source ?? "?")));
@@ -18750,8 +18753,8 @@ async function skillImportRun(url, flags, where, src, io) {
     }
     const files = Array.isArray(review.files) ? review.files : [];
     console.log(`  ${c.bold("files")} ${c.dim(`(${files.length}) · ${add.length} new · ${over.length ? c.amber(`${over.length} would be replaced`) : "0 replaced"}`)}`);
-    for (const f of files.slice(0, 20)) console.log(`    ${plainText(S.oneLine(String(f?.path ?? "")))} ${c.dim(typeof f?.bytes === "number" ? humanBytes(f.bytes) : "")}`);
-    if (files.length > 20) console.log(`    ${c.dim(`… ${files.length - 20} more`)}`);
+    // Every file, before the question: a yes covers only what was seen (Codex).
+    for (const f of files) console.log(`    ${plainText(S.oneLine(String(f?.path ?? "")))} ${c.dim(typeof f?.bytes === "number" ? humanBytes(f.bytes) : "")}`);
     // What an overwrite changes is named, every one: a yes covers only what was seen.
     if (over.length) {
       console.log(`  ${c.bold("replaced")} ${c.dim(`(${over.length}) — already in the folder with other text${flags.overwrite === true ? "" : "; only with --overwrite"}`)}`);
@@ -18772,14 +18775,14 @@ async function skillImportRun(url, flags, where, src, io) {
     console.log(`\n  ${c.red("✗")} ${blocking && !own ? "cannot be installed while a blocking finding stands" : S.oneLine(refusal)} — nothing written${(!blocking || own) && refusalHints ? ` (${refusalHints})` : ""}\n`);
     return 1;
   }
-  if (flags["dry-run"] === true) {
-    console.log(`\n  ${c.dim("(--dry-run: nothing written)")}\n`);
-    return 0;
-  }
-  if (over.length && flags.overwrite !== true) {
+  if (clash) {
     if (!json) console.log(`\n  ${c.dim(`nothing written — a skill named ${name} is already in ${into}; ${hint("as")} imports it under another name, ${hint("overwrite")} replaces it (History can restore it)`)}\n`);
     else console.error(`a skill named ${name} is already in ${into} — ${hint("as")} or ${hint("overwrite")}`);
     return 1;
+  }
+  if (flags["dry-run"] === true) {
+    console.log(`\n  ${c.dim("(--dry-run: nothing written)")}\n`);
+    return 0;
   }
   if (!json) {
     const q = `Install ${name} into ${into}${asking.length ? ` — ${asking.length} finding${asking.length === 1 ? "" : "s"} above need${asking.length === 1 ? "s" : ""} your OK` : ""}? [y/N] `;
@@ -34391,6 +34394,11 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // Installing is asked: with no terminal to ask on, nothing is read as an answer (a script: foldrun import --yes).
         if (!process.stdin.isTTY || !process.stdout.isTTY) {
           say("installing a skill is asked, and there is no terminal to ask on — `foldrun import <source> --yes` (or --dry-run) in a script");
+          continue;
+        }
+        // A local-only session sends nothing to the platform unasked: the review itself uploads the skill (Codex).
+        if (s.localOnly === true && !/^y(es)?$/i.test((await promptVisible(`  This session is local-only. Send ${sayData(String(left[0]))} to the platform for review? [y/N] `)).trim())) {
+          say("nothing was sent");
           continue;
         }
         /** @type {{ ws: string } | { library: true }} */

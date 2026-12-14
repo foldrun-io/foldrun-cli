@@ -734,3 +734,15 @@ test("a package is sent rebuilt from the files its list names: bytes it no longe
   await assert.rejects(packageBytes("p.zip", zip([{ path: "agents/w/.env", data: Buffer.from("K=1") }])), /an \.env file may hold secrets/);
   await assert.rejects(packageBytes("p.zip", zip([{ path: "tidy/SKILL.md", data: Buffer.from("x") }])), /changed while it was read/);
 });
+
+test("a dry run that would replace files without --overwrite fails as the install would, in both formats (Codex)", async () => {
+  const { h } = home();
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"], keep: [] } }) });
+  const plain = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
+  const json = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run", "--json");
+  s.close();
+  assert.equal(plain.code, 1, plain.out);
+  assert.match(plain.out, /already in project desk/);
+  assert.equal(json.code, 1, json.out);
+  assert.equal(s.seen.length, 2, "the reviews alone");
+});
