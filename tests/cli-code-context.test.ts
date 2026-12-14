@@ -12,7 +12,7 @@ import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { serve, raw } from "./fake-platform.ts";
 import {
-  folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
+  folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, personSkill, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
 import { sessionMessageOf, sessionSendDescription, withParent, goalVerdict, goalLeft, withoutGoalLine, usageBlock, startTicker } from "../src/commands.mjs";
 
@@ -163,6 +163,36 @@ test("skills: .claude/skills, skills/ and a foldrun project's own; name and desc
   fs.mkdirSync(path.join(d, "pkg"));
   assert.equal(folderSkills(path.join(d, "pkg"), { relativeTo: path.join(d, "pkg") }).find((k) => k.name === "house-style")!.file, path.join("..", "skills", "House Style", "SKILL.md"));
   assert.match(skillMessage(skills[1]!, "Notes go in NOTES.md", "for 1.0"), /skill "release-notes"[\s\S]*Notes go in NOTES\.md[\s\S]*What to do with it: for 1\.0$/);
+});
+
+test("skills written for Claude Code or Codex: who may start one, when_to_use, argument-hint, Codex's openai.yaml (FOL-799)", () => {
+  const d = repo({
+    ".claude/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: Ship the app.\ndisable-model-invocation: true\nargument-hint: \"[env]\"\n---\nGo.\n",
+    ".claude/skills/style/SKILL.md": "---\nname: style\ndescription: House style.\nuser-invocable: false\nwhen_to_use: writing anything\n---\nPlain.\n",
+    ".agents/skills/weather/SKILL.md": "---\nname: weather\ndescription: Look up the weather.\n---\nx\n",
+    ".agents/skills/weather/agents/openai.yaml": "interface:\n  display_name: \"Weather\"\npolicy:\n  allow_implicit_invocation: false\n",
+    "skills/plain/SKILL.md": "---\nname: plain\ndescription: Plain.\n---\nx\n",
+  });
+  const skills = folderSkills(d);
+  const by = Object.fromEntries(skills.map((k) => [k.name, k]));
+  assert.equal(by.deploy!.invoke, "person");
+  assert.equal(by.deploy!.hint, "[env]");
+  assert.equal(by.style!.invoke, "model");
+  assert.equal(by.style!.description, "House style. When to use: writing anything");
+  assert.equal(by.weather!.invoke, "person");
+  assert.equal(by.weather!.label, "Weather");
+  assert.equal(by.plain!.invoke, "both");
+  const note = skillsNote(skills);
+  assert.match(note, /- style:/);
+  assert.match(note, /- plain:/);
+  assert.doesNotMatch(note, /- deploy:|- weather:/, "a person-only skill is never in the model's list");
+  assert.deepEqual(skills.filter(personSkill).map((k) => k.name), ["deploy", "plain", "weather"], "a model-only skill is not the person's to type");
+  // A policy past koder's old 8,000-character window is still read, up to the runner's 64 KiB.
+  const far = repo({
+    ".agents/skills/late/SKILL.md": "---\nname: late\ndescription: Late policy.\n---\nx\n",
+    ".agents/skills/late/agents/openai.yaml": `${"# pad\n".repeat(3000)}policy:\n  allow_implicit_invocation: false\n`,
+  });
+  assert.equal(folderSkills(far).find((k) => k.name === "late")!.invoke, "person");
 });
 
 test("the folder's own commands: .claude/commands/<name>.md, a subfolder as <folder>:<name>; $ARGUMENTS and $1 filled once, what was typed never read as a placeholder", () => {

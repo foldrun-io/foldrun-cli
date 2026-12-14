@@ -35,7 +35,7 @@ import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, 
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
-import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
+import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, personSkill, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
@@ -31001,7 +31001,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const builtIn = new Set(CODE_COMMANDS.map(([n]) => String(n).split(" ")[0]));
   const readOwn = () => {
     own.commands = folderCommands(dir).filter((x) => !builtIn.has(`/${x.name}`));
-    own.skills = folderSkills(dir).filter((x) => !builtIn.has(`/${x.name}`) && !own.commands.some((k) => k.name === x.name));
+    // A skill only the model may start (`user-invocable: false`) is not a
+    // person's to type (FOL-799).
+    own.skills = folderSkills(dir).filter((x) => personSkill(x) && !builtIn.has(`/${x.name}`) && !own.commands.some((k) => k.name === x.name));
   };
   readOwn();
   /** What "/" offers: foldrun code's commands, then the folder's commands and skills.
@@ -31009,7 +31011,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const suggestions = () => [
     ...CODE_COMMANDS.map(([n, d]) => ({ name: String(n).split(" ")[0], hint: String(n).split(" ").slice(1).join(" "), desc: String(d) })),
     ...own.commands.map((x) => ({ name: `/${x.name}`, hint: x.hint, desc: plainText(x.description || `this folder's command (${x.file})`), kind: "command" })),
-    ...own.skills.map((x) => ({ name: `/${x.name}`, hint: "[what to do]", desc: plainText(x.description || `this folder's skill (${x.file})`), kind: "skill" })),
+    ...own.skills.map((x) => ({ name: `/${x.name}`, hint: x.hint || "[what to do]", desc: plainText(x.description || `this folder's skill (${x.file})`), kind: "skill" })),
   ];
   const prompt = { history: readHistory(historyFile), files: folderFiles(dir), slash: suggestions() };
   const completer = codeCompleter(() => prompt.files, () => [...own.commands, ...own.skills].map((x) => `/${x.name}`));
