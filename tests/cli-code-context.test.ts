@@ -625,7 +625,7 @@ test("on a terminal: /setup skills import claude:<name> shows the review, asks, 
   const claude = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-claude-"));
   fs.mkdirSync(path.join(claude, "skills", "pdf-tidy"), { recursive: true });
   fs.writeFileSync(path.join(claude, "skills", "pdf-tidy", "SKILL.md"), "---\nname: pdf-tidy\ndescription: Tidies PDFs\n---\n\nTidy it.\n");
-  const review = { kind: "skill", name: "pdf-tidy", source: "claude", findings: [{ rule: "skill/network", level: "confirm", file: "SKILL.md", message: "calls api.example.com" }], conversion: [], files: [{ path: "SKILL.md", bytes: 50 }], digest: "d-9", planDigest: "p-9", plan: { add: ["skills/pdf-tidy/SKILL.md"], overwrite: [] }, blocking: false };
+  const review = { kind: "skill", name: "pdf-tidy", source: "claude", findings: [{ rule: "skill/network", level: "confirm", file: "SKILL.md", message: "calls api.example.com" }], conversion: [], files: [{ path: "SKILL.md", bytes: 50 }], digest: "d-9", planDigest: "p-9", plan: { add: ["skills/pdf-tidy/SKILL.md"], overwrite: [] }, blocking: false, installable: true };
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
