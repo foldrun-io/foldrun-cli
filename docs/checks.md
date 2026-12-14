@@ -583,8 +583,9 @@ hidden Unicode (`content/hidden-unicode`) or `curl | sh`
 (`supply-chain/pipe-to-shell`, except a sentence warning against it), and
 asks about override phrases (`content/injection-phrase`), a file it leaves
 out, a Claude plugin folder it cannot bring, and a skill with no
-description. To accept a finding in your own skill, put
-`<!-- foldrun-ignore <rule>: <reason> -->` on the line before.
+description. In `foldrun check`, `<!-- foldrun-ignore <rule>: <reason> -->` on the line
+before accepts a finding in your own skill; an import never reads it, so a
+blocking finding there is fixed in the skill, not ignored.
 
 ### config/misplaced
 
