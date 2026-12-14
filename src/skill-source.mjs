@@ -192,10 +192,11 @@ export function namesLookLikeSkill(entries) {
   // one top folder (Codex) — not beside a skill's folder in another.
   const tops = new Set(names.map((p) => p.split("/")[0]));
   if (names.includes("foldrun-package.json") || (tops.size === 1 && names.some((p) => /^[^/]+\/foldrun-package\.json$/.test(p)))) return false;
-  if (names.some((p) => /^[^/]+\/SKILL\.md$/.test(p))) return true;
+  // Any casing of SKILL.md (a skill written on a case-blind disk): refused here rather than sent as a package (Codex).
+  if (names.some((p) => /^[^/]+\/skill\.md$/i.test(p))) return true;
   // A skill deeper down with a .env anywhere (Codex): sent as a package, the .env would leave this computer before
   // any review. A hand-zipped project with skills/<n>/SKILL.md and no .env is still a package.
-  return names.some((p) => /(^|\/)SKILL\.md$/.test(p)) && names.some((p) => DOTENV.test(p));
+  return names.some((p) => /(^|\/)skill\.md$/i.test(p)) && names.some((p) => DOTENV.test(p));
 }
 
 /**
@@ -495,10 +496,13 @@ async function sourceOf(spec, o) {
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
     // Unlisted and naming a SKILL.md: perhaps a skill this cannot look inside — not sent unseen.
-    if (!read && !isSkill && bytes.includes("SKILL.md")) throw new Error(unreadable(spec));
+    if (!read && !isSkill && /skill\.md/i.test(bytes.toString("latin1"))) throw new Error(unreadable(spec));
     // The bytes read are the ones classified: a file cut short or rewritten while it was read is refused.
-    const again = skillFile || namesHoldSkill(zipEntryNames(bytes) ?? []);
-    if (!isSkill && namesLookLikeSkill(zipEntryNames(bytes) ?? [])) throw new Error(ambiguous(spec));
+    // Their own list, read once; one that cannot be read now and could before is a change (Codex).
+    const now = zipEntryNames(bytes);
+    if (read && !now) throw new Error(`${spec} changed while it was read — run the import again`);
+    const again = skillFile || namesHoldSkill(now ?? []);
+    if (!isSkill && namesLookLikeSkill(now ?? [])) throw new Error(ambiguous(spec));
     if (bytes.length !== size || again !== isSkill) throw new Error(`${spec} changed while it was read — run the import again`);
     return isSkill ? { kind: "archive", file: abs, label: spec, bytes } : { kind: "package", file: abs, bytes };
   } finally {
@@ -540,9 +544,11 @@ function linkedPackage(raw, spec, why, o) {
     if (o.skillOnly) return { kind: "package", file: raw, bytes: null };
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
-    if (!read && bytes.includes("SKILL.md")) throw new Error(unreadable(spec));
-    if (namesLookLikeSkill(zipEntryNames(bytes) ?? [])) throw new Error(ambiguous(spec));
-    if (bytes.length !== size || namesHoldSkill(zipEntryNames(bytes) ?? [])) throw new Error(`${spec} changed while it was read — run the import again`);
+    if (!read && /skill\.md/i.test(bytes.toString("latin1"))) throw new Error(unreadable(spec));
+    const now = zipEntryNames(bytes);
+    if (read && !now) throw new Error(`${spec} changed while it was read — run the import again`);
+    if (namesLookLikeSkill(now ?? [])) throw new Error(ambiguous(spec));
+    if (bytes.length !== size || namesHoldSkill(now ?? [])) throw new Error(`${spec} changed while it was read — run the import again`);
     return { kind: "package", file: raw, bytes };
   } finally {
     fs.closeSync(fd);
