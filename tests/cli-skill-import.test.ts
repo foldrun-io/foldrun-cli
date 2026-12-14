@@ -345,6 +345,13 @@ test("codex:<name> takes the first real skill folder of that name, as the list d
   fs.symlinkSync(path.join(h, ".claude"), path.join(h3, ".claude"));
   assert.deepEqual(listSkillHome("claude", env(h3), h3), []);
   await assert.rejects(skillSource("claude:notes", { env: env(h3), home: h3 }), /or the folder it is in is a link/);
+  // $CLAUDE_CONFIG_DIR outside the home folder, under a link: never read through.
+  const far = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-skill-far-"));
+  fs.symlinkSync(path.join(h, ".claude"), path.join(far, "cfg-link"));
+  assert.deepEqual(listSkillHome("claude", { CLAUDE_CONFIG_DIR: path.join(far, "cfg-link") }, h2), []);
+  fs.mkdirSync(path.join(far, "real"));
+  fs.symlinkSync(far, path.join(far, "real", "up"));
+  assert.deepEqual(listSkillHome("claude", { CLAUDE_CONFIG_DIR: path.join(far, "real", "up", "cfg-link") }, h2), []);
   // A link further up, under the home folder: $CODEX_HOME at ~/dots/codex where ~/dots is a link.
   const h4 = fs.mkdtempSync(path.join(tmp, "home-"));
   fs.symlinkSync(h, path.join(h4, "dots"));

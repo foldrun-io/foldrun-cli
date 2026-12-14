@@ -147,8 +147,7 @@ function rootState(root, home = os.homedir()) {
   if (!st.isDirectory() || !up.isDirectory()) return null;
   // Every folder between the home folder (or, for a configured folder elsewhere, the folder it is in) and the
   // skills folder is a real one: the real path is the path as written below that base.
-  const base = root.startsWith(home + path.sep) ? home : path.dirname(path.dirname(root));
-  return linkBelow(base, root) ? "link" : "ok";
+  return (root.startsWith(home + path.sep) ? linkBelow(home, root) : linkAnywhere(root)) ? "link" : "ok";
 }
 
 /** The names in a .zip, read from its central directory alone — nothing is

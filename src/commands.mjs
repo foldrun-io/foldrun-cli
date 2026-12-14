@@ -18611,7 +18611,13 @@ async function importSkillCmd(src, flags, layout) {
   const url = platformFor(flags, "import");
   /** @type {{ ws: string } | { library: true }} */
   const where = flags.library === true ? { library: true } : { ws: platformWorkspace(flags, layout, "import") };
-  return skillImportRun(url, flags, where, src, { asks: (q) => confirmed(flags, "import", q) });
+  return skillImportRun(url, flags, where, src, {
+    // The review and the question must be seen: with output going elsewhere, only --yes installs.
+    asks: (q) => {
+      if (flags.yes !== true && !process.stdout.isTTY) throw new Error("import needs a person — the review is not going to a terminal, so pass --yes to mean it (or --dry-run, --json)");
+      return confirmed(flags, "import", q);
+    },
+  });
 }
 
 /**
@@ -34275,7 +34281,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const opts = {};
       /** @type {string[]} */
       const left = [];
-      for (let i = 0; i < words.length; i++) {
+      // The source first, as typed (a folder may be called "library"); the options after it.
+      if (words.length) left.push(/** @type {string} */ (words[0]));
+      for (let i = 1; i < words.length; i++) {
         const w = /** @type {string} */ (words[i]);
         const k = w.replace(/^--/, "").toLowerCase();
         if (k === "library") opts.library = true;
@@ -34319,7 +34327,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         if (noDestination()) continue;
         // Installing is asked: with no terminal to ask on, nothing is read as an answer (a script: foldrun import --yes).
-        if (!process.stdin.isTTY) {
+        if (!process.stdin.isTTY || !process.stdout.isTTY) {
           say("installing a skill is asked, and there is no terminal to ask on — `foldrun import <source> --yes` (or --dry-run) in a script");
           continue;
         }
