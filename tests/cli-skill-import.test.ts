@@ -98,6 +98,8 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   await assert.rejects(skillSource(path.join(claude, "empty"), o), /has no SKILL\.md/);
   const file = path.join(tmp, "x.skill");
   fs.writeFileSync(file, "PK");
+  await assert.rejects(skillSource(file, o), /not a zip whose list of files can be read here/);
+  fs.writeFileSync(file, (await import("@foldrun/core") as unknown as { zip: (e: Array<{ path: string; data: Buffer }>) => Buffer }).zip([{ path: "SKILL.md", data: Buffer.from("x") }]));
   assert.equal((await skillSource(file, o)).kind, "archive");
   // A .zip is a skill by its names, else the package it always was.
   const { zip: makeZip } = (await import("@foldrun/core")) as unknown as { zip: (e: Array<{ path: string; data: Buffer }>) => Buffer };
@@ -111,8 +113,11 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   assert.equal(await kindOf([["project/foldrun-package.json", "{}"], ["project/SKILL.md", "x"]]), "package");
   // Its kind is told by its names alone: a file past the skill limits keeps it a skill, refused by the skill review.
   assert.equal(await kindOf([["SKILL.md", "x"], ["scripts/big.bin", Buffer.alloc(6 * 1024 * 1024)]]), "archive");
+  // Not a zip this can read the list of: a package as it always was, unless it names a SKILL.md (then not sent unseen).
   fs.writeFileSync(zip, "PK not a zip");
   assert.equal((await skillSource(zip, o)).kind, "package");
+  fs.writeFileSync(zip, "PK unlisted SKILL.md .env");
+  await assert.rejects(skillSource(zip, o), /not a zip whose list of files can be read here/);
   // What is classified is what is sent: the bytes are read once.
   fs.writeFileSync(zip, makeZip([{ path: "SKILL.md", data: Buffer.from("x") }]));
   const got = await skillSource(zip, o);

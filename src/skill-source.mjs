@@ -473,7 +473,12 @@ async function sourceOf(spec, o) {
     // Its kind from its directory alone, before its payload is read: a skill is held to the skill limit
     // without reading it; a package (which may be larger) is read whole, as it always was. One descriptor
     // throughout, and never past the size it had when opened: what is classified is what is sent.
-    const listed = namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? [];
+    const read = namesOfZip(size, (at, length) => readAt(fd, at, length));
+    // A list of files this cannot read (not a zip, a ZIP64 one): a .skill is refused; anything else goes on as a
+    // package, as it always did — unless its bytes name a SKILL.md (checked once read, below).
+    if (skillFile && size > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
+    if (!read && skillFile) throw new Error(unreadable(spec));
+    const listed = read ?? [];
     const isSkill = skillFile || namesHoldSkill(listed);
     if (!isSkill && namesLookLikeSkill(listed)) throw new Error(ambiguous(spec));
     if (isSkill && size > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
@@ -482,6 +487,8 @@ async function sourceOf(spec, o) {
     // A package is read whole, as fs.readFileSync did, up to what it would read (2 GB): past that it is refused, not allocated.
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
+    // Unlisted and naming a SKILL.md: perhaps a skill this cannot look inside — not sent unseen.
+    if (!read && !isSkill && bytes.includes("SKILL.md")) throw new Error(unreadable(spec));
     // The bytes read are the ones classified: a file cut short or rewritten while it was read is refused.
     const again = skillFile || namesHoldSkill(zipEntryNames(bytes) ?? []);
     if (bytes.length !== size || again !== isSkill) throw new Error(`${spec} changed while it was read — run the import again`);
@@ -490,6 +497,9 @@ async function sourceOf(spec, o) {
     fs.closeSync(fd);
   }
 }
+
+/** @param {string} spec */
+const unreadable = (spec) => `${spec} is not a zip whose list of files can be read here — nothing was sent (a package comes from \`foldrun export\`; a skill is a folder, a .skill or a .zip of one)`;
 
 /** @param {string} spec */
 const ambiguous = (spec) => `${spec} holds a skill's folder with other files beside it, and no package manifest — nothing was sent; zip the skill's folder alone (or import the folder)`;
@@ -514,12 +524,15 @@ function linkedPackage(raw, spec, why, o) {
     if (st.isDirectory()) throw new Error(why);
     if (!st.isFile()) throw new Error(`${spec} is not a file or a folder`);
     const size = st.size;
-    const listed = namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? [];
+    const read = namesOfZip(size, (at, length) => readAt(fd, at, length));
+    if (!read && /\.skill$/i.test(raw)) throw new Error(why);
+    const listed = read ?? [];
     if (/\.skill$/i.test(raw) || namesHoldSkill(listed)) throw new Error(why);
     if (namesLookLikeSkill(listed)) throw new Error(ambiguous(spec));
     if (o.skillOnly) return { kind: "package", file: raw, bytes: null };
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
+    if (!read && bytes.includes("SKILL.md")) throw new Error(unreadable(spec));
     if (bytes.length !== size || namesHoldSkill(zipEntryNames(bytes) ?? [])) throw new Error(`${spec} changed while it was read — run the import again`);
     return { kind: "package", file: raw, bytes };
   } finally {
