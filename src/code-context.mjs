@@ -260,7 +260,7 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
       // so is every skill with a header when the reader cannot load (FOL-799).
       const sf = skillFields();
       const front = sf ? sf.readSkillFront(text) : null;
-      if (front ? front.cut || front.failed : /^\uFEFF?---/.test(text)) continue;
+      if (front ? front.cut || front.failed : /^\uFEFF?---/.test(text) || fs.existsSync(path.join(path.dirname(file), "agents", "openai.yaml"))) continue;
       const yaml = front?.data ?? {};
       const name = String(data.name || e.name).toLowerCase().replace(/\s+/g, "-");
       if (!NAME.test(name) || found.has(name)) continue;

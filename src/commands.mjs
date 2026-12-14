@@ -34141,7 +34141,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const cmd = beside ? undefined : own.commands.find((x) => `/${x.name}` === name);
       // Who may start it is read again now: the file may have changed since the list was made (FOL-799).
       const listed = cmd || beside ? null : own.skills.find((x) => `/${x.name}` === name);
-      const skill = listed && folderSkills(dir).some((x) => x.name === listed.name && personSkill(x)) ? listed : null;
+      const skill = listed ? (folderSkills(dir).find((x) => x.name === listed.name && personSkill(x)) ?? null) : null;
       const file = cmd ?? skill;
       if (file) {
         const read = readBody(dir, file.file);
