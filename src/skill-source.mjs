@@ -172,6 +172,12 @@ function namesHoldManifest(names) {
 /** The folders core's package reader never takes for a wrapper (readPackage): a SKILL.md alone in one is a package's. */
 const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state"];
 
+/** A project's own files at the top of a zip: what a hand-zipped project holds and a skill never does.
+ *  @param {string[]} names */
+function namesHoldProject(names) {
+  return names.some((p) => p === "AGENTS.md" || /^(agents|flows|evals|workspaces)\//.test(p));
+}
+
 /** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
 const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state", "library", "workspaces"];
 
@@ -189,7 +195,9 @@ export function namesHoldSkill(entries) {
     .map((p) => p.split("/").filter((x) => x !== "" && x !== ".").join("/"))
     .filter(Boolean);
   if (!names.length || namesHoldManifest(names)) return false;
-  if (names.includes("SKILL.md")) return true;
+  // SKILL.md at the top beside a project's own files (AGENTS.md, agents/, flows/ …): which is meant cannot be
+  // told, so it is neither (namesLookLikeSkill refuses it and asks) (Codex).
+  if (names.includes("SKILL.md")) return !namesHoldProject(names);
   const tops = new Set(names.map((p) => (p.includes("/") ? p.split("/")[0] : "")));
   const [top] = [...tops];
   // A package zipped by hand inside one folder keeps its manifest there: still a package.
@@ -209,7 +217,7 @@ export function namesLookLikeSkill(entries) {
     .filter((p) => p && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p));
   // A manifest makes it a package only where core's package reader finds one (Codex).
   if (namesHoldManifest(names)) return false;
-  // A skill.md at the top in another casing: not a skill as written, and not to be sent as a package either.
+  // A skill.md at the top in another casing, or SKILL.md beside a project's files: not to be sent as a package.
   if (names.some((p) => /^skill\.md$/i.test(p))) return true;
   // Any casing of SKILL.md (a skill written on a case-blind disk): refused here rather than sent as a package (Codex).
   // Not in a project's own folder (knowledge/SKILL.md is a document there, and a package reads it as one).
@@ -515,6 +523,7 @@ async function sourceOf(spec, o) {
     const listed = read ?? [];
     const isSkill = skillFile || namesHoldSkill(listed);
     if (!isSkill && namesLookLikeSkill(listed)) throw new Error(ambiguous(spec));
+    if (!isSkill) refusePackageNames(spec, listed);
     if (isSkill && size > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
     // Where only a skill is wanted (koder's /setup skills import), a package is said without reading it.
     if (!isSkill && o.skillOnly) return { kind: "package", file: abs, bytes: null };
@@ -528,6 +537,7 @@ async function sourceOf(spec, o) {
     if (read && !now) throw new Error(`${spec} changed while it was read — run the import again`);
     const again = skillFile || namesHoldSkill(now ?? []);
     if (!isSkill && namesLookLikeSkill(now ?? [])) throw new Error(ambiguous(spec));
+    if (!isSkill) refusePackageNames(spec, now ?? []);
     if (bytes.length !== size || again !== isSkill) throw new Error(`${spec} changed while it was read — run the import again`);
     return isSkill ? { kind: "archive", file: abs, label: spec, bytes } : { kind: "package", file: abs, bytes };
   } finally {
@@ -535,11 +545,22 @@ async function sourceOf(spec, o) {
   }
 }
 
+/** What a zip sent as a package must not hold: a .env (it may hold secrets) or a repository's own folder (its
+ *  history and settings). A `foldrun export` holds neither; one that does is refused before anything leaves (Codex).
+ *  @param {string} spec @param {Array<{ path: string }>} entries */
+function refusePackageNames(spec, entries) {
+  const names = entries.filter((e) => !e.path.endsWith("/")).map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"));
+  const env = names.find((p) => DOTENV.test(p));
+  if (env) throw new Error(`${spec} holds ${oneLine(env)} — an .env file may hold secrets, and nothing that holds one is sent; take it out (values go in the vault: foldrun secrets set NAME)`);
+  const git = names.find((p) => p.split("/").some((c) => c.toLowerCase() === ".git"));
+  if (git) throw new Error(`${spec} holds a .git folder (a repository's history and settings) — nothing was sent; zip it without it`);
+}
+
 /** @param {string} spec */
 const unreadable = (spec) => `${spec} is not a zip whose list of files can be read here — nothing was sent (a package comes from \`foldrun export\`; a skill is a folder, a .skill or a .zip of one)`;
 
 /** @param {string} spec */
-const ambiguous = (spec) => `${spec} holds a skill's folder with other files beside it, and no package manifest — nothing was sent; zip the skill's folder alone (or import the folder)`;
+const ambiguous = (spec) => `${spec} holds a skill (a SKILL.md) beside other files, and no package manifest, so whether it is a skill or a project cannot be told — nothing was sent; zip the skill's folder alone (or import the folder), or zip the project without the SKILL.md`;
 
 /**
  * A path that reaches through a link: read as the system follows it, for a package only (as `foldrun import`
@@ -567,12 +588,14 @@ function linkedPackage(raw, spec, why, o) {
     const listed = read ?? [];
     if (/\.skill$/i.test(raw) || namesHoldSkill(listed)) throw new Error(why);
     if (namesLookLikeSkill(listed)) throw new Error(ambiguous(spec));
+    refusePackageNames(spec, listed);
     if (o.skillOnly) return { kind: "package", file: raw, bytes: null };
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
     const now = zipEntryNames(bytes);
     if (read && !now) throw new Error(`${spec} changed while it was read — run the import again`);
     if (namesLookLikeSkill(now ?? [])) throw new Error(ambiguous(spec));
+    refusePackageNames(spec, now ?? []);
     if (bytes.length !== size || namesHoldSkill(now ?? [])) throw new Error(`${spec} changed while it was read — run the import again`);
     return { kind: "package", file: raw, bytes };
   } finally {

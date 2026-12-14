@@ -116,6 +116,9 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   // Its kind is told by its names alone: a file past the skill limits keeps it a skill, refused by the skill review.
   assert.equal(await kindOf([["SKILL.md", "x"], ["scripts/big.bin", Buffer.alloc(6 * 1024 * 1024)]]), "archive");
   // Not a zip this can read the list of: never sent unseen, a package or not (Codex).
+  // Sent as a package, nothing that holds a .git folder or a .env leaves (Codex).
+  await assert.rejects(kindOf([["repo/.git/config", "x"], ["repo/my-skill/SKILL.md", "x"]]), /\.git folder/);
+  await assert.rejects(kindOf([["agents/a/agent.md", "x"], ["agents/a/prod.env", "K=1"]]), /an \.env file may hold secrets/);
   fs.writeFileSync(zip, "PK not a zip");
   await assert.rejects(skillSource(zip, o), /not a zip whose list of files can be read here/);
   fs.writeFileSync(zip, "PK unlisted SKILL.md .env");
@@ -603,7 +606,7 @@ test("an .env file left out is said, on stderr with --json; an archive holding o
   const m = await run(s1.url, h, "import", mixed, "--to", "desk", "--dry-run");
   s1.close();
   assert.notEqual(m.code, 0);
-  assert.match(m.out, /holds a skill's folder with other files beside it/);
+  assert.match(m.out, /holds a skill \(a SKILL.md\) beside other files/);
   assert.equal(s1.seen.length, 0);
   // A name ending in a backslash is a file to core's reader, so it is checked as one.
   await assert.rejects(skillBytes({ kind: "archive", bytes: mk([{ path: "SKILL.md", data: Buffer.from("x") }, { path: ".env\\", data: Buffer.from("K=v") }]) }), /an \.env file may hold secrets/);
@@ -669,6 +672,9 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesLookLikeSkill(e("AGENTS.md", "knowledge/SKILL.md")), false);
   assert.equal(namesHoldSkill(e("knowledge/SKILL.md")), false);
   assert.equal(namesHoldSkill(e("library/SKILL.md")), true);
+  assert.equal(namesHoldSkill(e("SKILL.md", "scripts/run.sh", "references/a.md")), true);
+  assert.equal(namesHoldSkill(e("SKILL.md", "AGENTS.md", "agents/w/agent.md")), false);
+  assert.equal(namesLookLikeSkill(e("SKILL.md", "AGENTS.md", "agents/w/agent.md")), true);
 });
 
 test("a zip's list is read only from an end record that fits it: one inside a comment is not taken (Codex)", async () => {
