@@ -35,7 +35,7 @@ import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, 
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
-import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
+import { folderInstructions, folderSkills, folderCommands, readBody, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
@@ -28369,6 +28369,16 @@ async function codeLocalTurn(s, text) {
       }
       // Stopped at the limit (FOL-600): nothing of that step runs.
       if (loopStopped && !child) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: /** @type {const} */ (true) });
+      // A turn a skill started, with tools it turns off (disallowed-tools, FOL-799): refused before any allow path.
+      // Work handed elsewhere (a sub-agent, which may go to the cloud; a cloud job) cannot keep to the limit: refused too (Codex).
+      {
+        const lim = /** @type {any} */ (s).skillLimit;
+        // A wait on cloud jobs already running starts nothing: allowed, unless the skill turns that tool off itself.
+        const waitOnly = name === CLOUD_AGENTS_TOOL && input && typeof input === "object" && "wait" in input && !("tasks" in input) && !("task" in input);
+        if (skillLimitsOn(lim) && (name === AGENT_TOOL || (name === CLOUD_AGENTS_TOOL && !waitOnly))) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn follows a skill that turns tools off; work handed to a sub-agent or a cloud job could not keep to that. Do it in this turn." });
+        const no = skillTurnRefusal(lim, name, input);
+        if (no) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${no}. Do the skill's work without it.` });
+      }
       return canUseToolPast(name, input, opts, child, readsOnly);
     };
     /**
@@ -28877,6 +28887,8 @@ async function codeLocalTurn(s, text) {
         return { text: `The sub-agent ${def.name} was not started: ${why} Do the job another way, or tell the person.`, isError: true };
       };
       if (s.planOnly) return notStarted("this is a plan-only turn, and it works on a copy of the folder whose changes come back to be put in.");
+      // Its own process cannot keep to the tools this turn's skill turns off (disallowed-tools, FOL-799, Codex).
+      if (skillLimitsOn(/** @type {any} */ (s).skillLimit)) return notStarted("this turn follows a skill that turns tools off, which a sub-agent in its own sandbox cannot keep to — do the job in this turn.");
       if (down) return notStarted(`it says sandbox: own, and the sandbox on this computer did not start (${plainText(down.refused)}) — it is never run without one.`);
       if (!walls) return notStarted("it says sandbox: own, and the sandbox on this computer is off (/permissions sandbox) — it is never run without one.");
       if (def.mcp?.length) return notStarted("it says sandbox: own and names MCP servers of its own, which do not run in its sandbox yet.");
@@ -29438,7 +29450,9 @@ async function codeLocalTurn(s, text) {
     // A /plan turn sends nothing anywhere: no search or fetch, which run on foldrun's servers before anyone could be asked
     // (Codex) — only foldrun's own docs, held to library foldrun by the gateway (FOL-628).
     // Without the sandbox (FOL-616, Codex) only the gateway's reading tools go: server tools never pass canUseTool.
-    const serverTools = (await serverToolsAsked).filter((t) => !down || WALLS_DOWN_SERVER_TOOLS.has(t.name));
+    // A turn a skill started (FOL-799): a server tool it turns off is gone before the prompt is written from this list (Codex).
+    const skillOff = skillLimitsOn(/** @type {any} */ (s).skillLimit) && !idle ? (/** @type {string} */ n) => skillTurnRefusal({ tools: /** @type {any} */ (s).skillLimit.tools, patterns: [] }, n, {}) !== null : () => false;
+    const serverTools = (await serverToolsAsked).filter((t) => (!down || WALLS_DOWN_SERVER_TOOLS.has(t.name)) && !skillOff(t.name));
     const queryArgs = ({
           prompt: text,
           options: {
@@ -29640,6 +29654,19 @@ async function codeLocalTurn(s, text) {
             ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
           },
         });
+    // A turn a skill started (FOL-799): the tools it turns off whole are not offered at all — server tools included,
+    // which never pass canUseTool.
+    {
+      const limit = /** @type {any} */ (s).skillLimit;
+      if (skillLimitsOn(limit) && !idle) {
+        // Whole tools only, as core reads them (an MCP server's every tool included); a tool limited by command pattern stays offered.
+        const off = (/** @type {string} */ name) => skillTurnRefusal({ tools: limit.tools, patterns: [] }, name, {}) !== null;
+        const o = /** @type {any} */ (queryArgs.options);
+        o.tools = o.tools.filter((/** @type {string} */ t) => !off(t));
+        o.extraTools = o.extraTools.filter((/** @type {any} */ t) => !off(t.name));
+        if (Array.isArray(o.serverTools)) o.serverTools = o.serverTools.filter((/** @type {any} */ t) => !off(t.name));
+      }
+    }
     // What this request offers ahead of the conversation: the tools, their descriptions and the server tools. The
     // cache of the last turn holds that prefix; the idle summary must offer exactly the same, or skip.
     toolsOptsNow = { tools: queryArgs.options.tools, extraTools: queryArgs.options.extraTools, serverTools: queryArgs.options.serverTools, systemPrompt: queryArgs.options.systemPrompt, systemTail: queryArgs.options.systemTail };
@@ -34156,6 +34183,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // top of the folder's upload: checked for secrets like any file that
         // goes up, and — when the file is not part of the upload (ignored by
         // git, or above this folder) — asked first (Codex).
+        // A skill that turns tools off for its turn (disallowed-tools, FOL-799): a cloud turn cannot be narrowed here.
+        // Refused before anything of it is set up to go (Codex).
+        if (!cmd && skill && skillLimits(skill) && s.mode === "cloud") {
+          console.log(`  ${c.red("✗")} ${c.dim(`${plainText(file.file)} turns tools off for its turn (disallowed-tools), which a turn in the cloud cannot do yet — /where local+cloud runs it on this computer`)}\n`);
+          continue;
+        }
         if (s.mode === "cloud") {
           const { uploadSecretFindings } = await import("@foldrun/core/scan");
           const scan = uploadSecretFindings([{ path: file.file, content: body }]);
@@ -34168,10 +34201,23 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.cloudExtra = { file: file.file, rel: uploadPathOf(dir, file.file), lines: body.split("\n").length };
         }
         // The prompt the command or skill sends is a prompt like any other: your UserPromptSubmit hooks see it first (Codex).
-        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {{ name: string, file: string }} */ (skill), body, rest);
+        // In the cloud the folders are the uploaded copy's, named from its top; a skill outside the copy has none there.
+        // In the cloud: this computer cannot be sure the skill's folder went up with the copy, so
+        // ${CLAUDE_SKILL_DIR} is left as written there rather than naming a path that may not exist (Codex).
+        const skillAt = /** @type {any} */ (skill) && s.mode === "cloud" ? { ...skill, dir: undefined } : skill;
+        // What follows the name as typed (an escaped last space is part of it), when it is the same words.
+        const rawTail = COMMAND_LINE.exec(line)?.[2] ?? "";
+        const skillArgs = rawTail.trim() === rest ? rawTail.replace(/^\s+/, "") : rest;
+        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skillAt), body, skillArgs, { ...(s.mode === "cloud" ? { projectDir: "." } : { projectDir: dir }), ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
         const cmdHookAdded = s.mode !== "local" ? "" : await promptHooks(s, message, say);
         if (cmdHookAdded === null) continue;
-        await runTurn(s.mode, withHookContext(message, cmdHookAdded), line);
+        // For this turn only: the tools the skill turns off are not offered, and a call of one is refused.
+        if (!cmd && skill && skillLimits(skill)) /** @type {any} */ (s).skillLimit = /** @type {any} */ (skill).limit;
+        try {
+          await runTurn(s.mode, withHookContext(message, cmdHookAdded), line);
+        } finally {
+          delete (/** @type {any} */ (s).skillLimit);
+        }
         continue;
       }
       const near = slashMatches(name, prompt.slash).slice(0, 3).map((x) => x.name);

@@ -211,7 +211,7 @@ function entries(/** @type {string} */ folder) {
  * policy); `hint` is Claude Code's `argument-hint` (FOL-799).
  * @returns {Array<SkillEntry>}
  */
-/** @typedef {{ name: string, description: string, file: string, invoke: import("@foldrun/core/skill-fields").SkillInvoke, hint?: string, label?: string }} SkillEntry */
+/** @typedef {{ name: string, description: string, file: string, invoke: import("@foldrun/core/skill-fields").SkillInvoke, hint?: string, label?: string, args?: string[], limit?: import("@foldrun/core/skill-fields").SkillToolLimit, dir?: string }} SkillEntry */
 
 /** Every folder a skill of `dir` may sit in, nearest last. */
 function skillRoots(/** @type {string[]} */ folders) {
@@ -287,6 +287,10 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
         // list to YAML: shown as written; a quoted one with a comment, as its value.
         ...(typeof yaml["argument-hint"] === "string" && yaml["argument-hint"].trim() ? { hint: oneLine(yaml["argument-hint"], 60) } : Array.isArray(yaml["argument-hint"]) && data["argument-hint"] ? { hint: oneLine(data["argument-hint"], 60) } : {}),
         ...(codex.displayName ? { label: oneLine(codex.displayName, 60) } : {}),
+        // For `/<skill> …` (FOL-799): the names its words take, the tools it turns off for that turn, its folder.
+        args: sf?.skillArgNames ? sf.skillArgNames(yaml) : [],
+        limit: sf?.skillToolLimit ? sf.skillToolLimit(yaml) : { tools: [], patterns: [] },
+        dir: path.dirname(file),
       });
     }
   }
@@ -365,8 +369,30 @@ export const modelSkill = (/** @type {{ invoke?: string }} */ k) => modelMay(k.i
 export const personSkill = (/** @type {{ invoke?: string }} */ k) => personMay(k.invoke);
 
 /** A skill as the message that uses it. */
-export function skillMessage(/** @type {{ name: string, file: string }} */ skill, /** @type {string} */ body, /** @type {string} */ args) {
+export function skillMessage(/** @type {{ name: string, file: string, args?: string[], dir?: string }} */ skill, /** @type {string} */ body, /** @type {string} */ args, /** @type {{ projectDir?: string, sessionId?: string, effort?: string }} */ ctx = {}) {
+  const sf = skillFields();
+  // What follows `/<skill>` filled in as Claude Code fills it ($ARGUMENTS, $0, $name, ${CLAUDE_SKILL_DIR}), and
+  // added as `ARGUMENTS: …` when nothing in the skill takes it (FOL-799).
+  if (sf?.expandSkillBody) {
+    const filled = sf.expandSkillBody(body, args, { names: skill.args ?? [], ...(skill.dir ? { skillDir: skill.dir } : {}), ...(ctx.projectDir ? { projectDir: ctx.projectDir } : {}), ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}), ...(ctx.effort ? { effort: ctx.effort } : {}) });
+    return [`Use this folder's skill "${skill.name}" (${skill.file}) — follow it exactly:`, "", filled, ...(args.trim() ? [] : ["", "Do what the skill is for now."])].join("\n");
+  }
   return [`Use this folder's skill "${skill.name}" (${skill.file}) — follow it exactly:`, "", body, "", args.trim() ? `What to do with it: ${args.trim()}` : "Do what the skill is for now."].join("\n");
+}
+
+/** Whether a skill turns any tool off for the turn it starts (`disallowed-tools`). */
+export const skillLimitsOn = (/** @type {{ tools: string[], patterns: unknown[] } | undefined} */ limit) => Boolean(limit && (limit.tools.length || limit.patterns.length));
+export const skillLimits = (/** @type {{ limit?: { tools: string[], patterns: unknown[] } }} */ k) => skillLimitsOn(k.limit);
+
+/** Why a call is refused in a turn a skill started, or null (core's reading of `disallowed-tools`). */
+export function skillTurnRefusal(/** @type {any} */ limit, /** @type {string} */ name, /** @type {Record<string, unknown>} */ input) {
+  if (!limit) return null;
+  const sf = skillFields();
+  // The limit was read by core; without it now, nothing is let through that the limit names.
+  const named = (/** @type {string} */ n) => limit.tools.includes(n) || limit.patterns.some((/** @type {{ tool: string }} */ p) => p.tool === n);
+  if (!sf?.skillToolRefusal) return named(name) || (name === "bash_outside" && named("Bash")) ? "the skill this turn follows turns this tool off (disallowed-tools)" : null;
+  // A command run outside the sandbox (bash_outside) is a Bash command to the skill's limit too (Codex).
+  return sf.skillToolRefusal(limit, name, input) ?? (name === "bash_outside" ? sf.skillToolRefusal(limit, "Bash", input) : null);
 }
 
 /** The skills, as the list the agent is given: a name, when to use it, where to read it. */

@@ -535,14 +535,19 @@ the flow, and the trigger gate refuses its deliveries. See
 ### skill/portability
 
 *info.* A skill written for Claude Code sets a field foldrun does not act on
-in a skill: `model`, `effort`, `context`, `agent`, `background`, `hooks`,
-`paths`, `shell`, `arguments`, `allowed-tools` or `disallowed-tools`. The
-skill still loads, and the note says what to do instead. `model`, `effort`,
-`hooks`, the tool lists and a forked run (`context`, `agent`, `background`)
-move to the agent (`model:`, `effort:`, `hooks:`, `tools:`,
-`disallowedTools:`, `subagents:`). `arguments`, `shell` and `paths` have no
-equivalent yet: foldrun does not fill `$ARGUMENTS`, does not run a skill's
-`!` command blocks, and loads skills on run tags (`when:`), not on files. See
+in a skill, or acts on only in koder: `model`, `effort`, `context`, `agent`,
+`background`, `hooks`, `paths`, `shell`, `allowed-tools`, `arguments` or
+`disallowed-tools`. The skill still loads, and the note says what to do
+instead. `model`, `effort`, `hooks` and a forked run (`context`, `agent`,
+`background`) move to the agent (`model:`, `effort:`, `hooks:`,
+`subagents:`). `allowed-tools` never pre-approves a tool: a skill may come
+from anywhere, so an agent's tools stay its `tools:`, and koder's questions
+stay `/permissions`. `arguments` and `disallowed-tools` are used when a
+person starts the skill in koder with `/<skill> …`; an agent reads a skill
+itself, with no arguments and no turn of its own to narrow, so for an agent
+they move to `tools:` and `disallowedTools:`. `shell` and `paths` have no
+equivalent: foldrun does not run a skill's `!` command blocks, and loads
+skills on run tags (`when:`), not on files. See
 [Skills](tools#skills--procedure-not-capability).
 
 ### config/misplaced
