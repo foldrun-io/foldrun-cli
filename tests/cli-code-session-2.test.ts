@@ -2094,3 +2094,57 @@ test("/<skill> with arguments and disallowed-tools (FOL-799): the words fill $na
     s.close();
   }
 });
+
+test("-p \"/<skill> …\" is the skill too (FOL-799, found on dev): its words fill it, the tools it turns off are refused; a folder command expands; a limited skill in the cloud is refused", { skip: canSandbox ? false : "needs the sandbox", timeout: 120_000 }, async () => {
+  const d = repo();
+  fs.mkdirSync(path.join(d, ".claude/skills/tidy"), { recursive: true });
+  fs.writeFileSync(path.join(d, ".claude/skills/tidy/SKILL.md"), "---\nname: tidy\ndescription: Tidy up.\narguments: [what]\ndisallowed-tools: [Write, \"Bash(rm *)\"]\n---\nRemove $what now.\n");
+  fs.writeFileSync(path.join(d, "victim.txt"), "v\n");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const asked: any[] = [];
+  const turns = [
+    () => sse([{ type: "tool_use", id: "w1", name: "Write", input: { file_path: "wrote.txt", content: "x" } }]),
+    () => sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "rm -f victim.txt" } }]),
+    () => sse([{ type: "text", text: "Tried." }]),
+  ];
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/sessions/code-skp/messages`]: () => ({ messages: [] }),
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": (b) => {
+      asked.push(JSON.parse(String(b)));
+      return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
+    },
+  });
+  const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
+  const run = (args: string[]) => new Promise<{ code: number, out: string, err: string }>((resolve) => {
+    const child = spawn(process.env.KODER_RUNTIME || process.execPath, [cli, ...args], { env: { ...outerEnv(), FOLDRUN_CODE_SANDBOX: "", FOLDRUN_CODE_RESOURCES: process.env.FOLDRUN_TEST_RESOURCES ?? "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb" }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "", err = "";
+    child.stdout.on("data", (x) => (out += x));
+    child.stderr.on("data", (x) => (err += x));
+    child.on("close", (code) => resolve({ code: code ?? 1, out, err }));
+  });
+  try {
+    const r = await run(["code", d, "-p", "/tidy victim.txt", "--local", "--yes", "--to", "desk", "--context", "code-skp", "--url", s.url, "--token", "k", "--output-format", "json"]);
+    assert.equal(r.code, 0, r.err);
+    // The skill's text went, filled — not the line as typed.
+    const first = JSON.stringify(asked[0].messages.at(-1));
+    assert.match(first, /Remove victim\.txt now\./);
+    assert.doesNotMatch(first, /\/tidy victim/);
+    const names = (asked[0].tools ?? []).map((x: any) => x.name);
+    assert.ok(!names.includes("Write") && names.includes("Bash"), names.join(","));
+    assert.match(JSON.stringify(asked[1].messages.at(-1)), /Tool Write is not enabled|turns Write off/);
+    assert.match(JSON.stringify(asked[2].messages.at(-1)), /turns `Bash\(rm \*\)` off/);
+    assert.ok(fs.existsSync(path.join(d, "victim.txt")), "rm was refused");
+    assert.ok(!fs.existsSync(path.join(d, "wrote.txt")), "Write was refused");
+    // In the cloud a skill that turns tools off is refused, and nothing is started.
+    const c = await run(["code", d, "-p", "/tidy victim.txt", "--cloud", "--yes", "--to", "desk", "--context", "code-skp", "--url", s.url, "--token", "k", "--output-format", "json"]);
+    assert.equal(c.code, 1);
+    assert.match(c.out, /turns tools off for its turn/);
+    assert.equal(asked.length, 3);
+  } finally {
+    s.close();
+  }
+});

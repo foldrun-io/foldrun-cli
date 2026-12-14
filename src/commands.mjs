@@ -30295,6 +30295,43 @@ async function* stdinMessages() {
  *  failure before any turn is a result object too, and the process waits for
  *  every line to be written before it exits (Codex: a 1 MiB result was cut at
  *  64 KiB on a pipe when the bin exited straight after the write). */
+/**
+ * A script's task that starts with `/<name>` (foldrun code -p "/review 42"): the folder's own command, or a
+ * skill a person may start, read and filled exactly as typed at the prompt (FOL-799, found proving it on dev:
+ * -p sent it as plain text, so the model read SKILL.md itself — no arguments filled, no disallowed-tools kept).
+ * null: not one of the folder's own, sent as written. { refuse }: it cannot run as this turn. { message, limit }:
+ * what the turn sends, and the tools its skill turns off for that turn.
+ * @param {string} dir @param {string} task @param {string} mode @param {string | undefined} context
+ * @returns {Promise<null | { refuse: string } | { message: string, limit: any, file: string }>}
+ */
+export async function scriptSlashTurn(dir, task, mode, context) {
+  const slash = COMMAND_LINE.exec(task);
+  if (!slash) return null;
+  const name = String(slash[1]).toLowerCase();
+  const rest = (slash[2] ?? "").trim();
+  const builtIn = new Set(CODE_COMMANDS.map(([n]) => String(n).split(" ")[0]));
+  if (builtIn.has(name)) return null;
+  const commands = folderCommands(dir).filter((x) => !builtIn.has(`/${x.name}`));
+  const cmd = commands.find((x) => `/${x.name}` === name);
+  const skill = cmd ? null : (folderSkills(dir).find((x) => `/${x.name}` === name && personSkill(x) && !commands.some((k) => k.name === x.name)) ?? null);
+  const file = cmd ?? skill;
+  if (!file) return null;
+  const read = readBody(dir, file.file);
+  if (!read.text || read.cut) return { refuse: `${plainText(file.file)} ${read.cut ? "is too long to send as one message (40,000 characters at most)" : "is empty or cannot be read"}` };
+  const limited = !cmd && skill !== null && skillLimits(skill);
+  if (mode !== "local") {
+    if (limited) return { refuse: `${plainText(file.file)} turns tools off for its turn (disallowed-tools), which a turn in the cloud cannot do yet — run it with --local` };
+    const { uploadSecretFindings } = await import("@foldrun/core/scan");
+    const scan = uploadSecretFindings([{ path: file.file, content: read.text }]);
+    if (scan.findings.length || scan.unscanned.length) return { refuse: `${plainText(file.file)} holds what looks like a secret, so its text is not sent to the cloud — run it with --local` };
+  }
+  // What follows the name, as written (an escaped last space is part of it).
+  const tail = (slash[2] ?? "").replace(/^\s+/, "");
+  const at = /** @type {any} */ (skill) && mode !== "local" ? { ...skill, dir: undefined } : skill;
+  const message = cmd ? expandCommand(read.text, rest) : skillMessage(/** @type {any} */ (at), read.text, tail, { projectDir: mode === "local" ? dir : ".", ...(typeof context === "string" ? { sessionId: context } : {}) });
+  return { message, limit: limited ? /** @type {any} */ (skill).limit : null, file: file.file };
+}
+
 async function codeCmd(/** @type {string[]} */ positional, /** @type {Record<string, any>} */ flags, /** @type {any} */ layout) {
   sessionBrand = null;
   koderFrom(flags);
@@ -30875,7 +30912,19 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.turnCarriedStart = [];
           s.turnCarriedMid = [];
           delete s.turnRead;
+          // `/<skill> …` as the task: the skill's text, filled, and its tool limits for this turn (FOL-799).
+          const slashTurn = await scriptSlashTurn(dir, task, "local", s.context);
+          if (slashTurn && "message" in slashTurn) {
+            process.stderr.write(`koder: ${plainText(slashTurn.file)}\n`);
+            if (slashTurn.limit) /** @type {any} */ (s).skillLimit = slashTurn.limit;
+          }
+          const sent = slashTurn && "message" in slashTurn ? slashTurn.message : task;
           try {
+            if (slashTurn && "refuse" in slashTurn) {
+              s.lastTurnWhy = slashTurn.refuse;
+              delete s.turnOk;
+              process.stderr.write(`koder: ${slashTurn.refuse}\n`);
+            } else {
             // What other sessions sent, as a cloud --task turn does: shown, and in the turn only with
             // --include-messages — --yes is never consent to read them, nor to answer them (FOL-495; the round
             // trip found them missing). The answer goes to the script; a send from a script stays refused.
@@ -30888,12 +30937,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
               const endHooks = () => hookStop.abort();
               process.once("SIGINT", endHooks);
               try {
-                const hookAdded = await promptHooks(s, task, toStderr, hookStop.signal);
+                const hookAdded = await promptHooks(s, sent, toStderr, hookStop.signal);
                 if (hookAdded === null || stopped) {
                   delete s.turnOk;
                   s.lastTurnWhy = stopped ? "stopped" : "your UserPromptSubmit hook refused the message";
                 } else {
-                  await codeLocalTurn(s, withHookContext(task, hookAdded));
+                  await codeLocalTurn(s, withHookContext(sent, hookAdded));
                   for (let round = 1; round <= HOOK_STOP_ROUNDS && !stopped && s.turnOk === true && s.turnStopped !== true; round++) {
                     const more = await stopHooks(s, round > 1, toStderr, hookStop.signal);
                     if (!more || stopped) break;
@@ -30911,7 +30960,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
                 process.off("SIGINT", endHooks);
               }
             }
+            }
           } finally {
+            delete (/** @type {any} */ (s).skillLimit);
             process.off("SIGINT", mark);
             // Never sent: offered again. Sent: settled used (the model read them) or freed, with a last try (Codex).
             if (Array.isArray(s.turnPending)) for (const m of s.turnPending) s.shownMessages?.delete(m.id);
@@ -30924,7 +30975,14 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const now = was === null ? null : await folderState(dir);
           applied = was !== null && now !== null ? was !== now : [...s.headless.before].some(([f, d]) => fileDigest(f) !== d) || s.headless.commands === true;
         } else {
-          status = String(await codeTurn(s, [carry, task].filter(Boolean).join("\n\n"), await messagesForTurn(s, false)));
+          const slashTurn = await scriptSlashTurn(dir, task, "cloud", s.context);
+          if (slashTurn && "refuse" in slashTurn) {
+            process.stderr.write(`koder: ${slashTurn.refuse}\n`);
+            if (machine) emit({ type: "result", schema: 1, status: "failed", is_error: true, error: slashTurn.refuse, session_id: s.context, where: "cloud" });
+            code = 1;
+            break;
+          }
+          status = String(await codeTurn(s, [carry, slashTurn ? slashTurn.message : task].filter(Boolean).join("\n\n"), await messagesForTurn(s, false)));
           if ((s.turns ?? 0) > before) s.cloudBriefed = s.context;
           applied = (s.applied?.length ?? 0) > patches;
         }
