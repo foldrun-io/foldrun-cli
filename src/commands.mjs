@@ -16153,9 +16153,13 @@ function platformFailureMeans(name, on, event) {
   const e = /** @type {any} */ (event ?? HOOK_SAMPLE[on] ?? {});
   if (on === "approval.before") return e.decision === "reject" ? "the rejection still stands" : `the ${e.decision === "answer" ? "answer" : "approval"} is refused`;
   if (on === "deploy.before") {
-    const f = e.files ?? {};
-    const mends = [...(f.added ?? []), ...(f.updated ?? []), ...(f.removed ?? [])].some((p) => typeof p === "string" && p.startsWith(`hooks/${name}/`));
-    return mends ? `this deploy changes hooks/${name}/, so it goes ahead` : `nothing is deployed — a deploy that changes hooks/${name}/ goes ahead`;
+    const f = e.files && typeof e.files === "object" ? e.files : {};
+    const list = (x) => (Array.isArray(x) ? x : []);
+    const mends = [...list(f.added), ...list(f.updated), ...list(f.removed)].some((p) => typeof p === "string" && p.startsWith(`hooks/${name}/`));
+    if (mends) return `this deploy changes hooks/${name}/, so it goes ahead`;
+    // The event lists at most 500 paths of each kind; the platform decides on all of them.
+    if (f.truncated === true) return `nothing is deployed, unless a path past the event's list changes hooks/${name}/`;
+    return `nothing is deployed — a deploy that changes hooks/${name}/ goes ahead`;
   }
   if (on === "secret.before") return "the request is refused";
   if (on === "network.before") return "the site is refused";

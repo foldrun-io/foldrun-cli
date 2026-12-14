@@ -270,8 +270,11 @@ test("the platform's hooks: add scaffolds each contract; test runs it in the eng
     const code = fs.readFileSync(path.join(ws, `hooks/${name}/run.mjs`), "utf8");
     assert.match(code, /export default function \(what\)/);
     assert.doesNotMatch(code, /\bstep\b/i, "no 'step' in what a person reads");
-    // The scaffold as written (timeout: 1): a cold engine in a new process answered
-    // in 20–100 ms here, 20 at once beside 30 busy cores (14 Dec 2026).
+    // The scaffold's own timeout is checked above (timeout: 1). Each `hook test` is a
+    // new process whose engine starts cold, and that start counts against the timeout:
+    // 20–100 ms on 14 Dec 2026, but ~1.4 s once on a loaded laptop (13 Dec). The run
+    // below gets headroom so this checks what the hook does, not how busy the machine is.
+    fs.writeFileSync(path.join(ws, `hooks/${name}/hook.md`), md.replace(/^timeout: 1\b/m, "timeout: 3"));
     const t = await run(root, "hook", "test", name);
     assert.equal(t.code, 0, t.out);
     assert.match(t.out, new RegExp(`✓ ${name}\\s+${on.replace(".", "\\.")} · main`));
@@ -319,7 +322,8 @@ test("a deploy here asks the live copy's deploy.before hook, and its refusal sto
   assert.match(no.out, /hook freeze refused this deploy: no new knowledge this week — main was not deployed/);
 });
 
-test("a deploy here whose core cannot load deployProject is refused, never written without its deploy.before hooks", async () => {
+// A Node loader (NODE_OPTIONS --import) breaks the module: Node only, not under KODER_RUNTIME=bun.
+test("a deploy here whose core cannot load deployProject is refused, never written without its deploy.before hooks", { skip: /bun/.test(process.env.KODER_RUNTIME ?? "") && "a Node loader; Bun does not read NODE_OPTIONS --import" }, async () => {
   const { root, ws } = account();
   fs.mkdirSync(path.join(ws, "hooks/freeze"), { recursive: true });
   fs.writeFileSync(path.join(ws, "hooks/freeze/hook.md"), "---\non: deploy.before\n---\n");
@@ -379,4 +383,13 @@ test("hook test says what a failing platform hook really does: a rejection stand
   assert.match(mend.out, /failed\s+.*nope.*this deploy changes hooks\/deploy-before\/, so it goes ahead/);
   const secret = await run(root, "hook", "test", "secret-before");
   assert.match(secret.out, /failed\s+.*nope.*the request is refused/);
+  // More paths than the event lists: the platform decides on all of them, so no prediction.
+  const cut = await run(root, "hook", "test", "deploy-before", "--event", JSON.stringify({ files: { added: [], updated: ["agents/a/agent.md"], removed: [], truncated: true } }));
+  assert.equal(cut.code, 1, cut.out);
+  assert.match(cut.out, /failed\s+.*nope.*nothing is deployed, unless a path past the event's list changes hooks\/deploy-before\//);
+  // A hand-written event whose lists are not lists: the hook's own failure is still said.
+  const odd = await run(root, "hook", "test", "deploy-before", "--event", JSON.stringify({ files: { updated: {} } }));
+  assert.equal(odd.code, 1, odd.out);
+  assert.match(odd.out, /failed\s+.*nope/);
+  assert.doesNotMatch(odd.out, /TypeError/);
 });
