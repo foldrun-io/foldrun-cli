@@ -18682,6 +18682,8 @@ async function skillImportRun(url, flags, where, src, io) {
     } catch {
       /* not JSON — the status says enough */
     }
+    // `null` or a bare value is no answer to read fields from: the status says it (Codex).
+    if (!body || typeof body !== "object") body = {};
     if (res.ok) return body;
     const code = typeof body.code === "string" ? body.code : typeof body.error?.code === "string" ? body.error.code : "";
     const said = plainText(typeof body.error === "string" ? body.error : typeof body.error?.message === "string" ? body.error.message : typeof body.message === "string" ? body.message : "");
@@ -18740,11 +18742,11 @@ async function skillImportRun(url, flags, where, src, io) {
     const conv = Array.isArray(review.conversion) ? review.conversion : [];
     if (conv.length) {
       console.log(`  ${c.bold("converted")} ${c.dim(`(${conv.length})`)}`);
-      for (const x of conv.slice(0, 20)) {
+      // Every one, before the question: a conversion may leave a file out (Codex).
+      for (const x of conv) {
         const line = typeof x === "string" ? x : `${x?.file ? `${x.file}: ` : ""}${x?.change ?? ""}${x?.reason ? ` — ${x.reason}` : ""}`;
         console.log(`    ${c.dim("~")} ${c.dim(plainText(clipCells(S.oneLine(line), 140)))}`);
       }
-      if (conv.length > 20) console.log(`    ${c.dim(`… ${conv.length - 20} more`)}`);
     }
     const files = Array.isArray(review.files) ? review.files : [];
     console.log(`  ${c.bold("files")} ${c.dim(`(${files.length}) · ${add.length} new · ${over.length ? c.amber(`${over.length} would be replaced`) : "0 replaced"}`)}`);

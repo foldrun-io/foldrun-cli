@@ -517,10 +517,9 @@ async function sourceOf(spec, o) {
     // Its kind from its directory alone, before its payload is read: a skill is held to the skill limit
     // without reading it; a package (which may be larger) is read whole, as it always was. One descriptor
     // throughout, and never past the size it had when opened: what is classified is what is sent.
-    const read = namesOfZip(size, (at, length) => readAt(fd, at, length));
-    // A list of files this cannot read (not a zip, a ZIP64 one): a .skill is refused; anything else goes on as a
-    // package, as it always did — unless its bytes name a SKILL.md (checked once read, below).
+    // A .skill past the limit is refused before its list is read at all (Codex).
     if (skillFile && size > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
+    const read = namesOfZip(size, (at, length) => readAt(fd, at, length));
     // A list of files this cannot read: nothing is sent unseen, a package or not (Codex) — what it holds cannot be told.
     if (!read) throw new Error(unreadable(spec));
     const listed = read ?? [];
