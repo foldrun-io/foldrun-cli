@@ -31485,6 +31485,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // Past the guard, which strips a BEL from any text: written with stdout.write it never rang (FOL-745).
     if (Date.now() - started > 20_000 && flags["no-beep"] !== true && readCodePrefs().bell !== false && process.stdout.isTTY) writeControl("\u0007");
     prompt.files = folderFiles(dir);
+    // A turn may have written the first skill: load the reader for it (FOL-799).
+    await preloadSkillReader(dir);
     readOwn();
     prompt.slash = suggestions();
   };
@@ -34137,7 +34139,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The folder's own command, then its skill of that name.
       // Never beside a turn: one would start a turn of its own (a name made a command while it waited, Codex).
       const cmd = beside ? undefined : own.commands.find((x) => `/${x.name}` === name);
-      const skill = cmd || beside ? null : own.skills.find((x) => `/${x.name}` === name);
+      // Who may start it is read again now: the file may have changed since the list was made (FOL-799).
+      const listed = cmd || beside ? null : own.skills.find((x) => `/${x.name}` === name);
+      const skill = listed && folderSkills(dir).some((x) => x.name === listed.name && personSkill(x)) ? listed : null;
       const file = cmd ?? skill;
       if (file) {
         const read = readBody(dir, file.file);

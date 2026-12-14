@@ -283,7 +283,9 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
         description,
         file: path.relative(from, file),
         invoke: sf ? sf.skillInvoke(yaml, codex) : "both",
-        ...(typeof yaml["argument-hint"] === "string" && yaml["argument-hint"].trim() ? { hint: oneLine(yaml["argument-hint"], 60) } : {}),
+        // `argument-hint: [issue-number]` (Claude Code's own example) is a
+        // list to YAML: shown as written; a quoted one with a comment, as its value.
+        ...(typeof yaml["argument-hint"] === "string" && yaml["argument-hint"].trim() ? { hint: oneLine(yaml["argument-hint"], 60) } : Array.isArray(yaml["argument-hint"]) && data["argument-hint"] ? { hint: oneLine(data["argument-hint"], 60) } : {}),
         ...(codex.displayName ? { label: oneLine(codex.displayName, 60) } : {}),
       });
     }

@@ -214,10 +214,12 @@ test("skills written for Claude Code or Codex: who may start one, when_to_use, a
   const odd = repo({
     ".claude/skills/broken/SKILL.md": "---\nname: broken\ndescription: \"unterminated\ndisable-model-invocation: true\n---\nx\n",
     ".claude/skills/hinted/SKILL.md": "---\nname: hinted\ndescription: H.\nargument-hint: \"[env]\" # target\n---\nx\n",
+    ".claude/skills/issue/SKILL.md": "---\nname: issue\ndescription: I.\nargument-hint: [issue-number]\n---\nx\n",
   });
   const o = Object.fromEntries(folderSkills(odd).map((k) => [k.name, k]));
   assert.equal(o.broken, undefined);
   assert.equal(o.hinted!.hint, "[env]");
+  assert.equal(o.issue!.hint, "[issue-number]");
   // The cloud's first message names no person-only skill.
   const brief = cloudBrief(d, new Set([".claude/skills/deploy/SKILL.md", ".claude/skills/style/SKILL.md", "skills/plain/SKILL.md"]));
   assert.match(brief, /skills\/plain\/SKILL\.md/);
