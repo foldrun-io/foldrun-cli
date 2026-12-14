@@ -25,8 +25,9 @@ export const SKILL_HOMES = /** @type {const} */ (["claude", "codex"]);
  * @param {NodeJS.ProcessEnv} [env] @param {string} [home]
  */
 export function skillRoots(kind, env = process.env, home = os.homedir()) {
-  if (kind === "claude") return [path.join(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "skills")];
-  return [path.join(env.CODEX_HOME || path.join(home, ".codex"), "skills"), path.join(home, ".agents", "skills")];
+  // Absolute, as the tools themselves read a relative setting: from where they were started.
+  if (kind === "claude") return [path.resolve(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "skills")];
+  return [path.resolve(env.CODEX_HOME || path.join(home, ".codex"), "skills"), path.resolve(home, ".agents", "skills")];
 }
 
 /** lstat, or null when there is nothing there. @param {string} p */

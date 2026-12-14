@@ -18609,6 +18609,7 @@ async function importSkillCmd(src, flags, layout) {
   }
   if (src.kind === "package") throw new Error("a package is not a skill");
   const url = platformFor(flags, "import");
+  if (flags.library === true && typeof flags.to === "string") throw new Error("one place: --library (the account library) or --to <workspace> (a project), not both");
   /** @type {{ ws: string } | { library: true }} */
   const where = flags.library === true ? { library: true } : { ws: platformWorkspace(flags, layout, "import") };
   return skillImportRun(url, flags, where, src, {
@@ -18667,8 +18668,9 @@ async function skillImportRun(url, flags, where, src, io) {
       // --json: the refusal itself on stdout, the rule and the file with it, for a script to read.
       const found = Array.isArray(body.findings) ? body.findings : Array.isArray(body.error?.findings) ? body.error.findings : [];
       if (json) console.log(JSON.stringify(body, null, 2));
-      else showSkillFindings(found.filter((/** @type {any} */ f) => (f?.level ?? "block") === "block"));
-      msg = `refused — the skill has findings that cannot be installed (${json ? "the JSON above" : "above"}); nothing was written`;
+      else if (found.length) showSkillFindings(found.filter((/** @type {any} */ f) => (f?.level ?? "block") === "block"));
+      else if (said) console.log(`  ${c.red("✗")} ${said}`);
+      msg = `refused — the skill has findings that cannot be installed${found.length || said ? ` (${json ? "the JSON above" : "above"})` : ""}; nothing was written`;
     } else if (res.status === 400 && code === "bad-archive") msg = `${src.label} cannot be imported${said ? `: ${said}` : ""}`;
     else msg = `${said || `import → HTTP ${res.status}`}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 404 ? " — this platform may not import skills yet (foldrun update, or a newer platform)" : ""}`;
     throw new HttpError(msg, res.status, body);

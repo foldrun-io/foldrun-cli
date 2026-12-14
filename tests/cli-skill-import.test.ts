@@ -186,6 +186,17 @@ test("foldrun import claude:<name> --yes: reviews (dryRun), shows it, then appli
   assert.match(r.out, /pdf-tidy installed in project desk/);
 });
 
+test("--library and --to together are refused before anything is sent; a relative $CLAUDE_CONFIG_DIR is read from here", async () => {
+  const { h } = home();
+  const s = await serve({});
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--library", "--to", "desk", "--yes");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /one place: --library .* or --to/);
+  assert.equal(s.seen.length, 0);
+  assert.deepEqual(listSkillHome("claude", { CLAUDE_CONFIG_DIR: path.relative(process.cwd(), path.join(h, ".claude")) }, h).map((x) => x.name), ["notes", "pdf-tidy"]);
+});
+
 test("--library sends it to the library route; --dry-run sends only the review", async () => {
   const { h } = home();
   const s = await serve({ "POST /v1/library/skills/import": () => review({ source: "codex", name: "review" }) });
