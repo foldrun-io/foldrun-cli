@@ -529,6 +529,14 @@ test("trimConversation: a screenshot never costs the conversation its turns (Hos
   assert.deepEqual((roomy[0] as any).content[1], { type: "text", text: IMAGE_LEFT_NOTE });
   // The words still have their own limit: a long text history is cut by whole turns as before.
   assert.equal(trimConversation([...sent, u("x".repeat(400)), a("ok")], 600).length, 2);
+  // Only the budgeted images are left out of the words' count: one inside a tool's input counts whole (Codex).
+  const inInput = [u("go"), { role: "assistant", content: [{ type: "tool_use", id: "t", name: "Write", input: { file: img(5_000) } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "ok" }] }, a("done"), u("next"), a("ok")];
+  assert.equal(trimConversation(inInput, 2_000).length, 2, "the turn with the big input goes");
+  // Kept images default to 8 MB: room under a request's 32 MB for a new prompt's 20 MB of images.
+  const many = Array.from({ length: 5 }, (_, i) => [{ role: "user", content: [{ type: "text", text: `shot ${i}` }, img(2_000_000)] }, a("seen")]).flat();
+  const left = trimConversation(many);
+  assert.equal(left.length, 10);
+  assert.equal(left.filter((m: any) => m.content.some((b: any) => b.type === "image")).length, 4, "the newest four kept");
 });
 
 test("nextConversation: a compacted turn goes on from the compacted conversation (FOL-213)", async () => {
