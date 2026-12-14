@@ -665,6 +665,7 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesLookLikeSkill(e("skills/foldrun-package.json", "skills/tidy/SKILL.md", "skills/tidy/.env")), true);
   assert.equal(namesHoldSkill(e("pkg/foldrun-package.json", "pkg/SKILL.md")), false);
   assert.equal(namesLookLikeSkill(e("AGENTS.md", "knowledge/SKILL.md")), false);
+  assert.equal(namesHoldSkill(e("knowledge/SKILL.md")), false);
 });
 
 test("a zip's list is read only from an end record that fits it: one inside a comment is not taken (Codex)", async () => {

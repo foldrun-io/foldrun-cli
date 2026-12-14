@@ -169,6 +169,15 @@ function namesHoldManifest(names) {
   return tops.size === 1 && !!top && names.every((p) => p.includes("/")) && !own.includes(top) && names.includes(`${top}/foldrun-package.json`);
 }
 
+/** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
+const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state", "library", "workspaces"];
+
+/** Does a buffer name a SKILL.md in any casing? Searched as bytes, never turned into one string. @param {Buffer} b */
+function namesSkillMd(b) {
+  for (const v of ["SKILL.md", "skill.md", "Skill.md", "SKILL.MD", "skill.MD"]) if (b.includes(v)) return true;
+  return false;
+}
+
 /** A `.zip` holding one skill, by its names alone: SKILL.md at the top, or in
  *  its one top folder, and no package manifest. Anything else is a package.
  *  @param {Array<{ path: string }>} entries */
@@ -186,7 +195,8 @@ export function namesHoldSkill(entries) {
   const tops = new Set(names.map((p) => (p.includes("/") ? p.split("/")[0] : "")));
   const [top] = [...tops];
   // A package zipped by hand inside one folder keeps its manifest there: still a package.
-  return tops.size === 1 && !!top && names.includes(`${top}/SKILL.md`);
+  // A project's own folder (knowledge/SKILL.md) is a package's document, as core's package reader keeps it (Codex).
+  return tops.size === 1 && !!top && !PROJECT_FOLDERS.includes(top) && names.includes(`${top}/SKILL.md`);
 }
 
 /**
@@ -205,8 +215,7 @@ export function namesLookLikeSkill(entries) {
   if (names.some((p) => /^skill\.md$/i.test(p))) return true;
   // Any casing of SKILL.md (a skill written on a case-blind disk): refused here rather than sent as a package (Codex).
   // Not in a project's own folder (knowledge/SKILL.md is a document there, and a package reads it as one).
-  const own = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state", "library", "workspaces"];
-  if (names.some((p) => /^[^/]+\/skill\.md$/i.test(p) && !own.includes(p.split("/")[0]))) return true;
+  if (names.some((p) => /^[^/]+\/skill\.md$/i.test(p) && !PROJECT_FOLDERS.includes(p.split("/")[0]))) return true;
   // A skill deeper down with a .env anywhere (Codex): sent as a package, the .env would leave this computer before
   // any review. A hand-zipped project with skills/<n>/SKILL.md and no .env is still a package.
   return names.some((p) => /(^|\/)skill\.md$/i.test(p)) && names.some((p) => DOTENV.test(p));
@@ -514,7 +523,7 @@ async function sourceOf(spec, o) {
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
     // Unlisted and naming a SKILL.md: perhaps a skill this cannot look inside — not sent unseen.
-    if (!read && !isSkill && /skill\.md/i.test(bytes.toString("latin1"))) throw new Error(unreadable(spec));
+    if (!read && !isSkill && namesSkillMd(bytes)) throw new Error(unreadable(spec));
     // The bytes read are the ones classified: a file cut short or rewritten while it was read is refused.
     // Their own list, read once; one that cannot be read now and could before is a change (Codex).
     const now = zipEntryNames(bytes);
@@ -562,7 +571,7 @@ function linkedPackage(raw, spec, why, o) {
     if (o.skillOnly) return { kind: "package", file: raw, bytes: null };
     if (size > 2 ** 31 - 1) throw new Error(`${spec} is too large to read (over 2 GB)`);
     const bytes = readAt(fd, 0, size);
-    if (!read && /skill\.md/i.test(bytes.toString("latin1"))) throw new Error(unreadable(spec));
+    if (!read && namesSkillMd(bytes)) throw new Error(unreadable(spec));
     const now = zipEntryNames(bytes);
     if (read && !now) throw new Error(`${spec} changed while it was read — run the import again`);
     if (namesLookLikeSkill(now ?? [])) throw new Error(ambiguous(spec));
