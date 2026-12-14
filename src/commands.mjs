@@ -18665,6 +18665,11 @@ async function skillImportRun(url, flags, where, src, io) {
   };
 
   const review = await send({ dryRun: "1", ...(flags.overwrite === true ? { overwrite: "1" } : {}) });
+  // Nothing is shown as a verdict, or applied, unless it is a skill review: an answer of another shape (an older
+  // platform, a proxy's page) is no review, and an empty digest would apply nothing anyone saw.
+  if (review?.kind !== "skill" || typeof review.digest !== "string" || !review.digest || typeof review.name !== "string" || !Array.isArray(review.findings) || typeof review.plan !== "object" || review.plan === null) {
+    throw new Error("the platform did not answer with a skill review — nothing was written (it may not import skills yet: a newer platform, or `foldrun update`)");
+  }
   const name = plainText(String(review.name ?? "?"));
   const plan = review.plan ?? {};
   const add = Array.isArray(plan.add) ? plan.add : [];
@@ -18698,6 +18703,14 @@ async function skillImportRun(url, flags, where, src, io) {
     console.log(`\n  ${c.red("✗")} cannot be installed while a blocking finding stands — nothing written\n`);
     return 1;
   }
+  // The platform's own word that these options cannot go through (a name another skill declares, a kept file
+  // that cannot be reviewed): said as it is, and nothing is asked or sent.
+  if (review.installable === false && !(over.length && flags.overwrite !== true)) {
+    const why = plainText(typeof review.refusal === "string" && review.refusal ? review.refusal : "the platform says it cannot be installed as asked");
+    if (json) console.error(why);
+    else console.log(`\n  ${c.red("✗")} ${why} — nothing written${/\bas\b|rename|new name/i.test(why) ? ` (${hint("as")})` : ""}\n`);
+    return 1;
+  }
   if (flags["dry-run"] === true) {
     console.log(`\n  ${c.dim("(--dry-run: nothing written)")}\n`);
     return 0;
@@ -18718,11 +18731,14 @@ async function skillImportRun(url, flags, where, src, io) {
     expect: String(review.digest ?? ""),
     ...(flags.overwrite === true ? { overwrite: "1", ...(review.planDigest ? { expectPlan: String(review.planDigest) } : {}) } : {}),
   });
+  if (done?.kind !== "skill" || !Array.isArray(done.written)) {
+    throw new Error(`the platform's answer to the install could not be read — whether ${name} was written is unknown; the project's Skills page (or History) shows it`);
+  }
   if (json) {
     console.log(JSON.stringify(done, null, 2));
     return 0;
   }
-  const written = Array.isArray(done.written) ? done.written : [];
+  const written = done.written;
   console.log(`\n  ${c.green("✓")} ${c.bold(plainText(String(done.name ?? name)))} installed in ${c.bold(into)} ${c.dim(`— ${written.length} file${written.length === 1 ? "" : "s"}; History undoes it`)}\n`);
   return 0;
 }
@@ -18742,11 +18758,13 @@ function showSkillFindings(findings) {
     const these = findings.filter((f) => (f?.level ?? "info") === level || (level === "info" && !["block", "confirm"].includes(f?.level)));
     if (!these.length) continue;
     console.log(`  ${c.bold(title)} ${c.dim(`(${these.length})`)}`);
-    for (const f of these.slice(0, 30)) {
+    // What refuses it or asks for an OK is shown whole: a yes covers only what was seen. Notes are cut at 30.
+    const shownHere = level === "info" ? these.slice(0, 30) : these;
+    for (const f of shownHere) {
       const at = `${f?.file ?? ""}${typeof f?.line === "number" ? `:${f.line}` : ""}`;
-      console.log(`    ${mark} ${plainText(clipCells(String(f?.message ?? ""), 140))} ${c.dim(plainText(`${at ? `${at} ` : ""}${f?.rule ? `(${f.rule})` : ""}`))}`);
+      console.log(`    ${mark} ${plainText(level === "info" ? clipCells(String(f?.message ?? ""), 140) : String(f?.message ?? ""))} ${c.dim(plainText(`${at ? `${at} ` : ""}${f?.rule ? `(${f.rule})` : ""}`))}`);
     }
-    if (these.length > 30) console.log(`    ${c.dim(`… ${these.length - 30} more`)}`);
+    if (these.length > shownHere.length) console.log(`    ${c.dim(`… ${these.length - shownHere.length} more notes`)}`);
   }
 }
 

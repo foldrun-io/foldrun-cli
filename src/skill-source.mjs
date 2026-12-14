@@ -70,6 +70,8 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
   /** @type {Map<string, { name: string, dir: string, root: string, description: string }>} */
   const found = new Map();
   for (const root of skillRoots(kind, env, home)) {
+    // The folder itself a link: never read through it (import its target by path).
+    if (!lstat(root)?.isDirectory()) continue;
     let entries;
     try {
       entries = fs.readdirSync(root);
@@ -125,15 +127,32 @@ export async function skillSource(spec, o = {}) {
     if (name === "." || name === ".." || /[/\\\u0000]/.test(name) || name.startsWith(".")) {
       throw new Error(`${from}:${name} — a skill is named by its folder in ${roots}; \`${from}:\` lists them`);
     }
+    // The same rule as the list: the first real folder of that name holding a SKILL.md, in skillRoots' order;
+    // what stood in the way is said only when none is.
+    /** @type {string | null} */
+    let problem = null;
     for (const root of skillRoots(from, env, home)) {
+      const rootSt = lstat(root);
+      if (!rootSt) continue;
+      if (rootSt.isSymbolicLink()) {
+        problem ??= `${tilde(root, home)} is a link — foldrun never reads skills through a link; import the folder by its own path`;
+        continue;
+      }
       const dir = path.join(root, name);
       const st = lstat(dir);
       if (!st) continue;
-      if (st.isSymbolicLink()) throw new Error(`${tilde(dir, home)} is a link — foldrun never follows a link out of ${tilde(root, home)}; import the folder it points at by its path`);
+      if (st.isSymbolicLink()) {
+        problem ??= `${tilde(dir, home)} is a link — foldrun never follows a link out of ${tilde(root, home)}; import the folder it points at by its path`;
+        continue;
+      }
       if (!st.isDirectory()) continue;
-      if (!lstat(path.join(dir, "SKILL.md"))?.isFile()) throw new Error(`${tilde(dir, home)} has no SKILL.md — a skill is a folder with a SKILL.md`);
+      if (!lstat(path.join(dir, "SKILL.md"))?.isFile()) {
+        problem ??= `${tilde(dir, home)} has no SKILL.md — a skill is a folder with a SKILL.md`;
+        continue;
+      }
       return { kind: "folder", from, dir, label: `${from}:${name}` };
     }
+    if (problem) throw new Error(problem);
     const there = listSkillHome(from, env, home).map((x) => x.name);
     throw new Error(`no ${from === "claude" ? "Claude Code" : "Codex"} skill named ${name} in ${roots}${there.length ? ` — there: ${there.slice(0, 12).join(", ")}${there.length > 12 ? " …" : ""}` : ""}`);
   }
@@ -172,8 +191,8 @@ export async function skillBytes(src) {
 export async function zipNames(file) {
   try {
     const { unzip } = /** @type {any} */ (await import("@foldrun/core"));
-    const { SKILL_IMPORT_LIMITS } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
-    return unzip(fs.readFileSync(file), SKILL_IMPORT_LIMITS);
+    // core's skill-import limits (1000 files, 5 MB one, 25 MB all): a larger archive is not a skill.
+    return unzip(fs.readFileSync(file), { maxEntries: 1000, maxFileBytes: 5 * 1024 * 1024, maxTotalBytes: 25 * 1024 * 1024 });
   } catch {
     return null;
   }

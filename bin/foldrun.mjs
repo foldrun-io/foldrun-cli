@@ -732,7 +732,7 @@ Options
   --operation <name>        tool test: the named query a graphql tool runs, or the Service/Method a grpc tool calls (a read only), its variables or fields as key=value
   --on <event>              hook add: what it listens for — tool.before, tool.after, agent.before, agent.after, run.before, or webhook.before (a webhook, before any run)
   --tool <pattern>          hook add: which tools a tool.before or tool.after hook sees — Bash, Write|Edit, mcp__* (default all)
-  --library                 hook add, hook rm, import (a skill): in the account library (every project), not this project
+  --library                 hook add, hook rm: in the account library (every project), not this project; import (a skill): into the account library
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only

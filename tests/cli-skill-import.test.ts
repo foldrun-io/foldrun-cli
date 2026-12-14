@@ -282,3 +282,55 @@ test("a package .zip still imports as a package; --library on one is refused", a
   assert.equal(s2.seen[0]!.query.get("kind"), "skill");
   assert.match(r2.out, /skill notes from .*skill\.zip \(a plain skill\)/);
 });
+
+test("codex:<name> takes the first real skill folder of that name, as the list does; a skills folder that is a link is never read through", async () => {
+  const { h, codex, agents } = home();
+  fs.mkdirSync(path.join(codex, "notes"));
+  fs.mkdirSync(path.join(agents, "notes"));
+  fs.writeFileSync(path.join(agents, "notes", "SKILL.md"), "---\nname: notes\n---\n");
+  const o = { env: env(h), home: h, cwd: tmp };
+  assert.ok(listSkillHome("codex", env(h), h).some((x) => x.name === "notes" && x.root === agents));
+  assert.equal(((await skillSource("codex:notes", o)) as { dir: string }).dir, path.join(agents, "notes"));
+  // ~/.claude/skills itself a link: nothing listed, nothing read through it.
+  const h2 = fs.mkdtempSync(path.join(tmp, "home-"));
+  fs.mkdirSync(path.join(h2, ".claude"));
+  fs.symlinkSync(path.join(h, ".claude", "skills"), path.join(h2, ".claude", "skills"));
+  assert.deepEqual(listSkillHome("claude", env(h2), h2), []);
+  await assert.rejects(skillSource("claude:notes", { env: env(h2), home: h2 }), /is a link — foldrun never reads skills through a link/);
+});
+
+test("an answer that is no skill review is refused before anything is shown or applied; the platform's refusal is said and nothing asked", async () => {
+  const { h } = home();
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => ({ kind: "flow", added: [], overwritten: [], unchanged: [] }) });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /did not answer with a skill review/);
+  assert.doesNotMatch(r.out, /found nothing/);
+  assert.equal(s.seen.length, 1);
+
+  const s2 = await serve({ "POST /v1/workspaces/desk/import": () => review({ installable: false, refusal: "another skill is already called pdf-tidy — import under a new name (as)" }) });
+  const r2 = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  s2.close();
+  assert.equal(r2.code, 1, r2.out);
+  assert.match(r2.out, /another skill is already called pdf-tidy .*--as <name>/);
+  assert.equal(s2.seen.length, 1, "nothing applied");
+
+  // An install answer that cannot be read is not reported as installed.
+  const s3 = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : { ok: true }) });
+  const r3 = await run(s3.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
+  s3.close();
+  assert.equal(r3.code, 1, r3.out);
+  assert.match(r3.out, /could not be read — whether pdf-tidy was written is unknown/);
+  assert.doesNotMatch(r3.out, /installed in/);
+});
+
+test("every finding that needs an OK is shown, however many", async () => {
+  const { h } = home();
+  const many = Array.from({ length: 40 }, (_, i) => ({ rule: "skill/network", level: "confirm", file: "a.sh", line: i + 1, message: `calls host-${i}.example.com` }));
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ findings: many }) });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /host-39\.example\.com/);
+});
