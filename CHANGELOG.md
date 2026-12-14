@@ -12,6 +12,36 @@ edited by a person.
 
 <!-- releases -->
 
+## [59.1.0] — 2026-12-14
+
+- test(code): core's job message says 'for this agent' since the step word went (core 55) ([110e096](https://github.com/foldrun-io/foldrun-cli/commit/110e096))
+- fix(code): dispatch the freshly checked skill entry; no reader, no skill whose sidecar cannot be read (FOL-799, Codex) ([23a1f92](https://github.com/foldrun-io/foldrun-cli/commit/23a1f92))
+- fix(code): reader loaded for a skill written mid-session, who may start a /skill checked at dispatch, bracket hints kept (FOL-799, Codex) ([cec57d6](https://github.com/foldrun-io/foldrun-cli/commit/cec57d6))
+- fix(code): failed headers left out, one safe sidecar read through core, hint from YAML, reader preloaded by import() on every Node 22 (FOL-799, Codex) ([eabcb62](https://github.com/foldrun-io/foldrun-cli/commit/eabcb62))
+- fix(code): skill reader loaded only when a folder has a skill, headers read as the runner reads them, /setup skills lists every skill with who starts it, Codex labels shown (FOL-799, Codex) ([5fcc008](https://github.com/foldrun-io/foldrun-cli/commit/5fcc008))
+- fix(code): skill flags read as YAML, cloud brief and context count honour who may start a skill, unclosed header left out, sidecar not followed through a link (FOL-799, Codex) ([57571c2](https://github.com/foldrun-io/foldrun-cli/commit/57571c2))
+- feat(code): koder honours who may start a skill (FOL-799) ([04e3850](https://github.com/foldrun-io/foldrun-cli/commit/04e3850))
+- test(hook): the failing-hook fixtures get cold-start headroom; the loader test skips by the executable cli() starts ([48b2933](https://github.com/foldrun-io/foldrun-cli/commit/48b2933))
+- fix(hook): hook test on deploy.before — a cut path list makes no prediction, odd lists keep the hook's error; the contract test keeps cold-start headroom, the loader test runs on Node ([637e061](https://github.com/foldrun-io/foldrun-cli/commit/637e061))
+- test(hook): test each platform hook's scaffold as written, timeout: 1 ([221d28c](https://github.com/foldrun-io/foldrun-cli/commit/221d28c))
+- docs(cli): escape the pipes in hook add's --on list so the table row stays one row ([9f7b1bd](https://github.com/foldrun-io/foldrun-cli/commit/9f7b1bd))
+- fix(check): warn that notify.before on an agent is asked only for its own runs ([cb123a9](https://github.com/foldrun-io/foldrun-cli/commit/cb123a9))
+- fix(hook): hook test says what a failing platform hook really does, per event ([3eaa0cb](https://github.com/foldrun-io/foldrun-cli/commit/3eaa0cb))
+- fix(deploy): a deploy over the API prints what its deploy hooks said ([13c4124](https://github.com/foldrun-io/foldrun-cli/commit/13c4124))
+- fix(deploy): a core that cannot load deployProject stops a deploy here, never deploys unguarded ([7c18728](https://github.com/foldrun-io/foldrun-cli/commit/7c18728))
+- feat(deploy): a deploy here asks deploy.before/after (core deployProject) ([e169eac](https://github.com/foldrun-io/foldrun-cli/commit/e169eac))
+- feat(hook): add and test the platform's hooks — approval, secret, network, notify, deploy ([69e2cca](https://github.com/foldrun-io/foldrun-cli/commit/69e2cca))
+
+### deps
+
+- @foldrun/core 55.2.0 ([c2247cf](https://github.com/foldrun-io/foldrun-cli/commit/c2247cf))
+- @foldrun/core 55.2.0 (readSkillFront, readCodexSkillDir; FOL-799) ([2e8651e](https://github.com/foldrun-io/foldrun-cli/commit/2e8651e))
+
+### docs
+
+- sync from foldrun-docs (FOL-799 skill fields) ([4736890](https://github.com/foldrun-io/foldrun-cli/commit/4736890))
+- sync hooks.md (notify.before on an agent, its own runs only) ([12f1939](https://github.com/foldrun-io/foldrun-cli/commit/12f1939))
+
 ## [59.0.1] — 2026-12-14
 
 ### deps
