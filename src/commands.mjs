@@ -18630,6 +18630,7 @@ async function skillImportRun(url, flags, where, src, io) {
     // core's refusal (a link, a special file, too large) is the message
     throw new Error(`${src.label}: ${err instanceof Error ? err.message : String(err)}`);
   });
+  if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs the name to install it under: --as <name>");
   const json = flags.json === true;
   if (json && flags.yes !== true && flags["dry-run"] !== true) throw new Error("--json asks nothing: add --yes to install, or --dry-run for the review alone");
   const hint = io.hint ?? ((/** @type {"as" | "overwrite"} */ w) => (w === "as" ? "--as <name>" : "--overwrite"));
@@ -18669,7 +18670,7 @@ async function skillImportRun(url, flags, where, src, io) {
   const review = await send({ dryRun: "1", ...(flags.overwrite === true ? { overwrite: "1" } : {}) });
   // Nothing is shown as a verdict, or applied, unless it is a skill review: an answer of another shape (an older
   // platform, a proxy's page) is no review, and an empty digest would apply nothing anyone saw.
-  if (review?.kind !== "skill" || typeof review.digest !== "string" || !review.digest || typeof review.name !== "string" || !Array.isArray(review.findings) || typeof review.plan !== "object" || review.plan === null) {
+  if (review?.kind !== "skill" || typeof review.digest !== "string" || !review.digest || typeof review.name !== "string" || !Array.isArray(review.findings) || typeof review.plan !== "object" || review.plan === null || !Array.isArray(review.plan.add) || !Array.isArray(review.plan.overwrite) || (flags.overwrite === true && (typeof review.planDigest !== "string" || !review.planDigest))) {
     throw new Error("the platform did not answer with a skill review — nothing was written (it may not import skills yet: a newer platform, or `foldrun update`)");
   }
   const name = plainText(String(review.name ?? "?"));
@@ -34285,14 +34286,13 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         say(left.length ? `one source at a time — ${usage}` : usage);
         continue;
       }
-      if (!s.url) {
-        say("importing a skill needs your foldrun sign-in — `foldrun login`, then start again");
-        continue;
-      }
-      if (!opts.library && !s.ws) {
-        say(`this session has no project to import into — add library to put it in your account's library`);
-        continue;
-      }
+      // Where it would go is checked once a skill is chosen: listing claude: / codex: needs neither.
+      const noDestination = () => {
+        if (!s.url) say("importing a skill needs your foldrun sign-in — `foldrun login`, then start again");
+        else if (!opts.library && !s.ws) say("this session has no project to import into — add library to put it in your account's library");
+        else return false;
+        return true;
+      };
       try {
         const S = await import("./skill-source.mjs");
         let src = await S.skillSource(/** @type {string} */ (left[0]), { cwd: dir });
@@ -34308,7 +34308,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             say(`${found.map((x) => `${from}:${plainText(x.name)}`).join(" · ")} — /setup skills import <one of them>`);
             continue;
           }
-          const picked = await pickOne({ title: `Import a ${src.from === "claude" ? "Claude Code" : "Codex"} skill`, subtitle: `into ${opts.library ? "your account's library" : `project ${plainText(String(s.ws))}`}`, choices: found.map((x) => ({ v: x.name, name: plainText(x.name), note: plainText(clipCells(x.description, 60)) })) });
+          const picked = await pickOne({ title: `Import a ${src.from === "claude" ? "Claude Code" : "Codex"} skill`, subtitle: opts.library ? "into your account's library" : s.ws ? `into project ${plainText(String(s.ws))}` : "from this computer", choices: found.map((x) => ({ v: x.name, name: plainText(x.name), note: plainText(clipCells(x.description, 60)) })) });
           if (!picked) continue;
           src = await S.skillSource(`${src.from}:${picked}`);
         }
@@ -34316,6 +34316,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           say(`${sayData(String(left[0]))} is a foldrun package, not a skill — \`foldrun import\` takes a package in`);
           continue;
         }
+        if (noDestination()) continue;
         /** @type {{ ws: string } | { library: true }} */
         const where = opts.library ? { library: true } : { ws: String(s.ws) };
         let installed = false;

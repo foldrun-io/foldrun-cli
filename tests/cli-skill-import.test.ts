@@ -375,6 +375,20 @@ test("an overwrite shows the files it keeps; a refusal exits 1 with --json --dry
   assert.equal(json.code, 1, json.out);
 });
 
+test("--as with no name is refused before anything is sent; an overwrite review with no plan digest is no review", async () => {
+  const { h } = home();
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ planDigest: undefined }) });
+  const noName = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--as");
+  assert.notEqual(noName.code, 0);
+  assert.match(noName.out, /--as needs the name/);
+  assert.equal(s.seen.length, 0);
+  const over = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--overwrite");
+  s.close();
+  assert.equal(over.code, 1, over.out);
+  assert.match(over.out, /did not answer with a skill review/);
+  assert.equal(s.seen.length, 1, "nothing applied");
+});
+
 test("every finding that needs an OK is shown, however many", async () => {
   const { h } = home();
   const many = Array.from({ length: 40 }, (_, i) => ({ rule: "skill/network", level: "confirm", file: "a.sh", line: i + 1, message: `calls host-${i}.example.com` }));
