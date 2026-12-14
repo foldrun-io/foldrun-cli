@@ -34208,7 +34208,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // What follows the name as typed (an escaped last space is part of it), when it is the same words.
         const rawTail = COMMAND_LINE.exec(line)?.[2] ?? "";
         const skillArgs = rawTail.trim() === rest ? rawTail.replace(/^\s+/, "") : rest;
-        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skillAt), body, skillArgs, { ...(typeof s.effort === "string" && s.effort !== "default" ? { effort: s.effort } : {}), ...(s.mode === "cloud" ? { projectDir: "." } : { projectDir: dir }), ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
+        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skillAt), body, skillArgs, { ...(s.mode === "cloud" ? { projectDir: "." } : { projectDir: dir }), ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
         const cmdHookAdded = s.mode !== "local" ? "" : await promptHooks(s, message, say);
         if (cmdHookAdded === null) continue;
         // For this turn only: the tools the skill turns off are not offered, and a call of one is refused.

@@ -389,8 +389,10 @@ export function skillTurnRefusal(/** @type {any} */ limit, /** @type {string} */
   if (!limit) return null;
   const sf = skillFields();
   // The limit was read by core; without it now, nothing is let through that the limit names.
-  if (!sf?.skillToolRefusal) return limit.tools.includes(name) || limit.patterns.some((/** @type {{ tool: string }} */ p) => p.tool === name) ? "the skill this turn follows turns this tool off (disallowed-tools)" : null;
-  return sf.skillToolRefusal(limit, name, input);
+  const named = (/** @type {string} */ n) => limit.tools.includes(n) || limit.patterns.some((/** @type {{ tool: string }} */ p) => p.tool === n);
+  if (!sf?.skillToolRefusal) return named(name) || (name === "bash_outside" && named("Bash")) ? "the skill this turn follows turns this tool off (disallowed-tools)" : null;
+  // A command run outside the sandbox (bash_outside) is a Bash command to the skill's limit too (Codex).
+  return sf.skillToolRefusal(limit, name, input) ?? (name === "bash_outside" ? sf.skillToolRefusal(limit, "Bash", input) : null);
 }
 
 /** The skills, as the list the agent is given: a name, when to use it, where to read it. */

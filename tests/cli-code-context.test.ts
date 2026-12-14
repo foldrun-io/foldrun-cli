@@ -12,7 +12,7 @@ import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { serve, raw } from "./fake-platform.ts";
 import {
-  folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillsNote, personSkill, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
+  folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillTurnRefusal, skillsNote, personSkill, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
 import { sessionMessageOf, sessionSendDescription, withParent, goalVerdict, goalLeft, withoutGoalLine, usageBlock, startTicker } from "../src/commands.mjs";
 
@@ -165,6 +165,11 @@ test("skills: .claude/skills, skills/ and a foldrun project's own; name and desc
   assert.match(skillMessage(skills[1]!, "Notes go in NOTES.md", "for 1.0"), /skill "release-notes"[\s\S]*Notes go in NOTES\.md\n\nARGUMENTS: for 1\.0$/);
   assert.match(skillMessage({ name: "x", file: "x/SKILL.md", args: ["v"], dir: "/s" }, "Tag $v from ${CLAUDE_SKILL_DIR}.", "1.0"), /Tag 1\.0 from \/s\.$/);
   assert.match(skillMessage({ name: "x", file: "x/SKILL.md" }, "Do it.", ""), /Do it\.\n\nDo what the skill is for now\.$/);
+  // A command outside the sandbox keeps to the skill's Bash limits.
+  const lim = { tools: [], patterns: [{ tool: "Bash", pattern: "git push *" }] };
+  assert.ok(skillTurnRefusal(lim, "bash_outside", { command: "git push" }));
+  assert.ok(skillTurnRefusal({ tools: ["Bash"], patterns: [] }, "bash_outside", { command: "ls" }));
+  assert.equal(skillTurnRefusal(lim, "bash_outside", { command: "ls" }), null);
 });
 
 test("skills written for Claude Code or Codex: who may start one, when_to_use, argument-hint, Codex's openai.yaml (FOL-799)", () => {
