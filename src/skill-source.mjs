@@ -275,8 +275,8 @@ export const SKILL_ARCHIVE_MAX = 64 * 1024 * 1024;
  *   { kind: "archive", file, label, bytes }   a .skill, or a .zip whose names hold one skill
  *   { kind: "package", file, bytes }          any other .zip: a foldrun package, the import it always was
  * Throws with what to type instead when it names nothing usable.
- * @param {string} spec @param {{ cwd?: string, env?: NodeJS.ProcessEnv, home?: string }} [o]
- * @returns {Promise<{ kind: "list", from: "claude" | "codex" } | { kind: "folder", from?: "claude" | "codex", dir: string, label: string, seen: { dev: number, ino: number, real: string } } | { kind: "archive", file: string, label: string, bytes: Buffer } | { kind: "package", file: string, bytes: Buffer }>}
+ * @param {string} spec @param {{ cwd?: string, env?: NodeJS.ProcessEnv, home?: string, skillOnly?: boolean }} [o]
+ * @returns {Promise<{ kind: "list", from: "claude" | "codex" } | { kind: "folder", from?: "claude" | "codex", dir: string, label: string, seen: { dev: number, ino: number, real: string } } | { kind: "archive", file: string, label: string, bytes: Buffer } | { kind: "package", file: string, bytes: Buffer | null }>}
  */
 export async function skillSource(spec, o = {}) {
   const env = o.env ?? process.env;
@@ -326,6 +326,20 @@ export async function skillSource(spec, o = {}) {
     throw new Error(`no ${from === "claude" ? "Claude Code" : "Codex"} skill named ${name} in ${roots}${there.length ? ` — there: ${there.slice(0, 12).join(", ")}${there.length > 12 ? " …" : ""}` : ""}`);
   }
   const cwd = path.resolve(o.cwd ?? process.cwd());
+  // `link/..` is the link target's parent to the system, but path.resolve would drop both: a `..` after a
+  // link is refused before anything is normalised, so the folder read is the one named.
+  {
+    const parts = spec.split(/[\\/]+/);
+    let at = path.isAbsolute(spec) ? path.parse(path.resolve(spec)).root : cwd;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i] ?? "";
+      if (!part || part === ".") continue;
+      if (part === ".." && parts.slice(0, i).some((x) => x && x !== "." && x !== "..")) {
+        if (lstat(at)?.isSymbolicLink()) throw new Error(`${spec} goes back up out of a link — name the real path`);
+      }
+      at = part === ".." ? path.dirname(at) : path.join(at, part);
+    }
+  }
   const abs = path.resolve(cwd, spec);
   const st = lstat(abs);
   if (!st) throw new Error(`${spec} does not exist — a skill folder, a .skill or .zip, claude:<name> or codex:<name>`);
@@ -354,7 +368,12 @@ export async function skillSource(spec, o = {}) {
     // throughout, and never past the size it had when opened: what is classified is what is sent.
     const isSkill = skillFile || namesHoldSkill(namesOfZip(size, (at, length) => readAt(fd, at, length)) ?? []);
     if (isSkill && size > SKILL_ARCHIVE_MAX) throw new Error(tooLarge);
+    // Where only a skill is wanted (koder's /setup skills import), a package is said without reading it.
+    if (!isSkill && o.skillOnly) return { kind: "package", file: abs, bytes: null };
     const bytes = readAt(fd, 0, size);
+    // The bytes read are the ones classified: a file cut short or rewritten while it was read is refused.
+    const again = skillFile || namesHoldSkill(zipEntryNames(bytes) ?? []);
+    if (bytes.length !== size || again !== isSkill) throw new Error(`${spec} changed while it was read — run the import again`);
     return isSkill ? { kind: "archive", file: abs, label: spec, bytes } : { kind: "package", file: abs, bytes };
   } finally {
     fs.closeSync(fd);

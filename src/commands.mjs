@@ -18512,7 +18512,7 @@ async function importCmd(positional, flags, layout) {
   if (flags.library !== undefined || flags.as !== undefined) throw new Error(`${file} is a package, not a skill — --library and --as are for importing a skill`);
   const url = platformFor(flags, "import");
   const ws = platformWorkspace(flags, layout, "import");
-  const bytes = src.bytes;
+  const bytes = /** @type {Buffer} */ (src.bytes);
   const token = await renewedToken(url, flags);
   const send = async (query) => {
     const res = await remoteFetch(
@@ -34308,7 +34308,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       };
       try {
         const S = await import("./skill-source.mjs");
-        let src = await S.skillSource(/** @type {string} */ (left[0]), { cwd: dir });
+        let src = await S.skillSource(/** @type {string} */ (left[0]), { cwd: dir, skillOnly: true });
         if (src.kind === "list") {
           const found = S.listSkillHome(src.from);
           if (!found.length) {

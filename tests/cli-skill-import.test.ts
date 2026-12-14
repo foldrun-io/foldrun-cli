@@ -117,6 +117,13 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   fs.symlinkSync(path.join(outside, "real"), path.join(outside, "via"));
   assert.equal((await skillSource(path.join(outside, "real", "s"), o)).kind, "folder");
   await assert.rejects(skillSource(path.join(outside, "via", "s"), o), /a folder on the way to .* is a link/);
+  // `link/..` is not undone on paper: it is refused, never taken as a folder here.
+  fs.mkdirSync(path.join(tmp, "notes"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "notes", "SKILL.md"), "x");
+  await assert.rejects(skillSource("linked-parent/../notes", o), /goes back up out of a link/);
+  // A package is said without being read where only a skill is wanted.
+  fs.writeFileSync(zip, makeZip([{ path: "foldrun-package.json", data: Buffer.from("{}") }]));
+  assert.deepEqual(await skillSource(zip, { ...o, skillOnly: true }), { kind: "package", file: zip, bytes: null });
   // A file that is a link is refused, never read through.
   fs.symlinkSync(zip, path.join(tmp, "via-link.zip"));
   await assert.rejects(skillSource(path.join(tmp, "via-link.zip"), o), /is a link/);
