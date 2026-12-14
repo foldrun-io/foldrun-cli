@@ -204,7 +204,9 @@ export function namesLookLikeSkill(entries) {
   // A skill.md at the top in another casing: not a skill as written, and not to be sent as a package either.
   if (names.some((p) => /^skill\.md$/i.test(p))) return true;
   // Any casing of SKILL.md (a skill written on a case-blind disk): refused here rather than sent as a package (Codex).
-  if (names.some((p) => /^[^/]+\/skill\.md$/i.test(p))) return true;
+  // Not in a project's own folder (knowledge/SKILL.md is a document there, and a package reads it as one).
+  const own = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state", "library", "workspaces"];
+  if (names.some((p) => /^[^/]+\/skill\.md$/i.test(p) && !own.includes(p.split("/")[0]))) return true;
   // A skill deeper down with a .env anywhere (Codex): sent as a package, the .env would leave this computer before
   // any review. A hand-zipped project with skills/<n>/SKILL.md and no .env is still a package.
   return names.some((p) => /(^|\/)skill\.md$/i.test(p)) && names.some((p) => DOTENV.test(p));
@@ -260,18 +262,22 @@ function namesOfZip(size, read) {
   if (size < 22) return null;
   const tailLen = Math.min(size, 22 + 0xffff);
   const tail = read(size - tailLen, tailLen);
+  // The end record whose comment runs exactly to the end of the file and whose directory ends where it starts:
+  // a signature inside a comment (or inside the data) is not taken for it (Codex).
   let eocd = -1;
   for (let i = tail.length - 22; i >= 0; i--) {
-    if (tail.readUInt32LE(i) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
+    if (tail.readUInt32LE(i) !== 0x06054b50) continue;
+    if (i + 22 + tail.readUInt16LE(i + 20) !== tail.length) continue;
+    if (tail.readUInt32LE(i + 16) + tail.readUInt32LE(i + 12) !== size - tailLen + i) continue;
+    eocd = i;
+    break;
   }
   if (eocd < 0) return null;
   const count = tail.readUInt16LE(eocd + 10);
   const cdSize = tail.readUInt32LE(eocd + 12);
   const cdOffset = tail.readUInt32LE(eocd + 16);
   if (count === 0xffff || cdOffset === 0xffffffff || cdSize === 0xffffffff) return null;
+  if (tail.readUInt16LE(eocd + 8) !== count || tail.readUInt16LE(eocd + 4) !== 0 || tail.readUInt16LE(eocd + 6) !== 0) return null;
   if (cdOffset + cdSize > size || cdSize > 64 * 1024 * 1024) return null;
   const cd = read(cdOffset, cdSize);
   /** @type {Array<{ path: string }>} */
@@ -286,7 +292,8 @@ function namesOfZip(size, read) {
     out.push({ path: cd.toString("utf8", p + 46, p + 46 + nameLen) });
     p += 46 + nameLen + extraLen + commentLen;
   }
-  return out;
+  // Every byte of the directory accounted for by its entries: a list cut short is not the list.
+  return p === cd.length ? out : null;
 }
 
 /** The names in a .zip held in memory. @param {Buffer} buf */

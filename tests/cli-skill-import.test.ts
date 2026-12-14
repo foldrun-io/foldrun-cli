@@ -362,7 +362,7 @@ test("a 422 blocked at apply lists the findings; a 409 stale says run again", as
 
 test("a name that is taken: refused without --overwrite; --as imports it under another name; a 409 clash says so", async () => {
   const { h } = home();
-  const taken = review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"] } });
+  const taken = review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"], keep: [] } });
   const s = await serve({
     "POST /v1/workspaces/desk/import": (_b, q) => {
       if (q.get("as") === "pdf-tidy-2") return q.get("dryRun") ? review({ name: "pdf-tidy-2" }) : { kind: "skill", name: "pdf-tidy-2", written: ["skills/pdf-tidy-2/SKILL.md"], digest: "d-2" };
@@ -664,6 +664,19 @@ test("a zip with no manifest, a skill deeper down and a .env is refused before a
   assert.equal(namesLookLikeSkill(e("skill.md", "run.sh", ".git/config")), true);
   assert.equal(namesLookLikeSkill(e("skills/foldrun-package.json", "skills/tidy/SKILL.md", "skills/tidy/.env")), true);
   assert.equal(namesHoldSkill(e("pkg/foldrun-package.json", "pkg/SKILL.md")), false);
+  assert.equal(namesLookLikeSkill(e("AGENTS.md", "knowledge/SKILL.md")), false);
+});
+
+test("a zip's list is read only from an end record that fits it: one inside a comment is not taken (Codex)", async () => {
+  const { zipEntryNames } = await import("../src/skill-source.mjs");
+  const { zip } = await import("@foldrun/core");
+  const real = zip([{ path: "tidy/SKILL.md", data: Buffer.from("x") }, { path: "tidy/.env", data: Buffer.from("K=1") }]);
+  assert.deepEqual(zipEntryNames(real)?.map((x: any) => x.path), ["tidy/SKILL.md", "tidy/.env"]);
+  // A fake end record (no entries) put in the real one's comment: the real list is still the one read.
+  const fake = Buffer.alloc(22);
+  fake.writeUInt32LE(0x06054b50, 0);
+  const withComment = Buffer.concat([real.subarray(0, real.length - 2), Buffer.from([fake.length, 0]), fake]);
+  assert.deepEqual(zipEntryNames(withComment)?.map((x: any) => x.path), ["tidy/SKILL.md", "tidy/.env"]);
 });
 
 test("an archive is sent rebuilt from the files the skill reader takes out of it (Codex)", async () => {
@@ -674,4 +687,16 @@ test("an archive is sent rebuilt from the files the skill reader takes out of it
   assert.deepEqual(unzip(out).map((x: any) => x.path).sort(), ["tidy/SKILL.md", "tidy/run.sh"]);
   const top = zip([{ path: "SKILL.md", data: Buffer.from("---\nname: t\ndescription: T.\n---\nT.\n") }]);
   assert.deepEqual(unzip(await skillBytes({ kind: "archive", bytes: top })).map((x: any) => x.path), ["SKILL.md"]);
+});
+
+test("an overwrite review that does not say which files it keeps is not confirmed: nothing is applied (Codex)", async () => {
+  const { h } = home();
+  const s = await serve({
+    "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"] } }) : { kind: "skill", name: "pdf-tidy", written: [], digest: "d-1" }),
+  });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--overwrite");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /which files an overwrite keeps/);
+  assert.equal(s.seen.length, 1, "the review alone");
 });

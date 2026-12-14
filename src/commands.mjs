@@ -18721,6 +18721,9 @@ async function skillImportRun(url, flags, where, src, io) {
   const findings = Array.isArray(review.findings) ? review.findings : [];
   const blocking = review.blocking === true || findings.some((/** @type {any} */ f) => f?.level === "block");
   const asking = findings.filter((/** @type {any} */ f) => f?.level === "confirm");
+  // An overwrite keeps the files the import does not name: the list of them is shown before a yes, so a review
+  // without it is not one to confirm (Codex).
+  if (flags.overwrite === true && review.installable !== false && !Array.isArray(plan.keep)) throw new Error("the platform's review did not say which files an overwrite keeps — nothing was written; run the import again, or `foldrun update`");
   const kept = Array.isArray(plan.keep) ? plan.keep : [];
   // One verdict for every format: refused on a blocking finding, or when the platform says these options cannot go through.
   const refused = blocking || review.installable === false;
