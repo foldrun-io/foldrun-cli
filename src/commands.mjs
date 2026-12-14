@@ -20201,7 +20201,8 @@ async function codeTurn(s, task, include = []) {
     if (agreed && extra && !(extra.rel && pack.paths.includes(extra.rel))) {
       // A script's turn asks nothing: text the upload did not hold is not sent (FOL-799, Codex).
       if (typeof s.flags?.task === "string") {
-        console.log(`  ${c.red("✗")} ${c.dim(`${plainText(extra.file)} is not part of the folder's upload, and -p asks nothing — not sent; run it with --local, or add the file to the folder's git`)}\n`);
+        s.scriptRefused = `${plainText(extra.file)} is not part of the folder's upload, and -p asks nothing — not sent; run it with --local, or add the file to the folder's git`;
+        console.log(`  ${c.red("✗")} ${c.dim(s.scriptRefused)}\n`);
         return "failed";
       }
       let answer;
@@ -28837,12 +28838,6 @@ async function codeLocalTurn(s, text) {
       s.wallsDown = down;
       said(() => sayNoSandbox(no, { turn: true }));
       walls = null;
-      // A /command or /skill sends its file's text in the message: with reads held, that text is not sent either (Codex).
-      if (held && typeof s.turnFromFile === "string") {
-        s.lastTurnWhy = `there is no sandbox this turn and this folder overlaps ${held}, so ${plainText(s.turnFromFile)} was not read or sent`;
-        said(() => console.log(`  ${c.red("✗")} ${c.dim(s.lastTurnWhy)}\n`));
-        return;
-      }
     }
     // Inside the walls a command is not asked, so it starts without the keys exported in the person's shell.
     const inside = walls ? sandboxEnv(own) : null;
@@ -30276,6 +30271,9 @@ async function folderState(/** @type {string} */ dir) {
     .join("\n");
 }
 
+/** stdin messages as written, by their trimmed text (each taken once, when its turn reads it). @type {Map<string, string>} */
+const stdinRaw = new Map();
+
 /** The messages of `--input-format stream-json`, one JSON object per line, as
  *  they arrive (FOL-223). A line that is not a message stops the session with
  *  its number; an empty stdin is said as such. */
@@ -30296,7 +30294,10 @@ async function* stdinMessages() {
     const said = typeof m?.text === "string" ? m.text : typeof m?.message === "string" ? m.message : typeof m?.message?.content === "string" ? m.message.content : null;
     if (m?.type !== "user" || !said?.trim()) throw new Error(`stdin line ${n}: a message is {"type":"user","text":"…"}`);
     any = true;
-    yield said.trim();
+    // The message as written is kept beside it: a /<skill>'s words may end in an escaped space (Codex).
+    const t = said.trim();
+    stdinRaw.set(t, said.replace(/^\s+/, ""));
+    yield t;
   }
   if (!any) throw new Error('no messages on stdin — one per line: {"type":"user","text":"…"}');
 }
@@ -30307,6 +30308,24 @@ async function* stdinMessages() {
  *  every line to be written before it exits (Codex: a 1 MiB result was cut at
  *  64 KiB on a pipe when the bin exited straight after the write). */
 /**
+ * A /command's or /skill's file is read into the message before the turn knows whether its sandbox is up, so it is
+ * held to the stricter rule (FOL-799, Codex): not read when its real path is inside a place credentials live, nor when
+ * a folder of the session overlaps one (where a turn without the sandbox reads nothing). The reason, or null.
+ * @param {string} file @param {string[]} dirs
+ */
+export async function slashFileHeld(file, dirs) {
+  const places = await credentialPlaces([credentialsDir(), configDir(), cacheDir()]);
+  if (!places) return "the list of credential places could not be loaded";
+  const inside = overlapOf(file, places);
+  if (inside) return `${plainText(file)} is in ${inside}, where credentials live`;
+  for (const d of dirs) {
+    const held = overlapOf(d, places);
+    if (held) return `this folder overlaps ${held}, where credentials live — a command's or skill's text is read only in a project folder`;
+  }
+  return null;
+}
+
+/**
  * A script's task that starts with `/<name>` (foldrun code -p "/review 42"): the folder's own command, or a
  * skill a person may start, read and filled exactly as typed at the prompt (FOL-799, found proving it on dev:
  * -p sent it as plain text, so the model read SKILL.md itself — no arguments filled, no disallowed-tools kept).
@@ -30315,7 +30334,7 @@ async function* stdinMessages() {
  * @param {string} dir @param {string} task @param {string} mode @param {string | undefined} context
  * @returns {Promise<null | { refuse: string } | { message: string, limit: any, file: string }>}
  */
-export async function scriptSlashTurn(dir, task, mode, context) {
+export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) {
   const slash = COMMAND_LINE.exec(task);
   if (!slash) return null;
   const name = String(slash[1]).toLowerCase();
@@ -30327,6 +30346,10 @@ export async function scriptSlashTurn(dir, task, mode, context) {
   const skill = cmd ? null : (folderSkills(dir).find((x) => `/${x.name}` === name && personSkill(x) && !commands.some((k) => k.name === x.name)) ?? null);
   const file = cmd ?? skill;
   if (!file) return null;
+  if (mode === "local") {
+    const held = await slashFileHeld(file.file, [dir, ...extraDirs]);
+    if (held) return { refuse: held };
+  }
   const read = readBody(dir, file.file);
   if (!read.text || read.cut) return { refuse: `${plainText(file.file)} ${read.cut ? "is too long to send as one message (40,000 characters at most)" : "is empty or cannot be read"}` };
   const limited = !cmd && skill !== null && skillLimits(skill);
@@ -30887,7 +30910,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const fromStdin = flags.task === "\u0000stdin";
       const tasks = fromStdin ? stdinMessages() : (async function* () { yield String(flags.task).trim(); })();
       // The task as written, for a /<skill>'s words: an escaped last space is part of them (Codex).
-      const asTyped = (/** @type {string} */ t) => (!fromStdin && t === String(flags.task).trim() ? String(flags.task).replace(/^\s+/, "") : t);
+      const takeRaw = (/** @type {string} */ t) => {
+        const raw = stdinRaw.get(t) ?? t;
+        stdinRaw.delete(t);
+        return raw;
+      };
+      const asTyped = (/** @type {string} */ t) => (fromStdin ? takeRaw(t) : t === String(flags.task).trim() ? String(flags.task).replace(/^\s+/, "") : t);
       console.log(`\n  ${c.bold(koderFrom(flags))} ${c.dim(plainText(`· the ${agent} agent · project ${ws} · ${homeTilde(dir)} · session ${s.context}`))}\n`);
       await resolvePending(s, "follow");
       for await (const task of tasks) {
@@ -30897,6 +30925,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         const patches = s.applied?.length ?? 0;
         const before = s.turns ?? 0;
         const costBefore = s.costUsd ?? 0;
+        // A run this task started, never an earlier task's (Codex).
+        const runBefore = s.lastRun;
+        delete s.scriptRefused;
         // No one to ask here: a turn on this computer that used an MCP server or
         // an added folder goes along only if the person already said yes to it (Codex).
         const carry = carryNote(s.transcript.filter((/** @type {any} */ e, /** @type {number} */ i) => i < s.told.cloud || !(e.private === true && e.share !== true)), "cloud", s.told.cloud);
@@ -30926,11 +30957,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.turnCarriedMid = [];
           delete s.turnRead;
           // `/<skill> …` as the task: the skill's text, filled, and its tool limits for this turn (FOL-799).
-          const slashTurn = await scriptSlashTurn(dir, asTyped(task), "local", s.context);
+          const slashTurn = await scriptSlashTurn(dir, asTyped(task), "local", s.context, Array.isArray(s.extraDirs) ? s.extraDirs : []);
           if (slashTurn && "message" in slashTurn) {
             process.stderr.write(`koder: ${plainText(slashTurn.file)}\n`);
             if (slashTurn.limit) /** @type {any} */ (s).skillLimit = slashTurn.limit;
-            /** @type {any} */ (s).turnFromFile = slashTurn.file;
           }
           const sent = slashTurn && "message" in slashTurn ? slashTurn.message : task;
           try {
@@ -30977,7 +31007,6 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             }
           } finally {
             delete (/** @type {any} */ (s).skillLimit);
-            delete (/** @type {any} */ (s).turnFromFile);
             process.off("SIGINT", mark);
             // Never sent: offered again. Sent: settled used (the model read them) or freed, with a last try (Codex).
             if (Array.isArray(s.turnPending)) for (const m of s.turnPending) s.shownMessages?.delete(m.id);
@@ -31016,12 +31045,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             is_error: status !== "completed",
             result: typeof s.turnReply === "string" ? s.turnReply : "",
             session_id: s.context,
-            ...(s.lastRun ? { run_id: String(s.lastRun) } : {}),
+            ...(s.lastRun && s.lastRun !== runBefore ? { run_id: String(s.lastRun) } : {}),
             cost_usd: Math.max(0, (s.costUsd ?? 0) - costBefore),
             applied,
             where: s.mode === "local" ? "local" : "cloud",
             // A turn that did not complete says why, as a thrown failure does (Codex).
-            ...(status !== "completed" ? { error: status === "cancelled" ? "the turn was stopped" : s.mode === "local" ? (typeof s.lastTurnWhy === "string" && s.lastTurnWhy ? `the turn on this computer did not finish: ${s.lastTurnWhy}` : "the turn on this computer did not finish — its lines on stderr say why") : `the cloud run ended ${String(status ?? "failed")}${s.lastRun ? ` — foldrun runs show ${String(s.lastRun)}` : ""}` } : {}),
+            ...(status !== "completed" ? { error: status === "cancelled" ? "the turn was stopped" : typeof s.scriptRefused === "string" ? s.scriptRefused : s.mode === "local" ? (typeof s.lastTurnWhy === "string" && s.lastTurnWhy ? `the turn on this computer did not finish: ${s.lastTurnWhy}` : "the turn on this computer did not finish — its lines on stderr say why") : `the cloud run ended ${String(status ?? "failed")}${s.lastRun && s.lastRun !== runBefore ? ` — foldrun runs show ${String(s.lastRun)}` : ""}` } : {}),
           });
         }
         code = status === "completed" ? 0 : status === "cancelled" ? 130 : 1;
@@ -34246,6 +34275,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const skill = listed ? (folderSkills(dir).find((x) => x.name === listed.name && personSkill(x)) ?? null) : null;
       const file = cmd ?? skill;
       if (file) {
+        // Read only where a turn may read it (FOL-799, Codex).
+        const held = s.mode === "local" ? await slashFileHeld(file.file, [dir, ...(Array.isArray(s.extraDirs) ? s.extraDirs : [])]) : null;
+        if (held) {
+          console.log(`  ${c.red("✗")} ${c.dim(`${held} — not read`)}\n`);
+          continue;
+        }
         const read = readBody(dir, file.file);
         const body = read.text;
         if (!body || read.cut) {
@@ -34288,12 +34323,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (cmdHookAdded === null) continue;
         // For this turn only: the tools the skill turns off are not offered, and a call of one is refused.
         if (!cmd && skill && skillLimits(skill)) /** @type {any} */ (s).skillLimit = /** @type {any} */ (skill).limit;
-        /** @type {any} */ (s).turnFromFile = file.file;
         try {
           await runTurn(s.mode, withHookContext(message, cmdHookAdded), line);
         } finally {
           delete (/** @type {any} */ (s).skillLimit);
-          delete (/** @type {any} */ (s).turnFromFile);
         }
         continue;
       }

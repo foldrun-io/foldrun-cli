@@ -844,3 +844,11 @@ test("-p \"/<name> …\" (FOL-799): the folder's skill is filled from the words 
   assert.equal(await scriptSlashTurn(d, "/nope x", "local", "code-x"), null);
   assert.equal(await scriptSlashTurn(d, "fix it", "local", "code-x"), null);
 });
+
+test("a /command's or /skill's file is not read where credentials live (FOL-799, Codex): its own path, or a folder that overlaps one", async () => {
+  const { slashFileHeld } = await import("../src/commands.mjs");
+  const d = repo();
+  assert.equal(await slashFileHeld(path.join(d, ".claude/skills/x/SKILL.md"), [d]), null);
+  assert.match(String(await slashFileHeld(path.join(os.homedir(), ".ssh/SKILL.md"), [d])), /where credentials live/);
+  assert.match(String(await slashFileHeld(path.join(d, "SKILL.md"), [os.homedir()])), /this folder overlaps .*where credentials live/);
+});
