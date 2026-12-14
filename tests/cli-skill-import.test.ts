@@ -761,6 +761,9 @@ test("a folder holding a SKILL.md and a project's own files is refused before an
 test("a folder named any way (claude:, a path) with a project's files is not sent (Codex)", async () => {
   const d = fs.mkdtempSync(path.join(tmp, "projb-"));
   fs.writeFileSync(path.join(d, "SKILL.md"), "---\nname: p\ndescription: P.\n---\nP.\n");
-  fs.writeFileSync(path.join(d, "AGENTS.md"), "# project\n");
+  fs.writeFileSync(path.join(d, "AGENTS.md"), "# the skill's own notes\n");
+  assert.ok((await skillBytes({ kind: "folder", dir: d })).length > 0, "an AGENTS.md beside a skill is its own");
+  fs.mkdirSync(path.join(d, "agents", "w"), { recursive: true });
+  fs.writeFileSync(path.join(d, "agents", "w", "agent.md"), "---\nname: w\n---\nW.\n");
   await assert.rejects(skillBytes({ kind: "folder", dir: d }), /cannot be told — nothing was sent/);
 });

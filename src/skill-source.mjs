@@ -727,7 +727,9 @@ export async function skillBytes(src, left = []) {
   }
   if (!same()) throw new Error(`${oneLine(src.dir)} changed while it was read — run the import again`);
   // Every way of naming a folder (a path, claude:, codex:, the list) gets the same check, on the files read (Codex).
-  if (namesHoldProject(read.files.map((/** @type {{ path: string }} */ f) => f.path))) throw new Error(`${oneLine(src.dir)} holds a SKILL.md and a project's own files (AGENTS.md, agents/, flows/ …), so whether it is a skill or a project cannot be told — nothing was sent; import the skill's own folder`);
+  // An AGENTS.md alone is a skill's own instructions file often enough: here only an agent, a flow or a
+  // workspaces/ folder says project (Codex).
+  if (read.files.some((/** @type {{ path: string }} */ f) => /^agents\/[^/]+\/agent\.md$/.test(f.path) || /^flows\/[^/]+\.md$/.test(f.path) || f.path.startsWith("workspaces/"))) throw new Error(`${oneLine(src.dir)} holds a SKILL.md and a project's own files (AGENTS.md, agents/, flows/ …), so whether it is a skill or a project cannot be told — nothing was sent; import the skill's own folder`);
   // A name a zip cannot carry as it is (a backslash, a file's own character on this system, is a folder break
   // in a zip): refused, not sent under another layout.
   const top = path.basename(src.dir);
