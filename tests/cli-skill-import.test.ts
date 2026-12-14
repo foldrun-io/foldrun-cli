@@ -544,6 +544,15 @@ test("the review's names and paths are shown one to a line: a newline or a direc
   assert.match(r.out, /= old\?fake\.md/);
 });
 
+test("a blocking finding the platform explains says its reason and remedy", async () => {
+  const { h } = home();
+  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ blocking: true, installable: false, refusal: "old.sh, which an overwrite keeps, cannot be reviewed — import under a new name (as)", findings: [{ rule: "skill/decode-run", level: "block", file: "old.sh", message: "decodes and runs" }] }) });
+  const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--yes");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /old\.sh, which an overwrite keeps, cannot be reviewed .* — nothing written \(--as <name>/);
+});
+
 test("every finding that needs an OK is shown, however many", async () => {
   const { h } = home();
   const many = Array.from({ length: 40 }, (_, i) => ({ rule: "skill/network", level: "confirm", file: "a.sh", line: i + 1, message: `calls host-${i}.example.com` }));

@@ -18749,7 +18749,10 @@ async function skillImportRun(url, flags, where, src, io) {
   // Refused: a blocking finding, or the platform's own word that these options cannot go through (a name another
   // skill declares, a kept file that cannot be reviewed, a folder taken) — said as it is; nothing is asked or sent.
   if (refused) {
-    console.log(`\n  ${c.red("✗")} ${blocking ? "cannot be installed while a blocking finding stands" : refusal} — nothing written${!blocking && refusalHints ? ` (${refusalHints})` : ""}\n`);
+    // The platform's own reason when it gives one (a blocking finding in a file an overwrite would keep is
+    // settled by another name): said with its remedy.
+    const own = typeof review.refusal === "string" && review.refusal.trim() !== "";
+    console.log(`\n  ${c.red("✗")} ${blocking && !own ? "cannot be installed while a blocking finding stands" : S.oneLine(refusal)} — nothing written${(!blocking || own) && refusalHints ? ` (${refusalHints})` : ""}\n`);
     return 1;
   }
   if (flags["dry-run"] === true) {
