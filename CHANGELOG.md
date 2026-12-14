@@ -12,6 +12,19 @@ edited by a person.
 
 <!-- releases -->
 
+## [59.2.2] — 2026-12-14
+
+- fix(code): -p "\/name" sends a line that starts with /, as at the prompt (Codex) ([bc4d4d7](https://github.com/foldrun-io/foldrun-cli/commit/bc4d4d7))
+- fix(code): the cloud file is taken at the turn's start, the reader preloaded before a script's lookup, the skill's name checked against its text; the pipe test is POSIX only (Codex) ([4f037c9](https://github.com/foldrun-io/foldrun-cli/commit/4f037c9))
+- fix(code): the cloud copy of a slash file compared whole; a skill no one may start by name said so (Codex) ([76e9d73](https://github.com/foldrun-io/foldrun-cli/commit/76e9d73))
+- fix(code): a skill's header is checked against the bytes sent, the cloud copy compared whole and only it kept; a model-only skill refused by name (Codex) ([7ca0130](https://github.com/foldrun-io/foldrun-cli/commit/7ca0130))
+- fix(code): a slash text sent to the cloud is the packed file's; a skill changed between header and text is refused; a pipe never holds koder (Codex) ([9f6b994](https://github.com/foldrun-io/foldrun-cli/commit/9f6b994))
+- fix(code): a slash file is read from the descriptor that was checked; a held folder lists nothing; the skill folder stays absolute (Codex) ([74f6d1e](https://github.com/foldrun-io/foldrun-cli/commit/74f6d1e))
+- fix(code): the slash file is checked where readBody opens it, and as another name of foldrun's own files (Codex) ([314c65d](https://github.com/foldrun-io/foldrun-cli/commit/314c65d))
+- fix(code): a /command or /skill file is not read where credentials live, before hooks see it; stdin keeps the words as written; a refused cloud -p turn says why, with no earlier run id (Codex) ([8af0678](https://github.com/foldrun-io/foldrun-cli/commit/8af0678))
+- fix(code): -p skill — text outside the upload not sent, held reads hold its text, escaped last space kept (Codex) ([c510c65](https://github.com/foldrun-io/foldrun-cli/commit/c510c65))
+- fix(code): -p "/<skill> …" starts the skill as the prompt does — arguments filled, disallowed-tools kept (FOL-799, found proving it on dev) ([477e790](https://github.com/foldrun-io/foldrun-cli/commit/477e790))
+
 ## [59.2.1] — 2026-12-14
 
 - build(deps-dev): Bump @types/node ([25cef11](https://github.com/foldrun-io/foldrun-cli/commit/25cef11))
