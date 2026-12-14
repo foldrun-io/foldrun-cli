@@ -135,6 +135,12 @@ test("a skill's name or description is shown on one line: what breaks or reorder
   assert.equal(oneLine("pdf-tidy"), "pdf-tidy");
 });
 
+test("a refusal naming a path or skill is said on one line, whatever the name holds", async () => {
+  const { h } = home();
+  await assert.rejects(skillSource("claude:no\u001b[2Jpe", { env: env(h), home: h }), (err: Error) => !/\u001b/.test(err.message) && /no\?\[2Jpe/.test(err.message));
+  await assert.rejects(skillSource("missing\nfolder", { cwd: tmp, env: env(h), home: h }), (err: Error) => !err.message.includes("\n"));
+});
+
 test("names that hold a skill: SKILL.md at the top or in the one top folder", () => {
   assert.equal(namesHoldSkill([{ path: "SKILL.md" }]), true);
   assert.equal(namesHoldSkill([{ path: "a/" }, { path: "a/SKILL.md" }, { path: "a/x.py" }]), true);

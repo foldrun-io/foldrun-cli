@@ -18635,9 +18635,11 @@ async function importSkillCmd(src, flags, layout) {
  */
 async function skillImportRun(url, flags, where, src, io) {
   const S = await import("./skill-source.mjs");
+  // What the person named, on one line: a folder's name is anyone's to choose.
+  const label = S.oneLine(src.label);
   const bytes = await S.skillBytes(src).catch((err) => {
     // core's refusal (a link, a special file, too large) is the message
-    throw new Error(`${src.label}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`${label}: ${S.oneLine(err instanceof Error ? err.message : String(err))}`);
   });
   if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs the name to install it under: --as <name>");
   const json = flags.json === true;
@@ -18673,7 +18675,7 @@ async function skillImportRun(url, flags, where, src, io) {
       else if (found.length) showSkillFindings(found.filter((/** @type {any} */ f) => (f?.level ?? "block") === "block"));
       else if (said) console.log(`  ${c.red("✗")} ${said}`);
       msg = `refused — the skill has findings that cannot be installed${found.length || said ? ` (${json ? "the JSON above" : "above"})` : ""}; nothing was written`;
-    } else if (res.status === 400 && code === "bad-archive") msg = `${src.label} cannot be imported${said ? `: ${said}` : ""}`;
+    } else if (res.status === 400 && code === "bad-archive") msg = `${label} cannot be imported${said ? `: ${said}` : ""}`;
     else msg = `${said || `import → HTTP ${res.status}`}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : res.status === 404 ? " — this platform may not import skills yet (foldrun update, or a newer platform)" : ""}`;
     throw new HttpError(msg, res.status, body);
   };
@@ -18702,7 +18704,7 @@ async function skillImportRun(url, flags, where, src, io) {
   }
   if (!json) {
     const from = { claude: "Claude Code", codex: "Codex", plain: "a plain skill" }[String(review.source)] ?? plainText(String(review.source ?? "?"));
-    console.log(`\n  ${c.bold(`skill ${name}`)} ${c.dim(`from ${plainText(src.label)} (${from})`)} → ${c.bold(into)}`);
+    console.log(`\n  ${c.bold(`skill ${name}`)} ${c.dim(`from ${plainText(label)} (${from})`)} → ${c.bold(into)}`);
     showSkillFindings(findings);
     const conv = Array.isArray(review.conversion) ? review.conversion : [];
     if (conv.length) {
@@ -32634,7 +32636,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           }
           // A file name is a file name: "copy" or "--thinking" typed there is not the command's word (Codex).
           // One value however it is spelled (a folder with spaces in its name, or one called "library"): quoted.
-          const one = choice.quote === true ? (more.includes('"') ? `'${more}'` : `"${more}"`) : more;
+          const one = choice.quote === true ? `"${more.replace(/"/g, '\\"')}"` : more;
           chosen = `${picked}${choice.path === true && /^(copy$|-)/i.test(more) ? `./${more}` : one}`;
         } else if (picked === menu.tick && picked === menu.start && !(key === "/theme accent" && JSON.stringify(accentColour(picked.slice("/theme accent ".length))) !== JSON.stringify(accentColour(readCodePrefs().accent) ?? "mono")) && !(key === "/theme band" && JSON.stringify(picked === "/theme band off" ? null : accentColour(picked.slice("/theme band ".length))) !== JSON.stringify(bandColour())) && !(key === "/theme" && /^\/theme (auto|dark|light)$/.test(picked) && picked !== `/theme ${readCodePrefs().theme ?? "auto"}`)) chosen = key; // the band too: another session may have saved another since the list opened (Codex) // the accent in use but not the one kept (KODER_ACCENT, another session's save): Enter keeps it (Codex)
         const again = /^(\/[\w:?-]*)(?:\s+([\s\S]*))?$/.exec(chosen.trim());
@@ -34282,7 +34284,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const usage = "/setup skills import <folder|file.skill|file.zip|claude:<name>|codex:<name>> [library] [as <name>] [overwrite] — claude: or codex: alone lists that computer's skills";
       /** @type {string[]} */
       const words = [];
-      for (const m of rest.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) words.push(m[1] ?? m[2] ?? m[3] ?? "");
+      // "…" may hold \" for a quote (what /setup's list writes); '…' holds anything but '.
+      for (const m of rest.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)) words.push(m[1] !== undefined ? m[1].replace(/\\"/g, '"') : (m[2] ?? m[3] ?? ""));
       /** @type {Record<string, any>} */
       const opts = {};
       /** @type {string[]} */

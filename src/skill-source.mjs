@@ -84,6 +84,13 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
   for (const root of skillRoots(kind, env, home)) {
     // The folder, or the one it is in, a link: never read through it (import its target by path).
     if (rootState(root, home) !== "ok") continue;
+    // Its real path as checked, held for the whole listing: a root swapped since is not listed from.
+    let realRoot;
+    try {
+      realRoot = fs.realpathSync(root);
+    } catch {
+      continue;
+    }
     let entries;
     try {
       entries = fs.readdirSync(root);
@@ -99,7 +106,7 @@ export function listSkillHome(kind, env = process.env, home = os.homedir()) {
       // in between is left out.
       const inside = () => {
         try {
-          return fs.realpathSync(dir) === path.join(fs.realpathSync(root), name);
+          return fs.realpathSync(root) === realRoot && fs.realpathSync(dir) === path.join(realRoot, name);
         } catch {
           return false;
         }
@@ -291,6 +298,17 @@ export const SKILL_ARCHIVE_MAX = 64 * 1024 * 1024;
  * @returns {Promise<{ kind: "list", from: "claude" | "codex" } | { kind: "folder", from?: "claude" | "codex", dir: string, label: string, seen: { dev: number, ino: number, real: string } } | { kind: "archive", file: string, label: string, bytes: Buffer } | { kind: "package", file: string, bytes: Buffer | null }>}
  */
 export async function skillSource(spec, o = {}) {
+  try {
+    return await sourceOf(spec, o);
+  } catch (err) {
+    // A path or a folder name is anyone's to choose: said on one line, what a terminal acts on as "?".
+    throw new Error(oneLine(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+/** skillSource's work. @param {string} spec @param {{ cwd?: string, env?: NodeJS.ProcessEnv, home?: string, skillOnly?: boolean }} o
+ *  @returns {ReturnType<typeof skillSource>} */
+async function sourceOf(spec, o) {
   const env = o.env ?? process.env;
   const home = o.home ?? os.homedir();
   const m = /^(claude|codex):(.*)$/i.exec(spec);
@@ -341,8 +359,10 @@ export async function skillSource(spec, o = {}) {
   // `link/..` is the link target's parent to the system, but path.resolve would drop both: a `..` after a
   // link is refused before anything is normalised, so the folder read is the one named.
   {
-    const parts = spec.split(/[\\/]+/);
-    let at = path.isAbsolute(spec) ? path.parse(path.resolve(spec)).root : cwd;
+    // After the root (a drive or UNC share on Windows), by this system's separators.
+    const root = path.isAbsolute(spec) ? path.parse(spec).root : "";
+    const parts = spec.slice(root.length).split(process.platform === "win32" ? /[\\/]+/ : /\/+/);
+    let at = root ? path.resolve(root) : cwd;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i] ?? "";
       if (!part || part === ".") continue;
@@ -415,9 +435,14 @@ export async function skillBytes(src) {
       return false;
     }
   };
-  if (!same()) throw new Error(`${src.dir} changed since it was checked — run the import again`);
-  const read = readSkillFolder(src.dir);
-  if (!same()) throw new Error(`${src.dir} changed while it was read — run the import again`);
+  if (!same()) throw new Error(`${oneLine(src.dir)} changed since it was checked — run the import again`);
+  let read;
+  try {
+    read = readSkillFolder(src.dir);
+  } catch (err) {
+    throw new Error(oneLine(err instanceof Error ? err.message : String(err)));
+  }
+  if (!same()) throw new Error(`${oneLine(src.dir)} changed while it was read — run the import again`);
   const top = path.basename(src.dir);
   return zip(read.files.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
 }
