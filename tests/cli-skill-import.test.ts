@@ -114,6 +114,7 @@ test("names that hold a skill: SKILL.md at the top or in the one top folder", ()
   assert.equal(namesHoldSkill([{ path: "agents/w/agent.md" }]), false);
   // A Finder zip: its __MACOSX/ tree and ./ are not what the skill reader sees.
   assert.equal(namesHoldSkill([{ path: "./notes/SKILL.md" }, { path: "__MACOSX/notes/._SKILL.md" }, { path: "notes/.DS_Store" }]), true);
+  assert.equal(namesHoldSkill([{ path: ".git/HEAD" }, { path: "my-skill/SKILL.md" }]), true);
 });
 
 test("a folder is read without following a link inside it, and zipped under its own name", async () => {

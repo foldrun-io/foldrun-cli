@@ -653,7 +653,9 @@ test("on a terminal: /setup skills import claude:<name> shows the review, asks, 
     at = await t.until(/\[y\/N\]/, at);
     await t.type("n\r");
     at = await t.until(/nothing written/, at);
+    const afterNo = at;
     at = await t.until(/desk ❯ /, at);
+    assert.doesNotMatch(t.out().slice(afterNo, at), /can use it now/, "a no is not an install");
     assert.equal(s.seen.filter((x) => x.method === "POST" && x.url === `${WS}/import`).length, 3, "only the review was sent again");
     // A name that is not there: said, with what is.
     await t.type("/setup skills import claude:nope\r");

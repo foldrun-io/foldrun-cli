@@ -18622,7 +18622,7 @@ async function importSkillCmd(src, flags, layout) {
  * @param {string} url @param {Record<string, any>} flags
  * @param {{ ws: string } | { library: true }} where
  * @param {{ kind: "folder", from?: "claude" | "codex", dir: string, label: string } | { kind: "archive", file: string, label: string, bytes: Buffer }} src
- * @param {{ asks: (question: string) => Promise<boolean>, hint?: (what: "as" | "overwrite") => string }} io
+ * @param {{ asks: (question: string) => Promise<boolean>, hint?: (what: "as" | "overwrite") => string, installed?: (name: string) => void }} io
  */
 async function skillImportRun(url, flags, where, src, io) {
   const S = await import("./skill-source.mjs");
@@ -18740,6 +18740,7 @@ async function skillImportRun(url, flags, where, src, io) {
   if (done?.kind !== "skill" || !Array.isArray(done.written)) {
     throw new Error(`the platform's answer to the install could not be read — whether ${name} was written is unknown; the project's Skills page (or History) shows it`);
   }
+  io.installed?.(String(done.name ?? review.name));
   if (json) {
     console.log(JSON.stringify(done, null, 2));
     return 0;
@@ -34306,13 +34307,17 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         /** @type {{ ws: string } | { library: true }} */
         const where = opts.library ? { library: true } : { ws: String(s.ws) };
-        const code = await skillImportRun(s.url, { ...s.flags, library: opts.library === true, overwrite: opts.overwrite === true, as: opts.as, yes: false, json: false, "dry-run": false }, where, src, {
+        let installed = false;
+        await skillImportRun(s.url, { ...s.flags, library: opts.library === true, overwrite: opts.overwrite === true, as: opts.as, yes: false, json: false, "dry-run": false }, where, src, {
           asks: async (q) => /^y(es)?$/i.test((await promptVisible(`  ${q}`)).trim()),
           hint: (w) => (w === "as" ? "as <name>" : "overwrite"),
+          installed: () => {
+            installed = true;
+          },
         });
         // Into this folder's project: the skills list is read again, so a skill the folder now has shows. The
         // import wrote to the project on the platform, not to these files: said, so nobody types /<skill> for it here.
-        if (code === 0 && !opts.library) {
+        if (installed && !opts.library) {
           readOwn();
           prompt.slash = suggestions();
           say(`it is in project ${plainText(String(s.ws))} on the platform — the project's agents and flows can use it now; this folder's own skills (/setup skills) are the files here, so it is not one of them until it is in this folder too`);

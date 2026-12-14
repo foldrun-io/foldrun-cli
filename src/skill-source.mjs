@@ -101,7 +101,7 @@ export function namesHoldSkill(entries) {
   // empty parts dropped — so the kind is told from the names the skill reader will see.
   const names = entries
     .map((e) => e.path.replaceAll("\\", "/"))
-    .filter((p) => !p.endsWith("/") && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p))
+    .filter((p) => !p.endsWith("/") && !/(^|\/)__MACOSX\//.test(p) && !/(^|\/)\.DS_Store$/.test(p) && !p.split("/").some((c) => c.toLowerCase() === ".git"))
     .map((p) => p.split("/").filter((x) => x !== "" && x !== ".").join("/"))
     .filter(Boolean);
   if (!names.length || names.includes("foldrun-package.json")) return false;
@@ -218,7 +218,8 @@ export async function skillSource(spec, o = {}) {
       return { kind: "folder", from, dir, label: `${from}:${name}` };
     }
     if (problem) throw new Error(problem);
-    const there = listSkillHome(from, env, home).map((x) => x.name);
+    // Folder names are anyone's to choose: what a terminal would act on is shown as "?".
+    const there = listSkillHome(from, env, home).map((x) => x.name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "?"));
     throw new Error(`no ${from === "claude" ? "Claude Code" : "Codex"} skill named ${name} in ${roots}${there.length ? ` — there: ${there.slice(0, 12).join(", ")}${there.length > 12 ? " …" : ""}` : ""}`);
   }
   const abs = path.resolve(o.cwd ?? process.cwd(), spec);
