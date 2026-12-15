@@ -18,6 +18,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { wordsBrand } from "./site.mjs";
 
 export const AGENT_RULES_START = "<!-- BEGIN:foldrun-agent-rules -->";
 export const AGENT_RULES_END = "<!-- END:foldrun-agent-rules -->";
@@ -25,7 +26,20 @@ export const AGENT_RULES_END = "<!-- END:foldrun-agent-rules -->";
 const LEGACY = /<!-- foldrun:guide v[0-9.]+ -->[\s\S]*?<!-- \/foldrun:guide -->\n?/g;
 const CLAUDE_MD_CONTENT = "@AGENTS.md\n";
 
-export function agentRulesBlock() {
+/**
+ * The program the block teaches (owner, 15 Dec 2026: "english side should say foldrun persion side should
+ * say koder"): `foldrun` on foldrun, `koder` on CloudAgent — the brand this CLI belongs to, read offline.
+ */
+export function rulesProgram(env = process.env) {
+  return wordsBrand(env).id === "foldrun" ? "foldrun" : "koder";
+}
+
+/** @param {string} [program] the command the block spells: `foldrun` or `koder` (default: this computer's brand). */
+export function agentRulesBlock(program = rulesProgram()) {
+  return koderBlock().replace(/`koder /g, `\`${program} `);
+}
+
+function koderBlock() {
   return `${AGENT_RULES_START}
 
 # Read foldrun's docs before you edit this folder

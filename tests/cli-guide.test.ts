@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { cli } from "./fake-platform.ts";
-import { AGENT_RULES_START, AGENT_RULES_END, agentRulesBlock, writeAgentFiles } from "../src/guide.mjs";
+import { AGENT_RULES_START, AGENT_RULES_END, agentRulesBlock, rulesProgram, writeAgentFiles } from "../src/guide.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-guide-"));
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
@@ -182,7 +182,23 @@ test("guide --home: a skill for Claude Code and the shared agents folder; a pers
 
 test("the account rules block points a coding agent at the session inbox, never a terminal", () => {
   assert.match(agentRulesBlock(), /never type into its terminal/);
-  assert.match(agentRulesBlock(), /koder sessions messages <your-name> --take/);
+  assert.match(agentRulesBlock("koder"), /koder sessions messages <your-name> --take/);
+});
+
+test("the rules block teaches the brand's own program: foldrun on foldrun, koder on CloudAgent (owner, 15 Dec 2026)", () => {
+  const data = tmp();
+  const env = (site?: string) => ({ FOLDRUN_DATA: data, ...(site ? { KODER_SITE: site } : {}) });
+  assert.equal(rulesProgram(env()), "foldrun");
+  assert.equal(rulesProgram(env("foldrun.io")), "foldrun");
+  assert.equal(rulesProgram(env("cloudagent.ir")), "koder");
+  const f = agentRulesBlock("foldrun");
+  assert.match(f, /`foldrun check`/);
+  assert.match(f, /`foldrun sessions messages <your-name> --take`/);
+  assert.doesNotMatch(f, /`koder /);
+  const k = agentRulesBlock("koder");
+  assert.match(k, /`koder check`/);
+  assert.doesNotMatch(k, /`foldrun /);
+  fs.rmSync(data, { recursive: true, force: true });
 });
 
 test("guide --home refuses --check and --print before writing anything", async () => {
