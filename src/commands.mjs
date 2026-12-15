@@ -441,15 +441,16 @@ function report(where, written, outside, wsDir, files) {
   }
   const flow = files.map((f) => f.path.match(/^flows\/(.+)\.md$/)?.[1]).find(Boolean);
   const rel = path.relative(process.cwd(), where) || ".";
-  console.log(`
+  // In the computer's brand (`koder check …` on CloudAgent's); the folder names stay as the person typed them.
+  console.log(ownSays(`
   ${c.bold("Next")}
-    foldrun check ${rel}${" ".repeat(Math.max(1, 16 - rel.length))}${c.dim("validate it — costs nothing")}
+    foldrun check ${keepData(rel)}${" ".repeat(Math.max(1, 16 - rel.length))}${c.dim("validate it — costs nothing")}
     ${
       flow
-        ? `foldrun run ${flow} --workspace ${path.relative(process.cwd(), wsDir) || "."}   ${c.dim("run the flow")}`
+        ? `foldrun run ${keepData(flow)} --workspace ${keepData(path.relative(process.cwd(), wsDir) || ".")}   ${c.dim("run the flow")}`
         : `foldrun agent import <workspace>/<agent>   ${c.dim("bring in an agent you already have — or `foldrun agent new <name>`")}`
     }
-`);
+`));
 }
 
 /**
@@ -638,9 +639,9 @@ async function scaffoldCmd(kind, positional, flags, layout) {
   // — a second, commented copy here would be exactly the two-lists bug. So
   // the explanation is printed once, next to the file it explains.
   for (const [key, what] of KEY_NOTES[kind]) console.log(`    ${c.bold(pad(key, 12))} ${c.dim(what)}`);
-  console.log(`\n  ${c.bold("Next")}
-    edit ${path.join(where, files[0].path)}
-    foldrun check${where === "." ? "" : ` ${where}`}${" ".repeat(4)}${c.dim("validate it — offline, costs nothing")}\n`);
+  console.log(ownSays(`\n  ${c.bold("Next")}
+    edit ${keepData(path.join(where, files[0].path))}
+    foldrun check${where === "." ? "" : ` ${keepData(where)}`}${" ".repeat(4)}${c.dim("validate it — offline, costs nothing")}\n`));
   return 0;
 }
 
@@ -16229,10 +16230,10 @@ async function hookAddCmd(positional, flags, layout) {
   const where = path.relative(process.cwd(), path.join(root, rel)) || rel;
   console.log(`\n  ${c.green("created")} hook ${c.bold(name)} ${c.dim(`(${on}${tool ? ` · ${tool}` : ""})`)} in ${where}\n`);
   console.log(`    ${c.dim(`${rel}/hook.md`)}\n    ${c.dim(`${rel}/run.mjs`)}`);
-  console.log(`\n  ${c.bold("Next")}
-    edit ${path.join(where, "run.mjs")}
-    hooks: [${name}]${" ".repeat(4)}${c.dim(on === "webhook.before" ? "in a webhook flow's frontmatter — it runs at the door, before any run" : on === "run.before" ? "in a flow's or agent's frontmatter — or in AGENTS.md for every flow and agent; asked before each new run" : PLATFORM_HOOK[on] ? PLATFORM_HOOK[on].where : "in an agent's frontmatter — or in AGENTS.md for every agent")}
-    foldrun hook test ${name}${" ".repeat(4)}${c.dim("run it on a sample event, here")}\n`);
+  console.log(ownSays(`\n  ${c.bold("Next")}
+    edit ${keepData(path.join(where, "run.mjs"))}
+    hooks: [${keepData(name)}]${" ".repeat(4)}${c.dim(on === "webhook.before" ? "in a webhook flow's frontmatter — it runs at the door, before any run" : on === "run.before" ? "in a flow's or agent's frontmatter — or in AGENTS.md for every flow and agent; asked before each new run" : PLATFORM_HOOK[on] ? PLATFORM_HOOK[on].where : "in an agent's frontmatter — or in AGENTS.md for every agent")}
+    foldrun hook test ${keepData(name)}${" ".repeat(4)}${c.dim("run it on a sample event, here")}\n`));
   return 0;
 }
 
