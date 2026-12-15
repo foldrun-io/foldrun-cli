@@ -424,7 +424,7 @@ Signing in, in particular:
   with the code in it, sent by someone else, cannot sign their machine in
   as you. The page shows when and from which network the terminal asked,
   warns when that is not the network you are on, and a request more than
-  five minutes old can no longer be approved;
+  ten minutes old can no longer be approved;
 - before the first sign-up, a self-hosted install's setup token guards key
   minting as it guards sign-up;
 - only the account's owner can set, rebind or remove the account's
