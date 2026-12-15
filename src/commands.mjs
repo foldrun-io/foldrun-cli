@@ -8917,11 +8917,124 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
 async function gatewayCmd(positional, flags) {
   const sub = positional[0];
   if (sub !== "status-line") throw new Error("foldrun gateway status-line — the one line Claude Code's status line shows: the gateway key's spend and limits");
-  // Claude Code sends the session as JSON on stdin; it is not needed here.
-  if (!process.stdin.isTTY) process.stdin.resume().on("error", () => {});
-  console.log(await gatewayStatusLine(process.env, flags));
-  if (!process.stdin.isTTY) process.stdin.destroy();
+  // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
+  // (the setup scripts' check, a terminal), the gateway's one line as before.
+  const session = await statusLineSession();
+  // Loaded here alone: every other command, a coding session first, stays as light as it was (cli-code-light).
+  const { panelLines, isSession } = await import("./claude-panel.mjs");
+  if (!isSession(session)) {
+    console.log(await gatewayStatusLine(process.env, flags));
+    return 0;
+  }
+  // Both asks at once: a gateway that does not answer costs one timeout, not two (Codex).
+  // The route's check runs on every draw, on its own clock (claude-route.mjs), never held by the panel's cache (Codex).
+  const answers = await panelAnswers(process.env, flags);
+  const one = answers.one + (await routeSuffix(process.env, Date.now()));
+  const windows = answers.windows;
+  let settings = null;
+  try { settings = JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")); } catch { /* none, or not ours to read */ }
+  let out;
+  try {
+    const brand = streamWords();
+    const brandName = (/** @type {string} */ n) => (brand ? brandWords(n, brand) : n);
+    out = panelLines({ session, gatewayLine: one, windows, settings, env: process.env, home: os.homedir(), keep: keepStreamLiteral, brandName }).join("\n");
+  } catch {
+    // A session shaped as no Claude Code sends: the one line still, never an error (Codex).
+    out = one;
+  }
+  process.stdout.write(out + "\n");
   return 0;
+}
+
+/** Claude Code's session JSON from stdin, or null: none sent (a terminal, `</dev/null`), not JSON, or not closed
+ *  within a second (a status line must never hang). */
+function statusLineSession() {
+  if (process.stdin.isTTY) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    /** @type {Buffer[]} */ const parts = [];
+    let size = 0;
+    const done = (/** @type {any} */ v) => { clearTimeout(timer); process.stdin.removeAllListeners("data"); process.stdin.destroy(); resolve(v); };
+    const timer = setTimeout(() => done(null), 1000);
+    process.stdin.on("error", () => done(null));
+    process.stdin.on("data", (/** @type {Buffer} */ b) => { size += b.length; if (size > 1_000_000) return done(null); parts.push(b); });
+    process.stdin.on("end", () => { try { done(JSON.parse(Buffer.concat(parts).toString("utf8"))); } catch { done(null); } });
+  });
+}
+
+/** The plan's or the key's usage windows (name, percent, resetsAt) from the gateway's GET /v1/usage, for the
+ *  panel's bars; kept as long as the line is. [] when there are none or the gateway does not answer. */
+function windowsCache(/** @type {Record<string, string | undefined>} */ env, /** @type {any} */ flags) {
+  const base = (env.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const key = (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "").trim();
+  const file = path.join(os.tmpdir(), `foldrun-windows-${crypto.createHash("sha256").update(`${base}\n${key}`).digest("hex").slice(0, 24)}.json`);
+  const ttl = typeof flags.cache === "string" && /^\d+$/.test(flags.cache) ? Number(flags.cache) * 1000 : 10_000;
+  return { base, key, file, ttl };
+}
+
+/** The panel's two answers, the gateway's line and the usage bars, kept together as one: both are asked again
+ *  together, so a panel never puts an old spend line beside new bars around a reset (Codex). */
+async function panelAnswers(/** @type {Record<string, string | undefined>} */ env, /** @type {any} */ flags, now = Date.now()) {
+  const { file, ttl } = windowsCache(env, flags);
+  const pair = file.replace(/\.json$/, ".panel.json");
+  try {
+    if (now - fs.statSync(pair).mtimeMs < ttl) {
+      const kept = JSON.parse(fs.readFileSync(pair, "utf8"));
+      // Stale too once a window it holds has started again: never yesterday's day past midnight (Codex).
+      const reset = Array.isArray(kept?.windows) && kept.windows.some((/** @type {any} */ w) => w?.resetsAt && Date.parse(w.resetsAt) <= now);
+      if (!reset && typeof kept?.one === "string" && Array.isArray(kept?.windows)) return { one: /** @type {string} */ (kept.one), windows: kept.windows };
+    }
+  } catch { /* none yet */ }
+  const fresh = { ...flags, cache: "0" };
+  const [one, windows] = await Promise.all([gatewaySpendLine(env, fresh), gatewayWindows(env, fresh).catch(() => [])]);
+  try {
+    fs.writeFileSync(`${pair}.${process.pid}`, JSON.stringify({ one, windows }), { mode: 0o600 });
+    fs.renameSync(`${pair}.${process.pid}`, pair);
+  } catch { /* asked again next time */ }
+  return { one, windows };
+}
+
+export async function gatewayWindows(env = process.env, flags = {}, now = Date.now()) {
+  const { base, key, file: cacheFile, ttl } = windowsCache(env, flags);
+  if (!base || !key) return [];
+  const pick = (/** @type {any} */ u) => {
+    // An account-wide answer (leftUsd) shows the plan's caps alone: its `limits` are the login pool's, which do not
+    // bind the plan, as the gateway's own line leaves them out (Codex). A key-only answer: its own limits.
+    const list = u?.leftUsd !== undefined ? (Array.isArray(u?.caps) ? u.caps : []) : Array.isArray(u?.limits) ? u.limits : [];
+    const out = list
+      .filter((/** @type {any} */ w) => w && typeof w.name === "string" && typeof w.percent === "number")
+      .slice(0, 4)
+      .map((/** @type {any} */ w) => ({ name: w.name, percent: w.percent, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "" }));
+    // A metered key's own budgets, as bars too (Codex): the UTC day's, which starts again at midnight UTC, and its
+    // total.
+    if (u?.metered === true) {
+      const n = (/** @type {unknown} */ v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+      const daily = n(u.dailyUsd), today = n(u.todayUsd), cap = n(u.capUsd), spent = n(u.spentUsd);
+      if (daily && daily > 0 && today !== null) {
+        const midnight = new Date(now);
+        midnight.setUTCHours(24, 0, 0, 0);
+        out.push({ name: "today", percent: (today / daily) * 100, resetsAt: midnight.toISOString() });
+      }
+      if (cap && cap > 0 && spent !== null) out.push({ name: "key", percent: (spent / cap) * 100, resetsAt: "" });
+    }
+    return out;
+  };
+  try {
+    // Kept already picked, as {windows}: read back as written (Codex).
+    if (now - fs.statSync(cacheFile).mtimeMs < ttl) {
+      const kept = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+      return Array.isArray(kept?.windows) ? kept.windows : [];
+    }
+  } catch { /* none yet */ }
+  let windows = [];
+  try {
+    const res = await fetch(`${base}/v1/usage`, { headers: { authorization: `Bearer ${key}`, accept: "application/json", "user-agent": USER_AGENT }, signal: AbortSignal.timeout(3000) });
+    if (res.ok) windows = pick(await res.json());
+  } catch { /* the bars wait for the next draw */ }
+  try {
+    fs.writeFileSync(`${cacheFile}.${process.pid}`, JSON.stringify({ windows }), { mode: 0o600 });
+    fs.renameSync(`${cacheFile}.${process.pid}`, cacheFile);
+  } catch { /* asked again next time */ }
+  return windows;
 }
 
 /** A gateway's own status line starts with the name of a brand it serves. */
@@ -8929,6 +9042,18 @@ const GATEWAY_LINE = new RegExp(`^(?:${Object.values(BRANDS).map((b) => b.name).
 
 /** The line itself; exported for tests. */
 export async function gatewayStatusLine(env = process.env, flags = {}, now = Date.now()) {
+  return (await gatewaySpendLine(env, flags, now)) + (await routeSuffix(env, now));
+}
+
+/** The route's notice, only with a gateway and a key set: without them nothing is checked or moved (Codex). */
+function routeSuffix(/** @type {Record<string, string | undefined>} */ env, /** @type {number} */ now) {
+  const base = (env.ANTHROPIC_BASE_URL ?? "").trim();
+  const key = (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "").trim();
+  return base && key ? statusLineRoute(env, now) : Promise.resolve("");
+}
+
+/** The gateway's spend line alone, without the route's notice: kept and asked as gatewayStatusLine says. */
+async function gatewaySpendLine(env = process.env, flags = {}, now = Date.now()) {
   const base = (env.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
   const key = (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "").trim();
   if (!base) return "foldrun · no gateway set (ANTHROPIC_BASE_URL)";
@@ -8938,7 +9063,7 @@ export async function gatewayStatusLine(env = process.env, flags = {}, now = Dat
   const ttl = typeof flags.cache === "string" && /^\d+$/.test(flags.cache) ? Number(flags.cache) * 1000 : 10_000;
   try {
     const st = fs.statSync(cacheFile);
-    if (now - st.mtimeMs < ttl) return fs.readFileSync(cacheFile, "utf8") + (await statusLineRoute(env, now));
+    if (now - st.mtimeMs < ttl) return fs.readFileSync(cacheFile, "utf8");
   } catch { /* none yet */ }
   let line;
   try {
@@ -8959,7 +9084,7 @@ export async function gatewayStatusLine(env = process.env, flags = {}, now = Dat
     fs.writeFileSync(`${cacheFile}.${process.pid}`, line, { mode: 0o600 });
     fs.renameSync(`${cacheFile}.${process.pid}`, cacheFile);
   } catch { /* the next draw asks again */ }
-  return line + (await statusLineRoute(env, now));
+  return line;
 }
 
 /** FOL-402: the notice for this caller, and a move of Claude Code's address

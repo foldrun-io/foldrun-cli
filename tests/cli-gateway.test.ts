@@ -309,7 +309,7 @@ function fakeGateway(reply: (req: http.IncomingMessage) => [number, string]) {
     res.end(body);
   });
   return new Promise<{ url: string; seen: http.IncomingMessage[]; close: () => void }>((resolve) =>
-    server.listen(0, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, seen, close: () => server.close() })),
+    server.listen(0, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, seen, close: () => { server.close(); server.closeAllConnections(); } })),
   );
 }
 const line = (env: Record<string, string>, ...args: string[]) => cli(["gateway", "status-line", ...args], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", ...env }, input: '{"session_id":"s1"}' });
@@ -358,6 +358,127 @@ test("gateway status-line always prints one line and exits 0: no gateway, no key
   assert.match(other.out, /not a foldrun gateway/);
   assert.equal(bad.out.trim(), "foldrun · usage not available (502)", "a proxy's page is not printed");
   assert.match(gone.out, /gateway not reachable/);
+});
+
+// The panel (15 Dec 2026, after Ali's script in the AI Agent course group): with Claude Code's session on stdin,
+// the model, context and plan bars, tokens and cache, the gateway's line and where — in Node, so on every OS.
+test("gateway status-line draws the whole panel when Claude Code sends its session, with the plan's bars from /v1/usage", async () => {
+  const resets = new Date(Date.now() + 3 * 86400e3 + 90 * 60e3).toISOString();
+  const g = await fakeGateway((req) => (req.url === "/v1/usage" ? [200, JSON.stringify({ metered: false, leftUsd: 41.2, plan: "Pro", caps: [{ name: "month", percent: 41, resetsAt: resets }] })] : [200, "foldrun · Pro · 4,120 credits left · month 41%\n"]));
+  const session = {
+    session_name: "My \u001b[31mtask",
+    model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
+    effort: { level: "medium" },
+    thinking: { enabled: true },
+    fast_mode: false,
+    workspace: { current_dir: "/work/app", repo: { owner: "o", name: "app" } },
+    cost: { total_duration_ms: 3_480_000, total_api_duration_ms: 420_000 },
+    context_window: { total_input_tokens: 149_600, total_output_tokens: 7_100, context_window_size: 1_000_000, used_percentage: 37, current_usage: { cache_read_input_tokens: 148_900 } },
+    prompt_cache: { warm: false, caching_observed: true, ttl: "5m", hit_ratio: 0.96, requests: 40 },
+  };
+  const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: `fr_gw_panel_${Date.now()}`, NO_COLOR: "1" };
+  const r = await cli(["gateway", "status-line"], { env, input: JSON.stringify(session) });
+  const again = await cli(["gateway", "status-line"], { env, input: JSON.stringify(session) });
+  g.close();
+  assert.equal(again.out, r.out, "the next draw, from the kept answers, shows the same bars");
+  assert.equal(g.seen.length, 2, "both answers were kept");
+  assert.equal(r.code, 0, r.out);
+  const lines = r.out.trimEnd().split("\n");
+  assert.equal(lines[0], "session: My [31mtask", "control characters from the session never reach the terminal");
+  assert.equal(lines[1], "Opus 5.5  medium  +think  -fast  via:foldrun  |  uptime:58m  api-wait:7m");
+  assert.equal(lines[2], "ctx [######---------] 37%  148.9k/400k (max:1M)", "the context is the last request's input, not the session's total");
+  assert.equal(lines[3], "month [######---------] 41%  3d1h");
+  assert.equal(lines[4], "tokens in:149.6k  out:7.1k  cached:148.9k");
+  assert.equal(lines[5], "cache cold  ttl:5m  hit:96%  requests:40", "past 80 columns the row breaks between groups");
+  assert.equal(lines[6], "foldrun · Pro · 4,120 credits left · month 41%");
+  assert.equal(lines[7], "repo:o/app  |  dir:/work/app");
+  assert.ok(/^[\x20-\x7e·\n]*$/.test(r.out.replace(/·/g, "")), "ASCII only besides the gateway's own line");
+});
+
+test("gateway status-line: the panel still draws when the gateway is down, and colour goes with NO_COLOR unset", async () => {
+  const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ANTHROPIC_AUTH_TOKEN: `k_down_${Date.now()}`, NO_COLOR: "" }, input: JSON.stringify({ model: { display_name: "Sonnet 5.5" } }) });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Sonnet 5\.5/);
+  assert.match(r.out, /\x1b\[1mSonnet 5\.5/, "bold model name survives the terminal guard");
+  assert.match(r.out, /\x1b\[2m\[-{15}\] waiting/, "faint labels survive it too");
+  assert.match(r.out, /gateway not reachable/);
+  assert.match(r.out, /ctx.*waiting/);
+});
+
+test("gateway status-line: a session shaped oddly still draws and exits 0; no gateway names no via; CloudAgent leaves the session's words as written", async () => {
+  const odd = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "" }, input: JSON.stringify({ model: { id: "Opus" }, workspace: { current_dir: 42 }, pr: { number: "x" }, context_window: "bad", prompt_cache: { ttl: {} } }) });
+  assert.equal(odd.code, 0, odd.out);
+  assert.match(odd.out, /^Opus\n/, "no via: when no gateway is set");
+  assert.match(odd.out, /no gateway set/);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "panel-ca-"));
+  try {
+    const ca = await cli(["gateway", "status-line"], { env: { FOLDRUN_HOME: home, KODER_SITE: "cloudagent.ir", FOLDRUN_URL: "http://127.0.0.1:9", ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ANTHROPIC_AUTH_TOKEN: `k_ca_${Date.now()}` }, input: JSON.stringify({ session_name: "test foldrun login", model: { display_name: "Opus" }, workspace: { current_dir: "/w/FOLDRUN_TOKEN" } }) });
+    assert.equal(ca.code, 0, ca.out);
+    assert.match(ca.out, /^session: test foldrun login$/m);
+    assert.match(ca.out, /^dir:\/w\/FOLDRUN_TOKEN$/m);
+    assert.match(ca.out, /^CloudAgent · gateway not reachable$/m);
+
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("gateway status-line: an account-wide answer's bars are its caps, never the login pool's limits", async () => {
+  const g = await fakeGateway((req) => (req.url === "/v1/usage" ? [200, JSON.stringify({ metered: false, leftUsd: 41, plan: "Pro", limits: [{ name: "week", percent: 100, resetsAt: "" }] })] : [200, "foldrun · Pro · 4,100 credits left\n"]));
+  const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: `fr_gw_acct_${Date.now()}`, NO_COLOR: "1" }, input: JSON.stringify({ model: { display_name: "O" } }) });
+  g.close();
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /week \[/);
+  assert.match(r.out, /via:foldrun/);
+});
+
+test("gateway status-line: a metered key's day and total budgets are bars too", async () => {
+  const g = await fakeGateway((req) => (req.url === "/v1/usage" ? [200, JSON.stringify({ metered: true, dailyUsd: 5, todayUsd: 4, capUsd: 20, spentUsd: 5 })] : [200, "foldrun · $5.00 of $20.00 · today $4.00 of $5.00\n"]));
+  const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: `fr_gw_met_${Date.now()}`, NO_COLOR: "1" }, input: JSON.stringify({ model: { display_name: "O" } }) });
+  g.close();
+  assert.match(r.out, /today \[############---\] 80%  \d+(h\d+m|m|s)/);
+  assert.match(r.out, /key \[####-----------\] 25%/);
+});
+
+test("the panel's context window is never more than the model holds, and the session's total is never the context", async () => {
+  const { compactWindow, panelLines } = await import("../src/claude-panel.mjs");
+  assert.equal(compactWindow(2_900, 1, null, 200_000), 200_000);
+  assert.equal(compactWindow(148_900, 37, null, 1_000_000), 400_000);
+  assert.equal(compactWindow(50_000, 25, null, 200_000), 200_000);
+  assert.equal(compactWindow(8_000, 2, 500_000, 1_000_000), 500_000, "the configured window, when the percentage allows it");
+  assert.equal(compactWindow(9_000, 2, 500_000, 1_000_000), 500_000);
+  assert.equal(compactWindow(5_800, 1, null, 1_000_000), 400_000, "the default window while 1% fits both");
+  assert.equal(compactWindow(6_020, 1, null, 1_000_000), 1_000_000, "400k would be 2%: only the window that gives back 1%");
+  assert.equal(compactWindow(6_000, 1, null, 1_000_000), 1_000_000, "1.5% rounds to 2: not 400k");
+  const dated = panelLines({ session: { model: { id: "claude-sonnet-4-5-20250929[1m]", display_name: "S" }, context_window: { used_percentage: 2, context_window_size: 1_000_000, current_usage: { input_tokens: 9_000 } } }, gatewayLine: "", settings: { modelSettings: { "claude-sonnet-4-5": { autoCompactWindow: "500k" } } }, env: { NO_COLOR: "1" } });
+  assert.match(dated.join("\n"), /9k\/500k/, "a dated [1m] spelling finds the setting under the plain name");
+  // CloudAgent: the gateway's name is turned into CloudAgent's before it is coloured, where brand words cannot reach it.
+  const { brandWords } = await import("../src/brand-words.mjs");
+  const { BRANDS } = await import("../src/site.mjs");
+  const CA = { ...BRANDS.cloudagent, live: false };
+  const coloured = panelLines({ session: { model: { display_name: "Opus" } }, gatewayLine: "foldrun · Pro · 4,100 credits left", env: {}, brandName: (n: string) => brandWords(n, CA) });
+  const shown = brandWords(coloured.join("\n"), CA);
+  assert.match(shown, /via:\x1b\[0mCloudAgent/);
+  assert.doesNotMatch(shown, /foldrun/);
+  const caNotice = panelLines({ session: { model: { display_name: "O" } }, gatewayLine: "foldrun · Pro · 14,100 credits left · month 41% · moved to https://d3c69doqudkyqv.cloudfront.net — takes effect at the next Claude Code start", env: { NO_COLOR: "1" }, brandName: (n: string) => brandWords(n, CA) });
+  for (const l of brandWords(caNotice.join("\n"), CA).split("\n")) assert.ok(l.length <= 80, `${l.length}: ${l}`);
+  // Three windows: two a row, every row under 80 columns.
+  const many = panelLines({ session: { model: { display_name: "O" } }, gatewayLine: "", windows: [{ name: "week", percent: 100, resetsAt: "" }, { name: "month", percent: 41, resetsAt: new Date(Date.now() + 18 * 86400e3).toISOString() }, { name: "day", percent: 5, resetsAt: "" }], env: { NO_COLOR: "1" } });
+  assert.deepEqual(many.slice(2, 4).map((l: string) => l.replace(/\d+d\d+h/, "Nd")), ["week [###############] 100%  |  month [######---------] 41%  Nd", "day [#--------------] 5%"]);
+  for (const l of many) assert.ok(l.length < 80, l);
+  const warm = panelLines({ session: { model: { display_name: "Opus 5.5" }, effort: { level: "medium" }, thinking: { enabled: true }, fast_mode: false, cost: { total_duration_ms: 3_480_000, total_api_duration_ms: 420_000 }, context_window: { total_input_tokens: 149_600, total_output_tokens: 7_100, current_usage: { cache_read_input_tokens: 148_900 } }, prompt_cache: { warm: true, caching_observed: true, ttl: "5m", expires_at: new Date(Date.now() + 250e3).toISOString(), hit_ratio: 0.96, requests: 40 }, workspace: { current_dir: "/w", repo: { owner: "owner", name: "app" } }, pr: { number: 42, review_state: "pending" } }, gatewayLine: "foldrun · Pro · 4,100 credits left", env: { NO_COLOR: "1" } });
+  for (const l of warm) assert.ok(l.length <= 80, `${l.length}: ${l}`);
+  assert.ok(warm.some((l: string) => /^cache warm/.test(l)), "the cache moved to a row of its own");
+  const deep = panelLines({ session: { model: { display_name: "O" }, workspace: { current_dir: "/projects/customer-portal/working-copy/packages/ui", project_dir: "/projects/customer-portal/working-copy" } }, gatewayLine: "", env: { NO_COLOR: "1" } });
+  assert.deepEqual(deep.slice(-2), ["dir:/projects/customer-portal/working-copy/packages/ui", "root:/projects/customer-portal/working-copy"]);
+  const wide = panelLines({ session: { model: { display_name: "O" }, workspace: { current_dir: `/p/${"漢".repeat(30)}`, repo: { owner: "o", name: "app" } }, pr: { number: 1 } }, gatewayLine: "", env: { NO_COLOR: "1" } });
+  assert.equal(wide.at(-1), `dir:/p/${"漢".repeat(30)}`, "a CJK path counts two cells a character");
+  const notice = panelLines({ session: { model: { display_name: "O" } }, gatewayLine: "foldrun · Pro · 4,100 credits left · month 41% · moved to https://d3c69doqudkyqv.cloudfront.net — takes effect at the next Claude Code start", env: { NO_COLOR: "1" } });
+  for (const l of notice) assert.ok(l.length <= 80, `${l.length}: ${l}`);
+  assert.match(notice.join(" ").replace(/\s+/g, " "), /takes effect at the next Claude Code start/, "the notice is all there, over its rows");
+  assert.match(panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 0, total_output_tokens: 80, current_usage: { cache_read_input_tokens: 50_000 } } }, gatewayLine: "", env: { NO_COLOR: "1" } }).join("\n"), /tokens in:0  out:80  cached:50k/);
+  const out = panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 350_000, used_percentage: 25, context_window_size: 200_000 } }, gatewayLine: "foldrun · usage not available (502)", env: { NO_COLOR: "1" } });
+  assert.deepEqual(out, ["O", "ctx [####-----------] 25%", "tokens in:350k", "foldrun · usage not available (502)"], "no current_usage: the percentage alone; a proxy's answer names no via");
 });
 
 test("gateway with no subcommand says what it does", async () => {
