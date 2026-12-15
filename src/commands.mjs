@@ -8973,7 +8973,9 @@ async function panelAnswers(/** @type {Record<string, string | undefined>} */ en
   try {
     if (now - fs.statSync(pair).mtimeMs < ttl) {
       const kept = JSON.parse(fs.readFileSync(pair, "utf8"));
-      if (typeof kept?.one === "string" && Array.isArray(kept?.windows)) return { one: /** @type {string} */ (kept.one), windows: kept.windows };
+      // Stale too once a window it holds has started again: never yesterday's day past midnight (Codex).
+      const reset = Array.isArray(kept?.windows) && kept.windows.some((/** @type {any} */ w) => w?.resetsAt && Date.parse(w.resetsAt) <= now);
+      if (!reset && typeof kept?.one === "string" && Array.isArray(kept?.windows)) return { one: /** @type {string} */ (kept.one), windows: kept.windows };
     }
   } catch { /* none yet */ }
   const fresh = { ...flags, cache: "0" };
