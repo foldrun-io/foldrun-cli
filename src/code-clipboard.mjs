@@ -18,11 +18,7 @@ import { droppedDir, imageType, isWsl, FILE_BYTES_MAX } from "./code-files.mjs";
 /** How long one read of the clipboard may take. */
 export const CLIP_TIMEOUT_MS = 10_000;
 
-/** Whether a read of the keys is the paste-an-image key: Ctrl+V (\x16) or Alt+V (Esc v), on its own. */
-export const isImagePasteKey = (/** @type {Buffer | string} */ d) => {
-  const t = Buffer.isBuffer(d) ? d.toString("latin1") : String(d);
-  return t === "\x16" || t === "\x1bv" || t === "\x1bV";
-};
+export { isImagePasteKey } from "./code-session.mjs";
 
 /** The key to name in a hint on this system: Alt+V where the terminal keeps Ctrl+V for itself. */
 export function imagePasteKeyName(platform = process.platform, wsl = isWsl()) {
