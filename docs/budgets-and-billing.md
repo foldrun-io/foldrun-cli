@@ -277,7 +277,9 @@ server tools (`web_search`, `web_fetch`, `web_browse`, `docs_read` on
 and a library's docs (`/v1/docs`); an agent's own web or docs tool in a run is paid
 as the run's compute instead. Extract is charged by what it read, wherever
 it runs: `/v1/extract`, a stored file's text, `foldrun_extract` on
-`/v1/messages`, an agent's `extract_text` and a run's inputs. Each call is paid from the
+`/v1/messages`, an agent's `extract_text`, a run's inputs, and the images and
+PDFs a key set to `media: text` has read before its model calls (since 16 Dec
+2026; it was free). Each call is paid from the
 plan's allowance first; past it, from the balance only with extra usage on,
 else it is refused like any other work. A call that fails costs nothing.
 

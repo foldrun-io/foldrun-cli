@@ -435,7 +435,7 @@ tool ([platform tools](budgets-and-billing#platform-tools)) when it worked,
 from your plan's allowance first, then the balance; one that failed costs
 nothing. A debate costs the second model's tokens at its own listed price,
 paid the same way, as [the debate tool](#server-tool-a-second-opinion-from-another-providers-model)
-does; it runs on foldrun's key for that provider, never on a Claude login.
+does.
 Polling is free.
 
 A fetch here has no conversation to take its URL from, so it reads any
@@ -742,14 +742,16 @@ request is what sends that text to the second model's provider, so name it
 only where that is acceptable.
 
 **What it costs.** The second model's tokens, at that model's own listed
-price, paid the way the rest of the call is (your plan's allowance, then the
-wallet). There is no fee per call. A call refused before the second model
+price, paid as that model's calls are paid: a Claude second model as your
+other Claude calls (a plan's credit first where it pays Claude, then the
+wallet; 16 Dec 2026), another provider's model as that provider's (from
+top-ups where plan credit pays Claude only, see [models paid from top-ups
+only](budgets-and-billing#models-paid-from-top-ups-only)). There is no fee per call. A call refused before the second model
 runs costs nothing: `unavailable` (no key or no price for that model here),
 `model_not_allowed`, `payment_required`, `too_many_requests`,
 `input_too_long`, `invalid_tool_input`, `max_uses_exceeded`. Tokens the
 second model did use are charged as any model call is, even when its answer
-turns out empty (`unavailable` then). It always runs on foldrun's API key for
-that provider, never on a Claude subscription login.
+turns out empty (`unavailable` then).
 
 The result block is `foldrun_debate_tool_result`, with content `{type:
 "foldrun_debate_result", model, text, usage: {input_tokens, output_tokens}}`
