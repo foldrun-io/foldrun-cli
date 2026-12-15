@@ -61,6 +61,10 @@ test("an image is saved to a new private file; text, nothing, too much, too slow
   assert.match((await pasteClipboardImage({ dir: d, max: 10, reader: node(`process.stdout.write(Buffer.from("${PNG}","hex"))`) }) as any).error, /larger/);
   assert.match((await pasteClipboardImage({ dir: d, ms: 200, reader: node(`setTimeout(()=>{},5000)`) }) as any).error, /in time/);
   assert.match((await pasteClipboardImage({ dir: d, reader: { cmd: "koder-no-such-helper", args: [] } }) as any).error, /not found/);
+  const stopped = new AbortController();
+  stopped.abort();
+  assert.match((await pasteClipboardImage({ dir: d, signal: stopped.signal, reader: node(`process.stdout.write(Buffer.from("${PNG}","hex"))`) }) as any).error, /stopped/);
+  assert.match((await pasteClipboardImage({ dir: d, max: 50, reader: { ...node(`process.stdout.write(Buffer.from("${PNG}","hex").toString("base64"))`), decode: true } }) as any).error, /larger/, "decoded size checked");
   assert.match((await pasteClipboardImage({ dir: d, reader: { none: "install xclip" } as any }) as any).error, /install xclip/);
   // Only the one good file and the base64 one: a failure leaves nothing behind.
   assert.equal(fs.readdirSync(d).length, 2);
@@ -186,6 +190,25 @@ test("a key in one read with Enter, and a clipboard with no image: the Enter is 
     t.send("\r");
     await t.until(/Done here\./, 0, 20_000);
     assert.equal(userText(bodies[0]), "look here");
+    await t.leave();
+  } finally {
+    t.child.kill("SIGKILL");
+    s.close();
+  }
+});
+
+test("a paste whose end mark never comes is over after a second: Enter sends again (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform();
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color" });
+  try {
+    await t.until(/❯ /, 0, 30_000);
+    t.send("\x1b[200~half a paste");
+    await pause(1_800);
+    t.send("\r");
+    await t.until(/Done here\./, 0, 20_000);
+    assert.match(userText(bodies[0]), /half a paste/);
     await t.leave();
   } finally {
     t.child.kill("SIGKILL");

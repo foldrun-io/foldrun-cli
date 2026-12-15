@@ -35533,6 +35533,8 @@ async function readCodeMessage(state, completer, s) {
     /** The clipboard is being read for an image (Ctrl+V / Alt+V): what is typed meanwhile, Enter included, waits
      *  and is read after the path is put on the line, in order (Codex) — the message never goes without its image. */
     let clipping = false;
+    /** When the last read of a paste came. */
+    let pasteReadAt = 0;
     /** @type {Buffer[]} */
     const heldKeys = [];
     /** @param {Buffer} raw @param {(t: string) => void} write */
@@ -35541,6 +35543,11 @@ async function readCodeMessage(state, completer, s) {
       // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
       // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
       const given = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), "utf8");
+      // A paste whose end mark never came is over when nothing has arrived for a second, as the key router decides:
+      // Ctrl+C and Enter work again (Codex).
+      if (given.includes("\x1b[200~")) pasteReadAt = Date.now();
+      else if (pasting && Date.now() - pasteReadAt > 1_000) pasting = false;
+      if (pasting) pasteReadAt = Date.now();
       // Inside a paste no byte is a key: a Ctrl+D or Ctrl+C in pasted text never closes or stops the prompt (Codex).
       const bytes = pasting || given.includes("\x1b[200~") ? withoutPasteControls(given) : given;
       const data = bytes === given ? raw : bytes;

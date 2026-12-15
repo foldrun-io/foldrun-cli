@@ -299,7 +299,8 @@ export function pathWords(line, dir, o = {}) {
   const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
   // Spans and words both come in order: one pass over the spans (a long paste stays linear, Codex).
   let span = 0;
-  let converted = 0;
+  /** @type {Set<string>} */
+  const converted = new Set();
   for (const m of text.matchAll(re)) {
     const start = (m.index ?? 0) + m[1].length;
     const end = (m.index ?? 0) + m[0].length;
@@ -314,7 +315,14 @@ export function pathWords(line, dir, o = {}) {
     // file: link by its decoded path; any other word as written (a # or ? is part of a file's name there).
     if (!word || !fileKindOf(/^file:/i.test(word) ? urlPathOf(word) : word)) continue;
     // At most ten Windows paths converted through wslpath for one message: each is a program run (Codex).
-    const file = pathOfWord(word, at, dir, { ...o, toWsl: (w) => (converted++ < 10 ? (o.toWsl ?? wslPathOf)(w) : null) });
+    const file = pathOfWord(word, at, dir, { ...o, toWsl: (w) => {
+      // The same path again costs nothing: ten distinct ones a message.
+      if (!converted.has(w)) {
+        if (converted.size >= 10) return null;
+        converted.add(w);
+      }
+      return (o.toWsl ?? wslPathOf)(w);
+    } });
     if (!file) continue;
     out.push({ raw: `${m[2]}${m[3] !== undefined ? `"${m[3]}"` : m[4] !== undefined ? `'${m[4]}'` : m[5]}`, word, at, file, start, end });
   }

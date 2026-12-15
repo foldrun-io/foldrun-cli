@@ -96,6 +96,8 @@ export function clipboardReader(platform = process.platform, env = process.env, 
  */
 function run(cmd, args, max, ms, signal) {
   return new Promise((resolve) => {
+    // Already stopped: no helper is started (an abort fires its event once, Codex).
+    if (signal?.aborted) return resolve({ error: "stopped" });
     /** @type {Buffer[]} */
     const chunks = [];
     let size = 0;
@@ -159,6 +161,7 @@ export async function pasteClipboardImage(o = {}) {
   const got = await run(reader.cmd, args, reader.decode ? Math.ceil(max / 3) * 4 + 16 : max, ms, o.signal);
   if ("error" in got) return got;
   const bytes = reader.decode ? Buffer.from(got.out.toString("latin1").trim(), "base64") : got.out;
+  if (bytes.length > max) return { error: "the image on the clipboard is larger than koder reads" };
   // Exit 0 only: a helper ended by a signal may have written half an image (Codex).
   if (!bytes.length || got.code !== 0) return { error: got.code === 0 || got.code === 3 || got.code === 1 ? "there is no image on the clipboard" : "the clipboard could not be read" };
   const type = imageType(bytes);

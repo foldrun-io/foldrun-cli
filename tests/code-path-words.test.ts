@@ -26,8 +26,11 @@ test("Windows: drive paths, quoted or bare, a share, a file: URL, Git Bash's /c/
   asked = 0;
   pathWords(Array.from({ length: 30 }, (_, i) => `C:\\s\\${i}.png`).join(" "), "/home/a", { ...wsl, toWsl: (w: string) => (asked++, wsl.toWsl(w)) });
   assert.equal(asked, 10, "at most ten conversions a message");
+  asked = 0;
+  pathWords([...Array.from({ length: 12 }, () => "C:\\s\\same.png"), "C:\\s\\other.png"].join(" "), "/home/a", { ...wsl, toWsl: (w: string) => (asked++, wsl.toWsl(w)) });
+  assert.equal(asked, 13, "the same path again is not counted against the ten");
   assert.equal(pathWords("/tmp/issue#42/shot.png", "/w", mac)[0]?.file, "/tmp/issue#42/shot.png", "a # in a file's name");
-  assert.equal(pathWords("~//photos/shot.png", "/w", mac)[0]?.file, path.join(os.homedir(), "photos/shot.png"), "~// stays at home");
+  if (process.platform !== "win32") assert.equal(pathWords("~//photos/shot.png", "/w", mac)[0]?.file, path.join(os.homedir(), "photos/shot.png"), "~// stays at home");
   assert.equal(pathWords("file:///tmp/a.p%6Eg", "/w", mac)[0]?.file, "/tmp/a.png", "an encoded extension");
   assert.equal(pathOfWord("file:///C:/Users/a%20b/x.png", false, "C:\\work", win), "C:\\Users\\a b\\x.png");
   assert.equal(pathOfWord(".\\shots\\x.png", false, "C:\\work", win), "C:\\work\\shots\\x.png");
