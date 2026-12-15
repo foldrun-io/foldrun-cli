@@ -7661,9 +7661,10 @@ async function loginNow(/** @type {any} */ flags) {
   // The address the server gave, as given (Codex).
   console.log(`  ${c.dim(keepStreamLiteral(start.verifyUrl))}\n`);
   const opened = flags["no-browser"] === true ? false : await openInBrowser(start.verifyUrl);
-  // The platform refuses to approve a request older than five minutes
+  // The platform approves a request for its whole life, ten minutes (15 Dec 2026; it was five while the
+  // CLI waited ten, so a person who first signed in by email code was refused while this went on waiting)
   // (RFC 8628 §5.4: a code someone else started and sent goes stale).
-  console.log(`  ${c.dim(opened ? "Opening the browser… waiting for you to approve (within five minutes)." : "Open that address on any device and enter the code within five minutes. Waiting…")}`);
+  console.log(`  ${c.dim(opened ? "Opening the browser… waiting for you to approve (within ten minutes)." : "Open that address on any device and enter the code within ten minutes. Waiting…")}`);
 
   const interval = Math.max(1, Number(start.interval) || 3) * 1000;
   const deadline = Date.parse(start.expiresAt) || Date.now() + 10 * 60 * 1000;
@@ -7684,7 +7685,7 @@ async function loginNow(/** @type {any} */ flags) {
     if (poll.status === "expired") break;
     if (poll.status === "approved" && poll.token) return storeSignIn(url, poll, flags, wanted);
   }
-  throw new Error("the code expired before it was approved — run `foldrun login` again");
+  throw new Error(`the code was not approved in the browser within ten minutes — run \`${streamExe()} login\` again and approve the page it opens (if no page opens, open the address above yourself)`);
 }
 
 /**
