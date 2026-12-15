@@ -91,8 +91,8 @@ const ownVersion = () => {
   }
 };
 
-// Which program the person typed (owner, 4 Dec 2026: `koder` is the one program, `foldrun` a shim for
-// one release; foldrun-infra/docs/cloudagent-koder-plan.md §2). bin/koder.mjs says so on globalThis —
+// Which program the person typed (owner, 15 Dec 2026: `foldrun` for foldrun, `koder` for CloudAgent, one
+// package; foldrun-infra/docs/cloudagent-koder-plan.md §2). bin/koder.mjs says so on globalThis —
 // in-process, so a newer staged copy this one hands over to below reads it too, and a command an agent
 // runs never inherits it. FOLDRUN_ENTRY=koder is the same word from a process koder starts again
 // (/update restart); taken out of the environment at once.
@@ -103,7 +103,7 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
   const said = process.env.FOLDRUN_ENTRY;
   delete process.env.FOLDRUN_ENTRY;
   if (said === "koder") /** @type {any} */ (globalThis)[ENTRY] = "koder";
-  // Typed as foldrun (the shim). Said before the hand-over below, so a newer staged copy knows this
+  // Typed as foldrun. Said before the hand-over below, so a newer staged copy knows this
   // launcher is of this release or later — only a launcher from before says nothing at all (Codex).
   // Only the launcher says it: a staged copy handed over to keeps what its launcher said, or nothing.
   if (!handedOverFrom) /** @type {any} */ (globalThis)[ENTRY] ??= "foldrun";
@@ -195,17 +195,12 @@ if (legacyCode && process.argv[3] !== undefined) {
     await exitDrained(2);
   } else if (w === "code" && !folder) process.argv.splice(2, 1);
 }
-// `foldrun` is now called koder: said once, on stderr, to a person at a terminal (a script's output and
-// `--version`, which the update's own check reads, are untouched); then the same command runs. Not for
-// an older install's koder handing over (legacyCode): that person already typed koder.
-// The brand whose words koder prints (src/site.mjs wordsBrand: KODER_SITE, else the saved site; offline).
+// The brand whose words this prints (src/site.mjs wordsBrand: KODER_SITE, else the saved site; offline).
+// One package, two names (owner, 15 Dec 2026: "we want foldrun users to keep using foldrun"): `foldrun`
+// stays foldrun's program and `koder` is CloudAgent's; nothing tells a foldrun person to change.
 const { wordsBrand } = await import("../src/site.mjs");
 const { brandWords, brandStreams, ownWordsCommand, streamWords, keepData } = await import("../src/brand-words.mjs");
 let WORDS = wordsBrand();
-// A CloudAgent person never knew a program called foldrun: no rename notice for them.
-if (WORDS.id === "foldrun" && !asKoder && !(legacyCode && shellSaid !== "foldrun") && !["--version", "-v"].includes(String(process.argv[2])) && (process.stderr.isTTY || process.env.FOLDRUN_FORCE_TTY === "1")) {
-  process.stderr.write("  foldrun is now called koder: the same words after koder do the same (koder alone opens the coding agent); foldrun goes in a coming release\n");
-}
 
 // Node warns about stripping types from a package without "type": "module".
 // True, and not the user's problem — they asked to run an agent.
