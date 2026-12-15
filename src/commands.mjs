@@ -4240,6 +4240,7 @@ export function billingRefusalHint(body) {
     top_up_required: "add money with `foldrun billing top-up <usd>` (or Billing in the dashboard); the team then pays as it goes for every model, tool and run",
     // An older login key on a team that pays as it goes: a new key is paid from the wallet.
     login_key_retired: "sign in again (`foldrun login`) for a new key; it pays as it goes from the wallet",
+    plan_ended: "run it again: the team now pays as it goes from its wallet (`foldrun billing` shows it)",
     allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing extra-usage on --limit <usd>` to carry on from your balance",
     extra_usage_cap: "raise it with `koder billing extra-usage on --limit <usd>` (or `--no-limit`), or wait for the period to renew",
     extra_usage_unfunded: "add credit with `koder billing top-up <usd>`; extra usage is paid from your balance",
@@ -39407,7 +39408,8 @@ async function billingPlansCmd(verb, arg, flags) {
     if (e?.kind === "active" && e.source === "wallet") {
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held this month`)}` : "";
       const limit = x?.capUsd != null ? ` · up to ${usd(x.capUsd)} a month` : " · no limit beyond the balance";
-      console.log(`  ${pad("pay as you go", 14)} ${x?.on ? `on${limit}${sums}` : c.amber("off — nothing new runs until `foldrun billing pay-as-you-go on`")}`);
+      // Not "nothing runs": where Claude alone waits for the switch, tools and other models still spend top-ups (Codex).
+      console.log(`  ${pad("pay as you go", 14)} ${x?.on ? `on${limit}${sums}` : c.amber(`off — work that waits on it starts again with \`foldrun billing pay-as-you-go on\`${x?.capUsd != null ? ` (limit ${usd(x.capUsd)} a month kept)` : ""}`)}`);
     } else if (e?.kind === "exempt") {
       console.log(`\n  ${c.dim("this account is not charged (the platform's own, or set by the operator)")}`);
     } else if (e?.kind === "none") {
@@ -39466,7 +39468,7 @@ async function billingPlansCmd(verb, arg, flags) {
       const x = sub.extraUsage;
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held`)}` : "";
       const limit = x?.capUsd != null ? ` · up to ${usd(x.capUsd)} a period` : " · no limit beyond the balance";
-      console.log(`  ${pad("pay as you go", 14)} ${x?.on ? `on${limit}${sums}` : c.dim(`off — past the allowance new work waits for the reset${x?.capUsd != null ? ` (limit ${usd(x.capUsd)} kept)` : ""}`)}`);
+      console.log(`  ${pad("pay as you go", 14)} ${x?.on ? `on${limit}${sums}` : c.dim(`off — ${sub.plansSold === false ? "past the plan's credit new work waits for `foldrun billing pay-as-you-go on` (no reset: it is not renewed)" : "past the allowance new work waits for the reset"}${x?.capUsd != null ? ` (limit ${usd(x.capUsd)} kept)` : ""}`)}`);
     } else if (sub.entitlement?.kind === "active" && sub.entitlement.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): it pays as it goes.
       const x = sub.extraUsage;

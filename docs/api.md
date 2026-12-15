@@ -112,7 +112,7 @@ program in `error.foldrun`:
 
 `foldrun.code` is the reason (`key_unknown`, `key_revoked`, `key_expired`,
 `no_key`, `no_model_grant`, `subscription_required`, `top_up_required`,
-`login_key_retired`, `allowance_used`,
+`login_key_retired`, `plan_ended`, `allowance_used`,
 `model_not_in_plan`, `extra_usage_unfunded`, `payment_required`,
 `rate_limited`, `too_many_open`, `too_large`, `model_unavailable`,
 `no_supply_key`, `unavailable`…); `fix` is one line; `command`, when there is
