@@ -39,6 +39,22 @@ export function agentRulesBlock(program = rulesProgram()) {
   return koderBlock().replace(/`koder /g, `\`${program} `);
 }
 
+/** Both current spellings of the block: either is up to date, whoever wrote it. */
+function currentBlocks() {
+  return [agentRulesBlock("foldrun"), agentRulesBlock("koder")];
+}
+
+/**
+ * The block to write into `text`: the spelling already there when it is current (a CloudAgent person's
+ * committed block stays `koder` on a foldrun person's computer, and the other way round — Codex), else
+ * this computer's brand.
+ * @param {string | null} text
+ */
+function blockFor(text) {
+  const got = blockIn(text)?.replace(/\r\n/g, "\n");
+  return got && currentBlocks().includes(got) ? got : agentRulesBlock();
+}
+
 function koderBlock() {
   return `${AGENT_RULES_START}
 
@@ -96,16 +112,16 @@ function upsert(text, block) {
  *  newline. Two files that read the same through this are the same to a
  *  person and to a running agent (core withoutAgentRules). */
 export function withAgentRules(text) {
-  const next = upsert(text ?? "", agentRulesBlock());
+  const next = upsert(text ?? "", blockFor(text ?? ""));
   return next.endsWith("\n") ? next : `${next}\n`;
 }
 
 /** True when AGENTS.md (or CLAUDE.md) at `root` already carries the current block. */
 export function hasCurrentAgentRules(root) {
-  const want = agentRulesBlock();
+  const want = currentBlocks();
   for (const name of ["AGENTS.md", "CLAUDE.md"]) {
     const got = blockIn(read(path.join(root, name)));
-    if (got !== null && got.replace(/\r\n/g, "\n") === want) return true;
+    if (got !== null && want.includes(got.replace(/\r\n/g, "\n"))) return true;
   }
   return false;
 }
@@ -124,7 +140,6 @@ export function hasCurrentAgentRules(root) {
 export function writeAgentFiles(root) {
   const agentsPath = path.join(root, "AGENTS.md");
   const claudePath = path.join(root, "CLAUDE.md");
-  const block = agentRulesBlock();
   let agents = read(agentsPath);
   let claude = read(claudePath);
   const result = { agentsMd: "skipped", claudeMd: "skipped" };
@@ -138,7 +153,7 @@ export function writeAgentFiles(root) {
 
   const host = blockIn(claude) !== null && blockIn(agents) === null ? "claude" : agents !== null ? "agents" : claude !== null ? "claude" : "agents";
   if (host === "agents") {
-    const next = upsert(agents ?? "", block);
+    const next = upsert(agents ?? "", blockFor(agents));
     if (next !== agents) {
       fs.mkdirSync(root, { recursive: true });
       fs.writeFileSync(agentsPath, next.endsWith("\n") ? next : `${next}\n`);
@@ -152,7 +167,7 @@ export function writeAgentFiles(root) {
       result.claudeMd = "updated";
     } else if (result.claudeMd === "skipped") result.claudeMd = "unchanged";
   } else {
-    const next = upsert(claude ?? "", block);
+    const next = upsert(claude ?? "", blockFor(claude));
     if (next !== claude) {
       fs.writeFileSync(claudePath, next.endsWith("\n") ? next : `${next}\n`);
       result.claudeMd = "updated";
