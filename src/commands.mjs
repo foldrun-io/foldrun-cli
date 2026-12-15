@@ -35535,6 +35535,8 @@ async function readCodeMessage(state, completer, s) {
     let clipping = false;
     /** When the last read of a paste came. */
     let pasteReadAt = 0;
+    /** Stops the clipboard read under way. @type {AbortController | null} */
+    let clipStop = null;
     /** @type {Buffer[]} */
     const heldKeys = [];
     /** @param {Buffer} raw @param {(t: string) => void} write */
@@ -35555,6 +35557,11 @@ async function readCodeMessage(state, completer, s) {
       // An image on the clipboard (Hosein, 14 Dec 2026): Ctrl+V, or Alt+V where the terminal keeps Ctrl+V. Read by
       // koder, written to a private file, its path put at the cursor; Enter then asks what to do with it, as for a drop.
       if (clipping) {
+        // Ctrl+C stops the read (and what was typed meanwhile stays unsent); anything else waits for it (Codex).
+        if (given.length === 1 && given[0] === 0x03) {
+          clipStop?.abort();
+          return;
+        }
         heldKeys.push(Buffer.from(given));
         return;
       }
@@ -35573,9 +35580,10 @@ async function readCodeMessage(state, completer, s) {
       }
       if (!pasting && search?.searching !== true && !menu?.open && isImagePasteKey(bytes)) {
         clipping = true;
-        above(`  ${c.dim("reading the image on the clipboard…")}`);
+        const stop = (clipStop = new AbortController());
+        above(`  ${c.dim("reading the image on the clipboard… (Ctrl-C stops)")}`);
         let failed = false;
-        void pasteClipboardImage().then((got) => {
+        void pasteClipboardImage({ signal: stop.signal }).then((got) => {
           if (!settled) {
             if ("error" in got) {
               failed = true;

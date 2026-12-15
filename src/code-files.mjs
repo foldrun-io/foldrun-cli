@@ -308,9 +308,8 @@ export function pathWords(line, dir, o = {}) {
     if (span < code.length && code[span][0] < end) continue;
     const at = m[2] === "@";
     const bare = m[5];
-    // A native Windows path keeps its \ as separators; C:/… written with "\ " for a space is unescaped as on POSIX (Codex).
-    const windowsLike = bare !== undefined && (/^[A-Za-z]:\\/.test(bare) || UNC.test(bare) || /^\.{1,2}\\|^~\\/.test(bare));
-    const word = m[3] ?? m[4] ?? (windowsLike ? bare : (bare ?? "").replace(/\\ /g, " "));
+    // "\ " in a bare word is a space, a Windows path's too (C:\My\ Photo.png): its other \ stay separators (Codex).
+    const word = m[3] ?? m[4] ?? (bare ?? "").replace(/\\ /g, " ");
     // Only a kind foldrun reads is looked up at all: a log full of .js and .obj paths starts no wslpath (Codex). A
     // file: link by its decoded path; any other word as written (a # or ? is part of a file's name there).
     if (!word || !fileKindOf(/^file:/i.test(word) ? urlPathOf(word) : word)) continue;

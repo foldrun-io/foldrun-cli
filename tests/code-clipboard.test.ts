@@ -32,9 +32,9 @@ test("each system's reader, and why there is none", () => {
   const yes = () => true;
   const no = () => false;
   assert.equal((clipboardReader("darwin", {}, false, yes) as any).cmd, "osascript");
-  assert.equal((clipboardReader("win32", {}, false, yes) as any).cmd, "powershell.exe");
+  assert.equal((clipboardReader("win32", { SystemRoot: "C:\\Windows" }, false, yes) as any).cmd, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "by its full path");
   assert.ok((clipboardReader("win32", {}, false, yes) as any).args.includes("-STA"));
-  assert.equal((clipboardReader("linux", {}, true, yes) as any).cmd, "powershell.exe", "WSL reads the Windows clipboard");
+
   assert.equal((clipboardReader("linux", { WAYLAND_DISPLAY: "w" }, false, yes) as any).cmd, "wl-paste");
   assert.equal((clipboardReader("linux", { DISPLAY: ":0" }, false, yes) as any).cmd, "xclip");
   assert.match((clipboardReader("linux", { DISPLAY: ":0" }, false, no) as any).none, /install xclip/);

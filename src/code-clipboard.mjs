@@ -75,8 +75,12 @@ export function clipboardReader(platform = process.platform, env = process.env, 
   }
   if (platform === "darwin") return { cmd: "osascript", args: ["-l", "JavaScript", "-e", MAC_SCRIPT], decode: true };
   const ps = ["-NoProfile", "-NonInteractive", "-STA", "-Command", WIN_SCRIPT];
-  if (platform === "win32") return { cmd: "powershell.exe", args: ps };
-  if (wsl && found("powershell.exe")) return { cmd: "powershell.exe", args: ps };
+  // Windows' own PowerShell by its full path: a powershell.exe in the project's folder is never the one run (Codex).
+  if (platform === "win32") return { cmd: path.win32.join(env.SystemRoot || env.windir || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), args: ps };
+  if (wsl) {
+    const mounted = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+    if (fs.existsSync(mounted)) return { cmd: mounted, args: ps };
+  }
   // Of what the clipboard offers, PNG first, else another image type a model or the reader takes.
   const pick = (/** @type {string} */ types) => {
     const list = types.split(/\r?\n/).map((t) => t.trim());
@@ -129,13 +133,18 @@ function run(cmd, args, max, ms, signal) {
     child.on("error", (err) => end({ error: /** @type {any} */ (err)?.code === "ENOENT" ? `${cmd} was not found` : String(err.message) }));
     child.stdout.on("data", (/** @type {Buffer} */ d) => {
       size += d.length;
+      if (done) return;
       if (size > max) {
+        chunks.length = 0;
         try { child.kill(); } catch { /* gone */ }
         return end({ error: "the image on the clipboard is larger than koder reads" });
       }
       chunks.push(d);
     });
-    child.on("close", (code) => end({ out: Buffer.concat(chunks), code }));
+    // After a failure nothing more is gathered or joined: an image past the limit is let go at once (Codex).
+    child.on("close", (code) => {
+      if (!done) end({ out: Buffer.concat(chunks), code });
+    });
   });
 }
 

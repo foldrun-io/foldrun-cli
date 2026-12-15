@@ -34,6 +34,7 @@ test("Windows: drive paths, quoted or bare, a share, a file: URL, Git Bash's /c/
   assert.equal(pathWords("file:///tmp/a.p%6Eg", "/w", mac)[0]?.file, "/tmp/a.png", "an encoded extension");
   assert.equal(pathOfWord("file:///C:/Users/a%20b/x.png", false, "C:\\work", win), "C:\\Users\\a b\\x.png");
   assert.equal(pathOfWord(".\\shots\\x.png", false, "C:\\work", win), "C:\\work\\shots\\x.png");
+  assert.equal(pathWords("C:\\work\\My\\ Photo.png", "C:\\w", win)[0]?.file, "C:\\work\\My Photo.png", "\\ is a space in a bare Windows path too");
   assert.equal(pathOfWord("C:foo.png", false, "C:\\work", win), null, "relative to a drive's folder: not taken");
   assert.equal(pathOfWord("x.png", false, "C:\\work", win), null, "a bare name is prose");
   assert.equal(pathOfWord("x.png", true, "C:\\work", win), "C:\\work\\x.png", "with @ it is a path");
