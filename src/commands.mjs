@@ -10746,6 +10746,11 @@ async function storageTextCmd(url, ws, positional, flags) {
   return 0;
 }
 
+/** A file a run saved holding one of its secrets (FOL-808), as a listing shows it. */
+function secretMark(f) {
+  return f.secret ? `  ${c.red("✗ holds a secret")} ${c.dim(`(${f.secret})`)}` : "";
+}
+
 async function storageLsAll(url, prefix, flags) {
   const { workspaces = [] } = await remoteCall(url, flags, "/v1/workspaces");
   const inPrefix = (f) => (prefix ? f.path === prefix || f.path.startsWith(prefix.replace(/\/*$/, "/")) : true);
@@ -10780,7 +10785,7 @@ async function storageLsAll(url, prefix, flags) {
     const files = [...d.files].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     console.log(`\n  ${c.bold(d.workspace)}  ${c.dim(`${files.length} file${files.length === 1 ? "" : "s"} · ${humanBytes(bytes(d))}${d.quotaMb ? ` of ${d.quotaMb}MB` : ""}`)}`);
     for (const f of files) {
-      console.log(`    ${pad(f.path, w.path)}  ${c.dim(`${pad(humanBytes(f.size), w.size)}  ${pad(when(f.updatedAt), w.when)}  ${ago(f.updatedAt)} ago  ${String(f.by ?? "")}`)}`);
+      console.log(`    ${pad(f.path, w.path)}  ${c.dim(`${pad(humanBytes(f.size), w.size)}  ${pad(when(f.updatedAt), w.when)}  ${ago(f.updatedAt)} ago  ${String(f.by ?? "")}`)}${secretMark(f)}`);
     }
   }
   for (const d of desks.filter((x) => x.error)) console.log(`\n  ${c.red("✗")} ${c.bold(d.workspace)}  ${c.dim(d.error)}`);
@@ -10830,8 +10835,12 @@ async function storageCmd(positional, flags, layout) {
       // an upload, "api-key" for a key with no person behind it.
       const by = String(f.by ?? "");
       console.log(
-        `  ${c.bold(pad(f.path, w.path))}  ${c.dim(`${pad(humanBytes(f.size), w.size)}  ${pad(when(f.updatedAt), w.when)}  ${ago(f.updatedAt)} ago  ${by}`)}`,
+        `  ${c.bold(pad(f.path, w.path))}  ${c.dim(`${pad(humanBytes(f.size), w.size)}  ${pad(when(f.updatedAt), w.when)}  ${ago(f.updatedAt)} ago  ${by}`)}${secretMark(f)}`,
       );
+    }
+    const marked = files.filter((f) => f.secret);
+    if (marked.length) {
+      console.log(`\n  ${c.red(`${marked.length} file${marked.length === 1 ? " holds" : "s hold"} a secret`)} ${c.dim("— kept as written, but no share link serves them and only editors and above can open them; take the secret out and save the file again")}`);
     }
     const used = body.used ?? files.reduce((n, f) => n + (f.size ?? 0), 0);
     console.log(

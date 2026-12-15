@@ -167,3 +167,14 @@ test("an unknown verb names the verbs there are", async () => {
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /unknown storage verb "push" — ls, cat, text, get, put, rm, share, shares or unshare/);
 });
+
+test("ls marks a file a run saved holding a secret, naming the secret and what it means (FOL-808)", async () => {
+  const marked = { path: "debug.txt", sha: "d".repeat(64), size: 9, mime: "text/plain", updatedAt: "2026-12-15T01:00:00.000Z", by: "run:run-x", secret: "it holds the secret CRM_TOKEN" };
+  const s = await serve({ "/v1/workspaces/rank-desk/storage": () => ({ ...listing, files: [...files, marked] }) });
+  const r = await at(s.url, "storage", "ls", "--to", "rank-desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /debug\.txt.*✗ holds a secret \(it holds the secret CRM_TOKEN\)/);
+  assert.match(r.out, /1 file holds a secret — kept as written, but no share link serves them and only editors and above can open them/);
+  assert.doesNotMatch(r.out.split("\n").find((l) => l.includes("cover.png"))!, /secret/);
+});

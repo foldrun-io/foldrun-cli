@@ -504,9 +504,9 @@ one; a body that does not match the length it declared is a `400`.
 | Route | Methods | |
 |---|---|---|
 | `/v1/workspaces/<ws>/storage` | GET, POST, PUT, DELETE | `404` when the project does not exist. GET lists every stored file with the quota; POST records one (`path`, `sha`, `size` — the record takes the length the store reports, not this; over the per-file limit or the quota the object is removed and the call refused); PUT `?path=` writes one; DELETE `?path=` removes one |
-| `/v1/workspaces/<ws>/storage/download?path=` | GET | a redirect to a presigned URL |
+| `/v1/workspaces/<ws>/storage/download?path=` | GET | a redirect to a presigned URL; `403` for a viewer when the file holds a secret ([marked](storage-and-sharing#a-file-that-holds-a-secret)) |
 | `/v1/workspaces/<ws>/storage/upload-url` | POST | a presigned PUT (`path`, `sha`, and `size` — the length in bytes; since 30 Oct 2026 the limits are checked on it and it is signed into the URL, so the bucket refuses any other length. Optional for older clients: registering the upload measures the real object against the same limits either way) |
-| `/v1/workspaces/<ws>/storage/preview?path=` | GET | the file parsed for reading, as JSON — text, a table, a document, slides, an archive listing, a mesh, a hex dump. Stored HTML and SVG come back as strings for a sandboxed frame, never served as pages. `413` over 25 MB |
+| `/v1/workspaces/<ws>/storage/preview?path=` | GET | the file parsed for reading, as JSON — text, a table, a document, slides, an archive listing, a mesh, a hex dump. Stored HTML and SVG come back as strings for a sandboxed frame, never served as pages. `413` over 25 MB `403` for a viewer when the file holds a secret ([marked](storage-and-sharing#a-file-that-holds-a-secret)). |
 | `/v1/workspaces/<ws>/assets` | POST | create a document (`kind`, `name`, `agent`, `template`); `kind: state` makes `state/<name>.<template>` (`json` default, `csv`, `txt`, `md`). Answers `{ ok, path, type, dashboard }`, `dashboard` being the new thing's page |
 
 Blobs go to object storage; the index of what exists stays local. Presigned
@@ -538,13 +538,13 @@ can pay (`payment_required`), `429` past a key's limit.
 |---|---|---|
 | `/v1/extract?name&lang&ocr&engine&wait` | POST | a file to text, sent whole as the raw request body with a `Content-Length` (at most 10 MB, the API's per-request limit — a larger file goes to storage first and through `storage/extract`). `name` the file's name (a hint; the bytes decide), `lang` `fa`, `en` or `auto` (OCR `fas+eng` or `eng`; speech in that language or the one heard), `ocr` `auto` (only pages with no text layer), `always` or `never`, `engine` `docling` for a PDF read by Docling. Answers `{ sha256, kind, format, text, pages?, ocrPages?, seconds?, confidence?, language?, engine: { parser, speech? }, truncated, warnings, cached, ms, charge? }` — `charge` `{ pages, scannedPages, seconds, usd }` is what this call was charged, absent when nothing was (a cached read, an install that does not charge); speech comes under `[audio · m:ss · transcript, fa]`, a video's as `[video · m:ss · speech]` then its on-screen text. The file is not stored. What starting a run needs (`run:start`). Idempotent |
 | `/v1/extract/<id>` | GET | one extraction that answered `202`: `{ id, status, result?, error?, wrote?, createdAt, finishedAt }` — `status` `running`, `done` (with `result`) or `failed` (with `error: { status, code, message }`; `worker_stopped` when the server working on it stopped). The account's own; a member or key scoped to some projects reads the jobs of those and the account-level ones it started. Kept a day |
-| `/v1/workspaces/<ws>/storage/extract` | POST | a stored file to text: `{ path, lang?, ocr?, engine?, write?, wait? }`. With `write` (the default, `workspace:write`) the text is written to `<path>.txt` beside the file once it is done — also when the caller stopped waiting — and the answer says `wrote: "<path>.txt"`; a `.txt` is refused. `write: false` only reads (`workspace:read`). Same answers as `/v1/extract`, plus `wrote`. Idempotent |
+| `/v1/workspaces/<ws>/storage/extract` | POST | a stored file to text: `{ path, lang?, ocr?, engine?, write?, wait? }`. With `write` (the default, `workspace:write`) the text is written to `<path>.txt` beside the file once it is done — also when the caller stopped waiting — and the answer says `wrote: "<path>.txt"`; a `.txt` is refused. `write: false` only reads (`workspace:read`). Same answers as `/v1/extract`, plus `wrote`. Idempotent A file that holds a secret ([marked](storage-and-sharing#a-file-that-holds-a-secret)) is `403` for a viewer and `409` for everyone else: its text is not extracted (download it). |
 
 ## Shares — a public link to one file
 
 | Route | Methods | |
 |---|---|---|
-| `/v1/workspaces/<ws>/shares` | POST, GET, DELETE | mint (`path`, `ttlDays`: days, `null` never; returns `url`, `token`, `id`, `path`, `contentType`, `expiresAt`), list, revoke (`?token=` or `?id=`, only a link of this project). Minting (POST) answers `403` with `code: "email_unconfirmed"` while the caller's email address is not confirmed ([why](security#people)) |
+| `/v1/workspaces/<ws>/shares` | POST, GET, DELETE | mint (`path`, `ttlDays`: days, `null` never; returns `url`, `token`, `id`, `path`, `contentType`, `expiresAt`), list, revoke (`?token=` or `?id=`, only a link of this project). Minting (POST) answers `403` with `code: "email_unconfirmed"` while the caller's email address is not confirmed ([why](security#people)) Minting a link to a file that holds a secret ([marked](storage-and-sharing#a-file-that-holds-a-secret)) is `409`, and a link made before the mark serves nothing. |
 | `/s/<token>` | GET, HEAD | the file itself, no credential, streamed; HEAD reads only its length. `Cache-Control: private, no-store`, so no shared cache serves a link after it is revoked or expires. `429` past 120 a minute from one caller or 1,200 a minute for one link |
 
 From the terminal: `foldrun storage share <path>`, `shares`, `unshare <token|id>`.
@@ -664,7 +664,7 @@ least role that may take that action. Reads are open to every role.
 
 | role | may |
 |---|---|
-| `viewer` | read everything — projects, runs and their output, files, history, usage |
+| `viewer` | read everything — projects, runs and their output, files, history, usage — except a file a run saved holding one of its secrets ([a file that holds a secret](storage-and-sharing#a-file-that-holds-a-secret)) |
 | `editor` | + edit files, upload, deploy (to a project that exists), push; run, stop, re-run, approve and promote runs; test tools |
 | `admin` | + create and delete projects; write secrets and connect credentials; mint keys; invite, re-role and remove editors and viewers |
 | `owner` | + billing; make and unmake admins; transfer the account |
