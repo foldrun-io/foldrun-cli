@@ -364,7 +364,7 @@ test("gateway status-line always prints one line and exits 0: no gateway, no key
 // the model, context and plan bars, tokens and cache, the gateway's line and where — in Node, so on every OS.
 test("gateway status-line draws the whole panel when Claude Code sends its session, with the plan's bars from /v1/usage", async () => {
   const resets = new Date(Date.now() + 3 * 86400e3 + 90 * 60e3).toISOString();
-  const g = await fakeGateway((req) => (req.url === "/v1/usage" ? [200, JSON.stringify({ metered: false, caps: [{ name: "month", percent: 41, resetsAt: resets }] })] : [200, "foldrun · Pro · 4,120 credits left · month 41%\n"]));
+  const g = await fakeGateway((req) => (req.url === "/v1/usage" ? [200, JSON.stringify({ metered: false, leftUsd: 41.2, plan: "Pro", caps: [{ name: "month", percent: 41, resetsAt: resets }] })] : [200, "foldrun · Pro · 4,120 credits left · month 41%\n"]));
   const session = {
     session_name: "My \u001b[31mtask",
     model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
@@ -393,7 +393,8 @@ test("gateway status-line: the panel still draws when the gateway is down, and c
   const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ANTHROPIC_AUTH_TOKEN: `k_down_${Date.now()}`, NO_COLOR: "" }, input: JSON.stringify({ model: { display_name: "Sonnet 5.5" } }) });
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /Sonnet 5\.5/);
-  assert.match(r.out, /\x1b\[/);
+  assert.match(r.out, /\x1b\[1mSonnet 5\.5/, "bold model name survives the terminal guard");
+  assert.match(r.out, /\x1b\[2m\[-{15}\] waiting/, "faint labels survive it too");
   assert.match(r.out, /gateway not reachable/);
   assert.match(r.out, /ctx.*waiting/);
 });
@@ -415,6 +416,15 @@ test("gateway status-line: a session shaped oddly still draws and exits 0; no ga
   }
 });
 
+test("gateway status-line: an account-wide answer's bars are its caps, never the login pool's limits", async () => {
+  const g = await fakeGateway((req) => (req.url === "/v1/usage" ? [200, JSON.stringify({ metered: false, leftUsd: 41, plan: "Pro", limits: [{ name: "week", percent: 100, resetsAt: "" }] })] : [200, "foldrun · Pro · 4,100 credits left\n"]));
+  const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: `fr_gw_acct_${Date.now()}`, NO_COLOR: "1" }, input: JSON.stringify({ model: { display_name: "O" } }) });
+  g.close();
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /week \[/);
+  assert.match(r.out, /via:foldrun/);
+});
+
 test("the panel's context window is never more than the model holds, and the session's total is never the context", async () => {
   const { compactWindow, panelLines } = await import("../src/claude-panel.mjs");
   assert.equal(compactWindow(2_900, 1, null, 200_000), 200_000);
@@ -422,6 +432,7 @@ test("the panel's context window is never more than the model holds, and the ses
   assert.equal(compactWindow(50_000, 25, null, 200_000), 200_000);
   assert.equal(compactWindow(8_000, 2, 500_000, 1_000_000), 500_000, "the configured window, when the percentage allows it");
   assert.equal(compactWindow(9_000, 2, 500_000, 1_000_000), 500_000);
+  assert.equal(compactWindow(5_800, 1, null, 1_000_000), 400_000, "the default window while 1% fits both");
   const out = panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 350_000, used_percentage: 25, context_window_size: 200_000 } }, gatewayLine: "foldrun · usage not available (502)", env: { NO_COLOR: "1" } });
   assert.deepEqual(out, ["O", "ctx [####-----------] 25%", "tokens in:350k", "foldrun · usage not available (502)"], "no current_usage: the percentage alone; a proxy's answer names no via");
 });

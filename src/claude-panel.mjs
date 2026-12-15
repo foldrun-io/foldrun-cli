@@ -18,7 +18,9 @@ const BAR_WIDTH = 15;
 /** @param {Record<string, string | undefined>} env */
 function palette(env) {
   if (env.NO_COLOR) return { rst: "", bold: "", dim: "", val: "", white: "", red: "", green: "", yellow: "", cyan: "" };
-  return { rst: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[0;90m", val: "\x1b[0;37m", white: "\x1b[1;37m", red: "\x1b[0;31m", green: "\x1b[0;32m", yellow: "\x1b[0;33m", cyan: "\x1b[0;36m" };
+  // Only the codes the CLI's terminal guard lets through (terminal.mjs OUR_SGR): faint for labels, bold for names,
+  // the terminal's own colour for values (Codex).
+  return { rst: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[2m", val: "", white: "\x1b[1m", red: "\x1b[31m", green: "\x1b[32m", yellow: "\x1b[33m", cyan: "\x1b[36m" };
 }
 
 const num = (/** @type {unknown} */ v) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^\d+(\.\d+)?$/.test(v) ? Number(v) : null);
@@ -68,8 +70,9 @@ export function compactWindow(/** @type {number} */ tokens, /** @type {number | 
   if (pct === null || pct < 1) return configured && configured <= cap ? configured : null;
   const est = (tokens * 100) / pct;
   const fits = (/** @type {number} */ c) => Math.abs(est - c) / c <= 0.5 / pct + 0.01;
-  // A window set in the settings wins whenever the percentage allows it (Codex).
-  if (configured && configured <= cap && fits(configured)) return configured;
+  // A window set in the settings wins whenever the percentage allows it, then Claude Code's default 400k, so an
+  // early 1% does not flip between windows (Codex).
+  for (const c of [configured, 400_000]) if (c && c <= cap && fits(c)) return c;
   let best = 0, err = 1;
   for (const c of [configured, 200_000, 400_000, size]) {
     if (!c || c <= 0 || c > cap) continue;

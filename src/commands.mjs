@@ -8958,7 +8958,9 @@ export async function gatewayWindows(env = process.env, flags = {}, now = Date.n
   const cacheFile = path.join(os.tmpdir(), `foldrun-windows-${crypto.createHash("sha256").update(`${base}\n${key}`).digest("hex").slice(0, 24)}.json`);
   const ttl = typeof flags.cache === "string" && /^\d+$/.test(flags.cache) ? Number(flags.cache) * 1000 : 10_000;
   const pick = (/** @type {any} */ u) => {
-    const list = Array.isArray(u?.caps) && u.caps.length ? u.caps : Array.isArray(u?.limits) ? u.limits : [];
+    // An account-wide answer (leftUsd) shows the plan's caps alone: its `limits` are the login pool's, which do not
+    // bind the plan, as the gateway's own line leaves them out (Codex). A key-only answer: its own limits.
+    const list = u?.leftUsd !== undefined ? (Array.isArray(u?.caps) ? u.caps : []) : Array.isArray(u?.limits) ? u.limits : [];
     return list
       .filter((/** @type {any} */ w) => w && typeof w.name === "string" && typeof w.percent === "number")
       .slice(0, 4)
