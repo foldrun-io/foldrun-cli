@@ -107,17 +107,15 @@ test("koder with no verb is the coding agent: a missing folder fails as foldrun 
   assert.equal(a.stderr.replace(/\s+/g, " "), b.stderr.replace(/\s+/g, " "));
 });
 
-// ------------------------------------------------------------- the foldrun shim
+// ------------------------------------------------------------- foldrun stays foldrun
 
-test("foldrun says once, at a terminal, that it is now koder — and runs the same thing", () => {
+test("foldrun never tells a foldrun person it is now koder (owner, 15 Dec 2026) — and runs the same thing", () => {
   const tty = baseEnv({ FOLDRUN_FORCE_TTY: "1" });
   const f = bin("foldrun.mjs", ["help", "deploy"], { env: tty });
   assert.equal(f.status, 0);
-  assert.equal(f.stderr.match(/foldrun is now called koder/g)?.length, 1);
+  assert.doesNotMatch(f.stderr, /now called koder|goes in a coming release/);
   assert.match(f.stdout, /foldrun deploy \[dir\]/);
-  // koder never says it; neither does a script's foldrun (no terminal), nor --version, which the update reads.
   assert.doesNotMatch(bin("koder.mjs", ["help", "deploy"], { env: tty }).stderr, /now called koder/);
-  assert.doesNotMatch(bin("foldrun.mjs", ["help", "deploy"]).stderr, /now called koder/);
   const v = bin("foldrun.mjs", ["--version"], { env: tty });
   assert.equal(v.stdout.trim(), `foldrun ${pkg.version}`);
   assert.equal(v.stderr, "");

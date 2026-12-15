@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// koder — the one program for foldrun and CloudAgent (owner, 4 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §2).
+// koder — CloudAgent's name for the program; foldrun's is `foldrun` (owner, 15 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §2).
 //
 // `koder` alone opens the coding agent (what `foldrun code` did); `koder <verb>` is every platform verb
 // `foldrun <verb>` had: deploy, check, run, eval, login, keys, team, secrets… Which words go where is
 // src/koder-args.mjs, applied by bin/foldrun.mjs. The work itself is done by bin/foldrun.mjs, in this process, so the two can never
-// drift; it is told it runs as koder (no rename notice, help spelled `koder`).
+// drift; it is told it runs as koder (help spelled `koder`).
 //
 // Only `--version` is answered here, and it names the brand (foldrun, or CloudAgent on a CloudAgent
 // computer), so this koder is easy to tell apart from another program of the same name on PATH.
