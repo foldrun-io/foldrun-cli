@@ -206,6 +206,15 @@ function wslPathOf(win) {
   return wslPaths.get(win) ?? null;
 }
 
+/** A file: link's path, decoded ("" when it is not one). @param {string} word */
+function urlPathOf(word) {
+  try {
+    return decodeURIComponent(new URL(word).pathname);
+  } catch {
+    return "";
+  }
+}
+
 /** A Windows drive path, C:\… or C:/… (never C:foo, which is relative to that drive's folder). */
 const DRIVE = /^[A-Za-z]:[\\/]/;
 /** A Windows share, \\server\share\… (a server and a share both). */
@@ -290,6 +299,7 @@ export function pathWords(line, dir, o = {}) {
   const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
   // Spans and words both come in order: one pass over the spans (a long paste stays linear, Codex).
   let span = 0;
+  let converted = 0;
   for (const m of text.matchAll(re)) {
     const start = (m.index ?? 0) + m[1].length;
     const end = (m.index ?? 0) + m[0].length;
@@ -300,9 +310,11 @@ export function pathWords(line, dir, o = {}) {
     // A native Windows path keeps its \ as separators; C:/… written with "\ " for a space is unescaped as on POSIX (Codex).
     const windowsLike = bare !== undefined && (/^[A-Za-z]:\\/.test(bare) || UNC.test(bare) || /^\.{1,2}\\|^~\\/.test(bare));
     const word = m[3] ?? m[4] ?? (windowsLike ? bare : (bare ?? "").replace(/\\ /g, " "));
-    // Only a kind foldrun reads is looked up at all: a log full of .js and .obj paths starts no wslpath (Codex).
-    if (!word || !fileKindOf(word.replace(/[?#].*$/, ""))) continue;
-    const file = pathOfWord(word, at, dir, o);
+    // Only a kind foldrun reads is looked up at all: a log full of .js and .obj paths starts no wslpath (Codex). A
+    // file: link by its decoded path; any other word as written (a # or ? is part of a file's name there).
+    if (!word || !fileKindOf(/^file:/i.test(word) ? urlPathOf(word) : word)) continue;
+    // At most ten Windows paths converted through wslpath for one message: each is a program run (Codex).
+    const file = pathOfWord(word, at, dir, { ...o, toWsl: (w) => (converted++ < 10 ? (o.toWsl ?? wslPathOf)(w) : null) });
     if (!file) continue;
     out.push({ raw: `${m[2]}${m[3] !== undefined ? `"${m[3]}"` : m[4] !== undefined ? `'${m[4]}'` : m[5]}`, word, at, file, start, end });
   }

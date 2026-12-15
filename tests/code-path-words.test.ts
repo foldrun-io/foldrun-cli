@@ -23,6 +23,11 @@ test("Windows: drive paths, quoted or bare, a share, a file: URL, Git Bash's /c/
   let asked = 0;
   pathWords("C:\\a\\b.js C:\\a\\c.obj C:\\a\\d.png", "/home/a", { ...wsl, toWsl: (w: string) => (asked++, wsl.toWsl(w)) });
   assert.equal(asked, 1, "only a kind foldrun reads is converted");
+  asked = 0;
+  pathWords(Array.from({ length: 30 }, (_, i) => `C:\\s\\${i}.png`).join(" "), "/home/a", { ...wsl, toWsl: (w: string) => (asked++, wsl.toWsl(w)) });
+  assert.equal(asked, 10, "at most ten conversions a message");
+  assert.equal(pathWords("/tmp/issue#42/shot.png", "/w", mac)[0]?.file, "/tmp/issue#42/shot.png", "a # in a file's name");
+  assert.equal(pathWords("file:///tmp/a.p%6Eg", "/w", mac)[0]?.file, "/tmp/a.png", "an encoded extension");
   assert.equal(pathOfWord("file:///C:/Users/a%20b/x.png", false, "C:\\work", win), "C:\\Users\\a b\\x.png");
   assert.equal(pathOfWord(".\\shots\\x.png", false, "C:\\work", win), "C:\\work\\shots\\x.png");
   assert.equal(pathOfWord("C:foo.png", false, "C:\\work", win), null, "relative to a drive's folder: not taken");

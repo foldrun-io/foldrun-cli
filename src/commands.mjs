@@ -35519,7 +35519,7 @@ async function readCodeMessage(state, completer, s) {
     // From a session the person trusts (FOL-345): a turn of its own, started from an empty line only — what is
     // being typed is never sent or lost for it.
     const onDue = (/** @type {any[]} */ due) => {
-      if (settled || rl.line || lines.length || below.length || pasting || menu?.open || search?.searching === true) return false;
+      if (settled || rl.line || lines.length || below.length || pasting || clipping || menu?.open || search?.searching === true) return false;
       s.trustedDue = due;
       menu?.erase();
       process.stdout.write("\r\x1b[2K");
@@ -35582,10 +35582,20 @@ async function readCodeMessage(state, completer, s) {
         }).finally(() => {
           clipping = false;
           // What was typed while it was read, now, in order. When no image came, an Enter typed meanwhile is not
-          // replayed: the person saw why and sends again themselves (Codex).
+          // replayed: the person saw why and sends again themselves (Codex). A line break inside a paste is text, kept.
+          let inPaste = false;
+          const withoutSubmit = (/** @type {Buffer} */ k) => {
+            let out = "";
+            for (const part of k.toString("latin1").split(/(\x1b\[20[01]~)/)) {
+              if (part === "\x1b[200~") inPaste = true;
+              else if (part === "\x1b[201~") inPaste = false;
+              out += inPaste || part.startsWith("\x1b[20") ? part : part.replace(/[\r\n]/g, "");
+            }
+            return Buffer.from(out, "latin1");
+          };
           for (const k of heldKeys.splice(0)) {
             if (settled) break;
-            const kept = failed ? Buffer.from(k.toString("latin1").replace(/[\r\n]/g, ""), "latin1") : k;
+            const kept = failed ? withoutSubmit(k) : k;
             if (kept.length) onKeys(kept, write);
           }
         });
@@ -35701,7 +35711,7 @@ async function readCodeMessage(state, completer, s) {
         if (settled) return;
         // Too late to start: a minute before the cache expires is the last moment (the timer may have been held back).
         if (Date.now() > idleDeadline(Number(s.measure?.local?.at) || 0, idleTtlMs())) return;
-        const busy = idleSkip({ ...idleState(), typing: Boolean(rl.line) || lines.length > 0 || below.length > 0 || pasting || s.typeAhead || search?.searching === true, listOpen: menu?.open === true });
+        const busy = idleSkip({ ...idleState(), typing: Boolean(rl.line) || lines.length > 0 || below.length > 0 || pasting || clipping || s.typeAhead || search?.searching === true, listOpen: menu?.open === true });
         if (busy) return armIdle(true);
         menu?.erase();
         process.stdout.write("\r\x1b[2K");
@@ -35875,7 +35885,7 @@ async function readCodeMessage(state, completer, s) {
       s.promptWasShared = Boolean(s.shared);
       // Drawn again with nothing typed lost: only when the line is empty, else the loop's check catches it.
       s.promptRestart = () => {
-        if (settled || rl.line || lines.length || below.length || pasting) return;
+        if (settled || rl.line || lines.length || below.length || pasting || clipping) return;
         menu?.erase();
         process.stdout.write("\r\x1b[2K");
         finish("");
