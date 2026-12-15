@@ -16,6 +16,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-guide-"));
 // The block spells this computer's brand (its saved site): these tests read none of the developer's (Codex).
 process.env.FOLDRUN_HOME = tmp();
 delete process.env.KODER_SITE;
+delete process.env.KODER_HOME;
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 
 test("init writes the block into the account AGENTS.md after its frontmatter, and CLAUDE.md as @AGENTS.md", async () => {
