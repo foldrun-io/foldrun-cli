@@ -16,12 +16,6 @@ import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLoc
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
-/** Ctrl+V or Alt+V on its own: the paste-an-image key (code-clipboard.mjs is loaded only when it is pressed, so an
- *  idle session stays under its module ceiling). @param {Buffer} d */
-const isImagePasteKey = (d) => {
-  const t = d.toString("latin1");
-  return t === "\x16" || t === "\x1bv" || t === "\x1bV";
-};
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
@@ -40,7 +34,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, isImagePasteKey, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
