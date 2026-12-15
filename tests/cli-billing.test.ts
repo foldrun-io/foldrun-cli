@@ -420,6 +420,7 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   const h = await serve({
     "GET /v1/billing/coding-plan": () => ({ ...base, plan: held, entitlement: { kind: "active", plan: "pro", source: "subscription", renews: true }, allowance: { credit: { usd: 500, usedUsd: 100, leftUsd: 400, endsAt: "2026-12-01T00:00:00Z" }, windows: [] }, renewal: { plan: "pro", priceUsd: 25, walletCovers: true }, extraUsage: { on: true, capUsd: 50, spentUsd: 2, heldUsd: 0 } }),
     "DELETE /v1/billing/coding-plan": () => ({ plan: { ...held, renew: false } }),
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 40, entries: [] }),
   });
   const hp = await at(h.url, "billing", "plans");
   assert.equal(hp.code, 0, hp.out);
@@ -427,6 +428,10 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   assert.match(hp.out, /ends 2026-12-01 and is not renewed/);
   assert.match(hp.out, /\$400\.00 left of \$500\.00/);
   assert.doesNotMatch(hp.out, /renewal|plan resume|\$25\/30 days/);
+  assert.match(hp.out, /wallet \$40\.00/, "the wallet beside the plan");
+  const summary = await at(h.url, "billing");
+  if (!/ends 2026-12-01/.test(summary.out)) { h.close(); assert.fail(summary.out); }
+  assert.doesNotMatch(summary.out, /renews 2026/, "the summary does not promise a renewal either");
   const c = await at(h.url, "billing", "plan", "cancel", "--yes");
   const del = h.seen.filter((x) => x.method === "DELETE").length;
   h.close();

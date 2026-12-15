@@ -4239,7 +4239,7 @@ export function billingRefusalHint(body) {
     // A brand that sells no plan (owner, 15 Dec 2026): the wallet is the way in.
     top_up_required: "add money with `foldrun billing top-up <usd>` (or Billing in the dashboard); the team then pays as it goes for every model, tool and run",
     // An older login key on a team that pays as it goes: a new key is paid from the wallet.
-    login_key_retired: "make a new key: `foldrun login` again (or the API keys page); it pays as it goes from the wallet",
+    login_key_retired: "sign in again (`foldrun login`) for a new key; it pays as it goes from the wallet",
     allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing extra-usage on --limit <usd>` to carry on from your balance",
     extra_usage_cap: "raise it with `koder billing extra-usage on --limit <usd>` (or `--no-limit`), or wait for the period to renew",
     extra_usage_unfunded: "add credit with `koder billing top-up <usd>`; extra usage is paid from your balance",
@@ -11585,7 +11585,8 @@ async function billingCmd(flags) {
   if (body.enabled) {
     const e = sub?.entitlement;
     if (p) {
-      console.log(`  ${c.green("●")} foldrun ${planTitle(p.plan)}  ${c.dim(`${p.renew ? "renews" : "ends"} ${String(p.periodEnd).slice(0, 10)}`)}`);
+      // Not renewed where its brand sells no plan (owner, 15 Dec 2026), whatever the row still says.
+      console.log(`  ${c.green("●")} foldrun ${planTitle(p.plan)}  ${c.dim(`${p.renew && sub?.plansSold !== false ? "renews" : "ends"} ${String(p.periodEnd).slice(0, 10)}`)}`);
       for (const w of (credit ? [] : sub.allowance?.windows ?? []).filter((/** @type {any} */ w) => w.usedPct != null)) {
         console.log(`    ${w.name === "month" ? "this month" : "this week"} ${w.usedPct}% of the allowance used ${c.dim(`· resets ${String(w.resetsAt).slice(0, 10)}`)}`);
       }
@@ -11603,7 +11604,7 @@ async function billingCmd(flags) {
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent this month` : "";
       console.log(`  ${c.green("●")} pay as you go ${c.dim("— no plan, your wallet pays for models, compute and tools")}`);
-      console.log(`    ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a month` : " · no cap beyond the balance"}${spent}` : (claudeOnly ? c.amber("off — Claude waits for koder billing pay-as-you-go on, or a plan; tools, cloud runs and other models run from top-ups") : c.amber("off — nothing new runs until koder billing pay-as-you-go on, or a plan"))}`);
+      console.log(`    ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a month` : " · no cap beyond the balance"}${spent}` : (claudeOnly ? c.amber(`off — Claude waits for koder billing pay-as-you-go on${sub?.plansSold === false ? "" : ", or a plan"}; tools, cloud runs and other models run from top-ups`) : c.amber(`off — nothing new runs until koder billing pay-as-you-go on${sub?.plansSold === false ? "" : ", or a plan"}`))}`);
     } else if (e?.kind === "none" && (e.plansSold === false || sub?.plansSold === false)) {
       // A brand that sells no plan (owner, 15 Dec 2026): a top-up starts it.
       console.log(`  ${c.amber("!")} no top-up paid into the wallet yet ${c.dim("— new work is refused until you top up: foldrun billing top-up <usd>")}`);
@@ -39399,8 +39400,9 @@ async function billingPlansCmd(verb, arg, flags) {
   const NOT_SOLD = "subscriptions are not sold for this team — it pays as it goes from its wallet: `foldrun billing top-up <usd>` adds money, `foldrun billing pay-as-you-go on` lets new work draw on it";
   const paygOnly = (/** @type {any} */ sub) => {
     const total = typeof sub.wallet?.totalUsd === "number" ? sub.wallet.totalUsd : sub.balanceUsd;
-    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(`no subscription · every model, tool and run is paid from your wallet (${usd(total)})`)}`);
     const e = sub.entitlement;
+    // An exempt account is not charged: it is not told the wallet pays (Codex).
+    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(e?.kind === "exempt" ? `no subscription · wallet ${usd(total)}` : `no subscription · every model, tool and run is paid from your wallet (${usd(total)})`)}`);
     const x = sub.extraUsage;
     if (e?.kind === "active" && e.source === "wallet") {
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held this month`)}` : "";
@@ -39426,7 +39428,12 @@ async function billingPlansCmd(verb, arg, flags) {
     const sold = sub.plansSold !== false;
     if (!sold && !mine) return paygOnly(sub);
     if (sold) console.log(`\n  ${c.bold("foldrun subscription")}  ${c.dim(`one for model calls, foldrun code and the cloud's compute · paid from your balance (${usd(sub.balanceUsd)})`)}`);
-    else console.log(`\n  ${c.bold(`your ${name(mine.plan)} plan`)}  ${c.dim("subscriptions are no longer sold for this team: it runs to its end, then the wallet pays as it goes")}`);
+    else {
+      // The wallet beside it (Codex), and what happens at the end as the saved switch says.
+      const total = typeof sub.wallet?.totalUsd === "number" ? sub.wallet.totalUsd : sub.balanceUsd;
+      const after = sub.extraUsage?.on === false ? "then new work waits until `foldrun billing pay-as-you-go on`" : "then the wallet pays as it goes";
+      console.log(`\n  ${c.bold(`your ${name(mine.plan)} plan`)}  ${c.dim(`subscriptions are no longer sold for this team: it runs to its end, ${after} · wallet ${usd(total)}`)}`);
+    }
     for (const id of sold ? SIZES : []) {
       // A platform from before Starter reports no price for it: not listed.
       if (!(id in (sub.prices ?? {}))) continue;
@@ -39512,7 +39519,7 @@ async function billingPlansCmd(verb, arg, flags) {
         return 0;
       }
       const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "DELETE" }), "cancelling the subscription");
-      console.log(`\n  ${c.green("✓")} it stops on ${String(r.plan?.periodEnd ?? mine.periodEnd).slice(0, 10)} ${c.dim(sub.plansSold === false ? "— then the wallet pays as it goes" : "— `koder billing plan resume` undoes it until then")}\n`);
+      console.log(`\n  ${c.green("✓")} it stops on ${String(r.plan?.periodEnd ?? mine.periodEnd).slice(0, 10)} ${c.dim(sub.plansSold === false ? (sub.extraUsage?.on === false ? "— then new work waits until `foldrun billing pay-as-you-go on`" : "— then the wallet pays as it goes") : "— `koder billing plan resume` undoes it until then")}\n`);
       return 0;
     }
     const want = arg === "resume" ? mine?.plan : arg;
