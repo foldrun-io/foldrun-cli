@@ -186,7 +186,11 @@ export function panelLines(o) {
   let detail = "";
   if (inCtx !== null && inCtx > 0) {
     const modelId = str(s.model?.id);
-    const configured = toTokens(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) ?? toTokens(o.settings?.modelSettings?.[modelId]?.autoCompactWindow ?? o.settings?.autoCompactWindow);
+    // Settings may be kept under the model's plain name: without a "[1m]" or a "-YYYYMMDD" (Codex).
+    const plain = modelId.replace(/\[[^\]]*\]$/, "").replace(/-\d{8}$/, "");
+    const ms = o.settings?.modelSettings;
+    const perModel = ms?.[modelId]?.autoCompactWindow ?? ms?.[plain]?.autoCompactWindow;
+    const configured = toTokens(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) ?? toTokens(perModel ?? o.settings?.autoCompactWindow);
     const win = compactWindow(inCtx, ctxPct, configured, size);
     detail = fmtTokens(inCtx) + (win ? `/${fmtTokens(win)}` : "");
     if (size && size !== win) detail += ` ${C.dim}(max:${C.rst}${C.val}${fmtTokens(size)}${C.rst}${C.dim})${C.rst}`;

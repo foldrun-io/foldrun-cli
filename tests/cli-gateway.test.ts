@@ -450,6 +450,8 @@ test("the panel's context window is never more than the model holds, and the ses
   assert.equal(compactWindow(5_800, 1, null, 1_000_000), 400_000, "the default window while 1% fits both");
   assert.equal(compactWindow(6_020, 1, null, 1_000_000), 1_000_000, "400k would be 2%: only the window that gives back 1%");
   assert.equal(compactWindow(6_000, 1, null, 1_000_000), 1_000_000, "1.5% rounds to 2: not 400k");
+  const dated = panelLines({ session: { model: { id: "claude-sonnet-4-5-20250929[1m]", display_name: "S" }, context_window: { used_percentage: 2, context_window_size: 1_000_000, current_usage: { input_tokens: 9_000 } } }, gatewayLine: "", settings: { modelSettings: { "claude-sonnet-4-5": { autoCompactWindow: "500k" } } }, env: { NO_COLOR: "1" } });
+  assert.match(dated.join("\n"), /9k\/500k/, "a dated [1m] spelling finds the setting under the plain name");
   // CloudAgent: the gateway's name is turned into CloudAgent's before it is coloured, where brand words cannot reach it.
   const { brandWords } = await import("../src/brand-words.mjs");
   const { BRANDS } = await import("../src/site.mjs");
