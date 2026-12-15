@@ -90,6 +90,23 @@ foldrun storage unshare <token|id> --to <ws>
 Files written under **`storage/public/`** get a link automatically after the
 run — for the agent that needs a URL for what it just produced.
 
+Before a file there is published it is checked, and its link serves **the
+checked copy only**:
+
+- A file that holds one of the run's secrets (as written, or encoded the way a
+  tool prints it; a short one where it stands alone in text), a private key
+  block or a known key shape gets **no link**, and every link it already had is
+  revoked. The run's trail says `not shared: <path> — it holds the secret
+  <NAME>`, naming the secret, never its value. That exact version is
+  remembered: no later run publishes the same bytes. Take the secret out of the
+  file, or keep the file outside `storage/public/`.
+- A file that passes is kept as it is, by its hash, in the project's file
+  store. Its link serves that copy, whatever happens to the file afterwards: a
+  later edit, by a run or an upload, reaches the link only once the next run's
+  check passes it (the link stays the same).
+- A link made before this check existed serves nothing until a run checks its
+  file again.
+
 Shares need the install to know its public address (`FOLDRUN_PUBLIC_URL`);
 without it the request answers `409` rather than minting a link that only
 works from inside.
