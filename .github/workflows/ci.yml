@@ -141,6 +141,22 @@ jobs:
           $tgz = (npm pack --silent | Select-Object -Last 1).Trim()
           npm install -g ".\$tgz"
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      # Claude Code's status line on Windows (15 Dec 2026): Claude Code pipes its session JSON into the command and
+      # shows what it prints; the panel must draw from PowerShell with the gateway down, ASCII, no hang.
+      - name: Claude Code's status line panel
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:NO_COLOR = "1"; $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:9"; $env:ANTHROPIC_AUTH_TOKEN = "fr_gw_smoke"
+          $s = '{"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"effort":{"level":"medium"},"context_window":{"used_percentage":37,"total_input_tokens":149600,"total_output_tokens":7100,"context_window_size":1000000},"workspace":{"current_dir":"' + ($HOME -replace '\\','\\') + '\\app"}}'
+          $out = ($s | foldrun gateway status-line | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "status-line exit $LASTEXITCODE" }
+          $out
+          if ($out -notmatch 'Opus 5\.5  medium') { throw "no model line" }
+          if ($out -notmatch 'ctx \[######---------\] 37%  149\.6k/400k \(max:1M\)') { throw "no context bar" }
+          if ($out -notmatch 'dir:~\\app') { throw "home not shortened" }
+          if ($out -notmatch 'gateway not reachable') { throw "no gateway line" }
+          $one = (cmd /c "foldrun gateway status-line < NUL" | Out-String).Trim()
+          if ($one -notmatch '^foldrun .{1,3} gateway not reachable$') { throw "one line without a session: $one" }
       - name: a customer's first commands
         run: |
           $ErrorActionPreference = "Stop"

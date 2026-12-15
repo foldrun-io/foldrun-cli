@@ -78,12 +78,16 @@ export function compactWindow(/** @type {number} */ tokens, /** @type {number | 
  * Every line of the panel. `session` is Claude Code's stdin JSON; `gatewayLine` the gateway's own one-line summary
  * (plan, credit left, key limits, notices), shown as given; `windows` the plan's or the key's usage windows from
  * GET /v1/usage (name, percent, resetsAt); `settings` Claude Code's settings.json, for the auto-compact window.
- * @param {{ session: any, gatewayLine: string, windows?: { name: string, percent: number | null, resetsAt?: string }[], settings?: any, env?: Record<string, string | undefined>, home?: string, now?: number }} o
+ * `keep` marks text that is data (a session's name, a path, a repo) so CloudAgent's brand words leave it as written.
+ * @param {{ session: any, gatewayLine: string, windows?: { name: string, percent: number | null, resetsAt?: string }[], settings?: any, env?: Record<string, string | undefined>, home?: string, now?: number, keep?: (text: string) => string }} o
  */
 export function panelLines(o) {
   const env = o.env ?? {};
   const now = o.now ?? Date.now();
   const s = clean(o.session ?? {});
+  const keep = o.keep ?? ((/** @type {string} */ t) => t);
+  const str = (/** @type {unknown} */ v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+  const data = (/** @type {unknown} */ v) => { const t = str(v); return t ? keep(t) : ""; };
   const C = palette(env);
   const lines = [];
   /** @type {string[]} */ let groups = [];
@@ -107,23 +111,27 @@ export function panelLines(o) {
     titled(name, `${bar(p)} ${color(p)}${p}%${C.rst}`);
     if (detail) fields.push(`${C.val}${detail}${C.rst}`);
   };
-  const short = (/** @type {string} */ p) => {
+  const short = (/** @type {unknown} */ v) => {
+    const p = typeof v === "string" ? v : "";
     const home = o.home ?? "";
     if (!home || !p) return p;
     if (p === home) return "~";
     for (const sep of ["/", "\\"]) if (p.startsWith(home + sep)) return `~${sep}${p.slice(home.length + 1)}`;
     return p;
   };
-  const brand = /^([^·]+?) · /.exec(o.gatewayLine)?.[1] ?? "";
+  // The gateway's name, only when a gateway answered: the command's own words for no gateway, no key, another
+  // service or none reachable name no gateway (Codex).
+  const local = / · (?:no gateway set|no key set|this base URL is not|gateway not reachable)/.test(o.gatewayLine);
+  const brand = local ? "" : /^([^·]+?) · /.exec(o.gatewayLine)?.[1] ?? "";
 
   // session: on its own line, so the others never shift when a name appears mid-session.
-  if (s.session_name) field("session", ` ${s.session_name}`, C.white);
+  if (str(s.session_name)) field("session", ` ${data(s.session_name)}`, C.white);
   line();
 
   // What is running. Claude Code's cost.total_cost_usd is at the provider's list price, not what the gateway
   // charges, so it is left out: the gateway's own line below says what was spent.
-  field("", s.model?.display_name || s.model?.id || "Unknown", C.white);
-  field("", s.effort?.level);
+  field("", data(s.model?.display_name) || data(s.model?.id) || "Unknown", C.white);
+  field("", data(s.effort?.level));
   for (const [name, on] of /** @type {[string, unknown][]} */ ([["think", s.thinking?.enabled], ["fast", s.fast_mode]])) {
     if (on === true) field("", `+${name}`, C.green);
     else if (on === false) field("", `-${name}`, C.dim);
@@ -138,14 +146,18 @@ export function panelLines(o) {
   // Room left: the context, then the plan's or the key's windows.
   const cw = s.context_window ?? {};
   const tokIn = num(cw.total_input_tokens);
+  // What is in the context now is the last request's input (fresh, cache written, cache read); total_input_tokens
+  // is the whole session's, for the tokens line (Codex). An older Claude Code without current_usage: the total.
+  const cu = cw.current_usage && typeof cw.current_usage === "object" ? cw.current_usage : null;
+  const inCtx = cu ? (num(cu.input_tokens) ?? 0) + (num(cu.cache_creation_input_tokens) ?? 0) + (num(cu.cache_read_input_tokens) ?? 0) : tokIn;
   const ctxPct = num(cw.used_percentage);
   const size = num(cw.context_window_size);
   let detail = "";
-  if (tokIn !== null && tokIn > 0) {
-    const modelId = String(s.model?.id ?? "");
+  if (inCtx !== null && inCtx > 0) {
+    const modelId = str(s.model?.id);
     const configured = toTokens(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) ?? toTokens(o.settings?.modelSettings?.[modelId]?.autoCompactWindow ?? o.settings?.autoCompactWindow);
-    const win = compactWindow(tokIn, ctxPct, configured, size);
-    detail = fmtTokens(tokIn) + (win ? `/${fmtTokens(win)}` : "");
+    const win = compactWindow(inCtx, ctxPct, configured, size);
+    detail = fmtTokens(inCtx) + (win ? `/${fmtTokens(win)}` : "");
     if (size && size !== win) detail += ` ${C.dim}(max:${C.rst}${C.val}${fmtTokens(size)}${C.rst}${C.dim})${C.rst}`;
   }
   gauge("ctx", ctxPct, detail);
@@ -183,11 +195,11 @@ export function panelLines(o) {
       const left = secsUntil(pc.expires_at, now);
       const warm = pc.warm === true && (pc.expires_at == null || left !== null);
       titled("cache", warm ? `${C.green}warm${C.rst}` : `${C.dim}cold${C.rst}`);
-      field("ttl", pc.ttl);
+      field("ttl", str(pc.ttl));
       if (warm && left !== null) field("cold-in", left < 3600 && left >= 60 ? `${Math.floor(left / 60)}m${Math.floor(left % 60)}s` : fmtSecs(left));
       const hit = num(pc.hit_ratio);
       if (hit !== null) field("hit", `${Math.round(hit * 100)}%`);
-      field("requests", pc.requests);
+      field("requests", str(pc.requests));
     }
   }
   line();
@@ -198,17 +210,17 @@ export function panelLines(o) {
 
   // Where: repo, PR, folder (the path last, so a narrow terminal cuts only the path).
   const ws = s.workspace ?? {};
-  if (ws.repo?.name) field("repo", `${ws.repo.owner ? `${ws.repo.owner}/` : ""}${ws.repo.name}`);
-  field("worktree", ws.git_worktree);
+  if (str(ws.repo?.name)) field("repo", data(`${str(ws.repo.owner) ? `${str(ws.repo.owner)}/` : ""}${str(ws.repo.name)}`));
+  field("worktree", data(ws.git_worktree));
   group();
-  if (s.pr?.number) {
+  if (num(s.pr?.number) !== null) {
     const state = { approved: [C.green, "approved"], changes_requested: [C.red, "changes-requested"], pending: [C.yellow, "pending"], draft: [C.dim, "draft"] }[/** @type {string} */ (s.pr.review_state)];
-    titled(s.pr.kind === "mr" ? "MR" : "PR", `${C.val}#${s.pr.number}${C.rst}${state ? ` ${state[0]}${state[1]}${C.rst}` : ""}`);
+    titled(s.pr.kind === "mr" ? "MR" : "PR", `${C.val}#${num(s.pr.number)}${C.rst}${state ? ` ${state[0]}${state[1]}${C.rst}` : ""}`);
   }
   group();
-  const dir = ws.current_dir || s.cwd || "";
-  field("dir", short(dir), C.cyan);
-  if (ws.project_dir && ws.project_dir !== dir) field("root", short(ws.project_dir));
+  const dir = str(ws.current_dir) || str(s.cwd);
+  field("dir", data(short(dir)), C.cyan);
+  if (str(ws.project_dir) && ws.project_dir !== dir) field("root", data(short(ws.project_dir)));
   line();
 
   return lines;

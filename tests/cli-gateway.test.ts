@@ -382,7 +382,7 @@ test("gateway status-line draws the whole panel when Claude Code sends its sessi
   const lines = r.out.trimEnd().split("\n");
   assert.equal(lines[0], "session: My [31mtask", "control characters from the session never reach the terminal");
   assert.equal(lines[1], "Opus 5.5  medium  +think  -fast  via:foldrun  |  uptime:58m  api-wait:7m");
-  assert.equal(lines[2], "ctx [######---------] 37%  149.6k/400k (max:1M)  |  month [######---------] 41%  3d1h");
+  assert.equal(lines[2], "ctx [######---------] 37%  148.9k/400k (max:1M)  |  month [######---------] 41%  3d1h", "the context is the last request's input, not the session's total");
   assert.equal(lines[3], "tokens in:149.6k  out:7.1k  cached:148.9k  |  cache cold  ttl:5m  hit:96%  requests:40");
   assert.equal(lines[4], "foldrun · Pro · 4,120 credits left · month 41%");
   assert.equal(lines[5], "repo:o/app  |  dir:/work/app");
@@ -396,6 +396,23 @@ test("gateway status-line: the panel still draws when the gateway is down, and c
   assert.match(r.out, /\x1b\[/);
   assert.match(r.out, /gateway not reachable/);
   assert.match(r.out, /ctx.*waiting/);
+});
+
+test("gateway status-line: a session shaped oddly still draws and exits 0; no gateway names no via; CloudAgent leaves the session's words as written", async () => {
+  const odd = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "" }, input: JSON.stringify({ model: { id: "Opus" }, workspace: { current_dir: 42 }, pr: { number: "x" }, context_window: "bad", prompt_cache: { ttl: {} } }) });
+  assert.equal(odd.code, 0, odd.out);
+  assert.match(odd.out, /^Opus\n/, "no via: when no gateway is set");
+  assert.match(odd.out, /no gateway set/);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "panel-ca-"));
+  try {
+    const ca = await cli(["gateway", "status-line"], { env: { FOLDRUN_HOME: home, KODER_SITE: "cloudagent.ir", ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ANTHROPIC_AUTH_TOKEN: `k_ca_${Date.now()}` }, input: JSON.stringify({ session_name: "test foldrun login", model: { display_name: "Opus" }, workspace: { current_dir: "/w/FOLDRUN_TOKEN" } }) });
+    assert.equal(ca.code, 0, ca.out);
+    assert.match(ca.out, /^session: test foldrun login$/m);
+    assert.match(ca.out, /^dir:\/w\/FOLDRUN_TOKEN$/m);
+    assert.match(ca.out, /^CloudAgent · gateway not reachable$/m);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("gateway with no subcommand says what it does", async () => {

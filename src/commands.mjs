@@ -8915,15 +8915,22 @@ async function gatewayCmd(positional, flags) {
   // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
   // (the setup scripts' check, a terminal), the gateway's one line as before.
   const session = await statusLineSession();
-  const one = await gatewayStatusLine(process.env, flags);
   if (!isSession(session)) {
-    console.log(one);
+    console.log(await gatewayStatusLine(process.env, flags));
     return 0;
   }
+  // Both asks at once: a gateway that does not answer costs one timeout, not two (Codex).
+  const [one, windows] = await Promise.all([gatewayStatusLine(process.env, flags), gatewayWindows(process.env, flags).catch(() => [])]);
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")); } catch { /* none, or not ours to read */ }
-  const windows = await gatewayWindows(process.env, flags);
-  process.stdout.write(panelLines({ session, gatewayLine: one, windows, settings, env: process.env, home: os.homedir() }).join("\n") + "\n");
+  let out;
+  try {
+    out = panelLines({ session, gatewayLine: one, windows, settings, env: process.env, home: os.homedir(), keep: keepStreamLiteral }).join("\n");
+  } catch {
+    // A session shaped as no Claude Code sends: the one line still, never an error (Codex).
+    out = one;
+  }
+  process.stdout.write(out + "\n");
   return 0;
 }
 
