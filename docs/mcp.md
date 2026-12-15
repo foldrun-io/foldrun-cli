@@ -29,9 +29,9 @@ you sign in — `https://dash.foldrun.dev/v1/mcp` on dev):
 https://<your dashboard>/v1/mcp
 ```
 
-An app that signs in must use the dashboard's address: the sign-in and the
-token are issued there. With an API key in a header, the API's address
-(`https://api.foldrun.dev/v1/mcp`) works too.
+The API's address (`https://api.foldrun.dev/v1/mcp`) works too, for an app
+that signs in and with an API key in a header alike: the app is sent to the
+dashboard to sign in, and the token works at both addresses.
 
 Leave the OAuth client ID and secret empty — claude.ai registers itself. When
 you click **Connect**, it sends you to foldrun: sign in if you are not, and a
