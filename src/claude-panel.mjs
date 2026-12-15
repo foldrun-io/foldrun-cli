@@ -241,8 +241,24 @@ export function panelLines(o) {
   line();
 
   // The gateway's own line: plan, credit left, the key's limits, route notices.
-  if (o.gatewayLine) fields.push(o.gatewayLine);
-  line();
+  // Broken at its own " · " fields past WIDTH, so a route notice at its end is never cut (Codex).
+  if (o.gatewayLine) {
+    // Rows after the first are indented two cells, so they read as the same line carried on.
+    /** @type {string[]} */ const rows = [];
+    let row = "";
+    const put = (/** @type {string} */ t, /** @type {string} */ joint) => {
+      if (row && seen(row) + seen(joint) + seen(t) > WIDTH) { rows.push(row); row = ""; }
+      row = row ? `${row}${joint}${t}` : `${rows.length ? "  " : ""}${t}`;
+    };
+    for (const part of o.gatewayLine.split(" · ")) {
+      // A field longer than a row is broken at its spaces.
+      if (seen(part) + 2 > WIDTH) {
+        part.split(" ").forEach((word, i) => put(word, i === 0 ? " · " : " "));
+      } else put(part, " · ");
+    }
+    if (row) rows.push(row);
+    lines.push(...rows);
+  }
 
   // Where: repo, PR, folder (the path last, so a narrow terminal cuts only the path).
   const ws = s.workspace ?? {};

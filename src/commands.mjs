@@ -8992,10 +8992,23 @@ export async function gatewayWindows(env = process.env, flags = {}, now = Date.n
     // An account-wide answer (leftUsd) shows the plan's caps alone: its `limits` are the login pool's, which do not
     // bind the plan, as the gateway's own line leaves them out (Codex). A key-only answer: its own limits.
     const list = u?.leftUsd !== undefined ? (Array.isArray(u?.caps) ? u.caps : []) : Array.isArray(u?.limits) ? u.limits : [];
-    return list
+    const out = list
       .filter((/** @type {any} */ w) => w && typeof w.name === "string" && typeof w.percent === "number")
       .slice(0, 4)
       .map((/** @type {any} */ w) => ({ name: w.name, percent: w.percent, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "" }));
+    // A metered key's own budgets, as bars too (Codex): the UTC day's, which starts again at midnight UTC, and its
+    // total.
+    if (u?.metered === true) {
+      const n = (/** @type {unknown} */ v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+      const daily = n(u.dailyUsd), today = n(u.todayUsd), cap = n(u.capUsd), spent = n(u.spentUsd);
+      if (daily && daily > 0 && today !== null) {
+        const midnight = new Date(now);
+        midnight.setUTCHours(24, 0, 0, 0);
+        out.push({ name: "today", percent: (today / daily) * 100, resetsAt: midnight.toISOString() });
+      }
+      if (cap && cap > 0 && spent !== null) out.push({ name: "key", percent: (spent / cap) * 100, resetsAt: "" });
+    }
+    return out;
   };
   try {
     // Kept already picked, as {windows}: read back as written (Codex).

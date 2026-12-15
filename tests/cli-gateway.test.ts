@@ -432,6 +432,14 @@ test("gateway status-line: an account-wide answer's bars are its caps, never the
   assert.match(r.out, /via:foldrun/);
 });
 
+test("gateway status-line: a metered key's day and total budgets are bars too", async () => {
+  const g = await fakeGateway((req) => (req.url === "/v1/usage" ? [200, JSON.stringify({ metered: true, dailyUsd: 5, todayUsd: 4, capUsd: 20, spentUsd: 5 })] : [200, "foldrun · $5.00 of $20.00 · today $4.00 of $5.00\n"]));
+  const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: `fr_gw_met_${Date.now()}`, NO_COLOR: "1" }, input: JSON.stringify({ model: { display_name: "O" } }) });
+  g.close();
+  assert.match(r.out, /today \[############---\] 80%  \d+(h\d+m|m|s)/);
+  assert.match(r.out, /key \[####-----------\] 25%/);
+});
+
 test("the panel's context window is never more than the model holds, and the session's total is never the context", async () => {
   const { compactWindow, panelLines } = await import("../src/claude-panel.mjs");
   assert.equal(compactWindow(2_900, 1, null, 200_000), 200_000);
@@ -461,6 +469,9 @@ test("the panel's context window is never more than the model holds, and the ses
   assert.deepEqual(deep.slice(-2), ["dir:/projects/customer-portal/working-copy/packages/ui", "root:/projects/customer-portal/working-copy"]);
   const wide = panelLines({ session: { model: { display_name: "O" }, workspace: { current_dir: `/p/${"漢".repeat(30)}`, repo: { owner: "o", name: "app" } }, pr: { number: 1 } }, gatewayLine: "", env: { NO_COLOR: "1" } });
   assert.equal(wide.at(-1), `dir:/p/${"漢".repeat(30)}`, "a CJK path counts two cells a character");
+  const notice = panelLines({ session: { model: { display_name: "O" } }, gatewayLine: "foldrun · Pro · 4,100 credits left · month 41% · moved to https://d3c69doqudkyqv.cloudfront.net — takes effect at the next Claude Code start", env: { NO_COLOR: "1" } });
+  for (const l of notice) assert.ok(l.length <= 80, `${l.length}: ${l}`);
+  assert.match(notice.join(" ").replace(/\s+/g, " "), /takes effect at the next Claude Code start/, "the notice is all there, over its rows");
   assert.match(panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 0, total_output_tokens: 80, current_usage: { cache_read_input_tokens: 50_000 } } }, gatewayLine: "", env: { NO_COLOR: "1" } }).join("\n"), /tokens in:0  out:80  cached:50k/);
   const out = panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 350_000, used_percentage: 25, context_window_size: 200_000 } }, gatewayLine: "foldrun · usage not available (502)", env: { NO_COLOR: "1" } });
   assert.deepEqual(out, ["O", "ctx [####-----------] 25%", "tokens in:350k", "foldrun · usage not available (502)"], "no current_usage: the percentage alone; a proxy's answer names no via");
