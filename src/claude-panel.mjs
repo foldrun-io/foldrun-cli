@@ -250,7 +250,9 @@ export function panelLines(o) {
       if (row && seen(row) + seen(joint) + seen(t) > WIDTH) { rows.push(row); row = ""; }
       row = row ? `${row}${joint}${t}` : `${rows.length ? "  " : ""}${t}`;
     };
-    for (const part of o.gatewayLine.split(" · ")) {
+    // In the words it will be shown in (CloudAgent's), so it is measured as it will stand (Codex).
+    const shown = o.brandName ? o.brandName(o.gatewayLine) : o.gatewayLine;
+    for (const part of shown.split(" · ")) {
       // A field longer than a row is broken at its spaces.
       if (seen(part) + 2 > WIDTH) {
         part.split(" ").forEach((word, i) => put(word, i === 0 ? " · " : " "));

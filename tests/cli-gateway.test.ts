@@ -458,6 +458,8 @@ test("the panel's context window is never more than the model holds, and the ses
   const shown = brandWords(coloured.join("\n"), CA);
   assert.match(shown, /via:\x1b\[0mCloudAgent/);
   assert.doesNotMatch(shown, /foldrun/);
+  const caNotice = panelLines({ session: { model: { display_name: "O" } }, gatewayLine: "foldrun · Pro · 14,100 credits left · month 41% · moved to https://d3c69doqudkyqv.cloudfront.net — takes effect at the next Claude Code start", env: { NO_COLOR: "1" }, brandName: (n: string) => brandWords(n, CA) });
+  for (const l of brandWords(caNotice.join("\n"), CA).split("\n")) assert.ok(l.length <= 80, `${l.length}: ${l}`);
   // Three windows: two a row, every row under 80 columns.
   const many = panelLines({ session: { model: { display_name: "O" } }, gatewayLine: "", windows: [{ name: "week", percent: 100, resetsAt: "" }, { name: "month", percent: 41, resetsAt: new Date(Date.now() + 18 * 86400e3).toISOString() }, { name: "day", percent: 5, resetsAt: "" }], env: { NO_COLOR: "1" } });
   assert.deepEqual(many.slice(2, 4).map((l: string) => l.replace(/\d+d\d+h/, "Nd")), ["week [###############] 100%  |  month [######---------] 41%  Nd", "day [#--------------] 5%"]);
