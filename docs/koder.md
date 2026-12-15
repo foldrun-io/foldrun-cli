@@ -658,6 +658,28 @@ Text files (`@src/app.ts`) are not read this way: the agent opens those
 itself. Esc leaves the file as a path in the message. At most five files are
 read from one message, each at most 200 MB.
 
+A dropped or pasted path is found on every system, in the form its terminal
+writes it: `/Users/a/My\ File.png` or `'/home/a/My File.png'` (macOS, Linux),
+`C:\Users\a\shot.png` or `"C:\Users\a b\shot.png"` (Windows Terminal,
+conhost), a share `\\server\share\x.png`, a `file:///…` link (some Linux
+terminals), Git Bash's `/c/Users/…`, and on WSL a Windows path, read where WSL
+has it (`/mnt/c/…`).
+
+**An image on the clipboard:** at the prompt, press **Ctrl-V** (**Alt-V** on Windows and WSL,
+where the terminal keeps Ctrl-V for pasting text). koder reads the clipboard
+itself, saves the image as a private file in the folder below, and puts its
+path at the cursor; Enter then asks what to do with it, as for a dropped file
+(and offers **Send it to the model as it is** for an image up to 3.75 MB).
+macOS reads it with `osascript`, Windows and WSL with PowerShell, Linux with
+`wl-paste` (Wayland) or `xclip` (X11) — install the one your desktop uses.
+Inside pasted text no key acts: a control character in a paste never closes,
+stops or sends the prompt.
+
+Images sent as they are stay in the conversation for the turns after it (up to
+10 images and 8 MB of them, the newest kept first; an older one is replaced by
+a note saying so), so the agent can come back to a screenshot; they never push
+out what was said. A turn that fails keeps none of its own images.
+
 A screenshot dragged from macOS's floating thumbnail arrives as a path in a
 folder macOS empties within seconds (`…/TemporaryItems/NSIRD_screencaptureui_…`),
 usually before Enter. koder copies such a file the moment its path reaches the
