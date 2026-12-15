@@ -18,6 +18,11 @@ test("Windows: drive paths, quoted or bare, a share, a file: URL, Git Bash's /c/
   assert.equal(pathOfWord("\\\\server\\share\\x.png", false, "C:\\work", win), null, "a share only with @: it connects to another computer");
   assert.equal(pathOfWord("\\\\server\\share\\x.png", true, "C:\\work", win), "\\\\server\\share\\x.png");
   assert.equal(pathOfWord("file://server/share/x.png", false, "C:\\work", win), null);
+  assert.doesNotMatch(String(pathOfWord("~\\\\server\\share\\x.png", false, "C:\\work", win)), /^[\\/]{2}/, "nor one reached through ~\\");
+  assert.equal(pathWords("C:/Users/Jane\\ Doe/shot.png", "C:\\work", win)[0]?.file, "C:\\Users\\Jane Doe\\shot.png", "C:/… unescapes \\ ");
+  let asked = 0;
+  pathWords("C:\\a\\b.js C:\\a\\c.obj C:\\a\\d.png", "/home/a", { ...wsl, toWsl: (w: string) => (asked++, wsl.toWsl(w)) });
+  assert.equal(asked, 1, "only a kind foldrun reads is converted");
   assert.equal(pathOfWord("file:///C:/Users/a%20b/x.png", false, "C:\\work", win), "C:\\Users\\a b\\x.png");
   assert.equal(pathOfWord(".\\shots\\x.png", false, "C:\\work", win), "C:\\work\\shots\\x.png");
   assert.equal(pathOfWord("C:foo.png", false, "C:\\work", win), null, "relative to a drive's folder: not taken");

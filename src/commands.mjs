@@ -35551,13 +35551,29 @@ async function readCodeMessage(state, completer, s) {
         heldKeys.push(Buffer.from(given));
         return;
       }
+      // The key may come in one read with other keys (a terminal's reads are not keys): what is before it is typed now,
+      // what is after it waits behind the clipboard (Codex).
+      if (!pasting && search.searching !== true && !menu?.open && bytes.length > 1) {
+        const k = bytes.toString("latin1");
+        const i = k.search(/\x16|\x1b[vV]/);
+        const len = i >= 0 && k[i] === "\x16" ? 1 : 2;
+        if (i >= 0 && !(i === 0 && len === bytes.length)) {
+          if (i > 0) onKeys(bytes.subarray(0, i), write);
+          onKeys(bytes.subarray(i, i + len), write);
+          if (i + len < bytes.length) onKeys(bytes.subarray(i + len), write);
+          return;
+        }
+      }
       if (!pasting && search?.searching !== true && !menu?.open && isImagePasteKey(bytes)) {
         clipping = true;
         above(`  ${c.dim("reading the image on the clipboard…")}`);
+        let failed = false;
         void pasteClipboardImage().then((got) => {
           if (!settled) {
-            if ("error" in got) above(`  ${c.amber("!")} ${c.grey(plainText(got.error))}`);
-            else {
+            if ("error" in got) {
+              failed = true;
+              above(`  ${c.amber("!")} ${c.grey(plainText(got.error))}`);
+            } else {
               const before = rl.line.slice(0, rl.cursor);
               const after = rl.line.slice(rl.cursor);
               write(`${before && !/\s$/.test(before) ? " " : ""}${quotedPath(got.file)}${after && !/^\s/.test(after) ? " " : ""}`);
@@ -35565,8 +35581,13 @@ async function readCodeMessage(state, completer, s) {
           }
         }).finally(() => {
           clipping = false;
-          // What was typed while it was read, now, in order.
-          for (const k of heldKeys.splice(0)) if (!settled) onKeys(k, write);
+          // What was typed while it was read, now, in order. When no image came, an Enter typed meanwhile is not
+          // replayed: the person saw why and sends again themselves (Codex).
+          for (const k of heldKeys.splice(0)) {
+            if (settled) break;
+            const kept = failed ? Buffer.from(k.toString("latin1").replace(/[\r\n]/g, ""), "latin1") : k;
+            if (kept.length) onKeys(kept, write);
+          }
         });
         return;
       }

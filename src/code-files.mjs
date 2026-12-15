@@ -221,6 +221,14 @@ const UNC = /^\\\\[^\\/\s]+\\[^\\/\s]+/;
  * @param {{ platform?: NodeJS.Platform, wsl?: boolean, toWsl?: (w: string) => string | null }} [o]
  */
 export function pathOfWord(word, at, dir, o = {}) {
+  const got = pathOf(word, at, dir, o);
+  // A share is checked where the word leads, not how it begins (~\\… or .\\… can lead to one too): only with @ (Codex).
+  if (got && !at && (o.platform ?? process.platform) === "win32" && /^[\\/]{2}/.test(got)) return null;
+  return got;
+}
+
+/** @param {string} word @param {boolean} at @param {string} dir @param {{ platform?: NodeJS.Platform, wsl?: boolean, toWsl?: (w: string) => string | null }} o */
+function pathOf(word, at, dir, o) {
   const platform = o.platform ?? process.platform;
   const win = platform === "win32";
   const wsl = o.wsl ?? isWsl();
@@ -289,9 +297,11 @@ export function pathWords(line, dir, o = {}) {
     if (span < code.length && code[span][0] < end) continue;
     const at = m[2] === "@";
     const bare = m[5];
-    const windowsLike = bare !== undefined && (DRIVE.test(bare) || UNC.test(bare) || /^\.{1,2}\\|^~\\/.test(bare));
+    // A native Windows path keeps its \ as separators; C:/… written with "\ " for a space is unescaped as on POSIX (Codex).
+    const windowsLike = bare !== undefined && (/^[A-Za-z]:\\/.test(bare) || UNC.test(bare) || /^\.{1,2}\\|^~\\/.test(bare));
     const word = m[3] ?? m[4] ?? (windowsLike ? bare : (bare ?? "").replace(/\\ /g, " "));
-    if (!word) continue;
+    // Only a kind foldrun reads is looked up at all: a log full of .js and .obj paths starts no wslpath (Codex).
+    if (!word || !fileKindOf(word.replace(/[?#].*$/, ""))) continue;
     const file = pathOfWord(word, at, dir, o);
     if (!file) continue;
     out.push({ raw: `${m[2]}${m[3] !== undefined ? `"${m[3]}"` : m[4] !== undefined ? `'${m[4]}'` : m[5]}`, word, at, file, start, end });

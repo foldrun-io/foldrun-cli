@@ -166,3 +166,25 @@ test("words and Enter typed while the clipboard is read wait for the image: the 
     s.close();
   }
 });
+
+test("a key in one read with Enter, and a clipboard with no image: the Enter is not sent on, the words stay (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform();
+  const helper = JSON.stringify([process.execPath, "-e", `setTimeout(() => process.exit(3), 600)`]);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", FOLDRUN_CLIPBOARD_CMD: helper, XDG_STATE_HOME: path.join(home, "state") });
+  try {
+    await t.until(/❯ /, 0, 30_000);
+    t.send("look\x16 here\r");
+    await t.until(/no image on the clipboard/, 0, 15_000);
+    await pause(800);
+    assert.equal(bodies.length, 0, "the Enter typed meanwhile was not sent on");
+    t.send("\r");
+    await t.until(/Done here\./, 0, 20_000);
+    assert.equal(userText(bodies[0]), "look here");
+    await t.leave();
+  } finally {
+    t.child.kill("SIGKILL");
+    s.close();
+  }
+});
