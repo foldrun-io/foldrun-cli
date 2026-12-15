@@ -18,6 +18,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { wordsBrand } from "./site.mjs";
 
 export const AGENT_RULES_START = "<!-- BEGIN:foldrun-agent-rules -->";
 export const AGENT_RULES_END = "<!-- END:foldrun-agent-rules -->";
@@ -25,7 +26,36 @@ export const AGENT_RULES_END = "<!-- END:foldrun-agent-rules -->";
 const LEGACY = /<!-- foldrun:guide v[0-9.]+ -->[\s\S]*?<!-- \/foldrun:guide -->\n?/g;
 const CLAUDE_MD_CONTENT = "@AGENTS.md\n";
 
-export function agentRulesBlock() {
+/**
+ * The program the block teaches (owner, 15 Dec 2026: "english side should say foldrun persion side should
+ * say koder"): `foldrun` on foldrun, `koder` on CloudAgent — the brand this CLI belongs to, read offline.
+ */
+export function rulesProgram(env = process.env) {
+  return wordsBrand(env).id === "foldrun" ? "foldrun" : "koder";
+}
+
+/** @param {string} [program] the command the block spells: `foldrun` or `koder` (default: this computer's brand). */
+export function agentRulesBlock(program = rulesProgram()) {
+  return koderBlock().replace(/`koder /g, `\`${program} `);
+}
+
+/** Both current spellings of the block: either is up to date, whoever wrote it. */
+function currentBlocks() {
+  return [agentRulesBlock("foldrun"), agentRulesBlock("koder")];
+}
+
+/**
+ * The block to write into `text`: the spelling already there when it is current (a CloudAgent person's
+ * committed block stays `koder` on a foldrun person's computer, and the other way round — Codex), else
+ * this computer's brand.
+ * @param {string | null} text
+ */
+function blockFor(text) {
+  const got = blockIn(text)?.replace(/\r\n/g, "\n");
+  return got && currentBlocks().includes(got) ? got : agentRulesBlock();
+}
+
+function koderBlock() {
   return `${AGENT_RULES_START}
 
 # Read foldrun's docs before you edit this folder
@@ -80,18 +110,20 @@ function upsert(text, block) {
 /** What writeAgentFiles writes to an AGENTS.md holding `text`: the current
  *  block put in (or replaced), the gap after the frontmatter tidied, a final
  *  newline. Two files that read the same through this are the same to a
- *  person and to a running agent (core withoutAgentRules). */
-export function withAgentRules(text) {
-  const next = upsert(text ?? "", agentRulesBlock());
+ *  person and to a running agent (core withoutAgentRules).
+ *  @param {string | null | undefined} text @param {{ compare?: boolean }} [o] */
+export function withAgentRules(text, { compare = false } = {}) {
+  // compare: one spelling for both sides, so a block that differs only by brand (foldrun / koder) is no change (Codex).
+  const next = upsert(text ?? "", compare ? agentRulesBlock("foldrun") : blockFor(text ?? ""));
   return next.endsWith("\n") ? next : `${next}\n`;
 }
 
 /** True when AGENTS.md (or CLAUDE.md) at `root` already carries the current block. */
 export function hasCurrentAgentRules(root) {
-  const want = agentRulesBlock();
+  const want = currentBlocks();
   for (const name of ["AGENTS.md", "CLAUDE.md"]) {
     const got = blockIn(read(path.join(root, name)));
-    if (got !== null && got.replace(/\r\n/g, "\n") === want) return true;
+    if (got !== null && want.includes(got.replace(/\r\n/g, "\n"))) return true;
   }
   return false;
 }
@@ -110,7 +142,6 @@ export function hasCurrentAgentRules(root) {
 export function writeAgentFiles(root) {
   const agentsPath = path.join(root, "AGENTS.md");
   const claudePath = path.join(root, "CLAUDE.md");
-  const block = agentRulesBlock();
   let agents = read(agentsPath);
   let claude = read(claudePath);
   const result = { agentsMd: "skipped", claudeMd: "skipped" };
@@ -124,7 +155,7 @@ export function writeAgentFiles(root) {
 
   const host = blockIn(claude) !== null && blockIn(agents) === null ? "claude" : agents !== null ? "agents" : claude !== null ? "claude" : "agents";
   if (host === "agents") {
-    const next = upsert(agents ?? "", block);
+    const next = upsert(agents ?? "", blockFor(agents));
     if (next !== agents) {
       fs.mkdirSync(root, { recursive: true });
       fs.writeFileSync(agentsPath, next.endsWith("\n") ? next : `${next}\n`);
@@ -138,7 +169,7 @@ export function writeAgentFiles(root) {
       result.claudeMd = "updated";
     } else if (result.claudeMd === "skipped") result.claudeMd = "unchanged";
   } else {
-    const next = upsert(claude ?? "", block);
+    const next = upsert(claude ?? "", blockFor(claude));
     if (next !== claude) {
       fs.writeFileSync(claudePath, next.endsWith("\n") ? next : `${next}\n`);
       result.claudeMd = "updated";

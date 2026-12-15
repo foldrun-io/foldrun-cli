@@ -610,7 +610,7 @@ terminal's bell rings when a turn waits on you (an `allow?`, a question, the
 patch to apply) and when a turn longer than 20 seconds ends (`--no-beep` for
 none at the end); `/theme bell off` turns both off. A plain start in a folder
 you worked in during the last day says so in one line: that conversation is
-one `/resume` away (`koder --continue` starts in it).
+one `/resume` away (`foldrun code --continue` starts in it).
 
 `--task "…"` runs one turn and exits, for a script; with no terminal,
 `--yes` applies the patch. The same three commands by hand:

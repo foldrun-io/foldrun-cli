@@ -9560,7 +9560,7 @@ function sameAccountMd(a, b) {
   // Both as the CLI would leave them: exactly the change writeAgentFiles makes
   // (its block, the gap after the frontmatter), and no other byte ignored —
   // blank lines and line endings elsewhere are still a change (Codex review).
-  return withAgentRules(String(a ?? "")) === withAgentRules(String(b ?? ""));
+  return withAgentRules(String(a ?? ""), { compare: true }) === withAgentRules(String(b ?? ""), { compare: true });
 }
 
 /** { content, sha256, exists } on the platform; null on a platform without the
