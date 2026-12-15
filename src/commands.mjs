@@ -8967,7 +8967,11 @@ export async function gatewayWindows(env = process.env, flags = {}, now = Date.n
       .map((/** @type {any} */ w) => ({ name: w.name, percent: w.percent, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "" }));
   };
   try {
-    if (now - fs.statSync(cacheFile).mtimeMs < ttl) return pick(JSON.parse(fs.readFileSync(cacheFile, "utf8")));
+    // Kept already picked, as {windows}: read back as written (Codex).
+    if (now - fs.statSync(cacheFile).mtimeMs < ttl) {
+      const kept = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+      return Array.isArray(kept?.windows) ? kept.windows : [];
+    }
   } catch { /* none yet */ }
   let windows = [];
   try {
@@ -8975,7 +8979,7 @@ export async function gatewayWindows(env = process.env, flags = {}, now = Date.n
     if (res.ok) windows = pick(await res.json());
   } catch { /* the bars wait for the next draw */ }
   try {
-    fs.writeFileSync(`${cacheFile}.${process.pid}`, JSON.stringify({ caps: windows }), { mode: 0o600 });
+    fs.writeFileSync(`${cacheFile}.${process.pid}`, JSON.stringify({ windows }), { mode: 0o600 });
     fs.renameSync(`${cacheFile}.${process.pid}`, cacheFile);
   } catch { /* asked again next time */ }
   return windows;

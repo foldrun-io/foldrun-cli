@@ -188,11 +188,12 @@ export function panelLines(o) {
   line();
 
   // Tokens and the prompt cache.
-  if (tokIn !== null && tokIn > 0) {
-    titled("tokens", `${C.dim}in:${C.rst}${C.val}${fmtTokens(tokIn)}${C.rst}`);
-    const out = num(cw.total_output_tokens);
+  // Each count on its own: a turn read wholly from the cache has no fresh input but still has counts (Codex).
+  const out = num(cw.total_output_tokens);
+  const cached = num(cu?.cache_read_input_tokens);
+  if ((tokIn ?? 0) > 0 || (out ?? 0) > 0 || (cached ?? 0) > 0) {
+    titled("tokens", `${C.dim}in:${C.rst}${C.val}${fmtTokens(tokIn ?? 0)}${C.rst}`);
     if (out !== null) field("out", fmtTokens(out));
-    const cached = num(cw.current_usage?.cache_read_input_tokens);
     if (cached !== null) field("cached", fmtTokens(cached));
   } else titled("tokens", `${C.dim}waiting${C.rst}`);
   group();

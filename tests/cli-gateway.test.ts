@@ -376,8 +376,12 @@ test("gateway status-line draws the whole panel when Claude Code sends its sessi
     context_window: { total_input_tokens: 149_600, total_output_tokens: 7_100, context_window_size: 1_000_000, used_percentage: 37, current_usage: { cache_read_input_tokens: 148_900 } },
     prompt_cache: { warm: false, caching_observed: true, ttl: "5m", hit_ratio: 0.96, requests: 40 },
   };
-  const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: `fr_gw_panel_${Date.now()}`, NO_COLOR: "1" }, input: JSON.stringify(session) });
+  const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: `fr_gw_panel_${Date.now()}`, NO_COLOR: "1" };
+  const r = await cli(["gateway", "status-line"], { env, input: JSON.stringify(session) });
+  const again = await cli(["gateway", "status-line"], { env, input: JSON.stringify(session) });
   g.close();
+  assert.equal(again.out, r.out, "the next draw, from the kept answers, shows the same bars");
+  assert.equal(g.seen.length, 2, "both answers were kept");
   assert.equal(r.code, 0, r.out);
   const lines = r.out.trimEnd().split("\n");
   assert.equal(lines[0], "session: My [31mtask", "control characters from the session never reach the terminal");
@@ -433,6 +437,7 @@ test("the panel's context window is never more than the model holds, and the ses
   assert.equal(compactWindow(8_000, 2, 500_000, 1_000_000), 500_000, "the configured window, when the percentage allows it");
   assert.equal(compactWindow(9_000, 2, 500_000, 1_000_000), 500_000);
   assert.equal(compactWindow(5_800, 1, null, 1_000_000), 400_000, "the default window while 1% fits both");
+  assert.match(panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 0, total_output_tokens: 80, current_usage: { cache_read_input_tokens: 50_000 } } }, gatewayLine: "", env: { NO_COLOR: "1" } }).join("\n"), /tokens in:0  out:80  cached:50k/);
   const out = panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 350_000, used_percentage: 25, context_window_size: 200_000 } }, gatewayLine: "foldrun · usage not available (502)", env: { NO_COLOR: "1" } });
   assert.deepEqual(out, ["O", "ctx [####-----------] 25%", "tokens in:350k", "foldrun · usage not available (502)"], "no current_usage: the percentage alone; a proxy's answer names no via");
 });
