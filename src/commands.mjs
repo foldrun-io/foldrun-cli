@@ -16,7 +16,12 @@ import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLoc
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
-import { pasteClipboardImage, isImagePasteKey, quotedPath } from "./code-clipboard.mjs";
+/** Ctrl+V or Alt+V on its own: the paste-an-image key (code-clipboard.mjs is loaded only when it is pressed, so an
+ *  idle session stays under its module ceiling). @param {Buffer} d */
+const isImagePasteKey = (d) => {
+  const t = d.toString("latin1");
+  return t === "\x16" || t === "\x1bv" || t === "\x1bV";
+};
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
@@ -35591,7 +35596,7 @@ async function readCodeMessage(state, completer, s) {
         const stop = (clipStop = new AbortController());
         above(`  ${c.dim("reading the image on the clipboard… (Ctrl-C stops)")}`);
         let failed = false;
-        void pasteClipboardImage({ signal: stop.signal }).then((got) => {
+        void import("./code-clipboard.mjs").then(async ({ pasteClipboardImage, quotedPath }) => ({ got: await pasteClipboardImage({ signal: stop.signal }), quotedPath }), (err) => ({ got: { error: `the clipboard reader could not load (${String(err?.code ?? err)})` }, quotedPath: String })).then(({ got, quotedPath }) => {
           if (!settled) {
             if ("error" in got) {
               failed = true;
