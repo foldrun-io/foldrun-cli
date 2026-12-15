@@ -420,6 +420,8 @@ test("the panel's context window is never more than the model holds, and the ses
   assert.equal(compactWindow(2_900, 1, null, 200_000), 200_000);
   assert.equal(compactWindow(148_900, 37, null, 1_000_000), 400_000);
   assert.equal(compactWindow(50_000, 25, null, 200_000), 200_000);
+  assert.equal(compactWindow(8_000, 2, 500_000, 1_000_000), 500_000, "the configured window, when the percentage allows it");
+  assert.equal(compactWindow(9_000, 2, 500_000, 1_000_000), 500_000);
   const out = panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 350_000, used_percentage: 25, context_window_size: 200_000 } }, gatewayLine: "foldrun · usage not available (502)", env: { NO_COLOR: "1" } });
   assert.deepEqual(out, ["O", "ctx [####-----------] 25%", "tokens in:350k", "foldrun · usage not available (502)"], "no current_usage: the percentage alone; a proxy's answer names no via");
 });

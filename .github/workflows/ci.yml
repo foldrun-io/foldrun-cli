@@ -147,7 +147,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $env:NO_COLOR = "1"; $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:9"; $env:ANTHROPIC_AUTH_TOKEN = "fr_gw_smoke"
-          $s = '{"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"effort":{"level":"medium"},"context_window":{"used_percentage":37,"total_input_tokens":149600,"total_output_tokens":7100,"context_window_size":1000000},"workspace":{"current_dir":"' + ($HOME -replace '\\','\\') + '\\app"}}'
+          $s = '{"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"effort":{"level":"medium"},"context_window":{"used_percentage":37,"total_input_tokens":149600,"total_output_tokens":7100,"context_window_size":1000000,"current_usage":{"input_tokens":149600}},"workspace":{"current_dir":"' + ($HOME -replace '\\','\\') + '\\app"}}'
           $out = ($s | foldrun gateway status-line | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "status-line exit $LASTEXITCODE" }
           $out

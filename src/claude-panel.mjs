@@ -67,6 +67,9 @@ export function compactWindow(/** @type {number} */ tokens, /** @type {number | 
   const cap = size && size > 0 ? size : Infinity;
   if (pct === null || pct < 1) return configured && configured <= cap ? configured : null;
   const est = (tokens * 100) / pct;
+  const fits = (/** @type {number} */ c) => Math.abs(est - c) / c <= 0.5 / pct + 0.01;
+  // A window set in the settings wins whenever the percentage allows it (Codex).
+  if (configured && configured <= cap && fits(configured)) return configured;
   let best = 0, err = 1;
   for (const c of [configured, 200_000, 400_000, size]) {
     if (!c || c <= 0 || c > cap) continue;
