@@ -410,7 +410,7 @@ test("gateway status-line: a session shaped oddly still draws and exits 0; no ga
   assert.match(odd.out, /no gateway set/);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "panel-ca-"));
   try {
-    const ca = await cli(["gateway", "status-line"], { env: { FOLDRUN_HOME: home, KODER_SITE: "cloudagent.ir", ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ANTHROPIC_AUTH_TOKEN: `k_ca_${Date.now()}` }, input: JSON.stringify({ session_name: "test foldrun login", model: { display_name: "Opus" }, workspace: { current_dir: "/w/FOLDRUN_TOKEN" } }) });
+    const ca = await cli(["gateway", "status-line"], { env: { FOLDRUN_HOME: home, KODER_SITE: "cloudagent.ir", FOLDRUN_URL: "http://127.0.0.1:9", ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ANTHROPIC_AUTH_TOKEN: `k_ca_${Date.now()}` }, input: JSON.stringify({ session_name: "test foldrun login", model: { display_name: "Opus" }, workspace: { current_dir: "/w/FOLDRUN_TOKEN" } }) });
     assert.equal(ca.code, 0, ca.out);
     assert.match(ca.out, /^session: test foldrun login$/m);
     assert.match(ca.out, /^dir:\/w\/FOLDRUN_TOKEN$/m);

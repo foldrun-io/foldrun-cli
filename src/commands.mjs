@@ -38,7 +38,6 @@ import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCo
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
-import { panelLines, isSession } from "./claude-panel.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
 
 /** The status line's command: koder's, unless another program called koder comes first on PATH — then
@@ -8915,6 +8914,8 @@ async function gatewayCmd(positional, flags) {
   // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
   // (the setup scripts' check, a terminal), the gateway's one line as before.
   const session = await statusLineSession();
+  // Loaded here alone: every other command, a coding session first, stays as light as it was (cli-code-light).
+  const { panelLines, isSession } = await import("./claude-panel.mjs");
   if (!isSession(session)) {
     console.log(await gatewayStatusLine(process.env, flags));
     return 0;
