@@ -15,6 +15,8 @@
 // Empty fields and groups are dropped. Groups are split by "  |  ", fields by two spaces.
 
 const BAR_WIDTH = 15;
+/** The widest a row is drawn: Claude Code does not tell a status line the terminal's width. */
+const WIDTH = 80;
 
 /** @param {Record<string, string | undefined>} env */
 function palette(env) {
@@ -110,7 +112,20 @@ export function panelLines(o) {
   /** A title and its first value read as one unit: "PR #42", "cache warm". */
   const titled = (/** @type {string} */ title, /** @type {string} */ first) => fields.push(`${C.bold}${title}${C.rst} ${first}`);
   const group = () => { if (fields.length) groups.push(fields.join("  ")); fields = []; };
-  const line = () => { group(); if (groups.length) lines.push(groups.join(`  ${C.dim}|${C.rst}  `)); groups = []; };
+  // A row breaks between groups before it passes WIDTH visible columns, so an 80-column terminal cuts nothing (a
+  // group longer than that alone, a long path, is cut by the terminal at its end) (Codex).
+  const sep = `  ${C.dim}|${C.rst}  `;
+  const seen = (/** @type {string} */ t) => t.replace(/\x1b\[[0-9;]*m/g, "").replace(/[\u0001\u0002]/g, "").length;
+  const line = () => {
+    group();
+    let row = "";
+    for (const g of groups) {
+      if (row && seen(row) + 5 + seen(g) > WIDTH) { lines.push(row); row = g; }
+      else row = row ? row + sep + g : g;
+    }
+    if (row) lines.push(row);
+    groups = [];
+  };
   const color = (/** @type {number} */ p) => (p < 50 ? C.green : p < 85 ? C.yellow : C.red);
   const bar = (/** @type {number} */ p) => {
     const filled = Math.round((p * BAR_WIDTH) / 100);
