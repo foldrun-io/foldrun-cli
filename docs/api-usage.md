@@ -434,8 +434,8 @@ leaves nothing behind, and sending it again is a new call.
 tool ([platform tools](budgets-and-billing#platform-tools)) when it worked,
 from your plan's allowance first, then the balance; one that failed costs
 nothing. A debate costs the second model's tokens at its own listed price,
-paid the same way, as [the debate tool](#server-tool-a-second-opinion-from-another-providers-model)
-does.
+paid as for [the debate tool](#server-tool-a-second-opinion-from-another-providers-model)
+(a second model is paid by its own rules, not the search's).
 Polling is free.
 
 A fetch here has no conversation to take its URL from, so it reads any
@@ -749,7 +749,8 @@ from top-ups only](budgets-and-billing#models-paid-from-top-ups-only));
 otherwise the second model is metered from the wallet at its list price,
 outside a plan's share. There is no fee per call. A call refused before the second model
 runs costs nothing: `unavailable` (no key or no price for that model here),
-`model_not_allowed`, `payment_required`, `too_many_requests`,
+`model_not_allowed`, `payment_required`, `wallet_only_unfunded` (a model
+paid from top-ups alone, and not enough topped up), `too_many_requests`,
 `input_too_long`, `invalid_tool_input`, `max_uses_exceeded`. Tokens the
 second model did use are charged as any model call is, even when its answer
 turns out empty (`unavailable` then).
