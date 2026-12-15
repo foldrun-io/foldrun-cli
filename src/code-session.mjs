@@ -1722,6 +1722,20 @@ export function withoutOldImages(list, budget, most = Infinity, only) {
   return changedAny ? out : list;
 }
 
+/** The data of every image a conversation holds, in its messages and its tools' results. @param {any[]} list */
+export function imageDataIn(list) {
+  /** @type {Set<string>} */
+  const out = new Set();
+  const walk = (/** @type {any[]} */ blocks) => {
+    for (const b of blocks) {
+      if (isImageData(b)) out.add(b.source.data);
+      else if (b?.type === "tool_result" && Array.isArray(b.content)) walk(b.content);
+    }
+  };
+  for (const m of Array.isArray(list) ? list : []) if (Array.isArray(m?.content)) walk(m.content);
+  return out;
+}
+
 /** Bytes of image data in a message's own image blocks and its tool results' — those `withoutOldImages` budgets. @param {any} m */
 function budgetedImageBytes(m) {
   let n = 0;
