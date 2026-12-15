@@ -12,6 +12,31 @@ edited by a person.
 
 <!-- releases -->
 
+## [59.4.0] — 2026-12-15
+
+- refactor(code): one paste-key check, in code-session.mjs, used by the prompt and the tests (Codex) ([fbea066](https://github.com/foldrun-io/foldrun-cli/commit/fbea066))
+- perf(code): the clipboard reader loads only when Ctrl+V / Alt+V is pressed — an idle session back under its module ceiling (CI 70 > 69) ([721d53c](https://github.com/foldrun-io/foldrun-cli/commit/721d53c))
+- fix(code): a helper that cannot start is an answer; a failed type list is said; a Ctrl+C inside a held paste is text; Alt+V leaves no v in a message typed during a turn (Codex) ([a9a0186](https://github.com/foldrun-io/foldrun-cli/commit/a9a0186))
+- fix(code): Windows PowerShell by its full path; \\ is a space in a bare Windows path; Ctrl+C stops a clipboard read; nothing joined after a failed read (Codex) ([e431a81](https://github.com/foldrun-io/foldrun-cli/commit/e431a81))
+- fix(code): a paste with no end mark ends after a second; ten distinct wslpath runs; decoded clipboard size checked; a stopped read starts no helper; tests portable (Codex) ([5584e01](https://github.com/foldrun-io/foldrun-cli/commit/5584e01))
+- fix(code): ~// stays at home; a clipboard path neither quote holds goes as a file: link; a helper's output counts only on exit 0 (Codex) ([a14c6df](https://github.com/foldrun-io/foldrun-cli/commit/a14c6df))
+- fix(code): the prompt counts as busy while the clipboard is read; kinds checked on the decoded link and the whole name; a paste's own line breaks kept after a failed read; ten wslpath runs a message (Codex) ([6693950](https://github.com/foldrun-io/foldrun-cli/commit/6693950))
+- fix(code): a share checked where the path leads; the paste key found inside a read; a failed read sends no held Enter; wslpath only for kinds read; C:/a\ b unescaped (Codex) ([26af4e3](https://github.com/foldrun-io/foldrun-cli/commit/26af4e3))
+- fix(code): a share only with @; keys typed while the clipboard is read wait for it; only a file this read made is removed; one pass over code spans; tests registered and portable (Codex) ([94a6d9a](https://github.com/foldrun-io/foldrun-cli/commit/94a6d9a))
+- feat(code): files and screenshots on every system — Windows paths, file: links, and an image pasted from the clipboard ([ba9a426](https://github.com/foldrun-io/foldrun-cli/commit/ba9a426))
+- fix(code): kept images make room for a message's own under 32 MiB and 20 images; a failed turn's compacted part keeps no image (Codex) ([78841c4](https://github.com/foldrun-io/foldrun-cli/commit/78841c4))
+- fix(code): a failed turn keeps none of its own images, copies counted in what was compacted; 10 kept images (2000 px past 20); /status counts images as images (Codex) ([59dad16](https://github.com/foldrun-io/foldrun-cli/commit/59dad16))
+- fix(code): a failed turn drops every image the conversation did not hold before it, a tool's included; a finished exchange is checked, not assumed (Codex) ([938d77c](https://github.com/foldrun-io/foldrun-cli/commit/938d77c))
+- fix(code): a failed turn's images go from what the engine compacted too, an empty one included; a finished exchange keeps its images (Codex) ([9cc233a](https://github.com/foldrun-io/foldrun-cli/commit/9cc233a))
+- fix(code): at most 50 kept images; a turn that did not finish keeps none of its images (Codex) ([2d4b972](https://github.com/foldrun-io/foldrun-cli/commit/2d4b972))
+- fix(code): kept images 8 MB, room for a new prompt's images under 32 MB; only budgeted images left out of the words' count (Codex) ([ad0ee37](https://github.com/foldrun-io/foldrun-cli/commit/ad0ee37))
+- fix(code): a screenshot no longer wipes the conversation — images get their own allowance ([02624f1](https://github.com/foldrun-io/foldrun-cli/commit/02624f1))
+
+### docs
+
+- sync from foldrun-docs (koder files on every system) ([add480e](https://github.com/foldrun-io/foldrun-cli/commit/add480e))
+- sync from foldrun-docs (MCP address per host, docs #217) ([fb0ea50](https://github.com/foldrun-io/foldrun-cli/commit/fb0ea50))
+
 ## [59.3.1] — 2026-12-14
 
 - test(sandbox): hold only once both writers run — the setsid child's group exists only after it starts ([433c3b1](https://github.com/foldrun-io/foldrun-cli/commit/433c3b1))
