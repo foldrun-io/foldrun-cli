@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [61.0.1] — 2026-12-15
+
+- fix(brand): the next-step hints of init, new and hook add are koder's on CloudAgent ([cba8855](https://github.com/foldrun-io/foldrun-cli/commit/cba8855))
+
+### deps
+
+- @foldrun/core 57.2.0 ([6e21c64](https://github.com/foldrun-io/foldrun-cli/commit/6e21c64))
+
 ## [61.0.0] — 2026-12-15
 
 ### Breaking changes
