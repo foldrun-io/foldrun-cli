@@ -8920,7 +8920,10 @@ async function gatewayCmd(positional, flags) {
     return 0;
   }
   // Both asks at once: a gateway that does not answer costs one timeout, not two (Codex).
-  const { one, windows } = await panelAnswers(process.env, flags);
+  // The route's check runs on every draw, on its own clock (claude-route.mjs), never held by the panel's cache (Codex).
+  const answers = await panelAnswers(process.env, flags);
+  const one = answers.one + (await statusLineRoute(process.env, Date.now()));
+  const windows = answers.windows;
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")); } catch { /* none, or not ours to read */ }
   let out;
@@ -8973,7 +8976,7 @@ async function panelAnswers(/** @type {Record<string, string | undefined>} */ en
     }
   } catch { /* none yet */ }
   const fresh = { ...flags, cache: "0" };
-  const [one, windows] = await Promise.all([gatewayStatusLine(env, fresh), gatewayWindows(env, fresh).catch(() => [])]);
+  const [one, windows] = await Promise.all([gatewaySpendLine(env, fresh), gatewayWindows(env, fresh).catch(() => [])]);
   try {
     fs.writeFileSync(`${pair}.${process.pid}`, JSON.stringify({ one, windows }), { mode: 0o600 });
     fs.renameSync(`${pair}.${process.pid}`, pair);
@@ -9017,6 +9020,11 @@ const GATEWAY_LINE = new RegExp(`^(?:${Object.values(BRANDS).map((b) => b.name).
 
 /** The line itself; exported for tests. */
 export async function gatewayStatusLine(env = process.env, flags = {}, now = Date.now()) {
+  return (await gatewaySpendLine(env, flags, now)) + (await statusLineRoute(env, now));
+}
+
+/** The gateway's spend line alone, without the route's notice: kept and asked as gatewayStatusLine says. */
+async function gatewaySpendLine(env = process.env, flags = {}, now = Date.now()) {
   const base = (env.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
   const key = (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "").trim();
   if (!base) return "foldrun · no gateway set (ANTHROPIC_BASE_URL)";
@@ -9026,7 +9034,7 @@ export async function gatewayStatusLine(env = process.env, flags = {}, now = Dat
   const ttl = typeof flags.cache === "string" && /^\d+$/.test(flags.cache) ? Number(flags.cache) * 1000 : 10_000;
   try {
     const st = fs.statSync(cacheFile);
-    if (now - st.mtimeMs < ttl) return fs.readFileSync(cacheFile, "utf8") + (await statusLineRoute(env, now));
+    if (now - st.mtimeMs < ttl) return fs.readFileSync(cacheFile, "utf8");
   } catch { /* none yet */ }
   let line;
   try {
@@ -9047,7 +9055,7 @@ export async function gatewayStatusLine(env = process.env, flags = {}, now = Dat
     fs.writeFileSync(`${cacheFile}.${process.pid}`, line, { mode: 0o600 });
     fs.renameSync(`${cacheFile}.${process.pid}`, cacheFile);
   } catch { /* the next draw asks again */ }
-  return line + (await statusLineRoute(env, now));
+  return line;
 }
 
 /** FOL-402: the notice for this caller, and a move of Claude Code's address
