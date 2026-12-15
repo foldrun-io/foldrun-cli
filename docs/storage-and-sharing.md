@@ -116,6 +116,37 @@ from the dashboard or after an agent's work, it lands in the platform's database
 so every web and worker process sees the same links and a link survives a
 project being redeployed.
 
+## A file that holds a secret
+
+When a run saves its files, each one is checked for the secrets the run's
+steps held (as written, or encoded the way a tool prints them), a private
+key block, a known key shape and a password inside a URL. A file found
+holding one is **marked**, and the run's trail says so, naming the secret,
+never its value:
+
+```
+files: debug.txt — it holds the secret CRM_TOKEN. It is kept as written, but no share link serves it and only editors and above can open it; take the secret out and save the file again
+```
+
+A marked file:
+
+- **is kept exactly as written**: foldrun never rewrites a file, so a config
+  or a signed file still works for the next step that needs it;
+- **is served by no share link**: making one is refused (`409`), and a link
+  made before the mark serves nothing;
+- **opens for editors and above only**: a viewer cannot download or
+  preview it (`403`, with the reason). Its text is not extracted for anyone
+  (`409`): download it instead;
+- **is marked in Storage** (Holds a secret) and in `foldrun storage ls`.
+
+The mark goes when the file is saved again without the secret: by a run that
+writes it clean, or by your own upload. A link made before then serves the
+new copy again. A file the check could not finish is marked too, and so is
+one a run saved after it was picked up on another machine, before its
+secrets could be checked again. A run that does not hold the secret a mark
+names cannot lift the mark by rewriting the file; your own upload always
+can.
+
 ## The account view
 
 Storage at the account level lists every project as its own section, each
