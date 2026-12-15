@@ -451,7 +451,7 @@ const HELP = `foldrun — agents are just folders
   foldrun billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   foldrun billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   foldrun billing portal    a link to Stripe's billing portal (owner only)
-  foldrun billing plans     the subscription where the team's brand sells one (Starter, Pro, Max; CloudAgent), which one the account is on, its allowance used and pay as you go — also plan starter|pro|max, plan cancel, plan resume (asks first); a team that pays as it goes (every foldrun team) sees its wallet and pay as you go, and plan is refused with the way to top up
+  foldrun billing plans     the subscription where the team's brand sells one (Starter, Pro, Max; CloudAgent), which one the account is on, its allowance used and pay as you go — also plan starter|pro|max, plan cancel, plan resume (asks first); a team whose brand sells none sees its wallet and pay as you go, and plan is refused with the way to top up
   foldrun billing pay-as-you-go on|off  past the allowance, carry on from your balance (--limit <usd> a period, --no-limit)
   foldrun billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   foldrun billing card      Stripe's page for saving a card for auto top-up (owner only)

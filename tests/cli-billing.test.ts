@@ -399,7 +399,7 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   const l = await at(s.url, "billing", "plans");
   assert.equal(l.code, 0, l.out);
   assert.match(l.out, /pay as you go/);
-  assert.match(l.out, /nothing in the wallet yet/);
+  assert.match(l.out, /no top-up paid into the wallet yet/);
   assert.match(l.out, /billing top-up <usd>/);
   assert.doesNotMatch(l.out, /Starter|\$25\/30 days|Max/);
   const b = await at(s.url, "billing", "plan", "pro", "--yes");
@@ -408,23 +408,34 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   assert.match(b.out, /billing top-up <usd>/);
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 0, "nothing asked of the platform");
   s.close();
-  // A plan bought before runs to its end, not renewed; its wallet's pay as you go is shown; cancel still reaches the platform.
-  const held = { ...plan, renew: false };
+  // Unreadable: try again, never "top up".
+  const u = await serve({ "GET /v1/billing/coding-plan": () => ({ ...base, plan: null, entitlement: { kind: "unreadable" }, extraUsage: null }) });
+  const ul = await at(u.url, "billing", "plans");
+  u.close();
+  assert.match(ul.out, /could not be read just now/);
+  assert.doesNotMatch(ul.out, /no top-up paid/);
+  // A plan bought before keeps its credit and use, ends and is not renewed, no size to buy; cancel still reaches the platform.
+  const held = { ...plan, renew: true };
   const h = await serve({
-    "GET /v1/billing/coding-plan": () => ({ ...base, plan: held, entitlement: { kind: "active", plan: "pro", source: "subscription", renews: false }, extraUsage: { on: true, capUsd: 50, spentUsd: 2, heldUsd: 0 } }),
-    "DELETE /v1/billing/coding-plan": () => ({ plan: held }),
+    "GET /v1/billing/coding-plan": () => ({ ...base, plan: held, entitlement: { kind: "active", plan: "pro", source: "subscription", renews: true }, allowance: { credit: { usd: 500, usedUsd: 100, leftUsd: 400, endsAt: "2026-12-01T00:00:00Z" }, windows: [] }, renewal: { plan: "pro", priceUsd: 25, walletCovers: true }, extraUsage: { on: true, capUsd: 50, spentUsd: 2, heldUsd: 0 } }),
+    "DELETE /v1/billing/coding-plan": () => ({ plan: { ...held, renew: false } }),
   });
   const hp = await at(h.url, "billing", "plans");
   assert.equal(hp.code, 0, hp.out);
-  assert.match(hp.out, /Pro plan runs to 2026-12-01 and is not renewed/);
-  assert.match(hp.out, /on · up to \$50\.00/);
+  assert.match(hp.out, /your Pro plan/);
+  assert.match(hp.out, /ends 2026-12-01 and is not renewed/);
+  assert.match(hp.out, /\$400\.00 left of \$500\.00/);
+  assert.doesNotMatch(hp.out, /renewal|plan resume|\$25\/30 days/);
   const c = await at(h.url, "billing", "plan", "cancel", "--yes");
+  const del = h.seen.filter((x) => x.method === "DELETE").length;
   h.close();
-  assert.doesNotMatch(c.out, /not sold for this team/);
+  assert.equal(c.code, 0, c.out);
+  assert.equal(del, 1, "the cancel reached the platform");
+  assert.doesNotMatch(c.out, /not sold for this team|plan resume/);
   // The platform's own refusal (an older CLI's view of plansSold) reads the same.
   const r = await serve({
     "GET /v1/billing/coding-plan": () => ({ ...base, plansSold: undefined, available: { starter: true, pro: true, max: true }, plan: null, entitlement: { kind: "none" }, extraUsage: null }),
-    "POST /v1/billing/coding-plan": () => failing(409, { error: "subscriptions are not sold for this team — it pays as it goes from its wallet: top up in Billing", notSold: true, topUp: true }),
+    "POST /v1/billing/coding-plan": () => failing(409, { error: "refused", notSold: true, topUp: true }),
   });
   const rb = await at(r.url, "billing", "plan", "pro", "--yes");
   r.close();
@@ -439,6 +450,18 @@ test("`billing` with nothing in the wallet on a brand that sells no plan says to
   });
   const r = await at(s.url, "billing");
   s.close();
-  assert.match(r.out, /nothing in the wallet yet — new work is refused until you top up: foldrun billing top-up <usd>/);
+  assert.match(r.out, /no top-up paid into the wallet yet — new work is refused until you top up: foldrun billing top-up <usd>/);
   assert.doesNotMatch(r.out, /billing plan pro/);
+});
+
+test("a koder session refused top_up_required by the gateway says the top-up command, 402 or 403 (Codex)", async () => {
+  const { engineModelError } = await import("../src/commands.mjs");
+  for (const status of [402, 403]) {
+    const body = JSON.stringify({ type: "error", error: { type: "permission_error", message: "this team has no money in its wallet yet", code: "top_up_required" } });
+    const s: Record<string, unknown> = { url: "https://api.example.com", creditsOk: true };
+    const said = engineModelError(new Error(`the model endpoint answered ${status}: ${body}`), s);
+    assert.match(String(said), /billing top-up <usd>/);
+    assert.doesNotMatch(String(said), /this key's limit/);
+    assert.equal(s.creditsOk, false);
+  }
 });
