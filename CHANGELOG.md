@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [61.1.0] — 2026-12-15
+
+- feat(account model prices): each model by its provider/model name; plan credit or top-ups (owner, 16 Dec 2026) (#777) ([afee85d](https://github.com/foldrun-io/foldrun-cli/commit/afee85d))
+
 ## [61.0.1] — 2026-12-15
 
 - fix(brand): the next-step hints of init, new and hook add are koder's on CloudAgent ([cba8855](https://github.com/foldrun-io/foldrun-cli/commit/cba8855))
