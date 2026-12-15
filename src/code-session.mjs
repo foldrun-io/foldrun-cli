@@ -1639,6 +1639,13 @@ export function validConversation(list) {
  * too big on its own leaves nothing.
  * @param {Array<{ role: string, content: Array<Record<string, unknown>> }>} list
  */
+/** Ctrl+V or Alt+V on its own: the paste-an-image key. Here, not in code-clipboard.mjs, which the prompt loads only
+ *  when the key is pressed (an idle session stays under its module ceiling). @param {Buffer | string} d */
+export const isImagePasteKey = (d) => {
+  const t = Buffer.isBuffer(d) ? d.toString("latin1") : String(d);
+  return t === "\x16" || t === "\x1bv" || t === "\x1bV";
+};
+
 /**
  * Pasted bytes as text only (Codex, 15 Dec 2026): inside the terminal's paste marks a control byte is never a key —
  * Ctrl+D (end), Ctrl+C, Ctrl+V, DEL (Backspace) and the like are dropped before the line reader sees them, so a paste
