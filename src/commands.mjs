@@ -22231,7 +22231,7 @@ function contextBlock(/** @type {any} */ s) {
     lines.push(row("MCP tools", mcpTools.length ? `${chars(JSON.stringify(mcpTools.map((/** @type {any} */ x) => [x.name, x.description, x.input_schema])).length)} — ${mcpTools.length} tool${mcpTools.length === 1 ? "" : "s"} of ${[...new Set(mcpTools.map((/** @type {any} */ x) => plainText(String(x.server))))].join(", ")} (/setup mcp)` : typeof s.mcp?.running === "function" && s.mcp.running().length ? `none offered — ${s.mcp.running().map((/** @type {string} */ n) => plainText(n)).join(", ")} ${s.mcp.running().length === 1 ? "is" : "are"} running (/setup mcp)` : "none — no MCP server of the session is running"));
     const withOwn = readAgents(s.dir).agents.filter((a) => a.mcp?.length);
     if (withOwn.length) lines.push(row("", `0 tokens here for the sub-agents' own MCP servers (${withOwn.map((a) => `${plainText(a.name)}: ${(a.mcp ?? []).map((m) => plainText(m.name)).join(", ")}`).join(" · ")}): their tools are read by that sub-agent alone, while its job runs`));
-    lines.push(row("conversation", history === null ? "not opened yet — it is read with your first turn here" : history.length ? `${chars(JSON.stringify(history).length)} — ${history.length} messages (/compact shortens it, /resume new drops it)` : "empty"));
+    lines.push(row("conversation", history === null ? "not opened yet — it is read with your first turn here" : history.length ? `${formatTokens(historyTokens(history))} tokens, about — ${history.length} messages (/compact shortens it, /resume new drops it)` : "empty"));
   } else {
     lines.push(row("in the cloud", `the agent reads ${plainText(s.ws)}'s own context there: the account's and project's AGENTS.md, knowledge and skills — the run's report lists each part and its size`));
     if (s.lastRun) lines.push(row("", `foldrun report ${plainText(String(s.lastRun))} --to ${plainText(s.ws)} --json  (promptLayers)`));
@@ -28002,9 +28002,21 @@ async function codeLocalTurn(s, text) {
    *  is not among them — the person's, or one a tool returned — wherever it went (the turn, or what the engine
    *  compacted): one may be why it failed, and kept it would go with every later message (Codex). An image an earlier
    *  turn carried was taken by the model then, and stays. */
-  /** @type {Set<string>} */
-  let imagesBefore = new Set();
-  const newImagesOut = (/** @type {any[]} */ list) => withoutOldImages(list, 0, 0, (b) => !imagesBefore.has(b.source.data));
+  /** @type {Map<string, number>} */
+  let imagesBefore = new Map();
+  /** In what the engine compacted: each image past as many copies as the conversation held before the turn goes, the
+   *  newest first (a screenshot sent again is a new copy, Codex). */
+  const newImagesOut = (/** @type {any[]} */ list) => {
+    const extra = new Map([...imageDataIn(list)].map(([d, n]) => [d, n - (imagesBefore.get(d) ?? 0)]));
+    return withoutOldImages(list, 0, 0, (b) => {
+      const left = extra.get(b.source.data) ?? 0;
+      if (left <= 0) return false;
+      extra.set(b.source.data, left - 1);
+      return true;
+    });
+  };
+  /** The turn's own messages keep no image at all. */
+  const noImages = (/** @type {any[]} */ list) => withoutOldImages(list, 0, 0);
   /** Where in the turn a message sent into it became its own user turn,
    *  until the model answers it; -1 when none waits. */
   let unansweredAt = -1;
@@ -30276,7 +30288,7 @@ async function codeLocalTurn(s, text) {
       const note = cancel.asked ? `${cutReply ? `${cutReply}\n\n` : ""}(stopped by the person before I finished)` : kept ? `${kept}\n\n${ending}` : ending;
       // A turn that did not finish keeps no image of its own: it may be the image the model refused, and kept it would
       // go with every later message and fail each the same way (Codex). The person sends it again if it is wanted.
-      s.localHistory = trimConversation(nextConversation({ history, turn: done ? turn : newImagesOut(turn), compacted: done || !compacted ? compacted : newImagesOut(compacted), done, note }));
+      s.localHistory = trimConversation(nextConversation({ history, turn: done ? turn : noImages(turn), compacted: done || !compacted ? compacted : newImagesOut(compacted), done, note }));
       saveEngineConversation(s, s.localHistory);
     }
   } catch (err) {
@@ -30300,7 +30312,7 @@ async function codeLocalTurn(s, text) {
       // Its new images are kept only when what is left is a finished exchange (checked, not assumed): one may be why
       // it failed (Codex).
       const finished = gaveBack && validConversation([...(compacted ?? historyAtStart), ...turnSoFar]);
-      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: finished ? turnSoFar : newImagesOut(turnSoFar), compacted: finished || !compacted ? compacted : newImagesOut(compacted), done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
+      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: finished ? turnSoFar : noImages(turnSoFar), compacted: finished || !compacted ? compacted : newImagesOut(compacted), done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
       saveEngineConversation(s, s.localHistory);
     } else if (compacted) {
       // Compacted before it failed: the summary was paid for and is kept;

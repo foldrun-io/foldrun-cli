@@ -1722,13 +1722,13 @@ export function withoutOldImages(list, budget, most = Infinity, only) {
   return changedAny ? out : list;
 }
 
-/** The data of every image a conversation holds, in its messages and its tools' results. @param {any[]} list */
+/** How many times each image's data occurs in a conversation, in its messages and its tools' results. @param {any[]} list */
 export function imageDataIn(list) {
-  /** @type {Set<string>} */
-  const out = new Set();
+  /** @type {Map<string, number>} */
+  const out = new Map();
   const walk = (/** @type {any[]} */ blocks) => {
     for (const b of blocks) {
-      if (isImageData(b)) out.add(b.source.data);
+      if (isImageData(b)) out.set(b.source.data, (out.get(b.source.data) ?? 0) + 1);
       else if (b?.type === "tool_result" && Array.isArray(b.content)) walk(b.content);
     }
   };
@@ -1753,12 +1753,12 @@ function budgetedImageBytes(m) {
  * The conversation kept between turns: at most `maxBytes` of words and calls, and at most `imageBytes` of images.
  * Images are counted apart (owner, 15 Dec 2026, Hosein's report): one screenshot is often bigger than the whole
  * text allowance, and counting it there dropped every turn, the image's own included, so the agent forgot the topic
- * after each image. Older images become a note first; whole turns go only for the words. 8 MB and 50 kept images leave
- * room under what one request may carry (32 MB, 100 images) for a new prompt's own (at most 20 MB, 20) and the
- * words (Codex).
+ * after each image. Older images become a note first; whole turns go only for the words. 8 MB and 10 kept images leave
+ * room under what one request may carry (32 MB; past 20 images each must be at most 2000 px a side) for a new
+ * prompt's own (at most 5 files a message here) and the words (Codex).
  * @param {any[]} list
  */
-export function trimConversation(list, maxBytes = 1_500_000, imageBytes = 8_000_000, imagesMost = 50) {
+export function trimConversation(list, maxBytes = 1_500_000, imageBytes = 8_000_000, imagesMost = 10) {
   list = withoutOldImages(list, imageBytes, imagesMost);
   // Each message's size without the image data budgeted above (anything else, a tool's input included, counts whole),
   // measured once: the list's own JSON is the messages', the commas between them and its brackets.

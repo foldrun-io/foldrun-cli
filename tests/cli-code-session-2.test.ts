@@ -537,10 +537,12 @@ test("trimConversation: a screenshot never costs the conversation its turns (Hos
   const left = trimConversation(many);
   assert.equal(left.length, 10);
   assert.equal(left.filter((m: any) => m.content.some((b: any) => b.type === "image")).length, 4, "the newest four kept");
-  // And at most 50 images, whatever their size: a request takes 100, a new prompt up to 20 (Codex).
+  const { imageDataIn } = await import("../src/code-session.mjs");
+  assert.equal(imageDataIn(many).get("A".repeat(2_000_000)), 5, "copies counted");
+  // And at most 10 images, whatever their size: past 20 in a request each must be at most 2000 px a side (Codex).
   const small = Array.from({ length: 60 }, (_, i) => [{ role: "user", content: [{ type: "text", text: `s${i}` }, img(100)] }, a("ok")]).flat();
   const fifty = trimConversation(small);
-  assert.equal(fifty.filter((m: any) => m.content.some((b: any) => b.type === "image")).length, 50);
+  assert.equal(fifty.filter((m: any) => m.content.some((b: any) => b.type === "image")).length, 10);
   assert.equal((fifty.at(-2) as any).content[1].type, "image", "the newest kept");
 });
 
