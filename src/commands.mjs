@@ -8922,7 +8922,7 @@ async function gatewayCmd(positional, flags) {
   // Both asks at once: a gateway that does not answer costs one timeout, not two (Codex).
   // The route's check runs on every draw, on its own clock (claude-route.mjs), never held by the panel's cache (Codex).
   const answers = await panelAnswers(process.env, flags);
-  const one = answers.one + (await statusLineRoute(process.env, Date.now()));
+  const one = answers.one + (await routeSuffix(process.env, Date.now()));
   const windows = answers.windows;
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")); } catch { /* none, or not ours to read */ }
@@ -9020,7 +9020,14 @@ const GATEWAY_LINE = new RegExp(`^(?:${Object.values(BRANDS).map((b) => b.name).
 
 /** The line itself; exported for tests. */
 export async function gatewayStatusLine(env = process.env, flags = {}, now = Date.now()) {
-  return (await gatewaySpendLine(env, flags, now)) + (await statusLineRoute(env, now));
+  return (await gatewaySpendLine(env, flags, now)) + (await routeSuffix(env, now));
+}
+
+/** The route's notice, only with a gateway and a key set: without them nothing is checked or moved (Codex). */
+function routeSuffix(/** @type {Record<string, string | undefined>} */ env, /** @type {number} */ now) {
+  const base = (env.ANTHROPIC_BASE_URL ?? "").trim();
+  const key = (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "").trim();
+  return base && key ? statusLineRoute(env, now) : Promise.resolve("");
 }
 
 /** The gateway's spend line alone, without the route's notice: kept and asked as gatewayStatusLine says. */
