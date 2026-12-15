@@ -1666,16 +1666,95 @@ export function nextConversation({ history, turn, compacted, done, note }) {
   return [...history, turn[0], ending];
 }
 
-export function trimConversation(list, maxBytes = 1_500_000) {
-  const size = (/** @type {unknown} */ x) => Buffer.byteLength(JSON.stringify(x));
-  if (size(list) <= maxBytes) return list;
+/** What an image taken out of the kept conversation leaves in its place. */
+export const IMAGE_LEFT_NOTE = "[An image was here; it was taken out of the conversation to keep it small. Ask the person to send it again if you need to look at it.]";
+
+/** An image block that carries its bytes (the person's, or one a tool such as Read returned). @param {any} b */
+const isImageData = (b) => b?.type === "image" && b.source?.type === "base64" && typeof b.source.data === "string";
+
+/**
+ * The conversation with its images, newest first, kept up to `budget` bytes of image data and `most` images; each
+ * older one becomes a short note, in the person's message or in a tool's result alike. The list given is never changed.
+ * `only`, when given, picks the images this applies to; the others are left as they are and not counted.
+ * @param {any[]} list @param {number} budget @param {number} [most] @param {(b: any) => boolean} [only]
+ */
+export function withoutOldImages(list, budget, most = Infinity, only) {
+  let used = 0;
+  let count = 0;
+  const keep = (/** @type {any} */ b) => {
+    if (only && !only(b)) return true;
+    used += b.source.data.length;
+    count += 1;
+    return used <= budget && count <= most;
+  };
+  /** @param {any[]} blocks */
+  const pass = (blocks) => {
+    let changed = false;
+    const out = [...blocks];
+    for (let j = out.length - 1; j >= 0; j--) {
+      const b = out[j];
+      if (isImageData(b)) {
+        if (!keep(b)) {
+          out[j] = { type: "text", text: IMAGE_LEFT_NOTE };
+          changed = true;
+        }
+      } else if (b?.type === "tool_result" && Array.isArray(b.content)) {
+        const inner = pass(b.content);
+        if (inner !== b.content) {
+          out[j] = { ...b, content: inner };
+          changed = true;
+        }
+      }
+    }
+    return changed ? out : blocks;
+  };
+  let changedAny = false;
+  const out = [...list];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const m = out[i];
+    if (!Array.isArray(m?.content)) continue;
+    const content = pass(m.content);
+    if (content !== m.content) {
+      out[i] = { ...m, content };
+      changedAny = true;
+    }
+  }
+  return changedAny ? out : list;
+}
+
+/** Bytes of image data in a message's own image blocks and its tool results' — those `withoutOldImages` budgets. @param {any} m */
+function budgetedImageBytes(m) {
+  let n = 0;
+  const walk = (/** @type {any[]} */ blocks) => {
+    for (const b of blocks) {
+      if (isImageData(b)) n += Buffer.byteLength(b.source.data);
+      else if (b?.type === "tool_result" && Array.isArray(b.content)) walk(b.content);
+    }
+  };
+  if (Array.isArray(m?.content)) walk(m.content);
+  return n;
+}
+
+/**
+ * The conversation kept between turns: at most `maxBytes` of words and calls, and at most `imageBytes` of images.
+ * Images are counted apart (owner, 15 Dec 2026, Hosein's report): one screenshot is often bigger than the whole
+ * text allowance, and counting it there dropped every turn, the image's own included, so the agent forgot the topic
+ * after each image. Older images become a note first; whole turns go only for the words. 8 MB and 10 kept images leave
+ * room under what one request may carry (32 MB; past 20 images each must be at most 2000 px a side) for a new
+ * prompt's own (at most 5 files a message here) and the words (Codex).
+ * @param {any[]} list
+ */
+export function trimConversation(list, maxBytes = 1_500_000, imageBytes = 8_000_000, imagesMost = 10) {
+  list = withoutOldImages(list, imageBytes, imagesMost);
+  // Each message's size without the image data budgeted above (anything else, a tool's input included, counts whole),
+  // measured once: the list's own JSON is the messages', the commas between them and its brackets.
+  const per = list.map((m) => Buffer.byteLength(JSON.stringify(m)) - budgetedImageBytes(m));
+  const sizeFrom = (/** @type {number} */ at) => per.slice(at).reduce((t, n) => t + n, 0) + Math.max(0, list.length - at - 1) + 2;
+  if (sizeFrom(0) <= maxBytes) return list;
   // A turn the person began: their words, and no answers to the model's
   // calls (a message sent mid-turn rides with those, and cannot start one).
   const starts = list.map((m, i) => (m.role === "user" && m.content.some((b) => b.type === "text") && !m.content.some((b) => b.type === "tool_result") ? i : -1)).filter((i) => i > 0);
-  for (const at of starts) {
-    const rest = list.slice(at);
-    if (size(rest) <= maxBytes) return rest;
-  }
+  for (const at of starts) if (sizeFrom(at) <= maxBytes) return list.slice(at);
   return [];
 }
 

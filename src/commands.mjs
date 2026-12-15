@@ -34,7 +34,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -22231,7 +22231,7 @@ function contextBlock(/** @type {any} */ s) {
     lines.push(row("MCP tools", mcpTools.length ? `${chars(JSON.stringify(mcpTools.map((/** @type {any} */ x) => [x.name, x.description, x.input_schema])).length)} — ${mcpTools.length} tool${mcpTools.length === 1 ? "" : "s"} of ${[...new Set(mcpTools.map((/** @type {any} */ x) => plainText(String(x.server))))].join(", ")} (/setup mcp)` : typeof s.mcp?.running === "function" && s.mcp.running().length ? `none offered — ${s.mcp.running().map((/** @type {string} */ n) => plainText(n)).join(", ")} ${s.mcp.running().length === 1 ? "is" : "are"} running (/setup mcp)` : "none — no MCP server of the session is running"));
     const withOwn = readAgents(s.dir).agents.filter((a) => a.mcp?.length);
     if (withOwn.length) lines.push(row("", `0 tokens here for the sub-agents' own MCP servers (${withOwn.map((a) => `${plainText(a.name)}: ${(a.mcp ?? []).map((m) => plainText(m.name)).join(", ")}`).join(" · ")}): their tools are read by that sub-agent alone, while its job runs`));
-    lines.push(row("conversation", history === null ? "not opened yet — it is read with your first turn here" : history.length ? `${chars(JSON.stringify(history).length)} — ${history.length} messages (/compact shortens it, /resume new drops it)` : "empty"));
+    lines.push(row("conversation", history === null ? "not opened yet — it is read with your first turn here" : history.length ? `${formatTokens(historyTokens(history))} tokens, about — ${history.length} messages (/compact shortens it, /resume new drops it)` : "empty"));
   } else {
     lines.push(row("in the cloud", `the agent reads ${plainText(s.ws)}'s own context there: the account's and project's AGENTS.md, knowledge and skills — the run's report lists each part and its size`));
     if (s.lastRun) lines.push(row("", `foldrun report ${plainText(String(s.lastRun))} --to ${plainText(s.ws)} --json  (promptLayers)`));
@@ -23185,6 +23185,8 @@ let leaveOnEnter = false;
 let sessionPlace = () => "";
 /** The open session's queued messages, drawn as rows under the working row (owner, 4 Dec 2026: "be clearer"). @type {string[]} */
 let queuedItems = [];
+/** The image data one local request may carry: 32 MiB less a margin for the words, the tools and the JSON. */
+const REQUEST_IMAGE_ROOM = 28_000_000;
 /** At most this many queued rows; the rest are counted on one more. */
 const QUEUE_ROWS_MAX = 3;
 
@@ -27998,6 +28000,14 @@ async function codeLocalTurn(s, text) {
   let historyAtStart = null;
   /** @type {any[]} */
   let turnSoFar = [];
+  /** The images the conversation held before this turn, by their data. A turn that does not finish keeps no image that
+   *  is not among them — the person's, or one a tool returned — wherever it went (the turn, or what the engine
+   *  compacted): one may be why it failed, and kept it would go with every later message (Codex). An image an earlier
+   *  turn carried was taken by the model then, and stays. */
+  /** A turn that does not finish keeps no image of its own, nor any in what the engine compacted during it (which
+   *  copy there is the turn's cannot be told; rare, and the person sends it again): one may be why it failed, and kept
+   *  it would go with every later message (Codex). */
+  const noImages = (/** @type {any[]} */ list) => withoutOldImages(list, 0, 0);
   /** Where in the turn a message sent into it became its own user turn,
    *  until the model answers it; -1 when none waits. */
   let unansweredAt = -1;
@@ -28917,11 +28927,18 @@ async function codeLocalTurn(s, text) {
       if (news) return { text: news };
       return { text: running ? `[cloud jobs: still watching ${running}; no result in the last ${Math.round(CLOUD_WAIT_MS / 60_000)} minutes (a job may be running, or out of sight). Call cloud_jobs with wait: true again to go on waiting.]` : "[cloud jobs: none being watched, and every result was already given to you.]" };
     };
-    const history = (s.localHistory ??= readEngineConversation(s));
+    let history = (s.localHistory ??= readEngineConversation(s));
     /** @type {Array<{ role: string, content: Array<Record<string, unknown>> }>} */
     // Images the person chose to send as they are (FOL-268): in this turn, and kept in the conversation.
     const turnImages = Array.isArray(s.turnImages) ? s.turnImages : [];
     delete s.turnImages;
+    // The kept images make room for this message's own under what one request may carry (32 MiB, a margin left for
+    // the words and tools; at most 20 images): five screenshots are 26 MB of base64 on their own (Codex).
+    if (turnImages.length) {
+      const own = turnImages.reduce((/** @type {number} */ n, /** @type {any} */ i) => n + String(i.data).length, 0);
+      const fit = withoutOldImages(history, Math.max(0, REQUEST_IMAGE_ROOM - own), Math.max(0, 20 - turnImages.length));
+      if (fit !== history) history = s.localHistory = fit;
+    }
     const imageBlocks = turnImages.map((/** @type {any} */ i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } }));
     const turn = [{ role: "user", content: [{ type: "text", text }, ...imageBlocks] }];
     rewindTurn = idle ? 0 : rewindNextTurn(rewindJournal);
@@ -30266,7 +30283,9 @@ async function codeLocalTurn(s, text) {
       const ending = `(this turn did not finish${reason ? `: ${reason}` : ""})`;
       const kept = partial || cutReply;
       const note = cancel.asked ? `${cutReply ? `${cutReply}\n\n` : ""}(stopped by the person before I finished)` : kept ? `${kept}\n\n${ending}` : ending;
-      s.localHistory = trimConversation(nextConversation({ history, turn, compacted, done, note }));
+      // A turn that did not finish keeps no image of its own: it may be the image the model refused, and kept it would
+      // go with every later message and fail each the same way (Codex). The person sends it again if it is wanted.
+      s.localHistory = trimConversation(nextConversation({ history, turn: done ? turn : noImages(turn), compacted: done || !compacted ? compacted : noImages(compacted), done, note }));
       saveEngineConversation(s, s.localHistory);
     }
   } catch (err) {
@@ -30287,12 +30306,15 @@ async function codeLocalTurn(s, text) {
     if (historyAtStart && turnSoFar.length) {
       // What was asked and answered on the way is kept: a message sent into
       // the turn and its answer included (Codex).
-      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: turnSoFar, compacted, done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
+      // Its new images are kept only when what is left is a finished exchange (checked, not assumed): one may be why
+      // it failed (Codex).
+      const finished = gaveBack && validConversation([...(compacted ?? historyAtStart), ...turnSoFar]);
+      s.localHistory = trimConversation(nextConversation({ history: historyAtStart, turn: finished ? turnSoFar : noImages(turnSoFar), compacted: finished || !compacted ? compacted : noImages(compacted), done: gaveBack, note: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }));
       saveEngineConversation(s, s.localHistory);
     } else if (compacted) {
       // Compacted before it failed: the summary was paid for and is kept;
       // the compacted conversation ends on a user turn, the note answers it.
-      s.localHistory = trimConversation([...compacted, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }] }]);
+      s.localHistory = trimConversation([...noImages(compacted), { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }] }]);
       saveEngineConversation(s, s.localHistory);
     } else if (s.localHistory) {
       s.localHistory = trimConversation([...s.localHistory, { role: "user", content: [{ type: "text", text }] }, { role: "assistant", content: [{ type: "text", text: `${cutReply ? `${cutReply}\n\n` : ""}${ending}` }] }]);
