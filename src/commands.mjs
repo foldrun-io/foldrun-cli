@@ -8920,7 +8920,10 @@ async function gatewayCmd(positional, flags) {
     return 0;
   }
   // Both asks at once: a gateway that does not answer costs one timeout, not two (Codex).
-  const [one, windows] = await Promise.all([gatewayStatusLine(process.env, flags), gatewayWindows(process.env, flags).catch(() => [])]);
+  // The two answers are kept on one cycle: when the bars are asked again, so is the line, so a panel never puts
+  // an old spend line beside new bars around a reset (Codex).
+  const lineFlags = windowsKept(process.env, flags) ? flags : { ...flags, cache: "0" };
+  const [one, windows] = await Promise.all([gatewayStatusLine(process.env, lineFlags), gatewayWindows(process.env, flags).catch(() => [])]);
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")); } catch { /* none, or not ours to read */ }
   let out;
@@ -8951,12 +8954,23 @@ function statusLineSession() {
 
 /** The plan's or the key's usage windows (name, percent, resetsAt) from the gateway's GET /v1/usage, for the
  *  panel's bars; kept as long as the line is. [] when there are none or the gateway does not answer. */
-export async function gatewayWindows(env = process.env, flags = {}, now = Date.now()) {
+function windowsCache(/** @type {Record<string, string | undefined>} */ env, /** @type {any} */ flags) {
   const base = (env.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
   const key = (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "").trim();
-  if (!base || !key) return [];
-  const cacheFile = path.join(os.tmpdir(), `foldrun-windows-${crypto.createHash("sha256").update(`${base}\n${key}`).digest("hex").slice(0, 24)}.json`);
+  const file = path.join(os.tmpdir(), `foldrun-windows-${crypto.createHash("sha256").update(`${base}\n${key}`).digest("hex").slice(0, 24)}.json`);
   const ttl = typeof flags.cache === "string" && /^\d+$/.test(flags.cache) ? Number(flags.cache) * 1000 : 10_000;
+  return { base, key, file, ttl };
+}
+
+/** Whether the bars' kept answer is still fresh. */
+function windowsKept(/** @type {Record<string, string | undefined>} */ env, /** @type {any} */ flags, now = Date.now()) {
+  const { file, ttl } = windowsCache(env, flags);
+  try { return now - fs.statSync(file).mtimeMs < ttl; } catch { return false; }
+}
+
+export async function gatewayWindows(env = process.env, flags = {}, now = Date.now()) {
+  const { base, key, file: cacheFile, ttl } = windowsCache(env, flags);
+  if (!base || !key) return [];
   const pick = (/** @type {any} */ u) => {
     // An account-wide answer (leftUsd) shows the plan's caps alone: its `limits` are the login pool's, which do not
     // bind the plan, as the gateway's own line leaves them out (Codex). A key-only answer: its own limits.

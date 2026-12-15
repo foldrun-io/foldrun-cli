@@ -69,7 +69,8 @@ export function compactWindow(/** @type {number} */ tokens, /** @type {number | 
   const cap = size && size > 0 ? size : Infinity;
   if (pct === null || pct < 1) return configured && configured <= cap ? configured : null;
   const est = (tokens * 100) / pct;
-  const fits = (/** @type {number} */ c) => Math.abs(est - c) / c <= 0.5 / pct + 0.01;
+  // A window fits when it gives back the percentage Claude Code sent, as Claude Code rounds it (Codex).
+  const fits = (/** @type {number} */ c) => Math.abs((tokens * 100) / c - pct) <= 0.5;
   // A window set in the settings wins whenever the percentage allows it, then Claude Code's default 400k, so an
   // early 1% does not flip between windows (Codex).
   for (const c of [configured, 400_000]) if (c && c <= cap && fits(c)) return c;
@@ -79,7 +80,7 @@ export function compactWindow(/** @type {number} */ tokens, /** @type {number | 
     const e = Math.abs(est - c) / c;
     if (e < err) { err = e; best = c; }
   }
-  return err > 0.5 / pct + 0.01 ? Math.min(Math.round(est / 1000) * 1000, cap) : best;
+  return !fits(best || 1) ? Math.min(Math.round(est / 1000) * 1000, cap) : best;
 }
 
 /**
