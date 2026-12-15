@@ -12,6 +12,19 @@ edited by a person.
 
 <!-- releases -->
 
+## [61.1.1] — 2026-12-15
+
+### deps
+
+- @foldrun/core 57.2.1 ([5222f88](https://github.com/foldrun-io/foldrun-cli/commit/5222f88))
+
+### docs
+
+- sync (media: text and second-model refusals, Codex round 2) ([0a19d93](https://github.com/foldrun-io/foldrun-cli/commit/0a19d93))
+- sync, media: text and second-model refusals ([7f32c19](https://github.com/foldrun-io/foldrun-cli/commit/7f32c19))
+- sync, who pays a second model and media: text (Codex) ([cb63075](https://github.com/foldrun-io/foldrun-cli/commit/cb63075))
+- sync, media: text charged as extract and a Claude second model paid as Claude ([d9cc4aa](https://github.com/foldrun-io/foldrun-cli/commit/d9cc4aa))
+
 ## [61.1.0] — 2026-12-15
 
 - feat(account model prices): each model by its provider/model name; plan credit or top-ups (owner, 16 Dec 2026) (#777) ([afee85d](https://github.com/foldrun-io/foldrun-cli/commit/afee85d))
