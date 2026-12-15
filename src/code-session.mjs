@@ -170,7 +170,7 @@ export const CODE_TIPS = [
   "\\ at the end of a line goes on to the next; a paste of many lines is one message",
   "↑ ↓         what you typed before, in this folder and others",
   "Ctrl-R      search what you typed before (Ctrl-R again: older; Enter: put it on the line)",
-  "Ctrl-V      paste an image from the clipboard (Alt-V on Windows and WSL, where the terminal keeps Ctrl-V); a file dropped on the terminal, or its path pasted, works too",
+  "Ctrl-V      at the prompt, paste an image from the clipboard (Alt-V on Windows and WSL, where the terminal keeps Ctrl-V); a file dropped on the terminal, or its path pasted, works too",
   "typing while a turn runs: the line under \"working\" shows it; Enter or Tab queues it to be sent when the turn has finished (/queue); a /command is never sent: it runs beside the turn (/status, /help …), or after it when it changes the session; / and @ open the same lists as the prompt",
 ];
 

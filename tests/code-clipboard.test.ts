@@ -61,6 +61,8 @@ test("an image is saved to a new private file; text, nothing, too much, too slow
   assert.match((await pasteClipboardImage({ dir: d, max: 10, reader: node(`process.stdout.write(Buffer.from("${PNG}","hex"))`) }) as any).error, /larger/);
   assert.match((await pasteClipboardImage({ dir: d, ms: 200, reader: node(`setTimeout(()=>{},5000)`) }) as any).error, /in time/);
   assert.match((await pasteClipboardImage({ dir: d, reader: { cmd: "koder-no-such-helper", args: [] } }) as any).error, /not found/);
+  assert.match((await pasteClipboardImage({ dir: d, signal: new AbortController().signal, reader: { cmd: "", args: [] } }) as any).error, /could not start|not found/, "a helper that cannot start is an answer, not a throw");
+  assert.match((await pasteClipboardImage({ dir: d, reader: { ...node("process.exit(1)"), list: { ...node("process.exit(1)"), pick: () => "image/png" } } as any }) as any).error, /could not be read/);
   const stopped = new AbortController();
   stopped.abort();
   assert.match((await pasteClipboardImage({ dir: d, signal: stopped.signal, reader: node(`process.stdout.write(Buffer.from("${PNG}","hex"))`) }) as any).error, /stopped/);

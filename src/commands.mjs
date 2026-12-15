@@ -22832,7 +22832,8 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
         hits = [];
       }
     }
-    let raw = carry + got;
+    // Alt+V pastes an image at the prompt only: here it is dropped, never a stray "v" in the message (Codex).
+    let raw = pasting ? carry + got : (carry + got).replace(/\x1b[vV]/g, "");
     const cut = /\x1b(?:\[[0-?]*[ -/]*|O)?$/.exec(raw);
     carry = cut ? cut[0] : "";
     if (cut) raw = raw.slice(0, cut.index);
@@ -35537,6 +35538,8 @@ async function readCodeMessage(state, completer, s) {
     let pasteReadAt = 0;
     /** Stops the clipboard read under way. @type {AbortController | null} */
     let clipStop = null;
+    /** A paste is open among the keys held while the clipboard is read. */
+    let heldPaste = false;
     /** @type {Buffer[]} */
     const heldKeys = [];
     /** @param {Buffer} raw @param {(t: string) => void} write */
@@ -35557,8 +35560,12 @@ async function readCodeMessage(state, completer, s) {
       // An image on the clipboard (Hosein, 14 Dec 2026): Ctrl+V, or Alt+V where the terminal keeps Ctrl+V. Read by
       // koder, written to a private file, its path put at the cursor; Enter then asks what to do with it, as for a drop.
       if (clipping) {
+        // Paste marks held with the rest: a Ctrl+C inside a paste is text, never the stop (Codex).
+        const t = given.toString("latin1");
+        if (t.includes("\x1b[200~")) heldPaste = t.lastIndexOf("\x1b[200~") > t.lastIndexOf("\x1b[201~");
+        else if (t.includes("\x1b[201~")) heldPaste = false;
         // Ctrl+C stops the read (and what was typed meanwhile stays unsent); anything else waits for it (Codex).
-        if (given.length === 1 && given[0] === 0x03) {
+        if (!heldPaste && given.length === 1 && given[0] === 0x03) {
           clipStop?.abort();
           return;
         }
@@ -35580,6 +35587,7 @@ async function readCodeMessage(state, completer, s) {
       }
       if (!pasting && search?.searching !== true && !menu?.open && isImagePasteKey(bytes)) {
         clipping = true;
+        heldPaste = false;
         const stop = (clipStop = new AbortController());
         above(`  ${c.dim("reading the image on the clipboard… (Ctrl-C stops)")}`);
         let failed = false;

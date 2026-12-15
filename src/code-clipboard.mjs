@@ -108,6 +108,12 @@ function run(cmd, args, max, ms, signal) {
     let done = false;
     /** @type {NodeJS.Timeout | undefined} */
     let timer;
+    /** @type {import("node:child_process").ChildProcess | undefined} */
+    let child;
+    const stop = () => {
+      try { child?.kill(); } catch { /* gone */ }
+      end({ error: "stopped" });
+    };
     const end = (/** @type {any} */ v) => {
       if (done) return;
       done = true;
@@ -115,34 +121,32 @@ function run(cmd, args, max, ms, signal) {
       signal?.removeEventListener("abort", stop);
       resolve(v);
     };
-    let child;
+    /** @type {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, null>} */
+    let proc;
     try {
-      child = spawn(cmd, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      child = proc;
     } catch (err) {
-      return end({ error: String(/** @type {any} */ (err)?.code ?? err) });
+      return end({ error: `the clipboard helper could not start (${String(/** @type {any} */ (err)?.code ?? "error")})` });
     }
-    const stop = () => {
-      try { child.kill(); } catch { /* gone */ }
-      end({ error: "stopped" });
-    };
     timer = setTimeout(() => {
-      try { child.kill(); } catch { /* gone */ }
+      try { proc.kill(); } catch { /* gone */ }
       end({ error: "the clipboard did not answer in time" });
     }, ms);
     signal?.addEventListener("abort", stop, { once: true });
-    child.on("error", (err) => end({ error: /** @type {any} */ (err)?.code === "ENOENT" ? `${cmd} was not found` : String(err.message) }));
-    child.stdout.on("data", (/** @type {Buffer} */ d) => {
+    proc.on("error", (err) => end({ error: /** @type {any} */ (err)?.code === "ENOENT" ? `${cmd} was not found` : String(err.message) }));
+    proc.stdout.on("data", (/** @type {Buffer} */ d) => {
       size += d.length;
       if (done) return;
       if (size > max) {
         chunks.length = 0;
-        try { child.kill(); } catch { /* gone */ }
+        try { proc.kill(); } catch { /* gone */ }
         return end({ error: "the image on the clipboard is larger than koder reads" });
       }
       chunks.push(d);
     });
     // After a failure nothing more is gathered or joined: an image past the limit is let go at once (Codex).
-    child.on("close", (code) => {
+    proc.on("close", (code) => {
       if (!done) end({ out: Buffer.concat(chunks), code });
     });
   });
@@ -162,6 +166,7 @@ export async function pasteClipboardImage(o = {}) {
   if (reader.list) {
     const types = await run(reader.list.cmd, reader.list.args, 64 * 1024, ms, o.signal);
     if ("error" in types) return types;
+    if (types.code !== 0) return { error: "the clipboard could not be read" };
     const type = reader.list.pick(types.out.toString("utf8"));
     if (!type) return { error: "there is no image on the clipboard" };
     args = [...args, type];
