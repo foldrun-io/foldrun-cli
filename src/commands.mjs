@@ -7685,7 +7685,7 @@ async function loginNow(/** @type {any} */ flags) {
     if (poll.status === "expired") break;
     if (poll.status === "approved" && poll.token) return storeSignIn(url, poll, flags, wanted);
   }
-  throw new Error(`the code was not approved in the browser within ten minutes — run \`${streamExe()} login\` again and approve the page it opens (if no page opens, open the address above yourself)`);
+  throw new Error(`the code was not approved in the browser within ten minutes — run \`${streamExe()} login\` again and approve the page it opens (if no page opens, open the address it prints and type its new code)`);
 }
 
 /**
