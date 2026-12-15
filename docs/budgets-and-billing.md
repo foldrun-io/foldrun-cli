@@ -281,7 +281,9 @@ it runs: `/v1/extract`, a stored file's text, `foldrun_extract` on
 PDFs a key set to `media: text` has read before its model calls (since 16 Dec
 2026; it was free). Each call is paid from the
 plan's allowance first; past it, from the balance only with extra usage on,
-else it is refused like any other work. A call that fails costs nothing.
+else it is refused like any other work. Where a plan's credit pays Claude
+models only, these tools are paid from top-ups alone, as the [models paid
+from top-ups only](#models-paid-from-top-ups-only) are. A call that fails costs nothing.
 
 | Tool | Price |
 |---|---|

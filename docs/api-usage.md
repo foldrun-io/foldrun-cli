@@ -742,11 +742,12 @@ request is what sends that text to the second model's provider, so name it
 only where that is acceptable.
 
 **What it costs.** The second model's tokens, at that model's own listed
-price, paid as that model's calls are paid: a Claude second model as your
-other Claude calls (a plan's credit first where it pays Claude, then the
-wallet; 16 Dec 2026), another provider's model as that provider's (from
-top-ups where plan credit pays Claude only, see [models paid from top-ups
-only](budgets-and-billing#models-paid-from-top-ups-only)). There is no fee per call. A call refused before the second model
+price. Where a plan's credit pays Claude models only (16 Dec 2026), a Claude
+second model is paid as your other Claude calls are (the plan's credit first,
+then top-ups) and another provider's model from top-ups alone ([models paid
+from top-ups only](budgets-and-billing#models-paid-from-top-ups-only));
+otherwise the second model is metered from the wallet at its list price,
+outside a plan's share. There is no fee per call. A call refused before the second model
 runs costs nothing: `unavailable` (no key or no price for that model here),
 `model_not_allowed`, `payment_required`, `too_many_requests`,
 `input_too_long`, `invalid_tool_input`, `max_uses_exceeded`. Tokens the
