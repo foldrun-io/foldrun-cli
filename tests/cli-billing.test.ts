@@ -430,7 +430,7 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   assert.match(hp.out, /ends 2026-12-01 and is not renewed/);
   assert.match(hp.out, /\$400\.00 left of \$500\.00/);
   assert.doesNotMatch(hp.out, /renewal|plan resume|\$25\/30 days/);
-  assert.match(hp.out, /wallet \$40\.00/, "the wallet beside the plan");
+  assert.match(hp.out, /wallet \$440\.00/, "the wallet beside the plan: balance and plan credit left");
   const summary = await at(h.url, "billing");
   if (!/ends 2026-12-01/.test(summary.out)) { h.close(); assert.fail(summary.out); }
   assert.doesNotMatch(summary.out, /renews 2026/, "the summary does not promise a renewal either");
@@ -471,5 +471,16 @@ test("a koder session refused top_up_required by the gateway says the top-up com
     assert.match(String(said), /billing top-up <usd>/);
     assert.doesNotMatch(String(said), /this key's limit/);
     assert.equal(s.creditsOk, false);
+  }
+});
+
+test("a koder session refused plan_ended, login_key_retired or login_key_unfunded gets that code's fix, not the key-limit advice (Codex)", async () => {
+  const { engineModelError } = await import("../src/commands.mjs");
+  for (const [code, fix] of [["plan_ended", /run it again/], ["login_key_retired", /foldrun login/], ["login_key_unfunded", /top-up <usd>.*foldrun login/]] as const) {
+    const body = JSON.stringify({ type: "error", error: { type: "permission_error", message: "refused", code } });
+    const s: Record<string, unknown> = { url: "https://api.example.com", creditsOk: true };
+    const said = String(engineModelError(new Error(`the model endpoint answered 402: ${body}`), s));
+    assert.match(said, fix);
+    assert.doesNotMatch(said, /this key's limit/);
   }
 });

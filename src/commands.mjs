@@ -11600,7 +11600,9 @@ async function billingCmd(flags) {
       if (typeof sub.allowance?.storageGb === "number") console.log(`    storage ${sub.allowance.storageGb} GB included ${c.dim("· beyond it, by the GB-month")}`);
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent` : "";
-      console.log(`    extra usage ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a period` : " · no cap beyond the balance"}${spent}` : c.dim(claudeOnly ? "off — past the plan's credit Claude waits for the reset; tools, cloud runs and other models run from top-ups" : "off — past the allowance new work waits for the reset")}`);
+      // Where the plan is not renewed (its brand sells none) there is no reset to wait for (Codex).
+      const noReset = sub?.plansSold === false;
+      console.log(`    extra usage ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a period` : " · no cap beyond the balance"}${spent}` : c.dim(noReset ? "off — past the plan's credit, work that waits on it starts with foldrun billing pay-as-you-go on (the plan is not renewed)" : claudeOnly ? "off — past the plan's credit Claude waits for the reset; tools, cloud runs and other models run from top-ups" : "off — past the allowance new work waits for the reset")}`);
     } else if (e?.kind === "active" && e.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): pay as you go for everything.
       const x = sub.extraUsage;
@@ -25309,7 +25311,7 @@ export function engineModelError(/** @type {unknown} */ err, s) {
   // A model paid from wallet top-ups only: the one command that fixes it (Codex review).
   if (status === 402 && code === "wallet_only_unfunded") return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
   // No top-up yet on a team whose brand sells no plan (owner, 15 Dec 2026): the top-up is the fix (Codex).
-  if ((status === 402 || status === 403) && (code === "top_up_required" || code === "login_key_retired" || code === "login_key_unfunded")) {
+  if ((status === 402 || status === 403) && (code === "top_up_required" || code === "login_key_retired" || code === "login_key_unfunded" || code === "plan_ended")) {
     s.creditsOk = false;
     s.planReadAt = 0;
     return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
@@ -39433,8 +39435,10 @@ async function billingPlansCmd(verb, arg, flags) {
     if (sold) console.log(`\n  ${c.bold("foldrun subscription")}  ${c.dim(`one for model calls, foldrun code and the cloud's compute · paid from your balance (${usd(sub.balanceUsd)})`)}`);
     else {
       // The wallet beside it (Codex), and what happens at the end as the saved switch says.
-      const total = typeof sub.wallet?.totalUsd === "number" ? sub.wallet.totalUsd : sub.balanceUsd;
-      const after = sub.extraUsage?.on === false ? "then new work waits until `foldrun billing pay-as-you-go on`" : "then the wallet pays as it goes";
+      // The wallet as `billing` counts it: the balance and the plan credit left (Codex).
+      const left = sub.allowance?.credit && typeof sub.allowance.credit.leftUsd === "number" ? sub.allowance.credit.leftUsd : 0;
+      const total = typeof sub.wallet?.totalUsd === "number" ? sub.wallet.totalUsd : sub.balanceUsd + left;
+      const after = sub.extraUsage?.on === false ? "then work that waits on pay as you go starts with `foldrun billing pay-as-you-go on`" : "then the wallet pays as it goes";
       console.log(`\n  ${c.bold(`your ${name(mine.plan)} plan`)}  ${c.dim(`subscriptions are no longer sold for this team: it runs to its end, ${after} · wallet ${usd(total)}`)}`);
     }
     for (const id of sold ? SIZES : []) {
@@ -39522,7 +39526,7 @@ async function billingPlansCmd(verb, arg, flags) {
         return 0;
       }
       const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "DELETE" }), "cancelling the subscription");
-      console.log(`\n  ${c.green("✓")} it stops on ${String(r.plan?.periodEnd ?? mine.periodEnd).slice(0, 10)} ${c.dim(sub.plansSold === false ? (sub.extraUsage?.on === false ? "— then new work waits until `foldrun billing pay-as-you-go on`" : "— then the wallet pays as it goes") : "— `koder billing plan resume` undoes it until then")}\n`);
+      console.log(`\n  ${c.green("✓")} it stops on ${String(r.plan?.periodEnd ?? mine.periodEnd).slice(0, 10)} ${c.dim(sub.plansSold === false ? (sub.extraUsage?.on === false ? "— then work that waits on pay as you go starts with `foldrun billing pay-as-you-go on`" : "— then the wallet pays as it goes") : "— `koder billing plan resume` undoes it until then")}\n`);
       return 0;
     }
     const want = arg === "resume" ? mine?.plan : arg;
