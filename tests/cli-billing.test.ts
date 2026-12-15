@@ -166,6 +166,7 @@ test("each billing refusal code says what to do next (FOL-235)", async () => {
     top_up_required: /billing top-up <usd>/,
     login_key_retired: /foldrun login/,
     plan_ended: /run it again/,
+    login_key_unfunded: /top-up <usd>.*foldrun login/,
   };
   for (const [code, want] of Object.entries(cases)) {
     const s = await serve({ "/v1/billing": () => failing(code === "billing_unreadable" ? 503 : 402, { error: `refused: ${code}`, code }) });

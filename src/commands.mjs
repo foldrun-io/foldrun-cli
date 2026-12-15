@@ -4240,6 +4240,7 @@ export function billingRefusalHint(body) {
     top_up_required: "add money with `foldrun billing top-up <usd>` (or Billing in the dashboard); the team then pays as it goes for every model, tool and run",
     // An older login key on a team that pays as it goes: a new key is paid from the wallet.
     login_key_retired: "sign in again (`foldrun login`) for a new key; it pays as it goes from the wallet",
+    login_key_unfunded: "top up (`foldrun billing top-up <usd>`), then sign in again (`foldrun login`) for a new key that pays from the wallet",
     plan_ended: "run it again: the team now pays as it goes from its wallet (`foldrun billing` shows it)",
     allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing extra-usage on --limit <usd>` to carry on from your balance",
     extra_usage_cap: "raise it with `koder billing extra-usage on --limit <usd>` (or `--no-limit`), or wait for the period to renew",
@@ -25308,7 +25309,7 @@ export function engineModelError(/** @type {unknown} */ err, s) {
   // A model paid from wallet top-ups only: the one command that fixes it (Codex review).
   if (status === 402 && code === "wallet_only_unfunded") return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
   // No top-up yet on a team whose brand sells no plan (owner, 15 Dec 2026): the top-up is the fix (Codex).
-  if ((status === 402 || status === 403) && (code === "top_up_required" || code === "login_key_retired")) {
+  if ((status === 402 || status === 403) && (code === "top_up_required" || code === "login_key_retired" || code === "login_key_unfunded")) {
     s.creditsOk = false;
     s.planReadAt = 0;
     return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
