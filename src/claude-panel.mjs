@@ -6,7 +6,8 @@
 //
 //   session: HackerOne GraphQL reports endpoint
 //   Opus 5.5  medium  +think  -fast  via:foldrun  |  uptime:58m  api-wait:7m
-//   ctx [######---------] 37%  149.6k/400k (max:1M)  |  month [######---------] 41%  17d22h
+//   ctx [######---------] 37%  149.6k/400k (max:1M)
+//   week [##-------------] 12%  3d4h  |  month [######---------] 41%  17d22h
 //   tokens in:149.6k  out:7.1k  cached:148.9k  |  cache cold  ttl:5m  hit:96%  requests:40
 //   foldrun · Pro · 4,120 credits left · month 41%
 //   repo:owner/app  |  PR #42 pending  |  dir:~/project/app
@@ -173,7 +174,7 @@ export function panelLines(o) {
     if (size && size !== win) detail += ` ${C.dim}(max:${C.rst}${C.val}${fmtTokens(size)}${C.rst}${C.dim})${C.rst}`;
   }
   gauge("ctx", ctxPct, detail);
-  group();
+  line();
   // A claude.ai login's own windows, when Claude Code has them (not on a gateway key, but harmless to show).
   const rl = s.rate_limits ?? {};
   /** @type {{ name: string, percent: number | null, resetsAt?: unknown }[]} */
@@ -181,12 +182,16 @@ export function panelLines(o) {
     ...[["5h", rl.five_hour], ["7d", rl.seven_day]].map(([name, w]) => ({ name: /** @type {string} */ (name), percent: num(/** @type {any} */ (w)?.used_percentage), resetsAt: /** @type {any} */ (w)?.resets_at })),
     ...(o.windows ?? []),
   ];
+  // Two windows a row at most (about 77 columns), so an 80-column terminal never cuts one off (Codex).
+  let onRow = 0;
   for (const w of windows) {
     const p = num(w.percent);
     if (p === null) continue;
+    if (onRow === 2) { line(); onRow = 0; }
     const left = secsUntil(w.resetsAt, now);
     gauge(String(w.name).replace(/[^\w.-]/g, "").slice(0, 12) || "plan", p, left === null ? "" : fmtSecs(left));
     group();
+    onRow++;
   }
   line();
 

@@ -386,10 +386,11 @@ test("gateway status-line draws the whole panel when Claude Code sends its sessi
   const lines = r.out.trimEnd().split("\n");
   assert.equal(lines[0], "session: My [31mtask", "control characters from the session never reach the terminal");
   assert.equal(lines[1], "Opus 5.5  medium  +think  -fast  via:foldrun  |  uptime:58m  api-wait:7m");
-  assert.equal(lines[2], "ctx [######---------] 37%  148.9k/400k (max:1M)  |  month [######---------] 41%  3d1h", "the context is the last request's input, not the session's total");
-  assert.equal(lines[3], "tokens in:149.6k  out:7.1k  cached:148.9k  |  cache cold  ttl:5m  hit:96%  requests:40");
-  assert.equal(lines[4], "foldrun · Pro · 4,120 credits left · month 41%");
-  assert.equal(lines[5], "repo:o/app  |  dir:/work/app");
+  assert.equal(lines[2], "ctx [######---------] 37%  148.9k/400k (max:1M)", "the context is the last request's input, not the session's total");
+  assert.equal(lines[3], "month [######---------] 41%  3d1h");
+  assert.equal(lines[4], "tokens in:149.6k  out:7.1k  cached:148.9k  |  cache cold  ttl:5m  hit:96%  requests:40");
+  assert.equal(lines[5], "foldrun · Pro · 4,120 credits left · month 41%");
+  assert.equal(lines[6], "repo:o/app  |  dir:/work/app");
   assert.ok(/^[\x20-\x7e·\n]*$/.test(r.out.replace(/·/g, "")), "ASCII only besides the gateway's own line");
 });
 
@@ -448,6 +449,10 @@ test("the panel's context window is never more than the model holds, and the ses
   const shown = brandWords(coloured.join("\n"), CA);
   assert.match(shown, /via:\x1b\[0mCloudAgent/);
   assert.doesNotMatch(shown, /foldrun/);
+  // Three windows: two a row, every row under 80 columns.
+  const many = panelLines({ session: { model: { display_name: "O" } }, gatewayLine: "", windows: [{ name: "week", percent: 100, resetsAt: "" }, { name: "month", percent: 41, resetsAt: new Date(Date.now() + 18 * 86400e3).toISOString() }, { name: "day", percent: 5, resetsAt: "" }], env: { NO_COLOR: "1" } });
+  assert.deepEqual(many.slice(2, 4).map((l: string) => l.replace(/\d+d\d+h/, "Nd")), ["week [###############] 100%  |  month [######---------] 41%  Nd", "day [#--------------] 5%"]);
+  for (const l of many) assert.ok(l.length < 80, l);
   assert.match(panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 0, total_output_tokens: 80, current_usage: { cache_read_input_tokens: 50_000 } } }, gatewayLine: "", env: { NO_COLOR: "1" } }).join("\n"), /tokens in:0  out:80  cached:50k/);
   const out = panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 350_000, used_percentage: 25, context_window_size: 200_000 } }, gatewayLine: "foldrun · usage not available (502)", env: { NO_COLOR: "1" } });
   assert.deepEqual(out, ["O", "ctx [####-----------] 25%", "tokens in:350k", "foldrun · usage not available (502)"], "no current_usage: the percentage alone; a proxy's answer names no via");
