@@ -16,6 +16,7 @@ import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLoc
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
+import { pasteClipboardImage, isImagePasteKey, quotedPath } from "./code-clipboard.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
@@ -34,7 +35,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -13503,7 +13504,8 @@ async function filesForTurn(s, line, dir) {
     // As it is: an image of a size a model takes — sent with the message on this computer; in the cloud, one
     // inside the folder, which the cloud agent has a copy of and looks at with Read (Codex).
     // A gitignored file is not in the cloud's copy (Codex).
-    const inCloudCopy = () => f.inside && !f.link && spawnSync("git", ["-C", dir, "check-ignore", "-q", "--", f.real], { stdio: "ignore" }).status !== 0;
+    // Exit 1 is git's "not ignored"; an error (128, no git) is no basis for saying the cloud has it (Codex).
+    const inCloudCopy = () => f.inside && !f.link && spawnSync("git", ["-C", dir, "check-ignore", "-q", "--", f.real], { stdio: "ignore" }).status === 1;
     const canShow = f.kind === "image" && f.bytes <= IMAGE_BYTES_MAX && (s.mode === "local" || inCloudCopy());
     /** @type {Buffer | null} */
     let head = null;
@@ -22830,7 +22832,8 @@ function startTypeAhead(onInt, onSend, queue, initial = "", initialClosed = fals
         hits = [];
       }
     }
-    let raw = carry + got;
+    // Alt+V pastes an image at the prompt only: here it is dropped, never a stray "v" in the message (Codex).
+    let raw = pasting ? carry + got : (carry + got).replace(/\x1b[vV]/g, "");
     const cut = /\x1b(?:\[[0-?]*[ -/]*|O)?$/.exec(raw);
     carry = cut ? cut[0] : "";
     if (cut) raw = raw.slice(0, cut.index);
@@ -35517,7 +35520,7 @@ async function readCodeMessage(state, completer, s) {
     // From a session the person trusts (FOL-345): a turn of its own, started from an empty line only — what is
     // being typed is never sent or lost for it.
     const onDue = (/** @type {any[]} */ due) => {
-      if (settled || rl.line || lines.length || below.length || pasting || menu?.open || search?.searching === true) return false;
+      if (settled || rl.line || lines.length || below.length || pasting || clipping || menu?.open || search?.searching === true) return false;
       s.trustedDue = due;
       menu?.erase();
       process.stdout.write("\r\x1b[2K");
@@ -35528,10 +35531,99 @@ async function readCodeMessage(state, completer, s) {
     const watching = s && !s.shared ? watchMessages(s, above, { onDue }) : undefined;
     /** The last read ended in a Return: a line feed first in the next is its CR LF pair (Codex). */
     let afterCr = false;
-    if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
+    /** The clipboard is being read for an image (Ctrl+V / Alt+V): what is typed meanwhile, Enter included, waits
+     *  and is read after the path is put on the line, in order (Codex) — the message never goes without its image. */
+    let clipping = false;
+    /** When the last read of a paste came. */
+    let pasteReadAt = 0;
+    /** Stops the clipboard read under way. @type {AbortController | null} */
+    let clipStop = null;
+    /** A paste is open among the keys held while the clipboard is read. */
+    let heldPaste = false;
+    /** @type {Buffer[]} */
+    const heldKeys = [];
+    /** @param {Buffer} raw @param {(t: string) => void} write */
+    const onKeys = (raw, write) => {
+      if (!search) return;
       // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
       // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
-      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+      const given = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), "utf8");
+      // A paste whose end mark never came is over when nothing has arrived for a second, as the key router decides:
+      // Ctrl+C and Enter work again (Codex).
+      if (given.includes("\x1b[200~")) pasteReadAt = Date.now();
+      else if (pasting && Date.now() - pasteReadAt > 1_000) pasting = false;
+      if (pasting) pasteReadAt = Date.now();
+      // Inside a paste no byte is a key: a Ctrl+D or Ctrl+C in pasted text never closes or stops the prompt (Codex).
+      const bytes = pasting || given.includes("\x1b[200~") ? withoutPasteControls(given) : given;
+      const data = bytes === given ? raw : bytes;
+      if (!bytes.length) return;
+      // An image on the clipboard (Hosein, 14 Dec 2026): Ctrl+V, or Alt+V where the terminal keeps Ctrl+V. Read by
+      // koder, written to a private file, its path put at the cursor; Enter then asks what to do with it, as for a drop.
+      if (clipping) {
+        // Paste marks held with the rest: a Ctrl+C inside a paste is text, never the stop (Codex).
+        const t = given.toString("latin1");
+        if (t.includes("\x1b[200~")) heldPaste = t.lastIndexOf("\x1b[200~") > t.lastIndexOf("\x1b[201~");
+        else if (t.includes("\x1b[201~")) heldPaste = false;
+        // Ctrl+C stops the read (and what was typed meanwhile stays unsent); anything else waits for it (Codex).
+        if (!heldPaste && given.length === 1 && given[0] === 0x03) {
+          clipStop?.abort();
+          return;
+        }
+        heldKeys.push(Buffer.from(given));
+        return;
+      }
+      // The key may come in one read with other keys (a terminal's reads are not keys): what is before it is typed now,
+      // what is after it waits behind the clipboard (Codex).
+      if (!pasting && search.searching !== true && !menu?.open && bytes.length > 1) {
+        const k = bytes.toString("latin1");
+        const i = k.search(/\x16|\x1b[vV]/);
+        const len = i >= 0 && k[i] === "\x16" ? 1 : 2;
+        if (i >= 0 && !(i === 0 && len === bytes.length)) {
+          if (i > 0) onKeys(bytes.subarray(0, i), write);
+          onKeys(bytes.subarray(i, i + len), write);
+          if (i + len < bytes.length) onKeys(bytes.subarray(i + len), write);
+          return;
+        }
+      }
+      if (!pasting && search?.searching !== true && !menu?.open && isImagePasteKey(bytes)) {
+        clipping = true;
+        heldPaste = false;
+        const stop = (clipStop = new AbortController());
+        above(`  ${c.dim("reading the image on the clipboard… (Ctrl-C stops)")}`);
+        let failed = false;
+        void pasteClipboardImage({ signal: stop.signal }).then((got) => {
+          if (!settled) {
+            if ("error" in got) {
+              failed = true;
+              above(`  ${c.amber("!")} ${c.grey(plainText(got.error))}`);
+            } else {
+              const before = rl.line.slice(0, rl.cursor);
+              const after = rl.line.slice(rl.cursor);
+              write(`${before && !/\s$/.test(before) ? " " : ""}${quotedPath(got.file)}${after && !/^\s/.test(after) ? " " : ""}`);
+            }
+          }
+        }).finally(() => {
+          clipping = false;
+          // What was typed while it was read, now, in order. When no image came, an Enter typed meanwhile is not
+          // replayed: the person saw why and sends again themselves (Codex). A line break inside a paste is text, kept.
+          let inPaste = false;
+          const withoutSubmit = (/** @type {Buffer} */ k) => {
+            let out = "";
+            for (const part of k.toString("latin1").split(/(\x1b\[20[01]~)/)) {
+              if (part === "\x1b[200~") inPaste = true;
+              else if (part === "\x1b[201~") inPaste = false;
+              out += inPaste || part.startsWith("\x1b[20") ? part : part.replace(/[\r\n]/g, "");
+            }
+            return Buffer.from(out, "latin1");
+          };
+          for (const k of heldKeys.splice(0)) {
+            if (settled) break;
+            const kept = failed ? withoutSubmit(k) : k;
+            if (kept.length) onKeys(kept, write);
+          }
+        });
+        return;
+      }
       // A line feed that ends a CR LF cut across two reads (a paste with no marks) is that Return's, not Ctrl+J (Codex).
       const pairedLf = afterCr && bytes[0] === 0x0a;
       afterCr = bytes.length > 0 && bytes[bytes.length - 1] === 0x0d;
@@ -35558,7 +35650,8 @@ async function readCodeMessage(state, completer, s) {
         }
       }
       search.feed(data, write);
-    });
+    };
+    if (tty && search) /** @type {any} */ (input).route(onKeys);
     /** @type {string[]} */
     const lines = [];
     // The rows each line above took on the screen, in step with `lines` (a pasted one has no prompt of its own).
@@ -35641,7 +35734,7 @@ async function readCodeMessage(state, completer, s) {
         if (settled) return;
         // Too late to start: a minute before the cache expires is the last moment (the timer may have been held back).
         if (Date.now() > idleDeadline(Number(s.measure?.local?.at) || 0, idleTtlMs())) return;
-        const busy = idleSkip({ ...idleState(), typing: Boolean(rl.line) || lines.length > 0 || below.length > 0 || pasting || s.typeAhead || search?.searching === true, listOpen: menu?.open === true });
+        const busy = idleSkip({ ...idleState(), typing: Boolean(rl.line) || lines.length > 0 || below.length > 0 || pasting || clipping || s.typeAhead || search?.searching === true, listOpen: menu?.open === true });
         if (busy) return armIdle(true);
         menu?.erase();
         process.stdout.write("\r\x1b[2K");
@@ -35815,7 +35908,7 @@ async function readCodeMessage(state, completer, s) {
       s.promptWasShared = Boolean(s.shared);
       // Drawn again with nothing typed lost: only when the line is empty, else the loop's check catches it.
       s.promptRestart = () => {
-        if (settled || rl.line || lines.length || below.length || pasting) return;
+        if (settled || rl.line || lines.length || below.length || pasting || clipping) return;
         menu?.erase();
         process.stdout.write("\r\x1b[2K");
         finish("");
