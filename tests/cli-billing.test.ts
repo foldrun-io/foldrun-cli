@@ -163,6 +163,7 @@ test("each billing refusal code says what to do next (FOL-235)", async () => {
     pay_as_you_go_off: /koder billing pay-as-you-go on/,
     model_not_in_plan: /extra-usage on/,
     billing_unreadable: /nothing was charged/,
+    top_up_required: /billing top-up <usd>/,
   };
   for (const [code, want] of Object.entries(cases)) {
     const s = await serve({ "/v1/billing": () => failing(code === "billing_unreadable" ? 503 : 402, { error: `refused: ${code}`, code }) });
@@ -388,4 +389,56 @@ test("a koder session refused for a wallet-only model says the top-up command (C
   assert.match(String(said), /top-ups only/);
   assert.match(String(said), /koder billing top-up/);
   assert.doesNotMatch(String(said), /this key's limit/);
+});
+
+test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the wallet and pay as you go, `billing plan` refuses with a top-up, cancel still works", async () => {
+  const base = { prices: { starter: 10, pro: 25, max: 125 }, available: { starter: false, pro: false, max: false }, plansSold: false, balanceUsd: 40 };
+  const s = await serve({
+    "GET /v1/billing/coding-plan": () => ({ ...base, plan: null, entitlement: { kind: "none", plansSold: false }, extraUsage: null }),
+  });
+  const l = await at(s.url, "billing", "plans");
+  assert.equal(l.code, 0, l.out);
+  assert.match(l.out, /pay as you go/);
+  assert.match(l.out, /nothing in the wallet yet/);
+  assert.match(l.out, /billing top-up <usd>/);
+  assert.doesNotMatch(l.out, /Starter|\$25\/30 days|Max/);
+  const b = await at(s.url, "billing", "plan", "pro", "--yes");
+  assert.notEqual(b.code, 0);
+  assert.match(b.out, /subscriptions are not sold for this team/);
+  assert.match(b.out, /billing top-up <usd>/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 0, "nothing asked of the platform");
+  s.close();
+  // A plan bought before runs to its end, not renewed; its wallet's pay as you go is shown; cancel still reaches the platform.
+  const held = { ...plan, renew: false };
+  const h = await serve({
+    "GET /v1/billing/coding-plan": () => ({ ...base, plan: held, entitlement: { kind: "active", plan: "pro", source: "subscription", renews: false }, extraUsage: { on: true, capUsd: 50, spentUsd: 2, heldUsd: 0 } }),
+    "DELETE /v1/billing/coding-plan": () => ({ plan: held }),
+  });
+  const hp = await at(h.url, "billing", "plans");
+  assert.equal(hp.code, 0, hp.out);
+  assert.match(hp.out, /Pro plan runs to 2026-12-01 and is not renewed/);
+  assert.match(hp.out, /on · up to \$50\.00/);
+  const c = await at(h.url, "billing", "plan", "cancel", "--yes");
+  h.close();
+  assert.doesNotMatch(c.out, /not sold for this team/);
+  // The platform's own refusal (an older CLI's view of plansSold) reads the same.
+  const r = await serve({
+    "GET /v1/billing/coding-plan": () => ({ ...base, plansSold: undefined, available: { starter: true, pro: true, max: true }, plan: null, entitlement: { kind: "none" }, extraUsage: null }),
+    "POST /v1/billing/coding-plan": () => failing(409, { error: "subscriptions are not sold for this team — it pays as it goes from its wallet: top up in Billing", notSold: true, topUp: true }),
+  });
+  const rb = await at(r.url, "billing", "plan", "pro", "--yes");
+  r.close();
+  assert.notEqual(rb.code, 0);
+  assert.match(rb.out, /subscriptions are not sold for this team — it pays as it goes/);
+});
+
+test("`billing` with nothing in the wallet on a brand that sells no plan says top up, not choose a plan", async () => {
+  const s = await serve({
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 0, entries: [] }),
+    "/v1/billing/coding-plan": () => ({ prices: {}, available: {}, plansSold: false, balanceUsd: 0, plan: null, allowance: null, extraUsage: null, entitlement: { kind: "none", plansSold: false } }),
+  });
+  const r = await at(s.url, "billing");
+  s.close();
+  assert.match(r.out, /nothing in the wallet yet — new work is refused until you top up: foldrun billing top-up <usd>/);
+  assert.doesNotMatch(r.out, /billing plan pro/);
 });

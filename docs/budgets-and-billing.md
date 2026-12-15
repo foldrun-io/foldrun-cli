@@ -222,87 +222,30 @@ The operator watches it on the metrics scrape:
 `foldrun_queue_account_oldest_pending_seconds`, each for the five busiest
 accounts by rank (`rank="1"` … `"5"`) and never by name.
 
-## The foldrun subscription
+## Pay as you go
 
-Every hosted account works under one subscription in three sizes, **Starter**,
-**Pro** or **Max**, paid from the balance for thirty days at a time and renewed
-from it (Billing → Plans, `foldrun billing plan starter|pro|max`). Prices are
-set by the operator and shown on Billing → Plans, `foldrun billing plans` and
-foldrun.io/pricing; a size with no price is not on sale. Starter's allowance
-is 0.4 of Pro's, Max's five times Pro's. The operator sets the figures:
-`/v1/pricing` lists the dollar shares and storage in force, and Billing →
-Plans and `foldrun billing plans` show how much of each is used and the
-storage your plan includes. The planned figures (27 Nov 2026) are model usage of $40 a week and
-$170 a period on Starter, $100 and $425 on Pro, $500 and $2,125 on Max,
-weighed at list price (a weight, nothing is charged for it), and stored files
-of 2 GB on Starter, 5 GB on Pro and 25 GB on Max; beyond what a plan includes,
-storage is charged by the GB-month. There is no separate cap on what the
-models cost foldrun: the allowance is the limit. A move up starts at once, for the
-difference over the days left; a move down starts at the renewal. Without a
-subscription, new work is refused before anything is held or charged —
-unless the account pays as it goes from its wallet
-([below](#pay-as-you-go-with-no-plan)); the balance, the billing pages,
-buying a plan and the history keep working. The
-old platform plans (Free, Starter $29, Pro $99, Scale $499) were retired on
-29 Nov 2026; nothing of them remains.
-The platform's own accounts, accounts the operator fully waives and
-self-hosted installs are not charged.
+foldrun has no subscription (since 15 December 2026). A team tops up one
+prepaid wallet (Billing → Balance, `foldrun billing top-up <usd>`, any amount
+from the least top-up) and pays as it goes, at the listed prices, for every
+model call, platform tool, run's compute and traffic, and stored file. Nothing
+renews, and nothing is charged until it is used; money you top up never
+expires. Until money has been paid into the wallet, new work is refused
+(`402 top_up_required`) before anything is held or charged; the balance, the
+billing pages and the history keep working. The platform's own accounts,
+accounts the operator fully waives and self-hosted installs are not charged.
 
-Each plan puts a **plan credit** in the wallet each period, in dollars (the
-amount for each plan is on [the pricing page](https://foldrun.io/pricing)).
-It pays for everything at list price — model calls, platform tools, compute
-and traffic — and is spent first, before anything you topped up. The Billing
-page and `foldrun billing` show it as money: the credit, what was spent, what
-is left and when it ends. There is no weekly limit. Unused plan credit ends
-with the period and does not carry over; money you topped up never expires.
-While some plan credit is left (and the balance is not below zero) the wallet
-is not low and runs start. A member who can see only some projects is shown
-the balance and whether plan credit is left, not the account's spend. (A plan
-whose credit the platform has not set keeps the older **allowance**, shown as
-a share used for this month and this week with the time each resets.)
+A team that bought a Starter, Pro or Max plan before then keeps it to the end
+of the period it paid for. It is not renewed, nothing more is charged for it,
+and no mail asks for a renewal; after it the team pays as it goes, with its
+pay-as-you-go switch and monthly limit as it left them. Billing → Plan and
+`foldrun billing plans` show the day it ends.
 
-Work goes on the plan credit (or allowance) first. Past it, or
-on a model the plan does not cover, work waits for the reset — unless the
-account turned **extra usage** on (`foldrun billing extra-usage on`). Then it
-is paid from the balance at the listed price, up to an optional **limit** for
-the plan period (`--limit <usd>`; `--no-limit` removes it). Extra usage is off
-by default. Calls and runs check what is spent and held against the limit
-together, so work started at once cannot pass it between them. Under a limit,
-a model call is held at the most it could cost (every input byte a token, room
-for what the provider adds, every output token it may ask for), not at a guess,
-and charged what it really cost when it ends — so near the limit a call may be
-refused that would have fit. With no limit, a call is held at its estimate.
+### Pay as you go from the wallet
 
-### Renewal
-
-A plan renews from the wallet at the end of each thirty days. When the wallet
-cannot cover the price, **your saved card pays what is missing** (an
-automatic top-up of exactly the shortfall, at least $0.50), and the plan
-renews. Turn this off under Billing → Payment, "Pay plan renewals from this
-card", or `foldrun billing wallet set renew-from-card off`; then a short
-wallet waits for you.
-
-- **Before:** three days ahead, an account whose wallet cannot cover the
-  renewal gets an email saying what will happen (card or top-up).
-- **When it cannot renew:** the plan pauses — no allowance, though a
-  wallet-only account's pay as you go still applies — for **three days**.
-  The saved card is tried once a day in them (three tries at most), and any
-  top-up renews it within the hour. A card charge already on its way is never followed by another for the same renewal, and the plan waits for its answer. A plan that renews late starts its thirty
-  days then, so the paused days are not paid for. After three days it ends,
-  and you are told; nothing is owed.
-- Billing → Plans and `foldrun billing plans` show who pays the next renewal
-  (the wallet, the card for the rest, or nobody yet) and, while paused, how
-  long is left. A cancelled plan simply ends at its period's end.
-
-### Pay as you go with no plan
-
-Where the operator offers it, a plan is not required: an account that has
-**paid money into its wallet** (a card top-up, `foldrun billing top-up <usd>`,
-or a Toman one on foldrun.ir) may run agents, flows and foldrun code and call
-foldrun's models with no plan at all, paying as it goes at the same list
-prices for models, compute and tools. A plan is the better deal, because its
-allowance is worth more than its price; the wallet alone is for whoever wants
-no subscription.
+A team that has **paid money into its wallet** (a card top-up,
+`foldrun billing top-up <usd>`) runs agents, flows and foldrun code and calls
+foldrun's models paying as it goes, at the list prices for models, compute
+and tools.
 
 - **Pay as you go is on** for such an account, with a **monthly limit** for
   the calendar month (UTC) that starts at the operator's default and is
@@ -318,9 +261,9 @@ no subscription.
 - **Only money paid counts.** Credit the operator adds, or a payment that was
   refunded or lost to a dispute, does not open the wallet-only door.
 - New accounts with no plan work at the base limits (2 vCPU and 4 GiB at
-  once, five runs at a time) until they choose a plan.
+  once, five runs at a time).
 
-Refusals carry `pay_as_you_go_off` (402: switch it on, or choose a plan),
+Refusals carry `pay_as_you_go_off` (402: switch it on), `top_up_required` (402: nothing paid into the wallet yet),
 `extra_usage_unfunded` (402: top up) and `extra_usage_cap` (402: this
 month's limit is reached).
 
@@ -368,7 +311,8 @@ When work is refused, the answer carries a code:
 
 | Code | Meaning | What to do |
 |---|---|---|
-| `subscription_required` | no plan | `foldrun billing plan starter`, `pro` or `max` |
+| `top_up_required` | nothing paid into the wallet yet | `foldrun billing top-up <usd>` |
+| `subscription_required` | no plan, and nothing paid into the wallet | top up (only a brand that sells plans sends it) |
 | `allowance_used` | the plan's share is used, extra usage is off | wait for the reset, or turn extra usage on |
 | `extra_usage_cap` | this period's limit is reached | raise the limit, or wait for the period to renew |
 | `extra_usage_unfunded` | extra usage is on but the balance cannot cover it | top up |
@@ -386,8 +330,11 @@ dollars (`$123.40`). The ledger counts **credits: one credit is one cent**, so
 every statement, budget and refund reconciles to one column. Dollar amounts
 are written the same way everywhere: `$1,234.56`, and `−$1.20` below zero.
 
-Each subscription size also sets how much an account may run at once. An
-account with no subscription has Starter's limits. Once the platform's
+Every team pays as it goes, so every team has the same limits on what it
+may run at once, below (a plan bought before 15 December 2026 keeps its own
+until it ends).
+
+Once the platform's
 operator switches [plan limits](#plan-limits) on, the plan's compute at once
 and one sandbox's most are those figures instead, and so is the queue lane
 (`foldrun account limits`); disk and projects waiting stay as below until
@@ -395,9 +342,7 @@ their own limits are built:
 
 | size | compute at once | one sandbox, at most | projects | runs waiting | queue lane |
 |---|---|---|---|---|---|
-| **none / Starter** | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | 10 | normal |
-| **Pro** | 4 vCPU · 8 GiB · 40 GiB disk | 4 vCPU · 8 GiB · 20 GiB disk | 5 | 100 | normal |
-| **Max** | 16 vCPU · 32 GiB · 160 GiB disk | 8 vCPU · 16 GiB · 40 GiB disk | unlimited | 400 | fast |
+| **every team** | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | 10 | normal |
 
 The platform's operator can raise any of these for one account.
 
@@ -482,7 +427,11 @@ partners whose compute is absorbed by arrangement.
 
 ## Plan limits
 
-Each plan also sets how much an account may hold. The figures are the
+Every team pays as it goes and holds the same figures: those of a team
+with no plan (`wallet`), until a plan bought before 15 December 2026
+ends.
+
+The figures are the
 platform operator's, set in the console, and every surface reads the same
 ones: `foldrun account limits`, Billing → Plan, `GET /v1/account/limits`,
 and the public price list (`GET /v1/pricing`, each subscription's
@@ -948,7 +897,7 @@ that was handled changes nothing.
 
 ## Plan gates
 
-Two more limits come with the subscription size rather than the wallet: how many
+Two more limits come with the team rather than the wallet: how many
 projects an account may create (beyond it, creation refuses with `402`;
 with plan limits switched on, the [plan's project count](#plan-limits)),
 and how many runs may execute in parallel (beyond it, runs **wait** — they

@@ -4236,6 +4236,8 @@ export function billingRefusalHint(body) {
   const code = typeof body?.code === "string" ? body.code : typeof body?.error?.code === "string" ? body.error.code : "";
   const hints = {
     subscription_required: "start one: `koder billing plan pro` (or `plan starter`, `plan max`; `koder billing plans` shows the prices); your balance and billing pages still work",
+    // A brand that sells no plan (owner, 15 Dec 2026): the wallet is the way in.
+    top_up_required: "add money with `foldrun billing top-up <usd>` (or Billing in the dashboard); the team then pays as it goes for every model, tool and run",
     allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing extra-usage on --limit <usd>` to carry on from your balance",
     extra_usage_cap: "raise it with `koder billing extra-usage on --limit <usd>` (or `--no-limit`), or wait for the period to renew",
     extra_usage_unfunded: "add credit with `koder billing top-up <usd>`; extra usage is paid from your balance",
@@ -11600,6 +11602,9 @@ async function billingCmd(flags) {
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent this month` : "";
       console.log(`  ${c.green("●")} pay as you go ${c.dim("— no plan, your wallet pays for models, compute and tools")}`);
       console.log(`    ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a month` : " · no cap beyond the balance"}${spent}` : (claudeOnly ? c.amber("off — Claude waits for koder billing pay-as-you-go on, or a plan; tools, cloud runs and other models run from top-ups") : c.amber("off — nothing new runs until koder billing pay-as-you-go on, or a plan"))}`);
+    } else if (e?.kind === "none" && (e.plansSold === false || sub?.plansSold === false)) {
+      // A brand that sells no plan (owner, 15 Dec 2026): a top-up starts it.
+      console.log(`  ${c.amber("!")} nothing in the wallet yet ${c.dim("— new work is refused until you top up: foldrun billing top-up <usd>")}`);
     } else if (e?.kind === "none") {
       console.log(`  ${c.amber("!")} no active subscription ${c.dim("— new work is refused until one starts: koder billing plan pro")}`);
     }
@@ -25603,6 +25608,13 @@ const isTierWord = (/** @type {string} */ m) => tierOf(m) !== null;
 /** What an idle compaction prints through: nothing. */
 const QUIET_CONSOLE = { log: () => {}, error: () => {}, warn: () => {} };
 
+/** Said before a turn when the team may start no new work (entitlement "none"): choose a plan, or, where its
+ *  brand sells none (owner, 15 Dec 2026: `plansSold: false`), top up the wallet. */
+function noEntitlementLine(/** @type {any} */ e) {
+  if (e?.plansSold === false) return `  ${c.red("✗")} ${c.white(sessionWords("this team's wallet has no money in it yet — top up with"))} ${c.cyan(sessionWords("foldrun billing top-up <usd>"))} ${c.white("(or Billing → Balance), then try again")}\n`;
+  return `  ${c.red("✗")} ${c.white(sessionWords("this account has no active foldrun subscription — start one with"))} ${c.cyan(sessionWords("koder billing plan pro"))} ${c.white("(or Billing → Plans), then try again")}\n`;
+}
+
 async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ tier = "default") {
   // Idle compaction checks silently: not ready means it is skipped, with nothing printed or set.
   const console = s.idleCompacting === true ? QUIET_CONSOLE : globalThis.console;
@@ -25615,7 +25627,7 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
   // Only on the platform's explicit word ("none"); an exempt account or an
   // unanswered read goes on as before.
   if (found === null && s.entitlement?.kind === "none") {
-    console.log(`  ${c.red("✗")} ${c.white(sessionWords("this account has no active foldrun subscription — start one with"))} ${c.cyan(sessionWords("koder billing plan pro"))} ${c.white("(or Billing → Plans), then try again")}\n`);
+    console.log(noEntitlementLine(s.entitlement));
     return false;
   }
   // A model named outright: whether the plan pays for it is the gateway's
@@ -25638,7 +25650,7 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
     // any more: the wallet's rule below.
     if (now === undefined) return true;
     if (now === null && s.entitlement?.kind === "none") {
-      console.log(`  ${c.red("✗")} ${c.white(sessionWords("this account has no active foldrun subscription — start one with"))} ${c.cyan(sessionWords("koder billing plan pro"))} ${c.white("(or Billing → Plans), then try again")}\n`);
+      console.log(noEntitlementLine(s.entitlement));
       return false;
     }
     if (now === null) return walletReady(s, tier, billing);
@@ -39375,10 +39387,31 @@ async function billingPlansCmd(verb, arg, flags) {
   const current = (/** @type {any} */ sub) => {
     if (!sub || !("entitlement" in sub) || !("extraUsage" in sub)) throw new Error("this platform is older than this CLI and would not read this change the same way — use the Billing page, or update the platform");
   };
+  // No subscription for this team (owner, 15 Dec 2026): what it pays as it goes, and how to add money.
+  const NOT_SOLD = "subscriptions are not sold for this team — it pays as it goes from its wallet: `foldrun billing top-up <usd>` adds money, `foldrun billing pay-as-you-go on` lets new work draw on it";
+  const paygOnly = (/** @type {any} */ sub, /** @type {any} */ mine) => {
+    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(`no subscription · every model, tool and run is paid from your wallet (${usd(sub.balanceUsd)})`)}`);
+    if (mine) console.log(`\n  ${c.amber(`your ${name(mine.plan)} plan runs to ${String(mine.periodEnd).slice(0, 10)} and is not renewed — subscriptions are no longer sold for this team`)}`);
+    const x = sub.extraUsage;
+    if (x) {
+      const sums = typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held`)}` : "";
+      const limit = x.capUsd != null ? ` · up to ${usd(x.capUsd)} a ${x.wallet ? "month" : "period"}` : " · no limit beyond the balance";
+      console.log(`  ${pad("pay as you go", 14)} ${x.on ? `on${limit}${sums}` : c.amber("off — nothing new runs until `foldrun billing pay-as-you-go on`")}`);
+    } else if (sub.entitlement?.kind === "exempt") {
+      console.log(`\n  ${c.dim("this account is not charged (the platform's own, or set by the operator)")}`);
+    } else if (!mine) {
+      console.log(`\n  ${c.amber("nothing in the wallet yet")} ${c.dim("— new work starts once you top up (`foldrun billing top-up <usd>`)")}`);
+    }
+    console.log(`\n  ${c.dim("foldrun billing top-up <usd> · pay-as-you-go on|off [--limit <usd>] · card")}\n`);
+    return 0;
+  };
   if (verb === "plans") {
     const sub = await readSub();
     if (!sub) throw new Error("this platform sells no subscription (no billing here) — `koder billing` shows what it charges");
     const mine = sub.plan && sub.plan.status === "active" ? sub.plan : null;
+    // A brand that sells no plan (owner, 15 Dec 2026; GET /v1/billing/coding-plan plansSold: false): the
+    // wallet and pay as you go only, and a plan bought before runs to its end.
+    if (sub.plansSold === false) return paygOnly(sub, mine);
     console.log(`\n  ${c.bold("foldrun subscription")}  ${c.dim(`one for model calls, foldrun code and the cloud's compute · paid from your balance (${usd(sub.balanceUsd)})`)}`);
     for (const id of SIZES) {
       // A platform from before Starter reports no price for it: not listed.
@@ -39441,6 +39474,9 @@ async function billingPlansCmd(verb, arg, flags) {
     const sub = await readSub();
     if (!sub) throw new Error("this platform sells no subscription (no billing here)");
     const mine = sub.plan && sub.plan.status === "active" ? sub.plan : null;
+    // Not sold to this team (owner, 15 Dec 2026): nothing to buy, change or resume; a plan still running may
+    // still be cancelled below.
+    if (sub.plansSold === false && arg !== "cancel") throw new Error(NOT_SOLD);
     if (arg === "cancel") {
       if (!mine) {
         // Past its end and waiting to renew (FOL-452): stopping the renewal
@@ -39502,6 +39538,8 @@ async function billingPlansCmd(verb, arg, flags) {
     } catch (err) {
       if (err instanceof HttpError && err.status === 402 && /costs more than this purchase may charge/.test(err.message)) throw new Error("the price changed since it was shown — nothing was charged; `koder billing plans` shows it now");
       if (err instanceof HttpError && err.status === 402) throw new Error(`${err.message} — \`koder billing top-up <usd>\` adds credit`);
+      // Refused by the platform: this team's brand sells no plan (owner, 15 Dec 2026).
+      if (err instanceof HttpError && err.status === 409 && /not sold for this team/.test(err.message)) throw new Error(NOT_SOLD);
       if (err instanceof HttpError && err.status === 409 && /still renews at Stripe/.test(err.message)) throw new Error(`${err.message.replace(/(?:foldrun|koder) billing plan cancel/, "`koder billing plan cancel`")}`);
       throw err;
     }
