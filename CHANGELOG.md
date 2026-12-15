@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [60.1.0] — 2026-12-15
+
+- feat(storage): ls marks a file a run saved holding a secret (FOL-808) ([9614ffd](https://github.com/foldrun-io/foldrun-cli/commit/9614ffd))
+
 ## [60.0.1] — 2026-12-15
 
 - fix(login): a retry points at the new command's address and code (Codex) ([eefc9fb](https://github.com/foldrun-io/foldrun-cli/commit/eefc9fb))
