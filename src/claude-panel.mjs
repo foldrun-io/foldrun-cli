@@ -14,6 +14,8 @@
 //
 // Empty fields and groups are dropped. Groups are split by "  |  ", fields by two spaces.
 
+import { displayWidth } from "./cells.mjs";
+
 const BAR_WIDTH = 15;
 /** The widest a row is drawn: Claude Code does not tell a status line the terminal's width. */
 const WIDTH = 80;
@@ -115,7 +117,8 @@ export function panelLines(o) {
   // A row breaks between groups before it passes WIDTH visible columns, so an 80-column terminal cuts nothing (a
   // group longer than that alone, a long path, is cut by the terminal at its end) (Codex).
   const sep = `  ${C.dim}|${C.rst}  `;
-  const seen = (/** @type {string} */ t) => t.replace(/\x1b\[[0-9;]*m/g, "").replace(/[\u0001\u0002]/g, "").length;
+  // In terminal cells: a CJK name or an emoji in a path takes two (Codex).
+  const seen = (/** @type {string} */ t) => displayWidth(t.replace(/\x1b\[[0-9;]*m/g, "").replace(/[\u0001\u0002]/g, ""));
   const line = () => {
     group();
     let row = "";
@@ -253,6 +256,8 @@ export function panelLines(o) {
   group();
   const dir = str(ws.current_dir) || str(s.cwd);
   field("dir", data(short(dir)), C.cyan);
+  group();
+  // The root its own group, so a row may break between the two paths (Codex).
   if (str(ws.project_dir) && ws.project_dir !== dir) field("root", data(short(ws.project_dir)));
   line();
 
