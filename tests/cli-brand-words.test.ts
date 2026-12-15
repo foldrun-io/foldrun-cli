@@ -135,6 +135,25 @@ test("--version and help ask no network with KODER_SITE, even with no kept answe
   }
 });
 
+test("what init, new and hook new print as the next step is koder's on CloudAgent and foldrun's elsewhere (15 Dec 2026)", async () => {
+  const home = tmp("koder-next-");
+  const cwd = tmp("koder-next-cwd-");
+  try {
+    for (const [site, verb, other] of [["cloudagent.ir", "koder", "foldrun"], ["foldrun.io", "foldrun", "koder"]]) {
+      const env = { FOLDRUN_HOME: home, KODER_SITE: site };
+      const init = await run(KODER, ["init", path.join(cwd, `acct-${verb}`)], env);
+      assert.equal(init.code, 0, init.out);
+      const next = init.out.slice(init.out.indexOf("Next"));
+      assert.match(next, new RegExp(`${verb} check `), next);
+      assert.match(next, new RegExp(`${verb} run publish `), next);
+      assert.doesNotMatch(next, new RegExp(`\\b${other} (check|run) `), next);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("names a flag or verb takes stay as written; marks come off a line with nothing else to change (Codex round 5)", () => {
   assert.equal(brandWords("foldrun pull foldrun · --to foldrun · foldrun use foldrun · use foldrun --provider <p>", CA), "koder pull foldrun · --to foldrun · koder use foldrun · use cloudagent --provider <p>");
   assert.equal(brandWords("\u0001acct\u0002 ok", CA), "acct ok");
