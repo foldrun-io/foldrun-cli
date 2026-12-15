@@ -1,0 +1,227 @@
+// The status line under Claude Code's input box, drawn from the session JSON Claude Code writes to the status
+// line's stdin (https://code.claude.com/docs/en/statusline) and the gateway's GET /v1/usage. After the script tester
+// Ali (@AliHzSec) shared in the AI Agent course group on 15 Dec 2026 (bash + jq + curl), rebuilt in Node so it runs
+// the same on Linux, macOS and Windows with nothing else installed. Every glyph is 7-bit ASCII so the layout
+// survives any terminal, font or locale; NO_COLOR drops the colours too.
+//
+//   session: HackerOne GraphQL reports endpoint
+//   Opus 5.5  medium  +think  -fast  via:foldrun  |  uptime:58m  api-wait:7m
+//   ctx [######---------] 37%  149.6k/400k (max:1M)  |  month [######---------] 41%  17d22h
+//   tokens in:149.6k  out:7.1k  cached:148.9k  |  cache cold  ttl:5m  hit:96%  requests:40
+//   foldrun · Pro · 4,120 credits left · month 41%
+//   repo:owner/app  |  PR #42 pending  |  dir:~/project/app
+//
+// Empty fields and groups are dropped. Groups are split by "  |  ", fields by two spaces.
+
+const BAR_WIDTH = 15;
+
+/** @param {Record<string, string | undefined>} env */
+function palette(env) {
+  if (env.NO_COLOR) return { rst: "", bold: "", dim: "", val: "", white: "", red: "", green: "", yellow: "", cyan: "" };
+  return { rst: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[0;90m", val: "\x1b[0;37m", white: "\x1b[1;37m", red: "\x1b[0;31m", green: "\x1b[0;32m", yellow: "\x1b[0;33m", cyan: "\x1b[0;36m" };
+}
+
+const num = (/** @type {unknown} */ v) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^\d+(\.\d+)?$/.test(v) ? Number(v) : null);
+
+/** 120500 → 120.5k, 300000 → 300k, 1000000 → 1M */
+export function fmtTokens(/** @type {number} */ n) {
+  const f = (/** @type {number} */ x, /** @type {string} */ u) => `${x.toFixed(1).replace(/\.0$/, "")}${u}`;
+  return n >= 1e6 ? f(n / 1e6, "M") : n >= 1e3 ? f(n / 1e3, "k") : String(Math.round(n));
+}
+
+/** Seconds → "2d3h" / "3h40m" / "12m" / "45s" */
+export function fmtSecs(/** @type {number} */ s) {
+  s = Math.max(0, Math.floor(s));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d}d${h}h` : h ? `${h}h${m}m` : m ? `${m}m` : `${s}s`;
+}
+
+/** Seconds left until an epoch (seconds) or ISO-8601 time; null when unknown or past. */
+function secsUntil(/** @type {unknown} */ at, /** @type {number} */ now) {
+  if (at === null || at === undefined || at === "") return null;
+  const n = num(at);
+  const ms = n !== null ? (n > 1e12 ? n : n * 1000) : Date.parse(String(at));
+  if (!Number.isFinite(ms) || ms <= now) return null;
+  return (ms - now) / 1000;
+}
+
+const clampPct = (/** @type {number} */ p) => Math.max(0, Math.min(100, Math.round(p)));
+
+/** "500k" / "1M" / "200000" → tokens; null when unusable (under 100k reads as a mistake). */
+function toTokens(/** @type {unknown} */ v) {
+  const m = /^(\d+(?:\.\d+)?)([kKmM]?)$/.exec(String(v ?? "").trim());
+  if (!m) return null;
+  const n = Number(m[1]) * (m[2] === "" ? 1 : /k/i.test(m[2]) ? 1e3 : 1e6);
+  return n >= 100_000 ? Math.round(n) : null;
+}
+
+/**
+ * The window context_window.used_percentage counts against. Claude Code's percentage is of the auto-compact
+ * window, which is not context_window_size: on a 1M model the default is 400k, so 100% means "compaction is due".
+ * It does not send the window, so it is worked out: tokens × 100 / percent, snapped to the window set in the
+ * settings, 200k, 400k or the full window when one is within the rounding of a whole-number percentage, else the
+ * estimate itself to 1k (after Ali's script).
+ */
+export function compactWindow(/** @type {number} */ tokens, /** @type {number | null} */ pct, /** @type {number | null} */ configured, /** @type {number | null} */ size) {
+  if (pct === null || pct < 1) return configured;
+  const est = (tokens * 100) / pct;
+  let best = 0, err = 1;
+  for (const c of [configured, 200_000, 400_000, size]) {
+    if (!c || c <= 0) continue;
+    const e = Math.abs(est - c) / c;
+    if (e < err) { err = e; best = c; }
+  }
+  return err > 0.5 / pct + 0.01 ? Math.round(est / 1000) * 1000 : best;
+}
+
+/**
+ * Every line of the panel. `session` is Claude Code's stdin JSON; `gatewayLine` the gateway's own one-line summary
+ * (plan, credit left, key limits, notices), shown as given; `windows` the plan's or the key's usage windows from
+ * GET /v1/usage (name, percent, resetsAt); `settings` Claude Code's settings.json, for the auto-compact window.
+ * @param {{ session: any, gatewayLine: string, windows?: { name: string, percent: number | null, resetsAt?: string }[], settings?: any, env?: Record<string, string | undefined>, home?: string, now?: number }} o
+ */
+export function panelLines(o) {
+  const env = o.env ?? {};
+  const now = o.now ?? Date.now();
+  const s = clean(o.session ?? {});
+  const C = palette(env);
+  const lines = [];
+  /** @type {string[]} */ let groups = [];
+  /** @type {string[]} */ let fields = [];
+  const field = (/** @type {string} */ key, /** @type {unknown} */ value, color = C.val) => {
+    if (value === null || value === undefined || value === "") return;
+    fields.push(`${key ? `${C.dim}${key}:${C.rst}` : ""}${color}${value}${C.rst}`);
+  };
+  /** A title and its first value read as one unit: "PR #42", "cache warm". */
+  const titled = (/** @type {string} */ title, /** @type {string} */ first) => fields.push(`${C.bold}${title}${C.rst} ${first}`);
+  const group = () => { if (fields.length) groups.push(fields.join("  ")); fields = []; };
+  const line = () => { group(); if (groups.length) lines.push(groups.join(`  ${C.dim}|${C.rst}  `)); groups = []; };
+  const color = (/** @type {number} */ p) => (p < 50 ? C.green : p < 85 ? C.yellow : C.red);
+  const bar = (/** @type {number} */ p) => {
+    const filled = Math.round((p * BAR_WIDTH) / 100);
+    return `${C.dim}[${color(p)}${"#".repeat(filled)}${C.rst}${C.dim}${"-".repeat(BAR_WIDTH - filled)}]${C.rst}`;
+  };
+  const gauge = (/** @type {string} */ name, /** @type {number | null} */ pct, /** @type {string} */ detail) => {
+    if (pct === null) { titled(name, `${C.dim}[${"-".repeat(BAR_WIDTH)}] ${detail || "waiting"}${C.rst}`); return; }
+    const p = clampPct(pct);
+    titled(name, `${bar(p)} ${color(p)}${p}%${C.rst}`);
+    if (detail) fields.push(`${C.val}${detail}${C.rst}`);
+  };
+  const short = (/** @type {string} */ p) => {
+    const home = o.home ?? "";
+    if (!home || !p) return p;
+    if (p === home) return "~";
+    for (const sep of ["/", "\\"]) if (p.startsWith(home + sep)) return `~${sep}${p.slice(home.length + 1)}`;
+    return p;
+  };
+  const brand = /^([^·]+?) · /.exec(o.gatewayLine)?.[1] ?? "";
+
+  // session: on its own line, so the others never shift when a name appears mid-session.
+  if (s.session_name) field("session", ` ${s.session_name}`, C.white);
+  line();
+
+  // What is running. Claude Code's cost.total_cost_usd is at the provider's list price, not what the gateway
+  // charges, so it is left out: the gateway's own line below says what was spent.
+  field("", s.model?.display_name || s.model?.id || "Unknown", C.white);
+  field("", s.effort?.level);
+  for (const [name, on] of /** @type {[string, unknown][]} */ ([["think", s.thinking?.enabled], ["fast", s.fast_mode]])) {
+    if (on === true) field("", `+${name}`, C.green);
+    else if (on === false) field("", `-${name}`, C.dim);
+  }
+  field("via", brand);
+  group();
+  const ms = (/** @type {unknown} */ v) => { const n = num(v); return n === null ? null : fmtSecs(n / 1000); };
+  field("uptime", ms(s.cost?.total_duration_ms));
+  field("api-wait", ms(s.cost?.total_api_duration_ms));
+  line();
+
+  // Room left: the context, then the plan's or the key's windows.
+  const cw = s.context_window ?? {};
+  const tokIn = num(cw.total_input_tokens);
+  const ctxPct = num(cw.used_percentage);
+  const size = num(cw.context_window_size);
+  let detail = "";
+  if (tokIn !== null && tokIn > 0) {
+    const modelId = String(s.model?.id ?? "");
+    const configured = toTokens(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) ?? toTokens(o.settings?.modelSettings?.[modelId]?.autoCompactWindow ?? o.settings?.autoCompactWindow);
+    const win = compactWindow(tokIn, ctxPct, configured, size);
+    detail = fmtTokens(tokIn) + (win ? `/${fmtTokens(win)}` : "");
+    if (size && size !== win) detail += ` ${C.dim}(max:${C.rst}${C.val}${fmtTokens(size)}${C.rst}${C.dim})${C.rst}`;
+  }
+  gauge("ctx", ctxPct, detail);
+  group();
+  // A claude.ai login's own windows, when Claude Code has them (not on a gateway key, but harmless to show).
+  const rl = s.rate_limits ?? {};
+  /** @type {{ name: string, percent: number | null, resetsAt?: unknown }[]} */
+  const windows = [
+    ...[["5h", rl.five_hour], ["7d", rl.seven_day]].map(([name, w]) => ({ name: /** @type {string} */ (name), percent: num(/** @type {any} */ (w)?.used_percentage), resetsAt: /** @type {any} */ (w)?.resets_at })),
+    ...(o.windows ?? []),
+  ];
+  for (const w of windows) {
+    const p = num(w.percent);
+    if (p === null) continue;
+    const left = secsUntil(w.resetsAt, now);
+    gauge(String(w.name).replace(/[^\w.-]/g, "").slice(0, 12) || "plan", p, left === null ? "" : fmtSecs(left));
+    group();
+  }
+  line();
+
+  // Tokens and the prompt cache.
+  if (tokIn !== null && tokIn > 0) {
+    titled("tokens", `${C.dim}in:${C.rst}${C.val}${fmtTokens(tokIn)}${C.rst}`);
+    const out = num(cw.total_output_tokens);
+    if (out !== null) field("out", fmtTokens(out));
+    const cached = num(cw.current_usage?.cache_read_input_tokens);
+    if (cached !== null) field("cached", fmtTokens(cached));
+  } else titled("tokens", `${C.dim}waiting${C.rst}`);
+  group();
+  const pc = s.prompt_cache;
+  if (pc && typeof pc === "object") {
+    if (pc.caching_observed === false) titled("cache", `${C.dim}not-observed${C.rst}`);
+    else {
+      // Claude Code updates `warm` only when it sends new data: cold once the expiry it gave has passed.
+      const left = secsUntil(pc.expires_at, now);
+      const warm = pc.warm === true && (pc.expires_at == null || left !== null);
+      titled("cache", warm ? `${C.green}warm${C.rst}` : `${C.dim}cold${C.rst}`);
+      field("ttl", pc.ttl);
+      if (warm && left !== null) field("cold-in", left < 3600 && left >= 60 ? `${Math.floor(left / 60)}m${Math.floor(left % 60)}s` : fmtSecs(left));
+      const hit = num(pc.hit_ratio);
+      if (hit !== null) field("hit", `${Math.round(hit * 100)}%`);
+      field("requests", pc.requests);
+    }
+  }
+  line();
+
+  // The gateway's own line: plan, credit left, the key's limits, route notices.
+  if (o.gatewayLine) fields.push(o.gatewayLine);
+  line();
+
+  // Where: repo, PR, folder (the path last, so a narrow terminal cuts only the path).
+  const ws = s.workspace ?? {};
+  if (ws.repo?.name) field("repo", `${ws.repo.owner ? `${ws.repo.owner}/` : ""}${ws.repo.name}`);
+  field("worktree", ws.git_worktree);
+  group();
+  if (s.pr?.number) {
+    const state = { approved: [C.green, "approved"], changes_requested: [C.red, "changes-requested"], pending: [C.yellow, "pending"], draft: [C.dim, "draft"] }[/** @type {string} */ (s.pr.review_state)];
+    titled(s.pr.kind === "mr" ? "MR" : "PR", `${C.val}#${s.pr.number}${C.rst}${state ? ` ${state[0]}${state[1]}${C.rst}` : ""}`);
+  }
+  group();
+  const dir = ws.current_dir || s.cwd || "";
+  field("dir", short(dir), C.cyan);
+  if (ws.project_dir && ws.project_dir !== dir) field("root", short(ws.project_dir));
+  line();
+
+  return lines;
+}
+
+/** The session with every control character taken out of its strings: only printable text from it (names, paths,
+ *  a repo) reaches the terminal, beside the panel's own colour codes. */
+function clean(/** @type {any} */ v, depth = 0) {
+  if (typeof v === "string") return v.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 300);
+  if (!v || typeof v !== "object" || depth > 6) return v;
+  if (Array.isArray(v)) return v.map((x) => clean(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, depth + 1)]));
+}
+
+/** Whether stdin carried a Claude Code session (not just `{session_id}` from a test or another caller). */
+export const isSession = (/** @type {any} */ s) => Boolean(s && typeof s === "object" && s.model && typeof s.model === "object");

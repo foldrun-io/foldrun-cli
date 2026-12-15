@@ -360,6 +360,44 @@ test("gateway status-line always prints one line and exits 0: no gateway, no key
   assert.match(gone.out, /gateway not reachable/);
 });
 
+// The panel (15 Dec 2026, after Ali's script in the AI Agent course group): with Claude Code's session on stdin,
+// the model, context and plan bars, tokens and cache, the gateway's line and where — in Node, so on every OS.
+test("gateway status-line draws the whole panel when Claude Code sends its session, with the plan's bars from /v1/usage", async () => {
+  const resets = new Date(Date.now() + 3 * 86400e3 + 90 * 60e3).toISOString();
+  const g = await fakeGateway((req) => (req.url === "/v1/usage" ? [200, JSON.stringify({ metered: false, caps: [{ name: "month", percent: 41, resetsAt: resets }] })] : [200, "foldrun · Pro · 4,120 credits left · month 41%\n"]));
+  const session = {
+    session_name: "My \u001b[31mtask",
+    model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
+    effort: { level: "medium" },
+    thinking: { enabled: true },
+    fast_mode: false,
+    workspace: { current_dir: "/work/app", repo: { owner: "o", name: "app" } },
+    cost: { total_duration_ms: 3_480_000, total_api_duration_ms: 420_000 },
+    context_window: { total_input_tokens: 149_600, total_output_tokens: 7_100, context_window_size: 1_000_000, used_percentage: 37, current_usage: { cache_read_input_tokens: 148_900 } },
+    prompt_cache: { warm: false, caching_observed: true, ttl: "5m", hit_ratio: 0.96, requests: 40 },
+  };
+  const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: `fr_gw_panel_${Date.now()}`, NO_COLOR: "1" }, input: JSON.stringify(session) });
+  g.close();
+  assert.equal(r.code, 0, r.out);
+  const lines = r.out.trimEnd().split("\n");
+  assert.equal(lines[0], "session: My [31mtask", "control characters from the session never reach the terminal");
+  assert.equal(lines[1], "Opus 5.5  medium  +think  -fast  via:foldrun  |  uptime:58m  api-wait:7m");
+  assert.equal(lines[2], "ctx [######---------] 37%  149.6k/400k (max:1M)  |  month [######---------] 41%  3d1h");
+  assert.equal(lines[3], "tokens in:149.6k  out:7.1k  cached:148.9k  |  cache cold  ttl:5m  hit:96%  requests:40");
+  assert.equal(lines[4], "foldrun · Pro · 4,120 credits left · month 41%");
+  assert.equal(lines[5], "repo:o/app  |  dir:/work/app");
+  assert.ok(/^[\x20-\x7e·\n]*$/.test(r.out.replace(/·/g, "")), "ASCII only besides the gateway's own line");
+});
+
+test("gateway status-line: the panel still draws when the gateway is down, and colour goes with NO_COLOR unset", async () => {
+  const r = await cli(["gateway", "status-line"], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ANTHROPIC_AUTH_TOKEN: `k_down_${Date.now()}`, NO_COLOR: "" }, input: JSON.stringify({ model: { display_name: "Sonnet 5.5" } }) });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Sonnet 5\.5/);
+  assert.match(r.out, /\x1b\[/);
+  assert.match(r.out, /gateway not reachable/);
+  assert.match(r.out, /ctx.*waiting/);
+});
+
 test("gateway with no subcommand says what it does", async () => {
   const r = await cli(["gateway"]);
   assert.equal(r.code, 1);

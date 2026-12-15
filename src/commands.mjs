@@ -38,6 +38,7 @@ import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCo
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
+import { panelLines, isSession } from "./claude-panel.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
 
 /** The status line's command: koder's, unless another program called koder comes first on PATH — then
@@ -8911,11 +8912,64 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
 async function gatewayCmd(positional, flags) {
   const sub = positional[0];
   if (sub !== "status-line") throw new Error("foldrun gateway status-line — the one line Claude Code's status line shows: the gateway key's spend and limits");
-  // Claude Code sends the session as JSON on stdin; it is not needed here.
-  if (!process.stdin.isTTY) process.stdin.resume().on("error", () => {});
-  console.log(await gatewayStatusLine(process.env, flags));
-  if (!process.stdin.isTTY) process.stdin.destroy();
+  // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
+  // (the setup scripts' check, a terminal), the gateway's one line as before.
+  const session = await statusLineSession();
+  const one = await gatewayStatusLine(process.env, flags);
+  if (!isSession(session)) {
+    console.log(one);
+    return 0;
+  }
+  let settings = null;
+  try { settings = JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")); } catch { /* none, or not ours to read */ }
+  const windows = await gatewayWindows(process.env, flags);
+  process.stdout.write(panelLines({ session, gatewayLine: one, windows, settings, env: process.env, home: os.homedir() }).join("\n") + "\n");
   return 0;
+}
+
+/** Claude Code's session JSON from stdin, or null: none sent (a terminal, `</dev/null`), not JSON, or not closed
+ *  within a second (a status line must never hang). */
+function statusLineSession() {
+  if (process.stdin.isTTY) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    /** @type {Buffer[]} */ const parts = [];
+    let size = 0;
+    const done = (/** @type {any} */ v) => { clearTimeout(timer); process.stdin.removeAllListeners("data"); process.stdin.destroy(); resolve(v); };
+    const timer = setTimeout(() => done(null), 1000);
+    process.stdin.on("error", () => done(null));
+    process.stdin.on("data", (/** @type {Buffer} */ b) => { size += b.length; if (size > 1_000_000) return done(null); parts.push(b); });
+    process.stdin.on("end", () => { try { done(JSON.parse(Buffer.concat(parts).toString("utf8"))); } catch { done(null); } });
+  });
+}
+
+/** The plan's or the key's usage windows (name, percent, resetsAt) from the gateway's GET /v1/usage, for the
+ *  panel's bars; kept as long as the line is. [] when there are none or the gateway does not answer. */
+export async function gatewayWindows(env = process.env, flags = {}, now = Date.now()) {
+  const base = (env.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const key = (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "").trim();
+  if (!base || !key) return [];
+  const cacheFile = path.join(os.tmpdir(), `foldrun-windows-${crypto.createHash("sha256").update(`${base}\n${key}`).digest("hex").slice(0, 24)}.json`);
+  const ttl = typeof flags.cache === "string" && /^\d+$/.test(flags.cache) ? Number(flags.cache) * 1000 : 10_000;
+  const pick = (/** @type {any} */ u) => {
+    const list = Array.isArray(u?.caps) && u.caps.length ? u.caps : Array.isArray(u?.limits) ? u.limits : [];
+    return list
+      .filter((/** @type {any} */ w) => w && typeof w.name === "string" && typeof w.percent === "number")
+      .slice(0, 4)
+      .map((/** @type {any} */ w) => ({ name: w.name, percent: w.percent, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "" }));
+  };
+  try {
+    if (now - fs.statSync(cacheFile).mtimeMs < ttl) return pick(JSON.parse(fs.readFileSync(cacheFile, "utf8")));
+  } catch { /* none yet */ }
+  let windows = [];
+  try {
+    const res = await fetch(`${base}/v1/usage`, { headers: { authorization: `Bearer ${key}`, accept: "application/json", "user-agent": USER_AGENT }, signal: AbortSignal.timeout(3000) });
+    if (res.ok) windows = pick(await res.json());
+  } catch { /* the bars wait for the next draw */ }
+  try {
+    fs.writeFileSync(`${cacheFile}.${process.pid}`, JSON.stringify({ caps: windows }), { mode: 0o600 });
+    fs.renameSync(`${cacheFile}.${process.pid}`, cacheFile);
+  } catch { /* asked again next time */ }
+  return windows;
 }
 
 /** A gateway's own status line starts with the name of a brand it serves. */
