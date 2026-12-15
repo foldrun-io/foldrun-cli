@@ -70,7 +70,7 @@ export function compactWindow(/** @type {number} */ tokens, /** @type {number | 
   if (pct === null || pct < 1) return configured && configured <= cap ? configured : null;
   const est = (tokens * 100) / pct;
   // A window fits when it gives back the percentage Claude Code sent, as Claude Code rounds it (Codex).
-  const fits = (/** @type {number} */ c) => Math.abs((tokens * 100) / c - pct) <= 0.5;
+  const fits = (/** @type {number} */ c) => Math.round((tokens * 100) / c) === Math.round(pct);
   // A window set in the settings wins whenever the percentage allows it, then Claude Code's default 400k, so an
   // early 1% does not flip between windows (Codex).
   for (const c of [configured, 400_000]) if (c && c <= cap && fits(c)) return c;
@@ -87,8 +87,9 @@ export function compactWindow(/** @type {number} */ tokens, /** @type {number | 
  * Every line of the panel. `session` is Claude Code's stdin JSON; `gatewayLine` the gateway's own one-line summary
  * (plan, credit left, key limits, notices), shown as given; `windows` the plan's or the key's usage windows from
  * GET /v1/usage (name, percent, resetsAt); `settings` Claude Code's settings.json, for the auto-compact window.
- * `keep` marks text that is data (a session's name, a path, a repo) so CloudAgent's brand words leave it as written.
- * @param {{ session: any, gatewayLine: string, windows?: { name: string, percent: number | null, resetsAt?: string }[], settings?: any, env?: Record<string, string | undefined>, home?: string, now?: number, keep?: (text: string) => string }} o
+ * `brandName` turns the gateway's name into the one shown (CloudAgent's brand words cannot reach a word that sits
+ * against a colour code, Codex). `keep` marks text that is data (a session's name, a path, a repo) so CloudAgent's brand words leave it as written.
+ * @param {{ session: any, gatewayLine: string, windows?: { name: string, percent: number | null, resetsAt?: string }[], settings?: any, env?: Record<string, string | undefined>, home?: string, now?: number, keep?: (text: string) => string, brandName?: (name: string) => string }} o
  */
 export function panelLines(o) {
   const env = o.env ?? {};
@@ -131,7 +132,8 @@ export function panelLines(o) {
   // The gateway's name, only when a gateway answered: the command's own words for no gateway, no key, another
   // service or none reachable name no gateway (Codex).
   const local = / · (?:no gateway set|no key set|this base URL is not|gateway not reachable|usage not available \()/.test(o.gatewayLine);
-  const brand = local ? "" : /^([^·]+?) · /.exec(o.gatewayLine)?.[1] ?? "";
+  const named = local ? "" : /^([^·]+?) · /.exec(o.gatewayLine)?.[1] ?? "";
+  const brand = named && o.brandName ? o.brandName(named) : named;
 
   // session: on its own line, so the others never shift when a name appears mid-session.
   if (str(s.session_name)) field("session", ` ${data(s.session_name)}`, C.white);

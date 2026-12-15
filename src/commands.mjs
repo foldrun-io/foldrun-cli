@@ -8920,15 +8920,14 @@ async function gatewayCmd(positional, flags) {
     return 0;
   }
   // Both asks at once: a gateway that does not answer costs one timeout, not two (Codex).
-  // The two answers are kept on one cycle: when the bars are asked again, so is the line, so a panel never puts
-  // an old spend line beside new bars around a reset (Codex).
-  const lineFlags = windowsKept(process.env, flags) ? flags : { ...flags, cache: "0" };
-  const [one, windows] = await Promise.all([gatewayStatusLine(process.env, lineFlags), gatewayWindows(process.env, flags).catch(() => [])]);
+  const { one, windows } = await panelAnswers(process.env, flags);
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")); } catch { /* none, or not ours to read */ }
   let out;
   try {
-    out = panelLines({ session, gatewayLine: one, windows, settings, env: process.env, home: os.homedir(), keep: keepStreamLiteral }).join("\n");
+    const brand = streamWords();
+    const brandName = (/** @type {string} */ n) => (brand ? brandWords(n, brand) : n);
+    out = panelLines({ session, gatewayLine: one, windows, settings, env: process.env, home: os.homedir(), keep: keepStreamLiteral, brandName }).join("\n");
   } catch {
     // A session shaped as no Claude Code sends: the one line still, never an error (Codex).
     out = one;
@@ -8962,10 +8961,24 @@ function windowsCache(/** @type {Record<string, string | undefined>} */ env, /**
   return { base, key, file, ttl };
 }
 
-/** Whether the bars' kept answer is still fresh. */
-function windowsKept(/** @type {Record<string, string | undefined>} */ env, /** @type {any} */ flags, now = Date.now()) {
+/** The panel's two answers, the gateway's line and the usage bars, kept together as one: both are asked again
+ *  together, so a panel never puts an old spend line beside new bars around a reset (Codex). */
+async function panelAnswers(/** @type {Record<string, string | undefined>} */ env, /** @type {any} */ flags, now = Date.now()) {
   const { file, ttl } = windowsCache(env, flags);
-  try { return now - fs.statSync(file).mtimeMs < ttl; } catch { return false; }
+  const pair = file.replace(/\.json$/, ".panel.json");
+  try {
+    if (now - fs.statSync(pair).mtimeMs < ttl) {
+      const kept = JSON.parse(fs.readFileSync(pair, "utf8"));
+      if (typeof kept?.one === "string" && Array.isArray(kept?.windows)) return { one: /** @type {string} */ (kept.one), windows: kept.windows };
+    }
+  } catch { /* none yet */ }
+  const fresh = { ...flags, cache: "0" };
+  const [one, windows] = await Promise.all([gatewayStatusLine(env, fresh), gatewayWindows(env, fresh).catch(() => [])]);
+  try {
+    fs.writeFileSync(`${pair}.${process.pid}`, JSON.stringify({ one, windows }), { mode: 0o600 });
+    fs.renameSync(`${pair}.${process.pid}`, pair);
+  } catch { /* asked again next time */ }
+  return { one, windows };
 }
 
 export async function gatewayWindows(env = process.env, flags = {}, now = Date.now()) {

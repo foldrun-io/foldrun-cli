@@ -309,7 +309,7 @@ function fakeGateway(reply: (req: http.IncomingMessage) => [number, string]) {
     res.end(body);
   });
   return new Promise<{ url: string; seen: http.IncomingMessage[]; close: () => void }>((resolve) =>
-    server.listen(0, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, seen, close: () => server.close() })),
+    server.listen(0, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, seen, close: () => { server.close(); server.closeAllConnections(); } })),
   );
 }
 const line = (env: Record<string, string>, ...args: string[]) => cli(["gateway", "status-line", ...args], { env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", ...env }, input: '{"session_id":"s1"}' });
@@ -415,6 +415,7 @@ test("gateway status-line: a session shaped oddly still draws and exits 0; no ga
     assert.match(ca.out, /^session: test foldrun login$/m);
     assert.match(ca.out, /^dir:\/w\/FOLDRUN_TOKEN$/m);
     assert.match(ca.out, /^CloudAgent · gateway not reachable$/m);
+
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -438,6 +439,15 @@ test("the panel's context window is never more than the model holds, and the ses
   assert.equal(compactWindow(9_000, 2, 500_000, 1_000_000), 500_000);
   assert.equal(compactWindow(5_800, 1, null, 1_000_000), 400_000, "the default window while 1% fits both");
   assert.equal(compactWindow(6_020, 1, null, 1_000_000), 1_000_000, "400k would be 2%: only the window that gives back 1%");
+  assert.equal(compactWindow(6_000, 1, null, 1_000_000), 1_000_000, "1.5% rounds to 2: not 400k");
+  // CloudAgent: the gateway's name is turned into CloudAgent's before it is coloured, where brand words cannot reach it.
+  const { brandWords } = await import("../src/brand-words.mjs");
+  const { BRANDS } = await import("../src/site.mjs");
+  const CA = { ...BRANDS.cloudagent, live: false };
+  const coloured = panelLines({ session: { model: { display_name: "Opus" } }, gatewayLine: "foldrun · Pro · 4,100 credits left", env: {}, brandName: (n: string) => brandWords(n, CA) });
+  const shown = brandWords(coloured.join("\n"), CA);
+  assert.match(shown, /via:\x1b\[0mCloudAgent/);
+  assert.doesNotMatch(shown, /foldrun/);
   assert.match(panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 0, total_output_tokens: 80, current_usage: { cache_read_input_tokens: 50_000 } } }, gatewayLine: "", env: { NO_COLOR: "1" } }).join("\n"), /tokens in:0  out:80  cached:50k/);
   const out = panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 350_000, used_percentage: 25, context_window_size: 200_000 } }, gatewayLine: "foldrun · usage not available (502)", env: { NO_COLOR: "1" } });
   assert.deepEqual(out, ["O", "ctx [####-----------] 25%", "tokens in:350k", "foldrun · usage not available (502)"], "no current_usage: the percentage alone; a proxy's answer names no via");
