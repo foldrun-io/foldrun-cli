@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [60.0.1] — 2026-12-15
+
+- fix(login): a retry points at the new command's address and code (Codex) ([eefc9fb](https://github.com/foldrun-io/foldrun-cli/commit/eefc9fb))
+- fix(login): ten minutes to approve, as the platform now allows; an unapproved code says what to do ([a3b04e5](https://github.com/foldrun-io/foldrun-cli/commit/a3b04e5))
+
+### docs
+
+- sync — ten minutes to approve a sign-in ([8ae1dcb](https://github.com/foldrun-io/foldrun-cli/commit/8ae1dcb))
+
 ## [60.0.0] — 2026-12-15
 
 ### Breaking changes
