@@ -127,15 +127,15 @@ test("prices lists each provider's models as the account pays; --provider narrow
   const s = await serve({ "GET /v1/account/model": () => ({ ...mine, source: "own", supply: null, choiceVersion: 0, foldrunModels: offered }) });
   const all = await at(s.url, "account", "model", "prices");
   assert.equal(all.code, 0, all.out);
-  assert.match(all.out, /gpt-5 +\$1\.50 +\$12\.00 +\$0\.15 +—/);
-  assert.match(all.out, /claude-sonnet-4-5/);
+  assert.match(all.out, /openai\/gpt-5 +\$1\.50 +\$12\.00 +\$0\.15 +—/);
+  assert.match(all.out, /anthropic\/claude-sonnet-4-5/);
   assert.match(all.out, /Google Gemini.*not available/);
   const one = await at(s.url, "account", "model", "prices", "--provider", "openai");
   s.close();
   assert.doesNotMatch(one.out, /claude-sonnet/);
 });
 
-test("prices with the platform's catalogue (23 Nov 2026): the tiers, in your plan or pay as you go per provider, and --json carries the catalogue", async () => {
+test("prices with the platform's catalogue (23 Nov 2026): the tiers, plan credit or top-ups per model (16 Dec 2026), each by its provider/model name, and --json carries the catalogue", async () => {
   const catalog = [
     { id: "openai/gpt-5", provider: "openai", providerTitle: "OpenAI", model: "gpt-5", inputPerMTok: 1.5, outputPerMTok: 12, available: true, covered: true },
     { id: "anthropic/claude-sonnet-4-5", provider: "anthropic", providerTitle: "Anthropic", model: "claude-sonnet-4-5", inputPerMTok: 3, outputPerMTok: 15, available: true, covered: false },
@@ -145,8 +145,8 @@ test("prices with the platform's catalogue (23 Nov 2026): the tiers, in your pla
   const r = await at(s.url, "account", "model", "prices");
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /foldrun code on this computer: default → openai\/gpt-5/);
-  assert.match(r.out, /gpt-5 .*in your plan/);
-  assert.match(r.out, /claude-sonnet-4-5 .*pay as you go/);
+  assert.match(r.out, /openai\/gpt-5 .*plan credit/);
+  assert.match(r.out, /anthropic\/claude-sonnet-4-5 .*top-ups/);
   assert.match(r.out, /model: <provider>\/<model>/);
   const j = await at(s.url, "account", "model", "prices", "--json");
   s.close();

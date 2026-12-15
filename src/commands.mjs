@@ -11578,9 +11578,9 @@ async function accountModelCmd(url, positional, flags) {
       out(await put({ source: "own", ...guard }));
       return 0;
     }
-    if (source !== "foldrun") throw new Error("`foldrun account model use foldrun --provider <anthropic|openai|gemini|deepseek|moonshot|zai|qwen|minimax|mimo>` or `foldrun account model use own`");
+    if (source !== "foldrun") throw new Error("`foldrun account model use foldrun --provider <anthropic|openai|gemini|deepseek|moonshot|zai|qwen|minimax|mimo|bedrock>` or `foldrun account model use own`");
     const supply = typeof flags.provider === "string" ? flags.provider : positional[2];
-    if (!supply) throw new Error("which provider? `foldrun account model use foldrun --provider anthropic` (anthropic, openai, gemini, deepseek, moonshot, zai, qwen, minimax or mimo — `foldrun account model prices` lists what each costs)");
+    if (!supply) throw new Error("which provider? `foldrun account model use foldrun --provider anthropic` (anthropic, openai, gemini, deepseek, moonshot, zai, qwen, minimax, mimo or bedrock — `foldrun account model prices` lists what each costs)");
     const r = await put({ source: "foldrun", supply, ...guard });
     out(r);
     return runnable(r) ? 0 : 1;
@@ -11618,22 +11618,25 @@ async function accountModelCmd(url, positional, flags) {
         if (p.available) console.log(`  ${c.dim("no model priced yet")}`);
         continue;
       }
-      const w = Math.max(...rows.map((x) => x.model.length), 5);
+      // The name a step writes in `model:` (owner, 16 Dec 2026: every model
+      // by its real name): provider/model, as the editor and /v1/models list it.
+      const named = (x) => `${x.provider}/${x.model}`;
+      const w = Math.max(...rows.map((x) => named(x).length), 5);
       // Per model: a plan may pay for one model of a provider and not
       // another (Fable on Pro) — the platform says, row by row.
       const plan = (x) => {
         const m = catalog.find((y) => y.provider === x.provider && y.model === x.model);
-        return m ? (m.covered ? c.green("in your plan") : c.dim("pay as you go")) : "";
+        return m ? (m.covered ? c.green("plan credit") : c.dim("top-ups")) : "";
       };
       console.log(`  ${c.dim(`${"model".padEnd(w)}  ${"in".padStart(8)}  ${"out".padStart(8)}  ${"cached in".padStart(9)}  ${"cache write".padStart(11)}${catalog.length ? "  plan" : ""}`)}`);
       for (const x of rows) {
         const opt = (n) => (n == null ? "—" : money(n));
-        console.log(`  ${x.model.padEnd(w)}  ${money(x.inputPerMTok).padStart(8)}  ${money(x.outputPerMTok).padStart(8)}  ${opt(x.cacheReadPerMTok).padStart(9)}  ${opt(x.cacheWritePerMTok).padStart(11)}${catalog.length ? `  ${plan(x)}` : ""}`);
+        console.log(`  ${named(x).padEnd(w)}  ${money(x.inputPerMTok).padStart(8)}  ${money(x.outputPerMTok).padStart(8)}  ${opt(x.cacheReadPerMTok).padStart(9)}  ${opt(x.cacheWritePerMTok).padStart(11)}${catalog.length ? `  ${plan(x)}` : ""}`);
         // A longer prompt's card (FOL-604: Claude Haiku 5.5), on its own line under the model.
         if (x.over) console.log(`  ${"".padEnd(w)}  ${money(x.over.inputPerMTok).padStart(8)}  ${money(x.over.outputPerMTok).padStart(8)}  ${opt(x.over.cacheReadPerMTok).padStart(9)}  ${opt(x.over.cacheWritePerMTok).padStart(11)}  ${c.dim(`a prompt over ${x.over.overPromptTokens.toLocaleString("en-US")} tokens`)}`);
       }
     }
-    console.log(`\n  ${c.dim(`USD per million tokens. A model not listed is refused.${catalog.length ? " Run one with model: <provider>/<model> in an agent, or /model in foldrun code." : ""}`)}\n`);
+    console.log(`\n  ${c.dim(`USD per million tokens. A model not listed is refused.${catalog.length ? " Write the name as shown in an agent's model: <provider>/<model>, or pick it with /model in foldrun code." : ""}`)}\n`);
     return 0;
   }
   if (verb !== "set") throw new Error("`foldrun account model`, `set <provider> --key <api key>`, `remove`, `use foldrun --provider <p>`, `use own`, or `prices`");
