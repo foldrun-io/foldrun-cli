@@ -2,7 +2,7 @@
 
 `foldrun code` (koder) is foldrun's coding agent: it works on your code in
 this folder, on this computer or in a cloud sandbox, through your foldrun
-sign-in. Its models are paid by your plan's credit, then your wallet; it
+sign-in. Its models are paid from your team's wallet, as it goes; it
 needs no model key of its own. This page is everything about it: where it
 works, cloud jobs, running it from a script, and the session itself. The
 rest of the CLI is in the [CLI reference](cli).
