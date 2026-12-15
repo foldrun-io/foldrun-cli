@@ -110,9 +110,11 @@ function upsert(text, block) {
 /** What writeAgentFiles writes to an AGENTS.md holding `text`: the current
  *  block put in (or replaced), the gap after the frontmatter tidied, a final
  *  newline. Two files that read the same through this are the same to a
- *  person and to a running agent (core withoutAgentRules). */
-export function withAgentRules(text) {
-  const next = upsert(text ?? "", blockFor(text ?? ""));
+ *  person and to a running agent (core withoutAgentRules).
+ *  @param {string | null | undefined} text @param {{ compare?: boolean }} [o] */
+export function withAgentRules(text, { compare = false } = {}) {
+  // compare: one spelling for both sides, so a block that differs only by brand (foldrun / koder) is no change (Codex).
+  const next = upsert(text ?? "", compare ? agentRulesBlock("foldrun") : blockFor(text ?? ""));
   return next.endsWith("\n") ? next : `${next}\n`;
 }
 

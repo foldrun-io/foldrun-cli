@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { cli } from "./fake-platform.ts";
-import { AGENT_RULES_START, AGENT_RULES_END, agentRulesBlock, hasCurrentAgentRules, rulesProgram, writeAgentFiles } from "../src/guide.mjs";
+import { AGENT_RULES_START, AGENT_RULES_END, agentRulesBlock, hasCurrentAgentRules, rulesProgram, withAgentRules, writeAgentFiles } from "../src/guide.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-guide-"));
 // The block spells this computer's brand (its saved site): these tests read none of the developer's (Codex).
@@ -202,6 +202,15 @@ test("the rules block teaches the brand's own program: foldrun on foldrun, koder
   assert.match(k, /`koder check`/);
   assert.doesNotMatch(k, /`foldrun /);
   fs.rmSync(data, { recursive: true, force: true });
+});
+
+test("the same account prose under the two spellings is the same file to deploy and diff (Codex)", () => {
+  const prose = (b: string) => `---\nname: acct\n---\n\n${b}\n\nOur own context.\n`;
+  const f = prose(agentRulesBlock("foldrun"));
+  const k = prose(agentRulesBlock("koder"));
+  assert.notEqual(withAgentRules(f), withAgentRules(k), "written: each keeps its own spelling");
+  assert.equal(withAgentRules(f, { compare: true }), withAgentRules(k, { compare: true }));
+  assert.notEqual(withAgentRules(f, { compare: true }), withAgentRules(prose(agentRulesBlock("koder")).replace("Our own", "Other"), { compare: true }));
 });
 
 test("a block written under the other brand is current, and kept as it is (Codex)", () => {
