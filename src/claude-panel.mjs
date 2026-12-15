@@ -63,15 +63,17 @@ function toTokens(/** @type {unknown} */ v) {
  * estimate itself to 1k (after Ali's script).
  */
 export function compactWindow(/** @type {number} */ tokens, /** @type {number | null} */ pct, /** @type {number | null} */ configured, /** @type {number | null} */ size) {
-  if (pct === null || pct < 1) return configured;
+  // Never more than the model holds (Codex): a 200k model at 1% is not a 400k window.
+  const cap = size && size > 0 ? size : Infinity;
+  if (pct === null || pct < 1) return configured && configured <= cap ? configured : null;
   const est = (tokens * 100) / pct;
   let best = 0, err = 1;
   for (const c of [configured, 200_000, 400_000, size]) {
-    if (!c || c <= 0) continue;
+    if (!c || c <= 0 || c > cap) continue;
     const e = Math.abs(est - c) / c;
     if (e < err) { err = e; best = c; }
   }
-  return err > 0.5 / pct + 0.01 ? Math.round(est / 1000) * 1000 : best;
+  return err > 0.5 / pct + 0.01 ? Math.min(Math.round(est / 1000) * 1000, cap) : best;
 }
 
 /**
@@ -121,7 +123,7 @@ export function panelLines(o) {
   };
   // The gateway's name, only when a gateway answered: the command's own words for no gateway, no key, another
   // service or none reachable name no gateway (Codex).
-  const local = / · (?:no gateway set|no key set|this base URL is not|gateway not reachable)/.test(o.gatewayLine);
+  const local = / · (?:no gateway set|no key set|this base URL is not|gateway not reachable|usage not available \()/.test(o.gatewayLine);
   const brand = local ? "" : /^([^·]+?) · /.exec(o.gatewayLine)?.[1] ?? "";
 
   // session: on its own line, so the others never shift when a name appears mid-session.
@@ -147,9 +149,10 @@ export function panelLines(o) {
   const cw = s.context_window ?? {};
   const tokIn = num(cw.total_input_tokens);
   // What is in the context now is the last request's input (fresh, cache written, cache read); total_input_tokens
-  // is the whole session's, for the tokens line (Codex). An older Claude Code without current_usage: the total.
+  // is the whole session's, for the tokens line (Codex). Without current_usage (before the first reply, an older
+  // Claude Code) the bar shows the percentage alone.
   const cu = cw.current_usage && typeof cw.current_usage === "object" ? cw.current_usage : null;
-  const inCtx = cu ? (num(cu.input_tokens) ?? 0) + (num(cu.cache_creation_input_tokens) ?? 0) + (num(cu.cache_read_input_tokens) ?? 0) : tokIn;
+  const inCtx = cu ? (num(cu.input_tokens) ?? 0) + (num(cu.cache_creation_input_tokens) ?? 0) + (num(cu.cache_read_input_tokens) ?? 0) : null;
   const ctxPct = num(cw.used_percentage);
   const size = num(cw.context_window_size);
   let detail = "";

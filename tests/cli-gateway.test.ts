@@ -415,6 +415,15 @@ test("gateway status-line: a session shaped oddly still draws and exits 0; no ga
   }
 });
 
+test("the panel's context window is never more than the model holds, and the session's total is never the context", async () => {
+  const { compactWindow, panelLines } = await import("../src/claude-panel.mjs");
+  assert.equal(compactWindow(2_900, 1, null, 200_000), 200_000);
+  assert.equal(compactWindow(148_900, 37, null, 1_000_000), 400_000);
+  assert.equal(compactWindow(50_000, 25, null, 200_000), 200_000);
+  const out = panelLines({ session: { model: { display_name: "O" }, context_window: { total_input_tokens: 350_000, used_percentage: 25, context_window_size: 200_000 } }, gatewayLine: "foldrun · usage not available (502)", env: { NO_COLOR: "1" } });
+  assert.deepEqual(out, ["O", "ctx [####-----------] 25%", "tokens in:350k", "foldrun · usage not available (502)"], "no current_usage: the percentage alone; a proxy's answer names no via");
+});
+
 test("gateway with no subcommand says what it does", async () => {
   const r = await cli(["gateway"]);
   assert.equal(r.code, 1);
