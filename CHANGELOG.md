@@ -12,6 +12,27 @@ edited by a person.
 
 <!-- releases -->
 
+## [60.0.0] — 2026-12-15
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 56.0.0, a new major. (276ea19)
+
+- test(cli): guide tests clear KODER_HOME too (Codex) ([991e201](https://github.com/foldrun-io/foldrun-cli/commit/991e201))
+- fix(cli): account AGENTS.md under the two spellings is no change to deploy or diff (Codex) ([8fa59ef](https://github.com/foldrun-io/foldrun-cli/commit/8fa59ef))
+- fix(cli): either brand's current rules block is current, and kept; guide tests read no saved site (Codex) ([cfb9318](https://github.com/foldrun-io/foldrun-cli/commit/cfb9318))
+- feat(cli): the AGENTS.md rules block teaches the brand's own program ([9b8510c](https://github.com/foldrun-io/foldrun-cli/commit/9b8510c))
+- fix(cli): foldrun stays foldrun — no "now called koder" notice for foldrun users ([3d1a3a7](https://github.com/foldrun-io/foldrun-cli/commit/3d1a3a7))
+
+### deps
+
+- @foldrun/core 56.0.0 ([276ea19](https://github.com/foldrun-io/foldrun-cli/commit/276ea19))
+
+### docs
+
+- sync — foldrun users type foldrun code ([e2f8ed3](https://github.com/foldrun-io/foldrun-cli/commit/e2f8ed3))
+- sync storage-and-sharing — storage/public/ links serve the checked copy only (FOL-782) ([6f1bf61](https://github.com/foldrun-io/foldrun-cli/commit/6f1bf61))
+
 ## [59.4.0] — 2026-12-15
 
 - refactor(code): one paste-key check, in code-session.mjs, used by the prompt and the tests (Codex) ([fbea066](https://github.com/foldrun-io/foldrun-cli/commit/fbea066))
