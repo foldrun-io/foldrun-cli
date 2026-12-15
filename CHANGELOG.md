@@ -12,6 +12,47 @@ edited by a person.
 
 <!-- releases -->
 
+## [61.0.0] — 2026-12-15
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 57.1.0, a new major. (6ef0c36)
+
+- fix(cli): status-line panel — a kept answer is stale once one of its windows has reset (Codex round 17) ([ebeff55](https://github.com/foldrun-io/foldrun-cli/commit/ebeff55))
+- fix(cli): status-line panel — a model's settings found under its plain name (Codex round 16) ([4e26f5f](https://github.com/foldrun-io/foldrun-cli/commit/4e26f5f))
+- fix(cli): status-line panel — the gateway line measured in CloudAgent's words (Codex round 15) ([a0c7bcb](https://github.com/foldrun-io/foldrun-cli/commit/a0c7bcb))
+- fix(cli): status-line panel — the gateway's line wraps at its fields, a metered key's budgets as bars (Codex round 14) ([fcaf74a](https://github.com/foldrun-io/foldrun-cli/commit/fcaf74a))
+- fix(cli): status-line panel — widths in terminal cells, folder and root may break apart (Codex round 13) ([566c7c0](https://github.com/foldrun-io/foldrun-cli/commit/566c7c0))
+- fix(cli): status-line panel — every row breaks between groups before 80 columns (Codex round 12) ([fca7359](https://github.com/foldrun-io/foldrun-cli/commit/fca7359))
+- fix(cli): status-line panel — plan bars two a row, under 80 columns (Codex round 11) ([a33f451](https://github.com/foldrun-io/foldrun-cli/commit/a33f451))
+- fix(cli): status-line panel loaded only by gateway status-line; CloudAgent test offline (Codex round 10) ([be66639](https://github.com/foldrun-io/foldrun-cli/commit/be66639))
+- fix(cli): status-line — no route check without a gateway and a key (Codex round 9) ([4671db4](https://github.com/foldrun-io/foldrun-cli/commit/4671db4))
+- fix(cli): status-line panel — Codex round 8: the route check runs every draw, outside the panel's cache ([6ebbca4](https://github.com/foldrun-io/foldrun-cli/commit/6ebbca4))
+- fix(cli): status-line panel — Codex round 7: line and bars kept as one answer, CloudAgent's name before colour, exact rounding ([53cadec](https://github.com/foldrun-io/foldrun-cli/commit/53cadec))
+- fix(billing): the wallet total and pay-as-you-go words agree with billing; no reset promised; plan_ended reaches koder's hint (Codex round 4) ([07b43ec](https://github.com/foldrun-io/foldrun-cli/commit/07b43ec))
+- fix(billing): login_key_unfunded hint (Codex round 4) ([6c50ab5](https://github.com/foldrun-io/foldrun-cli/commit/6c50ab5))
+- fix(cli): status-line panel — Codex round 6: a window must give back Claude Code's percentage; line and bars refreshed on one cycle ([92cf644](https://github.com/foldrun-io/foldrun-cli/commit/92cf644))
+- fix(cli): status-line panel — Codex round 5: bars kept across cached draws, token counts shown without fresh input ([3a99f24](https://github.com/foldrun-io/foldrun-cli/commit/3a99f24))
+- fix(cli): status-line panel — Codex round 4: colours the terminal guard keeps, plan bars from caps only on account answers, the default window when 1% fits both ([26a4b39](https://github.com/foldrun-io/foldrun-cli/commit/26a4b39))
+- fix(cli): status-line panel — Codex round 3: a configured window wins when it fits; the Windows smoke session has current_usage ([9cbc1dc](https://github.com/foldrun-io/foldrun-cli/commit/9cbc1dc))
+- fix(cli): status-line panel — Codex round 2: window bounded by the model, no total as context, a proxy names no via ([0b9471c](https://github.com/foldrun-io/foldrun-cli/commit/0b9471c))
+- fix(billing): pay as you go off makes no claim past what waits on it; no reset promised for a plan that does not renew; plan_ended hint (Codex round 3) ([9cb656e](https://github.com/foldrun-io/foldrun-cli/commit/9cb656e))
+- fix(cli): status-line panel — Codex review, and a Windows smoke step ([58e96ba](https://github.com/foldrun-io/foldrun-cli/commit/58e96ba))
+- feat(cli): gateway status-line draws Claude Code's full panel on every OS ([c8168cf](https://github.com/foldrun-io/foldrun-cli/commit/c8168cf))
+- fix(billing): a held plan on a brand that sells none never says renews; wallet and the saved switch beside it (Codex) ([5f299da](https://github.com/foldrun-io/foldrun-cli/commit/5f299da))
+- fix(billing): login_key_retired names the fix: sign in again for a new key ([b45cb1f](https://github.com/foldrun-io/foldrun-cli/commit/b45cb1f))
+- fix(billing): a held plan keeps its lines, unreadable is not "top up", the gateway's top_up_required names the fix (Codex) ([eab605f](https://github.com/foldrun-io/foldrun-cli/commit/eab605f))
+- feat(billing): billing plans and plan on a team whose brand sells no plan (pay as you go S1) ([5236998](https://github.com/foldrun-io/foldrun-cli/commit/5236998))
+
+### deps
+
+- @foldrun/core 57.1.0 ([6ef0c36](https://github.com/foldrun-io/foldrun-cli/commit/6ef0c36))
+
+### docs
+
+- sync from foldrun-docs (#223 secret files, the status-line row) ([73684f6](https://github.com/foldrun-io/foldrun-cli/commit/73684f6))
+- synced from foldrun-docs (pay as you go S1, Codex) ([651aae5](https://github.com/foldrun-io/foldrun-cli/commit/651aae5))
+
 ## [60.1.0] — 2026-12-15
 
 - feat(storage): ls marks a file a run saved holding a secret (FOL-808) ([9614ffd](https://github.com/foldrun-io/foldrun-cli/commit/9614ffd))
