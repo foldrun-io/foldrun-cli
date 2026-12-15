@@ -35530,9 +35530,14 @@ async function readCodeMessage(state, completer, s) {
     const watching = s && !s.shared ? watchMessages(s, above, { onDue }) : undefined;
     /** The last read ended in a Return: a line feed first in the next is its CR LF pair (Codex). */
     let afterCr = false;
-    /** The clipboard is being read for an image (Ctrl+V / Alt+V): Enter waits for it, a second press is one read. */
+    /** The clipboard is being read for an image (Ctrl+V / Alt+V): what is typed meanwhile, Enter included, waits
+     *  and is read after the path is put on the line, in order (Codex) — the message never goes without its image. */
     let clipping = false;
-    if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ raw, /** @type {(t: string) => void} */ write) => {
+    /** @type {Buffer[]} */
+    const heldKeys = [];
+    /** @param {Buffer} raw @param {(t: string) => void} write */
+    const onKeys = (raw, write) => {
+      if (!search) return;
       // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
       // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
       const given = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), "utf8");
@@ -35542,22 +35547,29 @@ async function readCodeMessage(state, completer, s) {
       if (!bytes.length) return;
       // An image on the clipboard (Hosein, 14 Dec 2026): Ctrl+V, or Alt+V where the terminal keeps Ctrl+V. Read by
       // koder, written to a private file, its path put at the cursor; Enter then asks what to do with it, as for a drop.
+      if (clipping) {
+        heldKeys.push(Buffer.from(given));
+        return;
+      }
       if (!pasting && search?.searching !== true && !menu?.open && isImagePasteKey(bytes)) {
-        if (clipping) return;
         clipping = true;
         above(`  ${c.dim("reading the image on the clipboard…")}`);
         void pasteClipboardImage().then((got) => {
+          if (!settled) {
+            if ("error" in got) above(`  ${c.amber("!")} ${c.grey(plainText(got.error))}`);
+            else {
+              const before = rl.line.slice(0, rl.cursor);
+              const after = rl.line.slice(rl.cursor);
+              write(`${before && !/\s$/.test(before) ? " " : ""}${quotedPath(got.file)}${after && !/^\s/.test(after) ? " " : ""}`);
+            }
+          }
+        }).finally(() => {
           clipping = false;
-          if (settled) return;
-          if ("error" in got) return above(`  ${c.amber("!")} ${c.grey(plainText(got.error))}`);
-          const before = rl.line.slice(0, rl.cursor);
-          const after = rl.line.slice(rl.cursor);
-          write(`${before && !/\s$/.test(before) ? " " : ""}${quotedPath(got.file)}${after && !/^\s/.test(after) ? " " : ""}`);
+          // What was typed while it was read, now, in order.
+          for (const k of heldKeys.splice(0)) if (!settled) onKeys(k, write);
         });
         return;
       }
-      // Enter while the clipboard is read waits: the message never goes without the image it was pasted for.
-      if (clipping && /^(\r\n?|\n)$/.test(bytes.toString("latin1"))) return;
       // A line feed that ends a CR LF cut across two reads (a paste with no marks) is that Return's, not Ctrl+J (Codex).
       const pairedLf = afterCr && bytes[0] === 0x0a;
       afterCr = bytes.length > 0 && bytes[bytes.length - 1] === 0x0d;
@@ -35584,7 +35596,8 @@ async function readCodeMessage(state, completer, s) {
         }
       }
       search.feed(data, write);
-    });
+    };
+    if (tty && search) /** @type {any} */ (input).route(onKeys);
     /** @type {string[]} */
     const lines = [];
     // The rows each line above took on the screen, in step with `lines` (a pasted one has no prompt of its own).

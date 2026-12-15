@@ -99,6 +99,8 @@ function run(cmd, args, max, ms, signal) {
     const chunks = [];
     let size = 0;
     let done = false;
+    /** @type {NodeJS.Timeout | undefined} */
+    let timer;
     const end = (/** @type {any} */ v) => {
       if (done) return;
       done = true;
@@ -116,7 +118,7 @@ function run(cmd, args, max, ms, signal) {
       try { child.kill(); } catch { /* gone */ }
       end({ error: "stopped" });
     };
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       try { child.kill(); } catch { /* gone */ }
       end({ error: "the clipboard did not answer in time" });
     }, ms);
@@ -162,12 +164,22 @@ export async function pasteClipboardImage(o = {}) {
   const ext = type.split("/")[1] === "jpeg" ? "jpg" : type.split("/")[1];
   const dir = o.dir ?? droppedDir();
   const file = path.join(dir, `clipboard-${new Date().toISOString().replace(/[:.]/g, "-")}-${crypto.randomBytes(4).toString("hex")}.${ext}`);
+  let made = false;
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     // A new file, never one already there; readable by the person alone.
-    fs.writeFileSync(file, bytes, { flag: "wx", mode: 0o600 });
+    const fd = fs.openSync(file, "wx", 0o600);
+    made = true;
+    try {
+      fs.writeFileSync(fd, bytes);
+    } finally {
+      fs.closeSync(fd);
+    }
   } catch (err) {
-    fs.rmSync(file, { force: true });
+    // Only a file this read made is taken away again: never one that was there (Codex).
+    if (made) {
+      try { fs.rmSync(file, { force: true }); } catch { /* left for the three-day clean-up */ }
+    }
     return { error: `the image could not be saved (${String(/** @type {any} */ (err)?.code ?? err)})` };
   }
   return { file, bytes: bytes.length };

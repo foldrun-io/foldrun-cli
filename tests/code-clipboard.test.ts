@@ -140,3 +140,29 @@ for (const [label, key] of [["Ctrl+V", "\x16"], ["Alt+V", "\x1bv"]] as const) {
     }
   });
 }
+
+test("words and Enter typed while the clipboard is read wait for the image: the message goes with it (Codex)", { timeout: 60_000, skip: hasPty ? false : "no pty" }, async () => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  const { s, bodies } = await platform();
+  const helper = JSON.stringify([process.execPath, "-e", `setTimeout(() => process.stdout.write(Buffer.from("${PNG}","hex")), 1200)`]);
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home, { TERM: "xterm-256color", FOLDRUN_CLIPBOARD_CMD: helper, XDG_STATE_HOME: path.join(home, "state") });
+  try {
+    await t.until(/❯ /, 0, 30_000);
+    t.send("\x16");
+    await pause(100);
+    t.send(" what is it");
+    await pause(100);
+    t.send("\r");
+    await pause(500);
+    assert.equal(bodies.length, 0, "nothing sent before the image is on the line");
+    const at = await t.until(/Send it to the model as it is/, 0, 15_000);
+    t.send("\x1b[B\x1b[B\r");
+    await t.until(/Done here\./, at, 20_000);
+    assert.match(userText(bodies[0]), /^"[^"]*clipboard-[^"]+\.png" what is it/);
+    await t.leave();
+  } finally {
+    t.child.kill("SIGKILL");
+    s.close();
+  }
+});

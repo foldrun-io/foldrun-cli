@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const { pathOfWord, pathWords, filesIn, keepDropped } = await import("../src/code-files.mjs");
 const win = { platform: "win32" as const, wsl: false };
@@ -14,7 +15,9 @@ const wsl = { platform: "linux" as const, wsl: true, toWsl: (w: string) => w.rep
 test("Windows: drive paths, quoted or bare, a share, a file: URL, Git Bash's /c/ (when the drive is there)", () => {
   assert.equal(pathOfWord("C:\\Users\\a\\shot.png", false, "C:\\work", win), "C:\\Users\\a\\shot.png");
   assert.equal(pathOfWord("C:/Users/a/shot.png", false, "C:\\work", win), "C:\\Users\\a\\shot.png");
-  assert.equal(pathOfWord("\\\\server\\share\\x.png", false, "C:\\work", win), "\\\\server\\share\\x.png");
+  assert.equal(pathOfWord("\\\\server\\share\\x.png", false, "C:\\work", win), null, "a share only with @: it connects to another computer");
+  assert.equal(pathOfWord("\\\\server\\share\\x.png", true, "C:\\work", win), "\\\\server\\share\\x.png");
+  assert.equal(pathOfWord("file://server/share/x.png", false, "C:\\work", win), null);
   assert.equal(pathOfWord("file:///C:/Users/a%20b/x.png", false, "C:\\work", win), "C:\\Users\\a b\\x.png");
   assert.equal(pathOfWord(".\\shots\\x.png", false, "C:\\work", win), "C:\\work\\shots\\x.png");
   assert.equal(pathOfWord("C:foo.png", false, "C:\\work", win), null, "relative to a drive's folder: not taken");
@@ -48,10 +51,11 @@ test("filesIn finds a file: URL and the copy of a drop keeps its own bytes", () 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "koder-pw-"));
   const f = path.join(root, "a b.png");
   fs.writeFileSync(f, "x");
-  const found = filesIn(`what is this file://${f.split(path.sep).map(encodeURIComponent).join("/")}`, root);
+  const found = filesIn(`what is this ${pathToFileURL(f).href}`, root);
   assert.equal(found.length, 1);
   assert.equal(found[0].real, fs.realpathSync(f));
-  // Two drops of the same name at once are two copies, never one written over the other.
+  // Two drops of the same name at once are two copies, never one written over the other (macOS's folder).
+  if (process.platform === "win32") return;
   const shots = path.join(root, "T/TemporaryItems/NSIRD_screencaptureui_1");
   const shots2 = path.join(root, "T/TemporaryItems/NSIRD_screencaptureui_2");
   fs.mkdirSync(shots, { recursive: true });

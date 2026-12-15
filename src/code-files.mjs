@@ -234,7 +234,9 @@ export function pathOfWord(word, at, dir, o = {}) {
     }
     // A file on this computer, or a share on Windows; never a query or fragment, never an encoded separator.
     if (u.protocol !== "file:" || u.search || u.hash || /%2f|%5c|%00/i.test(u.pathname)) return null;
-    if (u.hostname && u.hostname !== "localhost" && !win) return null;
+    // Another computer's file (a share): only when named with @ — reading it connects to that computer, with this
+    // person's Windows sign-in, and a share that does not answer holds the prompt (Codex).
+    if (u.hostname && u.hostname !== "localhost" && (!win || !at)) return null;
     try {
       const local = fileURLToPath(u, { windows: win });
       if (win) return p.resolve(local);
@@ -245,6 +247,8 @@ export function pathOfWord(word, at, dir, o = {}) {
       return null;
     }
   }
+  // A share likewise only with @ (Codex): a path in text is never a reason to reach another computer.
+  if (UNC.test(word) && !at) return null;
   if (DRIVE.test(word) || UNC.test(word)) {
     if (win) return p.resolve(word);
     return wsl ? (o.toWsl ?? wslPathOf)(word) : null;
@@ -276,10 +280,13 @@ export function pathWords(line, dir, o = {}) {
   const code = [...text.matchAll(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g)].map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
   // @"…", @'…', '…', "…", or a run of non-space characters where "\ " is a space.
   const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
+  // Spans and words both come in order: one pass over the spans (a long paste stays linear, Codex).
+  let span = 0;
   for (const m of text.matchAll(re)) {
     const start = (m.index ?? 0) + m[1].length;
     const end = (m.index ?? 0) + m[0].length;
-    if (code.some(([a, b]) => start < b && end > a)) continue;
+    while (span < code.length && code[span][1] <= start) span++;
+    if (span < code.length && code[span][0] < end) continue;
     const at = m[2] === "@";
     const bare = m[5];
     const windowsLike = bare !== undefined && (DRIVE.test(bare) || UNC.test(bare) || /^\.{1,2}\\|^~\\/.test(bare));
