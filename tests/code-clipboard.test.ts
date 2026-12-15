@@ -15,7 +15,7 @@ const PNG = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890
 const node = (code: string) => ({ cmd: process.execPath, args: ["-e", code] });
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), "koder-clip-"));
 
-test("the keys: Ctrl+V and Alt+V on their own; the hint names Alt+V where the terminal keeps Ctrl+V", () => {
+test("the keys: Ctrl+V and Alt+V on their own; the hint names Alt+V where the terminal keeps Ctrl+V", async () => {
   for (const k of ["\x16", "\x1bv", "\x1bV"]) assert.equal(isImagePasteKey(k), true);
   for (const k of ["v", "\x16a", "\x1b", "\x1b[200~\x16\x1b[201~"]) assert.equal(isImagePasteKey(k), false);
   assert.equal(imagePasteKeyName("win32", false), "Alt+V");
@@ -23,6 +23,9 @@ test("the keys: Ctrl+V and Alt+V on their own; the hint names Alt+V where the te
   assert.equal(imagePasteKeyName("darwin", false), "Ctrl+V");
   assert.equal(quotedPath("C:\\Users\\a b\\x.png"), '"C:\\Users\\a b\\x.png"');
   assert.equal(quotedPath('/a/"b".png'), `'/a/"b".png'`);
+  assert.match(quotedPath(`/a/"b'\nc.png`), /^file:\/\//, "neither quote holds it: a file: link");
+  const { pathWords } = await import("../src/code-files.mjs");
+  if (process.platform !== "win32") assert.equal(pathWords(quotedPath(`/a/"b'\nc.png`), "/")[0]?.file, `/a/"b'\nc.png`, "read back whole");
 });
 
 test("each system's reader, and why there is none", () => {
@@ -54,6 +57,7 @@ test("an image is saved to a new private file; text, nothing, too much, too slow
   assert.ok("file" in b64, "base64 from osascript decoded");
   assert.match((await pasteClipboardImage({ dir: d, reader: node(`process.stdout.write("hello")`) }) as any).error, /not an image/);
   assert.match((await pasteClipboardImage({ dir: d, reader: node(`process.exit(3)`) }) as any).error, /no image/);
+  assert.match((await pasteClipboardImage({ dir: d, reader: node(`process.stdout.write(Buffer.from("${PNG}","hex").subarray(0, 20), () => process.kill(process.pid, "SIGKILL"))`) }) as any).error, /could not be read/, "half an image from a killed helper");
   assert.match((await pasteClipboardImage({ dir: d, max: 10, reader: node(`process.stdout.write(Buffer.from("${PNG}","hex"))`) }) as any).error, /larger/);
   assert.match((await pasteClipboardImage({ dir: d, ms: 200, reader: node(`setTimeout(()=>{},5000)`) }) as any).error, /in time/);
   assert.match((await pasteClipboardImage({ dir: d, reader: { cmd: "koder-no-such-helper", args: [] } }) as any).error, /not found/);

@@ -12,6 +12,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { droppedDir, imageType, isWsl, FILE_BYTES_MAX } from "./code-files.mjs";
 
 /** How long one read of the clipboard may take. */
@@ -158,7 +159,8 @@ export async function pasteClipboardImage(o = {}) {
   const got = await run(reader.cmd, args, reader.decode ? Math.ceil(max / 3) * 4 + 16 : max, ms, o.signal);
   if ("error" in got) return got;
   const bytes = reader.decode ? Buffer.from(got.out.toString("latin1").trim(), "base64") : got.out;
-  if (!bytes.length || (got.code !== 0 && got.code !== null)) return { error: "there is no image on the clipboard" };
+  // Exit 0 only: a helper ended by a signal may have written half an image (Codex).
+  if (!bytes.length || got.code !== 0) return { error: got.code === 0 || got.code === 3 || got.code === 1 ? "there is no image on the clipboard" : "the clipboard could not be read" };
   const type = imageType(bytes);
   if (!type) return { error: "what is on the clipboard is not an image koder reads (PNG, JPEG, GIF, WebP)" };
   const ext = type.split("/")[1] === "jpeg" ? "jpg" : type.split("/")[1];
@@ -185,7 +187,13 @@ export async function pasteClipboardImage(o = {}) {
   return { file, bytes: bytes.length };
 }
 
-/** The path as it goes on the line: quoted so its spaces and backslashes stay one path. @param {string} file */
+/**
+ * The path as it goes on the line: quoted so its spaces and backslashes stay one path; as a file: link when neither
+ * quote can hold it or it has a control character (a line break would be a key to the line reader) (Codex).
+ * @param {string} file
+ */
 export function quotedPath(file) {
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(file) || (file.includes('"') && file.includes("'"))) return pathToFileURL(file).href;
   return file.includes('"') ? `'${file}'` : `"${file}"`;
 }

@@ -275,7 +275,7 @@ function pathOf(word, at, dir, o) {
     const drive = `${word[1].toUpperCase()}:\\`;
     if (fs.existsSync(drive)) return p.resolve(drive, word.slice(3));
   }
-  if (/^~[/\\]/.test(word) && (word[1] === "/" || win)) return p.resolve(os.homedir(), word.slice(2));
+  if (/^~[/\\]/.test(word) && (word[1] === "/" || win)) return p.resolve(os.homedir(), word.slice(2).replace(/^[\\/]+/, ""));
   // `//host/x.png` is a link without its scheme, not a file.
   if (word.startsWith("//")) return null;
   const looks = /^(\/|\.{1,2}\/)/.test(word) || (win && /^\.{1,2}\\/.test(word));
