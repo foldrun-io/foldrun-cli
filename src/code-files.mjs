@@ -3,9 +3,12 @@
 // read into text on foldrun's servers, so the model is sent words, not the
 // file. Text files are left alone: the agent reads those itself.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 /** @typedef {"image" | "audio" | "video" | "document"} FileKind */
 
@@ -62,8 +65,9 @@ export function keepDropped(text, dir = droppedDir()) {
       const st = fs.statSync(orig);
       if (!st.isFile() || st.size > DROP_BYTES_MAX) continue;
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const to = path.join(dir, `${Date.now()}-${path.basename(orig).replace(/[^\w.\- ]/g, "_")}`);
-      fs.copyFileSync(orig, to);
+      // A name no other drop can have, and never written over: two drops in the same millisecond keep their own bytes.
+      const to = path.join(dir, `${Date.now()}-${crypto.randomBytes(4).toString("hex")}-${path.basename(orig).replace(/[^\w.\- ]/g, "_")}`);
+      fs.copyFileSync(orig, to, fs.constants.COPYFILE_EXCL);
       keptCopies.set(orig, to);
       made.push(to);
     } catch {
@@ -129,20 +133,14 @@ export function goneIn(line, dir) {
   /** @type {Array<{ raw: string, file: string, shot: boolean }>} */
   const out = [];
   const seen = new Set();
-  const prose = String(line).replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/`[^`\n]*`/g, " ");
-  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
-  for (const m of prose.matchAll(re)) {
-    const at = m[2] === "@";
-    const word = m[3] ?? m[4] ?? (m[5] ?? "").replace(/\\ /g, " ");
-    // `//host/x.png` is a link without its scheme, not a file.
-    if (!word || word.startsWith("//") || (!at && !/^(\/|~\/|\.{1,2}\/)/.test(word)) || !fileKindOf(word)) continue;
-    const file = path.resolve(dir, word.startsWith("~/") ? path.join(os.homedir(), word.slice(2)) : word);
-    if (seen.has(file) || keptCopyOf(file)) continue;
-    seen.add(file);
+  for (const w of pathWords(line, dir)) {
+    if (!fileKindOf(w.file)) continue;
+    if (seen.has(w.file) || keptCopyOf(w.file)) continue;
+    seen.add(w.file);
     try {
-      fs.statSync(file);
+      fs.statSync(w.file);
     } catch (err) {
-      if (/** @type {any} */ (err)?.code === "ENOENT") out.push({ raw: word, file, shot: /\/TemporaryItems\/NSIRD_screencaptureui_/.test(file) });
+      if (/** @type {any} */ (err)?.code === "ENOENT") out.push({ raw: w.word, file: w.file, shot: /\/TemporaryItems\/NSIRD_screencaptureui_/.test(w.file) });
     }
   }
   return out;
@@ -191,6 +189,109 @@ export function filesAndGone(line, dir) {
   return { found, gone: goneIn(line, dir) };
 }
 
+/** Whether this is Linux under WSL, where a Windows path dropped in the terminal names a file under /mnt. */
+export function isWsl(env = process.env, release = os.release()) {
+  return process.platform === "linux" && (Boolean(env.WSL_DISTRO_NAME) || /microsoft/i.test(release));
+}
+
+/** @type {Map<string, string | null>} */
+const wslPaths = new Map();
+/** A Windows path as WSL names it (`wslpath -u`), or null. @param {string} win */
+function wslPathOf(win) {
+  if (!wslPaths.has(win)) {
+    const r = spawnSync("wslpath", ["-u", win], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
+    const got = r.status === 0 ? String(r.stdout).trim() : "";
+    wslPaths.set(win, got.startsWith("/") ? got : null);
+  }
+  return wslPaths.get(win) ?? null;
+}
+
+/** A Windows drive path, C:\… or C:/… (never C:foo, which is relative to that drive's folder). */
+const DRIVE = /^[A-Za-z]:[\\/]/;
+/** A Windows share, \\server\share\… (a server and a share both). */
+const UNC = /^\\\\[^\\/\s]+\\[^\\/\s]+/;
+
+/**
+ * Where a word of a message points, as this computer names it, or null when it is not a path here. Bare words count
+ * only when they look like a path (dropped or pasted, not prose); `@` takes any. Forms: POSIX (/…, ~/…, ./…, ../…),
+ * Windows (C:\…, C:/…, \\server\share\…, .\…, ~\…), file: URLs, Git Bash's /c/… on Windows, and a Windows path
+ * under WSL (wslpath). Every terminal drops one of these: Terminal and iTerm a POSIX path with \ before spaces, GNOME
+ * a quoted one or a file: URL, Windows Terminal and conhost a Windows path, quoted when it has a space.
+ * @param {string} word @param {boolean} at @param {string} dir
+ * @param {{ platform?: NodeJS.Platform, wsl?: boolean, toWsl?: (w: string) => string | null }} [o]
+ */
+export function pathOfWord(word, at, dir, o = {}) {
+  const platform = o.platform ?? process.platform;
+  const win = platform === "win32";
+  const wsl = o.wsl ?? isWsl();
+  const p = win ? path.win32 : path.posix;
+  if (/^file:/i.test(word)) {
+    let u;
+    try {
+      u = new URL(word);
+    } catch {
+      return null;
+    }
+    // A file on this computer, or a share on Windows; never a query or fragment, never an encoded separator.
+    if (u.protocol !== "file:" || u.search || u.hash || /%2f|%5c|%00/i.test(u.pathname)) return null;
+    if (u.hostname && u.hostname !== "localhost" && !win) return null;
+    try {
+      const local = fileURLToPath(u, { windows: win });
+      if (win) return p.resolve(local);
+      // file:///C:/… read the POSIX way is /C:/…: a Windows file, which only WSL can reach.
+      if (/^\/[A-Za-z]:\//.test(local)) return wsl ? (o.toWsl ?? wslPathOf)(local.slice(1)) : null;
+      return p.resolve(local);
+    } catch {
+      return null;
+    }
+  }
+  if (DRIVE.test(word) || UNC.test(word)) {
+    if (win) return p.resolve(word);
+    return wsl ? (o.toWsl ?? wslPathOf)(word) : null;
+  }
+  // Git Bash (mintty) names C:\Users as /c/Users; Node on Windows does not.
+  if (win && /^\/[A-Za-z]\//.test(word)) {
+    const drive = `${word[1].toUpperCase()}:\\`;
+    if (fs.existsSync(drive)) return p.resolve(drive, word.slice(3));
+  }
+  if (/^~[/\\]/.test(word) && (word[1] === "/" || win)) return p.resolve(os.homedir(), word.slice(2));
+  // `//host/x.png` is a link without its scheme, not a file.
+  if (word.startsWith("//")) return null;
+  const looks = /^(\/|\.{1,2}\/)/.test(word) || (win && /^\.{1,2}\\/.test(word));
+  if (!at && !looks) return null;
+  return p.resolve(dir, word);
+}
+
+/**
+ * Every word of a message that names a path here, in order (FOL-268), with where it is in the line. Code in
+ * backquotes is an example, not a file to send: left out (Codex). `@` before a word takes it as a path whatever it
+ * looks like. Quoted ('…', "…") or bare, where "\ " is a space — except in a Windows path, whose \ is its own.
+ * @param {string} line @param {string} dir
+ * @returns {Array<{ raw: string, word: string, at: boolean, file: string, start: number, end: number }>}
+ */
+export function pathWords(line, dir, o = {}) {
+  const text = String(line);
+  const out = [];
+  /** @type {Array<[number, number]>} */
+  const code = [...text.matchAll(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g)].map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  // @"…", @'…', '…', "…", or a run of non-space characters where "\ " is a space.
+  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
+  for (const m of text.matchAll(re)) {
+    const start = (m.index ?? 0) + m[1].length;
+    const end = (m.index ?? 0) + m[0].length;
+    if (code.some(([a, b]) => start < b && end > a)) continue;
+    const at = m[2] === "@";
+    const bare = m[5];
+    const windowsLike = bare !== undefined && (DRIVE.test(bare) || UNC.test(bare) || /^\.{1,2}\\|^~\\/.test(bare));
+    const word = m[3] ?? m[4] ?? (windowsLike ? bare : (bare ?? "").replace(/\\ /g, " "));
+    if (!word) continue;
+    const file = pathOfWord(word, at, dir, o);
+    if (!file) continue;
+    out.push({ raw: `${m[2]}${m[3] !== undefined ? `"${m[3]}"` : m[4] !== undefined ? `'${m[4]}'` : m[5]}`, word, at, file, start, end });
+  }
+  return out;
+}
+
 /** @typedef {{ raw: string, file: string, real: string, link: boolean, inside: boolean, id: string, kind: FileKind, bytes: number, typed: boolean }} FoundFile */
 
 /** At most this many files are taken from one message. */
@@ -220,18 +321,11 @@ export function filesIn(line, dir) {
   /** @type {Array<FoundFile>} */
   const out = [];
   const seen = new Set();
-  // @"…", @'…', '…', "…", or a run of non-space characters where "\ " is a space.
-  const re = /(^|\s)(@?)(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\ |\u202f|[^\s])+))/g;
-  for (const m of line.matchAll(re)) {
-    const at = m[2] === "@";
-    const quoted = m[3] ?? m[4];
-    const word = quoted ?? (m[5] ?? "").replace(/\\ /g, " ");
-    if (!word) continue;
-    // A bare word counts only when it looks like a path: it was dropped or pasted, not typed as prose.
-    if (!at && !/^(\/|~\/|\.{1,2}\/)/.test(word)) continue;
-    const kind = fileKindOf(word);
+  for (const w of pathWords(line, dir)) {
+    const at = w.at;
+    const kind = fileKindOf(w.file);
     if (!kind) continue;
-    let file = path.resolve(dir, word.startsWith("~/") ? path.join(os.homedir(), word.slice(2)) : word);
+    let file = w.file;
     // Dropped from a folder macOS empties at once: the copy made when it arrived.
     file = keptCopyOf(file) ?? file;
     let st;
@@ -256,7 +350,7 @@ export function filesIn(line, dir) {
     const inside = rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
     // A hidden file or folder (.env.pdf, .secrets/x.pdf) is always asked about, whatever was kept (Codex).
     const hidden = rel.split(path.sep).some((part) => part.startsWith("."));
-    out.push({ raw: `${m[2]}${m[3] !== undefined ? `"${m[3]}"` : m[4] !== undefined ? `'${m[4]}'` : m[5]}`, file, real, link, inside, id: fileIdentity(st), kind, bytes: st.size, typed: at && inside && !link && !hidden });
+    out.push({ raw: w.raw, file, real, link, inside, id: fileIdentity(st), kind, bytes: st.size, typed: at && inside && !link && !hidden });
     if (out.length >= FILES_MAX) break;
   }
   return out;

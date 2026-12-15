@@ -170,6 +170,7 @@ export const CODE_TIPS = [
   "\\ at the end of a line goes on to the next; a paste of many lines is one message",
   "↑ ↓         what you typed before, in this folder and others",
   "Ctrl-R      search what you typed before (Ctrl-R again: older; Enter: put it on the line)",
+  "Ctrl-V      paste an image from the clipboard (Alt-V on Windows and WSL, where the terminal keeps Ctrl-V); a file dropped on the terminal, or its path pasted, works too",
   "typing while a turn runs: the line under \"working\" shows it; Enter or Tab queues it to be sent when the turn has finished (/queue); a /command is never sent: it runs beside the turn (/status, /help …), or after it when it changes the session; / and @ open the same lists as the prompt",
 ];
 
@@ -1638,6 +1639,31 @@ export function validConversation(list) {
  * too big on its own leaves nothing.
  * @param {Array<{ role: string, content: Array<Record<string, unknown>> }>} list
  */
+/**
+ * Pasted bytes as text only (Codex, 15 Dec 2026): inside the terminal's paste marks a control byte is never a key —
+ * Ctrl+D (end), Ctrl+C, Ctrl+V, DEL (Backspace) and the like are dropped before the line reader sees them, so a paste
+ * can never close or interrupt the prompt. Tab, line feed and return stay; so do the paste marks themselves and every
+ * byte of a UTF-8 character. Returns the same buffer when nothing was dropped.
+ * @param {Buffer} buf
+ */
+export function withoutPasteControls(buf) {
+  /** @type {number[] | null} */
+  let out = null;
+  for (let i = 0; i < buf.length; i++) {
+    const b = buf[i];
+    // A paste mark, \x1b[200~ or \x1b[201~, is kept whole.
+    if (b === 0x1b && buf[i + 1] === 0x5b && buf[i + 2] === 0x32 && buf[i + 3] === 0x30 && (buf[i + 4] === 0x30 || buf[i + 4] === 0x31) && buf[i + 5] === 0x7e) {
+      if (out) out.push(...buf.subarray(i, i + 6));
+      i += 5;
+      continue;
+    }
+    const drop = (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d) || b === 0x7f;
+    if (drop && !out) out = [...buf.subarray(0, i)];
+    else if (!drop && out) out.push(b);
+  }
+  return out ? Buffer.from(out) : buf;
+}
+
 /**
  * The conversation a local turn leaves (`foldrun code --local`). Finished:
  * what came before and the whole turn. Not finished: what came before, the

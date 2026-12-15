@@ -16,6 +16,7 @@ import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLoc
 import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
+import { pasteClipboardImage, isImagePasteKey, quotedPath } from "./code-clipboard.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
 import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
@@ -34,7 +35,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
-import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
+import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
@@ -13503,7 +13504,8 @@ async function filesForTurn(s, line, dir) {
     // As it is: an image of a size a model takes — sent with the message on this computer; in the cloud, one
     // inside the folder, which the cloud agent has a copy of and looks at with Read (Codex).
     // A gitignored file is not in the cloud's copy (Codex).
-    const inCloudCopy = () => f.inside && !f.link && spawnSync("git", ["-C", dir, "check-ignore", "-q", "--", f.real], { stdio: "ignore" }).status !== 0;
+    // Exit 1 is git's "not ignored"; an error (128, no git) is no basis for saying the cloud has it (Codex).
+    const inCloudCopy = () => f.inside && !f.link && spawnSync("git", ["-C", dir, "check-ignore", "-q", "--", f.real], { stdio: "ignore" }).status === 1;
     const canShow = f.kind === "image" && f.bytes <= IMAGE_BYTES_MAX && (s.mode === "local" || inCloudCopy());
     /** @type {Buffer | null} */
     let head = null;
@@ -35528,10 +35530,34 @@ async function readCodeMessage(state, completer, s) {
     const watching = s && !s.shared ? watchMessages(s, above, { onDue }) : undefined;
     /** The last read ended in a Return: a line feed first in the next is its CR LF pair (Codex). */
     let afterCr = false;
-    if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ data, /** @type {(t: string) => void} */ write) => {
+    /** The clipboard is being read for an image (Ctrl+V / Alt+V): Enter waits for it, a second press is one read. */
+    let clipping = false;
+    if (tty && search) /** @type {any} */ (input).route((/** @type {Buffer} */ raw, /** @type {(t: string) => void} */ write) => {
       // Option+Enter, Shift+Enter, Ctrl+J (FOL-746): a new line, as a \ typed at the end and Enter do — the line
       // goes on below on a "…" line, and Enter there sends the whole message. Not inside a paste or a search.
-      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+      const given = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), "utf8");
+      // Inside a paste no byte is a key: a Ctrl+D or Ctrl+C in pasted text never closes or stops the prompt (Codex).
+      const bytes = pasting || given.includes("\x1b[200~") ? withoutPasteControls(given) : given;
+      const data = bytes === given ? raw : bytes;
+      if (!bytes.length) return;
+      // An image on the clipboard (Hosein, 14 Dec 2026): Ctrl+V, or Alt+V where the terminal keeps Ctrl+V. Read by
+      // koder, written to a private file, its path put at the cursor; Enter then asks what to do with it, as for a drop.
+      if (!pasting && search?.searching !== true && !menu?.open && isImagePasteKey(bytes)) {
+        if (clipping) return;
+        clipping = true;
+        above(`  ${c.dim("reading the image on the clipboard…")}`);
+        void pasteClipboardImage().then((got) => {
+          clipping = false;
+          if (settled) return;
+          if ("error" in got) return above(`  ${c.amber("!")} ${c.grey(plainText(got.error))}`);
+          const before = rl.line.slice(0, rl.cursor);
+          const after = rl.line.slice(rl.cursor);
+          write(`${before && !/\s$/.test(before) ? " " : ""}${quotedPath(got.file)}${after && !/^\s/.test(after) ? " " : ""}`);
+        });
+        return;
+      }
+      // Enter while the clipboard is read waits: the message never goes without the image it was pasted for.
+      if (clipping && /^(\r\n?|\n)$/.test(bytes.toString("latin1"))) return;
       // A line feed that ends a CR LF cut across two reads (a paste with no marks) is that Return's, not Ctrl+J (Codex).
       const pairedLf = afterCr && bytes[0] === 0x0a;
       afterCr = bytes.length > 0 && bytes[bytes.length - 1] === 0x0d;
