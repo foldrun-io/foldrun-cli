@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [62.0.0] — 2026-12-16
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 58.0.0, a new major. (45a6ff8)
+
+### deps
+
+- @foldrun/core 58.0.0 ([45a6ff8](https://github.com/foldrun-io/foldrun-cli/commit/45a6ff8))
+
 ## [61.3.0] — 2026-12-16
 
 - feat(approve): decide a gate's opening by its id (FOL-793) (#785) ([6fc1eec](https://github.com/foldrun-io/foldrun-cli/commit/6fc1eec))
