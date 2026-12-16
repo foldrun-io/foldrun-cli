@@ -7842,7 +7842,8 @@ async function loginNow(/** @type {any} */ flags) {
   const post = (/** @type {string} */ p, /** @type {RequestInit} */ init) => remoteFetch(url, p, init);
   // Loaded only to sign in (Codex): every other command, `foldrun code` too, keeps its startup modules.
   const oauthLogin = await import("./oauth-login.mjs");
-  if (await oauthLogin.offered(post)) {
+  // Asked only when it could be used (Codex): with no terminal to show it in, the code page below at once.
+  if (process.stdout.isTTY && (await oauthLogin.offered(post))) {
     const done = await loginWithBrowser(oauthLogin, url, flags, wanted, post);
     if (done !== null) return done;
   }

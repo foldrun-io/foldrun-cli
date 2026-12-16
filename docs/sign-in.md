@@ -6,7 +6,7 @@ page and revocable there like any other.
 
 | | API key | Sign-in |
 |---|---|---|
-| How | make a key (API keys page, or `foldrun keys create`) and paste it in | approve the app in your browser, once |
+| How | make a key on the API keys page, or with the CLI: `foldrun keys create <label>` for the CLI, `foldrun keys create <label> --gateway` for Claude Desktop (a key that calls the models); paste it in | approve the app in your browser, once |
 | CLI | `foldrun login --token <key>` | `foldrun login` |
 | Claude Desktop | Credential kind **Static API key** | Credential kind **Interactive sign-in** |
 | The key | the one you made; lives as long as you set | made by the sign-in, labelled with the app: `cli · <machine>` or `Claude Desktop` |
