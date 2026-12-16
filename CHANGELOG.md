@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [61.2.0] — 2026-12-16
+
+- feat(api): the CLI speaks API 2026-12-14 and reads every change since 2026-10-01 (#783) ([1986f34](https://github.com/foldrun-io/foldrun-cli/commit/1986f34))
+
 ## [61.1.2] — 2026-12-16
 
 ### docs
