@@ -95,7 +95,7 @@ pages that needed OCR is 10 × 0.1 + 2 × 0.3 = 1.6 credits. The answer's
 
 Free: a read that fails, one cut off before it finished, and the same file
 again (`cached: true`, nothing is read). An agent's `extract_text`, a run's
-inputs and `foldrun_extract` on `/v1/messages` are charged the same way, to
+inputs and `file_extract` on `/v1/messages` are charged the same way, to
 the run or the key that asked. So are images and PDFs sent inside a
 `/v1/messages` call and read for the model on the way in (a key set to
 `media: text`, since 16 Dec 2026; free until then), to the key's own job as

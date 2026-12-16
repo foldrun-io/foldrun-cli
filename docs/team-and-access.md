@@ -34,6 +34,11 @@ one permission, `instructions:write`, held by admins and the owner:
   rest of `library/`: creating, writing or deleting one, installing from the
   gallery, and moving a project's file to shared.
 
+The library is every project's, so *reading* it (`GET /v1/library/<kind>`, its
+history and the gallery) also takes a key, app or member with every project: one
+limited to some projects gets a `403`. Mint an account-wide key (or approve an
+app for all projects) to read it.
+
 An editor still writes everything else in a project: its agents, flows,
 skills, knowledge and files. A refused call is a `403` that says admin is
 needed; the dashboard hides or greys out the controls.
