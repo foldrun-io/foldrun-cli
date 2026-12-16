@@ -15253,11 +15253,11 @@ async function uploadToStorage(url, token, ws, rel, bytes) {
   // A platform older than presigned uploads answers 404 here: it
   // takes the bytes itself, the way one with no bucket does.
   if (!ask.ok && ask.status !== 404) throw new HttpError(await said(ask), ask.status, {});
-  const { url: direct } = /** @type {{ url?: string | null }} */ (ask.ok ? await ask.json() : { url: null });
+  const { url: direct, uploadId } = /** @type {{ url?: string | null, uploadId?: string }} */ (ask.ok ? await ask.json() : { url: null });
   if (direct) {
     const put = await fetch(direct, { method: "PUT", body: bytes, signal: AbortSignal.timeout(Math.max(120, bytes.length / 200_000) * 1000) });
     if (!put.ok) throw new Error(`the storage service refused it (${put.status})`);
-    const done = await remoteFetch(url, base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: rel, sha, size: bytes.length }) }, { token });
+    const done = await remoteFetch(url, base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: rel, sha, size: bytes.length, uploadId }) }, { token });
     if (!done.ok) throw new HttpError(await said(done), done.status, {});
   } else {
     const put = await remoteFetch(url, `${base}?path=${encodeURIComponent(rel)}`, { method: "PUT", body: bytes, headers: { "content-type": "application/octet-stream" } }, { token });
