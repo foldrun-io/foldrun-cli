@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [68.1.0] — 2026-12-16
+
+### New in the public API
+
+- `foldrun library skills ls`
+- the `--source` flag
+- the `--title` flag
+
+- feat(skills): foldrun library skills — the Skills API from the CLI (S1) (#815) ([bedcb6c](https://github.com/foldrun-io/foldrun-cli/commit/bedcb6c))
+
 ## [68.0.0] — 2026-12-16
 
 ### Breaking changes
