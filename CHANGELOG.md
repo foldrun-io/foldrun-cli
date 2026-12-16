@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [67.1.0] — 2026-12-16
+
+- feat(tools): file_extract obeys the same limits as foldrun_extract (anthropic-tools T5) (#806) ([c98f246](https://github.com/foldrun-io/foldrun-cli/commit/c98f246))
+
+### deps
+
+- @foldrun/core 64.1.0 ([6ccb690](https://github.com/foldrun-io/foldrun-cli/commit/6ccb690))
+
 ## [67.0.0] — 2026-12-16
 
 ### Breaking changes
