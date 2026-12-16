@@ -1,0 +1,79 @@
+// `foldrun login` signing in the way Claude Code signs in to Claude (16 Dec 2026): PKCE, the browser back to a
+// loopback address here, or the dashboard's code to paste (src/oauth-login.mjs).
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { CLIENT_ID, pkcePair, authorizeUrl, parsePasted, loopback, exchange, offered } from "../src/oauth-login.mjs";
+
+test("PKCE: a 43-character verifier and its S256 challenge, a fresh state each time", () => {
+  const a = pkcePair();
+  const b = pkcePair();
+  assert.match(a.verifier, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(a.challenge, crypto.createHash("sha256").update(a.verifier).digest("base64url"));
+  assert.notEqual(a.state, b.state);
+});
+
+test("the authorize address has Claude Code's parameters, on the platform asked", () => {
+  const u = new URL(authorizeUrl("https://api.foldrun.io", { redirectUri: "http://localhost:5/callback", challenge: "c".repeat(43), state: "s", hostname: "my laptop!" }));
+  assert.equal(`${u.origin}${u.pathname}`, "https://api.foldrun.io/v1/signin/authorize");
+  assert.equal(u.searchParams.get("client_id"), CLIENT_ID);
+  assert.equal(u.searchParams.get("response_type"), "code");
+  assert.equal(u.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(u.searchParams.get("redirect_uri"), "http://localhost:5/callback");
+  assert.equal(u.searchParams.get("hostname"), "mylaptop");
+  // The same client id as the platform's (foldrun-web server/oauth-sign-in.ts), and no brand's name in it.
+  assert.match(CLIENT_ID, /^[0-9a-f-]{36}$/);
+});
+
+test("a pasted code: code#state as the page shows it, or the code alone; another sign-in's state is refused", () => {
+  const code = "a".repeat(48);
+  assert.equal(parsePasted(`  ${code}#st \n`, "st"), code);
+  assert.equal(parsePasted(code, "st"), code);
+  assert.equal(parsePasted(`${code}#other`, "st"), null);
+  assert.equal(parsePasted("", "st"), null);
+  assert.equal(parsePasted("not a code!", "st"), null);
+});
+
+test("the loopback takes this sign-in's answer once; a wrong state does not end it", async () => {
+  const l = await loopback("st");
+  try {
+    assert.match(l.url, /^http:\/\/localhost:\d+\/callback$/);
+    const at = l.url.replace("localhost", "127.0.0.1");
+    assert.equal((await fetch(`${at}?code=x&state=wrong`)).status, 400);
+    assert.equal((await fetch(`${at}?code=thecode&state=st`)).status, 200);
+    assert.equal(await l.code, "thecode");
+    assert.equal((await fetch(`${at}?code=again&state=st`)).status, 400);
+  } finally {
+    l.close();
+  }
+});
+
+test("the loopback says a denial as one", async () => {
+  const l = await loopback("st");
+  try {
+    await fetch(`${l.url.replace("localhost", "127.0.0.1")}?error=access_denied&state=st`);
+    await assert.rejects(l.code, /denied/);
+  } finally {
+    l.close();
+  }
+});
+
+test("the token call is Claude Code's JSON, and its answer is a sign-in to store", async () => {
+  /** @type {any} */ let sent;
+  const post = async (/** @type {string} */ p, /** @type {any} */ init) => {
+    sent = { p, ...init, body: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ access_token: "fr_key", token_type: "Bearer", email: "ana@x.test", account: { email_address: "ana@x.test", team: "acme", role: "admin" } }), { status: 200 });
+  };
+  const got = await exchange(post, { code: "c", verifier: "v", redirectUri: "http://localhost:5/callback", state: "s" });
+  assert.deepEqual(got, { token: "fr_key", email: "ana@x.test", account: "acme", role: "admin" });
+  assert.equal(sent.p, "/v1/signin/token");
+  assert.deepEqual(sent.body, { grant_type: "authorization_code", code: "c", redirect_uri: "http://localhost:5/callback", client_id: CLIENT_ID, code_verifier: "v", state: "s" });
+  const refused = async () => new Response(JSON.stringify({ error: "invalid_grant", error_description: "spent" }), { status: 400 });
+  await assert.rejects(exchange(refused, { code: "c", verifier: "v", redirectUri: "r", state: "s" }), /spent/);
+});
+
+test("an older platform without the sign-in is told apart (404), and the code page is used", async () => {
+  assert.equal(await offered(async () => new Response("{}", { status: 404 })), false);
+  assert.equal(await offered(async () => new Response(JSON.stringify({ error: "invalid_request" }), { status: 400 })), true);
+  assert.equal(await offered(async () => { throw new Error("down"); }), false);
+});
