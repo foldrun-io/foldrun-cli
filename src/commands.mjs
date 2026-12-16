@@ -778,20 +778,24 @@ function skillsInCodingToolsOnly(workspace, note) {
     } catch { /* absent or unreadable */ }
     for (const entry of entries) {
       const full = path.join(workspace, root, entry);
-      let st;
-      try { st = fs.lstatSync(full); } catch { continue; }
-      if (st.isSymbolicLink()) {
-        let real = null;
-        try { real = fs.realpathSync(full); } catch { /* dangling */ }
-        if (real && (real + path.sep).startsWith(ownReal + path.sep)) continue;
-      }
+      // A link to the project's own skills/ (the entry, or the whole folder)
+      // is the shared copy, not a skill kept only here.
+      /** @type {string | null} */
+      let real = null;
+      try { real = fs.realpathSync(full); } catch { continue; }
+      if ((real + path.sep).startsWith(ownReal + path.sep)) continue;
       let isDir = false;
       try { isDir = fs.statSync(full).isDirectory(); } catch { continue; }
       const name = isDir ? entry : entry.endsWith(".md") ? entry.slice(0, -3) : null;
       if (!name || (isDir && !fs.existsSync(path.join(full, "SKILL.md")))) continue;
+      const file = isDir ? `${root}/${entry}/SKILL.md` : `${root}/${entry}`;
+      // Kept for coding tools on purpose: the file's own ignore line says so.
+      let text = "";
+      try { text = fs.readFileSync(path.join(workspace, file), "utf8"); } catch { /* unreadable */ }
+      if (/foldrun-ignore-file\s+skill\/config\s*:/.test(text)) continue;
       note(
         "warn",
-        `${root}/${entry}`,
+        file,
         isDir
           ? `is for coding tools; foldrun runs do not load or deploy it — move it to skills/${name}/ (and link ${root}/${name} to ../../skills/${name} if Claude Code or Codex should still see it)`
           : `is for coding tools; foldrun runs do not load or deploy it — move it to skills/${name}/SKILL.md (and link ${root}/${name} to ../../skills/${name} if Claude Code or Codex should still see it)`,

@@ -36,7 +36,7 @@ test("check warns for a skill only in a coding tool's folder, not for a link bac
   try {
     const r = foldrun("check", ws, "--local");
     const out = r.stdout + r.stderr;
-    assert.match(out, /\.agents\/skills\/hidden.*foldrun runs do not load or deploy it — move it to skills\/hidden\//);
+    assert.match(out, /\.agents\/skills\/hidden\/SKILL\.md.*foldrun runs do not load or deploy it — move it to skills\/hidden\//);
     assert.match(out, /\.claude\/skills\/flat\.md.*move it to skills\/flat\/SKILL\.md/);
     assert.doesNotMatch(out, /\.claude\/skills\/shared/, "a link to skills/ is the shared copy");
     assert.match(out, /skills: \[hidden\] — no skill of that name/, "a skills: name found only in .agents/skills is not in scope");
@@ -45,6 +45,26 @@ test("check warns for a skill only in a coding tool's folder, not for a link bac
     const rules = JSON.parse(foldrun("check", ws, "--local", "--json").stdout || "{}");
     const mine = (rules.problems ?? rules.findings ?? []).filter((p: { where?: string; file?: string }) => /^\.(agents|claude)\/skills\/(hidden|flat)/.test(p.where ?? p.file ?? ""));
     assert.ok(mine.length === 2 && mine.every((p: { rule: string }) => p.rule === "skill/config"), JSON.stringify(mine));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a whole skills folder linked to skills/, or an ignore line, says nothing (Codex review)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-skf-"));
+  const ws = path.join(root, "desk");
+  const w = (rel: string, body: string) => {
+    fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+    fs.writeFileSync(path.join(ws, rel), body);
+  };
+  w("agents/lead/agent.md", "---\nname: lead\ndescription: leads\n---\n\nWork.\n");
+  w("skills/shared/SKILL.md", SKILL("shared"));
+  fs.mkdirSync(path.join(ws, ".claude"), { recursive: true });
+  fs.symlinkSync("../skills", path.join(ws, ".claude/skills"));
+  w(".agents/skills/local-only/SKILL.md", "<!-- foldrun-ignore-file skill/config: Codex only -->\n" + SKILL("local-only"));
+  try {
+    const out = foldrun("check", ws, "--local").stdout;
+    assert.doesNotMatch(out, /\.claude\/skills\/shared|local-only/, out);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
