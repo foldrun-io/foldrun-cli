@@ -30,7 +30,7 @@ import { serve, at, cli, raw, failing, stream } from "./fake-platform.ts";
 const sha = (t: string) => createHash("sha256").update(t, "utf8").digest("hex");
 const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
-const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
+const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", KODER_SITE: "", NO_COLOR: "1" };
 const run = (cwd: string, args: string[], input?: string) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd, env: ENV, input });
 const writes = (s: { seen: { method: string; url: string; body: string }[] }) =>
   s.seen.filter((x) => x.method !== "GET").map((x) => ({ method: x.method, url: x.url, body: x.body ? JSON.parse(x.body) : null }));
@@ -1054,4 +1054,105 @@ test("flow set: a bare number that was another line before 14 Dec is refused wit
   assert.equal(same.status, 0, same.stdout + same.stderr);
   assert.match(same.stdout, /nothing to change/);
   assert.equal(flowOf(ws), wrapped);
+});
+
+test("check --schema reads the public route anonymously and prints the platform's JSON Schema", async (t) => {
+  const { run: command } = await import("../src/commands.mjs");
+  const schema = { type: "object", properties: { context: { enum: ["all", "inputs"] } } };
+  const url = "https://platform.example";
+  const fetch = t.mock.method(globalThis, "fetch", async (target: URL, init: RequestInit) => {
+    assert.equal(target.href, url + "/v1/schemas/step");
+    assert.equal(init.method ?? "GET", "GET");
+    assert.equal(new Headers(init.headers).has("authorization"), false);
+    return Response.json(schema);
+  });
+  const output = t.mock.method(console, "log", () => {});
+  assert.equal(await command("check", [], { schema: "step", url, token: "unused" }, ROOT), 0);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.deepEqual(JSON.parse(output.mock.calls[0].arguments[0]), schema);
+});
+
+test("local vocabulary and schema work offline or identify the core upgrade needed", async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-local-vocab-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const root = path.join(temp, "My_Project");
+  fs.mkdirSync(path.join(root, "agents", "writer"), { recursive: true });
+  fs.writeFileSync(path.join(root, "agents", "writer", "agent.md"), agent("writer"));
+  const api = await import("@foldrun/core");
+  for (const flags of [[], ["--local"]]) {
+    const result = run(root, ["workspace", "vocabulary", "--json", ...flags]);
+    if ("projectVocabulary" in api) {
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).agents, ["writer"]);
+    } else {
+      assert.notEqual(result.status, 0);
+      if (flags.includes("--local")) assert.match(result.stderr, /Local vocabulary needs a newer @foldrun\/core/);
+      else assert.match(result.stderr, /reads a running platform/);
+    }
+  }
+  const result = run(root, ["check", "--schema", "agent"]);
+  if ("frontmatterJsonSchema" in api) {
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(JSON.parse(result.stdout).properties.tools);
+  } else {
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Local schemas need a newer @foldrun\/core/);
+  }
+});
+
+test("offline vocabulary uses the installation tenant and never probes the platform", async (t) => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-install-vocab-"));
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(data, ".foldrun-install"), "");
+  for (const tenant of ["acme", "default"]) {
+    const ws = path.join(data, tenant, "workspaces", "blog");
+    fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
+    fs.writeFileSync(path.join(ws, "secrets.json"), JSON.stringify({ [tenant.toUpperCase()]: { updatedAt: "2026-01-01" } }));
+  }
+  const guard = path.join(data, "offline.mjs");
+  fs.writeFileSync(guard, 'globalThis.fetch = () => { process.stderr.write("UNEXPECTED FETCH\\n"); throw new Error("offline"); };');
+  const cwd = path.join(data, "acme", "workspaces", "blog");
+  const account = path.join(data, "override");
+  for (const [base, script] of [[account, "right.py"], [path.join(data, "acme"), "wrong.py"]]) {
+    fs.mkdirSync(path.join(base, "library/scripts"), { recursive: true });
+    fs.writeFileSync(path.join(base, "library/scripts", script), "");
+  }
+  const api = await import("@foldrun/core");
+  const local = "projectVocabulary" in api;
+  for (const flags of local ? [[], ["--local"]] : [["--local"]]) {
+    const result = spawnSync(process.env.KODER_RUNTIME || process.execPath, ["--import", guard, CLI, "workspace", "vocabulary", ...flags, "--json"], {
+      cwd, encoding: "utf8", env: { ...ENV, FOLDRUN_HOME: path.join(data, "home"), KODER_SITE: "cloudagent.ir", FOLDRUN_ACCOUNT: account },
+    });
+    assert.doesNotMatch(result.stderr, /UNEXPECTED FETCH/);
+    if (local) {
+      assert.equal(result.status, 0, result.stderr);
+      const vocab = JSON.parse(result.stdout);
+      assert.deepEqual(vocab.secrets, ["ACME"]);
+      assert.deepEqual(vocab.scripts, ["account/scripts/right.py"]);
+    } else {
+      assert.match(result.stderr, /Local vocabulary needs a newer @foldrun\/core/);
+    }
+  }
+});
+
+test("local vocabulary uses the selected project even when gallery configuration is unusable", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-selected-vocab-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const name of ["alpha", "beta"]) {
+    const dir = path.join(root, "workspaces", name, "agents", name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "agent.md"), agent(name));
+  }
+  const cwd = path.join(root, "workspaces", "alpha");
+  const api = await import("@foldrun/core");
+  for (const env of [{}, { FOLDRUN_URL: "invalid url" }, { KODER_SITE: "unknown.invalid" }]) {
+    await t.test(JSON.stringify(env), () => {
+      const result = spawnSync(process.env.KODER_RUNTIME || process.execPath, [CLI, "workspace", "vocabulary", "--local", "--workspace", "beta", "--json"], {
+        cwd, encoding: "utf8", env: { ...ENV, ...env },
+      });
+      if (!("projectVocabulary" in api)) return assert.match(result.stderr, /Local vocabulary needs a newer @foldrun\/core/);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).agents, ["beta"]);
+    });
+  }
 });

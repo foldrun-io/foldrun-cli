@@ -36,6 +36,29 @@ The same findings appear in four other places, from the same rules in
   into a file and hidden text are reported as deploy warnings: the deploy
   goes ahead and says so, unless `deploy_block:` says to refuse it (below).
 
+## Frontmatter in your editor
+
+The dashboard's Markdown editors and the flow page's Text view complete the same
+fields and values. On a blank frontmatter line you can browse every current
+field. Inside a job block you get that job's fields. Inline and block YAML lists
+offer the same choices. Hook names carry their event, and the file you are
+editing determines which hooks fit. An agent’s skill list uses the nearest definition and offers skills the model may start. Its private scripts and skills appear only inside that agent. A skill's Claude Code hook mapping keeps
+its own format. Type `[[` for links or `${` for vault names.
+
+For a YAML editor or coding agent, run `foldrun check --schema agent` or read
+`GET /v1/schemas/agent` without a key. Replace `agent` with `agents-md`,
+`flow`, `tool`, `skill`, `eval`, `hook` or `step`. Apply the JSON Schema to the
+YAML mapping between the Markdown fences. For `step`, apply it to the options
+under one numbered flow line. Run `foldrun check` for checks that need other
+files or runner rules.
+
+Run `foldrun workspace vocabulary --json` in a project for its names, including
+agents, flows, tools, skills, hooks, scripts, linkable files and the OKF types
+already in use. Secret entries contain names only. Use `--to <project>` for the
+deployed vocabulary, including models supplied by the platform. Outside a local
+project, the command uses the project selected with `foldrun workspaces use`.
+Use `--local` to require a local project. With an older core, the default vocabulary comes from the platform and `check --schema` reads the platform schema when a platform is configured.
+
 ## Reading a finding
 
 ```

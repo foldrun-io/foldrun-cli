@@ -25,10 +25,9 @@ function home(url: string, extra: Record<string, unknown> = {}) {
 const saved = (h: string) => JSON.parse(fs.readFileSync(path.join(h, "credentials.json"), "utf8")).profiles.acme.workspace;
 
 /** The CLI from an empty folder (no project here to guess from), awaited. */
-function run(h: string, args: string[], env: Record<string, string> = {}): Promise<{ out: string; err: string; code: number }> {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-use-cwd-"));
+function run(h: string, args: string[], env: Record<string, string> = {}, cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-use-cwd-")), runtimeArgs: string[] = []): Promise<{ out: string; err: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { cwd, env: { ...process.env, FOLDRUN_HOME: h, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...env } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [...runtimeArgs, CLI, ...args], { cwd, env: { ...process.env, FOLDRUN_HOME: h, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...env } });
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d));
@@ -174,18 +173,20 @@ test("a delete never takes the default: source rm and storage rm name their proj
 });
 
 test("the notice is said even with --json (on stderr; stdout stays JSON), and --clear --json answers JSON (Codex)", async (t) => {
-  const s = await platform();
-  t.after(() => s.close());
-  const h = home(s.url, { workspace: "desk" });
-  const s2 = await serve({ "/v1/workspaces/desk/vocabulary": () => ({ terms: [] }) });
-  t.after(() => s2.close());
-  const h2 = home(s2.url, { workspace: "desk" });
-  const ls = await run(h2, ["workspace", "vocabulary", "--json"]);
+  const url = "https://saved.example";
+  const h = home(url, { workspace: "desk" });
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  const stub = path.join(h, "platform stub.mjs");
+  fs.writeFileSync(stub, `globalThis.fetch = async (url) => {
+    if (String(url) !== "https://saved.example/v1/workspaces/desk/vocabulary") throw new Error("unexpected URL: " + url);
+    return Response.json({ agents: ["saved-agent"] });
+  };`);
+  const ls = await run(h, ["workspace", "vocabulary", "--json"], { KODER_SITE: "" }, undefined, ["--import", stub]);
   assert.equal(ls.code, 0, ls.out + ls.err);
-  JSON.parse(ls.out);
+  assert.deepEqual(JSON.parse(ls.out).agents, ["saved-agent"]);
   assert.match(ls.err, /project desk \(foldrun workspaces use\)/);
   const cleared = await run(h, ["workspaces", "use", "--clear", "--json"]);
-  assert.deepEqual(JSON.parse(cleared.out), { profile: "acme", url: s.url, workspace: null });
+  assert.deepEqual(JSON.parse(cleared.out), { profile: "acme", url, workspace: null });
 });
 
 test("a re-login or a key renewal keeps the saved project; another account under the name does not get it (Codex)", async () => {
@@ -216,5 +217,65 @@ test("a re-login or a key renewal keeps the saved project; another account under
   } finally {
     if (prev === undefined) delete process.env.FOLDRUN_HOME;
     else process.env.FOLDRUN_HOME = prev;
+  }
+});
+
+test("editor commands resolve the signed-in API and the project folder with either core", async (t) => {
+  const api = await import("@foldrun/core");
+  const url = "https://api.example";
+  const app = "https://dash.example";
+  const h = home(url, { app, workspace: "saved" });
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  const cwd = path.join(h, "current-project");
+  fs.mkdirSync(path.join(cwd, "agents/writer"), { recursive: true });
+  fs.writeFileSync(path.join(cwd, "agents/writer/agent.md"), "Write.");
+  const stub = path.join(h, "editor-platform.mjs");
+  fs.writeFileSync(stub, `globalThis.fetch = async (url, init) => {
+    const auth = new Headers(init.headers).get("authorization");
+    if (String(url) === "https://api.example/v1/workspaces/current-project/vocabulary" && auth === "Bearer k") return Response.json({ agents: ["deployed"] });
+    if (String(url) === "https://api.example/v1/schemas/agent" && !auth) return Response.json({ title: "platform agent" });
+    throw new Error("unexpected editor request " + url);
+  };`);
+  const env = { KODER_SITE: "" };
+  const vocab = await run(h, ["workspace", "vocabulary"], env, cwd, ["--import", stub]);
+  assert.equal(vocab.code, 0, vocab.err);
+  assert.match(vocab.out, "projectVocabulary" in api ? /agents \(1\)\s+writer/ : /agents \(1\)\s+deployed/);
+  for (const extra of [[], ["--url", app]]) {
+    const schema = await run(h, ["check", "--schema", "agent", ...extra], env, cwd, ["--import", stub]);
+    assert.equal(schema.code, 0, schema.err);
+    assert.equal(JSON.parse(schema.out).title, extra.length || !("frontmatterJsonSchema" in api) ? "platform agent" : "agent");
+  }
+});
+
+test("vocabulary refuses --local with --to before choosing either project", async (t) => {
+  const h = home("https://api.example");
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  const r = await run(h, ["workspace", "vocabulary", "--local", "--to", "beta"], { KODER_SITE: "" }, h);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /--local.*--to/);
+});
+
+test("deployed vocabulary asks for agent scopes and retries older platforms in their version", async (t) => {
+  const h = home("https://api.example");
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  const stub = path.join(h, "vocabulary-platform.mjs");
+  fs.writeFileSync(stub, `let calls = 0;
+    globalThis.fetch = async (url, init) => {
+      if (String(url) !== "https://api.example/v1/workspaces/desk/vocabulary") throw new Error("unexpected URL: " + url);
+      const version = new Headers(init.headers).get("foldrun-version");
+      const expected = calls++ === 0 ? "2026-12-17" : "2026-12-14";
+      if (version !== expected) throw new Error("unexpected pin: " + version);
+      if (process.env.OLDER_PLATFORM && version === "2026-12-17") {
+        return Response.json({ type: "error", error: { type: "invalid_request_error", message: "unknown API version", code: "unknown_api_version", known: ["2026-12-14"] } }, { status: 400 });
+      }
+      const scripts = ["scripts/edit.py"];
+      return Response.json(version === "2026-12-14" ? { scripts, skills: [] }
+        : { scripts: [], skills: [], agentLocal: [{ agent: "writer", scripts, skills: [] }] });
+    };`);
+  for (const older of ["", "1"]) {
+    const r = await run(h, ["workspace", "vocabulary", "--to", "desk", "--json"], { KODER_SITE: "", OLDER_PLATFORM: older }, h, ["--import", stub]);
+    assert.equal(r.code, 0, r.err);
+    const scripts = ["scripts/edit.py"];
+    assert.deepEqual(JSON.parse(r.out), older ? { scripts, skills: [] } : { scripts: [], skills: [], agentLocal: [{ agent: "writer", skills: [], scripts }] });
   }
 });

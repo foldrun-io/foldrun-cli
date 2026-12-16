@@ -545,6 +545,11 @@ normal outcome, recorded as one.
 
 ## Flow frontmatter
 
+In the dashboard's Text view, type a frontmatter field, an indented step
+option or `[[` to see the choices at the cursor. For example, `context:`
+offers `all` and `inputs`, and `on-fail:` offers an agent link. For local
+editors, see [Frontmatter in your editor](checks.md#frontmatter-in-your-editor).
+
 | field | |
 |---|---|
 | `name` | the flow's identity |
