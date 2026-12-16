@@ -770,7 +770,13 @@ function skillsInCodingToolsOnly(workspace, note) {
   let ownReal = own;
   try { ownReal = fs.realpathSync(own); } catch { /* no skills/ yet */ }
   for (const root of [".agents/skills", ".claude/skills"]) {
-    for (const entry of ls(path.join(workspace, root))) {
+    // An optional folder: one that is a file, a link to a file or unreadable
+    // is not a reason to stop the whole check.
+    let entries = [];
+    try {
+      if (fs.statSync(path.join(workspace, root)).isDirectory()) entries = fs.readdirSync(path.join(workspace, root)).sort();
+    } catch { /* absent or unreadable */ }
+    for (const entry of entries) {
       const full = path.join(workspace, root, entry);
       let st;
       try { st = fs.lstatSync(full); } catch { continue; }
@@ -786,7 +792,9 @@ function skillsInCodingToolsOnly(workspace, note) {
       note(
         "warn",
         `${root}/${entry}`,
-        `is for coding tools; foldrun runs do not load or deploy it — move it to skills/${isDir ? name + "/" : entry} (and link ${root}/${name} to ../../skills/${name} if Claude Code or Codex should still see it)`,
+        isDir
+          ? `is for coding tools; foldrun runs do not load or deploy it — move it to skills/${name}/ (and link ${root}/${name} to ../../skills/${name} if Claude Code or Codex should still see it)`
+          : `is for coding tools; foldrun runs do not load or deploy it — move it to skills/${name}/SKILL.md (and link ${root}/${name} to ../../skills/${name} if Claude Code or Codex should still see it)`,
       );
     }
   }
@@ -1724,7 +1732,8 @@ async function checkProblems(workspace, flags = {}) {
   }
 
   validateSkills(workspace, note);
-  skillsInCodingToolsOnly(workspace, note);
+  // skill/config by name: core files .claude/ under agent/config by its top folder.
+  skillsInCodingToolsOnly(workspace, (level, where, message) => problems.push({ level, where, message, rule: "skill/config" }));
 
   for (const f of flows) {
     if (f.steps.length === 0) note("error", `flows/${f.file}`, "no steps");
