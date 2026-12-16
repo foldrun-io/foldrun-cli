@@ -385,6 +385,19 @@ test("billing wallet and billing plans show the plan's credit as money (FOL-585)
   assert.doesNotMatch(p.out, /% used/);
 });
 
+test("both credit error types give a top-up command even in a clipped model error", async () => {
+  const { billingRefusalHint, engineModelError } = await import("../src/commands.mjs");
+  for (const type of ["credits_empty", "subscription_credit_used"]) {
+    const body = { type: "error", error: { type, message: "You have 0 credits left.", balances: { credits: 0 } } };
+    assert.match(billingRefusalHint(body), /billing top-up/);
+    assert.match(billingRefusalHint({ errorType: type }), /billing top-up/);
+    for (const raw of [JSON.stringify(body), JSON.stringify(body).slice(0, -5)]) {
+      const said = engineModelError(new Error(`the model endpoint answered 402: ${raw}`), { url: "https://api.example.com" });
+      assert.match(String(said), /0 credits left.*billing top-up/);
+    }
+  }
+});
+
 test("wallet_only_unfunded (10 Dec 2026): a model paid from top-ups only points at a top-up, in either refusal shape", async () => {
   const { billingRefusalHint } = await import("../src/commands.mjs");
   assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups, not your plan.*koder billing top-up/);

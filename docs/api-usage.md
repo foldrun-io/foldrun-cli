@@ -50,11 +50,12 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
+| `2026-12-16` | [HTTP 402 credit errors](api#errors) carry the balance needed, current balances and the billing link. Earlier pins on run routes keep the previous codes. |
 | `2026-12-14` | No "step" in the API: a number in the flow is `at`, an agent's name `agent`. A run's `steps` are `agents` (`GET …/runs`, `…/runs/<id>`, its stream, every start and `?wait` answer), and so are a flow's parsed lines (`GET …/<workspace>`, `…/flows`, `PATCH …/flows/<flow>`); an index `step` is `at` (approvals and questions, message, compare, compute's `waiting`, insights' evidence, hooks' `recent`, `rerunOf`; approve, the approve link and events answer `at` in place of `steps`); counts named `steps` are `agents` (schedule, compute's `inUse`, usage `bySize`, budget gates) or `ran` on a row that is one agent (observe, insights); compute's `stepVcpu`, `stepMemGiB`, `stepDiskGiB`, `stepDefault` are `agentVcpu`, `agentMemGiB`, `agentDiskGiB`, `agentDefault`. Usage buckets count `agents` (`totals`, each project, its `byFlow` and `byAgent`). Requests take `at` (and `agent` on message) and still read `step`; an `at` and `step` that disagree are a `400`, and so is a null `at` beside a `step`. Approve with nothing named decides the one agent waiting, and with several is a `400` listing them unless the body says `all: true`. An agent that took a kept answer (`reuse: true`) says where from as `reusedFrom: { run, at, time }`. A caller pinned earlier gets the old names (`reusedFrom: { run, step, at }`), and the old approve. |
 | `2026-11-30` | The old platform plans are gone: `GET /v1/pricing` and `GET /v1/account/usage/rates` (its `catalogue`) no longer carry `plans`, and `GET /v1/billing/wallet` no longer carries `dunning`. A caller pinned earlier gets `plans: []` and `dunning: { "status": "none" }`. The routes `/v1/billing/plans` and `/v1/billing/subscribe` are removed. |
 | `2026-11-22` | One API, as Anthropic's: every refusal is Anthropic's error body, `{ "type": "error", "error": { "type", "message" } }`, with a `code` and figures inside `error` — the body `/v1` answers with. The key may be sent as `x-api-key` as well as `Authorization: Bearer` (that part breaks nothing). A caller pinned earlier, and a browser, keep `{ "error": "..." }`. |
 | `2026-10-26` | `GET /v1/account/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
-| `2026-10-01` | The first dated version. Every CLI released before 16 Dec 2026 sends it; later ones send `2026-12-14`, and ask an older platform in the newest version it names (back to `2026-10-01`). |
+| `2026-10-01` | The first dated version. Every CLI released before 16 Dec 2026 sends it; current ones send `2026-12-16`, and ask an older platform in the newest version it names (back to `2026-10-01`). |
 
 The CLI sends the version it was built for on every call. When a platform
 refuses it, every command stops with exit 1 and says which side is older:
@@ -199,7 +200,8 @@ body whatever version is sent.
 |---|---|---|
 | 400 | `invalid_request_error` | the request is malformed, or names an unknown `Foldrun-Version` |
 | 401 | `authentication_error` | no credential, or a revoked one |
-| 402 | `billing_error` | out of credit |
+| 402 | `credits_empty` | [too few credits](api#errors) for this request |
+| 402 | `billing_error` | another billing restriction, such as a spending limit |
 | 403 | `permission_error` | your role or scope does not cover this |
 | 404 | `not_found_error` | no such thing |
 | 409 | `invalid_request_error` | conflict — a run already live (`overlap: skip`), a file changed under `ifMatch`, an idempotent request still in flight, or the account already has its most runs waiting for their turn (`code: "waiting_cap"`, with `limit` and `waiting` — [how many runs may wait](budgets-and-billing#how-many-runs-may-wait); a webhook or inbound email gets this as a `503` with `Retry-After`) |
@@ -447,8 +449,7 @@ gateway lost track of (the server running it stopped) ends `failed` with
 
 **Refused before it runs** — a body that is not `{input, options}`, an unknown
 field, the key's rate (60 searches or fetches, 30 debates a minute; `429` with
-`Retry-After`), an account the plan and wallet cannot cover (`402`,
-`tool_refused`; a debate's own `payment_required`), a debate the gateway
+`Retry-After`), insufficient credits (`402 credits_empty`), a debate the gateway
 refuses before sending it (`too_many_requests`, `model_not_allowed`) — is the
 API's error body, with no `id`, and nothing is held; an `Idempotency-Key` sent
 with it is free again.
@@ -619,9 +620,8 @@ error_code}`: `library_not_found`, `no_results` (nothing for that topic),
 count there too, and toward `max_uses`). Each key may read 30 a minute from
 Context7 and 120 a minute of foldrun's own docs, the server tool and
 `POST /v1/docs` together. Each Context7 look-up that answered is charged at
-the docs price in [platform tools](budgets-and-billing#platform-tools), from
-the plan's credit first, then the wallet; one that found nothing or failed
-is free, and foldrun's own docs always are.
+the docs price in [platform tools](budgets-and-billing#platform-tools), paid
+from credits. A failed or empty lookup is free, as are foldrun's own docs.
 
 The same read without a model: `POST $GATEWAY/v1/docs` with `{"input":
 {"library": "next.js", "topic": "metadata", "tokens": 5000}}` answers `200`
@@ -772,16 +772,11 @@ with the last objection and its reply in `context`. Naming the tool in a
 request is what sends that text to the second model's provider, so name it
 only where that is acceptable.
 
-**What it costs.** The second model's tokens, at that model's own listed
-price. Where a plan's credit pays Claude models only (16 Dec 2026), a Claude
-second model is paid as your other Claude calls are (the plan's credit first,
-then top-ups) and another provider's model from top-ups alone ([models paid
-from top-ups only](budgets-and-billing#models-paid-from-top-ups-only));
-otherwise the second model is metered from the wallet at its list price,
-outside a plan's share. There is no fee per call. A call refused before the second model
+**What it costs.** The second model's tokens are paid from credits at
+that model's listed price, including when the second model is Claude.
+There is no fee per call. A call refused before the second model
 runs costs nothing: `unavailable` (no key or no price for that model here),
-`model_not_allowed`, `payment_required`, `wallet_only_unfunded` (a model
-paid from top-ups alone, and not enough topped up), `too_many_requests`,
+`model_not_allowed`, `credits_empty` (too few credits for the call), `too_many_requests`,
 `input_too_long`, `invalid_tool_input`, `max_uses_exceeded`. Tokens the
 second model did use are charged as any model call is, even when its answer
 turns out empty (`unavailable` then).
@@ -854,7 +849,7 @@ uses, so your coding model never has to write the diff out as tokens.
   answers `409 in_progress`, after ten minutes `409 idempotency_lost`, and a
   new key runs it again. Kept a day.
 - **Errors**: `400` (`invalid_tool_input`, `model_not_allowed`), `402
-  payment_required`, `413 input_too_long` (a request is at most 1 MB), `429`
+  credits_empty`, `413 input_too_long` (a request is at most 1 MB), `429`
   (30 reviews a minute per key), `503 unavailable`.
 
 ## Pagination
