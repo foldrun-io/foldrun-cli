@@ -216,6 +216,18 @@ The body, and the webhook's JSON:
 }
 ```
 
+A run waiting on a person (`status: "awaiting-approval"`) also carries
+`gates`, each opening waiting by its id, and each link names the opening it
+decides:
+
+```json
+{
+  "status": "awaiting-approval",
+  "links": [{ "step": 3, "agent": "publisher", "gate": "sg-…", "approveUrl": "…", "rejectUrl": "…" }],
+  "gates": [{ "gate": "sg-…", "step": 3, "agent": "publisher" }]
+}
+```
+
 `text` is what Slack, Discord and ntfy render as-is; the rest is for anything
 that wants the data. A webhook URL is the one integration: those services,
 and every phone-push relay, all accept a POST of that shape.
@@ -468,6 +480,11 @@ OpenAPI document's `webhooks` section says the same, from the same source.
 
 A run parked on a person sends its notification with two links per waiting
 agent — `links` carries every pair, `approveUrl`/`rejectUrl` the first.
+`gates` lists each opening waiting on a person by its id (also in webhook
+bodies to subscriptions, which carry no links): `POST …/approve` with
+`gate` decides that opening and nothing that opened since. Every gate takes
+one answer, whoever gives it: a link clicked after someone else decided
+says the gate was already decided, and changes nothing.
 Clicking one opens a page that shows what is waiting and asks for the
 decision — it never decides on the GET, because inbox link-checkers follow
 links. The token in a link is bound to that one agent in that run, to a moment (the

@@ -13987,6 +13987,11 @@ const waitingSteps = (run) =>
     .map((s, i) => ({ step: s, index: i }))
     .filter(({ step }) => step.status === "awaiting-approval" && (step.waitFor !== "event" || budgetHeld(step)));
 
+/** How a decision names one waiting agent: by its gate's opening id when it
+ *  has one (FOL-793), so an answer reaches the opening shown and never one
+ *  that opened at the same agent since; else by its index. */
+const gateOf = (step, index) => (step?.gate?.id && !step.gate.answer && step.waitFor !== "event" ? { gate: step.gate.id, step: index } : { step: index });
+
 /** The steps of a run parked on `wait: event` — what `approve --payload` releases. */
 const eventSteps = (run) =>
   agentsOf(run)
@@ -14673,7 +14678,7 @@ async function approvalsCmd(flags) {
       console.log();
       continue;
     }
-    console.log(`      ${c.dim(`step ${Number(atOf(a)) + 1} · ${a.agent}${a.asked ? "" : " · no ask:, so its instruction"}`)}`);
+    console.log(`      ${c.dim(`step ${Number(atOf(a)) + 1} · ${a.agent}${a.asked ? "" : " · no ask:, so its instruction"}${a.gate ? ` · gate ${a.gate}` : ""}`)}`);
     for (const line of wrap(a.question, 84)) console.log(`      ${line}`);
     const preview = step?.previewFiles ?? step?.preview ?? [];
     if (preview.length) console.log(`      ${c.dim(`previews storage/: ${preview.join(", ")}`)}`);
@@ -14745,8 +14750,11 @@ async function decideCmd(decision, runId, flags, layout) {
     throw new Error(`which run? \`foldrun ${decision} <run-id>\` — \`foldrun approvals\` lists what is waiting`);
   }
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  if (typeof flags.gate === "string") return decideLiveApproval(url, flags, decision, ws, runId, flags.gate);
-  if (flags.gate !== undefined) throw new Error("--gate needs the id `foldrun approvals` shows — `foldrun approve <run-id> --gate <id>`");
+  // FOL-793: an approval gate's opening (sg-…) is decided like any gate,
+  // narrowed to that opening; a call a hook holds (q_…) has its own path.
+  const stepGate = typeof flags.gate === "string" && /^sg-[0-9a-f]{16}$/.test(flags.gate) ? flags.gate : null;
+  if (typeof flags.gate === "string" && !stepGate) return decideLiveApproval(url, flags, decision, ws, runId, flags.gate);
+  if (flags.gate !== undefined && !stepGate) throw new Error("--gate needs the id `foldrun approvals` shows — `foldrun approve <run-id> --gate <id>`");
   const run = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}`);
   // --payload releases a `wait: event` step as its event URL would, so those
   // are the steps it chooses from; every other decision is a person's gate.
@@ -14768,7 +14776,15 @@ async function decideCmd(decision, runId, flags, layout) {
   if (flags.at !== undefined && !(typeof flags.at === "string" && /^[1-9][0-9]*$/.test(flags.at))) {
     throw new Error(`--at takes the agent's number in the flow, counted from 1${typeof flags.at === "string" ? ` — not "${flags.at}"` : ""}`);
   }
-  const only = flags.at === undefined ? null : Number(flags.at) - 1;
+  if (stepGate && (flags.at !== undefined || flags.payload !== undefined || onEvent || flags.raise !== undefined)) {
+    throw new Error("--gate sg-… names one opening — it goes with neither --at, --payload, --event-wait nor --raise");
+  }
+  let only = flags.at === undefined ? null : Number(flags.at) - 1;
+  if (stepGate) {
+    const named = waiting.find(({ step }) => step.gate?.id === stepGate && !step.gate.answer);
+    if (!named) throw new Error(`no agent of ${runId} is waiting under gate ${stepGate} — it was answered, or the agent has stopped again since under a new id. \`foldrun approvals\` lists the ones that are`);
+    only = named.index;
+  }
   if (only !== null && !waiting.some(({ index }) => index === only)) {
     throw new Error(
       `step ${flags.at} of ${runId} is not waiting on ${payload === undefined && !onEvent ? "a person" : "`wait: event`"} — ${waiting.map(({ index }) => index + 1).join(", ")} ${waiting.length === 1 ? "is" : "are"}`,
@@ -14852,7 +14868,7 @@ async function decideCmd(decision, runId, flags, layout) {
       try {
         const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
           method: "POST",
-          body: JSON.stringify({ decision, step: index, ...(note ? { note, ...(decision === "reject" ? { reason: note } : {}) } : {}) }),
+          body: JSON.stringify({ decision, ...gateOf(chosen.find((x) => x.index === index)?.step, index), ...(note ? { note, ...(decision === "reject" ? { reason: note } : {}) } : {}) }),
         });
         count += decidedOf(answer)?.length ?? 1;
       } catch (err) {
@@ -14877,7 +14893,7 @@ async function decideCmd(decision, runId, flags, layout) {
       ...(note ? { note, ...(decision === "reject" ? { reason: note } : {}) } : {}),
       // The one agent shown and confirmed is named, so one that parks or is
       // answered meanwhile cannot change what this decides (Codex review).
-      ...(only !== null ? { step: only } : payload === undefined && chosen.length === 1 ? { step: chosen[0].index } : {}),
+      ...(only !== null ? gateOf(payload === undefined ? chosen[0]?.step : undefined, only) : payload === undefined && chosen.length === 1 ? gateOf(chosen[0].step, chosen[0].index) : {}),
       ...(payload === undefined ? {} : { payload }),
     };
     const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {

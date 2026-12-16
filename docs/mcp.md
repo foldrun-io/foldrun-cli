@@ -148,7 +148,7 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 | `check_workspace` | what `foldrun check` says about a workspace: findings with rule ids (`security: true` for the security rules alone) | `GET …/check` |
 | `run_flow` | start a flow (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)) | `POST …/flows/<flow>/run` |
 | `run_agent` | run one agent on a task of your own, in its own sandbox, no flow needed (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)); answers a run id at once — read it with `get_run` | `POST …/agents/<agent>/run` |
-| `decide_approval` | approve or reject a gate (`note`, `step` — which waiting agent, its index in the run from 0) | `POST …/runs/<id>/approve` |
+| `decide_approval` | approve or reject a gate (`note`, `step` — which waiting agent, its index in the run from 0; `gate` — the opening's id from `list_approvals`, so the decision never reaches one that opened since) | `POST …/runs/<id>/approve` |
 | `answer_question` | answer an agent's question while it works | `POST …/runs/<id>/answer` |
 | `message_run` | say something to a running agent | `POST …/runs/<id>/message` |
 | `stop_run` | stop a run | `POST …/runs/<id>/stop` |
