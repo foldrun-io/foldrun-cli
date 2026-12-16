@@ -12,6 +12,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [63.1.0] — 2026-12-16
+
+- feat(update): the daily update takes new majors too, never one this Node cannot run (#791) ([359d7d3](https://github.com/foldrun-io/foldrun-cli/commit/359d7d3))
+
+### docs
+
+- sync api-usage (newer web versions, caller-run tools, tool search on the gateway) (#790) ([0e4a319](https://github.com/foldrun-io/foldrun-cli/commit/0e4a319))
+
 ## [63.0.0] — 2026-12-16
 
 ### Breaking changes
