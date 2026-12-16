@@ -70,6 +70,8 @@ test("the token call is Claude Code's JSON, and its answer is a sign-in to store
   assert.deepEqual(got, { token: "fr_key", email: "ana@x.test", account: "acme", role: "admin" });
   assert.equal(sent.p, "/v1/signin/token");
   assert.deepEqual(sent.body, { grant_type: "authorization_code", code: "c", redirect_uri: "http://localhost:5/callback", client_id: CLIENT_ID, code_verifier: "v", state: "s" });
+  const empty = async () => new Response(JSON.stringify({ access_token: "", token_type: "Bearer" }), { status: 200 });
+  await assert.rejects(exchange(empty, { code: "c", verifier: "v", redirectUri: "r", state: "s" }));
   const refused = async () => new Response(JSON.stringify({ error: "invalid_grant", error_description: "spent" }), { status: 400 });
   await assert.rejects(exchange(refused, { code: "c", verifier: "v", redirectUri: "r", state: "s" }), /spent/);
 });
@@ -95,4 +97,24 @@ test("a browser that does not start is told apart, so the sign-in offers the cod
   assert.equal(await launchBrowser("https://x.test", fake((c) => c.emit("exit", 0)), 200), true);
   assert.equal(await launchBrowser("https://x.test", fake(() => {}), 50), true);
   assert.equal(await launchBrowser("https://x.test", () => { throw new Error("no"); }, 50), false);
+});
+
+test("on Windows the whole address reaches the browser as one argument (no cmd, whose & cuts it)", async () => {
+  const was = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    let got: any[] = [];
+    const spawn = (cmd: string, args: string[]) => {
+      got = [cmd, args];
+      const child = Object.assign(new EventEmitter(), { unref() {} });
+      setTimeout(() => child.emit("exit", 0), 5);
+      return child;
+    };
+    const url = "https://api.foldrun.io/v1/signin/authorize?code=true&client_id=x&state=y";
+    assert.equal(await launchBrowser(url, spawn, 200), true);
+    assert.equal(got[0], "rundll32");
+    assert.deepEqual(got[1], ["url.dll,FileProtocolHandler", url]);
+  } finally {
+    if (was) Object.defineProperty(process, "platform", was);
+  }
 });

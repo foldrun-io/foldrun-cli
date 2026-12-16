@@ -7933,6 +7933,8 @@ async function loginWithBrowser(/** @type {string} */ url, /** @type {any} */ fl
       if (!process.stdin.isTTY) return null;
       // No browser here: the dashboard's page shows the code to paste back (as Claude Code's console does).
       const app = await dashboardOf(url);
+      // The dashboard not known (its address not read): the platform's code page instead, which needs none (Codex).
+      if (!app) return null;
       redirectUri = new URL("/cli/callback", app).toString();
       const link = oauthLogin.authorizeUrl(reach, { redirectUri, challenge, state, hostname });
       console.log(`\n  Open this address in a browser, approve the sign-in, and paste the code it shows:\n`);
@@ -7957,16 +7959,19 @@ async function loginWithBrowser(/** @type {string} */ url, /** @type {any} */ fl
   return storeSignIn(url, signedIn, flags, wanted);
 }
 
-/** The dashboard of a platform not signed in to yet: its /v1/version `urls.app`, else the address itself
- *  (an install that serves both at one address). */
+/** The dashboard of a platform not signed in to yet: its /v1/version `urls.app`, else the address itself when
+ *  the platform answered with none (an install that serves both at one address); null when it could not be read. */
 async function dashboardOf(/** @type {string} */ url) {
   try {
     const res = await remoteFetch(url, "/v1/version");
-    const body = /** @type {any} */ (await res.json().catch(() => ({})));
+    if (!res.ok) return null;
+    const body = /** @type {any} */ (await res.json().catch(() => null));
+    if (!body) return null;
     const app = body?.urls?.app;
-    if (typeof app === "string" && /^https?:\/\//.test(app)) return app;
-  } catch {}
-  return url;
+    return typeof app === "string" && /^https?:\/\//.test(app) ? app : url;
+  } catch {
+    return null;
+  }
 }
 
 /**

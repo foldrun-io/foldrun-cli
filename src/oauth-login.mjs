@@ -31,8 +31,10 @@ export function launchBrowser(/** @type {string} */ target, /** @type {any} */ s
   return new Promise((resolve) => {
     let child;
     try {
-      const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
-      const args = process.platform === "win32" ? ["/c", "start", "", target] : [target];
+      // Windows: not `cmd /c start`, which reads each `&` in the address as a new command and opens it cut short
+      // (Codex); the URL handler takes the whole address as one argument.
+      const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "rundll32" : "xdg-open";
+      const args = process.platform === "win32" ? ["url.dll,FileProtocolHandler", target] : [target];
       child = spawn(opener, args, { detached: true, stdio: "ignore" });
     } catch {
       return resolve(false);
@@ -122,7 +124,8 @@ export async function exchange(/** @type {(path: string, init: RequestInit) => P
   });
   /** @type {any} */
   const body = await res.json().catch(() => ({}));
-  if (!res.ok || typeof body.access_token !== "string") throw new Error(body.error_description ?? body.error ?? `HTTP ${res.status}`);
+  // A key or nothing (Codex): an empty one stored would replace a working sign-in with one that opens nothing.
+  if (!res.ok || typeof body.access_token !== "string" || !body.access_token.trim()) throw new Error(body.error_description ?? body.error ?? `HTTP ${res.status}`);
   const a = body.account ?? {};
   return { token: body.access_token, email: a.email_address ?? body.email ?? null, account: a.team, role: a.role };
 }
