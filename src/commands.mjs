@@ -11234,6 +11234,90 @@ async function storageLsAll(url, prefix, flags) {
   return desks.some((d) => d.error) ? 1 : 0;
 }
 
+/**
+ * `foldrun storage files ls|put|info|get|rm`: the Files API (`/v1/files`, in
+ * Anthropic's shape), a project's storage under api-files/<id>/<name>. The
+ * id it gives is what a `/v1/files` caller passes on (plan foldrun-infra
+ * docs/anthropic-api-plan.md). The project goes as `anthropic-workspace-id`.
+ */
+async function storageFilesCmd(url, ws, positional, flags) {
+  const sub = positional[1] ?? "ls";
+  const headers = { "anthropic-workspace-id": ws };
+  const line = (f) => `  ${f.id}  ${pad(f.filename, 28)}  ${c.dim(`${pad(humanBytes(f.size_bytes), 9)}  ${f.mime_type}${f.expires_at ? `  expires ${f.expires_at}` : ""}`)}`;
+  if (sub === "ls") {
+    const limit = flags.limit === undefined ? 100 : Number(flags.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error("--limit is a whole number from 1 to 1000");
+    const all = [];
+    let page = null;
+    do {
+      const body = await remoteCall(url, flags, `/v1/files?limit=${Math.min(limit - all.length, 1000)}${page ? `&page=${encodeURIComponent(page)}` : ""}`, { headers });
+      all.push(...(body.data ?? []));
+      page = body.next_page ?? null;
+    } while (page && all.length < limit);
+    if (flags.json === true) {
+      console.log(JSON.stringify({ data: all }, null, 2));
+      return 0;
+    }
+    if (!all.length) {
+      console.log(`\n  ${c.dim(`no files in ${ws} yet — \`foldrun storage files put <file> --to ${ws}\``)}\n`);
+      return 0;
+    }
+    console.log();
+    for (const f of all) console.log(line(f));
+    console.log(`\n  ${c.dim(`${all.length} file${all.length === 1 ? "" : "s"} in ${ws}`)}\n`);
+    return 0;
+  }
+  if (sub === "put") {
+    const local = positional[2];
+    if (!local) throw new Error("`foldrun storage files put <file>` — --expires <seconds> (3600 to 7776000) to have it expire");
+    if (!fs.existsSync(local) || !fs.statSync(local).isFile()) throw new Error(`${local} is not a file here`);
+    const form = new FormData();
+    form.append("file", new Blob([fs.readFileSync(local)]), path.basename(local));
+    if (flags.expires !== undefined) form.append("expires_in_seconds", String(flags.expires));
+    const token = await renewedToken(url, flags);
+    const res = await remoteFetch(url, "/v1/files", { method: "POST", headers, body: form }, { token, retry: false });
+    const said = await res.text();
+    let body = {};
+    try {
+      body = JSON.parse(said);
+    } catch {
+      /* not JSON: the status says it */
+    }
+    if (!res.ok) throw new HttpError(`${local}: ${body?.error?.message ?? body?.error ?? `HTTP ${res.status}`}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}`, res.status, {});
+    if (flags.json === true) {
+      console.log(JSON.stringify(body, null, 2));
+      return 0;
+    }
+    console.log(`\n  ${c.green("✓")} ${body.id}  ${c.dim(`${body.filename} · ${humanBytes(body.size_bytes)} · ${ws}`)}\n`);
+    return 0;
+  }
+  const id = positional[2];
+  if (!["info", "get", "rm"].includes(sub)) throw new Error(`unknown \`storage files\` verb "${sub}" — ls, put, info, get or rm`);
+  if (!id) throw new Error(`\`foldrun storage files ${sub} <file_id>\` — \`foldrun storage files ls\` names them`);
+  const at = `/v1/files/${encodeURIComponent(id)}`;
+  if (sub === "info") {
+    const f = await remoteCall(url, flags, at, { headers });
+    console.log(flags.json === true ? JSON.stringify(f, null, 2) : `\n${line(f)}\n`);
+    return 0;
+  }
+  if (sub === "rm") {
+    if (!(await sureToDelete(flags, "storage files rm", `${ws} file ${id}`))) return 1;
+    await remoteCall(url, flags, at, { method: "DELETE", headers });
+    console.log(`\n  ${c.green("✓")} ${id} deleted\n`);
+    return 0;
+  }
+  const f = await remoteCall(url, flags, at, { headers });
+  const token = await renewedToken(url, flags);
+  const res = await remoteFetch(url, `${at}/content`, { headers }, { token });
+  if (!res.ok) throw new HttpError(`${id}: HTTP ${res.status}`, res.status, {});
+  const bytes = Buffer.from(await res.arrayBuffer());
+  const to = typeof flags.file === "string" ? flags.file : f.filename;
+  if (fs.existsSync(to) && flags.force !== true) throw new Error(`${to} already exists — --file <path> puts it somewhere else, --force overwrites`);
+  fs.writeFileSync(to, bytes);
+  console.log(`\n  ${c.green("✓")} ${to}  ${c.dim(`${humanBytes(bytes.length)} from ${id}`)}\n`);
+  return 0;
+}
+
 async function storageCmd(positional, flags, layout) {
   const url = platformFor(flags, "storage");
   // `ls --all`: every workspace's storage, as the account's Storage page.
@@ -11253,6 +11337,7 @@ async function storageCmd(positional, flags, layout) {
   const verb = positional[0] ?? "ls";
 
   if (verb === "text") return storageTextCmd(url, ws, positional, flags);
+  if (verb === "files") return storageFilesCmd(url, ws, positional, flags);
 
   if (verb === "ls") {
     const body = await remoteCall(url, flags, `/v1/workspaces/${ws}/storage`);
@@ -11401,7 +11486,7 @@ async function storageCmd(positional, flags, layout) {
   }
 
   if (verb !== "cat" && verb !== "get") {
-    throw new Error(`unknown storage verb "${verb}" — ls, cat, text, get, put, rm, share, shares or unshare`);
+    throw new Error(`unknown storage verb "${verb}" — ls, cat, text, get, put, rm, share, shares, unshare or files`);
   }
 
   const rel = positional[1];
