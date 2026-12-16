@@ -323,8 +323,16 @@ choice.
 ### Server tools: web search and fetch
 
 Anthropic's web tools work on the gateway as written for Anthropic, with any
-model: name `web_search_20250305` (`web_search`) or `web_fetch_20250910`
-(`web_fetch`) in `tools`. **foldrun runs them, never the model's provider:**
+model: name `web_search` (`web_search_20250305`, `_20260209` or
+`_20260318`) or `web_fetch` (`web_fetch_20250910`, `_20260209`, `_20260309` or
+`_20260318`) in `tools`. The newer versions' options are taken as Anthropic
+takes them (`allowed_callers`, `response_inclusion` from `_20260318`,
+`use_cache` from fetch `_20260309`); every call is answered directly, as
+Anthropic does with `allowed_callers: ["direct"]`, with no filtering in code
+first, so `response_inclusion` changes nothing and every fetch is fresh.
+Anthropic's tools that your own program runs (`bash`, `text_editor`,
+`memory`, `computer`, `computer_toolset`, `browser_toolset`, `wait`) pass
+through to Claude models as they are. **foldrun runs them, never the model's provider:**
 the provider is given a plain tool, foldrun runs each search or fetch itself,
 and the reply comes back in Anthropic's shape: `server_tool_use` and
 `web_search_tool_result` / `web_fetch_tool_result` blocks, `pause_turn` for a
@@ -374,6 +382,30 @@ with the call as a plain `tool_use` block, and no tool is charged. Every
 answer to such a request carries `foldrun-server-tools: none`, so a client can
 tell the gateway honoured it. `foldrun code` sends it when it summarises a
 conversation on its own.
+
+### Server tool: tool search
+
+Anthropic's tool search works on the gateway as written for Anthropic, with
+any model. Name `tool_search_tool_regex_20251119` (`tool_search_tool_regex`)
+or `tool_search_tool_bm25_20251119` (`tool_search_tool_bm25`), or the undated
+aliases, in `tools`, and mark the tools the model should not see up front
+with `defer_loading: true`: your own tools and foldrun's server tools alike,
+at most 10,000. The model is given the search tool and the tools that are not
+deferred; when it searches, foldrun matches the deferred tools' names,
+descriptions, argument names and argument descriptions (regex: a Python
+pattern, case-insensitive, at most 200 characters; BM25: plain words, at
+most 500), returns `server_tool_use` and a `tool_search_tool_result` with
+`tool_reference` blocks (5 by default, `limit` up to 10,000), and gives the
+model the tools it found, which it then calls as usual. Send the
+conversation back unchanged and the tools found earlier are given again. A
+search costs nothing and is not counted in `usage.server_tool_use`. Errors
+come as `tool_search_tool_result_error` with `invalid_tool_input` or
+`unavailable` (a pattern that takes too long is stopped).
+
+Without a tool search tool in the request, a deferred tool keeps
+`defer_loading` and goes to a Claude model as written, so a search tool of
+your own that returns `tool_reference` blocks (as Claude Code's does) still
+works there.
 
 ### Tool routes: search, fetch and debate without a model
 
