@@ -54,7 +54,7 @@ The versions so far:
 | `2026-11-30` | The old platform plans are gone: `GET /v1/pricing` and `GET /v1/account/usage/rates` (its `catalogue`) no longer carry `plans`, and `GET /v1/billing/wallet` no longer carries `dunning`. A caller pinned earlier gets `plans: []` and `dunning: { "status": "none" }`. The routes `/v1/billing/plans` and `/v1/billing/subscribe` are removed. |
 | `2026-11-22` | One API, as Anthropic's: every refusal is Anthropic's error body, `{ "type": "error", "error": { "type", "message" } }`, with a `code` and figures inside `error` — the body `/v1` answers with. The key may be sent as `x-api-key` as well as `Authorization: Bearer` (that part breaks nothing). A caller pinned earlier, and a browser, keep `{ "error": "..." }`. |
 | `2026-10-26` | `GET /v1/account/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
-| `2026-10-01` | The first dated version. Every CLI released so far sends it. |
+| `2026-10-01` | The first dated version. Every CLI released before 16 Dec 2026 sends it; later ones send `2026-12-14`, and ask an older platform in the newest version it names (back to `2026-10-01`). |
 
 The CLI sends the version it was built for on every call. When a platform
 refuses it, every command stops with exit 1 and says which side is older:
