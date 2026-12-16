@@ -6,7 +6,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { API_VERSION } from "../src/commands.mjs";
-import { serve, at, cli, raw, stream, failing } from "./fake-platform.ts";
+import { serve, at, cli, raw, failing } from "./fake-platform.ts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -687,15 +689,44 @@ test("batch help and invalid arguments make no requests", async (t) => {
   for (const args of [["list", "--limit", "0"], ["list", "--after-id", "a", "--before-id", "b"], ["show"], ["delete", ".."], ["delete", "msgbatch_a"], ["cancel", "msgbatch_a"], ["results", "msgbatch_a", "--out"]]) {
     assert.equal((await call(...args)).code, 1);
   }
+  for (const flag of ["--url", "--token"]) {
+    for (const args of [[flag, ""], [flag], [flag + "="]]) {
+      const r = await cli(["gateway", "batches", "list", ...args], {
+        env: { ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "gateway-key" },
+      });
+      assert.equal(r.code, 1);
+      assert.match(r.out, new RegExp(flag));
+    }
+  }
   assert.deepEqual(s.seen, []);
+});
+
+test("batch JSON and JSONL preserve model text on a branded terminal, and redirected mutations require --yes", async (t) => {
+  const batch = "/v1/messages/batches/msgbatch_a";
+  const reply = { message: "run foldrun login" };
+  const jsonl = JSON.stringify(reply) + "\n";
+  const s = await serve({
+    [batch]: () => reply,
+    [batch + "/results"]: () => raw("\x1b[2J" + jsonl, "application/x-ndjson; charset=utf-8"),
+  });
+  t.after(s.close);
+  const run = (action: string, stdoutTTY: boolean) => promisify(execFile)(process.execPath, [
+    `--import=data:text/javascript,process.stdin.isTTY=true;process.stdout.isTTY=${stdoutTTY}`,
+    path.join(import.meta.dirname, "../bin/foldrun.mjs"), "gateway", "batches", action, "msgbatch_a",
+    "--url", s.url, "--token", "k", "--quiet",
+  ], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", KODER_SITE: "cloudagent.ir" }, timeout: 5000 });
+  assert.deepEqual(JSON.parse((await run("show", true)).stdout), reply);
+  assert.equal((await run("results", true)).stdout, jsonl);
+  for (const action of ["cancel", "delete"]) {
+    await assert.rejects(run(action, false), { code: 1, stdout: "", stderr: /--yes/ });
+  }
+  assert.equal(s.seen.length, 2);
 });
 
 test("batch results keeps the previous file on a refusal or interrupted download, including on a mounted gateway", async (t) => {
   const root = "/gateway/v1/messages/batches/msgbatch_a/results";
-  let runs = 0;
-  const s = await serve({ [root]: () => ++runs === 1
-    ? failing(400, { type: "error", error: { type: "invalid_request_error", message: "batch is still processing" } })
-    : stream((write, _end, _headers, cut) => { write("partial"); setTimeout(cut, 50); }) });
+  let response: unknown = failing(400, { type: "error", error: { type: "invalid_request_error", message: "batch is still processing" } });
+  const s = await serve({ [root]: () => response });
   t.after(s.close);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-refused-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -706,10 +737,22 @@ test("batch results keeps the previous file on a refusal or interrupted download
   const refused = await call();
   assert.equal(refused.code, 1);
   assert.match(refused.out, /batch is still processing/);
-  assert.equal((await call()).code, 1);
-  assert.equal(fs.readFileSync(out, "utf8"), "original");
-  assert.deepEqual(fs.readdirSync(dir), ["out.jsonl"]);
-  assert.equal(s.seen.length, 2);
+  for (const invalid of [
+    raw("partial", "application/jsonl", { "content-length": "100", connection: "close" }),
+    raw("partial", "application/jsonl", {}, 206),
+    raw("<html>sign in</html>", "text/html"),
+    raw('{"error":"failed"}', "application/json"),
+  ]) {
+    response = invalid;
+    assert.equal((await call()).code, 1);
+    assert.equal(fs.readFileSync(out, "utf8"), "original");
+    assert.deepEqual(fs.readdirSync(dir), ["out.jsonl"]);
+  }
+  for (const type of ["application/jsonl", "application/octet-stream"]) {
+    response = raw("{}\n", type);
+    assert.equal((await call()).code, 0);
+    assert.equal(fs.readFileSync(out, "utf8"), "{}\n");
+  }
   assert.equal(s.seen[0].headers.authorization, "Bearer batch-key");
 });
 

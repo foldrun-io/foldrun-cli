@@ -9232,13 +9232,16 @@ function batchRequests(file) {
   return requests;
 }
 
+/** Buffers pass through the brand stream verbatim. writeExact still filters terminal controls on a TTY. */
+const writeBatchData = (chunk) => writeExact(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+
 /** Stream stdout with backpressure. Replace a named file only once the entire download succeeds. */
 async function writeBatchResults(body, out) {
   if (!out) {
     const { once } = await import("node:events");
     const chunks = process.stdout.isTTY ? body.pipeThrough(new TextDecoderStream()) : body;
     for await (const chunk of chunks) {
-      if (!writeExact(chunk)) await once(process.stdout, "drain");
+      if (!writeBatchData(chunk)) await once(process.stdout, "drain");
     }
     return;
   }
@@ -9256,7 +9259,10 @@ async function writeBatchResults(body, out) {
 /** Use the gateway environment as a pair. An explicit CLI destination always uses CLI credentials.
  * @param {Record<string, any>} flags @param {string} apiPath @param {string} method @param {string} [body] */
 async function batchFetch(flags, apiPath, method, body = undefined) {
-  const cliTarget = flags.profile || flags.url || flags.token || env("FOLDRUN_URL") || env("FOLDRUN_TOKEN");
+  for (const name of ["url", "token"]) {
+    if (flags[name] !== undefined && (typeof flags[name] !== "string" || !flags[name].trim())) throw new Error(`--${name} needs a value`);
+  }
+  const cliTarget = flags.profile !== undefined || flags.url !== undefined || flags.token !== undefined || env("FOLDRUN_URL") || env("FOLDRUN_TOKEN");
   const gateway = !cliTarget && env("ANTHROPIC_BASE_URL");
   const base = gateway || platformFor(flags, "gateway batches");
   const token = gateway ? env("ANTHROPIC_AUTH_TOKEN") || env("ANTHROPIC_API_KEY") : await renewedToken(base, flags);
@@ -9307,10 +9313,16 @@ async function gatewayBatches([action, arg, ...extra], flags) {
     if (action === "results") {
       if (flags.out !== undefined && (typeof flags.out !== "string" || !flags.out)) throw new Error("--out needs a file path");
       res = await batchFetch(flags, `${batch}/results`, "GET");
+      const type = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+      if (res.status !== 200 || !["application/binary", "application/x-ndjson", "application/jsonl", "application/octet-stream"].includes(type ?? "")) {
+        await res.body?.cancel();
+        throw new Error(`expected HTTP 200 with JSONL results, got HTTP ${res.status} (${type || "no content type"})`);
+      }
       if (!res.body) throw new Error("the gateway returned no results body");
       await writeBatchResults(res.body, flags.out);
       return 0;
     }
+    if (action !== "show" && !process.stdout.isTTY && flags.yes !== true) throw new Error(`${cmd} ${action} needs --yes when stdout is redirected`);
     if (action === "show") res = await batchFetch(flags, batch, "GET");
     else if (action === "cancel") {
       if (!(await confirmed(flags, "gateway batches cancel", `Cancel pending requests in ${arg}? [y/N] `))) return 1;
@@ -9320,7 +9332,7 @@ async function gatewayBatches([action, arg, ...extra], flags) {
       res = await batchFetch(flags, batch, "DELETE");
     }
   }
-  writeExact(JSON.stringify(await res.json(), null, 2) + "\n");
+  writeBatchData(JSON.stringify(await res.json(), null, 2) + "\n");
   return 0;
 }
 

@@ -866,6 +866,11 @@ for (let i = 0; i < rest.length; i++) {
     continue;
   }
   const name = rest[i].slice(2);
+  const gatewayTarget = command === "gateway" && /^(url|token)=(.*)$/s.exec(name);
+  if (gatewayTarget) {
+    flags[gatewayTarget[1]] = gatewayTarget[2];
+    continue;
+  }
   const next = rest[i + 1];
   let value;
   if (name === "wait" && next !== undefined && (WAIT_VALUE.test(next) || (textVerb() && /^\d+(\.\d+)?$/.test(next)))) value = rest[++i];
