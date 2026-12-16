@@ -269,9 +269,9 @@ test("deployed vocabulary asks for agent scopes and retries older platforms in t
     globalThis.fetch = async (url, init) => {
       if (String(url) !== "https://api.example/v1/workspaces/desk/vocabulary") throw new Error("unexpected URL: " + url);
       const version = new Headers(init.headers).get("foldrun-version");
-      const expected = calls++ === 0 ? "2026-12-17" : "2026-12-14";
+      const expected = calls++ === 0 ? "2026-12-18" : "2026-12-14";
       if (version !== expected) throw new Error("unexpected pin: " + version);
-      if (process.env.OLDER_PLATFORM && version === "2026-12-17") {
+      if (process.env.OLDER_PLATFORM && version === "2026-12-18") {
         return Response.json({ type: "error", error: { type: "invalid_request_error", message: "unknown API version", code: "unknown_api_version", known: ["2026-12-14"] } }, { status: 400 });
       }
       const scripts = ["scripts/edit.py"];

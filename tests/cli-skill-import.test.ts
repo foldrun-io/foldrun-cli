@@ -768,6 +768,37 @@ test("a folder named any way (claude:, a path) with a project's files is not sen
   await assert.rejects(skillBytes({ kind: "folder", dir: d }), /cannot be told — nothing was sent/);
 });
 
+test("only text-only skill imports can step back, for both review and apply", async () => {
+  const { h, claude } = home();
+  const archive = path.join(h, "pdf-tidy.skill");
+  const folder = path.join(claude, "pdf-tidy");
+  const refuse = () => failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] });
+  const route = "POST /v1/workspaces/desk/import";
+  const legacy = await serve({ [route]: (_b, _q, headers) => headers["foldrun-version"] === "2026-12-16" ? review() : refuse() });
+  try {
+    const r = await run(legacy.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(legacy.seen.map((x) => x.headers["foldrun-version"]), ["2026-12-18", "2026-12-16"]);
+  } finally {
+    legacy.close();
+  }
+  fs.writeFileSync(path.join(folder, "logo.png"), Buffer.from([0, 255]));
+  fs.writeFileSync(archive, await skillBytes({ kind: "folder", dir: folder }));
+  for (const library of [true, false]) {
+    const platform = await serve({
+      [library ? "POST /v1/library/skills/import" : route]: (_b, q) => q.has("dryRun") ? review() : refuse(),
+    });
+    try {
+      const r = await run(platform.url, h, "import", library ? archive : "claude:pdf-tidy", ...(library ? ["--library"] : ["--to", "desk"]), "--yes");
+      assert.notEqual(r.code, 0, r.out);
+      assert.deepEqual(platform.seen.map((x) => x.headers["foldrun-version"]), ["2026-12-18", "2026-12-18"]);
+      assert.equal(platform.seen[1].query.has("dryRun"), false);
+    } finally {
+      platform.close();
+    }
+  }
+});
+
 test("library skills sends nested multipart filenames, project header and version cursors", async (t) => {
   const { claude } = home();
   const skill = { type: "skill", id: "skill_one", display_title: "Tidy PDFs" };

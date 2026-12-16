@@ -1211,6 +1211,21 @@ test("/model in the cloud on a key that cannot read the account's AGENTS.md: can
   }
 });
 
+test("frontmatterEffort reads effort: as the platform does, without a parser for the usual line", async () => {
+  const { frontmatterEffort } = await import("../src/commands.mjs");
+  const { resolveEffort } = await import("@foldrun/core/model-names");
+  const read = (fm: string) => frontmatterEffort(`---\n${fm}\n---\nYou code.\n`, resolveEffort);
+  assert.equal(await read("name: c\nmodel: sonnet\neffort: high"), "high");
+  assert.equal(await read('effort: "max" # deep'), "max");
+  assert.equal(await read("effort: high priority"), null, "the whole value, not its first word");
+  assert.equal(await read("effort: null"), null);
+  assert.equal(await read("effort: 5"), null);
+  assert.equal(await read("model: opus"), null, "no effort: the model's own");
+  assert.equal(await read("effort: |-\n  low"), "low", "a block value goes to the parser");
+  assert.equal(await read("  effort: medium"), "medium", "indented keys go to the parser");
+  assert.equal(await frontmatterEffort("no frontmatter", resolveEffort), null);
+});
+
 test("frontmatterModel reads model: as YAML does, without a parser for the usual line (FOL-753)", async () => {
   const { frontmatterModel } = await import("../src/commands.mjs");
   const read = (fm: string) => frontmatterModel(`---\n${fm}\n---\nYou code.\n`);
