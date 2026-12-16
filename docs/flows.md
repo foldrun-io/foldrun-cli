@@ -75,8 +75,8 @@ it errors, or it runs out of time or turns:
    otherwise the run fails.
 
 The rules that change a model or what the agent is handed (`model:`,
-`effort:`, `max_output_tokens:`, `output:` / `schema:`, `run:`, `context:`,
-`inputs:`, `reuse:`) sit beside these and are listed in the same table.
+`effort:`, `output:` / `schema:`, `run:`, `context:`, `inputs:`,
+`reuse:`) sit beside these and are listed in the same table.
 
 ## What a gate shows
 
@@ -146,7 +146,6 @@ instruction.
 | `schema:` | with `output: json` — the JSON Schema the value must satisfy: one-line JSON, a YAML block under the key, or a file under the project |
 | `model:` | override the model for this agent in this flow. A list is one model per attempt, the last repeating: `model: [haiku, sonnet]` with `retry: 1` tries the cheap model first and moves up only after a failed try; `[opus, sonnet]` makes the retry cheaper. A retry's wait names the model it moves to, when it changes |
 | `effort:` | override how hard it thinks here |
-| `max_output_tokens:` | the longest one model reply may be here, in tokens — over the flow's and the agent's |
 | `retry:` | attempts after the first, clamped to 5. Each retry waits — 15 s, 30 s, 1 m, 2 m, 4 m, jittered — holding no sandbox while it waits; a stop ends the wait. An attempt the cluster ended for want of memory or disk (OOMKilled, Evicted) is retried one `size:` class up. An agent refused because the model usage cap is reached is not retried: the window resets in hours, not within the waits. An `outward` agent whose check failed after its tools ran is not retried — the retry would send again; `check` and `deploy` warn on `retry:` on an outward agent, because a failure mid-send is still retried |
 | `timeout:` | seconds, or `90s` / `15m` / `4h` / `3d` — **the only clock there is** |
 | `max_turns:` | the most model turns before the agent is stopped (1 to 500) — the third bound beside `budget:` and `timeout:` |
@@ -390,16 +389,15 @@ command in place of the agent's model, and the line passes when it exits 0:
   isolation) has no sandbox, so a command there is refused; set
   `FOLDRUN_RUN_ISOLATION=container` to run it in Docker. A flow made only of
   commands needs no model key to run there.
-- **What cannot go with it**: `model:`, `effort:`, `max_output_tokens:`,
-  `max_turns:`, `delegate:`, `ask:`, `limits:` and `verify: judge:` (each is
-  about a model or its tool calls), and a `[[flow:…]]` line. `foldrun check`
-  names each one. A `[[flow:…]]` line is refused when the flow is loaded,
-  before any agent runs; the others refuse the line when it starts (except
-  `max_output_tokens:`, which a run just ignores, as it does the flow's and
-  the agent's) — a line refused that way is not retried, and one with `ask:`
-  is never stopped to wait for an answer first, nor handed to its `on-fail:`
-  agent without the approval it needed. A flow of commands that names an
-  `on-fail:` agent still needs a model key: the rescuer calls its model.
+- **What cannot go with it**: `model:`, `effort:`, `max_turns:`, `delegate:`,
+  `ask:`, `limits:` and `verify: judge:` (each is about a model or its tool
+  calls), and a `[[flow:…]]` line. `foldrun check` names each one. A
+  `[[flow:…]]` line is refused when the flow is loaded, before any agent runs.
+  The other options cause the line to fail when it starts, without a retry.
+  A line with `ask:` never waits for an answer first or passes to its
+  `on-fail:` agent without the required approval. A flow of commands that
+  names an `on-fail:` agent still needs a model key because the rescuer
+  calls its model.
 
 On the canvas it is the **Command** block; from a terminal, `foldrun flow add
 <flow> command --at <n> --run "<command>"` (`--off` takes it off).
@@ -446,9 +444,9 @@ reused answer as **Reused**, with the run it came from.
   (set it on that flow's own lines).
 - **The key** is everything the answer depends on: the project, the agent,
   its whole system prompt (the date is in it), the instruction, the model,
-  provider, effort, `max_output_tokens:`, `max_turns:`, `limits:`, the pinned
-  files, the sandbox image and size, and the line's `verify:` and `output:`.
-  Change any of them and the agent runs.
+  provider, effort, the model's reply limit, `max_turns:`, `limits:`, the
+  pinned files, the sandbox image and size, and the line's `verify:` and
+  `output:`. Change any of them and the agent runs.
 - **Only a read-only checker may reuse.** Its agent has `tools: [read]` and
   `disallowedTools: [install]`, no `secrets:`, `hooks:`, `runtime:`,
   `mcpServers:`, `apis:`, `remotes:`, `agents:`, `subagents:` or `scripts:`,
@@ -564,7 +562,6 @@ normal outcome, recorded as one.
 | `delivery` | `trigger: webhook` — `body` (the default) hands the first agent the body; `file` also hands it the whole request (method, URL, headers, exact bytes) at `inputs/webhook.json`, for a signature check of your own — see [Checking any sender's signature](#checking-any-senders-signature) |
 | `filter` | for a `webhook`, `email`, `flow`, `storage` or `websocket` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
 | `model` / `effort` | defaults for every agent in the flow |
-| `max_output_tokens` | every agent's longest reply here, in tokens, unless its flow line says (over the agent's) |
 | `budget` | USD per run — a number, or `unlimited`; unset is none. Once a run has spent it, the run asks a person before it starts its next group: continue once, continue with more, or stop ([a run's budget](#a-runs-budget)). An agent already started finishes |
 | `compute` | what one run's agents may hold together at once — `{ vcpu: 2, memory: 4Gi, disk: 20Gi }`, any of them. Each run has its own; it only narrows the project's and account's. An agent past it waits for another of its run's agents to finish; one bigger than it fails at once ([four levels](budgets-and-billing#compute-at-four-levels)) |
 | `overlap` | `skip` or `queue` when a run is already live |
