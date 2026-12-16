@@ -9235,12 +9235,38 @@ function batchRequests(file) {
 /** Buffers pass through the brand stream verbatim. writeExact still filters terminal controls on a TTY. */
 const writeBatchData = (chunk) => writeExact(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
 
+/** Forward chunks as they arrive and validate each complete JSONL record before finishing. */
+async function* batchResultChunks(body, tty = false) {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  let pending = "";
+  let records = 0;
+  function checkLine(line) {
+    let row;
+    try { row = JSON.parse(line); }
+    catch { throw new Error(`batch results line ${records + 1}: invalid JSON`); }
+    if (typeof row?.custom_id !== "string") throw new Error(`batch results line ${records + 1}: expected an object with custom_id`);
+    records++;
+  }
+  for await (const chunk of body) {
+    const text = decoder.decode(chunk, { stream: true });
+    yield tty ? text : chunk;
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length - 1; i++) {
+      checkLine(pending + lines[i]);
+      pending = "";
+    }
+    pending += lines[lines.length - 1];
+  }
+  pending += decoder.decode();
+  if (pending) checkLine(pending);
+  if (!records) throw new Error("the gateway returned empty batch results");
+}
+
 /** Stream stdout with backpressure. Replace a named file only once the entire download succeeds. */
 async function writeBatchResults(body, out) {
   if (!out) {
     const { once } = await import("node:events");
-    const chunks = process.stdout.isTTY ? body.pipeThrough(new TextDecoderStream()) : body;
-    for await (const chunk of chunks) {
+    for await (const chunk of batchResultChunks(body, process.stdout.isTTY)) {
       if (!writeBatchData(chunk)) await once(process.stdout, "drain");
     }
     return;
@@ -9249,7 +9275,7 @@ async function writeBatchResults(body, out) {
   const dir = fs.mkdtempSync(path.join(path.dirname(out), ".foldrun-batch-"));
   const tmp = path.join(dir, "results");
   try {
-    await pipeline(body, fs.createWriteStream(tmp, { mode: 0o600 }));
+    await pipeline(batchResultChunks(body), fs.createWriteStream(tmp, { mode: 0o600 }));
     fs.renameSync(tmp, out);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -9314,7 +9340,7 @@ async function gatewayBatches([action, arg, ...extra], flags) {
       if (flags.out !== undefined && (typeof flags.out !== "string" || !flags.out)) throw new Error("--out needs a file path");
       res = await batchFetch(flags, `${batch}/results`, "GET");
       const type = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
-      if (res.status !== 200 || !["application/binary", "application/x-ndjson", "application/jsonl", "application/octet-stream"].includes(type ?? "")) {
+      if (res.status !== 200 || !["application/binary", "application/x-ndjson", "application/ndjson", "application/jsonl", "application/octet-stream"].includes(type ?? "")) {
         await res.body?.cancel();
         throw new Error(`expected HTTP 200 with JSONL results, got HTTP ${res.status} (${type || "no content type"})`);
       }

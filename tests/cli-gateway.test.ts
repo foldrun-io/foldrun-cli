@@ -704,10 +704,11 @@ test("batch help and invalid arguments make no requests", async (t) => {
 test("batch JSON and JSONL preserve model text on a branded terminal, and redirected mutations require --yes", async (t) => {
   const batch = "/v1/messages/batches/msgbatch_a";
   const reply = { message: "run foldrun login" };
-  const jsonl = JSON.stringify(reply) + "\n";
+  const jsonl = JSON.stringify({ custom_id: "a", ...reply }) + "\n";
+  let results = jsonl;
   const s = await serve({
     [batch]: () => reply,
-    [batch + "/results"]: () => raw("\x1b[2J" + jsonl, "application/x-ndjson; charset=utf-8"),
+    [batch + "/results"]: () => raw(results, "application/x-ndjson; charset=utf-8"),
   });
   t.after(s.close);
   const run = (action: string, stdoutTTY: boolean) => promisify(execFile)(process.execPath, [
@@ -717,10 +718,12 @@ test("batch JSON and JSONL preserve model text on a branded terminal, and redire
   ], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", KODER_SITE: "cloudagent.ir" }, timeout: 5000 });
   assert.deepEqual(JSON.parse((await run("show", true)).stdout), reply);
   assert.equal((await run("results", true)).stdout, jsonl);
+  results = jsonl + "\x1b[2J<html>sign in</html>\n";
+  await assert.rejects(run("results", true), { code: 1, stdout: jsonl + "<html>sign in</html>\n", stderr: /line 2: invalid JSON/ });
   for (const action of ["cancel", "delete"]) {
     await assert.rejects(run(action, false), { code: 1, stdout: "", stderr: /--yes/ });
   }
-  assert.equal(s.seen.length, 2);
+  assert.equal(s.seen.length, 3);
 });
 
 test("batch results keeps the previous file on a refusal or interrupted download, including on a mounted gateway", async (t) => {
@@ -741,6 +744,10 @@ test("batch results keeps the previous file on a refusal or interrupted download
     raw("partial", "application/jsonl", { "content-length": "100", connection: "close" }),
     raw("partial", "application/jsonl", {}, 206),
     raw("<html>sign in</html>", "text/html"),
+    raw("", "application/ndjson"),
+    raw("<html>sign in</html>", "application/octet-stream"),
+    raw('{"custom_id":"a"}\n{}', "application/jsonl"),
+    raw('{"custom_id":"a"}\n\n', "application/jsonl"),
     raw('{"error":"failed"}', "application/json"),
   ]) {
     response = invalid;
@@ -748,10 +755,11 @@ test("batch results keeps the previous file on a refusal or interrupted download
     assert.equal(fs.readFileSync(out, "utf8"), "original");
     assert.deepEqual(fs.readdirSync(dir), ["out.jsonl"]);
   }
-  for (const type of ["application/jsonl", "application/octet-stream"]) {
-    response = raw("{}\n", type);
+  const results = '{"custom_id":"a"}\r\n{"custom_id":"b"}';
+  for (const type of ["application/jsonl", "application/octet-stream", "application/ndjson"]) {
+    response = raw(results, type);
     assert.equal((await call()).code, 0);
-    assert.equal(fs.readFileSync(out, "utf8"), "{}\n");
+    assert.equal(fs.readFileSync(out, "utf8"), results);
   }
   assert.equal(s.seen[0].headers.authorization, "Bearer batch-key");
 });
