@@ -89,6 +89,8 @@ Match the model to the work, not to the importance of the desk. An agent that
 orders findings other agents produced is a `haiku` agent even when its output is
 the point of the week; one that weighs two arguments and picks one is not.
 
+The editor offers project names inside both `subagents: [` and a block list. See [Frontmatter in your editor](checks.md#frontmatter-in-your-editor) for the local vocabulary and YAML schema.
+
 ## What it may do
 
 | field | |

@@ -67,7 +67,7 @@ import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentSe
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
-import { wordsBrand, envSite, envSiteUrl, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
+import { wordsBrand, envSite, envSiteUrl, liveChecked, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
 import { brandWords, KODER_ENV, keepLiteral, keepData, GIVEN_KODER, rebrandStreams, keepStreamLiteral, streamWords } from "./brand-words.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt } from "./money.mjs";
@@ -3205,7 +3205,7 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * answering this CLI in the shape it reads (foldrun-docs/api-usage.md).
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
-export const API_VERSION = "2026-12-16";
+export const API_VERSION = "2026-12-17";
 
 /** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
  *  platform that answers only older ones is refused, not half-read. */
@@ -41222,25 +41222,64 @@ async function reportLiveFollow(url, flags, ws, runId, agent) {
   }
 }
 
+// Match the startup site check once a command knows it needs the platform.
+async function checkPlatformSite(flags) {
+  if (process.env.KODER_SITE && !process.env.FOLDRUN_URL && typeof flags.url !== "string") await liveChecked();
+}
+
 /**
- * `foldrun workspace vocabulary --to <ws>` — what the dashboard's editor
- * offers as you type: agents, flows, skills, tools, secrets (names only),
- * scripts, document types and linkable documents.
+ * The editor vocabulary, from the local project or a deployed one with --to.
  */
-async function vocabularyCmd(flags, layout) {
-  const url = platformFor(flags, "workspace vocabulary");
-  const ws = platformWorkspace(flags, layout, "workspace vocabulary");
-  const v = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/vocabulary`);
+async function vocabularyCmd(flags, layout, workspace) {
+  if (flags.local === true && flags.to !== undefined) throw new Error("Choose either --local or --to <project> for vocabulary.");
+  let ws, v;
+  const explicitRemote = flags.local !== true && namesPlatform(flags);
+  const api = explicitRemote ? null : /** @type {any} */ (await core());
+  const remote = flags.local !== true && (!api?.projectVocabulary || (!inProjectFolder(layout) && savedWorkspace(flags)));
+  if (remote) {
+    await checkPlatformSite(flags);
+    const url = platformFor(flags, "workspace vocabulary");
+    ws = platformWorkspace(flags, layout, "workspace vocabulary");
+    v = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/vocabulary`);
+  } else {
+    if (!api?.projectVocabulary) throw new Error("Local vocabulary needs a newer @foldrun/core. Update foldrun or use --to <project> for the deployed vocabulary.");
+    const dir = layout.workspaces.includes(flags.workspace) ? workspace : localDeskDir(layout);
+    ws = path.basename(dir);
+    const tenant = layout.workspacesDir && api.installationDataRoot(layout.accountRoot) ? path.basename(layout.accountRoot) : "default";
+    let galleryDir;
+    try {
+      const url = remoteUrl(flags);
+      if (url) galleryDir = galleryCacheDir(url);
+    } catch {
+      // Local project and library names are available without a configured gallery.
+    }
+    v = api.projectVocabulary(dir, {
+      tenant,
+      galleryDir,
+      libraryDir: api.libraryDir(tenant),
+      secrets: api.isSafeName(ws) && api.isSafeName(tenant) ? api.listSecrets(tenant, ws).map((s) => s.name) : [],
+    });
+  }
   if (flags.json === true) {
     console.log(JSON.stringify(v, null, 2));
     return 0;
   }
   console.log(`\n  ${c.bold(ws)}  ${c.dim("names the editor completes")}`);
-  for (const [k, list] of Object.entries(v)) {
+  const { agentLocal = [], ...shared } = v;
+  for (const [k, list] of Object.entries(shared)) {
     if (!Array.isArray(list)) continue;
-    const names = list.map((x) => (typeof x === "string" ? x : x.name ?? x.path ?? x.title ?? JSON.stringify(x)));
+    const names = list.map((x) => {
+      if (typeof x === "string") return x;
+      const name = x.name ?? x.id ?? x.path ?? x.title ?? JSON.stringify(x);
+      const hint = x.on ?? x.hint;
+      return hint ? `${name} (${hint})` : name;
+    });
     console.log(`\n  ${c.dim(`${k} (${names.length})`)}`);
     if (names.length) console.log(`  ${wrap(names.join(", "), 100).join("\n  ")}`);
+  }
+  for (const { agent, skills, scripts } of agentLocal) {
+    const names = [...skills.filter((s) => s.modelMayStart).map((s) => s.name), ...scripts];
+    if (names.length) console.log(`\n  ${c.dim(`agents/${agent} (${names.length})`)}\n  ${wrap(names.join(", "), 100).join("\n  ")}`);
   }
   console.log();
   return 0;
@@ -42178,6 +42217,23 @@ export async function run(command, positional, flags, workspace, layout) {
     case "new":
       return newWorkspace(positional[0], flags, layout);
     case "check":
+      if (flags.schema !== undefined) {
+        if (typeof flags.schema !== "string") throw new Error("Choose a format with --schema <kind>.");
+        let schema;
+        const api = typeof flags.url === "string" ? null : /** @type {any} */ (await core());
+        if (api?.frontmatterJsonSchema) {
+          schema = api.frontmatterJsonSchema(flags.schema);
+        } else {
+          await checkPlatformSite(flags);
+          const url = remoteUrl(flags);
+          if (!url) throw new Error("Local schemas need a newer @foldrun/core. Update foldrun or add --url <platform> to read its schema.");
+          const res = await remoteFetch(url, `/v1/schemas/${enc(flags.schema)}`, {}, { seconds: timeoutSeconds(flags) });
+          if (!res.ok) throw new HttpError(`Schema ${flags.schema} → HTTP ${res.status}: ${(await res.text()).slice(0, 160)}`, res.status, {});
+          schema = await res.json();
+        }
+        console.log(JSON.stringify(schema, null, 2));
+        return 0;
+      }
       // A coding agent is running `check` in a folder without the current
       // rules: write them, once, and say so — what `next dev` does.
       if (layout.kind !== "empty" && codingAgent() && !hasCurrentAgentRules(layout.accountRoot)) {
@@ -42267,7 +42323,8 @@ export async function run(command, positional, flags, workspace, layout) {
       if (positional[0] === "members") return usageMembersCmd(flags);
       return usageCmd(flags);
     case "workspace":
-      if (positional[0] === "vocabulary") return vocabularyCmd(flags, layout);
+      if (positional[0] === "vocabulary") return vocabularyCmd(flags, layout, workspace);
+      await checkPlatformSite(flags);
       if (positional[0] === "connections") return connectionsCmd(platformFor(flags, "workspace connections"), flags, platformWorkspace(flags, layout, "workspace connections"));
       if (positional[0] === "repo") return workspaceRepoCmd(positional.slice(1), flags, layout);
       return workspaceCmd(positional, flags, layout);

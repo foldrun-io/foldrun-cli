@@ -217,7 +217,8 @@ const [, , command, ...rest] = process.argv;
 // Not for what is offline (--version, help) or names its own address (--url, FOLDRUN_URL) (Codex).
 const OFFLINE = new Set([undefined, "--version", "-v", "--help", "-h", "help", "home", "check", "docs", "init", "update", "guide", "new", "talk"]);
 // `check --to <project>` reads the deployed copy: not offline (Codex).
-if (process.env.KODER_SITE && !process.env.FOLDRUN_URL && (!OFFLINE.has(command) || (command === "check" && rest.some((a) => a === "--to" || a.startsWith("--to=")))) && !rest.some((a) => a === "--help" || a === "-h" || a === "--url" || a.startsWith("--url=")))
+// Workspace commands check the site after dispatch: vocabulary may read the local folder.
+if (command !== "workspace" && process.env.KODER_SITE && !process.env.FOLDRUN_URL && (!OFFLINE.has(command) || (command === "check" && rest.some((a) => a === "--to" || a.startsWith("--to=")))) && !rest.some((a) => a === "--help" || a === "-h" || a === "--url" || a.startsWith("--url=")))
   await (await import("../src/site.mjs")).liveChecked();
 // After the live check, so the links shown match where this command goes (Codex).
 WORDS = wordsBrand();
@@ -322,6 +323,7 @@ const HELP = `foldrun — agents are just folders
   foldrun check [dir]       validate every project here, and the shared library
   foldrun check --to <ws>   validate the DEPLOYED copy instead — fetched from the platform, checked here
   foldrun check --security  only the security rules: hard-coded secrets, hidden text, agents that can leak, unpinned code — fails on a warning
+  foldrun check --schema <kind>  print the JSON Schema for agent, agents-md, flow, tool, skill, eval, hook or step (--url reads the platform schema)
   foldrun check --rules     every rule check knows: id, level, what it guards against (--json)
   foldrun check --to <ws> --online  also the network checks, run by the platform: known vulnerabilities for exact runtime pins (OSV) and remote MCP servers' tool text — and what could not be checked
   foldrun agent run <name>  run one agent once on the platform (--task "…", --to, --wait, --test, --context <id>, --file <path> repeatable)
@@ -468,7 +470,7 @@ const HELP = `foldrun — agents are just folders
   foldrun workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   foldrun workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
   foldrun workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
-  foldrun workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, secrets, scripts, types, documents (--to, --json)
+  foldrun workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, scripts, types, documents and models (local folder by default, --local, --to <project>, --json)
   foldrun workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   foldrun notify test       send one test notification from a project and say what happened (--to <workspace>)
   foldrun webhooks deliveries  the notify: webhooks a project sent, newest first — status, attempts, last answer (--failed, --status <s>, --event <e>, --limit, --offset, --to)
