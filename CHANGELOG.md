@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [61.1.2] — 2026-12-16
+
+### docs
+
+- sync (GET /v1/models and the editor list every catalogue model, docs #226) ([0a75266](https://github.com/foldrun-io/foldrun-cli/commit/0a75266))
+
 ## [61.1.1] — 2026-12-15
 
 ### deps
