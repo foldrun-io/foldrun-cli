@@ -900,8 +900,8 @@ the gateway, every endpoint on that same address — `authorization_endpoint`
 `/v1/signin/revoke`, grants `authorization_code` and the device code, PKCE
 S256, no client secret. Claude Desktop's gateway sign-in reads it;
 `foldrun login` asks `/v1/signin/token` instead (an empty request answered
-`400 invalid_request` means the sign-in is offered; anything else, the older
-code page) ([signing in](sign-in)). An MCP client is unaffected: it follows the
+`400` with `invalid_request` or `unsupported_grant_type` means the sign-in is
+offered; anything else, the older code page) ([signing in](sign-in)). An MCP client is unaffected: it follows the
 protected-resource document, which names the dashboard as its authorization
 server.
 

@@ -87,7 +87,15 @@ export function loopback(state, pages = {}) {
     let settled = false;
     const page = (/** @type {string} */ text) => `<!doctype html><meta charset="utf-8"><title>${text}</title><p style="font:16px system-ui;margin:3em auto;max-width:32em">${text}</p>`;
     const server = http.createServer((req, res) => {
-      const u = new URL(req.url ?? "/", "http://localhost");
+      /** @type {URL} */
+      let u;
+      try {
+        u = new URL(req.url ?? "/", "http://localhost");
+      } catch {
+        // A request this sign-in cannot read (Codex): answered, and the sign-in keeps waiting.
+        res.writeHead(400).end();
+        return;
+      }
       if (u.pathname !== "/callback" || req.method !== "GET") {
         res.writeHead(404).end();
         return;

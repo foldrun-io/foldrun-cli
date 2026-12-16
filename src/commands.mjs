@@ -58,7 +58,6 @@ const shownStatusLine = () => {
   return cmd === OLD_STATUS_LINE_COMMAND ? keepLiteral(cmd, wordsBrand()) : cmd;
 };
 import { createRequire } from "node:module";
-import * as oauthLogin from "./oauth-login.mjs";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
@@ -7841,8 +7840,10 @@ async function loginNow(/** @type {any} */ flags) {
   // terminal finishes by itself. An older platform without it, or a session with neither a browser nor a
   // terminal to paste into, gets the code page below.
   const post = (/** @type {string} */ p, /** @type {RequestInit} */ init) => remoteFetch(url, p, init);
+  // Loaded only to sign in (Codex): every other command, `foldrun code` too, keeps its startup modules.
+  const oauthLogin = await import("./oauth-login.mjs");
   if (await oauthLogin.offered(post)) {
-    const done = await loginWithBrowser(url, flags, wanted, post);
+    const done = await loginWithBrowser(oauthLogin, url, flags, wanted, post);
     if (done !== null) return done;
   }
 
@@ -7896,7 +7897,7 @@ async function loginNow(/** @type {any} */ flags) {
  * loopback address here; with `--no-browser`, no browser that opens, or no loopback, the dashboard shows a
  * code to paste. The key it gets is stored as every sign-in's is.
  */
-async function loginWithBrowser(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string | null} */ wanted, /** @type {(p: string, init: RequestInit) => Promise<Response>} */ post) {
+async function loginWithBrowser(/** @type {typeof import("./oauth-login.mjs")} */ oauthLogin, /** @type {string} */ url, /** @type {any} */ flags, /** @type {string | null} */ wanted, /** @type {(p: string, init: RequestInit) => Promise<Response>} */ post) {
   const { verifier, challenge, state } = oauthLogin.pkcePair();
   const hostname = os.hostname();
   const tenMinutes = 10 * 60 * 1000;
@@ -7929,8 +7930,9 @@ async function loginWithBrowser(/** @type {string} */ url, /** @type {any} */ fl
       }
     }
     if (!code) {
-      // Nowhere to paste a code (no terminal for input): the platform's code page, which needs no input here (Codex).
-      if (!process.stdin.isTTY) return null;
+      // Nowhere to paste a code, or nowhere to show the question (output sent to a file): the platform's code page,
+      // which needs no input here (Codex).
+      if (!process.stdin.isTTY || !process.stdout.isTTY) return null;
       // No browser here: the dashboard's page shows the code to paste back (as Claude Code's console does).
       const app = await dashboardOf(url);
       // The dashboard not known (its address not read): the platform's code page instead, which needs none (Codex).
