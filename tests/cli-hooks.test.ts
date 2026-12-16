@@ -396,3 +396,18 @@ test("hook test says what a failing platform hook really does: a rejection stand
   assert.match(odd.out, /failed\s+.*nope/);
   assert.doesNotMatch(odd.out, /TypeError/);
 });
+
+test("check: a project hook named like a hook the team turns on is an error; one only the project has is not", async () => {
+  const { root, ws } = account();
+  fs.writeFileSync(path.join(root, "AGENTS.md"), "---\nhooks: [guard, mine]\n---\n\nThe account.\n");
+  for (const [dir, name] of [[path.join(root, "library"), "guard"], [ws, "guard"], [ws, "mine"]] as const) {
+    fs.mkdirSync(path.join(dir, "hooks", name), { recursive: true });
+    fs.writeFileSync(path.join(dir, "hooks", name, "hook.md"), "---\non: tool.before\n---\n");
+    fs.writeFileSync(path.join(dir, "hooks", name, "run.mjs"), 'console.log("{}");\n');
+  }
+  const r = await run(root, "check");
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /error\s+hooks\/guard\s+the team's AGENTS\.md turns on its own guard hook .* rename the project's hooks\/guard/);
+  assert.doesNotMatch(r.out, /turns on its own mine hook/);
+  fs.rmSync(root, { recursive: true, force: true });
+});

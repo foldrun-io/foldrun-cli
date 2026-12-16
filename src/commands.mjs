@@ -1855,6 +1855,13 @@ async function checkHooks(workspace, agents, libraryRoot, platform, note) {
   const workspaceNames = h.hookNames(front(path.join(workspace, "AGENTS.md")).hooks);
   missing("account AGENTS.md", accountNames);
   missing("AGENTS.md", workspaceNames);
+  // A hook the team turns on cannot be replaced by a project's of the same
+  // name: runs and deploys refuse it (core resolveHooks), so check says so first.
+  for (const n of accountNames) {
+    if (fs.existsSync(path.join(workspace, "hooks", n)) && fs.existsSync(path.join(libraryRoot, "hooks", n))) {
+      note("error", `hooks/${n}`, `the team's AGENTS.md turns on its own ${n} hook (library/hooks/${n}), and a project hook may not replace it — rename the project's hooks/${n}`);
+    }
+  }
 
   /** @type {any} */
   let resolveSearch = null;
