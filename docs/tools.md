@@ -2389,10 +2389,23 @@ Only names and descriptions sit in context; the agent reads the full file when
 a task matches. So an agent can carry many skills for a few tokens each — which
 is the reason to move a procedure out of `agent.md` in the first place.
 
-Skills are discovered in the agent's own `skills/`, the project's, the
-account library, and the cross-client `.agents/skills/` convention that other
-tools read and write. A skill written here drops into them, and one they
-install is visible here. The platform's [gallery](#the-gallery--platform-maintained-tools-and-skills)
+Skills are discovered in the agent's own `skills/`, the project's `skills/`
+and the account library — the same on your computer and on the platform. A
+run does not read `.agents/skills/` (Codex and the other Agent Skills tools)
+or `.claude/skills/` (Claude Code): those are coding tools' folders, which a
+deploy does not carry, and `foldrun check` says to move a skill it finds only
+there. To keep one copy for every tool, keep the skill in `skills/<name>/` and
+link the tools' folders to it — both follow a linked skill folder:
+
+```sh
+mkdir -p .claude/skills .agents/skills
+ln -s ../../skills/tidy .claude/skills/tidy
+ln -s ../../skills/tidy .agents/skills/tidy
+```
+
+koder reads all three folders on your computer. (Earlier versions of a local
+`foldrun run` also read `.agents/skills/`, which a deploy never carried, so
+such a skill worked locally and was missing on the platform.) The platform's [gallery](#the-gallery--platform-maintained-tools-and-skills)
 adds more — `modern-website`, `motion-video`, `xlsx`, `docx`, `pptx`, `pdf`,
 `data-analysis`, `skill-creator`, `mcp-builder`, `webapp-testing` ([the
 list](#the-gallery--platform-maintained-tools-and-skills)) — that load only

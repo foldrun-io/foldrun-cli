@@ -748,15 +748,60 @@ function readFm(file) {
   return { name: field("name"), description: field("description") };
 }
 
-// Every skill root the runtime scans: each agent's own skills/, the workspace
-// skills/, and the cross-client .agents/skills/ convention.
+// Every skill root a run reads: each agent's own skills/ and the workspace
+// skills/. .agents/skills and .claude/skills are coding tools' folders, not
+// deployed and never read by a run (skillsInCodingToolsOnly warns).
 function skillRoots(workspace) {
   const roots = [];
   for (const agent of ls(path.join(workspace, "agents"))) {
     roots.push(`agents/${agent}/skills`);
   }
-  roots.push("skills", ".agents/skills");
+  roots.push("skills");
   return roots;
+}
+
+// A skill kept only in a coding tool's folder (.agents/skills for Codex and
+// the Agent Skills clients, .claude/skills for Claude Code): koder and those
+// tools read it, but a foldrun run never does, here or deployed. A link back
+// to the project's own skills/<name> is the way to share one copy, so it is
+// not reported.
+function skillsInCodingToolsOnly(workspace, note) {
+  const own = path.join(workspace, "skills");
+  let ownReal = own;
+  try { ownReal = fs.realpathSync(own); } catch { /* no skills/ yet */ }
+  for (const root of [".agents/skills", ".claude/skills"]) {
+    // An optional folder: one that is a file, a link to a file or unreadable
+    // is not a reason to stop the whole check.
+    let entries = [];
+    try {
+      if (fs.statSync(path.join(workspace, root)).isDirectory()) entries = fs.readdirSync(path.join(workspace, root)).sort();
+    } catch { /* absent or unreadable */ }
+    for (const entry of entries) {
+      const full = path.join(workspace, root, entry);
+      // A link to the project's own skills/ (the entry, or the whole folder)
+      // is the shared copy, not a skill kept only here.
+      /** @type {string | null} */
+      let real = null;
+      try { real = fs.realpathSync(full); } catch { continue; }
+      if ((real + path.sep).startsWith(ownReal + path.sep)) continue;
+      let isDir = false;
+      try { isDir = fs.statSync(full).isDirectory(); } catch { continue; }
+      const name = isDir ? entry : entry.endsWith(".md") ? entry.slice(0, -3) : null;
+      if (!name || (isDir && !fs.existsSync(path.join(full, "SKILL.md")))) continue;
+      const file = isDir ? `${root}/${entry}/SKILL.md` : `${root}/${entry}`;
+      // Kept for coding tools on purpose: the file's own ignore line says so.
+      let text = "";
+      try { text = fs.readFileSync(path.join(workspace, file), "utf8"); } catch { /* unreadable */ }
+      if (/foldrun-ignore-file\s+skill\/config\s*:/.test(text)) continue;
+      note(
+        "warn",
+        file,
+        isDir
+          ? `is for coding tools; foldrun runs do not load or deploy it — move it to skills/${name}/ (and link ${root}/${name} to ../../skills/${name} if Claude Code or Codex should still see it)`
+          : `is for coding tools; foldrun runs do not load or deploy it — move it to skills/${name}/SKILL.md (and link ${root}/${name} to ../../skills/${name} if Claude Code or Codex should still see it)`,
+      );
+    }
+  }
 }
 
 function validateSkills(workspace, note) {
@@ -1432,14 +1477,12 @@ async function checkProblems(workspace, flags = {}) {
   // answer, and the rule is then skipped rather than guessed at.
   const reuseAgents = agents.some((a) => "reuseProblem" in a) ? Object.fromEntries(agents.map((a) => [a.name, a.reuseProblem ?? null])) : undefined;
   // Every skill name in scope, found the way the runtime finds them — the
-  // agent's own, the workspace's, the cross-client .agents/skills/, and the
-  // account library. Discovery comes from core so this cannot drift from
+  // agent's own, the workspace's and the account library (never a coding
+  // tool's .agents/skills or .claude/skills: a run does not read them). Discovery comes from core so this cannot drift from
   // what a run actually loads.
   const skillNames = new Set();
   for (const base of [workspace, libraryDir(T)]) {
-    for (const sub of ["skills", ".agents/skills"]) {
-      for (const s of discoverSkills(base, sub)) skillNames.add(s.name);
-    }
+    for (const s of discoverSkills(base, "skills")) skillNames.add(s.name);
   }
   for (const a of agents) {
     for (const s of discoverSkills(path.join(workspace, "agents", a.name))) skillNames.add(s.name);
@@ -1693,6 +1736,8 @@ async function checkProblems(workspace, flags = {}) {
   }
 
   validateSkills(workspace, note);
+  // skill/config by name: core files .claude/ under agent/config by its top folder.
+  skillsInCodingToolsOnly(workspace, (level, where, message) => problems.push({ level, where, message, rule: "skill/config" }));
 
   for (const f of flows) {
     if (f.steps.length === 0) note("error", `flows/${f.file}`, "no steps");
