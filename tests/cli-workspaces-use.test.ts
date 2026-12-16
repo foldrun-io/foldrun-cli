@@ -279,3 +279,29 @@ test("deployed vocabulary asks for agent scopes and retries older platforms in t
     assert.deepEqual(JSON.parse(r.out), older ? { scripts, skills: [] } : { scripts: [], skills: [], agentLocal: [{ agent: "writer", skills: [], scripts }] });
   }
 });
+
+test("vocabulary requires a project value for an explicit --to inside a local project", async (t) => {
+  const h = home("https://api.example");
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(h, "agents"));
+  const stub = path.join(h, "offline.mjs");
+  fs.writeFileSync(stub, 'globalThis.fetch = () => { throw new Error("unexpected platform request"); };');
+  for (const value of [[], [""], ["  "]]) {
+    const r = await run(h, ["workspace", "vocabulary", "--to", ...value, "--json"], { KODER_SITE: "" }, h, ["--import", stub]);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.err, /--to.*project name/i);
+    assert.equal(r.out, "");
+  }
+});
+
+test("text vocabulary shows a private skill exclusion even when it is the only override", async (t) => {
+  const h = home("https://api.example");
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  const stub = path.join(h, "vocabulary.mjs");
+  fs.writeFileSync(stub, `globalThis.fetch = async () => Response.json({skills: ["edit"],
+    agentLocal: [{agent: "writer", skills: [{name: "edit", modelMayStart: false}], scripts: []}]});`);
+  const r = await run(h, ["workspace", "vocabulary", "--to", "desk"], { KODER_SITE: "" }, h, ["--import", stub]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /skills \(1\)\s+edit/);
+  assert.match(r.out, /agents\/writer \(1\)\s+edit \(excluded from skill completions\)/);
+});

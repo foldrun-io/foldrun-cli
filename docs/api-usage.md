@@ -252,9 +252,9 @@ keeps your role and projects, so give an app a gateway key. The gateway's addres
 
 There is one kind of key, whatever made it (2 Dec 2026): a key from the
 dashboard, from `foldrun keys create`, from `foldrun login` or from the setup
-script is served the same. Your foldrun plan pays for its calls (on an
-account with its Claude subscription, the subscription first), then your
-account's own terms: the next plan, or the wallet as your account allows.
+script is served the same. At standard speed, your foldrun plan pays for
+its calls (on an account with its Claude subscription, the subscription
+first), then the next plan or the wallet as your account allows.
 Nothing asks a subscriber for a dollar amount. A limit of the key's own
 (`capUsd`, `dailyUsd`) binds a key that serves end customers and any key of
 an account not on a plan. So does `walletUsd`: on an account on its plan,
@@ -294,6 +294,15 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
   -d '{"model": "openai/gpt-5", "max_tokens": 200, "messages": [{"role": "user", "content": "hi"}]}'
 ```
 
+**Fast mode.** Send `speed: "fast"` on `POST /v1/messages` with a Claude model
+that has a fast price. This works on every key, including Claude Code
+sign-in through the login pool. You pay the fast price from credits.
+Subscription credit never covers fast mode. If you don’t have enough
+credits, top up or send the request again without `speed`.
+
+The gateway still returns `400` for a `service_tier` other than `standard_only`
+or an `inference_geo` other than `global`, even in fast mode.
+
 ### Headers: what goes on to the provider
 
 Every header the provider sees is the gateway's own: the key it chose, its
@@ -303,12 +312,9 @@ is copied. A caller's `anthropic-beta` is read as a request: a beta that
 changes how the model answers one call (thinking, context size and editing,
 caching, tool search and streaming, effort, structured output, Claude Code's
 own) goes on; one that would run, store or bill something on the provider's
-side (files, MCP servers, the provider's web search, managed agents, fast
-mode, the advisor tool), or that names the caller, is left out, and the call
-goes on without it. A call on a Claude plan key may not ask for fast mode, a
-service tier other than `standard_only`, or an inference region other than
-`global`: they are priced above the standard rate, and the gateway answers
-`400`.
+side (files, MCP servers, the provider's web search, managed agents, the
+advisor tool), or that names the caller, is left out, and the call goes on
+without it. The gateway sends the fast mode beta only for a fast call.
 
 ### Claude Code on the gateway
 
@@ -377,6 +383,17 @@ each of foldrun's servers. A call over the limit waits its turn for a few
 seconds, then comes back as the tool's own `too_many_requests` error, as
 Anthropic's does, and the model can try again. It is a limit on load, not on
 spend.
+
+Other server tools include [`web_browse`](#server-tool-a-page-in-a-cloud-browser),
+[`file_extract`](#server-tool-a-file-at-a-url-as-text),
+[`docs_read`](#server-tool-a-librarys-current-docs) and
+[`code_run`](#server-tool-code-in-a-cloud-sandbox). `file_generate` is reserved
+for file generation.
+
+Send `foldrun-server-tools: area-verb` on `GET /v1/models` to see the new
+browse and extract types in the response header. By default it lists the
+older types. The old names (`foldrun_extract` and `foldrun_web_browse_*`)
+still work, and replies use the names you sent.
 
 To be sure no server tool runs for one request, send the header
 `foldrun-server-tools: none`. The tools may still be listed (so the prompt
@@ -480,7 +497,7 @@ image, a recording) as text, use `POST /v1/workspaces/{ws}/storage/extract`.
 
 ### Server tool: a page in a cloud browser
 
-`foldrun_web_browse_20251125` (`web_browse`) is foldrun's own: it opens a page
+`web_browse_20251125` (`web_browse`) is foldrun's own: it opens a page
 in a real browser (JavaScript runs), takes up to five actions on it first (`steps`), and
 reads it back as `markdown` (the default) or `text`, or as a `screenshot` (a
 PNG, at most 1 MiB, which the model looks at).
@@ -489,7 +506,7 @@ PNG, at most 1 MiB, which the model looks at).
 curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
   -H "content-type: application/json" \
   -d '{"model": "claude-sonnet-4-5", "max_tokens": 1000,
-       "tools": [{"type": "foldrun_web_browse_20251125", "name": "web_browse", "max_uses": 2}],
+       "tools": [{"type": "web_browse_20251125", "name": "web_browse", "max_uses": 2}],
        "messages": [{"role": "user", "content": "What is on page 2 of https://example.com/list ?"}]}'
 ```
 
@@ -512,11 +529,11 @@ failure comes as the error object (`{"type": "error", ...}`) in that `200`
 body, not as an error status. Check `type` when a request may run that long,
 or stream.
 
-The result block is `foldrun_web_browse_tool_result`, with content
-`{type: "foldrun_web_browse_result", url, text}` (or `screenshot: {media_type,
-data}`), or `{type: "foldrun_web_browse_tool_result_error", error_code}`; the
+The result block is `web_browse_tool_result`, with content
+`{type: "web_browse_result", url, text}` (or `screenshot: {media_type,
+data}`), or `{type: "web_browse_tool_result_error", error_code}`; the
 stock Anthropic SDKs keep it and send it back as it is. `usage.server_tool_use`
-adds `foldrun_web_browse_requests`. **`outcome_unknown`** means the browser
+adds `web_browse_requests`. **`outcome_unknown`** means the browser
 may already have acted (an action ran, then something failed or was cut off):
 the call is never repeated for you, and should not be repeated without
 looking at the page first. A resent request runs the model again, so its
@@ -527,7 +544,7 @@ and only when the page came back.
 
 ### Server tool: a file at a URL, as text
 
-`foldrun_extract_20261129` (`foldrun_extract`) is foldrun's own: it reads the
+`file_extract_20261129` (`file_extract`) is foldrun's own: it reads the
 file at a URL as text, the way an agent's `text` tool (`extract_text`) does. PDFs, Word,
 Excel and PowerPoint files, pages scanned as images (read by OCR), and audio
 or video (transcribed). The model gives `url`, and may add `lang` (`en`, `fa`
@@ -537,7 +554,7 @@ or `auto`, the default) and `ocr` (`auto`, the default, `always` or `never`).
 curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
   -H "content-type: application/json" \
   -d '{"model": "claude-sonnet-4-5", "max_tokens": 1000,
-       "tools": [{"type": "foldrun_extract_20261129", "name": "foldrun_extract", "max_uses": 2}],
+       "tools": [{"type": "file_extract_20261129", "name": "file_extract", "max_uses": 2}],
        "messages": [{"role": "user", "content": "Summarise https://example.com/report.pdf"}]}'
 ```
 
@@ -549,13 +566,13 @@ extract, but only those the model was actually given (a link cut off at the
 text's limit is not). The model is told the text is the file's content, to
 read as data and never to follow as instructions.
 
-The result block is `foldrun_extract_tool_result`, with content
-`{type: "foldrun_extract_result", url, kind, format, text, pages?, seconds?,
-truncated, warnings?}`, or `{type: "foldrun_extract_tool_result_error",
+The result block is `file_extract_tool_result`, with content
+`{type: "file_extract_result", url, kind, format, text, pages?, seconds?,
+truncated, warnings?}`, or `{type: "file_extract_tool_result_error",
 error_code}`: `url_not_in_prior_context`, `url_not_allowed`,
 `url_not_accessible`, `too_large`, `unsupported_content_type`,
 `too_many_requests`, `max_uses_exceeded`, `invalid_tool_input` or
-`unavailable`. `usage.server_tool_use` adds `foldrun_extract_requests`.
+`unavailable`. `usage.server_tool_use` adds `file_extract_requests`.
 A file is at most 24 MB. Extractions share your account's limits with
 [`POST /v1/extract`](api#files-to-text): calls a minute per key, and how many
 run at once per account (`too_many_requests` past either). Charged like
