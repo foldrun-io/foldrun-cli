@@ -13689,7 +13689,7 @@ async function webGrant(s, why = []) {
  * the model's provider), and only what the agent's web grant and web.actions allow. [] when not.
  * @param {any} s @returns {Promise<{ type: string, name: string }[]>}
  */
-async function localServerTools(s, gateway = /** @type {{ url: string, key: string } | null} */ (null)) {
+export async function localServerTools(s, gateway = /** @type {{ url: string, key: string } | null} */ (null)) {
   /** @type {string[]} */
   const why = [];
   const out = await serverToolsFor(s, gateway, why);
@@ -13888,7 +13888,19 @@ async function webServerToolsFor(s, gateway, why) {
   // own name, unless the agent's files turn it off (disallowedTools: [<name>]). Browse is not here: the session's own
   // web tool browses through the API's browse door. The engine drops a type it does not know, so nothing unknown is sent.
   const offOther = await otherToolsOff(s);
+  // Both extraction names download a URL. Keep the gateway's spelling, but apply the same
+  // fetch grant and disallowedTools entries even when a gateway changes its spelling.
+  const extractOff = ["*", "extract", "file", "file_extract", "foldrun_extract"].some((name) => offOther.has(name));
+  let offeredExtract = false;
   for (const t of s.gatewayRuns) {
+    const extract = /^(file_extract|foldrun_extract)_\d{8}$/.exec(t);
+    if (extract) {
+      if (!offeredExtract && !extractOff && may("fetch", true)) {
+        out.push({ type: t, name: extract[1] });
+        offeredExtract = true;
+      }
+      continue;
+    }
     const m = /^foldrun_([a-z_]+)_\d{8}$/.exec(t);
     // A newer platform tool is named <area>_<verb> with no product name (owner, 30 Nov 2026; FOL-303: docs_read).
     // disallowedTools: names it whole or by its area (`docs`, as the agent grant is written).
@@ -13900,9 +13912,6 @@ async function webServerToolsFor(s, gateway, why) {
       continue;
     }
     if (!m || m[1] === "web_browse" || m[1] === "debate" || m[1] === "review" || offOther.has("*") || offOther.has(m[1]) || offOther.has(`foldrun_${m[1]}`)) continue;
-    // extract downloads the file at a URL: it goes where fetch may (web.actions, disallowedTools: [web_fetch]) — a
-    // file that lists only search does not get it (Codex, FOL-519).
-    if (m[1] === "extract" && !may("fetch", true)) continue;
     out.push({ type: t, name: `foldrun_${m[1]}` });
   }
   if (!out.length) why.push(`the gateway runs ${s.gatewayRuns.join(", ") || "nothing"}; the agent's web: block ${search || fetchType ? "leaves out search and fetch (web.actions) or names a provider for them" : "has nothing to offer there"}`);
