@@ -563,6 +563,12 @@ Signing in
   foldrun keys set <id> --wallet <usd>          an account key's wallet budget: the most bought credits may pay for its calls (0: the plan only)
   foldrun keys set <id> --media text|as-is      text: images and PDFs in its model calls are read into text by foldrun first (no image tokens); as-is (default) sends them on
   foldrun keys create ci --model-access [--daily 50] [--cap <usd>] [--wallet 5]   ONE key for the platform API and foldrun's models (/v1/messages, foldrun code with FOLDRUN_TOKEN): its role and projects as any API key, model calls paid by the plan, then the account's own terms (or the limits given); an admin of every project
+  foldrun gateway batches create <requests.jsonl> [--customer <id>]  submit one {custom_id, params} per line at standard model rates. Prints the batch as JSON.
+  foldrun gateway batches list [--limit <1-1000>] [--before-id <id> | --after-id <id>]  print a page of batches as JSON, newest first
+  foldrun gateway batches show <id>     print the batch status, request counts and result availability as JSON
+  foldrun gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
+  foldrun gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
+  foldrun gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   foldrun gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   foldrun text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   foldrun talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
@@ -892,7 +898,10 @@ if (promptLater && flags.task === undefined && !(flags.help === true || rest.inc
 // --help or -h anywhere, or `foldrun help <command>`, prints that command's
 // lines and exits 0 — no platform is contacted, no file is touched.
 if (flags.help === true || rest.includes("-h") || command === "help") {
-  const which = command === "help" ? positional[0] : command;
+  const [parent, group, action] = (command === "help" ? positional : [command, ...positional]).filter((word) => word !== "-h");
+  const which = parent === "gateway" && group === "batches"
+    ? ["gateway batches", action && HELP.includes(`foldrun gateway batches ${action} `) ? action : ""].filter(Boolean).join(" ")
+    : parent;
   await printAndExit(helpText(helpFor(which), !which));
 }
 

@@ -516,6 +516,10 @@ given, for as long as it held it.
 The rates are on the Usage page's **Rates** tab, in `foldrun usage rates`,
 in `GET /v1/account/usage/rates` and, for anyone, in the public
 `GET /v1/pricing`. They are the rates charging uses, read when you look.
+In **Usage → Rates**, look for the **Fast** row for a model's fast price.
+**Usage → Tokens** labels fast calls **Fast**. Open **Usage → Batches** to
+track [Message Batches](api-usage.md#message-batches).
+
 A default sandbox (2 vCPU, 2 GiB) costs about 19 credits an hour (8.5 a vCPU-hour, 1.1 a GiB-hour: priced on the worst case, a half-used on-demand machine, plus 20%). The Usage
 page's **Compute** tab shows each meter with its quantity, rate and credits,
 the plan fee as its own line, and what each sandbox size costs per hour;

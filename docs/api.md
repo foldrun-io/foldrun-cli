@@ -544,6 +544,18 @@ one; a body that does not match the length it declared is a `400`.
 Blobs go to object storage; the index of what exists stays local. Presigned
 URLs mean nothing in a run pod ever holds the bucket credential.
 
+## Message Batches
+
+Use the same gateway and credentials as for `POST /v1/messages`.
+For a request example, prices and limits, see [Message Batches](api-usage.md#message-batches).
+
+| Route | Methods | |
+|---|---|---|
+| `/v1/messages/batches` | POST, GET | Submit a batch. GET lists the team's batches newest first. Use `limit` (1–1,000, default 20), `after_id` for older batches or `before_id` for newer ones. |
+| `/v1/messages/batches/<id>` | GET, DELETE | Read the batch status and request counts. DELETE removes an ended batch and its results. |
+| `/v1/messages/batches/<id>/cancel` | POST | Cancel pending requests. Requests already running can finish. |
+| `/v1/messages/batches/<id>/results` | GET | Download the ended batch as a `.jsonl` file with one result per `custom_id`. |
+
 ## Files — Anthropic's Files API
 
 `/v1/files` is [Anthropic's Files API](https://platform.claude.com/docs/en/api/files)

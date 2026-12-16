@@ -264,6 +264,7 @@ its calls for end customers.
 | Route | For |
 |---|---|
 | `POST /v1/messages` | a model call, whole or streamed |
+| `POST /v1/messages/batches`, `GET /v1/messages/batches` | submit [Message Batches](#message-batches) or list your team's batches |
 | `POST /v1/messages/count_tokens` | what a request would count |
 | `GET /v1/models` | the models the key can call: on foldrun's models, only those on foldrun's price list (a model the list does not price is refused, so it is not shown); a key signed in to a Claude plan sees the whole list. Claude's models come first, as Anthropic lists them; then every other model foldrun serves that the key can call now (Bedrock, OpenAI, Gemini…), as `provider/model` — the name to send in `model` — paged together with Claude's |
 | `GET /v1/usage` | the key's spend; for a key that sees the whole account, also the plan (`plan`), what the wallet may still spend (`leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `Pro · 12,400 credits left · weekly cap 40%`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
@@ -294,14 +295,66 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
   -d '{"model": "openai/gpt-5", "max_tokens": 200, "messages": [{"role": "user", "content": "hi"}]}'
 ```
 
-**Fast mode.** Send `speed: "fast"` on `POST /v1/messages` with a Claude model
-that has a fast price. This works on every key, including Claude Code
-sign-in through the login pool. You pay the fast price from credits.
-Subscription credit never covers fast mode. If you don’t have enough
-credits, top up or send the request again without `speed`.
+**Fast mode.** Send `speed: "fast"` on `POST /v1/messages` with Fable 5.2,
+Mythos 5.2 or Opus 5.5. Use the usual model ID. The console's fast price row
+for that model sets the rate. Fast mode uses bought credits (top-ups) on
+every key, including Claude Code sign-in through the login pool. If you
+have too few credits, top up or send the request again without `speed`.
+
+When the provider reports the speed, the reply carries it in `usage.speed`.
+A reply with `"fast"` uses the fast rate. A reply with `"standard"` uses the
+standard rate. Message Batches accept only standard speed.
 
 The gateway still returns `400` for a `service_tier` other than `standard_only`
 or an `inference_geo` other than `global`, even in fast mode.
+
+### Message Batches
+
+Send several Messages requests to the gateway in one call and collect their
+replies later. Each request costs the same as a direct call, including any
+server tools it uses. There is no batch discount.
+
+```sh
+curl "$GATEWAY/v1/messages/batches" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"requests":[{"custom_id":"hello","params":{"model":"sonnet","max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}}]}'
+```
+
+Send a nonempty `requests` array. Give each request a unique `custom_id`
+of 1–64 ASCII letters, digits, hyphens or underscores, and put its Messages
+body in `params`. A missing `params` or a missing, invalid or repeated ID
+rejects the whole batch.
+
+An unsupported option in `params` gives that request an `errored` result.
+Other requests can still run. Set `max_tokens` to a positive integer
+(`0` is refused). Omit `speed` and `fallbacks` entirely. Batches also refuse
+`stream: true`, the async tool `wait_20261101` and a `tool_result` with a
+`status` field.
+
+The reply includes the batch `id` and `request_counts`. Poll
+`GET /v1/messages/batches/{id}` until `processing_status` is `ended`, or
+follow progress in **Usage → Batches**. Download `results_url` with the
+same credentials. The `.jsonl` file has one object per line. Match replies
+by `custom_id`. Each `result.type` is `succeeded` (with a `message`),
+`errored` (with an `error`), `canceled` or `expired`.
+
+You can cancel a batch while it runs. Pending requests are canceled and
+requests already running can finish. At 24 hours from creation, unfinished
+requests expire. Download results within 29 days of creation. After that,
+`archived_at` is set, `results_url` is `null` and the results route returns
+`404`. To remove results sooner, delete the ended batch.
+See the [batch routes](api.md#message-batches) for each method and path.
+
+The console sets these limits. Concurrency counts individual requests.
+
+| Console setting | What it limits | Default |
+|---|---|---|
+| `gateway.batch_concurrency` | Requests running across all workers | 8 |
+| `gateway.batch_concurrency_per_team` | Requests running for one team | 2 |
+| `gateway.batch_max_requests` | Requests in one batch | 10,000 |
+| `gateway.batch_max_bytes` | Size of the whole JSON body | 32 MiB (33,554,432 bytes) |
+| `gateway.batch_in_progress_per_team` | Unfinished batches for one team | 5 |
+| `gateway.batch_retries` | Retries per request after a busy response | 3 |
 
 ### Headers: what goes on to the provider
 
