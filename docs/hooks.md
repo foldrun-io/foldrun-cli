@@ -33,6 +33,13 @@ in the project's `hooks/` first, then the library's. A name that resolves
 to nothing is a `foldrun check` error, and an agent that names one is refused
 rather than run without its hooks.
 
+A hook the team's `AGENTS.md` turns on cannot be replaced by a project's:
+when the library has a hook of that name and the project's `hooks/` has one
+too, runs and deploys of that project are refused with "rename the project's
+hooks/<name>", and `foldrun check` reports it. A deploy that removes the
+project's copy goes through, and the team's hook is still asked. A name the
+team turns on that only the project has still runs the project's hook.
+
 ## hook.md
 
 ```markdown
