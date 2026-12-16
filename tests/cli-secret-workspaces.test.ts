@@ -13,7 +13,8 @@ import { execFile, spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
-const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_WORKSPACE: undefined, NO_COLOR: "1" };
+// A home of its own: the person's saved site (~/.foldrun/site.json) must not change what the CLI prints here.
+const ENV = { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "secret-ws-home-")), FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_WORKSPACE: undefined, KODER_SITE: "", NO_COLOR: "1" };
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-secret-ws-"));
 
 const run = (...args: string[]) =>

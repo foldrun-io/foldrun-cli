@@ -108,7 +108,9 @@ const CEILING = {
   // has already exited (Codex measured it), so the report would be lost.
   // 7 Dec 2026: 67 → 69. koder's brand words (src/brand-words.mjs, what a CloudAgent person reads; slice D, #639)
   // and the verb list it reads (src/koder-args.mjs) load at the start; CI's idle count went to 69.
-  idle: { modules: 69, heapMb: 40, rssMb: 160 },
+  // 16 Dec 2026: 69 → 70. src/api-shapes.mjs (the API's old and new field names, a few small readers, no
+  // imports of its own) loads at the start with code-cost and code-cloud-jobs, which read run records.
+  idle: { modules: 70, heapMb: 40, rssMb: 160 },
   // 4 Dec 2026: 80 → 82. koder's site (src/site.mjs, 253 lines, nothing new under it) is read by
   // commands.mjs; CI's turn count went to 81. Still nothing of NEVER below.
   // 5 Dec 2026: 82 → 83. The same crash-report writer (#590, src/code-feedback.mjs), loaded at the session's start
@@ -116,7 +118,8 @@ const CEILING = {
   // 6 Dec 2026: 83 → 84. core 45.1.0's output spool (dist/output-spool.js), imported by engine-tools: a turn's Bash
   // keeps a long output whole (koder-context-plan Part 2). CI's turn count went to 84. Still nothing of NEVER below.
   // 7 Dec 2026: 84 → 86. The same two (slice D, see idle).
-  turn: { modules: 86, heapMb: 60, rssMb: 200 },
+  // 16 Dec 2026: 86 → 87. The same src/api-shapes.mjs (see idle), counted after a turn too.
+  turn: { modules: 87, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];

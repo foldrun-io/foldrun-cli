@@ -38,6 +38,7 @@ import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCo
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
+import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount } from "./api-shapes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
 
 /** The status line's command: koder's, unless another program called koder comes first on PATH — then
@@ -2478,9 +2479,9 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
 
   let res;
   try {
-    res = await fetch(endpoint, {
+    res = await fetchInVersion(endpoint, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": API_VERSION, "idempotency-key": crypto.randomUUID() },
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": versionFor(endpoint), "idempotency-key": crypto.randomUUID() },
       body: JSON.stringify({
         files,
         commit: flags.commit ?? null,
@@ -2495,7 +2496,7 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
     throw new Error(`could not reach ${url} — ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  const body = /** @type {any} */ (await res.json().catch(() => ({})));
+  const body = /** @type {any} */ (flatError(await res.json().catch(() => ({}))));
   if (res.status === 401) throw new Error(`${body.error ?? "unauthorized"} — run \`foldrun login\` again, or check FOLDRUN_TOKEN`);
   // 422 is a refusal the caller has to read, not a transport failure: the
   // issues are in the body and reported like any other refused deploy.
@@ -3153,7 +3154,40 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * answering this CLI in the shape it reads (foldrun-docs/api-usage.md).
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
-export const API_VERSION = "2026-10-01";
+export const API_VERSION = "2026-12-14";
+
+/** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
+ *  platform that answers only older ones is refused, not half-read. */
+export const OLDEST_API_VERSION = "2026-10-01";
+
+/** The version each platform was asked in last, by origin: a platform older
+ *  than this CLI is asked in the newest version it named, once it said so. */
+const versionByOrigin = new Map();
+
+/**
+ * The version a request to `where` goes out in: the one this platform was
+ * last asked in, else API_VERSION.
+ * @param {string | URL} where
+ */
+export function versionFor(where) {
+  try {
+    return versionByOrigin.get(new URL(String(where)).origin) ?? API_VERSION;
+  } catch {
+    return API_VERSION;
+  }
+}
+
+/**
+ * The version to ask a platform that refused one (`refused`, API_VERSION
+ * unless a process had settled on an older one), from the versions it named:
+ * the newest this CLI reads, API_VERSION itself included (a platform upgraded
+ * under a long-running process), or null when there is none.
+ * @param {string[]} known @param {string} [refused] @returns {string | null}
+ */
+export function fallbackVersion(known, refused = API_VERSION) {
+  const usable = known.filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= OLDEST_API_VERSION && v <= API_VERSION && v !== refused).sort();
+  return usable.at(-1) ?? null;
+}
 
 /** Methods that change something: each invocation sends one Idempotency-Key,
  *  and its own retry sends the same one, so a retry never acts twice. */
@@ -3269,7 +3303,7 @@ export async function doorBusy(res) {
   if (!isDoorBusy(body)) return null;
   // As sent, never shortened: a retry before the server's time is turned away
   // again and spends the budget (FOL-477 review). The budget decides whether to wait.
-  const header = Number(res.headers.get("retry-after") ?? body?.retry_after);
+  const header = Number(res.headers.get("retry-after") ?? errorField(body, "retry_after"));
   return { seconds: Number.isFinite(header) && header >= 0 ? Math.ceil(header) : 3 };
 }
 
@@ -3303,6 +3337,7 @@ function retryAfterMs(res, seconds) {
  * `deadline` (epoch ms, FOL-563): the request is ended there whatever `seconds` says, and once the time left is used
  * up no route probing (switchAfterStall's /v1/version asks) runs after a stall — the next request still switches when
  * the API's fronts are already known.
+ * A refusal's JSON body comes back flat (api-shapes.mjs flatRefusal): the one shape every reader here reads.
  * @param {{ token?: string, seconds?: number, route?: boolean, retry?: boolean, deadline?: number }} [opts]
  */
 async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, route = true, retry = true, deadline } = {}) {
@@ -3311,7 +3346,7 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   const method = (init.method ?? "GET").toUpperCase();
   const headers = {
     "user-agent": USER_AGENT,
-    "foldrun-version": API_VERSION,
+    "foldrun-version": versionFor(target.origin),
     ...(WRITE_METHODS.has(method) ? { "idempotency-key": crypto.randomUUID() } : {}),
     ...(token ? { authorization: `Bearer ${token}` } : {}),
     ...(init.headers ?? {}),
@@ -3336,7 +3371,7 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   const timeoutMs = () => Math.max(1, Math.floor(Math.min(seconds * 1000, deadline !== undefined ? deadline - Date.now() : Infinity)));
   /** The clock as said in an error: what this request was actually given. */
   let saidSeconds = seconds;
-  const attempt = async () => {
+  const send = async () => {
     if (stop?.aborted || stopBefore?.aborted) throw Object.assign(new Error(`stopped before ${method} ${target.pathname} was sent`), { notSent: true });
     try {
       const ms = timeoutMs();
@@ -3350,6 +3385,25 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
       }
       throw new Error(`could not reach ${target.origin}${await rerouted(err)}`, { cause: err });
     }
+  };
+  // Every send, the first and each retry below: a platform that refused the
+  // version this request carried (older than the CLI, or rolled back since
+  // this process settled on one) and named the ones it knows is asked once
+  // more in the newest this CLI reads (stepBack). A refused version did
+  // nothing, so the same request and Idempotency-Key are safe. A caller that
+  // set its own version (a header in init) is left alone.
+  const attempt = async () => {
+    let answer = await send();
+    if (/** @type {any} */ (init.headers)?.["foldrun-version"] !== undefined) return answer;
+    // At most STEP_BACKS times: in a rolling deploy the retry may reach a
+    // server older still. Each refused version is excluded by fallbackVersion.
+    for (let i = 0; i < STEP_BACKS && answer.status === 400; i++) {
+      const use = await stepBack(answer, /** @type {any} */ (headers)["foldrun-version"], target.origin);
+      if (!use) break;
+      /** @type {any} */ (headers)["foldrun-version"] = use;
+      answer = await send();
+    }
+    return answer;
   };
   let res = await attempt();
   // The door's "busy" (FOL-477): the platform turned the request away before
@@ -3378,10 +3432,10 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   }
   if (routes) noteWorked(routes, url, target.origin);
   updateNotice(res);
-  const refused = await versionRefusal(res, target);
+  const refused = await versionRefusal(res, target, /** @type {any} */ (headers)["foldrun-version"]);
   // The platform answered and did nothing: a final refusal, never a lost answer (FOL-482).
   if (refused) throw Object.assign(new Error(refused), { definite: true, status: 400 });
-  return res;
+  return flatRefusal(res);
 }
 
 /**
@@ -3392,7 +3446,7 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
  * no `code`, so their sentence is read instead.
  * @param {Response} res @param {URL} target
  */
-export async function versionRefusal(res, target) {
+export async function versionRefusal(res, target, sent = API_VERSION) {
   if (res.status !== 400) return null;
   /** @type {any} */
   let body;
@@ -3401,13 +3455,17 @@ export async function versionRefusal(res, target) {
   } catch {
     return null;
   }
-  const text = typeof body?.error === "string" ? body.error : "";
+  const text = errorText(body);
   const code =
-    body?.code ?? (/^unknown API version /.test(text) ? "unknown_api_version" : /^Foldrun-Version must be a date/.test(text) ? "bad_api_version" : null);
+    errorField(body, "code") ?? (/^unknown API version /.test(text) ? "unknown_api_version" : /^Foldrun-Version must be a date/.test(text) ? "bad_api_version" : null);
   if (code !== "unknown_api_version" && code !== "bad_api_version") return null;
-  const known = (Array.isArray(body.known) ? body.known.map(String) : (/this server knows (.+)$/.exec(text)?.[1] ?? "").split(/,\s*/))
+  const knownField = errorField(body, "known");
+  const known = (Array.isArray(knownField) ? knownField.map(String) : (/this server knows (.+)$/.exec(text)?.[1] ?? "").split(/,\s*/))
     .filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v))
     .sort();
+  // A platform that knows the version this request carried refused another
+  // date (an account pin in the body): its own words say it, not a CLI hint.
+  if (known.includes(sent)) return null;
   const newest = known.at(-1);
   const theirs = String(res.headers.get("x-foldrun-cli") ?? "").trim();
   const cli = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(theirs) ? theirs : null;
@@ -3415,6 +3473,87 @@ export async function versionRefusal(res, target) {
     return `${target.host} answers API versions up to ${newest}, and this CLI (foldrun ${CLI_VERSION}) speaks ${API_VERSION} — the platform is older than the CLI. Use the CLI released with it: npm i -g foldrun@${cli ?? "<the platform's version>"}`;
   }
   return `${target.host} no longer answers API ${API_VERSION}, which this CLI (foldrun ${CLI_VERSION}) speaks${newest ? ` (it answers ${known.join(", ")})` : ""} — update it: npm i -g foldrun@latest`;
+}
+
+/**
+ * `fetch` for the few requests that do not go through remoteFetch (a deploy's
+ * body, the streams): the same step back to an older platform's version when
+ * it refuses API_VERSION. `init.headers` is a plain object carrying the
+ * version it was sent in.
+ * @param {string | URL} target @param {RequestInit & { headers: Record<string, string> }} init
+ * @returns {Promise<Response>}
+ */
+async function fetchInVersion(target, init) {
+  let res = await fetch(target, init);
+  let sent = init.headers["foldrun-version"];
+  for (let i = 0; i < STEP_BACKS && res.status === 400; i++) {
+    const use = await stepBack(res, sent, new URL(String(target)).origin);
+    if (!use) break;
+    await res.body?.cancel().catch(() => {});
+    sent = use;
+    res = await fetch(target, { ...init, headers: { ...init.headers, "foldrun-version": use } });
+  }
+  return res;
+}
+
+/** How many times one request may step back to an older API version (a rolling deploy may need two). */
+const STEP_BACKS = 2;
+
+/**
+ * The version to send again in, when `res` refused the one this request
+ * carried (`sent`), or null. Another request to the same platform may have
+ * settled on one already (two reads at once): that one is used, unless it is
+ * the one refused now (the platform rolled back), when the platform's own
+ * list decides again. Remembered for the origin.
+ * @param {Response} res @param {string | undefined} sent @param {string} origin
+ * @returns {Promise<string | null>}
+ */
+async function stepBack(res, sent, origin) {
+  if (!sent) return null;
+  const older = await olderVersionAsked(res, sent);
+  if (!older) return null;
+  // The one settled on beside this request, only if this answer names it too:
+  // in a rolling deploy two servers behind one origin may know different ones.
+  const settled = versionByOrigin.get(origin);
+  const use = settled && settled !== sent && (await versionsNamed(res)).includes(settled) ? settled : older;
+  versionByOrigin.set(origin, use);
+  return use;
+}
+
+/**
+ * The older version to ask in, when `res` refuses API_VERSION as unknown and
+ * names one this CLI still reads; null otherwise.
+ * @param {Response} res @returns {Promise<string | null>}
+ */
+export async function olderVersionAsked(res, sent = API_VERSION) {
+  if (res.status !== 400) return null;
+  /** @type {any} */
+  let body;
+  try {
+    body = await res.clone().json();
+  } catch {
+    return null;
+  }
+  const text = errorText(body);
+  const code = errorField(body, "code") ?? (/^unknown API version /.test(text) ? "unknown_api_version" : null);
+  if (code !== "unknown_api_version") return null;
+  const knownField = errorField(body, "known");
+  const known = Array.isArray(knownField) ? knownField.map(String) : (/this server knows (.+)$/.exec(text)?.[1] ?? "").split(/,\s*/);
+  // A version the platform knows was not what it refused: the refusal is about
+  // another date (an account pin in a PATCH body), and asking again changes nothing.
+  if (known.includes(sent)) return null;
+  return fallbackVersion(known, sent);
+}
+
+/** The versions a version refusal names, or [] (for stepBack's check of a settled one). @param {Response} res */
+async function versionsNamed(res) {
+  try {
+    const body = await res.clone().json();
+    const knownField = errorField(body, "known");
+    return Array.isArray(knownField) ? knownField.map(String) : (/this server knows (.+)$/.exec(errorText(body))?.[1] ?? "").split(/,\s*/);
+  } catch {
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------- versions
@@ -3577,7 +3716,8 @@ async function versionCmd(flags) {
   if (platform.api) console.log(`  api       ${platform.api}`);
   // A platform whose newest API is older than the one this CLI speaks refuses
   // every other command; say so here, where someone looks first.
-  if (typeof platform.api === "string" && /^\d{4}-\d{2}-\d{2}$/.test(platform.api) && platform.api < API_VERSION) {
+  // Older than API_VERSION but not than OLDEST_API_VERSION is still answered (the CLI asks in its version).
+  if (typeof platform.api === "string" && /^\d{4}-\d{2}-\d{2}$/.test(platform.api) && platform.api < OLDEST_API_VERSION) {
     console.log(`  ${c.amber(`this CLI speaks API ${API_VERSION}, newer than the platform's — its commands will be refused. npm i -g foldrun@${latestCli ?? "<the platform's version>"}`)}`);
   }
   if (platform.build) console.log(`  build     ${platform.build}`);
@@ -3779,9 +3919,9 @@ async function remoteStream(url, flags, apiPath, { method = "GET", lastEventId, 
   const token = await renewedToken(url, flags);
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   streamOrigins.set(url, target.origin);
-  return fetch(target, {
+  return fetchInVersion(target, {
     method,
-    headers: { authorization: `Bearer ${token}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": API_VERSION, ...(lastEventId ? { "last-event-id": lastEventId } : {}) },
+    headers: { authorization: `Bearer ${token}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": versionFor(target.origin), ...(lastEventId ? { "last-event-id": lastEventId } : {}) },
     signal,
   });
 }
@@ -4629,7 +4769,7 @@ function returnedRow(a, details) {
 
 /** Why a cloud run did not finish, for the sentence: its own error when it has one, else how it ended. @param {any} run */
 function runWhy(run) {
-  const own = (run?.steps ?? []).map((/** @type {any} */ x) => (typeof x?.error === "string" ? x.error : "")).filter(Boolean);
+  const own = agentsOf(run).map((/** @type {any} */ x) => (typeof x?.error === "string" ? x.error : "")).filter(Boolean);
   const said = typeof run?.error === "string" && run.error ? run.error : own.at(-1);
   return said ? String(said).split("\n")[0] ?? "" : `the run ended ${plainText(String(run?.status ?? "unknown"))}`;
 }
@@ -5169,7 +5309,7 @@ export function printNew(run, seen, open = new Map(), { skipResult = false, quie
   // then the caller again — Codex) nor, when quiet, shows at all — except a
   // note that something was refused (a `limits:` refusal is an info note,
   // and the user must see why a call did not run — Codex).
-  const own = run.steps.filter((x) => !x.subagentOf);
+  const own = agentsOf(run).filter((x) => !x.subagentOf);
   const replying = skipResult ? own.at(-1) : undefined;
   const held = heldText(seen);
   // Steps are visited in order, not in time: an older event of a later step
@@ -5181,8 +5321,8 @@ export function printNew(run, seen, open = new Map(), { skipResult = false, quie
       if (by?.t && h.t && String(by.t) < String(h.t)) continue;
       // The result came in this frame and holds it: it is printed with the
       // result, once (Codex).
-      const result = run.steps[j]?.result;
-      if (!(result && String(result).includes(String(h.text).trim()))) liveLog(eventLine(h, run.steps[j]?.agent, open));
+      const result = agentsOf(run)[j]?.result;
+      if (!(result && String(result).includes(String(h.text).trim()))) liveLog(eventLine(h, agentsOf(run)[j]?.agent, open));
       held.delete(j);
     }
   };
@@ -5190,7 +5330,7 @@ export function printNew(run, seen, open = new Map(), { skipResult = false, quie
   // (`t`; stable, so events with no time keep step order): a sub-agent's
   // call between two of the parent's remarks prints between them (Codex).
   const fresh = [];
-  run.steps.forEach((step, i) => {
+  agentsOf(run).forEach((step, i) => {
     const from = seen.get(i) ?? 0;
     step.events.slice(from).forEach((e) => fresh.push({ i, step, e }));
     seen.set(i, step.events.length);
@@ -5263,13 +5403,13 @@ function heldText(seen) {
  *  printed now (the reply itself is not printed twice). */
 export function dropHeldReply(run, seen, open) {
   const held = heldText(seen);
-  const own = (run.steps ?? []).filter((x) => !x.subagentOf);
+  const own = agentsOf(run).filter((x) => !x.subagentOf);
   const reply = String(own.at(-1)?.result ?? "").trim();
   for (const [i, e] of held) {
     // The result holds the step's words, so a held text inside it is
     // printed with it, not on its own as well.
     const text = String(e.text).trim();
-    if (!(reply && reply.includes(text))) liveLog(eventLine(e, run.steps[i]?.agent, open));
+    if (!(reply && reply.includes(text))) liveLog(eventLine(e, agentsOf(run)[i]?.agent, open));
   }
   held.clear();
 }
@@ -5284,7 +5424,7 @@ function flushCalls(open) {
 }
 
 function finishLine(run) {
-  const cost = run.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
+  const cost = agentsOf(run).reduce((s, x) => s + (x.costUsd ?? 0), 0);
   const ok = run.status === "completed";
   console.log(`\n  ${ok ? c.green("✓") : run.status === "awaiting-approval" ? c.amber("⏸") : c.red("✗")} ${run.status} · ${fmtUsd(cost, 4)}\n`);
   return ok ? 0 : run.status === "awaiting-approval" ? 2 : 1;
@@ -5366,8 +5506,9 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
   try {
     let res;
     try {
-      res = await fetch(target, {
-        headers: { authorization: `Bearer ${token}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": API_VERSION },
+      res = await fetchInVersion(target, {
+        method: "GET",
+        headers: { authorization: `Bearer ${token}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": versionFor(target.origin) },
         signal: ctrl.signal,
       });
     } catch (err) {
@@ -5533,7 +5674,7 @@ export async function socketOnce(url, flags, ws, runId, seen, open = new Map(), 
       /** Not a refusal: retried as a 503 inside the watch's budget, at most SOCKET_MISSES_MAX times, then given up on. */
       const miss = (/** @type {string} */ detail) =>
         finish(misses >= SOCKET_MISSES_MAX ? new Error(`${why}; ${misses} tries`) : new HttpError(`${why}${detail}`, 503, {}));
-      void fetch(target, { headers: { authorization: `Bearer ${token}`, "user-agent": USER_AGENT, "foldrun-version": API_VERSION }, signal: AbortSignal.timeout(left) })
+      void fetchInVersion(target, { method: "GET", headers: { authorization: `Bearer ${token}`, "user-agent": USER_AGENT, "foldrun-version": versionFor(target.origin) }, signal: AbortSignal.timeout(left) })
         .then((res) => {
           void res.body?.cancel().catch(() => {});
           // 426: the route would let this key in, so the handshake failed for a reason the client cannot see.
@@ -6582,7 +6723,7 @@ async function logsCmd(positional, flags, layout) {
     }
     console.log();
     for (const r of runs) {
-      const cost = r.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
+      const cost = agentsOf(r).reduce((s, x) => s + (x.costUsd ?? 0), 0);
       const mark =
         r.status === "completed" ? c.green("✓") : r.status === "failed" ? c.red("✗") : c.amber("…");
       console.log(
@@ -6594,7 +6735,7 @@ async function logsCmd(positional, flags, layout) {
   }
 
   const print = (run, seen) => {
-    run.steps.forEach((step, i) => {
+    agentsOf(run).forEach((step, i) => {
       const from = seen.get(i) ?? 0;
       const titleFor = eventTitles(step.events);
       for (const e of step.events.slice(from)) {
@@ -6617,7 +6758,7 @@ async function logsCmd(positional, flags, layout) {
     print(run, seen);
   }
   if (run?.finishedAt) {
-    const cost = run.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
+    const cost = agentsOf(run).reduce((s, x) => s + (x.costUsd ?? 0), 0);
     console.log(`\n  ${run.status === "completed" ? c.green("✓") : c.red("✗")} ${run.status} · ${fmtUsd(cost, 4)}\n`);
   } else {
     console.log();
@@ -6638,7 +6779,7 @@ async function remoteLogs(url, positional, flags) {
     }
     console.log();
     for (const r of runs) {
-      const cost = r.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
+      const cost = agentsOf(r).reduce((s, x) => s + (x.costUsd ?? 0), 0);
       const mark = r.status === "completed" ? c.green("✓") : r.status === "failed" ? c.red("✗") : c.amber("…");
       console.log(`  ${mark} ${c.bold(plainText(r.id))}  ${plainText(summaryLabel(r, r.flow))}  ${c.dim(plainText(`${r.status} · ${fmtUsd(cost, 4)} · ${r.startedAt}`))}${r.summary ? `\n      ${c.dim(plainText(r.summary))}` : ""}`);
     }
@@ -6885,7 +7026,7 @@ async function invoke(target, flags, layout) {
   const reportFailedRun = (body, ws) => {
     if (body?.result) console.log(`\n${body.result}\n`);
     if (body?.failure?.reason) console.log(`  ${c.red("why")} ${c.dim(body.failure.agent ?? "?")}  ${firstLine(body.failure.reason, 200)}`);
-    for (const st of body?.steps ?? []) {
+    for (const st of agentsOf(body)) {
       const mark = st.status === "completed" ? c.green("✓") : st.status === "skipped" ? c.dim("–") : c.red("✗");
       console.log(`  ${mark} ${c.dim(st.agent ?? "?")}  ${st.status}${st.skipReason ? c.dim(` (${st.skipReason})`) : ""}`);
     }
@@ -11170,7 +11311,7 @@ async function rerunCmd(runId, flags, layout) {
     body: JSON.stringify({ ...(agent ? { agent } : { step: from }), ...(typeof flags.instruction === "string" ? { instruction: flags.instruction } : {}) }),
   });
   const id = body.runId ?? body.id;
-  console.log(`\n  ${c.green("✓")} ${c.bold(id)}  ${c.dim(`${ws} · again from ${agent ? `agent ${agent}` : `step ${from}`} of ${runId} · ${body.steps ?? "?"} steps${typeof flags.instruction === "string" ? " · with your instruction for that step" : ""}`)}`);
+  console.log(`\n  ${c.green("✓")} ${c.bold(id)}  ${c.dim(`${ws} · again from ${agent ? `agent ${agent}` : `step ${from}`} of ${runId} · ${startedCount(body)} steps${typeof flags.instruction === "string" ? " · with your instruction for that step" : ""}`)}`);
   console.log(`  ${c.dim(`foldrun logs ${id} --to ${ws}${flags.wait === true ? "" : " · --wait follows it"}`)}\n`);
   if (flags.wait !== true) return 0;
   return logsCmd([id], { ...flags, follow: true, to: ws }, layout);
@@ -11418,7 +11559,7 @@ async function scheduleCmd(flags) {
     const next = (r.upcoming ?? [])[0];
     console.log(
       `  ${r.valid ? c.green("✓") : c.red("✗")} ${pad(r.workspace, w.workspace)}  ${c.bold(pad(r.flow, w.flow))}  ${pad(r.schedule, w.schedule)}  ` +
-        `${c.dim(`${r.timezone} · ${r.steps} step${r.steps === 1 ? "" : "s"}`)}`,
+        `${c.dim(`${r.timezone} · ${agentCount(r)} step${agentCount(r) === 1 ? "" : "s"}`)}`,
     );
     if (!r.valid) {
       console.log(`      ${c.red("the scheduler cannot parse this — it will never fire")}`);
@@ -12300,7 +12441,7 @@ const statusMark = (s) =>
           : c.amber("…");
 
 /** What a run cost, from its steps — the only place the number exists. */
-const runCost = (run) => (run.steps ?? []).reduce((sum, s) => sum + (s.costUsd ?? 0), 0);
+const runCost = (run) => agentsOf(run).reduce((sum, s) => sum + (s.costUsd ?? 0), 0);
 
 /** How long a run took, or has been going. */
 const runDuration = (run) =>
@@ -12429,7 +12570,7 @@ async function messageCmd(positional, flags, layout) {
     method: "POST",
     body: JSON.stringify(step === undefined ? { text } : { text, step }),
   });
-  const which = typeof sent?.step === "number" ? ` (agent ${sent.step + 1})` : "";
+  const which = atOf(sent) !== null ? ` (agent ${Number(atOf(sent)) + 1})` : "";
   console.log(`\n  ${c.green("✓")} sent to ${runId}${which} ${c.dim(`in ${ws} — it reaches the agent after its next tool call`)}\n`);
   return 0;
 }
@@ -13842,13 +13983,13 @@ const budgetHeld = (step) => step.status === "awaiting-approval" && !!step.budge
 /** The steps of a run that are parked on a PERSON — not on a `wait: event`
  *  (a budget gate is a person's, whatever the step also says). */
 const waitingSteps = (run) =>
-  (run.steps ?? [])
+  agentsOf(run)
     .map((s, i) => ({ step: s, index: i }))
     .filter(({ step }) => step.status === "awaiting-approval" && (step.waitFor !== "event" || budgetHeld(step)));
 
 /** The steps of a run parked on `wait: event` — what `approve --payload` releases. */
 const eventSteps = (run) =>
-  (run.steps ?? [])
+  agentsOf(run)
     .map((s, i) => ({ step: s, index: i }))
     .filter(({ step }) => step.status === "awaiting-approval" && step.waitFor === "event" && !budgetHeld(step));
 
@@ -13927,8 +14068,8 @@ export function budgetFlag(v) {
  *  / stop and decide through core; with no terminal, stop ("nobody to ask"). */
 async function answerBudgetGate(run, flags) {
   const { decideApproval } = await core();
-  const gate = run.steps.find(budgetHeld).budgetGate;
-  const what = gate.steps === 1 ? "its next step" : `its next ${gate.steps} steps`;
+  const gate = agentsOf(run).find(budgetHeld).budgetGate;
+  const what = agentCount(gate) === 1 ? "its next step" : `its next ${agentCount(gate)} steps`;
   console.log(`\n  ${c.amber("⏸")} the run has spent ${gateMoney(gate.spentUsd, gate)} of its ${gateMoney(gate.ceilingUsd, gate)} budget — it asks before it starts ${what}`);
   const decide = async (decision, extra = {}) => {
     try {
@@ -14082,10 +14223,10 @@ async function insightsCmd(flags) {
   console.log();
   for (const i of insights) {
     const cost = i.credits ? ` · about ${i.credits.toLocaleString()} credits` : "";
-    console.log(`  ${c.amber("◆")} ${c.bold(i.title)}  ${c.dim(`${i.workspace} · ${i.steps} step${i.steps === 1 ? "" : "s"}${cost}`)}`);
+    console.log(`  ${c.amber("◆")} ${c.bold(i.title)}  ${c.dim(`${i.workspace} · ${ranOf(i)} step${ranOf(i) === 1 ? "" : "s"}${cost}`)}`);
     for (const line of wrap(i.why, 84)) console.log(`      ${c.dim(line)}`);
     for (const [k, line] of wrap(i.fix, 80).entries()) console.log(`      ${k === 0 ? "→ " : "  "}${line}`);
-    console.log(`      ${c.dim(i.evidence.map((e) => `${e.runId}#${e.step}`).join("  "))}`);
+    console.log(`      ${c.dim(i.evidence.map((e) => `${e.runId}#${atOf(e)}`).join("  "))}`);
     console.log();
   }
   return 0;
@@ -14483,7 +14624,7 @@ async function approvalsCmd(flags) {
     console.log();
     for (const q of asking) {
       if (q.approval) {
-        // FOL-167: a tool.call hook handed one call to a person. The step
+        // FOL-167: a tool.before hook handed one call to a person. The step
         // is live and waiting on exactly this call; a gate id decides it.
         console.log(`  ${c.amber("⏸")} ${c.bold(q.runId)}  ${q.workspace} · ${q.flow}  ${c.dim(`waiting ${ago(q.askedAt)}`)}`);
         console.log(`      ${c.dim(`${q.agent} · a ${literalText(q.approval.tool)} call, held by hook ${(q.approval.hooks ?? []).map(literalText).join(", ")} (as its sandbox reported)`)}`);
@@ -14521,18 +14662,18 @@ async function approvalsCmd(flags) {
   console.log();
   for (const a of waiting) {
     const record = runs.get(`${a.workspace}/${a.runId}`);
-    const step = record?.steps?.[a.step];
+    const step = agentsOf(record)[atOf(a) ?? -1];
     console.log(
       `  ${c.amber("⏸")} ${c.bold(a.runId)}  ${a.workspace} · ${a.flow}  ${c.dim(`waiting ${ago(a.waitingSince)}`)}`,
     );
     if (a.budget) {
       // FOL-669: a budget gate — one line for the group it holds.
-      console.log(`      ${c.dim(`budget gate · spent ${gateMoney(a.budget.spentUsd, a.budget)} of ${gateMoney(a.budget.ceilingUsd, a.budget)} · holds ${a.budget.steps} step${a.budget.steps === 1 ? "" : "s"}`)}`);
+      console.log(`      ${c.dim(`budget gate · spent ${gateMoney(a.budget.spentUsd, a.budget)} of ${gateMoney(a.budget.ceilingUsd, a.budget)} · holds ${agentCount(a.budget)} step${agentCount(a.budget) === 1 ? "" : "s"}`)}`);
       console.log(`      ${c.dim(`\`foldrun approve ${a.runId} --raise <${a.budget.creditsPerUsd > 0 ? "credits" : "usd"}>\` continues with more, \`foldrun approve ${a.runId}\` once, \`foldrun reject ${a.runId}\` stops`)}`);
       console.log();
       continue;
     }
-    console.log(`      ${c.dim(`step ${a.step + 1} · ${a.agent}${a.asked ? "" : " · no ask:, so its instruction"}`)}`);
+    console.log(`      ${c.dim(`step ${Number(atOf(a)) + 1} · ${a.agent}${a.asked ? "" : " · no ask:, so its instruction"}`)}`);
     for (const line of wrap(a.question, 84)) console.log(`      ${line}`);
     const preview = step?.previewFiles ?? step?.preview ?? [];
     if (preview.length) console.log(`      ${c.dim(`previews storage/: ${preview.join(", ")}`)}`);
@@ -14645,13 +14786,13 @@ async function decideCmd(decision, runId, flags, layout) {
   if (gate && payload === undefined && !onEvent) {
     const next = raise !== undefined ? Math.round((Math.max(gate.spentUsd, gate.ceilingUsd) + raise) * 100) / 100 : null;
     console.log(`\n  ${c.bold(run.flow)}  ${c.dim(`${ws} · ${runId}`)}`);
-    console.log(`  ${c.amber("⏸")} the run has spent ${gateMoney(gate.spentUsd, gate)} of its ${gateMoney(gate.ceilingUsd, gate)} budget — it asks before it starts ${gate.steps === 1 ? "its next step" : `its next ${gate.steps} steps`}`);
+    console.log(`  ${c.amber("⏸")} the run has spent ${gateMoney(gate.spentUsd, gate)} of its ${gateMoney(gate.ceilingUsd, gate)} budget — it asks before it starts ${agentCount(gate) === 1 ? "its next step" : `its next ${agentCount(gate)} steps`}`);
     console.log(
       decision === "reject"
         ? `\n  ${c.dim("stopping ends the run here: the held steps are skipped and the run fails (over budget).")}`
         : next !== null
           ? `\n  ${c.yellow("!")} continuing with ${gateMoney(raise, gate)} more: the budget becomes ${gateMoney(next, gate)}.`
-          : `\n  ${c.yellow("!")} continuing once: ${gate.steps === 1 ? "this step runs" : "these steps run"}; the budget stays ${gateMoney(gate.ceilingUsd, gate)}, so the run asks again before its next group if it is still over.`,
+          : `\n  ${c.yellow("!")} continuing once: ${agentCount(gate) === 1 ? "this step runs" : "these steps run"}; the budget stays ${gateMoney(gate.ceilingUsd, gate)}, so the run asks again before its next group if it is still over.`,
     );
     if (decision === "approve" && !(await confirmed(flags, "continuing", `type the run id to continue (${runId}): `, runId))) {
       console.log(`\n  ${c.dim("nothing answered")}\n`);
@@ -14661,7 +14802,7 @@ async function decideCmd(decision, runId, flags, layout) {
       method: "POST",
       body: JSON.stringify({ decision, gate: gate.id, ...(raise !== undefined ? { raise } : {}), ...(note && decision === "reject" ? { reason: note } : {}) }),
     });
-    const count = Array.isArray(answer.steps) ? answer.steps.length : gate.steps;
+    const count = decidedOf(answer)?.length ?? agentCount(gate);
     console.log(
       `\n  ${decision === "approve" ? c.green("✓") : c.red("✗")} ${decision === "approve" ? (next !== null ? `continued with more — budget ${gateMoney(next, gate)}` : "continued once") : "stopped at the budget gate"} (${count} step${count === 1 ? "" : "s"}) · ${runId}` +
         `\n  ${c.dim(`foldrun report ${runId} --to ${ws} — or logs ${runId} --to ${ws} --follow`)}\n`,
@@ -14689,6 +14830,7 @@ async function decideCmd(decision, runId, flags, layout) {
   }
 
   let count = 0;
+  let failedSome = false;
   if (onEvent) {
     // One call per step, each naming it: a reject with no step refuses every
     // step that waits, a person's gate included. The dashboard's reason.
@@ -14697,26 +14839,58 @@ async function decideCmd(decision, runId, flags, layout) {
         method: "POST",
         body: JSON.stringify({ decision, step: index, reason: note ?? "rejected while waiting for its event", ...(note ? { note } : {}) }),
       });
-      count += Array.isArray(answer.steps) ? answer.steps.length : 1;
+      count += decidedOf(answer)?.length ?? 1;
     }
+  } else if (payload === undefined && only === null && chosen.length > 1) {
+    // Several agents waiting on a person, none named: one call each, naming
+    // it, so only the agents listed above and confirmed are decided (an `all`
+    // would decide whatever waits when it arrives — another person may have
+    // moved the run on meanwhile; Codex review, 16 Dec 2026). One that is no
+    // longer waiting is said, and the rest still decided.
+    const missed = [];
+    for (const { index } of chosen) {
+      try {
+        const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
+          method: "POST",
+          body: JSON.stringify({ decision, step: index, ...(note ? { note, ...(decision === "reject" ? { reason: note } : {}) } : {}) }),
+        });
+        count += decidedOf(answer)?.length ?? 1;
+      } catch (err) {
+        missed.push(`step ${index + 1}: ${/** @type {Error} */ (err).message}`);
+        // Only an agent no longer waiting (409) lets the rest go on. A refusal
+        // (a hook's veto, a permission) or an answer not known stops here: the
+        // platform used to weigh them all before deciding any.
+        if (/** @type {any} */ (err)?.status !== 409) {
+          const left = chosen.slice(chosen.findIndex((x) => x.index === index) + 1);
+          if (left.length) missed.push(`not sent: ${left.map((x) => `step ${x.index + 1}`).join(", ")}`);
+          break;
+        }
+      }
+    }
+    // Every one asked for, or a failing exit: a script reads a partial answer as not done.
+    for (const m of missed) console.log(`  ${c.red("✗")} ${m}`);
+    if (missed.length && !count) return 1;
+    if (missed.length) failedSome = true;
   } else {
     const body = {
       decision,
       ...(note ? { note, ...(decision === "reject" ? { reason: note } : {}) } : {}),
-      ...(only === null ? {} : { step: only }),
+      // The one agent shown and confirmed is named, so one that parks or is
+      // answered meanwhile cannot change what this decides (Codex review).
+      ...(only !== null ? { step: only } : payload === undefined && chosen.length === 1 ? { step: chosen[0].index } : {}),
       ...(payload === undefined ? {} : { payload }),
     };
     const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
       method: "POST",
       body: JSON.stringify(body),
     });
-    count = Array.isArray(answer.steps) ? answer.steps.length : chosen.length;
+    count = decidedOf(answer)?.length ?? chosen.length;
   }
   console.log(
     `\n  ${decision === "approve" ? c.green("✓") : c.red("✗")} ${decision === "approve" ? "approved" : "rejected"} ${count} step${count === 1 ? "" : "s"} of ${runId}` +
       `\n  ${c.dim(`foldrun report ${runId} --to ${ws} — or logs ${runId} --to ${ws} --follow`)}\n`,
   );
-  return 0;
+  return failedSome ? 1 : 0;
 }
 
 /** `--payload` for a `wait: event` step: text, or `@file`; JSON is sent as
@@ -14764,11 +14938,11 @@ async function stopCmd(runId, flags, layout) {
     return 0;
   }
 
-  const live = (run.steps ?? []).map((s, i) => ({ step: s, index: i })).filter(({ step }) => step.status === "running");
+  const live = agentsOf(run).map((s, i) => ({ step: s, index: i })).filter(({ step }) => step.status === "running");
   console.log(`\n  ${statusMark(run.status)} ${c.bold(run.flow)}  ${c.dim(`${ws} · ${runId}`)}`);
   console.log(`  ${c.dim(`${run.status} · started ${ago(run.startedAt)} ago · ${fmtUsd(runCost(run), 4)} spent`)}`);
   for (const { step, index } of live) {
-    console.log(`  ${c.amber("…")} step ${index + 1} of ${(run.steps ?? []).length} · ${c.bold(step.agent)}  ${c.dim(firstLine(step.instruction, 70))}`);
+    console.log(`  ${c.amber("…")} step ${index + 1} of ${agentsOf(run).length} · ${c.bold(step.agent)}  ${c.dim(firstLine(step.instruction, 70))}`);
   }
   console.log(
     `\n  ${c.yellow("!")} stopping destroys the sandbox the running step is spending in and throws its work away. Finished steps keep their results, and every cost already incurred stays on the bill.`,
@@ -15047,7 +15221,7 @@ async function runsCmd(flags, layout) {
   }
 
   const cells = rows.map((r) => {
-    const done = (r.steps ?? []).filter((s) => s.status === "completed" || s.status === "skipped").length;
+    const done = agentsOf(r).filter((s) => s.status === "completed" || s.status === "skipped").length;
     return {
       mark: r.status === "completed" && verdictOf(r) === "BLOCKED" ? c.red("⛔") : statusMark(r.status),
       when: when(r.startedAt),
@@ -15056,7 +15230,7 @@ async function runsCmd(flags, layout) {
       status: r.status,
       verdict: verdictTag(r),
       verdictWidth: (r.status === "completed" ? verdictOf(r) ?? "" : "").length,
-      steps: `${done}/${(r.steps ?? []).length}`,
+      steps: `${done}/${agentsOf(r).length}`,
       took: runDuration(r),
       // FOL-54: credits charged, as the dashboard shows; a run not settled
       // yet (or a platform from before chargedUsd) shows its token cost, in dollars.
@@ -15123,7 +15297,7 @@ async function runsCursorOf(url, flags, layout, before) {
 /** Files a run wrote, as its own steps recorded them. */
 function filesWritten(run) {
   const out = new Set();
-  for (const step of run.steps ?? []) {
+  for (const step of agentsOf(run)) {
     for (const e of step.events ?? []) {
       const m = /^files: saved (.+)$/.exec(String(e.text ?? "").trim());
       if (m) for (const f of m[1].split(",")) out.add(f.trim());
@@ -15149,7 +15323,7 @@ function trimUrl(u) {
 
 /** Every address a run said it published to, from its summary and conclusions. */
 export function published(run) {
-  const text = [run.summary ?? "", ...(run.steps ?? []).map((s) => s.conclusion ?? s.result ?? "")].join("\n");
+  const text = [run.summary ?? "", ...agentsOf(run).map((s) => s.conclusion ?? s.result ?? "")].join("\n");
   return [...new Set((text.match(/https?:\/\/[^\s"'<>`\[\]]+/g) ?? []).map(trimUrl).filter(Boolean))];
 }
 
@@ -15344,10 +15518,10 @@ async function reportCompareCmd(url, flags, ws, runId) {
         ? `files changed between them: ${cmp.changedFiles.slice(0, 8).join(", ")}${cmp.changedFiles.length > 8 ? ` and ${cmp.changedFiles.length - 8} more` : ""}`
         : "different revisions, no file changes between them";
   console.log(`  ${c.dim(files)}\n`);
-  const changed = cmp.steps.filter((s) => s.changes.length);
+  const changed = agentsOf(cmp).filter((s) => s.changes.length);
   if (!changed.length) console.log(`  ${c.dim("no step differs in status, instruction, model, tools, errors, time or tokens")}`);
   for (const s of changed) {
-    console.log(`  ${c.bold(`step ${s.step} · ${s.agent}`)}`);
+    console.log(`  ${c.bold(`step ${atOf(s)} · ${s.agent}`)}`);
     for (const ch of s.changes) console.log(`    ${/^(status|new error|tool errors)/.test(ch) ? c.red("•") : c.dim("•")} ${ch}`);
   }
   console.log();
@@ -15393,7 +15567,7 @@ async function reportCmd(runId, flags, layout) {
     return run.status === "failed" ? 1 : 0;
   }
 
-  const tokens = sumTokens((run.steps ?? []).map((s) => s.tokens));
+  const tokens = sumTokens(agentsOf(run).map((s) => s.tokens));
   const cost = runCost(run);
 
   const blocked = run.status === "completed" && verdictOf(run) === "BLOCKED";
@@ -15405,7 +15579,7 @@ async function reportCmd(runId, flags, layout) {
   const money = typeof run.chargedUsd === "number" ? `charged ${moneyAt(run.chargedUsd, run.creditsPerUsd, { dp: 4, tenths: true })}` : typeof run.estimatedUsd === "number" ? `${moneyAt(run.estimatedUsd, run.creditsPerUsd, { dp: 4, tenths: true })} estimated, not settled yet` : fmtUsd(cost, 4);
   console.log(`  ${c.dim(`started ${when(run.startedAt)} (${ago(run.startedAt)} ago) · ${runDuration(run)} · ${money}`)}`);
   if (tokens.input || tokens.output) {
-    const cached = cachedLabel(measuredShare((run.steps ?? []).map((s) => s.tokens)));
+    const cached = cachedLabel(measuredShare(agentsOf(run).map((s) => s.tokens)));
     console.log(`  ${c.dim(`${tokens.input.toLocaleString()} in / ${tokens.output.toLocaleString()} out tokens${cached ? ` · ${cached}` : ""}`)}`);
   }
   if (run.budgetUsd) console.log(`  ${c.dim(`budget ${fmtUsd(Number(run.budgetUsd), 2)}`)}`);
@@ -15426,7 +15600,7 @@ async function reportCmd(runId, flags, layout) {
   }
 
   console.log();
-  (run.steps ?? []).forEach((step, i) => {
+  agentsOf(run).forEach((step, i) => {
     const bits = [
       step.status,
       step.attempts > 1 ? `${step.attempts} attempts` : null,
@@ -15444,7 +15618,7 @@ async function reportCmd(runId, flags, layout) {
     );
     // A step the prompt cache did not serve says why — which layer of its
     // prompt changed since the agent's last step — the way the run page does.
-    const cacheNote = promptCacheNote(run.steps ?? [], i);
+    const cacheNote = promptCacheNote(agentsOf(run), i);
     if (cacheNote) console.log(`      ${c.dim("·")} ${c.dim(`prompt cache: ${cacheNote}`)}`);
     if (step.verify) {
       // A step that completed with a verify held it — the runtime fails the
@@ -16155,14 +16329,14 @@ async function hookLsRemote(flags) {
       }
       const on = (x.onFor ?? []).length ? `on for ${x.onFor.join(", ")}` : "turned on by nobody";
       const note = x.shadowed ? "(the project's own of this name is the one that runs)" : `${on}${x.description ? ` — ${x.description}` : ""}`;
-      console.log(`  ${c.green("✓")} ${c.bold(x.name.padEnd(w))}  ${c.dim(where.padEnd(9))}  ${String(x.on).padEnd(11)}  ${String(x.tool ?? "*").padEnd(12)}  ${c.dim(note)}`);
+      console.log(`  ${c.green("✓")} ${c.bold(x.name.padEnd(w))}  ${c.dim(where.padEnd(9))}  ${hookEvent(x.on).padEnd(11)}  ${String(x.tool ?? "*").padEnd(12)}  ${c.dim(note)}`);
     }
   }
   const recent = r.recent ?? [];
   console.log(`\n  ${c.bold("lately")}  ${c.dim(recent.length ? `${recent.length} ${flags.all === true ? "hook decision" : "deny, rewrite or failure"}${recent.length === 1 ? "" : "s"}, newest first` : flags.all === true ? "no hook ran" : "nothing denied, rewritten or failed (--all for every decision)")}`);
   for (const e of recent.slice(0, 20)) {
     const rec = e.record ?? {};
-    console.log(`  ${c.dim(String(e.t).slice(0, 16).replace("T", " "))}  ${rec.hook} ${rec.did} ${rec.event}${rec.tool ? ` ${rec.tool}` : ""}  ${c.dim(`${e.runId} step ${e.step} ${e.agent}`)}${rec.reason ? ` — ${firstLine(rec.reason, 80)}` : ""}`);
+    console.log(`  ${c.dim(String(e.t).slice(0, 16).replace("T", " "))}  ${rec.hook} ${rec.did} ${hookEvent(rec.event)}${rec.tool ? ` ${rec.tool}` : ""}  ${c.dim(`${e.runId} step ${atOf(e)} ${e.agent}`)}${rec.reason ? ` — ${firstLine(rec.reason, 80)}` : ""}`);
   }
   console.log(`\n  ${c.dim("--runs <n> reads further back (default 50) · --all for every decision · --json")}\n`);
   return hooks.some((x) => x.error) ? 1 : 0;
@@ -16404,7 +16578,7 @@ async function hookTestCmd(positional, flags, layout) {
       { method: "POST", body: JSON.stringify({ event }) },
     ));
     const a = r?.answer ?? r ?? {};
-    return printHookAnswer(name, r?.on ?? a.on, { ok: a.ok !== false, ...a }, ws, flags.event !== undefined ? event : undefined);
+    return printHookAnswer(name, hookEvent(r?.on ?? a.on), { ok: a.ok !== false, ...a }, ws, flags.event !== undefined ? event : undefined);
   }
   const h = await needHooksCore();
   const ws = workspaceDirFor({ ...flags, to: undefined }, layout);
@@ -19437,7 +19611,7 @@ async function runPatch(url, flags, ws, run, agentFlag) {
   if (!run.snapshot?.id) {
     return { agent: null, status: "none", reason: `run ${run.id} was not sent a folder (\`agent run --snapshot\`, \`foldrun code\`), so it has no patch` };
   }
-  const agents = [...new Set((run.steps ?? []).filter((s) => !s.subagentOf).map((s) => s.agent))];
+  const agents = [...new Set(agentsOf(run).filter((s) => !s.subagentOf).map((s) => s.agent))];
   const agent = typeof agentFlag === "string" ? agentFlag : agents.length === 1 ? agents[0] : null;
   if (!agent) throw new Error(`run ${run.id} has steps by ${agents.join(", ")} — say whose patch with --agent <name>`);
   const archive = (rel) => `/v1/workspaces/${enc(ws)}/runs/${enc(run.id)}/archive?agent=${enc(agent)}&path=${enc(rel)}`;
@@ -20161,7 +20335,7 @@ function partStillToGo(dir, patch) {
 /** Whether a run's own task says it was sent repositories side by side (withSideBySide's words, after withParent's). @param {any} run */
 export function sentSideBySide(run) {
   // As the platform keeps a run: the task in each step's instruction, the conversation's copy in input.text (Codex).
-  const said = [run?.task, run?.input, run?.input?.text, run?.instruction, ...(Array.isArray(run?.steps) ? run.steps.flatMap((/** @type {any} */ x) => [x?.task, x?.input, x?.input?.text, x?.instruction]) : [])].filter((x) => typeof x === "string");
+  const said = [run?.task, run?.input, run?.input?.text, run?.instruction, ...(agentsOf(run).length ? agentsOf(run).flatMap((/** @type {any} */ x) => [x?.task, x?.input, x?.input?.text, x?.instruction]) : [])].filter((x) => typeof x === "string");
   return said.some((t) => /^(\[You were started by [^\]\n]*\]\n\n)?\[Your folder holds \d+ git repositories side by side/.test(t));
 }
 
@@ -20754,7 +20928,7 @@ async function codeTurn(s, task, include = []) {
     const answerHere = async (/** @type {string} */ who, /** @type {any} */ q) => {
       // Waited behind another question: still asked? The run as last seen says (Codex).
       if (cancel.asked || over) return;
-      const still = (Array.isArray(latest?.steps) ? latest.steps : []).flatMap((/** @type {any} */ st) => (Array.isArray(st?.questions) ? st.questions : [])).find((/** @type {any} */ x) => x?.id === q.id);
+      const still = agentsOf(latest).flatMap((/** @type {any} */ st) => (Array.isArray(st?.questions) ? st.questions : [])).find((/** @type {any} */ x) => x?.id === q.id);
       if (!isLive(latest) || !still || still.answer !== undefined || still.unanswered) return;
       // FOL-167: a call a hook holds for a person is decided with approve
       // --gate (a person's sign-in, the flow's approvers:), never typed here.
@@ -20808,12 +20982,12 @@ async function codeTurn(s, task, include = []) {
     const onRun = (/** @type {any} */ r) => {
       latest = r;
       try {
-        const steps = Array.isArray(r?.steps) ? r.steps : [];
+        const steps = agentsOf(r);
         const key = `${r?.status}|${steps.map((/** @type {any} */ st) => `${st?.status}:${Array.isArray(st?.events) ? st.events.length : 0}:${Array.isArray(st?.questions) ? st.questions.length : 0}`).join(",")}`;
         if (key !== newsKey) { newsKey = key; lastNews = Date.now(); }
       } catch { /* a log must not change the turn */ }
       try {
-        (Array.isArray(r?.steps) ? r.steps : []).forEach((/** @type {any} */ st, /** @type {number} */ i) => {
+        agentsOf(r).forEach((/** @type {any} */ st, /** @type {number} */ i) => {
           const evs = Array.isArray(st?.events) ? st.events : [];
           for (const e of evs.slice(traced.get(i) ?? 0)) tt.event("cloud_event", { step: i, type: String(e?.type ?? "?").slice(0, 40), ...(e?.type === "tool" ? { tool: String(e.text ?? "").slice(0, 60), ...(e.ms != null ? { ms: Number(e.ms) || 0 } : {}) } : {}) });
           traced.set(i, evs.length);
@@ -20823,10 +20997,10 @@ async function codeTurn(s, task, include = []) {
       phases?.frame(r);
       // The question on the screen, answered elsewhere or given up on, or the run over: taken back.
       if (live) {
-        const now = (Array.isArray(r?.steps) ? r.steps : []).flatMap((/** @type {any} */ st) => (Array.isArray(st?.questions) ? st.questions : [])).find((/** @type {any} */ x) => x?.id === live?.id);
+        const now = agentsOf(r).flatMap((/** @type {any} */ st) => (Array.isArray(st?.questions) ? st.questions : [])).find((/** @type {any} */ x) => x?.id === live?.id);
         if (!isLive(r) || !now || now.answer !== undefined || now.unanswered) live.close();
       }
-      for (const st of Array.isArray(r?.steps) ? r.steps : []) {
+      for (const st of agentsOf(r)) {
         for (const q of Array.isArray(st?.questions) ? st.questions : []) {
           if (!q || typeof q.id !== "string" || q.answer !== undefined || q.unanswered || asked.has(q.id)) continue;
           asked.add(q.id);
@@ -20863,7 +21037,7 @@ async function codeTurn(s, task, include = []) {
     stopTicker();
     cancel.phase = "patch";
 
-    const own = (run.steps ?? []).filter((x) => !x.subagentOf);
+    const own = agentsOf(run).filter((x) => !x.subagentOf);
     const reply = own.at(-1)?.result;
     s.turnReply = reply ? replyPaths(plainText(String(reply)).trim()) : "";
     // The agent's words, right before the apply prompt: no terminal control
@@ -20873,7 +21047,7 @@ async function codeTurn(s, task, include = []) {
       const text = replyPaths(withoutSaid(plainText(String(reply)).trim(), codeView?.said ?? []));
       if (text) console.log(`\n${answerFor(s, text)}`);
     }
-    const cost = (run.steps ?? []).reduce((sum, x) => sum + (x.costUsd ?? 0), 0);
+    const cost = agentsOf(run).reduce((sum, x) => sum + (x.costUsd ?? 0), 0);
     noteSessionTurn(s, run, cost);
     costNote(s, cloudRow({ kind: "cloud", turn: costTurn(s), run }));
     costTurnEnd(s);
@@ -20882,7 +21056,7 @@ async function codeTurn(s, task, include = []) {
     {
       const why = cancel.asked || run.status === "completed" ? null : cloudTurnWhy(run);
       if (why) console.log(`  ${c.red("why:")} ${plainText(why)} ${c.grey("— type \"go on\" to carry on from here")}`);
-      const own = (run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
+      const own = agentsOf(run).filter((/** @type {any} */ x) => !x.subagentOf);
       const calls = own.reduce((/** @type {number} */ n, /** @type {any} */ x) => n + (Array.isArray(x.calls) ? x.calls.length : 0), 0);
       const ms = Date.parse(run.finishedAt ?? "") - Date.parse(run.startedAt ?? "");
       // `limit` 1: the hint about /permissions steps is for turns on this computer, which that limit does not reach.
@@ -21876,9 +22050,9 @@ export async function runCloudSub(s, job, signal, h) {
     const t0 = Date.now();
     const run = await cloudRunSeer(url, flags, signal).finish(base, id);
     if (signal.aborted || !run) return { text: `Stopped by the person.${await stop()}`, isError: true };
-    const own = (run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
+    const own = agentsOf(run).filter((/** @type {any} */ x) => !x.subagentOf);
     const reply = plainText(String(own.at(-1)?.result ?? "")).trim();
-    const cost = (run.steps ?? []).reduce((/** @type {number} */ sum, /** @type {any} */ x) => sum + (x.costUsd ?? 0), 0);
+    const cost = agentsOf(run).reduce((/** @type {number} */ sum, /** @type {any} */ x) => sum + (x.costUsd ?? 0), 0);
     s.costUsd = (s.costUsd ?? 0) + (Number.isFinite(cost) ? cost : 0);
     costNote(s, cloudRow({ kind: "cloud-agent", turn: costTurn(s), label: String(job.agent), run }));
     s.here.cloudAgents = (s.here.cloudAgents ?? 0) + 1;
@@ -22098,7 +22272,7 @@ export async function compactCloud(s, keep) {
   };
   /** What a finished run cost: counted once, with the session's cost. @param {any} run */
   const record = (run) => {
-    const cost = (run.steps ?? []).reduce((/** @type {number} */ sum, /** @type {any} */ x) => sum + (x.costUsd ?? 0), 0);
+    const cost = agentsOf(run).reduce((/** @type {number} */ sum, /** @type {any} */ x) => sum + (x.costUsd ?? 0), 0);
     costNote(s, cloudRow({ kind: "cloud", turn: costTurn(s), run }));
     costTurnEnd(s);
     s.costUsd = (s.costUsd ?? 0) + (Number.isFinite(cost) ? cost : 0);
@@ -22204,7 +22378,7 @@ export async function compactCloud(s, keep) {
     }
     delete s.compactPending;
     s.lastRun = runId;
-    const own = (run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
+    const own = agentsOf(run).filter((/** @type {any} */ x) => !x.subagentOf);
     const step = own.at(-1);
     record(run);
     const summary = typeof step?.result === "string" ? step.result.trim() : "";
@@ -23614,7 +23788,7 @@ async function jobsUsage(s, jobs, url, flags, ws, ms = 4_000) {
     remoteCall(url, quiet, `/v1/workspaces/${encodeURIComponent(ws)}/runs/${encodeURIComponent(j.id)}`, {}, { seconds: 3, retry: false }).then(async (run) => {
       const r = /** @type {any} */ (run);
       if (!r) return;
-      const usd = typeof r.chargedUsd === "number" ? r.chargedUsd : typeof r.estimatedUsd === "number" ? r.estimatedUsd : (Array.isArray(r.steps) ? r.steps : []).reduce((n, /** @type {any} */ x) => n + (Number(x?.costUsd) || 0), 0);
+      const usd = typeof r.chargedUsd === "number" ? r.chargedUsd : typeof r.estimatedUsd === "number" ? r.estimatedUsd : agentsOf(r).reduce((n, /** @type {any} */ x) => n + (Number(x?.costUsd) || 0), 0);
       // The run's compute is a limit set for it, not what it uses (Codex): said as one.
       const cap = r.compute && typeof r.compute === "object" ? [r.compute.vcpu != null ? `${r.compute.vcpu} vCPU` : "", r.compute.memGiB != null ? `${r.compute.memGiB} GiB` : ""].filter(Boolean).join(" · ") : "";
       const put = () => out.set(identOf(j), [`${typeof r.chargedUsd === "number" ? "" : "≈"}${money(usd)} so far`, cap ? `up to ${cap}` : ""].filter(Boolean).join(" · "));
@@ -26902,7 +27076,7 @@ export function cloudJobState(status) {
 
 /** The last thing a run record says: its newest step's text, else its status. @param {any} run */
 function cloudLastEvent(run) {
-  const steps = Array.isArray(run?.steps) ? run.steps : [];
+  const steps = agentsOf(run);
   for (let i = steps.length - 1; i >= 0; i--) {
     const x = steps[i];
     const text = plainText(String(x?.result ?? x?.summary ?? x?.name ?? "")).replace(/\s+/g, " ").trim();
@@ -27414,7 +27588,7 @@ async function watchCloudJob(s, r, turnSignal, h) {
     const ok = r.run.status === "completed";
     // What came of it in words first, then which run it was, its time and cost (FOL-636).
     h.say(() => console.log(returnedRow({ where: "cloud", name: String(r.agent || s.agent || ""), ok, why: ok ? "" : runWhy(r.run) }, [`cloud run #${r.n}`, r.id, formatSecs((Date.now() - t0) / 1000), formatCost(cost)])));
-    const own = (r.run.steps ?? []).filter((/** @type {any} */ x) => !x.subagentOf);
+    const own = agentsOf(r.run).filter((/** @type {any} */ x) => !x.subagentOf);
     const reply = plainText(String(own.at(-1)?.result ?? "")).trim();
     if (r.folder) deliver({ n: r.n, id: r.id, task: r.task, status, cost, reply, ...(await cloudJobChanges(s, r, signal, h)) });
     else deliver({ n: r.n, id: r.id, task: r.task, status, cost, reply, note: "It ran in the project's sandbox and saw none of this folder; anything it made there stayed there." });
@@ -30653,7 +30827,7 @@ export function turnSummaryLine(calls, ms, stop, limit, cancelled = false) {
  * @param {any} run
  */
 export function cloudTurnWhy(run) {
-  const steps = (Array.isArray(run?.steps) ? run.steps : []).filter((/** @type {any} */ x) => !x.subagentOf);
+  const steps = agentsOf(run).filter((/** @type {any} */ x) => !x.subagentOf);
   const failed = [...steps].reverse().find((/** @type {any} */ x) => x.status === "failed") ?? steps.at(-1);
   const err = failed ? stepError(failed) : null;
   const text = typeof err === "string" ? err : err && typeof err === "object" ? String(/** @type {any} */ (err).message ?? "") : "";
@@ -36510,7 +36684,7 @@ function printCostExplained(x, o) {
 export function noteSessionTurn(s, run, cost) {
   s.turns = (s.turns ?? 0) + 1;
   s.costUsd = (s.costUsd ?? 0) + (Number.isFinite(cost) ? cost : 0);
-  const step = (run.steps ?? []).filter((x) => !x.subagentOf).at(-1);
+  const step = agentsOf(run).filter((x) => !x.subagentOf).at(-1);
   const started = (step?.events ?? []).find((e) => e.type === "info" && /^step started \(/.test(String(e.text)));
   const model = started && /model: ([^\s,)]+)/.exec(String(started.text))?.[1];
   if (model) s.model = model;
@@ -36644,7 +36818,7 @@ export function startupRows(startup) {
 /** One workspace's observability report, as the Observe page reads it. */
 function printObservation(o) {
   console.log(`\n  ${c.bold(o.workspace)}  ${c.dim(`last ${o.sinceDays} days`)}`);
-  console.log(`  ${o.runs} runs · ${o.failedRuns ? c.red(`${o.failedRuns} failed`) : "0 failed"} · ${o.steps} steps · ${fmtUsd(Number(o.costUsd ?? 0), 2)}`);
+  console.log(`  ${o.runs} runs · ${o.failedRuns ? c.red(`${o.failedRuns} failed`) : "0 failed"} · ${ranOf(o)} steps · ${fmtUsd(Number(o.costUsd ?? 0), 2)}`);
   // The first argument names the table for the reader of this code only.
   const table = (_title, head, rows) => {
     if (!rows.length) return;
@@ -36654,7 +36828,7 @@ function printObservation(o) {
     for (const r of rows) console.log(`  ${r.map((x, i) => (i === 0 ? c.bold(pad(x, w[i])) : pad(x, w[i]))).join("  ")}`);
   };
   table("flows", ["flow", "runs", "failed", "p50", "p95", "cost"], (o.flows ?? []).map((f) => [f.flow, f.runs, f.failed, secs(f.seconds?.p50), secs(f.seconds?.p95), fmtUsd(f.costUsd, 2)]));
-  table("agents", ["agent", "steps", "failed", "retried", "skipped", "p95", "turns", "cached", "cost"], (o.agents ?? []).map((a) => [a.agent, a.steps, a.failed, a.retried, a.skipped, secs(a.seconds?.p95), spreadOf(a.turns, String), a.cacheHitRate == null ? "—" : `${Math.round(a.cacheHitRate * 100)}%`, fmtUsd(a.costUsd, 2)]));
+  table("agents", ["agent", "steps", "failed", "retried", "skipped", "p95", "turns", "cached", "cost"], (o.agents ?? []).map((a) => [a.agent, ranOf(a), a.failed, a.retried, a.skipped, secs(a.seconds?.p95), spreadOf(a.turns, String), a.cacheHitRate == null ? "—" : `${Math.round(a.cacheHitRate * 100)}%`, fmtUsd(a.costUsd, 2)]));
   table("tools", ["tool", "calls", "errors", "p95", "result size", "heavy", "used by"], (o.tools ?? []).map((t) => [t.name, t.calls, t.errors, t.ms?.p95 == null ? "—" : `${Math.round(t.ms.p95)}ms`, spreadOf(t.resultSize, kchars), t.heavyCalls || "—", (t.agents ?? []).join(", ")]));
   // Where a step's first seconds go, phase by phase — startupRows. The note
   // column only when a phase has one.
@@ -36703,7 +36877,7 @@ function printAccountAnalysis(a) {
   }
   const agents = (a.agents ?? []).filter((x) => x.failed || x.retried);
   if (agents.length) {
-    const rows = agents.map((x) => [x.agent, x.workspace, `${x.failed}/${x.steps}`, x.retried, secs(x.seconds?.p50), fmtUsd(Number(x.chargedUsd ?? x.costUsd ?? 0), 2)]);
+    const rows = agents.map((x) => [x.agent, x.workspace, `${x.failed}/${ranOf(x)}`, x.retried, secs(x.seconds?.p50), fmtUsd(Number(x.chargedUsd ?? x.costUsd ?? 0), 2)]);
     const head = ["agents to watch", "workspace", "failed", "retried", "p50", "charged"];
     const w = head.map((_, i) => Math.max(...[head, ...rows].map((r) => String(r[i]).length)));
     console.log(`\n  ${c.dim(head.map((x, i) => pad(x, w[i])).join("  "))}`);
@@ -36779,7 +36953,7 @@ async function observeCmd(flags) {
   console.log(`\n    ${c.dim(`${pad("workspace", w)}  ${pad("runs", 5)}  ${pad("failed", 9)}  ${pad("steps", 6)}  ${pad("cost", 6)}  ${account ? "vs before  " : ""}last ${since} days`)}`);
   for (const o of rows) {
     const failed = pad(`${o.failedRuns} ${pct(o.failedRuns, o.runs)}`, 9);
-    console.log(`  ${o.failedRuns ? c.red("✗") : c.green("✓")} ${c.bold(pad(o.workspace, w))}  ${pad(o.runs, 5)}  ${o.failedRuns ? c.red(failed) : failed}  ${pad(o.steps, 6)}  ${pad(fmtUsd(o.costUsd, 2), 6)}${account ? `  ${trend(o.workspace)}` : ""}`);
+    console.log(`  ${o.failedRuns ? c.red("✗") : c.green("✓")} ${c.bold(pad(o.workspace, w))}  ${pad(o.runs, 5)}  ${o.failedRuns ? c.red(failed) : failed}  ${pad(ranOf(o), 6)}  ${pad(fmtUsd(o.costUsd, 2), 6)}${account ? `  ${trend(o.workspace)}` : ""}`);
   }
   const total = rows.reduce((t, o) => ({ runs: t.runs + o.runs, failed: t.failed + o.failedRuns, cost: t.cost + o.costUsd }), { runs: 0, failed: 0, cost: 0 });
   console.log(`\n  ${c.dim(`${total.runs} runs · ${total.failed} failed · ${fmtUsd(total.cost, 2)} across ${rows.length} project${rows.length === 1 ? "" : "s"}`)}`);
@@ -36928,7 +37102,7 @@ async function usageCmd(flags) {
   const usd = (n) => fmtUsd(Number(n ?? 0), 2);
   console.log(`\n  ${c.bold(u.tenant ?? "usage")}  ${c.dim("what the run records hold")}`);
   const hit = (b) => (b.cacheHitRate == null ? null : `${Math.round(b.cacheHitRate * 100)}% cached`);
-  console.log(`  ${t.runs ?? 0} runs · ${t.steps ?? 0} steps · ${Number(t.inputTokens ?? 0).toLocaleString()} in / ${Number(t.outputTokens ?? 0).toLocaleString()} out tokens${hit(t) ? ` (${hit(t)})` : ""} · ${humanDuration((t.computeSecs ?? 0) * 1000)} compute · ${humanBytes(t.storageBytes ?? 0)} stored`);
+  console.log(`  ${t.runs ?? 0} runs · ${agentCount(t)} steps · ${Number(t.inputTokens ?? 0).toLocaleString()} in / ${Number(t.outputTokens ?? 0).toLocaleString()} out tokens${hit(t) ? ` (${hit(t)})` : ""} · ${humanDuration((t.computeSecs ?? 0) * 1000)} compute · ${humanBytes(t.storageBytes ?? 0)} stored`);
   console.log(`  ${c.dim(`models ${usd(t.modelUsd)} · platform ${usd(t.platformUsd)}${u.waived?.length ? ` · waived: ${u.waived.join(", ")}` : ""}${u.ledger ? ` · balance ${usd(u.ledger.balanceUsd)}` : ""}`)}`);
   const ws = (u.workspaces ?? []).slice().sort((a, b) => b.modelUsd + b.platformUsd - (a.modelUsd + a.platformUsd));
   if (ws.length) {
@@ -37113,7 +37287,7 @@ async function usageMetersCmd(flags) {
   const sizes = u.compute?.bySize ?? [];
   if (sizes.length) {
     console.log(`\n  ${c.bold("by step size")}`);
-    for (const z of sizes) console.log(`  ${pad(z.size, 11)} ${pad(`${z.steps} steps`, 11)} ${pad(`${z.hours} h`, 9)} ${pad(`${z.vcpu} vCPU · ${z.memGiB} GiB · ${z.diskGiB} GiB disk`, 34)} ${z.creditsPerHour == null ? "" : `${creditsText(z.creditsPerHour)} credits an hour`}`);
+    for (const z of sizes) console.log(`  ${pad(z.size, 11)} ${pad(`${agentCount(z)} steps`, 11)} ${pad(`${z.hours} h`, 9)} ${pad(`${z.vcpu} vCPU · ${z.memGiB} GiB · ${z.diskGiB} GiB disk`, 34)} ${z.creditsPerHour == null ? "" : `${creditsText(z.creditsPerHour)} credits an hour`}`);
   }
   const rows = u.tokens?.byModel ?? [];
   console.log(`\n  ${c.bold("tokens")}  ${c.dim("by provider and model; your own key is billed by your provider, 0 credits here")}`);
@@ -37245,8 +37419,8 @@ async function usageComputeCmd(flags) {
   const held = (h, pool) => `${of(h.vcpu ?? 0, pool?.vcpu, "vCPU")} · ${of(h.memGiB ?? 0, pool?.memGiB, "GiB")} · ${of(h.diskGiB ?? 0, pool?.diskGiB, "GiB disk")}`;
   const from = { plan: "the plan's", account: "the account's own compute:", install: "this install's" }[p.source] ?? null;
   console.log(`\n  ${c.bold("account")}  ${c.dim(from ? `${from} — what all running steps may hold together` : "no pool set")}`);
-  console.log(`  ${held(u, p)}  ${c.dim(`held by ${u.steps} running step${u.steps === 1 ? "" : "s"}`)}`);
-  if (p.stepVcpu != null || p.stepMemGiB != null || p.stepDiskGiB != null) console.log(`  ${c.dim(`one step: up to ${p.stepVcpu ?? "any"} vCPU · ${p.stepMemGiB ?? "any"} GiB · ${p.stepDiskGiB ?? "any"} GiB disk${Array.isArray(p.stepDefault) && p.stepDefault.length ? " — the most for an account without a plan of its own" : ""}`)}`);
+  console.log(`  ${held(u, p)}  ${c.dim(`held by ${agentCount(u)} running step${agentCount(u) === 1 ? "" : "s"}`)}`);
+  if (perAgentLimit(p, "Vcpu") != null || perAgentLimit(p, "MemGiB") != null || perAgentLimit(p, "DiskGiB") != null) console.log(`  ${c.dim(`one step: up to ${perAgentLimit(p, "Vcpu") ?? "any"} vCPU · ${perAgentLimit(p, "MemGiB") ?? "any"} GiB · ${perAgentLimit(p, "DiskGiB") ?? "any"} GiB disk${Array.isArray(perAgentLimit(p, "Default")) && perAgentLimit(p, "Default").length ? " — the most for an account without a plan of its own" : ""}`)}`);
   // Runs waiting for their turn (FOL-100): while the limit wait, a new run
   // is refused at once (409, code waiting_cap) instead of lined up.
   const rw = d.runsWaiting;
@@ -37256,7 +37430,7 @@ async function usageComputeCmd(flags) {
   }
   // Each workspace's own pool and each live run's (27 Oct 2026): a step
   // must fit every level it belongs to.
-  const wss = Array.isArray(d.workspaces) ? d.workspaces.filter((w) => w.inUse?.steps || w.pool?.vcpu != null || w.pool?.memGiB != null || w.pool?.diskGiB != null) : [];
+  const wss = Array.isArray(d.workspaces) ? d.workspaces.filter((w) => agentCount(w.inUse) || w.pool?.vcpu != null || w.pool?.memGiB != null || w.pool?.diskGiB != null) : [];
   if (wss.length) {
     console.log(`\n  ${c.bold("projects")}  ${c.dim("each one's own pool, inside the account's")}`);
     const width = Math.max(...wss.map((w) => w.workspace.length));
@@ -39798,7 +39972,7 @@ async function apiVersionCmd(positional, flags) {
   const v = facts.version ?? {};
   const l = facts.limits ?? {};
   console.log(`\n  ${c.bold("API version")}  ${v.effective}  ${c.dim(v.pinned ? `pinned (current is ${v.current})` : "current — not pinned")}`);
-  console.log(`  ${c.dim(`served: ${(v.supported ?? []).join(", ") || "—"} · each for ${v.supportMonths ?? "?"} months after the next · this CLI sends ${API_VERSION}`)}`);
+  console.log(`  ${c.dim(`served: ${(v.supported ?? []).join(", ") || "—"} · each for ${v.supportMonths ?? "?"} months after the next · this CLI speaks ${API_VERSION} (back to ${OLDEST_API_VERSION} with an older platform)`)}`);
   if (l.perCredential) console.log(`  ${c.bold("rate limits")}  ${c.dim(`${l.plan} · per key ${l.perCredential.read} reads / ${l.perCredential.write} writes, per account ${l.perAccount?.read} / ${l.perAccount?.write} — every ${l.windowSeconds}s${typeof l.multiple === "number" ? ` (${l.multiple}× the base, your plan's API rate)` : ""}`)}`);
   if (facts.usageHidden) console.log(`  ${c.bold("your use")}  ${c.dim("shown only to a member or key with every project")}`);
   else apiUsageLines(facts.usage);
@@ -40739,8 +40913,9 @@ async function reportLiveFollow(url, flags, ws, runId, agent) {
       arm();
       let res;
       try {
-        res = await fetch(target, {
-          headers: { authorization: `Bearer ${await renewedToken(url, flags)}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": API_VERSION, ...(lastId ? { "last-event-id": lastId } : {}) },
+        res = await fetchInVersion(target, {
+          method: "GET",
+          headers: { authorization: `Bearer ${await renewedToken(url, flags)}`, accept: "text/event-stream", "user-agent": USER_AGENT, "foldrun-version": versionFor(target.origin), ...(lastId ? { "last-event-id": lastId } : {}) },
           signal: ctrl.signal,
         });
       } catch (err) {
@@ -40755,7 +40930,7 @@ async function reportLiveFollow(url, flags, ws, runId, agent) {
         if (!retry) {
           let why = `HTTP ${res.status}`;
           try {
-            why = (await res.json()).error ?? why;
+            why = errorText(await res.json()) || why;
           } catch {}
           const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : "";
           throw new HttpError(`live stream of ${runId}: ${why}${hint}`, res.status, {});

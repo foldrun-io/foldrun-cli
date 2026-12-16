@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { credentialsDir } from "./credentials.mjs";
 import { usd as fmtUsd } from "./money.mjs";
+import { agentsOf } from "./api-shapes.mjs";
 
 /**
  * @typedef {{
@@ -244,7 +245,7 @@ function stepPayers(/** @type {any} */ s) {
  * answered are read from the steps, not assumed.
  */
 export function cloudRow(/** @type {{ kind: "cloud" | "cloud-agent", turn: number, label?: string, run: any }} */ o) {
-  const steps = Array.isArray(o.run?.steps) ? o.run.steps : [];
+  const steps = agentsOf(o.run);
   const payers = [...new Set(steps.filter((/** @type {any} */ s) => num(s?.costUsd) > 0 || s?.tokens).flatMap(stepPayers))];
   /** @type {string[]} */
   const models = [];

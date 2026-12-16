@@ -20,7 +20,8 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"))
 const run = (bin: string, args: string[]) =>
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(ROOT, "bin", bin), ...args], {
     encoding: "utf8",
-    env: { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1" },
+    // A home of its own: the person's saved site (~/.foldrun/site.json) must not pick the brand here.
+    env: { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "koder-home-")), KODER_SITE: "", FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1" },
   });
 
 test("package.json installs koder beside foldrun", () => {

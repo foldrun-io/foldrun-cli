@@ -193,8 +193,10 @@ export function causeOf(err, o = {}) {
  */
 export function causeOfStatus(status, body, platform = process.platform) {
   const setup = shellWords(platform).setup;
-  const said = body?.error?.foldrun;
-  if (said?.fix) return { cause: String(body?.error?.message ?? said.code ?? `answered ${status}`), fix: String(said.fix) };
+  // In the envelope (error.foldrun) or flat, as remoteFetch hands a refusal on (foldrun at the top).
+  const said = body?.error?.foldrun ?? body?.foldrun;
+  const message = typeof body?.error === "string" ? body.error : body?.error?.message;
+  if (said?.fix) return { cause: String(message ?? said.code ?? `answered ${status}`), fix: String(said.fix) };
   switch (true) {
     case status === 401:
       return { cause: "the gateway did not accept the key (401) — it was deleted, or belongs to another foldrun address", fix: `run the setup again to make a new key: ${setup}` };

@@ -271,9 +271,25 @@ test("cloudSummaryRun (FOL-564): a wait summary keeps its result and cost, and m
   const run = cloudSummaryRun({ runId: "r1", status: "completed", result: "All done.", costUsd: 0.42, steps: [{ agent: "coder" }] }, "r1");
   assert.equal(run.status, "completed");
   assert.equal(run.detailUnavailable, true);
-  assert.equal(run.steps.at(-1).result, "All done.");
-  assert.equal(run.steps.reduce((n: number, s: any) => n + (s.costUsd ?? 0), 0), 0.42);
+  assert.equal(run.agents.at(-1).result, "All done.");
+  assert.equal(run.agents.reduce((n: number, s: any) => n + (s.costUsd ?? 0), 0), 0.42);
+  assert.equal(run.steps, undefined, "one list, under today's name");
   assert.equal(run.snapshot, undefined, "no folder claim either way");
   const full = { id: "r1", status: "completed", steps: [{ agent: "coder", result: "x", costUsd: 1 }] };
   assert.equal(cloudSummaryRun(full, "r1"), full, "a full record is left as it is");
+});
+
+test("cloudSummaryRun reads today's `agents` the same as the older `steps`", () => {
+  const run = cloudSummaryRun({ runId: "r1", status: "completed", result: "Done.", costUsd: 0.1, agents: [{ agent: "coder" }] }, "r1");
+  assert.equal(run.agents.length, 2);
+  assert.equal(run.agents[0].agent, "coder");
+  assert.equal(run.agents.at(-1).result, "Done.");
+  const full = { id: "r1", status: "completed", agents: [{ agent: "coder", result: "x", costUsd: 1 }] };
+  assert.equal(cloudSummaryRun(full, "r1"), full, "a full record is left as it is");
+});
+
+test("cloudRoomText reads today's compute names (agentVcpu, inUse.agents) the same as the older ones", () => {
+  const said = cloudRoomText({ compute: { vcpu: 16, agentVcpu: 2 }, inUse: { vcpu: 6, agents: 3 }, waiting: [], runsWaiting: { waiting: 0, limit: 50 } });
+  assert.match(said, /3 steps running on the account, holding 6 of its 16 vCPU/);
+  assert.match(said, /room for about 5 more steps of the largest size/);
 });

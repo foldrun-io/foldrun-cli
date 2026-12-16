@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serve, cli, at } from "./fake-platform.ts";
+import { API_VERSION, OLDEST_API_VERSION } from "../src/commands.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const OURS = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version as string;
@@ -20,7 +21,7 @@ const versionBody = (cliVersion: string | null) => ({
   version: "v2026.10.01.2",
   released_at: "2026-10-01T05:00:00Z",
   build: "aaaaaaa.bbbbbbb.ccccccc.ddddddd.eeeeeee",
-  api: "2026-10-01",
+  api: API_VERSION, // a platform that speaks the CLI's own API version
   components: { core: "aaaaaaa", platform: "bbbbbbb", web: "ccccccc", docs: "ddddddd", infra: "eeeeeee", cli: "fffffff" },
   packages: { core: "0.4.3", cli: cliVersion },
   browsers: ["chromium", "chrome", "firefox", "webkit", "lightpanda", "obscura"],
@@ -44,7 +45,7 @@ test("version: cli, core and the platform's release, api and components; no warn
   assert.match(r.out, new RegExp(`cli\\s+foldrun ${OURS.replace(/\./g, "\\.")}`));
   assert.match(r.out, /core\s+@foldrun\/core \d+\.\d+\.\d+/);
   assert.match(r.out, /platform\s+v2026\.10\.01\.2/);
-  assert.match(r.out, /api\s+2026-10-01/);
+  assert.match(r.out, new RegExp(`api\\s+${API_VERSION}`));
   assert.match(r.out, /web\s+ccccccc/);
   assert.match(r.out, /infra\s+eeeeeee/);
   assert.match(r.out, /browsers\s+chromium, chrome 154\.0\.8037\.58, firefox, webkit, lightpanda 0\.4\.1, obscura/, "what the runner image was built with, versions where known");
@@ -141,4 +142,17 @@ test("help version names the command", async () => {
   const r = await cli(["help", "version"]);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /foldrun version\s+this CLI's version/);
+});
+
+test("version: a platform older than the CLI's API but not than the oldest it reads is not called refused", async () => {
+  const s = await serve({ "/v1/version": () => ({ ...versionBody(OURS), api: OLDEST_API_VERSION }) });
+  const r = await cli(["version", "--url", s.url]);
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /will be refused/);
+
+  const o = await serve({ "/v1/version": () => ({ ...versionBody("0.0.1"), api: "2026-01-15" }) });
+  const r2 = await cli(["version", "--url", o.url]);
+  o.close();
+  assert.match(r2.out, /will be refused/);
 });

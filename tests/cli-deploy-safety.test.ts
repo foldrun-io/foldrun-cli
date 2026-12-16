@@ -165,3 +165,29 @@ test("a 409 (removals changed since the yes) is shown and refused without a term
     fake.close();
   }
 });
+
+test("a platform older than the CLI's API version: the deploy itself steps back to a version it knows, and deploys", async () => {
+  const older = "2026-12-13";
+  const versions: string[] = [];
+  const fake = await serve({
+    "/v1/workspaces/blog-desk/deploy": (body: string, _q: URLSearchParams, h: Record<string, unknown>) => {
+      versions.push(String(h["foldrun-version"]));
+      if (h["foldrun-version"] !== older) {
+        return failing(400, { type: "error", error: { type: "invalid_request_error", message: "unknown API version", code: "unknown_api_version", known: ["2026-10-01", older] } });
+      }
+      return { ok: true, added: ["agents/writer/agent.md"], updated: [], removed: [], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: "c0ffee", dryRun: JSON.parse(body || "{}").dryRun === true };
+    },
+    "/v1/me": () => ({ actor: { kind: "user", email: "dev@example.com" }, account: "matt", role: "owner", workspaces: null }),
+    "/v1/workspaces/blog-desk/runtimes": () => ({ runtimes: [] }),
+  });
+  try {
+    const r = await run(flatWorkspace(), fake.url);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /deployed/);
+    assert.equal(versions[0], (await import("../src/commands.mjs")).API_VERSION, "asked first in the CLI's own version");
+    assert.ok(versions.filter((v) => v === older).length >= 1, "then in the platform's");
+    assert.doesNotMatch(r.out, /older than the CLI|unknown API version/);
+  } finally {
+    fake.close();
+  }
+});

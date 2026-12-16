@@ -23,7 +23,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 const tmp = (p: string) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const baseEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
-  const e: NodeJS.ProcessEnv = { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", KODER_SITE: "" };
+  // A home of its own: the person's saved site (~/.foldrun/site.json, written by a sign-in) must not pick the brand here.
+  const e: NodeJS.ProcessEnv = { ...process.env, FOLDRUN_HOME: tmp("koder-home-"), FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", KODER_SITE: "" };
   delete e.FOLDRUN_FORCE_TTY;
   return { ...e, ...extra };
 };

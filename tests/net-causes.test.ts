@@ -79,3 +79,8 @@ test("clockSkewSeconds: ahead is positive, a missing header is null", () => {
   assert.equal(clockSkewSeconds(null, now), null);
   assert.equal(clockSkewSeconds("nonsense", now), null);
 });
+
+test("causeOfStatus: the platform's own fix is read flat too, as remoteFetch hands a refusal on", () => {
+  const flat = { error: "the key was revoked", errorType: "authentication_error", foldrun: { code: "key_revoked", fix: "make a new key: foldrun login" } };
+  assert.deepEqual(causeOfStatus(401, flat), { cause: "the key was revoked", fix: "make a new key: foldrun login" });
+});

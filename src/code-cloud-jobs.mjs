@@ -1,4 +1,5 @@
 import { usd as fmtUsd } from "./money.mjs";
+import { agentsOf, agentCount, perAgentLimit } from "./api-shapes.mjs";
 // Cloud jobs (FOL-382, owner 26 Nov 2026): the agent on this computer starts
 // work on the foldrun platform, each job in its own cloud sandbox, and goes on
 // working while they run — "it should be dynamic as cloud can handle multiple
@@ -38,6 +39,9 @@ export function isCloudRunRecord(body, id) {
   return named.length > 0 && named.every((x) => String(x) === String(id));
 }
 
+/** `o` without `keys`. @param {any} o @param {string[]} keys */
+const withoutKeys = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+
 /**
  * A run record made from the wait response alone, for when the detail read failed after the platform said the run
  * ended. `result` and `costUsd` sit at the top of the wait response, not in steps, so they are carried as one
@@ -45,14 +49,14 @@ export function isCloudRunRecord(body, id) {
  * @param {any} summary @param {string} id
  */
 export function cloudSummaryRun(summary, id) {
-  const steps = Array.isArray(summary.steps) ? summary.steps : [];
+  const steps = agentsOf(summary);
   // A full record (steps that carry their own result or cost) is left as it is.
   if (steps.some((/** @type {any} */ x) => x && (x.result !== undefined || x.costUsd !== undefined))) return summary;
   const cost = Number(summary.costUsd);
   return {
-    ...summary,
+    ...withoutKeys(summary, ["steps"]),
     id,
-    steps: [...steps, { agent: null, result: typeof summary.result === "string" ? summary.result : "", costUsd: Number.isFinite(cost) ? cost : 0 }],
+    agents: [...steps, { agent: null, result: typeof summary.result === "string" ? summary.result : "", costUsd: Number.isFinite(cost) ? cost : 0 }],
     detailUnavailable: true,
   };
 }
@@ -223,13 +227,14 @@ export function cloudRoomText(d) {
   if (!d || typeof d !== "object") return "";
   const pool = d.compute ?? {};
   const used = d.inUse ?? {};
-  const steps = Number(used.steps) || 0;
+  const steps = agentCount(used);
   const vcpu = Number(used.vcpu) || 0;
   const cap = typeof pool.vcpu === "number" && pool.vcpu > 0 ? pool.vcpu : null;
   const waiting = Array.isArray(d.waiting) ? d.waiting.length : 0;
   const parts = [`${steps} step${steps === 1 ? "" : "s"} running on the account${cap !== null ? `, holding ${vcpu} of its ${cap} vCPU` : ""}`];
-  if (cap !== null && typeof pool.stepVcpu === "number" && pool.stepVcpu > 0) {
-    const free = Math.max(0, Math.floor((cap - vcpu) / pool.stepVcpu));
+  const largest = perAgentLimit(pool, "Vcpu");
+  if (cap !== null && typeof largest === "number" && largest > 0) {
+    const free = Math.max(0, Math.floor((cap - vcpu) / largest));
     parts.push(`room for about ${free} more step${free === 1 ? "" : "s"} of the largest size to start now`);
   }
   if (waiting) parts.push(`${waiting} waiting for room`);
