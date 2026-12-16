@@ -17,7 +17,7 @@
     "checksNodeAtHandOver": true
   },
   "dependencies": {
-    "@foldrun/core": "65.0.1",
+    "@foldrun/core": "66.0.0",
     "gray-matter": "^4.0.3"
   },
   "files": [
