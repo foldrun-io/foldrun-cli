@@ -7838,9 +7838,13 @@ async function loginNow(/** @type {any} */ flags) {
   }
 
   // The browser sign-in, as Claude Code signs in to Claude (16 Dec 2026): approve in the browser and the
-  // terminal finishes by itself. An older platform without it gets the code page below.
+  // terminal finishes by itself. An older platform without it, or a session with neither a browser nor a
+  // terminal to paste into, gets the code page below.
   const post = (/** @type {string} */ p, /** @type {RequestInit} */ init) => remoteFetch(url, p, init);
-  if (await oauthLogin.offered(post)) return loginWithBrowser(url, flags, wanted, post);
+  if (await oauthLogin.offered(post)) {
+    const done = await loginWithBrowser(url, flags, wanted, post);
+    if (done !== null) return done;
+  }
 
   /** @type {any} */
   let start;
@@ -7896,33 +7900,43 @@ async function loginWithBrowser(/** @type {string} */ url, /** @type {any} */ fl
   const { verifier, challenge, state } = oauthLogin.pkcePair();
   const hostname = os.hostname();
   const tenMinutes = 10 * 60 * 1000;
-  /** @type {any} */
-  let local = null;
+  // The address that answers from here (Codex): the front this computer is routed through when the main one is
+  // not reachable (routes.mjs), as every request takes. The sign-in is kept under `url`, as ever.
+  const reach = groupOf(url) ? routeFor(credentialsDir(), url) : url;
   // A browser on this computer to come back from: not over SSH (it would open on the far side, or nowhere),
   // not on a Linux with no display, not when told not to.
   const browserHere = flags["no-browser"] !== true && Boolean(process.stdout.isTTY) && !process.env.SSH_CONNECTION && !process.env.SSH_TTY && !(process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY);
-  if (browserHere) local = await oauthLogin.loopback(state).catch(() => null);
-  /** @type {string} */
+  /** @type {any} */
+  let local = browserHere ? await oauthLogin.loopback(state).catch(() => null) : null;
+  /** @type {string | undefined} */
   let code;
   /** @type {string} */
-  let redirectUri;
+  let redirectUri = "";
   try {
-    const opened = local ? await openInBrowser(oauthLogin.authorizeUrl(url, { redirectUri: local.url, challenge, state, hostname })) : false;
-    if (local && opened) {
-      redirectUri = local.url;
-      const link = oauthLogin.authorizeUrl(url, { redirectUri, challenge, state, hostname });
-      console.log(`\n  ${c.dim("Opening the browser… approve the sign-in there (within ten minutes).")}`);
-      console.log(`  ${c.dim(`If it did not open: ${keepStreamLiteral(link)}`)}\n`);
-      let timer;
-      code = await Promise.race([local.code, new Promise((_, rej) => (timer = setTimeout(() => rej(new Error(`the sign-in was not approved in the browser within ten minutes — run \`${streamExe()} login\` again`)), tenMinutes)))]).finally(() => clearTimeout(timer));
-    } else {
+    if (local) {
+      const link = oauthLogin.authorizeUrl(reach, { redirectUri: local.url, challenge, state, hostname });
+      const { spawn } = await import("node:child_process");
+      // Only a browser that really started (Codex): else the code to paste, below.
+      if (await oauthLogin.launchBrowser(link, spawn)) {
+        redirectUri = local.url;
+        console.log(`\n  ${c.dim("Opening the browser… approve the sign-in there (within ten minutes).")}`);
+        console.log(`  ${c.dim(`If it did not open, open this on this computer: ${keepStreamLiteral(link)}`)}\n`);
+        let timer;
+        code = await Promise.race([local.code, new Promise((_, rej) => (timer = setTimeout(() => rej(new Error(`the sign-in was not approved in the browser within ten minutes — run \`${streamExe()} login\` again`)), tenMinutes)))]).finally(() => clearTimeout(timer));
+      } else {
+        local.close();
+        local = null;
+      }
+    }
+    if (!code) {
+      // Nowhere to paste a code (no terminal for input): the platform's code page, which needs no input here (Codex).
+      if (!process.stdin.isTTY) return null;
       // No browser here: the dashboard's page shows the code to paste back (as Claude Code's console does).
       const app = await dashboardOf(url);
       redirectUri = new URL("/cli/callback", app).toString();
-      const link = oauthLogin.authorizeUrl(url, { redirectUri, challenge, state, hostname });
+      const link = oauthLogin.authorizeUrl(reach, { redirectUri, challenge, state, hostname });
       console.log(`\n  Open this address in a browser, approve the sign-in, and paste the code it shows:\n`);
       console.log(`  ${keepStreamLiteral(link)}\n`);
-      if (!process.stdin.isTTY) throw new Error(`no terminal to paste the code into — run \`${streamExe()} login\` in a terminal, or \`${streamExe()} login --token <key>\` with a key from the API keys page`);
       for (;;) {
         const pasted = await promptVisible("  Paste the code here: ");
         if (!pasted.trim()) throw new Error("no code was pasted — the sign-in was not finished");
@@ -7937,7 +7951,7 @@ async function loginWithBrowser(/** @type {string} */ url, /** @type {any} */ fl
   } finally {
     local?.close();
   }
-  const signedIn = await oauthLogin.exchange(post, { code, verifier, redirectUri, state }).catch((err) => {
+  const signedIn = await oauthLogin.exchange(post, { code: /** @type {string} */ (code), verifier, redirectUri, state }).catch((err) => {
     throw new Error(`the sign-in could not be finished — ${err instanceof Error ? err.message : String(err)}; run \`${streamExe()} login\` again`);
   });
   return storeSignIn(url, signedIn, flags, wanted);

@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { CLIENT_ID, pkcePair, authorizeUrl, parsePasted, loopback, exchange, offered } from "../src/oauth-login.mjs";
+import { EventEmitter } from "node:events";
+import { CLIENT_ID, pkcePair, authorizeUrl, parsePasted, loopback, exchange, offered, launchBrowser } from "../src/oauth-login.mjs";
 
 test("PKCE: a 43-character verifier and its S256 challenge, a fresh state each time", () => {
   const a = pkcePair();
@@ -37,8 +38,9 @@ test("a pasted code: code#state as the page shows it, or the code alone; another
 test("the loopback takes this sign-in's answer once; a wrong state does not end it", async () => {
   const l = await loopback("st");
   try {
-    assert.match(l.url, /^http:\/\/localhost:\d+\/callback$/);
-    const at = l.url.replace("localhost", "127.0.0.1");
+    // The literal it listens on, used unchanged (Codex: localhost may be ::1 only).
+    assert.match(l.url, /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+    const at = l.url;
     assert.equal((await fetch(`${at}?code=x&state=wrong`)).status, 400);
     assert.equal((await fetch(`${at}?code=thecode&state=st`)).status, 200);
     assert.equal(await l.code, "thecode");
@@ -51,7 +53,7 @@ test("the loopback takes this sign-in's answer once; a wrong state does not end 
 test("the loopback says a denial as one", async () => {
   const l = await loopback("st");
   try {
-    await fetch(`${l.url.replace("localhost", "127.0.0.1")}?error=access_denied&state=st`);
+    await fetch(`${l.url}?error=access_denied&state=st`);
     await assert.rejects(l.code, /denied/);
   } finally {
     l.close();
@@ -75,5 +77,22 @@ test("the token call is Claude Code's JSON, and its answer is a sign-in to store
 test("an older platform without the sign-in is told apart (404), and the code page is used", async () => {
   assert.equal(await offered(async () => new Response("{}", { status: 404 })), false);
   assert.equal(await offered(async () => new Response(JSON.stringify({ error: "invalid_request" }), { status: 400 })), true);
+  // A proxy's or an older platform's refusal is not this sign-in (Codex).
+  assert.equal(await offered(async () => new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })), false);
+  assert.equal(await offered(async () => new Response(JSON.stringify({ error: "bad gateway" }), { status: 502 })), false);
+  assert.equal(await offered(async () => new Response(JSON.stringify({ error: "something else" }), { status: 400 })), false);
   assert.equal(await offered(async () => { throw new Error("down"); }), false);
+});
+
+test("a browser that does not start is told apart, so the sign-in offers the code to paste", async () => {
+  const fake = (/** @type {(c: EventEmitter) => void} */ act) => () => {
+    const child = Object.assign(new EventEmitter(), { unref() {} });
+    setTimeout(() => act(child), 5);
+    return child;
+  };
+  assert.equal(await launchBrowser("https://x.test", fake((c) => c.emit("error", new Error("ENOENT"))), 200), false);
+  assert.equal(await launchBrowser("https://x.test", fake((c) => c.emit("exit", 3)), 200), false);
+  assert.equal(await launchBrowser("https://x.test", fake((c) => c.emit("exit", 0)), 200), true);
+  assert.equal(await launchBrowser("https://x.test", fake(() => {}), 50), true);
+  assert.equal(await launchBrowser("https://x.test", () => { throw new Error("no"); }, 50), false);
 });

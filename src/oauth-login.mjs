@@ -22,6 +22,27 @@ export function pkcePair() {
   return { verifier, challenge, state };
 }
 
+/**
+ * Start a browser and say whether it started (Codex): the program ran and did not exit with an error within a
+ * moment. `open`, `xdg-open` and `start` hand the page over and exit 0; a missing opener, or one with no
+ * browser to hand to, errors or exits non-zero, and the sign-in then offers the code to paste.
+ */
+export function launchBrowser(/** @type {string} */ target, /** @type {any} */ spawn, wait = 1500) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
+      const args = process.platform === "win32" ? ["/c", "start", "", target] : [target];
+      child = spawn(opener, args, { detached: true, stdio: "ignore" });
+    } catch {
+      return resolve(false);
+    }
+    const timer = setTimeout(() => (child.unref?.(), resolve(true)), wait);
+    child.on("error", () => (clearTimeout(timer), resolve(false)));
+    child.on("exit", (/** @type {number | null} */ code) => (clearTimeout(timer), resolve(code === 0)));
+  });
+}
+
 /** The address the browser opens: the platform's /v1/signin/authorize with Claude Code's parameters. */
 export function authorizeUrl(/** @type {string} */ platform, /** @type {{ redirectUri: string, challenge: string, state: string, hostname?: string }} */ o) {
   const u = new URL("/v1/signin/authorize", platform);
@@ -78,7 +99,7 @@ export function loopback(state, pages = {}) {
       settled = true;
       const got = u.searchParams.get("code");
       const error = u.searchParams.get("error");
-      res.writeHead(got ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(page(got ? (pages.done ?? "Signed in. You can close this tab and return to the terminal.") : (pages.failed ?? "The sign-in was not approved. You can close this tab.")));
+      res.writeHead(got ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(page(got ? (pages.done ?? "Received. Return to the terminal: it finishes the sign-in and says whether it worked.") : (pages.failed ?? "The sign-in was not approved. You can close this tab.")));
       if (got) ok(got);
       else fail(new Error(error === "access_denied" ? "the sign-in was denied in the browser" : `the sign-in failed: ${u.searchParams.get("error_description") ?? error ?? "no code came back"}`));
     });
@@ -86,7 +107,8 @@ export function loopback(state, pages = {}) {
     server.listen(0, "127.0.0.1", () => {
       const addr = server.address();
       const port = typeof addr === "object" && addr ? addr.port : 0;
-      resolve({ url: `http://localhost:${port}/callback`, code, close: () => server.close() });
+      // The address it listens on, as a literal (Codex): `localhost` may resolve to ::1 only, where nothing listens.
+      resolve({ url: `http://127.0.0.1:${port}/callback`, code, close: () => server.close() });
     });
   });
 }
@@ -110,9 +132,11 @@ export async function exchange(/** @type {(path: string, init: RequestInit) => P
 export async function offered(/** @type {(path: string, init: RequestInit) => Promise<Response>} */ post) {
   try {
     const res = await post("/v1/signin/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "" });
-    if (res.status === 404) return false;
+    // Only the token endpoint's own OAuth answer to an empty request (Codex): a proxy's 401, 403 or 502, or a
+    // platform refusal in another shape, is not this sign-in.
+    if (res.status !== 400) return false;
     const body = /** @type {any} */ (await res.json().catch(() => ({})));
-    return typeof body.error === "string";
+    return body.error === "invalid_request" || body.error === "unsupported_grant_type";
   } catch {
     return false;
   }
