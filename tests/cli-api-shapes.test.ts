@@ -1,0 +1,211 @@
+// The CLI asks for API 2026-12-14 and reads its answers in that shape and in
+// the older ones a platform may still answer in. The shapes below are what
+// production answered on 16 Dec 2026 for each version (GET …/runs,
+// …/usage/compute, /v1/schedule, a 404, an unknown Foldrun-Version).
+//
+//   node --test tests/cli-api-shapes.test.ts
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { serve, at, failing } from "./fake-platform.ts";
+import { API_VERSION, OLDEST_API_VERSION, fallbackVersion } from "../src/commands.mjs";
+import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, startedCount } from "../src/api-shapes.mjs";
+
+const envelope = (type: string, message: string, extra: Record<string, unknown> = {}) => ({ type: "error", error: { type, message, ...extra } });
+
+test("the CLI asks for the API version production answers today", () => {
+  assert.equal(API_VERSION, "2026-12-14");
+  assert.ok(OLDEST_API_VERSION < API_VERSION);
+});
+
+test("a run's records, counts and indexes read the same in both shapes", () => {
+  const rec = [{ agent: "a" }, { agent: "b" }];
+  assert.deepEqual(agentsOf({ agents: rec }), rec);
+  assert.deepEqual(agentsOf({ steps: rec }), rec);
+  assert.deepEqual(agentsOf({}), []);
+  assert.deepEqual(agentsOf(null), []);
+  assert.equal(agentCount({ agents: 3 }), 3);
+  assert.equal(agentCount({ steps: 2 }), 2);
+  assert.equal(agentCount({}), 0);
+  assert.equal(ranOf({ ran: 4 }), 4);
+  assert.equal(ranOf({ steps: 5 }), 5);
+  assert.equal(atOf({ at: 0 }), 0, "index 0 is an index, not missing");
+  assert.equal(atOf({ step: 2 }), 2);
+  assert.equal(atOf({ at: "2026-12-16T00:00:00Z" }), null, "a time in `at` is not an index");
+  assert.deepEqual(decidedOf({ at: [1, 2] }), [1, 2]);
+  assert.deepEqual(decidedOf({ steps: [0] }), [0]);
+  assert.equal(decidedOf({ ok: true }), null);
+  assert.equal(startedCount({ agents: 3 }), 3);
+  assert.equal(startedCount({ steps: [{}, {}] }), 2);
+  assert.equal(startedCount({}), "?");
+});
+
+test("compute's per-agent limits read under either name", () => {
+  const now = { agentVcpu: 4, agentMemGiB: 8, agentDiskGiB: 20, agentDefault: ["agentVcpu"] };
+  const before = { stepVcpu: 4, stepMemGiB: 8, stepDiskGiB: 20, stepDefault: ["stepVcpu"] };
+  for (const c of [now, before]) {
+    assert.equal(perAgentLimit(c, "Vcpu"), 4);
+    assert.equal(perAgentLimit(c, "MemGiB"), 8);
+    assert.equal(perAgentLimit(c, "DiskGiB"), 20);
+    assert.deepEqual(perAgentLimit(c, "Default"), ["agentVcpu"]);
+  }
+});
+
+test("hook events are shown by today's names, whichever the platform sent", () => {
+  assert.equal(hookEvent("tool.call"), "tool.before");
+  assert.equal(hookEvent("tool.result"), "tool.after");
+  assert.equal(hookEvent("step.start"), "agent.before");
+  assert.equal(hookEvent("step.end"), "agent.after");
+  assert.equal(hookEvent("delivery"), "webhook.before");
+  assert.equal(hookEvent("start"), "run.before");
+  assert.equal(hookEvent("tool.before"), "tool.before");
+  assert.equal(hookEvent("notify.before"), "notify.before");
+});
+
+test("a refusal reads the same flat or in the envelope", () => {
+  const flat = { error: "run not found", code: "x" };
+  const env = envelope("not_found_error", "run not found", { code: "x", known: ["2026-10-01"] });
+  assert.equal(errorText(flat), "run not found");
+  assert.equal(errorText(env), "run not found");
+  assert.equal(errorField(env, "code"), "x");
+  assert.deepEqual(errorField(env, "known"), ["2026-10-01"]);
+  assert.equal(errorField(flat, "code"), "x");
+  assert.deepEqual(flatError(env), { code: "x", known: ["2026-10-01"], error: "run not found", errorType: "not_found_error" });
+  assert.equal(flatError(flat), flat, "a flat body is left as it is");
+});
+
+test("an older platform is asked in the newest version it knows that the CLI still reads", () => {
+  assert.equal(fallbackVersion(["2026-10-01", "2026-11-22", "2026-12-13"]), "2026-12-13");
+  assert.equal(fallbackVersion(["2026-01-15"]), null, "older than anything the CLI reads: refused, not half-read");
+  assert.equal(fallbackVersion([]), null);
+});
+
+const row = { workspace: "shorts", flow: "daily-short", schedule: "0 22 * * *", timezone: "Asia/Tehran", valid: true, upcoming: [] };
+
+test("today's platform: the schedule's count of agents is read from `agents`", async () => {
+  const s = await serve({ "/v1/schedule": () => ({ scheduled: [{ ...row, agents: 3 }] }) });
+  const r = await at(s.url, "schedule");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Asia\/Tehran · 3 steps/);
+  assert.equal(s.seen[0].headers["foldrun-version"], API_VERSION);
+});
+
+test("a platform that does not know API_VERSION yet: asked once more in its newest, and answered", async () => {
+  const older = "2026-12-13";
+  const s = await serve({
+    "/v1/schedule": (_b, _q, h) =>
+      h["foldrun-version"] === older
+        ? { scheduled: [{ ...row, steps: 2 }] }
+        : failing(400, envelope("invalid_request_error", `unknown API version ${h["foldrun-version"]} — this server knows 2026-10-01, ${older}`, { code: "unknown_api_version", known: ["2026-10-01", older] })),
+  });
+  const r = await at(s.url, "schedule");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Asia\/Tehran · 2 steps/);
+  assert.deepEqual(
+    s.seen.map((x) => x.headers["foldrun-version"]),
+    [API_VERSION, older],
+  );
+});
+
+test("a version refusal in the envelope is still read as one (it was missed: code and known sit inside error)", async () => {
+  const s = await serve(
+    { "/v1/schedule": () => failing(400, envelope("invalid_request_error", "unknown API version x — this server knows 2026-01-15", { code: "unknown_api_version", known: ["2026-01-15"] })) },
+    { headers: { "x-foldrun-cli": "1.9.0" } },
+  );
+  const r = await at(s.url, "schedule");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /answers API versions up to 2026-01-15.*older than the CLI.*npm i -g foldrun@1\.9\.0/s);
+  assert.equal(s.seen.length, 1, "nothing this CLI reads: not asked again");
+});
+
+test("a refusal in the envelope prints its sentence, not [object Object]", async () => {
+  const s = await serve({ "/v1/schedule": () => failing(403, envelope("permission_error", "this key may not read the schedule")) });
+  const r = await at(s.url, "schedule");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /this key may not read the schedule/);
+  assert.doesNotMatch(r.out, /object Object/);
+});
+
+test("two reads at once to an older platform: each steps back, neither fails because the other got there first", async () => {
+  const older = "2026-12-13";
+  let n = 0;
+  const refuse = () => failing(400, envelope("invalid_request_error", "unknown API version", { code: "unknown_api_version", known: ["2026-10-01", older] }));
+  const s = await serve({
+    "/v1/account/usage": (_b, _q, h) => (h["foldrun-version"] === older ? { totals: { costUsd: 0, steps: 0 }, bySize: [] } : refuse()),
+    "/v1/account/usage/history": async (_b, _q, h) => {
+      // the second refusal arrives after the first has already been settled
+      if (h["foldrun-version"] !== older) { n++; await new Promise((r) => setTimeout(r, 150)); return refuse(); }
+      return { days: [] };
+    },
+  });
+  const r = await at(s.url, "usage");
+  s.close();
+  assert.doesNotMatch(r.out, /answers API versions up to|older than the CLI|no longer answers/, r.out);
+  assert.equal(n, 1, "the history read was refused once");
+  assert.ok(s.seen.some((x) => x.url.startsWith("/v1/account/usage/history") && x.headers["foldrun-version"] === older), "and asked again in the older version");
+});
+
+const refuseUnless = (ok: string, known: string[]) => (h: Record<string, unknown>) =>
+  h["foldrun-version"] === ok ? null : failing(400, envelope("invalid_request_error", "unknown API version", { code: "unknown_api_version", known }));
+
+test("a retry that lands on an older platform steps back too (a 502 first, then the refusal)", async () => {
+  const older = "2026-12-13";
+  let n = 0;
+  const s = await serve({
+    "/v1/schedule": (_b, _q, h) => {
+      if (n++ === 0) return failing(502, { error: "bad gateway" });
+      return refuseUnless(older, ["2026-10-01", older])(h) ?? { scheduled: [{ ...row, agents: 2 }] };
+    },
+  });
+  const r = await at(s.url, "schedule");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /2 steps/);
+  assert.equal(s.seen.at(-1)!.headers["foldrun-version"], older);
+});
+
+test("a refusal about another date (an account pin in the body) is not asked again in an older version", async () => {
+  const s = await serve({
+    "PATCH /v1/account/api": () => failing(400, envelope("invalid_request_error", "unknown API version 2026-09-25", { code: "unknown_api_version", known: ["2026-10-01", API_VERSION] })),
+  });
+  const r = await at(s.url, "api", "version", "pin", "2026-09-25");
+  s.close();
+  assert.notEqual(r.code, 0);
+  assert.equal(s.seen.length, 1, "one PATCH, in the CLI's own version");
+  assert.equal(s.seen[0].headers["foldrun-version"], API_VERSION);
+  assert.match(r.out, /unknown API version 2026-09-25/, "the platform's own words");
+  assert.doesNotMatch(r.out, /npm i -g|older than the CLI/, "not a CLI mismatch");
+});
+
+test("busy in the envelope, with no Retry-After header: its retry_after is read inside error", async () => {
+  const { doorBusy } = await import("../src/commands.mjs");
+  const res = new Response(JSON.stringify(envelope("overloaded_error", "busy", { code: "busy_install", retry_after: 120 })), { status: 503 });
+  assert.deepEqual(await doorBusy(res), { seconds: 120 });
+});
+
+test("fallbackVersion: the refused one is never asked again, and the CLI's own may be (a platform upgraded under a running process)", () => {
+  assert.equal(fallbackVersion(["2026-10-01", API_VERSION], "2026-12-13"), API_VERSION);
+  assert.equal(fallbackVersion(["2026-10-01", "2026-12-13"]), "2026-12-13");
+  assert.equal(fallbackVersion(["2026-12-13"], "2026-12-13"), null);
+});
+
+test("a rolling deploy: the retry reaches a server older still, and the CLI steps back once more", async () => {
+  let n = 0;
+  const s = await serve({
+    "/v1/schedule": (_b, _q, h) => {
+      n++;
+      if (h["foldrun-version"] === "2026-10-01") return { scheduled: [{ ...row, steps: 4 }] };
+      // the first server knows 12-13, the next only 10-01
+      return failing(400, envelope("invalid_request_error", "unknown API version", { code: "unknown_api_version", known: n === 1 ? ["2026-10-01", "2026-12-13"] : ["2026-10-01"] }));
+    },
+  });
+  const r = await at(s.url, "schedule");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /4 steps/);
+  assert.deepEqual(s.seen.map((x) => x.headers["foldrun-version"]), [API_VERSION, "2026-12-13", "2026-10-01"]);
+});

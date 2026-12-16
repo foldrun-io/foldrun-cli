@@ -271,7 +271,7 @@ test("approve --yes posts the decision, and says what it is about to release fir
   assert.match(r.out, /approved 1 step of run-aaa/);
   const post = s.seen.find((x) => x.method === "POST");
   assert.ok(post, "the decision was posted");
-  assert.deepEqual(JSON.parse(post!.body), { decision: "approve", note: "skip the Sydney batch" });
+  assert.deepEqual(JSON.parse(post!.body), { decision: "approve", note: "skip the Sydney batch", step: 2 });
 });
 
 test("reject sends the note as the reason too, and needs no confirmation", async () => {
@@ -285,7 +285,7 @@ test("reject sends the note as the reason too, and needs no confirmation", async
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /rejected 1 step of run-aaa/);
   const post = s.seen.find((x) => x.method === "POST")!;
-  assert.deepEqual(JSON.parse(post.body), { decision: "reject", note: "the draft names a price", reason: "the draft names a price" });
+  assert.deepEqual(JSON.parse(post.body), { decision: "reject", note: "the draft names a price", reason: "the draft names a price", step: 2 });
 });
 
 test("--at decides one gate, by the number the report prints", async () => {
@@ -612,4 +612,92 @@ test("message --at counts from 1 like approve: --at 2 sends the API's step 1", a
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "POST")!.body), { text: "look again", step: 1 });
   assert.match(r.out, /agent 2/);
+});
+
+// ------------------------------------------------- API 2026-12-14: `agents`, `at`, and `all`
+
+const twoPeople = {
+  ...waitingRun,
+  id: "run-two",
+  steps: undefined,
+  agents: [
+    waitingRun.steps[0],
+    { ...waitingRun.steps[2], agent: "editor", group: 2 },
+    { ...waitingRun.steps[2], group: 2 },
+  ],
+};
+
+test("two agents waiting on a person, none named: one call each, naming it — only what was shown and confirmed is decided", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-two": () => twoPeople,
+    "POST /v1/workspaces/blog-desk/runs/run-two/approve": (b: string) => ({ ok: true, decision: "approve", at: [JSON.parse(b).step] }),
+  });
+  const r = await at(s.url, "approve", "run-two", "--to", "blog-desk", "--yes");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const posts: Record<string, unknown>[] = s.seen.filter((x) => x.method === "POST").map((x) => JSON.parse(x.body));
+  assert.ok(posts.every((b) => b.all === undefined), "never `all`: it would decide whatever waits when it lands");
+  assert.deepEqual(posts, [{ decision: "approve", step: 1 }, { decision: "approve", step: 2 }]);
+  assert.match(r.out, /\(2 steps\)|2 steps/);
+});
+
+test("one of the confirmed agents is no longer waiting: it is said, and the other is still decided", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-two": () => twoPeople,
+    "POST /v1/workspaces/blog-desk/runs/run-two/approve": (b: string) =>
+      JSON.parse(b).step === 1 ? failing(409, { type: "error", error: { type: "invalid_request_error", message: "that agent is not waiting on a person" } }) : { ok: true, decision: "approve", at: [2] },
+  });
+  const r = await at(s.url, "approve", "run-two", "--to", "blog-desk", "--yes");
+  s.close();
+  assert.match(r.out, /step 2: .*not waiting on a person/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 2);
+  assert.equal(r.code, 1, "a partial answer is a failing exit");
+});
+
+const twoEvents = {
+  ...eventRun,
+  id: "run-evts",
+  steps: undefined,
+  agents: [eventRun.steps[0], eventRun.steps[1], { ...eventRun.steps[1], agent: "editor" }],
+};
+
+test("approve --payload with two agents on wait: event sends no `all` (the API refuses it beside a payload)", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-evts": () => twoEvents,
+    "POST /v1/workspaces/blog-desk/runs/run-evts/approve": () => ({ ok: true, decision: "approve", at: [1, 2] }),
+  });
+  const r = await at(s.url, "approve", "run-evts", "--to", "blog-desk", "--yes", "--payload", "hi");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  const body = JSON.parse(s.seen.find((x) => x.method === "POST")!.body);
+  assert.equal(body.all, undefined);
+  assert.equal(body.payload, "hi");
+});
+
+test("one agent shown and confirmed: it is named in the body, so another that parks meanwhile is not decided instead", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", at: [2] }),
+  });
+  const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "POST")!.body), { decision: "approve", step: 2 });
+});
+
+test("a refusal that is not 'no longer waiting' (a hook's veto, 403) stops there: the next confirmed agent is not sent", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-two": () => twoPeople,
+    "POST /v1/workspaces/blog-desk/runs/run-two/approve": () => failing(403, { type: "error", error: { type: "permission_error", message: "an approval.before hook refused it" } }),
+  });
+  const r = await at(s.url, "approve", "run-two", "--to", "blog-desk", "--yes");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 1, "stopped after the veto");
+  assert.match(r.out, /not sent: step 3/);
 });
