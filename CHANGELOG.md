@@ -12,6 +12,20 @@ edited by a person.
 
 <!-- releases -->
 
+## [67.2.0] — 2026-12-16
+
+### New in the public API
+
+- the `--schema` flag
+
+### feat
+
+- YAML frontmatter the same everywhere — one completion, one vocabulary, a JSON Schema (#808) ([6f5b4f2](https://github.com/foldrun-io/foldrun-cli/commit/6f5b4f2))
+
+### fix
+
+- frontmatter follow-ups — the last review's findings (#810) ([22090db](https://github.com/foldrun-io/foldrun-cli/commit/22090db))
+
 ## [67.1.0] — 2026-12-16
 
 - feat(tools): file_extract obeys the same limits as foldrun_extract (anthropic-tools T5) (#806) ([c98f246](https://github.com/foldrun-io/foldrun-cli/commit/c98f246))
