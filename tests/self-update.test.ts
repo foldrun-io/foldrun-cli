@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { updateKind, skipReason, announcement, checkAndUpdate, stagedUpdate, readState, activeBin, versionsDir, installDir, stateFile, CHECK_EVERY_MS, HANDED_OVER, autoUpdateSetting, setAutoUpdate, pruneAtStart, sweepTrash, takeLock, holdVersionOf, selectStaged, runsOnBun, notOnBun, installedRunsHere, failedFix } from "../src/self-update.mjs";
+import { updateKind, skipReason, announcement, checkAndUpdate, stagedUpdate, readState, activeBin, versionsDir, installDir, stateFile, CHECK_EVERY_MS, HANDED_OVER, autoUpdateSetting, setAutoUpdate, pruneAtStart, sweepTrash, takeLock, holdVersionOf, selectStaged, runsOnBun, notOnBun, installedRunsHere, failedFix, backgroundCheck, nodeFits, nodeTooOld, UNREADABLE, startsHere, sameNode, readsNode } from "../src/self-update.mjs";
 
 test("updateKind: a newer minor or patch installs, a newer major is only announced, nothing else", () => {
   assert.equal(updateKind("27.2.0", "27.1.0"), "install");
@@ -21,7 +21,11 @@ test("updateKind: a newer minor or patch installs, a newer major is only announc
   for (const junk of ["", "latest", "27.2", "27.2.0\x1b[2J", "27.2.0 && rm -rf /", null]) assert.equal(updateKind(junk as any, "27.1.0"), null, String(junk));
 });
 
-const npmCopy = path.join(path.sep, "usr", "lib", "node_modules", "foldrun");
+// A launcher of the tests' own (Codex r4): the update reads its package.json, so a foldrun installed on the host
+// must not decide what these tests see. No engines and no Node check, as a launcher before both.
+const npmCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-launcher-")), "lib", "node_modules", "foldrun");
+fs.mkdirSync(npmCopy, { recursive: true });
+fs.writeFileSync(path.join(npmCopy, "package.json"), JSON.stringify({ name: "foldrun", version: "27.1.0" }));
 
 test("skipReason: off, CI, no terminal, a git checkout, already checked today; else it looks", () => {
   // A home of its own: the person's auto-update setting is read from it (FOL-335).
@@ -49,7 +53,7 @@ test("skipReason: off, CI, no terminal, a git checkout, already checked today; e
 /** A fake npm (FOLDRUN_NPM, a Node script): `view` answers LATEST;
  *  `install --prefix DIR foldrun@V` puts a foldrun there whose --version
  *  says V (or `lie`), or fails with `installExit`. */
-function fakeNpm(latest: string, opts: { installExit?: number; viewExit?: number; lie?: string; broken?: "import" | "export"; marked?: boolean } = {}) {
+function fakeNpm(latest: string, opts: { installExit?: number; viewExit?: number; lie?: string; broken?: "import" | "export"; marked?: boolean; node?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-npm-"));
   const log = path.join(dir, "calls.log");
   const npm = path.join(dir, "npm");
@@ -69,7 +73,9 @@ if (a[0] === "install") {
   fs.writeFileSync(path.join(bin, "foldrun.mjs"), "console.log(" + JSON.stringify("foldrun " + (${JSON.stringify(opts.lie ?? "")} || v)) + ");\\n");
   const pkg = path.join(prefix, "node_modules", "foldrun");
   fs.mkdirSync(path.join(pkg, "src"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "foldrun", version: v }));
   if (${opts.marked ? "true" : "false"}) fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "foldrun", version: v, foldrun: { runsOnBun: true } }));
+  if (${JSON.stringify(opts.node ?? "")}) fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "foldrun", version: v, engines: { node: ${JSON.stringify(opts.node ?? "")} } }));
   fs.writeFileSync(path.join(pkg, "src", "commands.mjs"), ${JSON.stringify(opts.broken === "import" ? 'import "@foldrun/core/missing-export";\n' : opts.broken === "export" ? "export function run() {}\n" : "export function run() {}\nexport function explain() {}\n")});
   const core = path.join(prefix, "node_modules", "@foldrun", "core");
   fs.mkdirSync(core, { recursive: true });
@@ -145,6 +151,83 @@ test("checkAndUpdate: a new major is announced, not installed; foldrun update (m
   assert.equal(announcement("27.1.0", n.env, npmCopy), null, "the same major is not said again");
   assert.equal(checkAndUpdate({ current: "27.1.0", env: n.env, pkgRoot: npmCopy, major: true }).did, "updated");
   assert.ok(activeBin("27.1.0", n.env, npmCopy));
+});
+
+test("nodeFits: only no range or >=X[.Y[.Z]] (joined by ||) is read; anything else is not known to fit (Codex r2–r7)", () => {
+  assert.equal(nodeFits(">=22", "22.11.0"), true);
+  assert.equal(nodeFits(">=24", "22.11.0"), false);
+  assert.equal(nodeFits(">= 22", "24.1.0"), true);
+  assert.equal(nodeFits(">=22.6.0", "22.5.1"), false);
+  assert.equal(nodeFits(">=22.6.0", "22.6.0"), true);
+  assert.equal(nodeFits(">=26 || >=22", "22.0.0"), true);
+  assert.equal(nodeFits(undefined, "22.0.0"), true);
+  for (const r of ["^22", "~22.6.0", ">=22 <24", "22", "22.x.3", ">=022", "lts/*", "~>24", ">=24.0.0-0", ">=22.0.0+b"]) assert.equal(nodeFits(r, "30.0.0"), false, r);
+  assert.equal(nodeFits(">=22", "24.0.0-rc.1"), false, "a pre-release Node");
+});
+
+test("backgroundCheck: a major that asks for a newer Node is never made active, and says why", unix, () => {
+  const n = fakeNpm("28.0.0", { node: ">=99" });
+  const r = backgroundCheck("27.1.0", n.env, npmCopy, () => {});
+  assert.equal(r.did, "failed");
+  assert.match(String(r.error), /28\.0\.0 needs Node >=99/);
+  assert.equal(activeBin("27.1.0", n.env, npmCopy), null);
+  assert.match(failedFix(String(r.error), "27.1.0", n.env, npmCopy), /npm i -g foldrun@latest, on a Node that meets it/, "behind a launcher with no Node check, a reinstall too (Codex r11)");
+  // Not fetched again the next day on the same Node (Codex r5).
+  const installs = n.calls().filter((c) => c.args.startsWith("install")).length;
+  assert.equal(backgroundCheck("27.1.0", n.env, npmCopy, () => {}).did, "failed");
+  assert.equal(n.calls().filter((c) => c.args.startsWith("install")).length, installs, "no second download");
+  assert.equal(nodeTooOld(path.join(os.tmpdir(), "no-such-foldrun", "bin", "foldrun.mjs"), false), UNREADABLE);
+});
+
+test("skipReason (Codex r12): a release refused for another Node's sake does not stop this Node looking the same day", () => {
+  const base = { env: { FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-skip-node-")) } as NodeJS.ProcessEnv, tty: true, pkgRoot: npmCopy, now: Date.now() };
+  const at = new Date().toISOString();
+  assert.equal(skipReason({ ...base, state: { checkedAt: at, state: "failed", node: "v1.0.0" } }), null);
+  assert.equal(skipReason({ ...base, state: { checkedAt: at, state: "failed", node: process.version } }), "checked today");
+});
+
+test("Codex r10: a range this foldrun does not read is refused with the reinstall, not a Node switch", unix, () => {
+  const n = fakeNpm("28.0.0", { node: ">=22 <99" });
+  const r = backgroundCheck("27.1.0", n.env, npmCopy, () => {});
+  assert.equal(r.did, "failed");
+  assert.match(String(r.error), /a range this foldrun does not read/);
+  assert.match(failedFix(String(r.error), "27.1.0", n.env, npmCopy), /npm i -g foldrun@latest/);
+});
+
+test("Codex r3: a launcher without the Node check never hands over to a release asking for another Node", unix, () => {
+  // The fake release asks for a range this Node meets, but another than the launcher's (which has no Node check).
+  const n = fakeNpm("28.0.0", { node: ">=1" });
+  const r = backgroundCheck("27.1.0", n.env, npmCopy, () => {});
+  assert.equal(r.did, "failed");
+  assert.match(String(r.error), /another range than the installed foldrun's/);
+  assert.equal(activeBin("27.1.0", n.env, npmCopy), null);
+  assert.match(failedFix(String(r.error), "27.1.0", n.env, npmCopy), /npm i -g foldrun@latest, on a Node that meets it/);
+  const installs = n.calls().filter((c) => c.args.startsWith("install")).length;
+  backgroundCheck("27.1.0", n.env, npmCopy, () => {});
+  assert.equal(n.calls().filter((c) => c.args.startsWith("install")).length, installs, "not fetched again (Codex r7)");
+  assert.match(announcement("27.1.0", n.env, npmCopy) ?? "", /npm i -g foldrun@latest, on a Node that meets it/, "says the real way out, not 'tries again' (Codex r9)");
+  assert.equal(sameNode(">=22"), sameNode(">=22.0.0"));
+  assert.equal(readsNode(">=24.0.0"), true, "a canonical range is read (Codex r11)");
+  assert.equal(readsNode(">=22 <24"), false);
+  assert.notEqual(sameNode(">=22"), sameNode(">=24"));
+  // The launcher reinstalled, with the Node check: asked again, and taken (Codex r8).
+  const pkgFile = path.join(npmCopy, "package.json");
+  const was = fs.readFileSync(pkgFile, "utf8");
+  try {
+    fs.writeFileSync(pkgFile, JSON.stringify({ name: "foldrun", version: "27.1.0", foldrun: { checksNodeAtHandOver: true } }));
+    assert.equal(backgroundCheck("27.1.0", n.env, npmCopy, () => {}).did, "updated");
+  } finally {
+    fs.writeFileSync(pkgFile, was);
+  }
+});
+
+test("backgroundCheck: the daily look takes a new major too, and the next start hands over to it (owner, 16 Dec 2026)", unix, () => {
+  const n = fakeNpm("28.0.0");
+  assert.equal(backgroundCheck("27.1.0", n.env, npmCopy, () => {}).did, "updated");
+  assert.ok(activeBin("27.1.0", n.env, npmCopy), "the major is active for the next start");
+  assert.equal(announcement("27.1.0", n.env, npmCopy), null, "said by the version that runs, not as an offer");
+  assert.match(announcement("28.0.0", n.env, npmCopy) ?? "", /foldrun updated 27\.1\.0 → 28\.0\.0/);
+  assert.deepEqual(stagedUpdate("27.1.0", n.env, npmCopy), { version: "28.0.0", ready: true }, "a long session is told it is ready");
 });
 
 test("checkAndUpdate: a failed install or a copy that is not the version asked for is never made active; said once", unix, () => {
@@ -480,6 +563,7 @@ test("selectStaged (P2): the version handed over to is registered before anythin
   const make = (v: string) => {
     fs.mkdirSync(path.join(vdir, v, "node_modules", "foldrun", "bin"), { recursive: true });
     fs.writeFileSync(path.join(vdir, v, "node_modules", "foldrun", "bin", "foldrun.mjs"), "");
+    fs.writeFileSync(path.join(vdir, v, "node_modules", "foldrun", "package.json"), JSON.stringify({ name: "foldrun", version: v }));
     fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: v, for: fs.realpathSync(pkgRoot) }));
   };
   make("99.0.0");
@@ -554,7 +638,10 @@ test("selectStaged (Codex, round 3): a version this start could not register is 
   const vdir = versionsDir(env, pkgRoot);
   fs.mkdirSync(path.join(vdir, "98.0.0", "node_modules", "foldrun", "bin"), { recursive: true });
   fs.writeFileSync(path.join(vdir, "98.0.0", "node_modules", "foldrun", "bin", "foldrun.mjs"), "");
+  // A release this Node may run (Codex r6): what refuses it here must be the registration, not its Node.
+  fs.writeFileSync(path.join(vdir, "98.0.0", "node_modules", "foldrun", "package.json"), JSON.stringify({ name: "foldrun", version: "98.0.0", foldrun: { runsOnBun: true } }));
   fs.writeFileSync(path.join(vdir, "active.json"), JSON.stringify({ version: "98.0.0", for: fs.realpathSync(pkgRoot) }));
+  assert.ok(startsHere(path.join(vdir, "98.0.0", "node_modules", "foldrun", "bin", "foldrun.mjs")), "it would start here");
   const running = path.join(vdir, "98.0.0", ".running");
   fs.mkdirSync(running);
   fs.chmodSync(running, 0o500);

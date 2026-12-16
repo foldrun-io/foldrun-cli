@@ -248,7 +248,7 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
       await exitDrained(1);
     }
     const a = autoUpdateSetting();
-    console.log(`\n  auto-update ${want === "on" ? "on: foldrun looks for a newer release once a day and installs patches and features itself" : "off: foldrun no longer looks for updates by itself — foldrun update takes the latest when you ask"}${want === "on" && !a.on ? " (but FOLDRUN_NO_AUTO_UPDATE is set in this shell, and it wins)" : ""}\n`);
+    console.log(`\n  auto-update ${want === "on" ? "on: foldrun looks for a newer release once a day and installs every new release itself, a new major included" : "off: foldrun no longer looks for updates by itself — foldrun update takes the latest when you ask"}${want === "on" && !a.on ? " (but FOLDRUN_NO_AUTO_UPDATE is set in this shell, and it wins)" : ""}\n`);
     await exitDrained(0);
   }
   const check = rest.includes("--check");
@@ -575,7 +575,7 @@ Signing in
   foldrun customers         your own users, by the id on their runs and gateway calls: the limits each is held to and who is blocked — block <id> [--reason], unblock <id>, usage [--days 7] (model spend per customer), limits --starts-per-minute N --max-open-runs N --gateway-rpm N --gateway-concurrency N --daily-model-usd D (default / none puts one back), tracked [--all] (the end customers your plan counts), add <id…> (register ids by hand), forget <id…> (frees their places; asks, --yes), --json
   foldrun audit             the account's audit log, newest first: sign-ins, keys, invites, secrets by name, deploys, support views (--since 7d, --action, --actor, --to, --all, --csv)
   foldrun --version         this CLI's version, offline (\`foldrun version\` also asks the platform)
-  foldrun update [--check]  take the latest foldrun now (a new major too); --check only asks. On its own the CLI updates itself once a day in the background to a newer minor or patch and announces a new major; --auto on|off turns that on or off (FOLDRUN_NO_AUTO_UPDATE=1 also turns it off)
+  foldrun update [--check]  take the latest foldrun now (a new major too); --check only asks. On its own the CLI updates itself once a day in the background to every newer release, a new major included (switched to only once it starts on this computer); --auto on|off turns that on or off (FOLDRUN_NO_AUTO_UPDATE=1 also turns it off)
   foldrun --help            everything; \`foldrun <command> --help\`, \`-h\` or \`foldrun help <command>\` for one (never runs it)
 
 Options
