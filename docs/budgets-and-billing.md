@@ -224,21 +224,12 @@ accounts by rank (`rank="1"` … `"5"`) and never by name.
 
 ## Pay as you go
 
-foldrun has no subscription (since 15 December 2026). A team tops up one
-prepaid wallet (Billing → Balance, `foldrun billing top-up <usd>`, any amount
-from the least top-up) and pays as it goes, at the listed prices, for every
-model call, platform tool, run's compute and traffic, and stored file. Nothing
-renews, and nothing is charged until it is used; money you top up never
-expires. Until money has been paid into the wallet, new work is refused
-(`402 top_up_required`) before anything is held or charged; the balance, the
-billing pages and the history keep working. The platform's own accounts,
-accounts the operator fully waives and self-hosted installs are not charged.
-
-A team that bought a Starter, Pro or Max plan before then keeps it to the end
-of the period it paid for. It is not renewed, nothing more is charged for it,
-and no mail asks for a renewal. After it ends, the wallet pays automatically
-and the team keeps its monthly spending limit. Billing → Plan and
-`foldrun billing plans` show the day it ends.
+Every credit is worth $0.01. Top up under Billing → Balance or with
+`foldrun billing top-up <usd>`. Credits pay for every model call, platform
+tool, cloud run, stored file and network transfer. Top-ups never expire.
+If a request needs more credits than are available, it stops before the
+work starts. The [HTTP 402 response](api#errors) says how many credits
+remain and links to the team's billing page.
 
 ### Pay as you go from the wallet
 
@@ -261,9 +252,8 @@ and tools.
 - New accounts with no plan work at the base limits (2 vCPU and 4 GiB at
   once, five runs at a time).
 
-Refusals carry `top_up_required` (402: nothing paid into the wallet yet),
-`extra_usage_unfunded` (402: top up) and `extra_usage_cap` (402: this
-month's limit is reached).
+A request that needs more credits returns `402 credits_empty`. A monthly
+spending limit has its own code, `extra_usage_cap`.
 
 ### Platform tools
 
@@ -277,7 +267,8 @@ as the run's compute instead. Extract is charged by what it read, wherever
 it runs: `/v1/extract`, a stored file's text, `foldrun_extract` on
 `/v1/messages`, an agent's `extract_text`, a run's inputs, and the images and
 PDFs a key set to `media: text` has read before its model calls (since 16 Dec
-2026; it was free). Tools always use credits from the wallet. A call that fails costs nothing.
+2026; it was free). Tools spend credits even when Claude calls them on
+`/v1/messages`. A failed call costs nothing.
 
 | Tool | Price |
 |---|---|
@@ -296,23 +287,17 @@ set is not for sale: such a file is refused (`503`, `not_priced`).
 **code_run** (cloud code execution) is charged like compute, not per call.
 Before it starts, the worst case (the size × the whole time limit) is held;
 the charge is the seconds the command was seen to run, never more than the
-time limit, and the rest of the hold is released. The wallet covers the hold and the charge.
-A call that never started is free; one cut off after it started is
+time limit, and the rest of the hold is released. Credits cover the hold and
+the charge. A call that never started is free. One cut off after it started is
 charged the seconds it was seen to run. On the Usage page it is the
 **Code sandboxes** meter: the seconds charged and their credits. The
 operator's compute waiver covers it; a models waiver does not.
 
-When work is refused, the answer carries a code:
-
-| Code | Meaning | What to do |
-|---|---|---|
-| `top_up_required` | nothing paid into the wallet yet | `foldrun billing top-up <usd>` |
-| `subscription_required` | no plan, and nothing paid into the wallet (a brand that sells plans) | `foldrun billing plan starter`, `pro` or `max` |
-| `allowance_used` | the subscription allowance cannot cover the call | check the key’s wallet budget and the plan’s limits |
-| `extra_usage_cap` | this period's limit is reached | raise the limit, or wait for the period to renew |
-| `extra_usage_unfunded` | the wallet cannot cover the charge | top up |
-| `model_not_in_plan` | the key can only use the plan and the model is outside it | pick a covered model or give the key a wallet budget |
-| `billing_unreadable` | billing could not be read; nothing was charged | try again |
+When a request returns `402 credits_empty`, check `balances.credits` and
+`needs` in the [API error](api#errors). A positive balance can be too low
+if other work has reserved credits. Top up at `top_up_url` or retry after
+that work finishes. A `503 billing_unreadable` means the balance could
+not be checked. Retry after the delay in `Retry-After`.
 
 A scheduled run whose plan ended before it was dispatched is marked failed
 (`not started: …`), its hold released and nothing charged.
@@ -579,7 +564,7 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
   gateway reserves its estimate against the cap, so twenty calls at once
   cannot all pass it; one past it is refused until the next day.
 - **The wallet pays for it.** A call starts only while the account's
-  balance is above zero; plan credits are spent first, then bought credits.
+  available credits cover the hold. Included monthly credits are spent before top-ups.
 - **A run that has started finishes.** A run already using foldrun's models
   may go a little past a zero balance to end (up to
   `models.supply.finish_grace_usd`, $1 a run by default); a new run, or a new
@@ -589,29 +574,12 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
 
 ### Models paid from top-ups only
 
-Some models are paid **only from what you topped up** in the wallet, at the
-price list — never from a plan's credit or its allowance: today OpenAI's
-models and Amazon Bedrock's (the console setting
-`models.supply.wallet_only`). Your subscription pays for Claude; these are
-extra.
-
-- **With a top-up balance** the model is offered and each call is metered
-  and charged to the top-ups: these calls are a statement line of their own
-  per run or job, apart from your other model calls. Before a call, the
-  top-ups, less what is already held for work in flight, must cover its
-  **upper bound** — its input counted generously and all of the output it
-  asks for (`max_tokens`) — not only its estimate; what is charged is what
-  it used. A smaller `max_tokens` needs less room. A monthly spending
-  limit you set still applies.
-- **With no top-up balance** — plan credit alone does not count — a call is
-  refused with `402 wallet_only_unfunded`, saying the model is paid from
-  top-ups only and how to top up (`foldrun billing top-up <usd>`). The same
-  code answers a call the top-ups cannot cover beside work in flight, and a
-  key whose wallet budget is 0 (it spends plan credit only: give it a wallet
-  budget on the API keys page — a top-up does not help that key). The
-  model list (`GET /v1/account/model`, koder's `/model`, Settings → Models)
-  shows it as not usable here, with the same reason, and **wallet top-ups**
-  as who pays.
+OpenAI and Amazon Bedrock calls use credits. The available credits must
+cover the call's upper bound, including the requested output. A smaller
+`max_tokens` can reduce the amount held. You pay for actual usage.
+If the balance cannot cover the hold, the call returns `402 credits_empty`.
+The monthly spending limit still applies. If the key’s wallet budget is zero,
+change its budget on the API keys page before retrying.
 
 ## Prompt caching
 

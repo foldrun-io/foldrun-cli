@@ -3205,7 +3205,7 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * answering this CLI in the shape it reads (foldrun-docs/api-usage.md).
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
-export const API_VERSION = "2026-12-14";
+export const API_VERSION = "2026-12-16";
 
 /** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
  *  platform that answers only older ones is refused, not half-read. */
@@ -4040,7 +4040,8 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry
     const said = typeof body?.error === "string" ? body.error : typeof body?.error?.message === "string" ? body.error.message : "";
     const failure = new HttpError(`${said || `${apiPath} → HTTP ${res.status}`}${hint}`, res.status, body);
     // Where the platform put them: in the envelope's `error`, or at the top level (older answers).
-    const code = body?.error?.code ?? body?.code;
+    const type = body?.error?.type ?? body?.errorType;
+    const code = body?.error?.code ?? body?.code ?? (type === "credits_empty" || type === "subscription_credit_used" ? type : undefined);
     if (typeof code === "string") /** @type {any} */ (failure).code = code;
     const failedRun = body?.error?.runId ?? body?.runId;
     if (typeof failedRun === "string") /** @type {any} */ (failure).runId = failedRun;
@@ -4425,8 +4426,10 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
  * @param {any} body
  */
 export function billingRefusalHint(body) {
-  const code = typeof body?.code === "string" ? body.code : typeof body?.error?.code === "string" ? body.error.code : "";
+  const code = body?.error?.code ?? body?.code ?? body?.error?.type ?? body?.errorType ?? body?.type;
   const hints = {
+    credits_empty: "add credits with `foldrun billing top-up <usd>`",
+    subscription_credit_used: "add credits with `koder billing top-up <usd>` or wait for your next monthly allowance",
     subscription_required: "start one: `koder billing plan pro` (or `plan starter`, `plan max`; `koder billing plans` shows the prices); your balance and billing pages still work",
     // A brand that sells no plan (owner, 15 Dec 2026): the wallet is the way in.
     top_up_required: "add money with `foldrun billing top-up <usd>` (or Billing in the dashboard); the team then pays as it goes for every model, tool and run",
@@ -25856,11 +25859,11 @@ export function engineModelError(/** @type {unknown} */ err, s) {
   try {
     const body = JSON.parse(said);
     if (typeof body?.error?.message === "string") said = body.error.message;
-    code = typeof body?.error?.code === "string" ? body.error.code : typeof body?.code === "string" ? body.code : "";
+    code = body?.error?.code ?? body?.code ?? body?.error?.type ?? body?.errorType ?? "";
   } catch {
     // Cut short by the engine (it keeps 500 characters): the code and the
     // message are still read from what came (FOL-402: the bodies are longer).
-    const c = /"code"\s*:\s*"([a-z_]{1,60})"/.exec(said);
+    const c = /"type"\s*:\s*"(credits_empty|subscription_credit_used)"/.exec(said) ?? /"code"\s*:\s*"([a-z_]{1,60})"/.exec(said);
     if (c) code = c[1];
     const msg = /"message"\s*:\s*"((?:[^"\\]|\\.){1,400})/.exec(said);
     if (msg) said = msg[1].replace(/\\(.)/g, "$1");
@@ -25875,7 +25878,7 @@ export function engineModelError(/** @type {unknown} */ err, s) {
     if (code === "allowance_used") s.allowanceStop = { sent: true };
   }
   // A model paid from wallet top-ups only: the one command that fixes it (Codex review).
-  if (status === 402 && code === "wallet_only_unfunded") return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
+  if (status === 402 && (code === "wallet_only_unfunded" || code === "credits_empty" || code === "subscription_credit_used")) return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
   // No top-up yet on a team whose brand sells no plan (owner, 15 Dec 2026): the top-up is the fix (Codex).
   if ((status === 402 || status === 403) && (code === "top_up_required" || code === "login_key_retired" || code === "login_key_unfunded" || code === "plan_ended")) {
     s.creditsOk = false;
