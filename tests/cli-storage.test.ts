@@ -165,7 +165,7 @@ test("an unknown verb names the verbs there are", async () => {
   const r = await at(s.url, "storage", "push", "--to", "rank-desk");
   s.close();
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /unknown storage verb "push" — ls, cat, text, get, put, rm, share, shares or unshare/);
+  assert.match(r.out, /unknown storage verb "push" — ls, cat, text, get, put, rm, share, shares, unshare or files/);
 });
 
 test("ls marks a file a run saved holding a secret, naming the secret and what it means (FOL-808)", async () => {
@@ -177,4 +177,41 @@ test("ls marks a file a run saved holding a secret, naming the secret and what i
   assert.match(r.out, /debug\.txt.*✗ holds a secret \(it holds the secret CRM_TOKEN\)/);
   assert.match(r.out, /1 file holds a secret — kept as written, but no share link serves them and only editors and above can open them/);
   assert.doesNotMatch(r.out.split("\n").find((l) => l.includes("cover.png"))!, /secret/);
+});
+
+test("storage files: Anthropic's /v1/files for a project, the project sent as anthropic-workspace-id", async () => {
+  const f = { type: "file", id: "file_" + "a".repeat(24), created_at: "2026-12-16T01:00:00.000Z", filename: "notes.txt", mime_type: "text/plain", size_bytes: 5, downloadable: true, expires_at: null };
+  const s = await serve({
+    "GET /v1/files": (_b, q) => (q.get("page") ? { data: [], next_page: null } : { data: [f], next_page: null }),
+    "POST /v1/files": (body) => ({ ...f, filename: /filename="hello\.txt"/.test(body) ? "hello.txt" : "?" }),
+    [`GET /v1/files/${f.id}`]: () => f,
+    [`DELETE /v1/files/${f.id}`]: () => ({ id: f.id, type: "file_deleted" }),
+    [`GET /v1/files/${f.id}/content`]: () => ({ __raw: true, type: "text/plain", body: "hello" }),
+  });
+  const ls = await at(s.url, "storage", "files", "ls", "--to", "rank-desk");
+  assert.equal(ls.code, 0, ls.out);
+  assert.match(ls.out, new RegExp(f.id));
+  assert.match(ls.out, /notes\.txt/);
+  assert.equal(s.seen.find((x) => x.url === "/v1/files")?.headers["anthropic-workspace-id"], "rank-desk");
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-files-"));
+  fs.writeFileSync(path.join(dir, "hello.txt"), "hello");
+  const put = await cli(["storage", "files", "put", "hello.txt", "--expires", "3600", "--to", "rank-desk", "--url", s.url, "--token", "k"], { cwd: dir });
+  assert.equal(put.code, 0, put.out);
+  assert.match(put.out, /hello\.txt/);
+  const posted = s.seen.find((x) => x.method === "POST");
+  assert.match(posted?.body ?? "", /name="expires_in_seconds"\r\n\r\n3600/);
+  assert.match(String(posted?.headers["content-type"]), /^multipart\/form-data/);
+
+  const info = await at(s.url, "storage", "files", "info", f.id, "--to", "rank-desk", "--json");
+  assert.equal(JSON.parse(info.out.slice(info.out.indexOf("{"))).id, f.id);
+
+  const rm = await at(s.url, "storage", "files", "rm", f.id, "--to", "rank-desk", "--yes");
+  assert.equal(rm.code, 0, rm.out);
+  assert.ok(s.seen.some((x) => x.method === "DELETE" && x.url === `/v1/files/${f.id}`));
+
+  const none = await at(s.url, "storage", "files", "get", "--to", "rank-desk");
+  s.close();
+  assert.equal(none.code, 1);
+  assert.match(none.out, /storage files get <file_id>/);
 });

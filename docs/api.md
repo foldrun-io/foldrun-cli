@@ -514,6 +514,31 @@ one; a body that does not match the length it declared is a `400`.
 Blobs go to object storage; the index of what exists stays local. Presigned
 URLs mean nothing in a run pod ever holds the bucket credential.
 
+## Files — Anthropic's Files API
+
+`/v1/files` is [Anthropic's Files API](https://platform.claude.com/docs/en/api/files)
+in its own shape, kept in a project's storage. An SDK pointed at foldrun
+(`base_url` the API host, `api_key` a foldrun key) uploads, lists, reads and
+deletes files the same way. Each file is stored at `api-files/<id>/<name>`,
+so the project's Storage page shows it too. Only `/v1/files` writes under `api-files/`: an upload there from the Storage page, a signed upload or a run's saved files is refused (`409`), so an id always names the bytes uploaded under it. Deleting there works from either side. It has the store's limits,
+quota and price per GB-month; the calls themselves are free.
+
+**Which project.** These routes name no project, as Anthropic's name no
+workspace. A key limited to one project uses that project. Any other key names
+the project with `anthropic-workspace-id: <project name>`, even in a team that
+has only one project; without it the call is refused `400` naming the header.
+A project the key cannot reach is `403`, and one that does not exist is `404`.
+With the Anthropic SDK, set the header once:
+`default_headers={"anthropic-workspace-id": "<project>"}`.
+
+| Route | Methods | |
+|---|---|---|
+| `/v1/files?limit&page` · `/v1/files?ids[]=` | GET, POST | GET lists `{ data: [file], next_page, has_more, first_id, last_id }`, newest first: `limit` 1–1000 (default 20), then either `page` (the `next_page` of the answer before), or the beta SDK's `after_id` (older than that file) or `before_id` (newer); or `ids[]` (repeat it, up to 100, not with any paging; `scope_id`, a session's files, is refused `400`: files here belong to a project) for those files alone. POST uploads one as `multipart/form-data`, at most 10 MB in all (the API's per-request limit; Anthropic's is larger, and a bigger upload path comes later): a part named `file` with a filename, and optionally `expires_in_seconds` (3600–7776000). Only the last part of its name is kept. Its type comes from the name's extension, and from the part's own `Content-Type` only where the extension gives none. A name with `< > : " \| ? * \ /` or a control character is `400`. Answers the file: `{ type: "file", id, created_at, filename, mime_type, size_bytes, downloadable, expires_at }`. Viewers read; uploading needs `workspace:write`. Idempotent |
+| `/v1/files/<id>` | GET, DELETE | the file's metadata. DELETE removes it and answers `{ id, type: "file_deleted" }`. An unknown id is `404` with Anthropic's `not_found_error` |
+| `/v1/files/<id>/content` | GET | the bytes, as an attachment under the file's own type (`nosniff`), streamed from here. Files API files are not in a run's `storage/` folder (a run is handed one as an input, `--file`). Past its `expires_at` the file is gone at every door: here, the Storage page, a download, a share link and a new run's inputs. A run handed it before then keeps its copy, as a run keeps every input it was given. Its bytes are deleted when the Files API next lists, uploads or deletes in that project. A file that holds a secret ([marked](storage-and-sharing#a-file-that-holds-a-secret)) is `403` for a viewer |
+
+Not yet: a `file_id` in a `/v1/messages` call (`{"type": "document", "source": {"type": "file", "file_id": …}}`) is still refused. It comes next.
+
 ## Files to text
 
 An image, a PDF, a Word, PowerPoint or Excel file, HTML, a recording or a
