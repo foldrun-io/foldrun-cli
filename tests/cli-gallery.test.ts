@@ -60,7 +60,7 @@ test("gallery pull lays the shelf down per platform, as <kind>/<file>", async ()
   s.close();
   assert.equal(r.code, 0, r.out);
   const dir = path.join(home, "gallery", new URL(s.url).host);
-  assert.equal(s.seen[0].headers["foldrun-version"], "2026-12-17");
+  assert.equal(s.seen[0].headers["foldrun-version"], "2026-12-18");
   assert.match(r.out, /2 gallery tools and 1 skills, 6 files/);
   assert.deepEqual(fs.readFileSync(path.join(dir, "skills/modern-website/assets/logo.png")), logo);
   assert.equal(fs.readFileSync(path.join(dir, "skills/modern-website/references/stack.md"), "utf8"), "# stack\n");

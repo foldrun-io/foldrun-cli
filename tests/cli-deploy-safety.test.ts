@@ -211,7 +211,7 @@ test("deploy and pull carry project and library skill attachments as bytes", asy
     "PUT /v1/library/skills": (body) => { shared = JSON.parse(body); return { ok: true }; },
     "/v1/workspaces": (_body, _q, headers) => headers["foldrun-version"] === "2026-12-16"
       ? { workspaces: [{ name: "blog-desk" }] }
-      : failing(400, { error: "unknown API version 2026-12-17", code: "unknown_api_version", known: ["2026-12-16"] }),
+      : failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] }),
     "/v1/workspaces/blog-desk/source": (_, q) => q.has("path") ? project : { files: [rel] },
     "GET /v1/library/skills": (_, q) => q.has("path") ? shared : { entries: [{ path: shared.path }] },
   });
@@ -227,7 +227,7 @@ test("deploy and pull carry project and library skill attachments as bytes", asy
     assert.equal(pull.code, 0, pull.out);
     assert.ok(fake.seen.some((x) => x.url === "/v1/workspaces" && x.headers["foldrun-version"] === "2026-12-16"));
     for (const x of fake.seen.filter((x) => /\/(source|deploy|library\/skills)$/.test(x.url))) {
-      assert.equal(x.headers["foldrun-version"], "2026-12-17", x.url);
+      assert.equal(x.headers["foldrun-version"], "2026-12-18", x.url);
     }
     for (const root of ["workspaces/blog-desk", "library"]) assert.deepEqual(fs.readFileSync(path.join(dest, root, rel)), bytes);
   } finally {
@@ -241,14 +241,14 @@ test("an encoded deploy never steps back, even if another server advertised atta
   fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
   fs.writeFileSync(path.join(dir, file), Buffer.from([255, 0]));
   const fake = await serve({
-    "/v1/version": () => ({ api: "2026-12-17", capabilities: { skillAttachments: true } }),
-    "/v1/workspaces/blog-desk/deploy": () => failing(400, { error: "unknown API version 2026-12-17", code: "unknown_api_version", known: ["2026-12-16"] }),
+    "/v1/version": () => ({ api: "2026-12-18", capabilities: { skillAttachments: true } }),
+    "/v1/workspaces/blog-desk/deploy": () => failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] }),
   });
   try {
     const r = await run(dir, fake.url, "--yes");
     assert.notEqual(r.code, 0);
     assert.match(r.out, /unknown API version/);
-    assert.deepEqual(fake.seen.filter((x) => x.url.endsWith("/deploy")).map((x) => x.headers["foldrun-version"]), ["2026-12-17"]);
+    assert.deepEqual(fake.seen.filter((x) => x.url.endsWith("/deploy")).map((x) => x.headers["foldrun-version"]), ["2026-12-18"]);
   } finally {
     fake.close();
   }
@@ -273,7 +273,7 @@ test("a downgrade during identity lookup cannot change the apply or the next pro
     assert.ok(fake.seen.some((x) => x.url === "/v1/me" && x.headers["foldrun-version"] === "2026-12-16"));
     const calls = fake.seen.filter((x) => x.url.endsWith("/deploy"));
     assert.deepEqual(calls.map((x) => JSON.parse(x.body).dryRun), [true, false, true, false]);
-    for (const call of calls) assert.equal(call.headers["foldrun-version"], "2026-12-17");
+    for (const call of calls) assert.equal(call.headers["foldrun-version"], "2026-12-18");
   } finally {
     fake.close();
   }
@@ -288,7 +288,7 @@ test("an apply refused at the preview date never retries under an older contract
   try {
     const r = await run(flatWorkspace(), fake.url, "--yes");
     assert.notEqual(r.code, 0);
-    assert.deepEqual(fake.seen.filter((x) => x.url.endsWith("/deploy")).map((x) => x.headers["foldrun-version"]), ["2026-12-17", "2026-12-17"]);
+    assert.deepEqual(fake.seen.filter((x) => x.url.endsWith("/deploy")).map((x) => x.headers["foldrun-version"]), ["2026-12-18", "2026-12-18"]);
   } finally {
     fake.close();
   }

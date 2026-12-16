@@ -772,13 +772,13 @@ test("only text-only skill imports can step back, for both review and apply", as
   const { h, claude } = home();
   const archive = path.join(h, "pdf-tidy.skill");
   const folder = path.join(claude, "pdf-tidy");
-  const refuse = () => failing(400, { error: "unknown API version 2026-12-17", code: "unknown_api_version", known: ["2026-12-16"] });
+  const refuse = () => failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] });
   const route = "POST /v1/workspaces/desk/import";
   const legacy = await serve({ [route]: (_b, _q, headers) => headers["foldrun-version"] === "2026-12-16" ? review() : refuse() });
   try {
     const r = await run(legacy.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
     assert.equal(r.code, 0, r.out);
-    assert.deepEqual(legacy.seen.map((x) => x.headers["foldrun-version"]), ["2026-12-17", "2026-12-16"]);
+    assert.deepEqual(legacy.seen.map((x) => x.headers["foldrun-version"]), ["2026-12-18", "2026-12-16"]);
   } finally {
     legacy.close();
   }
@@ -791,7 +791,7 @@ test("only text-only skill imports can step back, for both review and apply", as
     try {
       const r = await run(platform.url, h, "import", library ? archive : "claude:pdf-tidy", ...(library ? ["--library"] : ["--to", "desk"]), "--yes");
       assert.notEqual(r.code, 0, r.out);
-      assert.deepEqual(platform.seen.map((x) => x.headers["foldrun-version"]), ["2026-12-17", "2026-12-17"]);
+      assert.deepEqual(platform.seen.map((x) => x.headers["foldrun-version"]), ["2026-12-18", "2026-12-18"]);
       assert.equal(platform.seen[1].query.has("dryRun"), false);
     } finally {
       platform.close();

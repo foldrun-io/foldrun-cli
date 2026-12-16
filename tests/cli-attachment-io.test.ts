@@ -19,7 +19,7 @@ for (const command of ["source", "library"]) {
           const url = new URL(input);
           if (url.pathname === "/v1/version") return Response.json({ api: "2026-12-16", capabilities: { skillAttachments: true } });
           if (!url.pathname.endsWith("/${command === "source" ? "source" : "library/skills"}")) return Response.json({}, { status: 404 });
-          if (init.headers["foldrun-version"] !== "2026-12-17") throw new Error("wrong attachment version");
+          if (init.headers["foldrun-version"] !== "2026-12-18") throw new Error("wrong attachment version");
           const sent = ${JSON.stringify(sent)};
           if (init.method === "PUT") fs.writeFileSync(sent, init.body);
           return Response.json(JSON.parse(fs.readFileSync(sent, "utf8")));
@@ -56,7 +56,7 @@ test("attachment PUTs and reads stop on an unknown version, while text PUTs step
       const start = s.seen.length;
       const r = await cli([...args, "--url", s.url, "--token", "k"], { input: "test" });
       assert.equal(r.code, text ? 0 : 1, r.out);
-      assert.deepEqual(s.seen.slice(start).map((x) => x.headers["foldrun-version"]), text ? ["2026-12-17", "2026-12-16"] : ["2026-12-17"]);
+      assert.deepEqual(s.seen.slice(start).map((x) => x.headers["foldrun-version"]), text ? ["2026-12-18", "2026-12-16"] : ["2026-12-18"]);
     };
     for (const command of ["source", "library"]) {
       const dest = command === "source" ? ["--to", "desk"] : [];

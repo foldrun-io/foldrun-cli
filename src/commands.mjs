@@ -2270,7 +2270,7 @@ const galleryCacheDir = (url) => path.join(cacheDir(), "gallery", new URL(url).h
 
 // The server that receives the file must understand this contract. A
 // capability hint from /version may have come from a different server.
-const ATTACHMENTS_API = "2026-12-17";
+const ATTACHMENTS_API = "2026-12-18";
 async function platformFeatures(url, flags) {
   return remoteCall(url, flags, "/v1/version", { headers: { "foldrun-version": "" } }).catch(() => null);
 }
@@ -3243,7 +3243,7 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * answering this CLI in the shape it reads (foldrun-docs/api-usage.md).
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
-export const API_VERSION = "2026-12-17";
+export const API_VERSION = "2026-12-18";
 
 /** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
  *  platform that answers only older ones is refused, not half-read. */

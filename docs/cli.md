@@ -667,7 +667,7 @@ foldrun source cat skills/brand/logo.png --to desk > logo.png
 foldrun library put skills/brand/logo.png --file logo.png
 ```
 
-The CLI sends `Foldrun-Version: 2026-12-17` for attachment reads, encoded
+The CLI sends `Foldrun-Version: 2026-12-18` for attachment reads, encoded
 uploads and skill imports with attachments. An older server refuses the
 request with `400`. Upgrade the platform and retry. Text-only deploys and
 imports can still use an older API. Each deploy preview tries the current
