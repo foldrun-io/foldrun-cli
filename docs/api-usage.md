@@ -339,9 +339,8 @@ and the reply comes back in Anthropic's shape: `server_tool_use` and
 long turn (send the conversation back to go on), `usage.server_tool_use` for
 the counts. Streaming works too, with the text arriving as it is written.
 Each search or fetch that worked is charged at the price in
-[the platform tools' prices](budgets-and-billing#platform-tools), from your
-plan's allowance first, then the balance when extra usage is on; one that
-fails costs nothing.
+[the platform tools' prices](budgets-and-billing#platform-tools), from wallet credits.
+Failed calls cost nothing.
 
 ```sh
 curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \

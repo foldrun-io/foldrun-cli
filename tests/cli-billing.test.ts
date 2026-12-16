@@ -104,7 +104,7 @@ test("billing names the subscription the account works under (23 Nov 2026): the 
   assert.match(a.out, /foldrun Pro\s+renews 2026-12-20/);
   assert.match(a.out, /this month 12% of the allowance used/);
   assert.match(a.out, /this week 40% of the allowance used/);
-  assert.match(a.out, /extra usage on/);
+  assert.match(a.out, /wallet no cap beyond the balance/);
   const none = await serve({
     "/v1/billing": () => ({ enabled: true, balanceUsd: 50, entries: [] }),
     "/v1/billing/coding-plan": () => sub({ plan: null, allowance: null, extraUsage: null, entitlement: { kind: "none" } }),
@@ -138,30 +138,37 @@ test("billing shows the plan, allowance, reset, extra usage, cap, spend and bala
   assert.match(r.out, /wallet \$12\.50/);
   assert.match(r.out, /foldrun Pro\s+renews 2026-12-01/);
   assert.match(r.out, /this week 40% of the allowance used.*resets 2026-11-27/);
-  assert.match(r.out, /extra usage on · cap \$30\.00 a period · \$4\.25 spent/);
+  assert.match(r.out, /wallet cap \$30\.00 a period · \$4\.25 spent/);
 });
 
-test("billing extra-usage on --limit sends the switch and the cap", async () => {
+test("billing has no wallet switch command or alias (owner, 16 Dec 2026)", async () => {
+  for (const verb of ["pay-as-you-go", "extra-usage"]) {
+    const r = await at("http://127.0.0.1:1", "billing", verb, "off", "--yes");
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /unknown billing verb/);
+  }
+});
+
+test("billing limit sends only the cap", async () => {
   const s = await serve({
     "GET /v1/billing/coding-plan": () => ({ plan, entitlement: { kind: "active", plan: "pro", source: "subscription", renews: true }, extraUsage: { on: false, capUsd: null } }),
     "PATCH /v1/billing/coding-plan": () => ({ plan: { ...plan, extraUsage: true, extraUsageCapUsd: 30 }, extraUsage: { on: true, capUsd: 30, spentUsd: 0, heldUsd: 0 } }),
   });
-  const r = await at(s.url, "billing", "extra-usage", "on", "--limit", "30", "--yes");
+  const r = await at(s.url, "billing", "limit", "30", "--yes");
   const seen = s.seen.find((x) => x.method === "PATCH");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(seen!.body), { extraUsage: true, extraUsageCapUsd: 30 });
-  assert.match(r.out, /on, up to \$30\.00 a period/);
+  assert.deepEqual(JSON.parse(seen!.body), { extraUsageCapUsd: 30 });
+  assert.match(r.out, /wallet up to \$30\.00 a period/);
 });
 
 test("each billing refusal code says what to do next (FOL-235)", async () => {
   const cases: Record<string, RegExp> = {
     subscription_required: /koder billing plan pro/,
-    allowance_used: /koder billing extra-usage on --limit/,
-    extra_usage_cap: /--no-limit/,
+    allowance_used: /koder billing top-up/,
+    extra_usage_cap: /koder billing limit none/,
     extra_usage_unfunded: /koder billing top-up/,
-    pay_as_you_go_off: /koder billing pay-as-you-go on/,
-    model_not_in_plan: /extra-usage on/,
+    model_not_in_plan: /koder billing top-up/,
     billing_unreadable: /nothing was charged/,
     top_up_required: /billing top-up <usd>/,
     login_key_retired: /foldrun login/,
@@ -255,7 +262,7 @@ test("with a plan credit, `billing` prints each cap below it (FOL-776 slice 2), 
   assert.doesNotMatch(a.out, /monthly cap/, "the month is the credit itself here: no second line");
 });
 
-test("a wallet-only account (FOL-385): billing and billing plans say it pays as it goes, and pay-as-you-go speaks of a month", async () => {
+test("a wallet-only account (FOL-385): billing and billing plans say it pays as it goes, and the limit is monthly", async () => {
   const wallet = { kind: "active", plan: "wallet", source: "wallet", paidThrough: null, renews: false };
   const base = { prices: { starter: 10, pro: 25, max: 120 }, available: { starter: true, pro: true, max: true }, balanceUsd: 20, plan: null, allowance: null, entitlement: wallet };
   const s = await serve({
@@ -266,13 +273,13 @@ test("a wallet-only account (FOL-385): billing and billing plans say it pays as 
   const b = await at(s.url, "billing");
   assert.equal(b.code, 0, b.out);
   assert.match(b.out, /pay as you go — no plan, your wallet pays/);
-  assert.match(b.out, /on · cap \$50\.00 a month · \$3\.50 spent this month/);
+  assert.match(b.out, /wallet cap \$50\.00 a month · \$3\.50 spent this month/);
   const l = await at(s.url, "billing", "plans");
-  assert.match(l.out, /pay as you go\s+on · up to \$50\.00 a month/);
-  const off = await at(s.url, "billing", "pay-as-you-go", "off");
+  assert.match(l.out, /wallet\s+· up to \$50\.00 a month/);
+  const set = await at(s.url, "billing", "limit", "50", "--yes");
   s.close();
-  assert.equal(off.code, 0, off.out);
-  assert.match(off.out, /pay as you go off \(its limit, \$50\.00 a month, kept\) — nothing new runs until you turn it on/);
+  assert.equal(set.code, 0, set.out);
+  assert.match(set.out, /wallet up to \$50\.00 a month/);
 });
 
 test("plan renewal (FOL-452): billing plans says who pays it, the grace is said, and the card backup is a wallet setting", async () => {
@@ -331,7 +338,7 @@ test("billing says which pot pays what once plan credit pays Claude only, and al
   assert.match(r.out, /wallet \$497\.00/);
   assert.match(r.out, /pays for Claude/);
   assert.match(r.out, /topped up \$7\.00 · pays for tools, cloud runs/);
-  assert.match(r.out, /extra usage off — past the plan's credit Claude waits for the reset; tools, cloud runs and other models run from top-ups/);
+  assert.match(r.out, /wallet no cap beyond the balance/);
   assert.match(r.out, /top up: koder billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
 });
 

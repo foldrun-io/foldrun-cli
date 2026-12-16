@@ -236,8 +236,8 @@ accounts the operator fully waives and self-hosted installs are not charged.
 
 A team that bought a Starter, Pro or Max plan before then keeps it to the end
 of the period it paid for. It is not renewed, nothing more is charged for it,
-and no mail asks for a renewal; after it the team pays as it goes, with its
-pay-as-you-go switch and monthly limit as it left them. Billing → Plan and
+and no mail asks for a renewal. After it ends, the wallet pays automatically
+and the team keeps its monthly spending limit. Billing → Plan and
 `foldrun billing plans` show the day it ends.
 
 ### Pay as you go from the wallet
@@ -247,13 +247,11 @@ A team that has **paid money into its wallet** (a card top-up,
 foldrun's models paying as it goes, at the list prices for models, compute
 and tools.
 
-- **Pay as you go is on** for such an account, with a **monthly limit** for
-  the calendar month (UTC) that starts at the operator's default and is
-  yours to change: `foldrun billing pay-as-you-go on --limit <usd>`,
-  `--no-limit` for none beyond the balance, `off` to stop new work (Billing →
-  Plans shows the same switch and limit). An account that had a plan keeps
-  the choice it made there, so a plan ending never turns spending on by
-  itself.
+- **Monthly spending limit.** Without a plan the limit resets at the start
+  of each UTC calendar month. A new wallet starts with the operator’s default.
+  If a plan ends, its limit carries over. Set a limit in Billing → Plans or
+  with `foldrun billing limit <usd>`. Use `foldrun billing limit none` to
+  remove the limit and spend up to the wallet balance.
 - **Prepaid only.** Work is admitted only while the wallet holds enough for
   it beside everything already running; it never runs on credit. A run the
   wallet already paid for may finish on the small finishing allowance every
@@ -263,7 +261,7 @@ and tools.
 - New accounts with no plan work at the base limits (2 vCPU and 4 GiB at
   once, five runs at a time).
 
-Refusals carry `pay_as_you_go_off` (402: switch it on), `top_up_required` (402: nothing paid into the wallet yet),
+Refusals carry `top_up_required` (402: nothing paid into the wallet yet),
 `extra_usage_unfunded` (402: top up) and `extra_usage_cap` (402: this
 month's limit is reached).
 
@@ -279,11 +277,7 @@ as the run's compute instead. Extract is charged by what it read, wherever
 it runs: `/v1/extract`, a stored file's text, `foldrun_extract` on
 `/v1/messages`, an agent's `extract_text`, a run's inputs, and the images and
 PDFs a key set to `media: text` has read before its model calls (since 16 Dec
-2026; it was free). Each call is paid from the
-plan's allowance first; past it, from the balance only with extra usage on,
-else it is refused like any other work. Where a plan's credit pays Claude
-models only, these tools are paid from top-ups alone, as the [models paid
-from top-ups only](#models-paid-from-top-ups-only) are. A call that fails costs nothing.
+2026; it was free). Tools always use credits from the wallet. A call that fails costs nothing.
 
 | Tool | Price |
 |---|---|
@@ -302,11 +296,8 @@ set is not for sale: such a file is refused (`503`, `not_priced`).
 **code_run** (cloud code execution) is charged like compute, not per call.
 Before it starts, the worst case (the size × the whole time limit) is held;
 the charge is the seconds the command was seen to run, never more than the
-time limit, and the rest of the hold is released. Where the plan's
-allowance has some room but not all of the hold, what is left of the plan is
-held on the plan and the rest on the balance (extra usage must be on for
-that part, else the call is refused); the charge is taken from the plan
-first. A call that never started is free; one cut off after it started is
+time limit, and the rest of the hold is released. The wallet covers the hold and the charge.
+A call that never started is free; one cut off after it started is
 charged the seconds it was seen to run. On the Usage page it is the
 **Code sandboxes** meter: the seconds charged and their credits. The
 operator's compute waiver covers it; a models waiver does not.
@@ -317,10 +308,10 @@ When work is refused, the answer carries a code:
 |---|---|---|
 | `top_up_required` | nothing paid into the wallet yet | `foldrun billing top-up <usd>` |
 | `subscription_required` | no plan, and nothing paid into the wallet (a brand that sells plans) | `foldrun billing plan starter`, `pro` or `max` |
-| `allowance_used` | the plan's share is used, extra usage is off | wait for the reset, or turn extra usage on |
+| `allowance_used` | the subscription allowance cannot cover the call | check the key’s wallet budget and the plan’s limits |
 | `extra_usage_cap` | this period's limit is reached | raise the limit, or wait for the period to renew |
-| `extra_usage_unfunded` | extra usage is on but the balance cannot cover it | top up |
-| `model_not_in_plan` | the model is outside the plan, extra usage is off | pick a covered model, or turn extra usage on |
+| `extra_usage_unfunded` | the wallet cannot cover the charge | top up |
+| `model_not_in_plan` | the key can only use the plan and the model is outside it | pick a covered model or give the key a wallet budget |
 | `billing_unreadable` | billing could not be read; nothing was charged | try again |
 
 A scheduled run whose plan ended before it was dispatched is marked failed
@@ -463,7 +454,7 @@ limited and every figure reads "not set".
 | **end customers** | the [end customers](runs#end-customers) the account has named on runs and gateway calls, or an admin added, and not forgotten. Every id is recorded first; for a record-only period nothing is refused, so the customers you serve are all recorded (register ones that have not called lately with `foldrun customers add`). After it, only a **new** id past the figure is refused; one already recorded never is, whatever the count. An admin frees a place by forgetting one (`foldrun customers forget`, API keys → Customers) |
 | **run history and backups kept** | how long the plan keeps run history and backups **at least**. Shown only: nothing is deleted because of the plan, and the platform keeps them as long as its own window (90 days on foldrun's hosted platform) |
 | **audit log kept** | how long the plan keeps the audit log **at least**. Shown only, the same way (365 days on foldrun's hosted platform) |
-| **Fable models** | whether the plan's credit pays for Fable models (Max's alone, at the figures set today). On a plan without them a Fable call is refused, naming the smallest plan that has them, or, with pay as you go on, paid from the wallet; the model list (`GET /v1/models` through the gateway) leaves Fable out. Every place that decides it reads this one figure: the Claude logins, foldrun's keys, a run's funding, the model list, the plan cards and the price list |
+| **Fable models** | whether the plan's credit pays for Fable models (Max's alone, at the figures set today). On a plan without them a Fable call uses wallet credits. The model list (`GET /v1/models` through the gateway) leaves Fable out. Every place that decides it reads this one figure: the Claude logins, foldrun's keys, a run's funding, the model list, the plan cards and the price list |
 
 An account with no plan (wallet only) has the smallest figures. A plan
 whose renewal is being retried (up to three days past its period) keeps its
@@ -606,12 +597,11 @@ extra.
 
 - **With a top-up balance** the model is offered and each call is metered
   and charged to the top-ups: these calls are a statement line of their own
-  per run or job, apart from your other model calls. No pay-as-you-go
-  switch is needed: choosing the model is the choice. Before a call, the
+  per run or job, apart from your other model calls. Before a call, the
   top-ups, less what is already held for work in flight, must cover its
   **upper bound** — its input counted generously and all of the output it
   asks for (`max_tokens`) — not only its estimate; what is charged is what
-  it used. A smaller `max_tokens` needs less room. A monthly pay-as-you-go
+  it used. A smaller `max_tokens` needs less room. A monthly spending
   limit you set still applies.
 - **With no top-up balance** — plan credit alone does not count — a call is
   refused with `402 wallet_only_unfunded`, saying the model is paid from

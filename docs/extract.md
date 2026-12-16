@@ -105,8 +105,8 @@ cannot be charged (no price set, the wallet empty) is not read: it goes to
 the model as it was.
 
 When a price is not set on the platform, extraction of what needs it is not
-for sale: `503` with code `not_priced`. With no plan credit left and pay as
-you go off, it is refused like any other work (`402`).
+for sale: `503` with code `not_priced`. Extraction uses wallet credits. Insufficient
+credits return `402`.
 
 ## In the dashboard
 
