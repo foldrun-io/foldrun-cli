@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [61.3.0] — 2026-12-16
+
+- feat(approve): decide a gate's opening by its id (FOL-793) (#785) ([6fc1eec](https://github.com/foldrun-io/foldrun-cli/commit/6fc1eec))
+
 ## [61.2.0] — 2026-12-16
 
 - feat(api): the CLI speaks API 2026-12-14 and reads every change since 2026-10-01 (#783) ([1986f34](https://github.com/foldrun-io/foldrun-cli/commit/1986f34))
