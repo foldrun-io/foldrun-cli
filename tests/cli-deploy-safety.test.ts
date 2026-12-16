@@ -185,7 +185,7 @@ test("a platform older than the CLI's API version: the deploy itself steps back 
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /deployed/);
     assert.equal(versions[0], (await import("../src/commands.mjs")).API_VERSION, "asked first in the CLI's own version");
-    assert.ok(versions.filter((v) => v === older).length >= 1, "then in the platform's");
+    assert.deepEqual(versions.slice(1), [older, older], "preview and apply use the negotiated date");
     assert.doesNotMatch(r.out, /older than the CLI|unknown API version/);
   } finally {
     fake.close();
@@ -249,6 +249,46 @@ test("an encoded deploy never steps back, even if another server advertised atta
     assert.notEqual(r.code, 0);
     assert.match(r.out, /unknown API version/);
     assert.deepEqual(fake.seen.filter((x) => x.url.endsWith("/deploy")).map((x) => x.headers["foldrun-version"]), ["2026-12-17"]);
+  } finally {
+    fake.close();
+  }
+});
+
+test("a downgrade during identity lookup cannot change the apply or the next project's preview", async () => {
+  const dir = flatWorkspace();
+  const account = path.dirname(dir);
+  fs.mkdirSync(path.join(account, "workspaces"));
+  for (const name of ["one", "two"]) fs.cpSync(dir, path.join(account, "workspaces", name), { recursive: true });
+  const plan = () => ({ added: [], updated: [], removed: ["skills/print/logo.png"], issues: [] });
+  const fake = await serve({
+    "/v1/workspaces/one/deploy": plan,
+    "/v1/workspaces/two/deploy": plan,
+    "/v1/me": (_, _q, h) => h["foldrun-version"] === "2026-12-16"
+      ? { actor: { kind: "user", email: "test@example.com" } }
+      : failing(400, { code: "unknown_api_version", known: ["2026-12-16"] }),
+  });
+  try {
+    const r = await run(account, fake.url, "--yes");
+    assert.equal(r.code, 0, r.out);
+    assert.ok(fake.seen.some((x) => x.url === "/v1/me" && x.headers["foldrun-version"] === "2026-12-16"));
+    const calls = fake.seen.filter((x) => x.url.endsWith("/deploy"));
+    assert.deepEqual(calls.map((x) => JSON.parse(x.body).dryRun), [true, false, true, false]);
+    for (const call of calls) assert.equal(call.headers["foldrun-version"], "2026-12-17");
+  } finally {
+    fake.close();
+  }
+});
+
+test("an apply refused at the preview date never retries under an older contract", async () => {
+  const fake = await serve({
+    "/v1/workspaces/blog-desk/deploy": (body) => JSON.parse(body).dryRun
+      ? { added: [], updated: [], removed: ["skills/print/logo.png"], issues: [] }
+      : failing(400, { error: "unknown API version", code: "unknown_api_version", known: ["2026-12-16"] }),
+  });
+  try {
+    const r = await run(flatWorkspace(), fake.url, "--yes");
+    assert.notEqual(r.code, 0);
+    assert.deepEqual(fake.seen.filter((x) => x.url.endsWith("/deploy")).map((x) => x.headers["foldrun-version"]), ["2026-12-17", "2026-12-17"]);
   } finally {
     fake.close();
   }

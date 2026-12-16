@@ -274,13 +274,13 @@ function modelStream(content: Array<{ type: "text"; text: string } | { type: "to
   return raw(out, "text/event-stream");
 }
 
-async function localPlatform(d: string, actor: Record<string, unknown> = {}, projects: string[] = ["desk"], effort = "", plan = false) {
+async function localPlatform(d: string, actor: Record<string, unknown> = {}, projects: string[] = ["desk"], effort = "", plan?: { provider: string; model: string }) {
   const said: string[] = [];
   let calls = 0;
   const s = await serve({
     ...(plan ? {
       "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro" }, allowance: { room: true } }),
-      "GET /v1/account/model": () => ({ foldrunModels: { codeTiers: { default: { id: "moonshot/kimi-k3", provider: "moonshot", model: "kimi-k3" } } } }),
+      "GET /v1/account/model": () => ({ foldrunModels: { codeTiers: { default: { id: `${plan.provider}/${plan.model}`, ...plan } } } }),
     } : {}),
     "GET /v1/workspaces": () => ({ workspaces: projects.map((name) => ({ name })) }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -972,19 +972,24 @@ test("cloud skill turns defer effort to the runner when it can fit the provider 
   }
 });
 
-test("a plan skill uses the provider behind foldrun/default while keeping the gateway alias", async () => {
+async function checkPlanEffort(provider: string, model: string, effort: string, expected?: string) {
   const d = repo();
   const file = path.join(d, ".claude/skills/ship/SKILL.md");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, "---\nname: ship\ndescription: Ship.\n---\nShip at ${CLAUDE_EFFORT}.\n");
-  const { s } = await localPlatform(d, {}, ["desk"], "effort: medium\n", true);
+  const { s } = await localPlatform(d, {}, ["desk"], `effort: ${effort}\n`, { provider, model });
   try {
     const r = await run(s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "/ship", "--output-format", "json"]);
     assert.equal(r.code, 0, r.err);
     const request = JSON.parse(s.seen.find((x) => x.url === "/v1/messages")!.body);
     assert.equal(request.model, "foldrun/default");
-    assert.match(JSON.stringify(request.messages.at(-1)), /Ship at high\./);
+    assert.equal(request.output_config?.effort, expected);
+    assert.ok(JSON.stringify(request.messages.at(-1)).includes(`Ship at ${expected ?? "${CLAUDE_EFFORT}"}.`));
   } finally {
     s.close();
   }
-});
+}
+
+test("a plan alias sends the provider's fitted effort", () => checkPlanEffort("moonshot", "kimi-k3", "medium", "high"));
+test("a plan alias respects the resolved Claude model's effort ceiling", () => checkPlanEffort("anthropic", "claude-opus-4-5", "max", "high"));
+test("a plan alias omits effort when the provider takes none", () => checkPlanEffort("mimo", "mimo-v2", "high"));

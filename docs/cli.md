@@ -670,7 +670,10 @@ foldrun library put skills/brand/logo.png --file logo.png
 The CLI sends `Foldrun-Version: 2026-12-17` for attachment reads, encoded
 uploads and skill imports with attachments. An older server refuses the
 request with `400`. Upgrade the platform and retry. Text-only deploys and
-imports can still use an older API.
+imports can still use an older API. Each deploy preview tries the current
+version first. The CLI uses the same version for the deploy that the preview
+used, so both agree on which omitted attachments to remove. If the server
+stops accepting that version, run the deploy again to review a fresh preview.
 
 ## The coding agent (koder)
 

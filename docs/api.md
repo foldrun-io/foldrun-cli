@@ -232,9 +232,14 @@ requests with an earlier date. The `capabilities.skillAttachments` flag from
 
 With an earlier pin or an unversioned CLI request, source and library listings
 and gallery responses omit attachments. A direct source or library GET for one
-returns `400`. A deploy under that contract keeps existing skill attachments
-that the client omitted. With the new version, a replacement deploy can remove
-attachments by leaving them out.
+returns `400`. Without an explicit `Foldrun-Version: 2026-12-17` or later,
+the server also returns `400` for encoded writes to source, library, deploy
+and skill import, including previews.
+
+An older or unversioned CLI deploy keeps attachments it omits. If it sends an
+attachment path as text, the preview reports an issue and the deploy returns
+`422`. Update the CLI and deploy again. With the new version, a replacement
+deploy can remove attachments by leaving them out.
 
 For a skill attachment, GET and PUT use `encoding: "base64"` with the file's
 bytes in `content`. The source listing includes attachments. For example,
@@ -268,8 +273,11 @@ servers from saving the base64 string as text.
 The 10 MB limit counts decoded attachment bytes and UTF-8 text bytes.
 The JSON request can be up to 16 MB to allow for base64 and file paths.
 Skill import previews also report decoded sizes. A restore preview shows
-each changed attachment's size and SHA-256. Restoring a snapshot from before
-attachments were tracked keeps existing attachments missing from that snapshot.
+each changed attachment's size and SHA-256. If a snapshot predates attachment
+tracking or its scan skipped an attachment, restoring it keeps attachments
+missing from the snapshot. A deploy or restore stops before replacing files
+if a new path conflicts with a preserved path, including differences in case
+or a file used as a folder.
 
 Returns `{ ok, applied, commit, added, updated, removed, preserved }`; with `dryRun: true`, `{ ok, applied: false, added, updated, removed, issues, blockedBy }` and nothing is written. Over 10 MB is `413`. **`422` with
 `ok:false` is a refusal, not a transport failure** — read `issues`. A project

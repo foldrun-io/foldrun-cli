@@ -2558,17 +2558,18 @@ async function runEvals(name, flags = {}) {
  * have to know which one it was — a deploy that is refused over HTTP should
  * read exactly like one refused on disk.
  */
-async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
+async function deployOverHttp(url, workspace, files, flags, expectRemoved, previewVersion) {
   const token = await renewedToken(url, flags);
   const endpoint = `${url.replace(/\/+$/, "")}/v1/workspaces/${encodeURIComponent(workspace)}/deploy`;
 
-  let res;
+  // Omission can delete an attachment even in a text-only deploy. Negotiate
+  // afresh on preview, then apply exactly the contract the user reviewed.
+  let res, version;
   try {
-    const encoded = files.some((f) => f.encoding);
-    const send = encoded ? fetch : fetchInVersion;
-    res = await send(endpoint, {
+    const negotiate = !previewVersion && !files.some((f) => f.encoding);
+    ({ res, version } = await fetchWithVersion(endpoint, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": encoded ? ATTACHMENTS_API : versionFor(endpoint), "idempotency-key": crypto.randomUUID() },
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": previewVersion ?? API_VERSION, "idempotency-key": crypto.randomUUID() },
       body: JSON.stringify({
         files,
         commit: flags.commit ?? null,
@@ -2578,7 +2579,7 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
         // deploy that would now remove anything else.
         ...(expectRemoved ? { expectRemoved } : {}),
       }),
-    });
+    }, negotiate));
   } catch (err) {
     throw new Error(`could not reach ${url} — ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -2589,7 +2590,7 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
   // issues are in the body and reported like any other refused deploy.
   if (res.status === 409 && Array.isArray(body.unexpectedRemovals)) {
     return {
-      added: [], updated: [], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: null,
+      version, added: [], updated: [], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: null,
       removed: body.removed ?? [],
       unexpectedRemovals: body.unexpectedRemovals,
     };
@@ -2599,6 +2600,7 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
   }
 
   return {
+    version,
     added: body.added ?? [],
     updated: body.updated ?? [],
     removed: body.removed ?? [],
@@ -3572,16 +3574,22 @@ export async function versionRefusal(res, target, sent = API_VERSION) {
  * @returns {Promise<Response>}
  */
 async function fetchInVersion(target, init) {
+  return (await fetchWithVersion(target, init)).res;
+}
+
+/** Return the date actually sent, independent of concurrent requests to this origin.
+ * @param {string | URL} target @param {RequestInit & { headers: Record<string, string> }} init */
+async function fetchWithVersion(target, init, negotiate = true) {
   let res = await fetch(target, init);
   let sent = init.headers["foldrun-version"];
-  for (let i = 0; i < STEP_BACKS && res.status === 400; i++) {
+  for (let i = 0; negotiate && i < STEP_BACKS && res.status === 400; i++) {
     const use = await stepBack(res, sent, new URL(String(target)).origin);
     if (!use) break;
     await res.body?.cancel().catch(() => {});
     sent = use;
     res = await fetch(target, { ...init, headers: { ...init.headers, "foldrun-version": use } });
   }
-  return res;
+  return { res, version: sent };
 }
 
 /** How many times one request may step back to an older API version (a rolling deploy may need two). */
@@ -10254,6 +10262,7 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   // terminal, is refused even under --yes: that yes was to a shorter list.
   /** @type {string[] | undefined} */
   let expectRemoved;
+  let previewVersion;
   if (!flags["dry-run"]) {
     const preview = url ? await deployOverHttp(url, workspace, files, { ...flags, "dry-run": true }) : planDeploy(tenant, workspace, files);
     if (url) console.log(`\n  ${c.dim("deploying to")} ${c.bold(url)} ${c.dim("as")} ${await deployIdentity(url, flags)}`);
@@ -10262,10 +10271,11 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
       return 1;
     }
     expectRemoved = preview.removed;
+    if ("version" in preview) previewVersion = preview.version;
   }
   const attempt = () =>
     url
-      ? deployOverHttp(url, workspace, files, flags, expectRemoved)
+      ? deployOverHttp(url, workspace, files, flags, expectRemoved, previewVersion)
       : flags["dry-run"]
         ? planDeploy(tenant, workspace, files)
         : deployProject(tenant, workspace, files, {
@@ -30601,8 +30611,11 @@ async function codeLocalTurn(s, text) {
       const { model: sentModel, env } = queryArgs.options;
       const tiers = effort && ((s.onPlan && isTierWord(model)) || /^foldrun\//i.test(sentModel))
         ? (await proxyCatalog(s.url, s.flags, "local", true))?.tiers : undefined;
-      const runs = engine.skillEffort(sentModel, effort, env, true, tiers);
+      const runs = engine.skillEffort(sentModel, queryArgs.options.effort, env, true, tiers);
       queryArgs.prompt = engine.fillSkillEffort(queryArgs.prompt, sentModel, queryArgs.options.effort, env, true, tiers);
+      // The gateway still needs the alias. The engine only sees that alias,
+      // so pass the level fitted to the model behind it (or omit it).
+      if (tiers) queryArgs.options.effort = runs ?? undefined;
       userText.text = queryArgs.prompt;
       const said = `${sentModel}\n${effort}`;
       if (effort && runs !== effort && s.effortSaid !== said) {
