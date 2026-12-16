@@ -119,7 +119,9 @@ const CEILING = {
   // keeps a long output whole (koder-context-plan Part 2). CI's turn count went to 84. Still nothing of NEVER below.
   // 7 Dec 2026: 84 → 86. The same two (slice D, see idle).
   // 16 Dec 2026: 86 → 87. The same src/api-shapes.mjs (see idle), counted after a turn too.
-  turn: { modules: 87, heapMb: 60, rssMb: 200 },
+  // 16 Dec 2026: 87 → 90. core #458 (FOL-436, rarely used tools load on demand): a turn reads
+  // tool-search, deferred-tools and mcp-specs to offer the tool search; idle is unchanged.
+  turn: { modules: 90, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];

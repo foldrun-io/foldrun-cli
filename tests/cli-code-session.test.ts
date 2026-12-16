@@ -2974,7 +2974,7 @@ test("--local: a reply cut off at the output limit says so, is shown, and the ne
       let at = await t.until(/\w ❯ /);
       t.send("plan it\r");
       // The words stream as they come, so the cut-off note is under them.
-      at = await t.until(/Here is the first half of the pla[\s\S]*cut off at the output limit[\s\S]*✗ not finished/, at);
+      at = await t.until(/Here is the first half of the pla[\s\S]*its output limit[\s\S]*✗ not finished/, at);
       assert.doesNotMatch(t.out().slice(0, at), /✓ done/, "a cut-off reply is not a finished one");
       at = await t.until(/\w ❯ /, at);
       t.send("continue\r");
@@ -2988,7 +2988,7 @@ test("--local: a reply cut off at the output limit says so, is shown, and the ne
     // The second turn carries what the person saw, and why it stopped.
     const carried = JSON.stringify(asked[1].messages);
     assert.match(carried, /Here is the first half of the pla/);
-    assert.match(carried, /this turn did not finish: the reply was cut off at the output limit/);
+    assert.match(carried, /this turn did not finish: the reply [^"]*output limit/);
     assert.match(carried, /continue/);
   } finally {
     s.close();

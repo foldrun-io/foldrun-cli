@@ -47,7 +47,7 @@ The platform — agents are just folders
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -526,7 +526,7 @@ foldrun — agents are just folders
   foldrun flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   foldrun flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   foldrun flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   foldrun flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   foldrun flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   foldrun flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -1091,7 +1091,7 @@ foldrun — agents are just folders
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -1809,7 +1809,7 @@ Options:
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -1907,7 +1907,7 @@ foldrun — agents are just folders
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -2422,7 +2422,7 @@ foldrun — agents are just folders
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -3151,7 +3151,7 @@ foldrun — agents are just folders
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -3640,7 +3640,7 @@ foldrun — agents are just folders
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -4144,7 +4144,7 @@ foldrun — agents are just folders
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
@@ -4863,7 +4863,7 @@ foldrun — agents are just folders
   koder flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   koder flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   koder flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, max_output_tokens, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  koder flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
   koder flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   koder flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   koder flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept
