@@ -7936,8 +7936,9 @@ async function loginWithBrowser(/** @type {typeof import("./oauth-login.mjs")} *
       if (!process.stdin.isTTY || !process.stdout.isTTY) return null;
       // No browser here: the dashboard's page shows the code to paste back (as Claude Code's console does).
       const app = await dashboardOf(url);
-      // The dashboard not known (its address not read): the platform's code page instead, which needs none (Codex).
-      if (!app) return null;
+      // The dashboard not known (its address not read), or this computer's own address that a browser elsewhere
+      // could not open (Codex): the platform's code page instead, which needs none.
+      if (!app || /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(new URL(reach).host)) return null;
       redirectUri = new URL("/cli/callback", app).toString();
       const link = oauthLogin.authorizeUrl(reach, { redirectUri, challenge, state, hostname });
       console.log(`\n  Open this address in a browser, approve the sign-in, and paste the code it shows:\n`);
