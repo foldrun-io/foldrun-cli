@@ -41241,6 +41241,7 @@ async function checkPlatformSite(flags) {
  */
 async function vocabularyCmd(flags, layout, workspace) {
   if (flags.local === true && flags.to !== undefined) throw new Error("Choose either --local or --to <project> for vocabulary.");
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to requires a project name.");
   let ws, v;
   const explicitRemote = flags.local !== true && namesPlatform(flags);
   const api = explicitRemote ? null : /** @type {any} */ (await core());
@@ -41287,7 +41288,7 @@ async function vocabularyCmd(flags, layout, workspace) {
     if (names.length) console.log(`  ${wrap(names.join(", "), 100).join("\n  ")}`);
   }
   for (const { agent, skills, scripts } of agentLocal) {
-    const names = [...skills.filter((s) => s.modelMayStart).map((s) => s.name), ...scripts];
+    const names = [...skills.map((s) => s.modelMayStart ? s.name : `${s.name} (excluded from skill completions)`), ...scripts];
     if (names.length) console.log(`\n  ${c.dim(`agents/${agent} (${names.length})`)}\n  ${wrap(names.join(", "), 100).join("\n  ")}`);
   }
   console.log();
