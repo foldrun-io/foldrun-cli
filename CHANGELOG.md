@@ -12,6 +12,21 @@ edited by a person.
 
 <!-- releases -->
 
+## [66.0.0] — 2026-12-16
+
+### Breaking changes
+
+- feat(S8): one out-of-credits answer at every door, naming both balances (#803) (77af0d9)
+- the CLI now runs on @foldrun/core 63.0.0, a new major. (2e55450)
+
+- feat(S8)!: one out-of-credits answer at every door, naming both balances (#803) ([77af0d9](https://github.com/foldrun-io/foldrun-cli/commit/77af0d9))
+- fix(storage): send the upload id back when registering a signed upload (#801) ([f0c9077](https://github.com/foldrun-io/foldrun-cli/commit/f0c9077))
+
+### deps
+
+- @foldrun/core 63.0.1 ([8226aee](https://github.com/foldrun-io/foldrun-cli/commit/8226aee))
+- @foldrun/core 63.0.0 ([2e55450](https://github.com/foldrun-io/foldrun-cli/commit/2e55450))
+
 ## [65.0.0] — 2026-12-16
 
 ### Breaking changes
