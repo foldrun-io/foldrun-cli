@@ -590,6 +590,33 @@ one; a body that does not match the length it declared is a `400`.
 Blobs go to object storage; the index of what exists stays local. Presigned
 URLs mean nothing in a run pod ever holds the bucket credential.
 
+## Skills — Anthropic's Skills API
+
+Use the beta SDK's `client.beta.skills` with your API host and key. Send the key in `x-api-key` or as a Bearer token. A single-project key uses its project by default. For any other key, set `anthropic-workspace-id` to the project name. Project reads need `workspace:read` and writes need `workspace:write`. Add `?scope=team` to any operation to use the shared Skills library. Team reads require account-wide read access and writes require account-wide `instructions:write`.
+
+| Route | Methods | |
+|---|---|---|
+| `/v1/skills` | GET, POST | List skills or create one from a multipart folder. Creation accepts optional `display_title` and repeated `files[]` parts. Each filename includes its top directory, such as `house-style/SKILL.md` or `house-style/references/examples.md`. |
+| `/v1/skills/<id>` | GET, DELETE | Read the skill or delete it and its published versions. DELETE returns `{id, type: "skill_deleted"}`. |
+| `/v1/skills/<id>/versions` | GET, POST | List versions newest first or publish a complete replacement folder using `files[]`. An omitted companion file is removed from the live skill. Both upload routes accept an Idempotency-Key. |
+| `/v1/skills/<id>/versions/<version>` | GET, DELETE | Read or delete one version. DELETE returns `{id: "skver_…", type: "skill_version_deleted"}`. Deleting the current version restores the preceding published files. Deleting the last leaves a skill with `latest_version: null` until you publish again or delete the skill. |
+
+Both lists return `{data, next_page}`. Pass a non-null `next_page` back as `page`. The default `limit` is 20 and the maximum is 1000. The skills list accepts `source=custom` and `source=anthropic`. The latter returns an empty list.
+
+Skill objects contain `type: "skill"`, `id`, `display_title`, `latest_version`, `source: "custom"`, `created_at` and `updated_at`. A version contains `type: "skill_version"`, its own `id`, `skill_id`, `version`, `name`, `description`, `directory` and `created_at`. Use the `version` string in the route. Timestamps use RFC 3339.
+
+Upload UTF-8 source files under one kebab-case directory. Its `SKILL.md` frontmatter needs a matching `name` and a non-empty `description`. The server runs the source checks before publishing. Project files can be up to 5 MiB each. Team files also have the Library editor’s 524,288-character limit. The entire multipart request can be up to 10 MiB. The live files appear on the project's Skills page or in the team Library. Existing source skills can be listed and versioned through the same routes. Treat version strings as opaque. Published versions use a timestamp-based number. Source edits captured before a publication use a content hash. Versions are listed from project or team source history. An authored skill that has never been published has an empty version list until its source is captured. IDs are scoped to the selected shelf and survive project renames.
+
+For example, this creates a project skill from the local `house-style` directory. The multipart filename preserves the folder path.
+
+```sh
+curl "$API_HOST/v1/skills" \
+  -H "x-api-key: $API_KEY" \
+  -H "anthropic-workspace-id: $PROJECT" \
+  -F 'display_title=House style' \
+  -F 'files[]=@house-style/SKILL.md;filename=house-style/SKILL.md'
+```
+
 ## Files — Anthropic's Files API
 
 `/v1/files` is [Anthropic's Files API](https://platform.claude.com/docs/en/api/files)

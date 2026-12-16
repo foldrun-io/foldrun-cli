@@ -4054,7 +4054,7 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry
   const res = await remoteFetch(
     url,
     apiPath,
-    { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } },
+    { ...init, headers: { ...(init.body instanceof FormData ? {} : { "content-type": "application/json" }), ...(init.headers ?? {}) } },
     { token, seconds: seconds ?? timeoutSeconds(flags), ...(retry === false ? { retry: false } : {}), ...(deadline !== undefined ? { deadline } : {}) },
   );
   const text = await res.text();
@@ -39644,6 +39644,81 @@ async function scheduleTickCmd(flags) {
 
 const LIBRARY_KINDS_CLI = ["skills", "tools", "hooks", "scripts", "knowledge", "memory"];
 
+/** The SDK's Skills API on the project or team shelf. Lists return one page
+ * so the same cursor works in a script and in the SDK.
+ * @param {string} url @param {string[]} args @param {Record<string, any>} flags */
+async function librarySkillsCmd(url, args, flags) {
+  const [verb = "ls", first, second] = args;
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to requires a project name");
+  if (flags.team && flags.to) throw new Error("choose --team or --to <project>");
+  if (verb === "rm" && flags.version !== undefined) throw new Error("use library skills rm <id> <version> --yes");
+  const reading = ["ls", "info", "versions"].includes(verb);
+  const project = flags.to ?? (!flags.team && reading ? savedDefault(flags) : null);
+  /** @type {Record<string, string>} */
+  const headers = project ? { "anthropic-workspace-id": project } : {};
+  const query = new URLSearchParams();
+  if (flags.team) query.set("scope", "team");
+  if (verb === "ls" || verb === "versions") {
+    for (const key of ["limit", "page"]) if (flags[key] !== undefined) query.set(key, String(flags[key]));
+    if (verb === "ls" && flags.source !== undefined) query.set("source", String(flags.source));
+  }
+  const suffix = query.size ? "?" + query : "";
+  const segment = (/** @type {string | undefined} */ value) => {
+    if (!value?.trim() || value === "." || value === ".." || /[\\/\u0000-\u001f\u007f-\u009f]/.test(value)) throw new Error("invalid skill id or version");
+    return enc(value);
+  };
+  const id = ["info", "versions", "rm", "publish"].includes(verb) ? segment(first) : "";
+  const version = (verb === "info" || verb === "rm") && second !== undefined ? segment(second) : "";
+  let result;
+  if (verb === "ls") {
+    result = await remoteCall(url, flags, `/v1/skills${suffix}`, { headers });
+  } else if (verb === "put" || verb === "publish") {
+    const folder = verb === "put" ? first : second;
+    if (!folder) throw new Error("library skills put <folder> or library skills publish <skill_id> <folder>");
+    const { skillFolderFiles, skillSource } = await import("./skill-source.mjs");
+    const src = await skillSource(folder, { skillOnly: true });
+    if (src.kind !== "folder") throw new Error("name a skill folder containing SKILL.md");
+    const files = await skillFolderFiles(src);
+    if (flags.once !== undefined) {
+      if (typeof flags.once !== "string" || !flags.once.trim()) throw new Error("--once requires an idempotency key");
+      headers["idempotency-key"] = flags.once;
+    }
+    const form = new FormData();
+    for (const f of files) {
+      if (f.path === ".import.json" || f.path.split("/").some(part => part.toLowerCase() === ".skill-api.json")) continue;
+      if (/(^|\/)(?:\.env(?:\.[^/]*)?|[^/]+\.env)$/i.test(f.path)) throw new Error(`remove ${f.path} before uploading this skill`);
+      const filename = `${path.basename(src.dir)}/${f.path}`;
+      if (/%(?:22|0[ad])|[\r\n\\]/i.test(filename)) throw new Error(`multipart cannot preserve this filename: ${filename}`);
+      form.append("files[]", new Blob([new Uint8Array(f.bytes)]), filename);
+    }
+    if (verb === "put" && typeof flags.title === "string") form.set("display_title", flags.title);
+    result = verb === "put"
+      ? await remoteCall(url, flags, `/v1/skills${suffix}`, { method: "POST", body: form, headers }, { retry: false })
+      : await remoteCall(url, flags, `/v1/skills/${id}/versions${suffix}`, { method: "POST", body: form, headers }, { retry: false });
+  } else {
+    if (!first) throw new Error(`library skills ${verb} requires a skill id`);
+    if (verb === "info") {
+      result = second !== undefined
+        ? await remoteCall(url, flags, `/v1/skills/${id}/versions/${version}${suffix}`, { headers })
+        : await remoteCall(url, flags, `/v1/skills/${id}${suffix}`, { headers });
+    } else if (verb === "versions") {
+      result = await remoteCall(url, flags, `/v1/skills/${id}/versions${suffix}`, { headers });
+    } else if (verb === "rm") {
+      if (!(await sureToDelete(flags, "library skills rm", [first, second].filter(Boolean).join(" version ")))) return 1;
+      result = second !== undefined
+        ? await remoteCall(url, flags, `/v1/skills/${id}/versions/${version}${suffix}`, { method: "DELETE", headers })
+        : await remoteCall(url, flags, `/v1/skills/${id}${suffix}`, { method: "DELETE", headers });
+    } else throw new Error("library skills takes ls, put, info, versions, publish or rm");
+  }
+  if (flags.json) console.log(JSON.stringify(result, null, 2));
+  else {
+    for (const row of result.data ?? [result]) console.log([row.id, row.version ?? row.latest_version, row.display_title ?? row.name ?? row.type].filter(Boolean).map(oneLine).join("  "));
+    if (result.next_page) console.log(`Next page: --page ${oneLine(result.next_page)}`);
+    if (result.data?.length === 0) console.log("No entries.");
+  }
+  return 0;
+}
+
 /**
  * `foldrun library [ls [kind]] | cat <kind>/<path> | put <kind>/<path> | rm
  * <kind>/<path>` — the account's shared shelf on the platform, as the Library
@@ -39651,6 +39726,7 @@ const LIBRARY_KINDS_CLI = ["skills", "tools", "hooks", "scripts", "knowledge", "
  */
 async function libraryCmd(positional, flags) {
   const url = platformFor(flags, "library");
+  if (positional[0] === "skills") return librarySkillsCmd(url, positional.slice(1), flags);
   const [verb = "ls", spec] = positional;
   const split = (s) => {
     const slash = String(s ?? "").indexOf("/");
