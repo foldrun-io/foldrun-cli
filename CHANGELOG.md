@@ -12,6 +12,32 @@ edited by a person.
 
 <!-- releases -->
 
+## [65.0.0] — 2026-12-16
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 62.0.0, a new major. (57432d2)
+- pay as you go can no longer be turned off. (6b7f2e9)
+- `foldrun billing pay-as-you-go on` is gone (it was never deprecated)
+- the `--no-limit` flag is gone (it was never deprecated)
+
+### New in the public API
+
+- `foldrun billing limit`
+
+- feat(S8)!: no pay-as-you-go switch: credits are always spendable (#800) ([6b7f2e9](https://github.com/foldrun-io/foldrun-cli/commit/6b7f2e9))
+- feat(storage): foldrun storage files — the Files API from the CLI (#797) ([7e5560a](https://github.com/foldrun-io/foldrun-cli/commit/7e5560a))
+- feat(login): foldrun login approves in the browser — no code to type (#795) ([0033bf3](https://github.com/foldrun-io/foldrun-cli/commit/0033bf3))
+- fix(check): a project hook named like a team hook is an error; core 60.0.0 (#794) ([e1db9f1](https://github.com/foldrun-io/foldrun-cli/commit/e1db9f1))
+
+### docs
+
+- sync agents (tool_search, FOL-436), api and cli (sign-in, docs #233) (#799) ([3abe186](https://github.com/foldrun-io/foldrun-cli/commit/3abe186))
+
+### feat
+
+- remove max_output_tokens from flow set, scaffold notes and help; core 62.0.0 (#798) ([57432d2](https://github.com/foldrun-io/foldrun-cli/commit/57432d2))
+
 ## [64.0.0] — 2026-12-16
 
 ### Breaking changes
