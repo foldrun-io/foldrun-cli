@@ -7981,7 +7981,14 @@ async function dashboardOf(/** @type {string} */ url) {
     const body = /** @type {any} */ (await res.json().catch(() => null));
     if (!body) return null;
     const app = body?.urls?.app;
-    return typeof app === "string" && /^https?:\/\//.test(app) ? app : url;
+    if (typeof app !== "string") return url;
+    // A real address or none (Codex): a broken one falls back to the code page rather than stop the sign-in.
+    try {
+      const u = new URL(app);
+      return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
+    } catch {
+      return null;
+    }
   } catch {
     return null;
   }

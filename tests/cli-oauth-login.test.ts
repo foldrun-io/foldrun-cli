@@ -70,6 +70,8 @@ test("the token call is Claude Code's JSON, and its answer is a sign-in to store
   assert.deepEqual(got, { token: "fr_key", email: "ana@x.test", account: "acme", role: "admin" });
   assert.equal(sent.p, "/v1/signin/token");
   assert.deepEqual(sent.body, { grant_type: "authorization_code", code: "c", redirect_uri: "http://localhost:5/callback", client_id: CLIENT_ID, code_verifier: "v", state: "s" });
+  const noTeam = async () => new Response(JSON.stringify({ access_token: "fr_x", token_type: "Bearer", account: {} }), { status: 200 });
+  await assert.rejects(exchange(noTeam, { code: "c", verifier: "v", redirectUri: "r", state: "s" }));
   const empty = async () => new Response(JSON.stringify({ access_token: "", token_type: "Bearer" }), { status: 200 });
   await assert.rejects(exchange(empty, { code: "c", verifier: "v", redirectUri: "r", state: "s" }));
   const refused = async () => new Response(JSON.stringify({ error: "invalid_grant", error_description: "spent" }), { status: 400 });
