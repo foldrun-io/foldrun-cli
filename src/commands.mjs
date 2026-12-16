@@ -1012,8 +1012,8 @@ async function platformLibrary(flags) {
     return { url, tools: new Set(), skills: new Set(), warning: `${url} is the platform but this machine is not signed in — library tools there cannot be seen` };
   }
   const names = async (kind) => {
-    const res = await fetch(new URL(`/v1/library/${kind}`, url), {
-      headers: { authorization: `Bearer ${token}`, "user-agent": USER_AGENT },
+    const res = await remoteFetch(url, `/v1/library/${kind}`, {
+      headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(8_000),
     });
     if (!res.ok) throw new Error(`/v1/library/${kind} → HTTP ${res.status}`);
@@ -2268,29 +2268,30 @@ async function runTarget(target, flags) {
  */
 const galleryCacheDir = (url) => path.join(cacheDir(), "gallery", new URL(url).host);
 
-// This field shipped between breaking API versions. Even a platform on the
-// same date has to advertise it before a write can safely carry base64.
-const ATTACHMENTS_API = "2026-12-16";
+// The server that receives the file must understand this contract. A
+// capability hint from /version may have come from a different server.
+const ATTACHMENTS_API = "2026-12-17";
 async function platformFeatures(url, flags) {
   return remoteCall(url, flags, "/v1/version", { headers: { "foldrun-version": "" } }).catch(() => null);
 }
 
-async function requireAttachments(url, flags, path) {
-  const info = await platformFeatures(url, flags);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(info?.api) || info.api < ATTACHMENTS_API || info?.capabilities?.skillAttachments !== true || versionFor(url) < ATTACHMENTS_API) {
-    throw new Error(`cannot send ${path}: ${url} has not confirmed support for base64 skill attachments. Upgrade the platform before uploading this file.`);
-  }
+const attachmentHeaders = (file) => file.encoding ? { "foldrun-version": ATTACHMENTS_API } : {};
+
+async function uploadFile(rel, bytes) {
+  const { isSkillAsset, attachmentSent } = await core();
+  return isSkillAsset(path.posix.normalize(rel)) ? attachmentSent(bytes) : { content: bytes.toString("utf8"), encoding: undefined };
 }
 
-// An explicit version prevents a rolling upgrade from retrying the write
-// with an older server's contract.
-const attachmentHeaders = (file) => file.encoding ? { "foldrun-version": API_VERSION } : {};
-
-async function uploadFile(url, flags, rel, bytes) {
-  const { isSkillAsset, attachmentSent } = await core();
-  if (!isSkillAsset(rel)) return { content: bytes.toString("utf8"), encoding: undefined };
-  await requireAttachments(url, flags, rel);
-  return attachmentSent(bytes);
+// A cached step back for this origin must not silently truncate a pull.
+// An individual text read can still use the older contract.
+async function attachmentRead(target) {
+  if (target.pathname === "/v1/library/gallery") return true;
+  const shelf = target.pathname === "/v1/library/skills";
+  if (!shelf && !/^\/v1\/workspaces\/[^/]+\/source$/.test(target.pathname)) return false;
+  const rel = target.searchParams.get("path");
+  if (!rel) return true;
+  const normalized = path.posix.normalize(shelf ? `skills/${rel}` : rel);
+  return normalized.includes("skills/") && (await core()).isSkillAsset(normalized);
 }
 
 /** A file sent over JSON. Keep a skill's attachments as bytes all the way to disk. */
@@ -2567,7 +2568,7 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
     const send = encoded ? fetch : fetchInVersion;
     res = await send(endpoint, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": encoded ? API_VERSION : versionFor(endpoint), "idempotency-key": crypto.randomUUID() },
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": encoded ? ATTACHMENTS_API : versionFor(endpoint), "idempotency-key": crypto.randomUUID() },
       body: JSON.stringify({
         files,
         commit: flags.commit ?? null,
@@ -3430,9 +3431,10 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   const routes = route && groupOf(url) ? credentialsDir() : null;
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   const method = (init.method ?? "GET").toUpperCase();
+  const needsAttachments = method === "GET" && await attachmentRead(target);
   const headers = {
     "user-agent": USER_AGENT,
-    "foldrun-version": versionFor(target.origin),
+    "foldrun-version": needsAttachments ? ATTACHMENTS_API : versionFor(target.origin),
     ...(WRITE_METHODS.has(method) ? { "idempotency-key": crypto.randomUUID() } : {}),
     ...(token ? { authorization: `Bearer ${token}` } : {}),
     ...(init.headers ?? {}),
@@ -3480,7 +3482,7 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   // set its own version (a header in init) is left alone.
   const attempt = async () => {
     let answer = await send();
-    if (/** @type {any} */ (init.headers)?.["foldrun-version"] !== undefined) return answer;
+    if (needsAttachments || /** @type {any} */ (init.headers)?.["foldrun-version"] !== undefined) return answer;
     // At most STEP_BACKS times: in a rolling deploy the retry may reach a
     // server older still. Each refused version is excluded by fallbackVersion.
     for (let i = 0; i < STEP_BACKS && answer.status === 400; i++) {
@@ -9797,11 +9799,11 @@ async function sourceCmd(positional, flags, layout) {
     // pipe that broke, and the blank file would be live at once.
     if (flags.empty === true && typeof flags.file === "string") throw new Error("either --empty or --file, not both");
     const bytes = flags.empty === true ? Buffer.alloc(0) : fs.readFileSync(typeof flags.file === "string" && flags.file !== "-" ? flags.file : 0);
-    const file = await uploadFile(url, flags, a, bytes);
+    const file = await uploadFile(a, bytes);
     if (!(file.encoding ? bytes.length : file.content.trim()) && flags.empty !== true) throw new Error("refusing to write an empty file — `foldrun source rm` is the deliberate way to remove one; --empty writes an empty one on purpose");
     // --check: the editor's checked save — a file a deploy would refuse is
     // refused (422, with the issues) and nothing is written.
-    const body = { path: a, ...file, ...(typeof flags.message === "string" ? { message: flags.message } : {}), ...(flags.check === true ? { check: true } : {}) };
+    const body = { path: file.encoding ? path.posix.normalize(a) : a, ...file, ...(typeof flags.message === "string" ? { message: flags.message } : {}), ...(flags.check === true ? { check: true } : {}) };
     const printIssues = (issues) => {
       for (const i of issues ?? []) {
         const tag = i.level === "error" ? c.red("error") : c.amber(" warn");
@@ -9989,7 +9991,9 @@ async function remoteLibrary(url, flags, kinds) {
       let entries;
       try {
         ({ entries } = await remoteCall(url, flags, `/v1/library/${kind}`));
-      } catch {
+      } catch (err) {
+        // A version refusal must not look like an empty skills shelf.
+        if (kind === "skills" && err?.status === 400) throw err;
         return []; // an older platform without this kind
       }
       /** @type {{ kind: string, path: string }[]} */
@@ -10131,12 +10135,6 @@ async function deployAccount(layout, flags, only) {
 
   console.log(`\n  ${c.bold(url ? url : tenant)} ${c.dim(`← ${tree.root}`)}`);
 
-  // Check the entire account before the first write, including a library-only push.
-  if (url) {
-    const project = tree.workspaces.flatMap((ws) => ws.files).find((f) => f.encoding);
-    const shared = tree.library.find((f) => f.encoding);
-    if (project || shared) await requireAttachments(url, flags, project?.path ?? `library/${shared?.kind}/${shared?.path}`);
-  }
   let worst = 0;
   for (const ws of tree.workspaces) {
     // --to renames the destination. Only when there is one thing to name: a
@@ -19291,7 +19289,7 @@ async function skillImportRun(url, flags, where, src, io) {
   const label = S.oneLine(src.label);
   /** @type {string[]} */
   const leftHere = [];
-  const bytes = await S.skillBytes(src, leftHere).catch((err) => {
+  const { bytes, attachments } = await S.skillUpload(src, leftHere).catch((err) => {
     // core's refusal (a link, a special file, too large) is the message
     throw new Error(`${label}: ${S.oneLine(err instanceof Error ? err.message : String(err))}`);
   });
@@ -19318,7 +19316,7 @@ async function skillImportRun(url, flags, where, src, io) {
     if (typeof flags.as === "string") qs.set("as", flags.as);
     if ("from" in src && src.from) qs.set("from", src.from);
     // One call per route, each written out: what the dashboard's coverage scan reads (surface-coverage).
-    const init = { method: "POST", body: bytes, headers: { "content-type": "application/zip" } };
+    const init = { method: "POST", body: bytes, headers: { "content-type": "application/zip", ...(attachments ? { "foldrun-version": ATTACHMENTS_API } : {}) } };
     const res = "ws" in where
       ? await remoteFetch(url, `/v1/workspaces/${enc(where.ws)}/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) })
       : await remoteFetch(url, `/v1/library/skills/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) });
@@ -29578,7 +29576,8 @@ async function codeLocalTurn(s, text) {
       if (fit !== history) history = s.localHistory = fit;
     }
     const imageBlocks = turnImages.map((/** @type {any} */ i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } }));
-    const turn = [{ role: "user", content: [{ type: "text", text }, ...imageBlocks] }];
+    const userText = { type: "text", text };
+    const turn = [{ role: "user", content: [userText, ...imageBlocks] }];
     rewindTurn = idle ? 0 : rewindNextTurn(rewindJournal);
     historyAtStart = history;
     turnSoFar = turn;
@@ -30354,7 +30353,7 @@ async function codeLocalTurn(s, text) {
     text = await slowStep("held-messages", withHeldMessages(s, text));
     // Started only to take them in, and another turn took them all meanwhile: nothing to send (Codex).
     if (only && text === before) throw Object.assign(new Error("the message was taken by another turn meanwhile — nothing sent"), { code: "messages_gone" });
-    /** @type {any} */ (turn[0].content[0]).text = text;
+    userText.text = text;
     // The web, browsed on this computer (FOL-267): the cloud's web action=browse, in a Chrome window the person
     // sees — offered when this computer's browser is set up (`foldrun browser setup`).
     // Not even prepared on a turn without the sandbox (FOL-616, Codex): getting it ready writes its home folder.
@@ -30600,8 +30599,11 @@ async function codeLocalTurn(s, text) {
     // A model without this level: said once for that model and level, the file keeps what was asked for.
     {
       const { model: sentModel, env } = queryArgs.options;
-      const runs = engine.skillEffort(sentModel, effort, env, true);
-      queryArgs.prompt = engine.fillSkillEffort(queryArgs.prompt, sentModel, queryArgs.options.effort, env, true);
+      const tiers = effort && ((s.onPlan && isTierWord(model)) || /^foldrun\//i.test(sentModel))
+        ? (await proxyCatalog(s.url, s.flags, "local", true))?.tiers : undefined;
+      const runs = engine.skillEffort(sentModel, effort, env, true, tiers);
+      queryArgs.prompt = engine.fillSkillEffort(queryArgs.prompt, sentModel, queryArgs.options.effort, env, true, tiers);
+      userText.text = queryArgs.prompt;
       const said = `${sentModel}\n${effort}`;
       if (effort && runs !== effort && s.effortSaid !== said) {
         s.effortSaid = said;
@@ -39643,11 +39645,12 @@ async function libraryCmd(positional, flags) {
     return 0;
   }
   if (verb === "put") {
-    const { kind, rel } = split(spec);
+    const { kind, rel: raw } = split(spec);
+    const rel = path.posix.normalize(raw);
     const input = typeof flags.file === "string" && flags.file !== "-" ? flags.file : 0;
     if (input === 0 && process.stdin.isTTY) throw new Error("what goes in it? --file <path>, or pipe it in");
     const bytes = fs.readFileSync(input);
-    const file = await uploadFile(url, flags, `${kind}/${rel}`, bytes);
+    const file = await uploadFile(`${kind}/${rel}`, bytes);
     await remoteCall(url, flags, `/v1/library/${kind}`, { method: "PUT", headers: attachmentHeaders(file), body: JSON.stringify({ path: rel, ...file }) });
     console.log(`\n  ${c.green("✓")} library/${kind}/${rel} ${c.dim(`${humanBytes(bytes.length)} — every project in the account sees it`)}\n`);
     return 0;

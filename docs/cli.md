@@ -667,10 +667,10 @@ foldrun source cat skills/brand/logo.png --to desk > logo.png
 foldrun library put skills/brand/logo.png --file logo.png
 ```
 
-Before a deploy or a single-file upload sends an encoded attachment, the CLI
-checks the platform's API date and attachment support. If it cannot confirm
-support, it names the file and stops before writing. Upgrade the platform
-and retry. A deploy that only sends text can still use an older API.
+The CLI sends `Foldrun-Version: 2026-12-17` for attachment reads, encoded
+uploads and skill imports with attachments. An older server refuses the
+request with `400`. Upgrade the platform and retry. Text-only deploys and
+imports can still use an older API.
 
 ## The coding agent (koder)
 

@@ -675,9 +675,11 @@ function linkedPackage(raw, spec, why, o) {
  * anything is sent, each named in `left` for the person to be told.
  * @param {{ kind: "folder", dir: string, seen?: { dev: number, ino: number, real: string } } | { kind: "archive", bytes: Buffer }} src
  * @param {string[]} [left]
- * @returns {Promise<Buffer>}
  */
-export async function skillBytes(src, left = []) {
+export async function skillUpload(src, left = []) {
+  const { isSkillAsset } = await import("@foldrun/core");
+  const hasAttachments = (/** @type {{ path: string }[]} */ files) =>
+    files.some((f) => isSkillAsset(`skills/import/${f.path}`));
   if (src.kind === "archive") {
     // An archive is sent as it is: one holding a .env file is refused here, before anything leaves.
     const names = zipEntryNames(src.bytes);
@@ -705,7 +707,7 @@ export async function skillBytes(src, left = []) {
     const files = /** @type {Array<{ path: string, bytes: Buffer }>} */ (got.files);
     const env = files.find((f) => DOTENV.test(f.path));
     if (env) throw new Error(`it holds ${oneLine(env.path)} — an .env file may hold secrets: take it out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
-    return zipUp(files.map((f) => ({ path: got.folder ? `${got.folder}/${f.path}` : f.path, data: f.bytes })));
+    return { attachments: hasAttachments(files), bytes: zipUp(files.map((f) => ({ path: got.folder ? `${got.folder}/${f.path}` : f.path, data: f.bytes }))) };
   }
   const { readSkillFolder } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
   const { zip } = /** @type {any} */ (await import("@foldrun/core"));
@@ -745,5 +747,10 @@ export async function skillBytes(src, left = []) {
     left.push(f.path);
     return false;
   });
-  return zip(kept.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
+  return { attachments: hasAttachments(kept), bytes: zip(kept.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes }))) };
+}
+
+/** @param {Parameters<typeof skillUpload>[0]} src @param {string[]} [left] @returns {Promise<Buffer>} */
+export async function skillBytes(src, left = []) {
+  return (await skillUpload(src, left)).bytes;
 }

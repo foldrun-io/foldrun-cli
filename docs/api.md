@@ -73,7 +73,7 @@ Errors are Anthropic's error body, the one `/v1` answers with (API version
 `api_error` (5xx). Anything more a refusal carries — a `code` to branch on
 (`waiting_cap`, `unknown_api_version`), a `runId`, the `issues` a deploy
 found — sits inside `error`. A caller pinned before `2026-11-22` (the
-current CLI sends `2026-12-16`),
+current CLI sends `2026-12-17`),
 and a browser (the dashboard and the sign-in pages), get
 the older `{ "error": "...", ... }` with the same status and the same fields
 beside it.
@@ -223,6 +223,19 @@ Use PUT for one file and deploy for a whole tree. For UTF-8 text, omit
 `.py`, `.sh`, `.js`, `.ts`, `.rb`, `.sql`, `.txt`, `.json`, `.yaml`, `.toml`,
 `.env`, `.csv`, `.tsv`.
 
+**Skill attachments require `Foldrun-Version: 2026-12-17`.** Send the header
+on source, library and gallery reads, on writes that include `encoding`, and
+on both the review and apply requests for a skill archive with attachments.
+An older server returns `400` for the unknown version. Never retry those
+requests with an earlier date. The `capabilities.skillAttachments` flag from
+`GET /v1/version` is a hint. During an upgrade another server may handle the write.
+
+With an earlier pin or an unversioned CLI request, source and library listings
+and gallery responses omit attachments. A direct source or library GET for one
+returns `400`. A deploy under that contract keeps existing skill attachments
+that the client omitted. With the new version, a replacement deploy can remove
+attachments by leaving them out.
+
 For a skill attachment, GET and PUT use `encoding: "base64"` with the file's
 bytes in `content`. The source listing includes attachments. For example,
 a PUT to `/v1/workspaces/<ws>/source` can send
@@ -248,9 +261,9 @@ attachment. Keep `SKILL.md` and scripts as text.
 ```
 
 Each skill attachment in `files` can use the same `"encoding": "base64"` and
-`content` as a source PUT. Omit `encoding` for text. Before sending encoded
-files, check that `GET /v1/version` reports `capabilities.skillAttachments: true`.
-Older builds can save the base64 string as the file.
+`content` as a source PUT. Omit `encoding` for text. Send
+`Foldrun-Version: 2026-12-17` on the dry run and the deploy to prevent older
+servers from saving the base64 string as text.
 
 The 10 MB limit counts decoded attachment bytes and UTF-8 text bytes.
 The JSON request can be up to 16 MB to allow for base64 and file paths.
@@ -820,7 +833,7 @@ What a platform runs, and what changed. See [Versions and releases](versions).
 
 | Route | Methods | |
 |---|---|---|
-| `/v1/version` | GET | Without a key, a session or the scraper's token (`FOLDRUN_METRICS_TOKEN`) it answers `{ version, api, urls, capabilities }`. `skillAttachments` indicates base64 support and `skillEffort` indicates that the runner fills the skill’s effort after fitting it to the model. With one of them — a key of any role — `{ version, released_at, build, api, capabilities, components: { core, platform, web, docs, infra, cli }, packages: { core, cli }, browsers, browser_versions, urls }`. `urls` is `{ api, app }`: where this install answers programs — keys, the CLI, Claude Code, for the platform and for models (`FOLDRUN_PUBLIC_API_URL`) — and where people sign in (`FOLDRUN_PUBLIC_URL`); either is `null` when the install has no address of its own for it, and then the one it was reached at answers both. `foldrun login` moves a machine's calls to `urls.api`. `version` is `vYYYY.MM.DD.N` (`dev` on an install the deploy did not build); `components` are short commit shas (`cli` is the CLI commit released alongside); `packages.cli` is that CLI's npm version; `api` is the API contract's date version; `browsers` is the engines the runner image was built with (its `/opt/browser/engines.json`, read by the deploy — see [Engines](tools#engines)), `null` when the deploy did not say; `browser_versions` is their versions where the manifest has a dotted one (`{ chromium: "153.0.8010.12", chrome: "154.0.8037.58", lightpanda: "0.4.1" }`), which `foldrun check` compares with a pinned `user_agent`, `null` when none. `urls.gateway` is where a key's model calls go (`ANTHROPIC_BASE_URL`) for this caller. To a caller in Iran, where the country's filter freezes big connections to little-known names, `urls.api` and `urls.gateway` are the API's front there, `urls.fronts` lists every front (exact `https` origins), and `notice` is the operator's notice `{ id, message, action, command, expires }` — see [Notices](#notices). `Cache-Control: no-store` |
+| `/v1/version` | GET | Without a key, a session or the scraper's token (`FOLDRUN_METRICS_TOKEN`) it answers `{ version, api, urls, capabilities }`. `skillAttachments` hints at base64 support (send `Foldrun-Version: 2026-12-17` on the request itself) and `skillEffort` indicates that the runner fills the skill’s effort after fitting it to the model. With one of them — a key of any role — `{ version, released_at, build, api, capabilities, components: { core, platform, web, docs, infra, cli }, packages: { core, cli }, browsers, browser_versions, urls }`. `urls` is `{ api, app }`: where this install answers programs — keys, the CLI, Claude Code, for the platform and for models (`FOLDRUN_PUBLIC_API_URL`) — and where people sign in (`FOLDRUN_PUBLIC_URL`); either is `null` when the install has no address of its own for it, and then the one it was reached at answers both. `foldrun login` moves a machine's calls to `urls.api`. `version` is `vYYYY.MM.DD.N` (`dev` on an install the deploy did not build); `components` are short commit shas (`cli` is the CLI commit released alongside); `packages.cli` is that CLI's npm version; `api` is the API contract's date version; `browsers` is the engines the runner image was built with (its `/opt/browser/engines.json`, read by the deploy — see [Engines](tools#engines)), `null` when the deploy did not say; `browser_versions` is their versions where the manifest has a dotted one (`{ chromium: "153.0.8010.12", chrome: "154.0.8037.58", lightpanda: "0.4.1" }`), which `foldrun check` compares with a pinned `user_agent`, `null` when none. `urls.gateway` is where a key's model calls go (`ANTHROPIC_BASE_URL`) for this caller. To a caller in Iran, where the country's filter freezes big connections to little-known names, `urls.api` and `urls.gateway` are the API's front there, `urls.fronts` lists every front (exact `https` origins), and `notice` is the operator's notice `{ id, message, action, command, expires }` — see [Notices](#notices). `Cache-Control: no-store` |
 | `/v1/support/enter` | POST | hosted installs only: opens a support view the platform operator started from the operator console. Body `{ ticket }`, the one-minute signed ticket the console minted; accepted only from this app's own page (another `Origin` is `403`). A ticket that has expired or is not valid is `400`; one already used, or for a view that has ended, is `409`. Answers `{ ok: true, next: "/dashboard" }` and sets the support session cookie; a customer session already in the browser is kept aside and comes back when the view ends |
 | `/v1/support/exit` | POST | hosted installs only: ends the support view this browser holds, clears its cookie, puts a kept-aside customer session back, and answers `{ ok: true, next }`, `next` being the account's page in the operator console (or `/dashboard` where the install has none). Body `{ account }` optional, used when the view's cookie has already expired. Recorded in the audit log (`support.ended`) |
 | `/v1/changelog?limit=` | GET | `{ version, api, releases: [{ version, released_at, previous, components, notes }] }`. `api` is the API's own changelog: `{ current, supportMonths, versions: [{ version, changes }], deprecations: [{ route, deprecatedAt, sunsetAt, link }] }` — every version a caller may pin, newest first, with the breaking changes it introduced, and the routes on their way out. `releases` newest first — 10 by default, at most 50. `notes` is `{ features, fixes, docs, other }`, each a list of `{ repo, sha, subject }` grouped from commit subjects, or `null` when the deploy could not read what changed. Needs a key or a session |

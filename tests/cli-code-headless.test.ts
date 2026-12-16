@@ -274,10 +274,14 @@ function modelStream(content: Array<{ type: "text"; text: string } | { type: "to
   return raw(out, "text/event-stream");
 }
 
-async function localPlatform(d: string, actor: Record<string, unknown> = {}, projects: string[] = ["desk"], effort = "") {
+async function localPlatform(d: string, actor: Record<string, unknown> = {}, projects: string[] = ["desk"], effort = "", plan = false) {
   const said: string[] = [];
   let calls = 0;
   const s = await serve({
+    ...(plan ? {
+      "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro" }, allowance: { room: true } }),
+      "GET /v1/account/model": () => ({ foldrunModels: { codeTiers: { default: { id: "moonshot/kimi-k3", provider: "moonshot", model: "kimi-k3" } } } }),
+    } : {}),
     "GET /v1/workspaces": () => ({ workspaces: projects.map((name) => ({ name })) }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
@@ -934,11 +938,18 @@ test("a local /<skill> sends the same effort in the prompt and the model request
   fs.writeFileSync(file, "---\nname: ship\ndescription: Ship.\n---\nShip at ${CLAUDE_EFFORT}.\n");
   const { s } = await localPlatform(d, {}, ["desk"], "effort: >-\n  high\n");
   try {
-    const r = await run(s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "/ship", "--output-format", "json"]);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+    const args = ["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-effort"];
+    const r = await runIn(home, s.url, [...args, "-p", "/ship", "--output-format", "json"]);
     assert.equal(r.code, 0, r.err);
     const request = JSON.parse(s.seen.find((x) => x.url === "/v1/messages")!.body);
     assert.equal(request.output_config.effort, "high");
     assert.match(JSON.stringify(request.messages.at(-1)), /Ship at high\./);
+    const next = await runIn(home, s.url, [...args, "-p", "Continue", "--output-format", "json"]);
+    assert.equal(next.code, 0, next.err);
+    const history = JSON.parse(s.seen.filter((x) => x.url === "/v1/messages").at(-1)!.body).messages;
+    assert.match(JSON.stringify(history), /Ship at high\./);
+    assert.doesNotMatch(JSON.stringify(history), /FOLDRUN_SKILL_EFFORT/);
   } finally {
     s.close();
   }
@@ -956,6 +967,23 @@ test("cloud skill turns defer effort to the runner when it can fit the provider 
     assert.equal(r.code, 0, r.err);
     const { fillSkillEffort } = await import("@foldrun/core/engine-loop");
     assert.match(fillSkillEffort(tasks[0], "kimi-k3", "medium", { ANTHROPIC_BASE_URL: "https://api.moonshot.ai/anthropic" }, false), /Ship at high\./);
+  } finally {
+    s.close();
+  }
+});
+
+test("a plan skill uses the provider behind foldrun/default while keeping the gateway alias", async () => {
+  const d = repo();
+  const file = path.join(d, ".claude/skills/ship/SKILL.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "---\nname: ship\ndescription: Ship.\n---\nShip at ${CLAUDE_EFFORT}.\n");
+  const { s } = await localPlatform(d, {}, ["desk"], "effort: medium\n", true);
+  try {
+    const r = await run(s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "/ship", "--output-format", "json"]);
+    assert.equal(r.code, 0, r.err);
+    const request = JSON.parse(s.seen.find((x) => x.url === "/v1/messages")!.body);
+    assert.equal(request.model, "foldrun/default");
+    assert.match(JSON.stringify(request.messages.at(-1)), /Ship at high\./);
   } finally {
     s.close();
   }

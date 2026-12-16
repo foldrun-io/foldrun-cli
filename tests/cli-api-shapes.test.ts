@@ -13,7 +13,7 @@ import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent,
 
 const envelope = (type: string, message: string, extra: Record<string, unknown> = {}) => ({ type: "error", error: { type, message, ...extra } });
 
-test("the CLI pins the API version that returns agent-local vocabulary", () => {
+test("the CLI pins the API version that carries skill attachments", () => {
   assert.equal(API_VERSION, "2026-12-17");
   assert.ok(OLDEST_API_VERSION < API_VERSION);
 });
