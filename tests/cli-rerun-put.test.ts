@@ -92,7 +92,7 @@ test("storage put sends the bytes to a presigned URL, then records the file", as
   fs.writeFileSync(local, "jpegbytes");
   const bucket = await serve({ "PUT /bucket/obj": () => ({}) });
   const s = await serve({
-    "POST /v1/workspaces/rank-desk/storage/upload-url": () => ({ url: `${bucket.url}/bucket/obj` }),
+    "POST /v1/workspaces/rank-desk/storage/upload-url": () => ({ url: `${bucket.url}/bucket/obj`, uploadId: "attempt-1" }),
     "POST /v1/workspaces/rank-desk/storage": () => ({ ok: true }),
   });
   const r = await at(s.url, "storage", "put", local, "--to", "rank-desk");
@@ -103,6 +103,7 @@ test("storage put sends the bytes to a presigned URL, then records the file", as
   assert.equal(bucket.seen[0].body, "jpegbytes");
   const record = JSON.parse(s.seen.at(-1)!.body);
   assert.equal(record.path, "photo.jpg");
+  assert.equal(record.uploadId, "attempt-1");
   assert.equal(record.size, 9);
   assert.match(record.sha, /^[0-9a-f]{64}$/);
   assert.equal(JSON.parse(s.seen[0].body).sha, record.sha);
