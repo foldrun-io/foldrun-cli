@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [63.0.0] — 2026-12-16
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 59.0.0, a new major. (a77a192)
+
+- fix(check): name skills kept only in coding tools' folders; core 59.0.0 (#788) ([ecebe88](https://github.com/foldrun-io/foldrun-cli/commit/ecebe88))
+
+### deps
+
+- @foldrun/core 59.0.0 ([a77a192](https://github.com/foldrun-io/foldrun-cli/commit/a77a192))
+
 ## [62.0.0] — 2026-12-16
 
 ### Breaking changes
