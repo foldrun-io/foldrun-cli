@@ -937,6 +937,19 @@ being asked. Past it the gate is **rejected** and the run fails, which is
 the only safe way for a clock to answer a question a person was asked.
 Unset, a gate waits indefinitely, which remains the default.
 
+**One answer per gate.** Each time an agent stops at a gate, that opening
+gets an id of its own (`gate.id` on the agent in the run, `sg-` and 16
+hex characters; `foldrun approvals` prints it). The first answer to it
+wins, whoever gives it: a person on the dashboard, the CLI, the API, an
+emailed link, or the `approve_within:` clock. A second answer to the same
+opening is refused with `409` ("already answered — approved by …") and
+changes nothing, so an approval never undoes a rejection or an expiry that
+came first. Name the opening (`foldrun approve <run> --gate sg-…`, or
+`gate` on `POST …/approve`) and the answer reaches only it: if the agent
+has stopped at the gate again since (a loop, a rerun of the group), the old
+id decides nothing. The dashboard and the CLI name it for you. A `wait:
+event` has no gate id; its event or a person releases it as before.
+
 ### Cost and overlap
 
 #### A run's budget

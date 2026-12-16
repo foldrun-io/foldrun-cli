@@ -701,3 +701,56 @@ test("a refusal that is not 'no longer waiting' (a hook's veto, 403) stops there
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 1, "stopped after the veto");
   assert.match(r.out, /not sent: step 3/);
 });
+
+// FOL-793: a gate's opening has an id; the CLI names it, so the decision
+// reaches the opening it showed and never one that opened since.
+const gatedRun = {
+  ...waitingRun,
+  steps: [
+    ...waitingRun.steps.slice(0, 2),
+    { ...waitingRun.steps[2], gate: { id: "sg-00000000000000a1", kind: "step", openedAt: "2026-09-16T01:05:00.000Z" } },
+  ],
+};
+
+test("a gate with an id is decided by that id; --gate sg-… names it; a stale id is refused before anything is sent", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => WORKSPACES,
+    "/v1/workspaces/blog-desk/runs/run-aaa": () => gatedRun,
+    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [2] }),
+  });
+  let plain, named, stale, mixed;
+  try {
+    plain = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes");
+    named = await at(s.url, "reject", "run-aaa", "--to", "blog-desk", "--gate", "sg-00000000000000a1");
+    stale = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--gate", "sg-00000000000000b2");
+    mixed = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--gate", "sg-00000000000000a1", "--at", "3");
+  } finally {
+    s.close();
+  }
+  assert.equal(plain.code, 0, plain.out);
+  assert.equal(named.code, 0, named.out);
+  const posts = s.seen.filter((x) => x.method === "POST").map((x) => JSON.parse(x.body));
+  assert.deepEqual(posts, [
+    { decision: "approve", gate: "sg-00000000000000a1", step: 2 },
+    { decision: "reject", gate: "sg-00000000000000a1", step: 2 },
+  ]);
+  assert.notEqual(stale.code, 0);
+  assert.match(stale.out, /no agent of run-aaa is waiting under gate sg-00000000000000b2/);
+  assert.notEqual(mixed.code, 0);
+  assert.match(mixed.out, /--gate sg-… names one opening/);
+});
+
+test("approvals shows a gate's id", async () => {
+  const s = await serve({
+    "/v1/approvals": () => ({ approvals: [{ ...gate, gate: "sg-00000000000000a1" }], questions: [] }),
+    "/v1/workspaces/blog-desk/runs/run-aaa": () => gatedRun,
+  });
+  let r;
+  try {
+    r = await at(s.url, "approvals");
+  } finally {
+    s.close();
+  }
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /gate sg-00000000000000a1/);
+});
