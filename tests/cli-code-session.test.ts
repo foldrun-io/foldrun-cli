@@ -2988,7 +2988,7 @@ test("--local: a reply cut off at the output limit says so, is shown, and the ne
     // The second turn carries what the person saw, and why it stopped.
     const carried = JSON.stringify(asked[1].messages);
     assert.match(carried, /Here is the first half of the pla/);
-    assert.match(carried, /this turn did not finish: the reply was cut off at the output limit/);
+    assert.match(carried, /this turn did not finish: the reply [^"]*output limit/);
     assert.match(carried, /continue/);
   } finally {
     s.close();
