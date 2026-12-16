@@ -276,9 +276,10 @@ project's, and `foldrun source cat state/<file> --to <project>` reads one.
 
 A deploy — `foldrun deploy` — replaces the source tree: agents, flows, tools, skills, evals, knowledge,
 `AGENTS.md`. It **never** touches `runs/`, `state/`, `secrets.json`, or any
-memory an agent wrote that your deploy does not mention. Those belong to the
-platform, not to your source, and a deploy that reverted what an agent learned would
-make every run a little dumber.
+Markdown note under the project's or an agent's own `memory/` that the
+deploy omits, including nested notes such as `agents/writer/memory/a/b.md`.
+A skill named `memory` or `state` is ordinary source. Removing it from your
+project removes it on the next deploy.
 
 The agent engine's own files are not project content either. Each agent
 runs in a sandbox on the Claude Agent SDK — the engine, whichever model

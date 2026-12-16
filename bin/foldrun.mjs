@@ -508,6 +508,7 @@ const HELP = `foldrun — agents are just folders
   foldrun workspaces demo   make the demo pipeline project on the platform — "Try the demo pipeline"
   foldrun workspaces use <name>  the project your commands use when they name none (no --to, no project folder) — checked on the platform, kept on this sign-in; no name shows it, --clear forgets it
   foldrun library           the account's shared library on the platform: ls [skills|tools|hooks|scripts|knowledge|memory], cat <kind>/<path>, put <kind>/<path> (--file, else stdin), rm <kind>/<path> (asks)
+  foldrun library skills ls | put <folder> | info <id> [version] | versions <id> | publish <id> <folder> | rm <id> [version]  Skills API on the key's project (--to <project>) or --team; ls/versions take --page and --limit, ls takes --source, put takes --title, uploads take --once <key>, rm asks (--yes); --json prints the API response
   foldrun library new <kind>/<name>  a new one from the platform's template, as the Library page's New (--template <transport or gallery entry>, --language)
   foldrun find <words>      search the account as the dashboard's ⌘K does: projects, agents, flows, tools, skills, knowledge, memory, runs (--json)
   foldrun invoke <flow>     start a flow on a running platform (--to <workspace>; --once <key> so a retry never starts a second run; --tag <t> repeatable)

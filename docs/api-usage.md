@@ -31,7 +31,9 @@ Every response says which version answered it, in `Foldrun-Version`.
 
 - **No header**: for an API key, your account's pin (**API keys → API**, or
   `PATCH /v1/account/api {"version": "2026-10-01"}`), and with no pin, the
-  current version. The dashboard always uses the current version: it ships
+  current version. For compatibility, unversioned source, skills library
+  and gallery reads and replacement deploys use the pre-attachment contract.
+  The dashboard always uses the current version: it ships
   with the platform, so a pin never applies to it.
 - **An unknown version** — a typo, a date that was never released, one
   retired after its support window — is a `400`, not a silent fallback to
@@ -50,16 +52,17 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
+| `2026-12-18` | [Skill attachments](api#deploy) travel as base64. Earlier pins omit them from source, library and gallery listings, refuse individual attachment reads with `400`, and keep omitted attachments on deploy. Encoded writes require an explicit version of `2026-12-18` or later. Older clients must update to deploy attachment paths. |
 | `2026-12-17` | Workspace vocabulary returns each agent’s private scripts and skills in `agentLocal`. Earlier pins keep those names in the top-level `scripts` and `skills` arrays. |
 | `2026-12-16` | [HTTP 402 credit errors](api#errors) carry the balance needed, current balances and the billing link. Earlier pins on run routes keep the previous codes. |
 | `2026-12-14` | No "step" in the API: a number in the flow is `at`, an agent's name `agent`. A run's `steps` are `agents` (`GET …/runs`, `…/runs/<id>`, its stream, every start and `?wait` answer), and so are a flow's parsed lines (`GET …/<workspace>`, `…/flows`, `PATCH …/flows/<flow>`); an index `step` is `at` (approvals and questions, message, compare, compute's `waiting`, insights' evidence, hooks' `recent`, `rerunOf`; approve, the approve link and events answer `at` in place of `steps`); counts named `steps` are `agents` (schedule, compute's `inUse`, usage `bySize`, budget gates) or `ran` on a row that is one agent (observe, insights); compute's `stepVcpu`, `stepMemGiB`, `stepDiskGiB`, `stepDefault` are `agentVcpu`, `agentMemGiB`, `agentDiskGiB`, `agentDefault`. Usage buckets count `agents` (`totals`, each project, its `byFlow` and `byAgent`). Requests take `at` (and `agent` on message) and still read `step`; an `at` and `step` that disagree are a `400`, and so is a null `at` beside a `step`. Approve with nothing named decides the one agent waiting, and with several is a `400` listing them unless the body says `all: true`. An agent that took a kept answer (`reuse: true`) says where from as `reusedFrom: { run, at, time }`. A caller pinned earlier gets the old names (`reusedFrom: { run, step, at }`), and the old approve. |
 | `2026-11-30` | The old platform plans are gone: `GET /v1/pricing` and `GET /v1/account/usage/rates` (its `catalogue`) no longer carry `plans`, and `GET /v1/billing/wallet` no longer carries `dunning`. A caller pinned earlier gets `plans: []` and `dunning: { "status": "none" }`. The routes `/v1/billing/plans` and `/v1/billing/subscribe` are removed. |
 | `2026-11-22` | One API, as Anthropic's: every refusal is Anthropic's error body, `{ "type": "error", "error": { "type", "message" } }`, with a `code` and figures inside `error` — the body `/v1` answers with. The key may be sent as `x-api-key` as well as `Authorization: Bearer` (that part breaks nothing). A caller pinned earlier, and a browser, keep `{ "error": "..." }`. |
 | `2026-10-26` | `GET /v1/account/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
-| `2026-10-01` | The first dated version. CLIs released before 16 Dec 2026 send it. Subsequent CLIs pinned `2026-12-14` and then `2026-12-16`. |
+| `2026-10-01` | The first dated version. CLIs released before 16 Dec 2026 send it. Subsequent CLIs pinned `2026-12-14`, `2026-12-16` and then `2026-12-17`. |
 
-The CLI now sends `2026-12-17`. If an older platform refuses that pin, the
-CLI retries with the newest version both support, back to `2026-10-01`.
+The CLI now sends `2026-12-18`. If an older platform refuses that pin, the
+CLI retries with the newest version both support, back to `2026-10-01`. Attachment requests are never retried on an older version: they stay on `2026-12-18`.
 When there is no common version, the command exits with status 1:
 a platform older than the CLI names the CLI released with it
 (`npm i -g foldrun@<that version>`); a platform that has retired the CLI's
@@ -207,7 +210,7 @@ body whatever version is sent.
 | 403 | `permission_error` | your role or scope does not cover this |
 | 404 | `not_found_error` | no such thing |
 | 409 | `invalid_request_error` | conflict — a run already live (`overlap: skip`), a file changed under `ifMatch`, an idempotent request still in flight, or the account already has its most runs waiting for their turn (`code: "waiting_cap"`, with `limit` and `waiting` — [how many runs may wait](budgets-and-billing#how-many-runs-may-wait); a webhook or inbound email gets this as a `503` with `Retry-After`) |
-| 413 | `request_too_large` | body over 10 MB |
+| 413 | `request_too_large` | body over 10 MB, or a deploy over 10 MB decoded or 16 MB as JSON |
 | 422 | `invalid_request_error` | a refusal to read: a deploy with issues, an Idempotency-Key reused with a different body |
 | 429 | `rate_limit_error` | rate limited — wait `Retry-After`; or, with `code: "busy_account"`, the account already has its limit of deploys, run starts or uploads in progress ([busy at the door](#busy-at-the-door)) |
 | 503 | `api_error` | with `code: "busy_install"`, the whole install is at its cap for deploys, run starts and uploads ([busy at the door](#busy-at-the-door)); wait `Retry-After` |
