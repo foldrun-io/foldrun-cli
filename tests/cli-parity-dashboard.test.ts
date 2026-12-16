@@ -101,6 +101,10 @@ test("flow set refuses what the editor would silently drop, and unknown keys", (
   const bad = run(root, ["flow", "set", "publish", "--at", "2", "wibble=1"]);
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /"wibble" is not an option of an agent line — .*reuse, approve, optional, instruction/);
+  assert.doesNotMatch(bad.stderr, /max_output_tokens/);
+  const removed = run(root, ["flow", "set", "publish", "--at", "2", "max_output_tokens=16000"]);
+  assert.equal(removed.status, 1);
+  assert.match(removed.stderr, /"max_output_tokens" is not an option of an agent line/);
   const legacy = run(root, ["flow", "set", "publish", "--at", "2", "onfail=editor"]);
   assert.equal(legacy.status, 1);
   assert.match(legacy.stderr, /spelled on-fail/);
@@ -911,20 +915,6 @@ test("identity: the issuer and subject to trust; secrets set --kind identity sto
   assert.deepEqual(writes(s).filter((w) => w.url === "/v1/secrets").map((w) => w.body), [{ name: "AWS_ID", identity: { audience: "sts.amazonaws.com" }, workspace: "desk" }]);
 });
 
-test("flow set writes max_output_tokens as the step editor does, and refuses what is not a number of tokens (3 Nov 2026)", () => {
-  const { root, ws } = desk();
-  const r = run(root, ["flow", "set", "publish", "--at", "writer", "max_output_tokens=16000"]);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(flowOf(ws), applied(FLOW, [{ op: "options", step: 1, set: { max_output_tokens: "16000" } }]));
-  assert.match(flowOf(ws), /max_output_tokens: 16000/);
-  const bad = run(root, ["flow", "set", "publish", "--at", "writer", "max_output_tokens=lots"]);
-  assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /not a number of tokens, 1 to 1048576/);
-  const cleared = run(root, ["flow", "set", "publish", "--at", "writer", "max_output_tokens="]);
-  assert.equal(cleared.status, 0, cleared.stderr);
-  assert.doesNotMatch(flowOf(ws), /max_output_tokens/);
-});
-
 test("secrets set --kind client-cert --site binds it as it is stored, as the Connections form does", async () => {
   const s = await serve({ "PUT /v1/secrets": () => ({ ok: true }) });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-kind-sites-"));
@@ -968,7 +958,7 @@ test("flow set writes every rule the flow page writes, as its edits do, and clea
       "writer#2",
       {
         verify: "judge: cites a source", retry: "2", "on-fail": "checker", when: "READY", loop: "2", until: "APPROVED", delegate: "editor",
-        preview: "draft/*.md", ask: "Which angle?", wait: "30m", timeout: "900", max_turns: "20", max_output_tokens: "16000",
+        preview: "draft/*.md", ask: "Which angle?", wait: "30m", timeout: "900", max_turns: "20",
         limits: "{web.search: 10}", model: "opus", effort: "high", output: "json", schema: '{"type":"object"}', inputs: "workspace/storage/a.md", context: "inputs",
       },
       { optional: true, approve: true },

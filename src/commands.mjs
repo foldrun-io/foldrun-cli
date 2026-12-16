@@ -526,7 +526,6 @@ const KEY_NOTES = {
     ["description", "one line; what this role is for"],
     ["model", "haiku | sonnet | opus | fable (each the latest), opus-5.5 to pin, or a model id"],
     ["effort", "low | high — how hard to think about it"],
-    ["max_output_tokens", "the longest one reply may be, in tokens"],
     ["tools", "the one grant list: built-ins and your own tools/"],
   ],
   flows: [
@@ -38804,6 +38803,11 @@ async function flowEditCmd(flags, layout, { flow, what, label, compute, bodies }
   return 0;
 }
 
+async function flowRuleKeys() {
+  const { RULE_OPTION_KEYS } = await patterns();
+  return [...RULE_OPTION_KEYS.filter((k) => k !== "approve"), "approve", "optional", "instruction"];
+}
+
 /**
  * key=value pairs, as `flow set` and `flow add` take them, read into the
  * edits the flow page's rules panel sends (core's PatternEdit), in its order:
@@ -38815,9 +38819,8 @@ async function flowEditCmd(flags, layout, { flow, what, label, compute, bodies }
  * the spelling to use instead.
  */
 async function ruleEdits(pairs, usage) {
-  const { RULE_OPTION_KEYS } = await patterns();
+  const KEYS = await flowRuleKeys();
   const { resolveEffort, EFFORT_LEVELS, parseDuration } = await core();
-  const KEYS = [...RULE_OPTION_KEYS.filter((k) => k !== "approve"), "approve", "optional", "instruction"];
   const COUNTS = { retry: [0, 5, "extra attempts"], loop: [1, 5, "extra cycles"], max: [1, 20, "items"] };
   const flag = (key, value) => {
     if (value === "" || value === "false" || value === "no" || value === "0") return false;
@@ -38849,7 +38852,6 @@ async function ruleEdits(pairs, usage) {
     if (key === "onfail") throw new Error("onfail is spelled on-fail");
     if (!KEYS.includes(key)) throw new Error(`"${key}" is not an option of an agent line — ${KEYS.join(", ")}`);
     if (key === "effort" && value && !resolveEffort(value)) throw new Error(`effort=${value} is not an effort — ${EFFORT_LEVELS.join(", ")} (or effort= to clear it)`);
-    if (key === "max_output_tokens" && value && !(/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1048576)) throw new Error(`max_output_tokens=${value} is not a number of tokens, 1 to 1048576 (or max_output_tokens= to clear it)`);
     if (key === "timeout" && value && !/^[1-9]\d*$/.test(value)) {
       const secs = parseDuration(value);
       throw new Error(`timeout=${value}: flow set writes a whole number of seconds — ${secs ? `timeout=${secs}` : "e.g. timeout=900 for 15 minutes"} (or timeout= to clear it)`);
@@ -38883,8 +38885,7 @@ async function ruleEdits(pairs, usage) {
 async function flowSetCmd(positional, flags, layout) {
   const flow = positional[1];
   const pairs = positional.slice(2);
-  const { RULE_OPTION_KEYS } = await patterns();
-  const usage = `\`foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …\` — keys: ${RULE_OPTION_KEYS.filter((k) => k !== "approve").join(", ")}, approve, optional, instruction (key= clears)`;
+  const usage = `\`foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …\` — keys: ${(await flowRuleKeys()).join(", ")} (key= clears)`;
   if (!flow || !pairs.length) throw new Error(usage);
   const rules = await ruleEdits(pairs, usage);
   const { applyPatternEdit } = await patterns();

@@ -455,14 +455,12 @@ come from the same list (agents, AGENTS.md, flows and the rules on their lines,
 tools, skills, evals and hooks, library copies included), so what the editor
 suggests and what `check` and the flow parser accept cannot drift apart.
 
-### config/output-fitted
+### config/removed-field
 
-*warn, online only.* A `max_output_tokens:` (an agent's, a flow's default
-or one flow line's) above the price list's ceiling for the model that agent runs on
-[foldrun's models](providers#foldruns-models). The agent still runs, with the
-ceiling as its limit, and its log says so. Write a number at or under the
-ceiling, or run the agent on your own key. Checked the way
-[config/effort-fitted](#config-effort-fitted) is.
+*warn.* Delete the `max_output_tokens:` line wherever it appears in agent
+or flow frontmatter or on a flow line. foldrun ignores this field.
+Each reply can use the model's full allowance. If the maximum is unknown,
+the runtime's default applies.
 
 ### config/cron-never-fires
 
