@@ -9,8 +9,11 @@
 //     when that is newer (bin/foldrun.mjs, in the same process). Nothing a
 //     running command has loaded is replaced, and a download cut off leaves
 //     only a temporary folder.
-//   - The next start says so in one line. A new MAJOR may break what worked:
-//     it is only announced; `foldrun update` takes it.
+//   - The next start says so in one line. A new MAJOR is taken the same way
+//     (owner, 16 Dec 2026: every person gets every release on their own,
+//     not only those who run `foldrun update`); until then a major was only
+//     announced. It is made active only once it starts here (its --version,
+//     the load probe), so one that needs a newer Node is never switched to.
 //   - The active version and the one before stay. Any other replaced
 //     version is kept only while something runs on it (FOL-542): each
 //     process started from a staged version — a command, the background
@@ -303,10 +306,14 @@ export function runsOnBun(bin) {
 /**
  * What an update check says when the active version does not run on Bun (checkAndUpdate's `staged`): neither the
  * staged nor npm's latest is compared with what runs here.
- * @param {{ running?: string, staged?: string, latest?: string }} r
+ * @param {{ running?: string, staged?: string, latest?: string, needsNode?: string, fix?: string }} r
  */
 export const notOnBun = (r) =>
-  `foldrun ${r.running} runs here; ${r.staged} is staged but does not run on Bun (npm's latest: ${r.latest}) — ${bunInstall(String(r.running))}`;
+  r.needsNode === UNREADABLE || (r.needsNode && !readsNode(r.needsNode))
+    ? `foldrun ${r.running} runs here; ${r.staged} is staged but ${r.needsNode === UNREADABLE ? "its package.json could not be read" : `asks for Node ${r.needsNode}, a range this foldrun does not read`} — ${r.fix ?? "npm i -g foldrun@latest installs it by hand"}`
+    : r.needsNode
+    ? `foldrun ${r.running} runs here; ${r.staged} is staged but ${NEEDS_NODE} ${r.needsNode} (this computer runs ${process.version}) — switch to a Node that meets it`
+    : `foldrun ${r.running} runs here; ${r.staged} is staged but does not run on Bun (npm's latest: ${r.latest}) — ${bunInstall(String(r.running))}`;
 
 /** stage()'s reason when a release does not say it runs on Bun: the messages then name one that does (bunInstall). */
 export const NOT_ON_BUN = "does not run on Bun";
@@ -314,6 +321,13 @@ export const NOT_ON_BUN = "does not run on Bun";
 /** The way out after a failed update: by hand, or — when the release does not run on Bun — one that does. */
 export const failedFix = (/** @type {string} */ error, /** @type {string} */ running, env = process.env, pkgRoot = PKG_ROOT) => {
   if (String(error).includes(NOT_ON_BUN)) return bunInstall(running);
+  // Never "install it by hand": npm only warns about engines, and would put the release refused in place (Codex).
+  if (String(error).includes(LAUNCHER_RANGE)) {
+    // The way it was installed, so a site's copy keeps its site (Codex r8).
+    const b = bundleInstall(env, pkgRoot);
+    return b ? `the installer at ${new URL(b.source).origin}/install.sh, on a Node that meets it, installs it by hand` : "npm i -g foldrun@latest, on a Node that meets it, installs it by hand";
+  }
+  if (String(error).includes(NEEDS_NODE)) return "switch to a Node that meets it, then foldrun update takes it";
   // A copy the site installed is put right by the site's installer, never npm's (that would replace it, Codex).
   const b = bundleInstall(env, pkgRoot);
   return b ? `the installer at ${new URL(b.source).origin}/install.sh installs it by hand` : "npm i -g foldrun@latest installs it by hand";
@@ -325,8 +339,9 @@ export const bunInstall = (/** @type {string} */ v) => `npm i -g foldrun@${v} (o
 /** Whether the installed copy (the launcher /update restart starts) may be started on this runtime: on Bun, only a release that says it runs there. */
 export const installedRunsHere = (pkgRoot = PKG_ROOT, onBun = Boolean(process.versions.bun)) => !onBun || readJson(path.join(pkgRoot, "package.json")).foldrun?.runsOnBun === true;
 
-/** Whether this runtime hands over to the staged bin `bin`: Node always, Bun only to a release that says it runs there. */
-export const startsHere = (/** @type {string} */ bin, onBun = Boolean(process.versions.bun)) => !onBun || runsOnBun(bin);
+/** Whether this runtime hands over to the staged bin `bin`: Node when it meets the release's engines.node (another
+ *  Node, or Bun, on the same install may have staged it — Codex), Bun only to a release that says it runs there. */
+export const startsHere = (/** @type {string} */ bin, onBun = Boolean(process.versions.bun)) => (onBun ? runsOnBun(bin) : nodeTooOld(bin, false) === null);
 
 /** Whether a process is alive: signal 0 reaches it, or it is someone else's (EPERM). */
 const alive = (/** @type {number} */ pid) => {
@@ -554,7 +569,9 @@ export function skipReason({ env = process.env, tty = Boolean(process.stdout.isT
   if (!tty) return "no terminal";
   if (!npmShaped(pkgRoot)) return "not an npm install";
   const at = Date.parse(state.checkedAt ?? "");
-  if (Number.isFinite(at) && now - at < CHECK_EVERY_MS && now >= at) return "checked today";
+  // A release refused for another Node's sake: this Node looks for itself the same day (Codex r12).
+  const otherNode = state.state === "failed" && typeof state.node === "string" && state.node !== process.version && !process.versions.bun;
+  if (!otherNode && Number.isFinite(at) && now - at < CHECK_EVERY_MS && now >= at) return "checked today";
   return null;
 }
 
@@ -584,13 +601,33 @@ export function announcement(current, env = process.env, pkgRoot = PKG_ROOT) {
   /** @type {string | null} */
   let line = null;
   if (s.state === "updated" && s.to === current) line = `foldrun updated ${s.from} → ${s.to}`;
-  else if (s.state === "failed" && s.to && updateKind(s.to, current)) line = `foldrun ${s.to} is out, but updating to it failed (${String(s.error ?? "").slice(0, 120)}) — foldrun update tries again`;
+  // A refusal for another Node's sake is not said on this one (Codex r8): its next look decides for itself.
+  else if (s.state === "failed" && s.to && updateKind(s.to, current) && (!s.node || s.node === process.version))
+    line = `foldrun ${s.to} is out, but updating to it failed (${String(s.error ?? "").slice(0, 120)}) — ${refusedForNode(String(s.error ?? "")) ? failedFix(String(s.error ?? ""), current, env, pkgRoot) : "foldrun update tries again"}`;
   else if (s.state === "major" && s.to && updateKind(s.to, current) === "notice") line = `foldrun ${s.to} is out — a major version, which may change what worked: foldrun update takes it`;
+  // Another Node on the same install took a release this Node cannot run: say once why this one stays (Codex r4).
+  // A refusal said once per reason: the same release refused again for another reason is said again (Codex r10).
+  const why = s.state === "failed" && refusedForNode(String(s.error ?? "")) ? `-${crypto.createHash("sha256").update(String(s.error)).digest("hex").slice(0, 8)}` : "";
+  let key = `said-${String(s.state)}-${String(s.to).replace(/[^0-9A-Za-z.-]/g, "")}${why}`;
+  if (!line && !process.versions.bun && !off(env)) {
+    const a = readJson(activeFile(env, pkgRoot));
+    const v = String(a.version ?? "");
+    if (a.for === copyId(pkgRoot) && VERSION.test(v) && updateKind(v, current)) {
+      const want = nodeTooOld(path.join(versionsDir(env, pkgRoot), v, "node_modules", "foldrun", "bin", "foldrun.mjs"), false);
+      if (want) {
+        line =
+          want === UNREADABLE || !readsNode(want)
+            ? `foldrun ${v} is installed but ${want === UNREADABLE ? "its package.json could not be read" : `asks for Node ${want}, a range this foldrun does not read`}, so ${current} runs — ${failedFix(want === UNREADABLE ? "" : LAUNCHER_RANGE, current, env, pkgRoot)}`
+            : `foldrun ${v} is installed but ${NEEDS_NODE} ${want}; this computer runs ${process.version}, so ${current} runs — switch to a Node that meets it`;
+        key = `said-node-${v}-${process.version}`.replace(/[^0-9A-Za-z.-]/g, "");
+      }
+    }
+  }
   if (!line) return null;
   try {
     const dir = installDir(env, pkgRoot);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(dir, `said-${String(s.state)}-${String(s.to).replace(/[^0-9A-Za-z.-]/g, "")}`), "", { flag: "wx", mode: 0o600 });
+    fs.writeFileSync(path.join(dir, key), "", { flag: "wx", mode: 0o600 });
   } catch {
     return null;
   }
@@ -736,6 +773,76 @@ console.log("loaded");
  * and the replaced ones `eligible` keeps. Returns null, or why it failed.
  * @param {string} version
  */
+/**
+ * Whether Node `running` meets a release's `engines.node` (owner, 16 Dec
+ * 2026: majors install themselves now, and npm only warns about engines).
+ * Read strictly, fail closed (Codex r2–r7): no range, or `>=X[.Y[.Z]]` —
+ * the only form foldrun writes — joined by `||`. Anything else, and a
+ * pre-release Node, is not known to fit, so the release is not switched
+ * to: the copy that runs now goes on running.
+ * @param {unknown} range @param {string} running
+ */
+export function nodeFits(range, running = process.versions.node) {
+  const r = String(range ?? "").trim();
+  if (!r) return true;
+  const run = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(running));
+  if (!run) return false;
+  const have = [Number(run[1]), Number(run[2]), Number(run[3])];
+  let any = false;
+  for (const alt of r.split("||")) {
+    const m = /^>=\s*(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?(?:\.(0|[1-9]\d*))?$/.exec(alt.trim());
+    if (!m) return false;
+    const want = [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)];
+    let c = 0;
+    for (let i = 0; i < 3 && c === 0; i++) if (have[i] !== want[i]) c = have[i] > want[i] ? 1 : -1;
+    if (c >= 0) any = true;
+  }
+  return any;
+}
+
+/** The Node a staged bin's release asks for, when this Node does not meet it (null: it does, or on Bun). @param {string} bin */
+export function nodeTooOld(bin, onBun = Boolean(process.versions.bun)) {
+  if (onBun) return null;
+  /** @type {any} */
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(bin), "..", "package.json"), "utf8"));
+  } catch {
+    pkg = null;
+  }
+  // A release whose package.json cannot be read is not known to fit: the copy npm installed runs (Codex r5).
+  if (!pkg || typeof pkg !== "object") return UNREADABLE;
+  const range = pkg.engines?.node;
+  return nodeFits(range) ? null : String(range).slice(0, 40);
+}
+
+/** nodeTooOld's answer when a release's package.json cannot be read: not a Node mismatch, never cached as one. */
+export const UNREADABLE = "(its package.json could not be read)";
+
+/** Whether nodeFits reads a range at all (none, or >=X[.Y[.Z]] joined by ||). @param {unknown} range */
+export function readsNode(range) {
+  const r = String(range ?? "").trim();
+  return !r || r.split("||").every((a) => /^>=\s*(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?(?:\.(0|[1-9]\d*))?$/.test(a.trim()));
+}
+
+/** A Node range in one spelling, so >=22 and >=22.0.0 are the same (Codex r9); one not read stays as written. @param {unknown} range */
+export function sameNode(range) {
+  const r = String(range ?? "").trim();
+  if (!r) return "";
+  const alts = r.split("||").map((a) => /^>=\s*(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?(?:\.(0|[1-9]\d*))?$/.exec(a.trim()));
+  if (alts.some((m) => !m)) return r;
+  return alts.map((m) => `>=${Number(m?.[1])}.${Number(m?.[2] ?? 0)}.${Number(m?.[3] ?? 0)}`).sort().join(" || ");
+}
+
+/** Whether an update was refused for its Node range (this Node, or a launcher that cannot check it). @param {string} e */
+const refusedForNode = (e) => e.includes(NEEDS_NODE) || e.includes(LAUNCHER_RANGE);
+
+/** stage()'s mark when the installed launcher cannot check a release's Node range at each start. */
+export const LAUNCHER_RANGE = "an older launcher";
+
+/** stage()'s reason when a release asks for a newer Node: failedFix then says to update Node, never to install it by hand. */
+export const NEEDS_NODE = "needs Node";
+
 export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
   if (!VERSION.test(version)) return "not a version";
   const root = versionsDir(env, pkgRoot);
@@ -760,8 +867,21 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
       fs.rmSync(probe, { force: true });
     }
   };
+  // A release that asks for a newer Node is never made active: npm only warns, and the probes above do not reach
+  // every API a command uses (Codex, 16 Dec 2026). Bun is judged by startsHere instead.
+  const needsNode = (/** @type {string} */ d) => {
+    const want = nodeTooOld(binOf(d));
+    if (want === UNREADABLE) return `${version}'s package.json could not be read`;
+    // A range this reader does not take: no Node of ours fits it, a newer foldrun may read it (Codex r10).
+    if (want && !readsNode(want)) return `${version} asks for Node ${want}, a range this foldrun does not read (${LAUNCHER_RANGE})`;
+    // Behind a launcher with no Node check, another Node alone is not enough: it must be reinstalled too (Codex r11).
+    const old = readJson(path.join(pkgRoot, "package.json")).foldrun?.checksNodeAtHandOver !== true;
+    return want ? `${version} ${NEEDS_NODE} ${want}; this computer runs ${process.version}${old ? ` (${LAUNCHER_RANGE})` : ""}` : null;
+  };
   // On Bun a release that does not say it runs there is neither run nor made active (Codex): its code stays unloaded.
   if (fs.existsSync(final)) {
+    const old = needsNode(final);
+    if (old) return old;
     if (!startsHere(binOf(final))) return `${version} ${NOT_ON_BUN}`;
     if (!says(final)) return `${version} is on disk but does not answer as foldrun ${version}`;
   } else {
@@ -788,12 +908,26 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
       }
       const got = npm(["install", "--prefix", tmp, "--ignore-scripts", "--no-save", "--no-package-lock", ...(b ? ["--offline"] : []), spec], 5 * 60_000, env);
       if (!got.ok) return got.err || "npm install failed";
+      const old = needsNode(tmp);
+      if (old) return old;
       if (!startsHere(binOf(tmp))) return `${version} ${NOT_ON_BUN}`;
       if (!says(tmp)) return `the installed copy does not answer as foldrun ${version}`;
       fs.renameSync(tmp, final);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
       if (downloaded) fs.rmSync(downloaded, { force: true });
+    }
+  }
+  // The launcher npm installed hands over at every start; one from before the
+  // Node check does so on any Node. A release asking for another Node than it
+  // does is then not made active: a start on an older Node would run it
+  // (Codex). foldrun has asked for the same Node all along, so this only
+  // holds back a release that changes it, until the launcher is reinstalled.
+  {
+    const launcher = readJson(path.join(pkgRoot, "package.json"));
+    const want = readJson(path.join(final, "node_modules", "foldrun", "package.json")).engines?.node;
+    if (launcher.foldrun?.checksNodeAtHandOver !== true && sameNode(want) !== sameNode(launcher.engines?.node)) {
+      return `${version} asks for Node ${String(want ?? "any").slice(0, 40)}, another range than the installed foldrun's, which cannot check it at each start (${LAUNCHER_RANGE})`;
     }
   }
   const was = readJson(activeFile(env, pkgRoot));
@@ -823,13 +957,13 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
  * Only the global copy may stage (the caller checks: isGlobalInstall).
  * The versions it replaced are deleted after the lock is given back, by `sweep` (a detached child by
  * default; the background child deletes them itself).
- * @param {{ current: string, install?: boolean, major?: boolean, env?: NodeJS.ProcessEnv, pkgRoot?: string, sweep?: (root: string, env: NodeJS.ProcessEnv) => void, onBun?: boolean }} o
+ * @param {{ current: string, install?: boolean, major?: boolean, background?: boolean, env?: NodeJS.ProcessEnv, pkgRoot?: string, sweep?: (root: string, env: NodeJS.ProcessEnv) => void, onBun?: boolean }} o
  */
-export function checkAndUpdate({ current, install = true, major = false, env = process.env, pkgRoot = PKG_ROOT, sweep = startSweep, onBun = Boolean(process.versions.bun) }) {
+export function checkAndUpdate({ current, install = true, major = false, background = false, env = process.env, pkgRoot = PKG_ROOT, sweep = startSweep, onBun = Boolean(process.versions.bun) }) {
   const release = takeLock(env, pkgRoot);
   if (!release) return { did: "busy" };
   try {
-    return checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun });
+    return checkAndUpdateLocked({ current, install, major, background, env, pkgRoot, onBun });
   } finally {
     release();
     try {
@@ -839,8 +973,14 @@ export function checkAndUpdate({ current, install = true, major = false, env = p
   }
 }
 
-/** checkAndUpdate, its lock held. @param {{ current: string, install: boolean, major: boolean, env: NodeJS.ProcessEnv, pkgRoot: string, onBun: boolean }} o */
-function checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun }) {
+/** The daily background look: every newer release, a new major included
+ *  (owner, 16 Dec 2026). @param {string} current */
+export function backgroundCheck(current, env = process.env, pkgRoot = PKG_ROOT, sweep = sweepTrash) {
+  return checkAndUpdate({ current, major: true, background: true, env, pkgRoot, sweep });
+}
+
+/** checkAndUpdate, its lock held. @param {{ current: string, install: boolean, major: boolean, background: boolean, env: NodeJS.ProcessEnv, pkgRoot: string, onBun: boolean }} o */
+function checkAndUpdateLocked({ current, install, major, background, env, pkgRoot, onBun }) {
   {
     const now = new Date().toISOString();
     const prev = readState(env, pkgRoot);
@@ -865,7 +1005,9 @@ function checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun }) 
     const running = base === current || startsHere(path.join(versionsDir(env, pkgRoot), base, "node_modules", "foldrun", "bin", "foldrun.mjs"), onBun) ? base : current;
     const kind = updateKind(latest, base);
     // `staged`: the active version, when it is not what runs here (Bun) — the messages say so (notOnBun).
-    const staged = running !== base ? { staged: base } : {};
+    const stagedBin = path.join(versionsDir(env, pkgRoot), base, "node_modules", "foldrun", "bin", "foldrun.mjs");
+    const tooOld = running !== base && !onBun ? nodeTooOld(stagedBin, false) : null;
+    const staged = running !== base ? { staged: base, ...(tooOld ? { needsNode: tooOld, fix: failedFix(tooOld === UNREADABLE ? "" : LAUNCHER_RANGE, running, env, pkgRoot) } : {}) } : {};
     if (!install) return kind ? { did: "available", latest, major: kind === "notice" } : { did: "current", latest, running, ...staged };
     if (!kind) {
       save({ ...prev, checkedAt: now, latest });
@@ -875,9 +1017,19 @@ function checkAndUpdateLocked({ current, install, major, env, pkgRoot, onBun }) 
       save({ checkedAt: now, latest, state: "major", from: base, to: latest });
       return { did: "major", latest };
     }
+    // A release refused for its Node is not fetched again every day on the same Node (Codex r5): a new release,
+    // or another Node, tries again. It was said once already.
+    // Keyed by the launcher too: one reinstalled (with the Node check) is asked again (Codex r8).
+    const lp = readJson(path.join(pkgRoot, "package.json"));
+    const launcher = `${String(lp.version ?? "")}/${lp.foldrun?.checksNodeAtHandOver === true}`;
+    // Only the daily look skips it; `foldrun update` always tries again (Codex r9).
+    if (background && !onBun && prev.state === "failed" && prev.to === latest && prev.node === process.version && prev.launcher === launcher && refusedForNode(String(prev.error ?? ""))) {
+      save({ ...prev, checkedAt: now, latest });
+      return { did: "failed", latest, error: String(prev.error) };
+    }
     const failed = stage(latest, env, pkgRoot);
     if (failed) {
-      save({ checkedAt: now, latest, state: "failed", from: base, to: latest, error: failed });
+      save({ checkedAt: now, latest, state: "failed", from: base, to: latest, error: failed, ...(!onBun && refusedForNode(failed) ? { node: process.version, launcher } : {}) });
       return { did: "failed", latest, error: failed };
     }
     save({ checkedAt: now, latest, state: "updated", from: base, to: latest, at: now });
@@ -989,7 +1141,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try {
     holdOwnVersion();
     if (npmShaped(PKG_ROOT)) sweepTrash(versionsDir());
-    if (isGlobalInstall()) checkAndUpdate({ current: String(process.argv[3] ?? ""), sweep: sweepTrash });
+    if (isGlobalInstall()) backgroundCheck(String(process.argv[3] ?? ""));
   } catch {}
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]) && process.argv[2] === "--background-sweep") {

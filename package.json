@@ -13,7 +13,8 @@
   },
   "foldrun": {
     "registersRunning": true,
-    "runsOnBun": true
+    "runsOnBun": true,
+    "checksNodeAtHandOver": true
   },
   "dependencies": {
     "@foldrun/core": "59.0.0",

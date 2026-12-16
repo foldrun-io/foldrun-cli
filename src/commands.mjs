@@ -33227,7 +33227,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         }
         const a = autoUpdateSetting();
         say(arg === "on"
-          ? `auto-update on — foldrun looks for a newer release once a day and installs patches and features itself${a.on ? "" : " (but FOLDRUN_NO_AUTO_UPDATE is set in this shell, and it wins)"}`
+          ? `auto-update on — foldrun looks for a newer release once a day and installs every new release itself, a new major included${a.on ? "" : " (but FOLDRUN_NO_AUTO_UPDATE is set in this shell, and it wins)"}`
           : "auto-update off — nothing installs by itself; /update now takes the latest when you want it");
         continue;
       }

@@ -378,7 +378,7 @@ export function commandMenu(name, st) {
           { v: "/update now", name: st.update ? `Update to ${st.update}` : "Update to the latest", note: "a new major too — then this conversation starts again on it" },
           { v: "/update check", name: "Check for a new release", note: "only asks npm; nothing is installed" },
           st.auto === false
-            ? { v: "/update auto on", name: "Turn auto-update on", note: "now off · once a day, patches and features install themselves" }
+            ? { v: "/update auto on", name: "Turn auto-update on", note: "now off · once a day, every new release installs itself, a new major too" }
             : { v: "/update auto off", name: "Turn auto-update off", note: "now on · nothing installs by itself; /update now when you want it" },
           { v: "/update restart", name: "Start again", note: "the same conversation, on the foldrun installed now" },
         ],

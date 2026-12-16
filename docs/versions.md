@@ -174,8 +174,12 @@ A CLI installed with `npm i -g foldrun` updates itself:
   foldrun on this computer; `--auto on` starts them again. A version you took
   with `foldrun update` or `/update now` still runs. `FOLDRUN_NO_AUTO_UPDATE=1`
   turns off everything, the hand-over to a newer copy included, for one shell.
-- A newer **major** release can change what worked, so it is only
-  announced, at most once, with the command that takes it.
+- A newer **major** release is taken the same way as a minor or a patch,
+  so everyone runs the latest release without doing anything. It is
+  switched to only once it starts on this computer (a major that needs a
+  newer Node, say, is never switched to, and the next start says why). A
+  major can change what worked: `foldrun update --auto off` keeps the
+  version you have until you take one with `foldrun update`.
 - A failed install is announced at most once, and you keep the version you
   had.
 - The version before the current one stays on disk. Any other replaced
