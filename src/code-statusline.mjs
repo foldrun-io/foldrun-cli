@@ -154,7 +154,7 @@ export function boxLayout(o) {
  * "1,240 credits left". Without the wallet (a project-scoped member is not shown it, an older platform): "plan Pro · credit
  * 7% used", else "plan Pro · month 42% used", the window nearest its limit. Null when the platform said nothing.
  * @param {any} u
- * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, paygOff?: unknown, walletOnly?: unknown } | null} [wallet]
+ * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, walletOnly?: unknown } | null} [wallet]
  */
 export function planField(u, wallet = null) {
   const cr = u?.credits && typeof u.credits === "object" ? u.credits : null;
@@ -169,19 +169,13 @@ export function planField(u, wallet = null) {
   const top = creditPct === null ? windows.sort((/** @type {any} */ a, /** @type {any} */ b) => b.usedPct - a.usedPct)[0] : null;
   const total = wallet && typeof wallet.totalUsd === "number" && Number.isFinite(wallet.totalUsd) ? Math.max(0, wallet.totalUsd) : null;
   const rate = wallet && typeof wallet.creditsPerUsd === "number" && wallet.creditsPerUsd > 0 ? wallet.creditsPerUsd : null;
-  // No room left in the plan: said first, so a narrow box never cuts it off (Codex). With pay as you go on, the
-  // wallet may still pay — said as that, not as a stop and not as nothing (Codex).
-  // Whether pay as you go would pay is the platform's answer (`payg`, its limit and the money there), not the switch:
-  // the switch alone says only "plan used up" (Codex).
+  // The server checks both money and monthly room before saying the wallet can pay.
   const payg = wallet && typeof wallet.payg === "boolean" ? wallet.payg : null;
-  const noRoom = cr?.allowance && cr.allowance.room === false ? (payg === true ? "plan used up · pay as you go" : payg === null && cr.allowance.extraUsage === true ? "plan used up" : "plan limit reached") : "";
+  const noRoom = cr?.allowance && cr.allowance.room === false ? (payg === true ? "plan used up · pay as you go" : payg === null ? "plan used up" : "plan limit reached") : "";
   if (total !== null) {
     // Rounded down: never more than there is.
     const left = rate ? `${Math.floor(total * rate + 1e-9).toLocaleString("en-US")} credits left` : `$${total.toFixed(2)} left`;
-    // On the wallet alone with pay as you go off, nothing paid runs: said first (Codex).
-    // The wallet alone with pay as you go off: said. Any other limit there is admission's to say, not the box's (Codex).
-    const off = !name && wallet && wallet.paygOff === true ? "pay as you go off" : "";
-    return [name, off, noRoom, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : ""].filter(Boolean).join(" · ");
+    return [name, noRoom, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : ""].filter(Boolean).join(" · ");
   }
   if (!name && !top && creditPct === null) return null;
   const used = creditPct !== null ? `credit ${pct(creditPct)}% used` : top ? `${top.name} ${pct(top.usedPct)}% used` : "";

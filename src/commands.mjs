@@ -4435,11 +4435,10 @@ export function billingRefusalHint(body) {
     login_key_retired: "sign in again (`foldrun login`) for a new key; it pays as it goes from the wallet",
     login_key_unfunded: "top up (`foldrun billing top-up <usd>`), then sign in again (`foldrun login`) for a new key that pays from the wallet",
     plan_ended: "run it again: the team now pays as it goes from its wallet (`foldrun billing` shows it)",
-    allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing extra-usage on --limit <usd>` to carry on from your balance",
-    extra_usage_cap: "raise it with `koder billing extra-usage on --limit <usd>` (or `--no-limit`), or wait for the period to renew",
+    allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing top-up <usd>` to add credits",
+    extra_usage_cap: "raise it with `koder billing limit <usd>` (or `koder billing limit none`), or wait for the period to renew",
     extra_usage_unfunded: "add credit with `koder billing top-up <usd>`; extra usage is paid from your balance",
-    pay_as_you_go_off: "turn it on with `koder billing pay-as-you-go on` (`--limit <usd>` caps a month), or choose a plan: `koder billing plans`",
-    model_not_in_plan: "choose a model the plan covers, or `koder billing extra-usage on --limit <usd>` to pay for this one from your balance",
+    model_not_in_plan: "choose a model the plan covers, or `koder billing top-up <usd>` to pay from credits",
     wallet_only_unfunded: "it is paid from wallet top-ups, not your plan's credit: `koder billing top-up <usd>`, or Billing in the dashboard",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
@@ -12098,7 +12097,7 @@ async function billingCmd(flags) {
   const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${fmtUsd(body.paysFrom.minTopUpUsd, 2)}${rate ? ` = ${moneyAt(body.paysFrom.minTopUpUsd, rate)}` : ""})` : "";
   if (credit) {
     console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${claudeOnly ? "pays for Claude · " : ""}${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
-    console.log(`    ${toppedText} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models; Claude past the plan with pay as you go on" : "· spent after the plan credit, with pay as you go on")}`);
+    console.log(`    ${toppedText} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models, plus Claude past the plan" : "· spent after the plan credit")}`);
   } else if (claudeOnly) {
     console.log(`    ${toppedText} ${c.dim("· pay for tools, cloud runs, storage and models other than Claude")}`);
   }
@@ -12121,15 +12120,13 @@ async function billingCmd(flags) {
       if (typeof sub.allowance?.storageGb === "number") console.log(`    storage ${sub.allowance.storageGb} GB included ${c.dim("· beyond it, by the GB-month")}`);
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent` : "";
-      // Where the plan is not renewed (its brand sells none) there is no reset to wait for (Codex).
-      const noReset = sub?.plansSold === false;
-      console.log(`    extra usage ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a period` : " · no cap beyond the balance"}${spent}` : c.dim(noReset ? "off — past the plan's credit, work that waits on it starts with foldrun billing pay-as-you-go on (the plan is not renewed)" : claudeOnly ? "off — past the plan's credit Claude waits for the reset; tools, cloud runs and other models run from top-ups" : "off — past the allowance new work waits for the reset")}`);
+      console.log(`    wallet ${x?.capUsd != null ? `cap ${usd(x.capUsd)} a period` : "no cap beyond the balance"}${spent}`);
     } else if (e?.kind === "active" && e.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): pay as you go for everything.
       const x = sub.extraUsage;
       const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent this month` : "";
       console.log(`  ${c.green("●")} pay as you go ${c.dim("— no plan, your wallet pays for models, compute and tools")}`);
-      console.log(`    ${x?.on ? `on${x.capUsd != null ? ` · cap ${usd(x.capUsd)} a month` : " · no cap beyond the balance"}${spent}` : (claudeOnly ? c.amber(`off — Claude waits for koder billing pay-as-you-go on${sub?.plansSold === false ? "" : ", or a plan"}; tools, cloud runs and other models run from top-ups`) : c.amber(`off — nothing new runs until koder billing pay-as-you-go on${sub?.plansSold === false ? "" : ", or a plan"}`))}`);
+      console.log(`    wallet ${x?.capUsd != null ? `cap ${usd(x.capUsd)} a month` : "no cap beyond the balance"}${spent}`);
     } else if (e?.kind === "none" && (e.plansSold === false || sub?.plansSold === false)) {
       // A brand that sells no plan (owner, 15 Dec 2026): a top-up starts it.
       console.log(`  ${c.amber("!")} no top-up paid into the wallet yet ${c.dim("— new work is refused until you top up: foldrun billing top-up <usd>")}`);
@@ -26099,13 +26096,7 @@ function walletOfPlanRead(/** @type {any} */ got) {
   const w = got?.wallet;
   // An account billing does not charge (exempt) has no credits to count (Codex).
   if (got?.entitlement?.kind === "exempt") return null;
-  // The wallet alone (no plan, or an ended plan's record beside a wallet-only account): it pays only with pay as you
-  // go on; off, every paid turn waits, and the box says so (Codex).
-  // Wallet-only only as the platform says it (extraUsage.wallet), never from a missing plan: no subscription is not a
-  // wallet limit (Codex).
-  const walletOnly = got?.extraUsage?.wallet === true;
-  const off = walletOnly && got?.extraUsage && typeof got.extraUsage === "object" && got.extraUsage.on !== true;
-  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, creditsPerUsd: w.creditsPerUsd, ...(off ? { paygOff: true } : {}), ...(walletOnly ? { walletOnly: true } : {}) } : null;
+  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, creditsPerUsd: w.creditsPerUsd } : null;
 }
 
 async function codingPlanRead(/** @type {any} */ s, fresh = false) {
@@ -26168,7 +26159,7 @@ async function codingPlanRead(/** @type {any} */ s, fresh = false) {
   // it (models.code.tiers → a provider the plan covers). Unsaid: all three.
   const tiers = got?.codeTiers && typeof got.codeTiers === "object" ? got.codeTiers : null;
   const covers = Object.fromEntries(["fast", "default", "max"].map((t) => [t, tiers ? tiers[t]?.covered === true : true]));
-  s.codingPlan = { name, covers, room: room.room === true, extraUsage: room.extraUsage === true, freeAt: typeof room.freeAt === "string" && !Number.isNaN(Date.parse(room.freeAt)) ? room.freeAt : null };
+  s.codingPlan = { name, covers, room: room.room === true, freeAt: typeof room.freeAt === "string" && !Number.isNaN(Date.parse(room.freeAt)) ? room.freeAt : null };
   // On a plan the agent asks for foldrun's tiers, which the platform maps
   // to the models its plans pay for (models.code.tiers); without a plan,
   // Claude's own, as before (a self-hosted platform knows no tier words).
@@ -26221,32 +26212,7 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
   const plan = found && tier && found.covers[tier] ? found : null;
   if (plan?.room) return true;
   const billing = c.cyan(`${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing`);
-  // Past the allowance with extra usage off: the agent's tiers are the
-  // plan's, and the plan waits for its reset — said now, whatever the wallet
-  // holds, not as a refusal after a key is made (Codex review, 20 Nov 2026).
-  // Extra usage on lets the wallet pay, and the wallet's own rule follows.
-  // A refusal is never from a cached read: asked again first — the reset
-  // may have passed, or extra usage been turned on (Codex review).
-  if (plan && !plan.extraUsage) {
-    const now = await codingPlanOf(s, true);
-    // Not answered now: nothing to refuse on — the gateway decides. No plan
-    // any more: the wallet's rule below.
-    if (now === undefined) return true;
-    if (now === null && s.entitlement?.kind === "none") {
-      console.log(noEntitlementLine(s.entitlement));
-      return false;
-    }
-    if (now === null) return walletReady(s, tier, billing);
-    const still = tier && now.covers[tier] ? now : null;
-    if (still?.room) return true;
-    if (still && !still.extraUsage) {
-      const at = still.freeAt ? ` — it resets ${new Date(still.freeAt).toLocaleString()}` : "";
-      console.log(`  ${c.red("✗")} ${c.white(sessionWords(`you've used your foldrun ${sayData(still.name)} allowance${at}; top up and turn on pay as you go to carry on from your balance:`))} ${c.cyan(sessionWords("koder billing pay-as-you-go on"))} ${c.dim(`(or ${billing})`)}\n`);
-      // Nothing was sent: the session may offer to wait for the reset and send it then (FOL-252).
-      if (s.idleCompacting !== true) s.allowanceStop = { sent: false };
-      return false;
-    }
-  }
+  // Past subscription credit, check the wallet like any other call (owner, 16 Dec 2026).
   return walletReady(s, tier, billing);
 }
 
@@ -26293,6 +26259,8 @@ async function walletReady(/** @type {any} */ s, /** @type {string | null} */ ti
   // as on the allowance path (Codex review).
   if (now === undefined) return true;
   if (now && now.room && (!tier || now.covers[tier])) return true;
+  // With neither credits nor allowance, keep the option to wait for a reset.
+  if (now && tier && now.covers[tier] && now.freeAt && s.idleCompacting !== true) s.allowanceStop = { sent: false };
   console.log(`  ${c.red("✗")} ${c.white("the agent's model calls need bought credits — this account has none:")} ${billing}\n`);
   return false;
 }
@@ -37774,7 +37742,7 @@ async function billingVerbCmd(positional, flags) {
       console.log(`\n  ${c.bold("wallet")}  ${usd(pc ? s.totalUsd ?? s.balanceUsd + pc.leftUsd : s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
       if (pc) {
         console.log(`  plan credit  ${usd(pc.leftUsd)} left${pc.usd ? ` of ${usd(pc.usd)} · ${usd(pc.usedUsd)} spent` : ""} ${c.dim(`· unused credit ends ${String(pc.endsAt).slice(0, 10)}${pc.nextUsd ? `, then ${usd(pc.nextUsd)} more when the plan renews` : ""}`)}`);
-        console.log(`  topped up    ${usd(s.balanceUsd)} ${c.dim("· spent after the plan credit, with pay as you go on")}`);
+        console.log(`  topped up    ${usd(s.balanceUsd)} ${c.dim("· spent after the plan credit")}`);
       }
       console.log(`  ${c.dim(`burn ${usd(s.burnPerDayUsd)}/day · 7d ${usd(s.spend7dUsd)} · 30d ${usd(s.spend30dUsd)} · month to date ${usd(s.monthToDateUsd)}`)}`);
       if (s.daysLeft != null) console.log(`  ${s.daysLeft < 7 ? c.amber("!") : c.dim("·")} ${c.dim(`about ${Math.round(s.daysLeft)} days left at this burn${s.emptyOn ? ` — empty on ${s.emptyOn.slice(0, 10)}` : ""}${s.suggestedTopUpUsd && s.burnPerDayUsd > 0 ? `; ${usd(s.suggestedTopUpUsd)} covers about ${Math.floor(s.suggestedTopUpUsd / s.burnPerDayUsd)} days` : ""}`)}`);
@@ -39924,7 +39892,7 @@ async function secretOfKind(kind, flags) {
 }
 
 /**
- * `koder billing plans | plan starter|pro|max|cancel|resume | extra-usage (alias pay-as-you-go) on|off [--limit <usd>|--no-limit] | top-up <usd> | card` —
+ * `koder billing plans | plan starter|pro|max|cancel|resume | limit <usd|none> | top-up <usd> | card` —
  * the Plans and Payment pages. Anything that takes a card answers with
  * Stripe's own page to open; nothing here touches card data.
  */
@@ -39965,13 +39933,12 @@ async function billingPlansCmd(verb, arg, flags) {
       throw err;
     });
   // A platform older than 23 Nov 2026 ignores resume, period and a limit:
-  // a write it would read differently is not sent to it (Codex, 23 Nov:
-  // "on --limit 30" turned on with no limit). Asked before the write.
+  // check before a write that the platform understands spending limits.
   const current = (/** @type {any} */ sub) => {
     if (!sub || !("entitlement" in sub) || !("extraUsage" in sub)) throw new Error("this platform is older than this CLI and would not read this change the same way — use the Billing page, or update the platform");
   };
   // No subscription for this team (owner, 15 Dec 2026): what it pays as it goes, and how to add money.
-  const NOT_SOLD = "subscriptions are not sold for this team — it pays as it goes from its wallet: `foldrun billing top-up <usd>` adds money, `foldrun billing pay-as-you-go on` lets new work draw on it";
+  const NOT_SOLD = "subscriptions are not sold for this team — it pays as it goes from its wallet: `foldrun billing top-up <usd>` adds money";
   const paygOnly = (/** @type {any} */ sub) => {
     const total = typeof sub.wallet?.totalUsd === "number" ? sub.wallet.totalUsd : sub.balanceUsd;
     const e = sub.entitlement;
@@ -39981,8 +39948,7 @@ async function billingPlansCmd(verb, arg, flags) {
     if (e?.kind === "active" && e.source === "wallet") {
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held this month`)}` : "";
       const limit = x?.capUsd != null ? ` · up to ${usd(x.capUsd)} a month` : " · no limit beyond the balance";
-      // Not "nothing runs": where Claude alone waits for the switch, tools and other models still spend top-ups (Codex).
-      console.log(`  ${pad("pay as you go", 14)} ${x?.on ? `on${limit}${sums}` : c.amber(`off — work that waits on it starts again with \`foldrun billing pay-as-you-go on\`${x?.capUsd != null ? ` (limit ${usd(x.capUsd)} a month kept)` : ""}`)}`);
+      console.log(`  ${pad("wallet", 14)}${limit}${sums}`);
     } else if (e?.kind === "exempt") {
       console.log(`\n  ${c.dim("this account is not charged (the platform's own, or set by the operator)")}`);
     } else if (e?.kind === "none") {
@@ -39990,7 +39956,7 @@ async function billingPlansCmd(verb, arg, flags) {
     } else {
       console.log(`\n  ${c.amber("billing could not be read just now")} ${c.dim("— try again in a moment")}`);
     }
-    console.log(`\n  ${c.dim("foldrun billing top-up <usd> · pay-as-you-go on|off [--limit <usd>] · card")}\n`);
+    console.log(`\n  ${c.dim("foldrun billing top-up <usd> · limit <usd|none> · card")}\n`);
     return 0;
   };
   if (verb === "plans") {
@@ -40002,14 +39968,12 @@ async function billingPlansCmd(verb, arg, flags) {
     // A plan bought before keeps its lines below (its credit, its use), with no size to buy and no renewal.
     const sold = sub.plansSold !== false;
     if (!sold && !mine) return paygOnly(sub);
-    if (sold) console.log(`\n  ${c.bold("foldrun subscription")}  ${c.dim(`one for model calls, foldrun code and the cloud's compute · paid from your balance (${usd(sub.balanceUsd)})`)}`);
+    if (sold) console.log(`\n  ${c.bold("foldrun subscription")}  ${c.dim(`subscription credit for Claude on /v1/messages · paid from your balance (${usd(sub.balanceUsd)})`)}`);
     else {
-      // The wallet beside it (Codex), and what happens at the end as the saved switch says.
       // The wallet as `billing` counts it: the balance and the plan credit left (Codex).
       const left = sub.allowance?.credit && typeof sub.allowance.credit.leftUsd === "number" ? sub.allowance.credit.leftUsd : 0;
       const total = typeof sub.wallet?.totalUsd === "number" ? sub.wallet.totalUsd : sub.balanceUsd + left;
-      const after = sub.extraUsage?.on === false ? "then work that waits on pay as you go starts with `foldrun billing pay-as-you-go on`" : "then the wallet pays as it goes";
-      console.log(`\n  ${c.bold(`your ${name(mine.plan)} plan`)}  ${c.dim(`subscriptions are no longer sold for this team: it runs to its end, ${after} · wallet ${usd(total)}`)}`);
+      console.log(`\n  ${c.bold(`your ${name(mine.plan)} plan`)}  ${c.dim(`subscriptions are no longer sold for this team: it runs to its end, then the wallet pays as it goes · wallet ${usd(total)}`)}`);
     }
     for (const id of sold ? SIZES : []) {
       // A platform from before Starter reports no price for it: not listed.
@@ -40043,20 +40007,20 @@ async function billingPlansCmd(verb, arg, flags) {
       const x = sub.extraUsage;
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held`)}` : "";
       const limit = x?.capUsd != null ? ` · up to ${usd(x.capUsd)} a period` : " · no limit beyond the balance";
-      console.log(`  ${pad("pay as you go", 14)} ${x?.on ? `on${limit}${sums}` : c.dim(`off — ${sub.plansSold === false ? "past the plan's credit new work waits for `foldrun billing pay-as-you-go on` (no reset: it is not renewed)" : "past the allowance new work waits for the reset"}${x?.capUsd != null ? ` (limit ${usd(x.capUsd)} kept)` : ""}`)}`);
+      console.log(`  ${pad("wallet", 14)}${limit}${sums}`);
     } else if (sub.entitlement?.kind === "active" && sub.entitlement.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): it pays as it goes.
       const x = sub.extraUsage;
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held this month`)}` : "";
       const limit = x?.capUsd != null ? ` · up to ${usd(x.capUsd)} a month` : " · no limit beyond the balance";
       console.log(`\n  ${c.dim("no plan — your wallet pays as you go for models, compute and tools")}`);
-      console.log(`  ${pad("pay as you go", 14)} ${x?.on ? `on${limit}${sums}` : c.amber("off — nothing new runs until `koder billing pay-as-you-go on`, or a plan")}`);
+      console.log(`  ${pad("wallet", 14)}${limit}${sums}`);
     } else if (sub.entitlement?.kind === "exempt") {
       console.log(`\n  ${c.dim("this account is not charged (the platform's own, or set by the operator)")}`);
     } else if (sub.entitlement?.kind !== "none") {
       console.log(`\n  ${c.amber("the subscription could not be read just now")} ${c.dim("— try again in a moment")}`);
     } else {
-      console.log(`\n  ${c.amber("no active subscription")} ${c.dim("— new work needs one, or a top-up to pay as you go where this platform offers it (`koder billing top-up <usd>`)")}`);
+      console.log(`\n  ${c.amber("no active subscription")} ${c.dim("— choose a plan or top up your wallet (`koder billing top-up <usd>`)")}`);
     }
     // Past the period's end and not renewed yet (FOL-452): no plan for now.
     const g = sub.renewal;
@@ -40064,7 +40028,7 @@ async function billingPlansCmd(verb, arg, flags) {
       const until = String(g.graceUntil).slice(0, 16).replace("T", " ");
       console.log(`\n  ${g.state === "pending" ? c.amber(`your ${name(g.plan)} plan is renewing — the payment from your card is on its way`) : g.state === "failed" ? c.amber(`your ${name(g.plan)} plan could not renew: your wallet is short of ${usd(g.priceUsd)}. Top up by ${until} UTC (\`koder billing top-up <usd>\`) and it renews within the hour; after that it ends`) : c.dim(`your ${name(g.plan)} plan is due to renew and will within the hour`)}`);
     }
-    console.log(`\n  ${c.dim(sold ? "koder billing plan starter|pro|max · plan cancel · plan resume · extra-usage on|off [--limit <usd>] · top-up <usd>" : "foldrun billing top-up <usd> · pay-as-you-go on|off [--limit <usd>] · card")}\n`);
+    console.log(`\n  ${c.dim(sold ? "koder billing plan starter|pro|max · plan cancel · plan resume · limit <usd|none> · top-up <usd>" : "foldrun billing top-up <usd> · limit <usd|none> · card")}\n`);
     return 0;
   }
   if (verb === "plan") {
@@ -40096,7 +40060,7 @@ async function billingPlansCmd(verb, arg, flags) {
         return 0;
       }
       const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "DELETE" }), "cancelling the subscription");
-      console.log(`\n  ${c.green("✓")} it stops on ${String(r.plan?.periodEnd ?? mine.periodEnd).slice(0, 10)} ${c.dim(sub.plansSold === false ? (sub.extraUsage?.on === false ? "— then work that waits on pay as you go starts with `foldrun billing pay-as-you-go on`" : "— then the wallet pays as it goes") : "— `koder billing plan resume` undoes it until then")}\n`);
+      console.log(`\n  ${c.green("✓")} it stops on ${String(r.plan?.periodEnd ?? mine.periodEnd).slice(0, 10)} ${c.dim(sub.plansSold === false ? "— then the wallet pays as it goes" : "— `koder billing plan resume` undoes it until then")}\n`);
       return 0;
     }
     const want = arg === "resume" ? mine?.plan : arg;
@@ -40145,55 +40109,21 @@ async function billingPlansCmd(verb, arg, flags) {
     console.log(`\n  ${c.green("✓")} ${p.nextPlan && p.nextPlan !== p.plan ? `${name(p.plan)} until ${String(p.periodEnd).slice(0, 10)}, then ${name(p.nextPlan)}` : `on ${name(p.plan)}${r.chargedUsd ? ` — ${usd(r.chargedUsd)} from your balance` : ""}; renews ${String(p.periodEnd).slice(0, 10)}`}\n`);
     return 0;
   }
-  if (verb === "pay-as-you-go" || verb === "extra-usage") {
-    const usage = "`koder billing extra-usage on|off` (or `pay-as-you-go`) — past the allowance (or, with no plan, for everything) carry on from your balance; `--limit <usd>` caps a period, `--no-limit` drops the cap";
-    // Nothing guessed where money is concerned (Codex, 23 Nov 2026): a word
-    // that is not on/off, a bare --limit, or both limit flags is refused
-    // before anything is sent.
-    if (arg !== undefined && arg !== "on" && arg !== "off") throw new Error(`"${arg}" is not on or off — ${usage}`);
-    if (flags.limit !== undefined && flags["no-limit"] !== undefined) throw new Error("--limit and --no-limit together — give one");
-    if (flags["no-limit"] !== undefined && flags["no-limit"] !== true) throw new Error("--no-limit takes no value");
-    if (arg === undefined && flags.limit === undefined && flags["no-limit"] === undefined) throw new Error(usage);
-    /** @type {Record<string, unknown>} */
-    const body = {};
-    if (arg === "on" || arg === "off") body.extraUsage = arg === "on";
-    if (flags["no-limit"] === true) body.extraUsageCapUsd = null;
-    else if (flags.limit !== undefined) {
-      const n = typeof flags.limit === "string" && /^\d+(\.\d{1,2})?$/.test(flags.limit) ? Number(flags.limit) : NaN;
-      if (!(n >= 0.01 && n <= 100_000)) throw new Error("--limit is dollars a period, from 0.01 to 100000 (`--no-limit` for none)");
-      body.extraUsageCapUsd = n;
-    }
+  if (verb === "limit") {
+    const cap = arg === "none" ? null : typeof arg === "string" && /^\d+(\.\d{1,2})?$/.test(arg) ? Number(arg) : NaN;
+    if (cap !== null && !(cap >= 0.01 && cap <= 100_000)) throw new Error("`koder billing limit <usd|none>` — give dollars from 0.01 to 100000 or none to clear the monthly limit");
     const before = await readSub();
     current(before);
-    // No plan, a wallet it paid into (FOL-385): the same switch, for everything.
-    const walletOnly = !(before.plan && before.plan.status === "active") && before.entitlement?.kind === "active" && before.entitlement.source === "wallet";
-    const per = walletOnly ? "a month" : "a period";
-    const past = walletOnly ? "Models, compute and tools are" : "Past the allowance, work is";
-    // Turning it on, or lifting or setting its limit, lets the balance be
-    // spent: asked first (`--yes`). Only turning it off, alone, is not asked.
-    if (!(arg === "off" && body.extraUsageCapUsd === undefined)) {
-      const what = body.extraUsage === true
-        ? `Turn on pay as you go${body.extraUsageCapUsd === null ? " with no limit beyond your balance" : typeof body.extraUsageCapUsd === "number" ? `, up to ${usd(body.extraUsageCapUsd)} ${per}` : ""}? ${past} paid from your balance at the listed price. [y/N] `
-        : body.extraUsageCapUsd === null ? `${body.extraUsage === false ? "Turn pay as you go off and remove its limit? Turned on later, it" : "Remove the pay-as-you-go limit? If it is on, it"} may then spend up to your whole balance. [y/N] `
-        : `${body.extraUsage === false ? "Turn pay as you go off and set" : "Set"} its limit to ${usd(Number(body.extraUsageCapUsd))} ${per}? [y/N] `;
-      if (!(await confirmed(flags, "billing pay-as-you-go", what))) {
-        console.log(`\n  ${c.dim("nothing changed")}\n`);
-        return 0;
-      }
+    const per = before.extraUsage?.wallet ? "a month" : "a period";
+    const what = cap === null ? "Remove the monthly limit? Your team may then spend up to the whole wallet balance. [y/N] " : `Set the wallet spending limit to ${usd(cap)} ${per}? [y/N] `;
+    if (!(await confirmed(flags, "billing limit", what))) {
+      console.log(`\n  ${c.dim("nothing changed")}\n`);
+      return 0;
     }
-    /** @type {any} */
-    let r;
-    try {
-      r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "PATCH", body: JSON.stringify(body) }), "pay as you go");
-    } catch (err) {
-      if (err instanceof HttpError && err.status === 409) throw new Error("pay as you go needs a plan, or a payment in your wallet where this platform offers pay as you go alone — `koder billing plan pro` starts a plan, `koder billing top-up <usd>` adds money");
-      if (err instanceof HttpError && (err.status === 404 || err.status === 501)) throw new Error("this platform sells no subscription (no billing here)");
-      throw err;
-    }
-    const x = r.extraUsage ?? { on: r.plan?.extraUsage, capUsd: r.plan?.extraUsageCapUsd };
-    console.log(walletOnly
-      ? `\n  ${c.green("✓")} pay as you go ${x.on ? `on${x.capUsd != null ? `, up to ${usd(x.capUsd)} a month` : ", no limit beyond the balance"} ${c.dim("— models, compute and tools are paid from your balance at the listed price")}` : `off${x.capUsd != null ? ` (its limit, ${usd(x.capUsd)} a month, kept)` : ""} ${c.dim("— nothing new runs until you turn it on, or choose a plan")}`}\n`
-      : `\n  ${c.green("✓")} pay as you go ${x.on ? `on${x.capUsd != null ? `, up to ${usd(x.capUsd)} a period` : ", no limit beyond the balance"} ${c.dim("— past the allowance, work carries on from your balance at the listed price")}` : `off${x.capUsd != null ? ` (its limit, ${usd(x.capUsd)} a period, kept)` : ""} ${c.dim("— past the allowance, new work waits for the reset")}`}\n`);
+    const body = { extraUsageCapUsd: cap };
+    const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "PATCH", body: JSON.stringify(body) }), "setting the monthly limit");
+    const saved = r.extraUsage?.capUsd ?? r.plan?.extraUsageCapUsd;
+    console.log(`\n  ${c.green("✓")} wallet ${saved != null ? `up to ${usd(saved)} ${per}` : "no limit beyond the balance"}\n`);
     return 0;
   }
   if (verb === "top-up") {
@@ -42448,7 +42378,8 @@ export async function run(command, positional, flags, workspace, layout) {
     case "billing":
       return noBillingSaid(flags, () => {
         if (positional[0] === "invoices") return billingInvoicesCmd(flags);
-        if (["plans", "plan", "pay-as-you-go", "extra-usage", "top-up", "card"].includes(positional[0])) return billingPlansCmd(positional[0], positional[1], flags);
+        if (positional[0] === "limit" && positional.length > 2) throw new Error("expected `koder billing limit <usd|none>`");
+        if (["plans", "plan", "limit", "top-up", "card"].includes(positional[0])) return billingPlansCmd(positional[0], positional[1], flags);
         return positional.length ? billingVerbCmd(positional, flags) : billingCmd(flags);
       });
     case "library":

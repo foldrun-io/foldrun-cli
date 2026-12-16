@@ -72,15 +72,10 @@ ticked so Enter keeps it, and the first time in a folder which project:
      who is not one is told so. On a plan the agent
      names a family (`haiku`, `sonnet`, `opus`, from the agent's
      `model:`), each the model the platform's plan serves for it; `fable`,
-     a pinned version or an id is named outright. Bought credits pay for a
-     model the plan does not cover, for any call when there is no plan, and, past the allowance,
-     only when extra usage is on (Billing). With extra usage off a covered
-     model waits for the reset: the session says so in one line, with when
-     the plan resets, before a key is made. With no plan and no bought
-     credits it says that instead. A model named outright is left to the
-     gateway: the plan pays when it covers the model's provider and has
-     room, otherwise bought credits by the same rule, and a call it will
-     not pay for is refused with the reason. It reads inside the folder without asking.
+     a pinned version or an id is named outright. Credits automatically pay for
+     calls past your subscription credit, models outside the plan, and
+     calls without a subscription. Your monthly limit and the key’s own
+     budget still apply. It reads inside the folder without asking.
      Anything else (a change, a command, anything outside the folder) is
      shown in full first and needs **y** (yes), **a** (always, for this
      session) or **n** (no). **a** covers file changes inside the folder,
@@ -510,7 +505,7 @@ What `/model`'s list of models (**Model…**) shows, and what it checks.
 
 | Type | What it does |
 |---|---|
-| *(when the plan's allowance is used)* `wait here and carry on at <time>?` | a turn that stops because your plan's allowance is used offers to wait. On **y** the open session waits — a countdown, **Ctrl-C** stops it — and at the reset asks the platform again and sends the turn **once**: your own message when nothing of it had been sent (a turn refused before it began, or a cloud turn refused before its run started), or, when the turn had already begun on this computer, a note telling the agent to carry on from what it had done. A turn that stops on the allowance again is not sent a second time. `y 2` also stops that turn at about $2 — an estimate at listed prices, kept for a turn on this computer only: its own calls and its sub-agents' are counted, a model with no listed price stops it, and it starts no cloud agent (whose cost the ceiling could not count). It is the session that waits: nothing is scheduled with the system, no background job is started, and closing the terminal ends the wait. Pay as you go (`foldrun billing pay-as-you-go on`) carries on at once instead |
+| *(when the plan's allowance is used)* `wait here and carry on at <time>?` | a turn that stops because your plan's allowance is used offers to wait. On **y** the open session waits — a countdown, **Ctrl-C** stops it — and at the reset asks the platform again and sends the turn **once**: your own message when nothing of it had been sent (a turn refused before it began, or a cloud turn refused before its run started), or, when the turn had already begun on this computer, a note telling the agent to carry on from what it had done. A turn that stops on the allowance again is not sent a second time. `y 2` also stops that turn at about $2 — an estimate at listed prices, kept for a turn on this computer only: its own calls and its sub-agents' are counted, a model with no listed price stops it, and it starts no cloud agent (whose cost the ceiling could not count). It is the session that waits: nothing is scheduled with the system, no background job is started, and closing the terminal ends the wait. With credits available and room under your limits, the turn continues automatically |
 | *(at* `apply it?` *)* `f` | take a cloud turn's or a cloud agent's patch file by file, when it changes more than one. Each file is shown with git's stat and asked about: **y** takes it, **n** leaves it, **d** shows its diff first. The files taken are joined into one patch again, checked by git (a file that cannot stand without a refused one is said, and nothing is applied), shown as a stat, and applied on a last yes. The whole patch is kept in a file. The agent is told which files are in the folder and which you refused, so it does not build on a change that is not there. A file goes in whole or not at all: parts of one file are not offered |
 
 #### What the agent reads in your folder

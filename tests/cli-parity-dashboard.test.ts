@@ -541,7 +541,7 @@ test("secrets set --kind: Basic from a username and password, and a service acco
   ]);
 });
 
-test("billing plans / plan / cancel / resume / pay-as-you-go / top-up / card — the foldrun subscription (23 Nov 2026)", async () => {
+test("billing plans / plan / cancel / resume / limit / top-up / card — the foldrun subscription (23 Nov 2026)", async () => {
   let plan: any = { plan: "pro", nextPlan: null, status: "active", periodStart: "2026-11-20T00:00:00Z", periodEnd: "2026-12-20T00:00:00Z", priceUsd: 20, renew: true, extraUsage: false, extraUsageCapUsd: null };
   const offer = () => ({
     prices: { pro: 20, max: 100 }, available: { pro: true, max: true }, plan, balanceUsd: 42,
@@ -559,7 +559,7 @@ test("billing plans / plan / cancel / resume / pay-as-you-go / top-up / card —
     "DELETE /v1/billing/coding-plan": () => ((plan = { ...plan, renew: false }), { plan }),
     "PATCH /v1/billing/coding-plan": (b) => {
       const j = JSON.parse(b);
-      plan = { ...plan, ...(j.extraUsage !== undefined ? { extraUsage: j.extraUsage } : {}), ...(j.extraUsageCapUsd !== undefined ? { extraUsageCapUsd: j.extraUsageCapUsd } : {}) };
+      plan = { ...plan, ...(j.extraUsageCapUsd !== undefined ? { extraUsageCapUsd: j.extraUsageCapUsd } : {}) };
       return { plan, allowance: offer().allowance, extraUsage: offer().extraUsage };
     },
     "POST /v1/billing/checkout": () => ({ ok: true, url: "https://checkout.stripe.com/c/1" }),
@@ -572,16 +572,12 @@ test("billing plans / plan / cancel / resume / pay-as-you-go / top-up / card —
   const old = await at(s.url, "billing", "plan", "scale", "--yes");
   const cancel = await at(s.url, "billing", "plan", "cancel", "--yes");
   const resume = await at(s.url, "billing", "plan", "resume", "--yes");
-  const asked = await at(s.url, "billing", "pay-as-you-go", "on");
-  const on = await at(s.url, "billing", "pay-as-you-go", "on", "--limit", "30", "--yes");
-  const nolimit = await at(s.url, "billing", "pay-as-you-go", "--no-limit", "--yes");
-  const off = await at(s.url, "billing", "pay-as-you-go", "off");
-  const bad = await at(s.url, "billing", "pay-as-you-go");
-  // Nothing guessed where money is concerned: each refused before a write.
-  const both = await at(s.url, "billing", "pay-as-you-go", "on", "--limit", "30", "--no-limit", "--yes");
-  const bare = await at(s.url, "billing", "pay-as-you-go", "on", "--limit", "--yes");
-  const typo = await at(s.url, "billing", "pay-as-you-go", "of", "--no-limit", "--yes");
-  const cents = await at(s.url, "billing", "pay-as-you-go", "--limit", "1e3", "--yes");
+  const asked = await at(s.url, "billing", "limit", "30");
+  const limit = await at(s.url, "billing", "limit", "30", "--yes");
+  const nolimit = await at(s.url, "billing", "limit", "none", "--yes");
+  const bad = await at(s.url, "billing", "limit");
+  const typo = await at(s.url, "billing", "limit", "of", "--yes");
+  const cents = await at(s.url, "billing", "limit", "1e3", "--yes");
   const top = await at(s.url, "billing", "top-up", "50");
   const card = await at(s.url, "billing", "card");
   s.close();
@@ -589,21 +585,18 @@ test("billing plans / plan / cancel / resume / pay-as-you-go / top-up / card —
   assert.match(plans.out, /● Pro\s+\$20\/30 days[\s\S]*○ Max\s+\$100\/30 days/);
   assert.match(plans.out, /renews 2026-12-20/);
   assert.match(plans.out, /this month\s+12% used[\s\S]*this week\s+40% used/);
-  assert.match(plans.out, /pay as you go\s+off/);
+  assert.match(plans.out, /wallet\s+· no limit beyond the balance/);
   assert.equal(pipe.code, 1, "no terminal and no --yes: nothing bought");
-  for (const r of [up, cancel, resume, on, nolimit, off, top]) assert.equal(r.code, 0, r.out);
+  for (const r of [up, cancel, resume, limit, nolimit, top]) assert.equal(r.code, 0, r.out);
   assert.match(up.out, /on Max — \$53\.33 from your balance/);
   assert.equal(old.code, 1);
   assert.match(old.out, /not sold any more[\s\S]*koder billing plan starter[\s\S]*plan pro/);
   assert.match(cancel.out, /stops on 2026-12-20/);
-  assert.match(on.out, /pay as you go on, up to \$30\.00 a period/);
+  assert.match(limit.out, /wallet up to \$30\.00 a period/);
   assert.match(nolimit.out, /no limit beyond the balance/);
-  assert.match(off.out, /pay as you go off/);
   assert.equal(bad.code, 1);
-  assert.equal(asked.code, 1, "turning it on asks first; no terminal and no --yes: nothing changed");
-  for (const r of [both, bare, typo, cents]) assert.equal(r.code, 1, r.out);
-  assert.match(both.out, /--limit and --no-limit together/);
-  assert.match(typo.out, /"of" is not on or off/);
+  assert.equal(asked.code, 1, "changing a limit asks first; no terminal and no --yes: nothing changed");
+  for (const r of [typo, cents]) assert.equal(r.code, 1, r.out);
   assert.match(top.out, /https:\/\/checkout\.stripe\.com\/c\/1/);
   assert.equal(card.code, 1);
   assert.match(card.out, /is the account owner's, signed in to the dashboard — a key cannot change billing\. Open http.*\/dashboard\/billing\/plans/);
@@ -611,31 +604,30 @@ test("billing plans / plan / cancel / resume / pay-as-you-go / top-up / card —
     ["POST", "/v1/billing/coding-plan", { plan: "max", maxUsd: 100, period: "2026-12-20T00:00:00Z", from: "pro" }],
     ["DELETE", "/v1/billing/coding-plan", null],
     ["POST", "/v1/billing/coding-plan", { plan: "max", resume: true, period: "2026-12-20T00:00:00Z", from: "max" }],
-    ["PATCH", "/v1/billing/coding-plan", { extraUsage: true, extraUsageCapUsd: 30 }],
+    ["PATCH", "/v1/billing/coding-plan", { extraUsageCapUsd: 30 }],
     ["PATCH", "/v1/billing/coding-plan", { extraUsageCapUsd: null }],
-    ["PATCH", "/v1/billing/coding-plan", { extraUsage: false }],
     ["POST", "/v1/billing/checkout", { usd: 50 }],
     ["POST", "/v1/billing/card", {}],
   ]);
 });
 
-test("pay as you go needs a plan or a wallet payment (FOL-385)", async () => {
+test("setting a limit needs a plan or a wallet payment (FOL-385)", async () => {
   const s = await serve({
     "GET /v1/billing/coding-plan": () => ({ prices: { pro: 20, max: 100 }, available: { pro: true, max: true }, plan: null, balanceUsd: 5, allowance: null, entitlement: { kind: "none" }, extraUsage: null }),
     "PATCH /v1/billing/coding-plan": () => failing(409, { error: "this account has no plan" }),
   });
-  const payg = await at(s.url, "billing", "pay-as-you-go", "on", "--yes");
+  const payg = await at(s.url, "billing", "limit", "30", "--yes");
   s.close();
   assert.equal(payg.code, 1);
-  assert.match(payg.out, /pay as you go needs a plan, or a payment in your wallet .*`koder billing plan pro` starts a plan, `koder billing top-up <usd>`/);
-  assert.deepEqual(writes(s).map((w) => [w.method, w.url, w.body]), [["PATCH", "/v1/billing/coding-plan", { extraUsage: true }]]);
+  assert.match(payg.out, /this account has no plan/);
+  assert.deepEqual(writes(s).map((w) => [w.method, w.url, w.body]), [["PATCH", "/v1/billing/coding-plan", { extraUsageCapUsd: 30 }]]);
 });
 
 test("billing against a platform older than 23 Nov 2026: a limit, a resume or a change it would read differently is not sent", async () => {
   const s = await serve({
     "GET /v1/billing/coding-plan": () => ({ prices: { pro: 20, max: 100 }, available: { pro: true, max: true }, balanceUsd: 5, allowance: null, plan: { plan: "pro", status: "active", periodEnd: "2026-12-20T00:00:00Z", renew: false } }),
   });
-  const payg = await at(s.url, "billing", "pay-as-you-go", "on", "--limit", "30", "--yes");
+  const payg = await at(s.url, "billing", "limit", "30", "--yes");
   const resume = await at(s.url, "billing", "plan", "resume", "--yes");
   s.close();
   for (const r of [payg, resume]) {

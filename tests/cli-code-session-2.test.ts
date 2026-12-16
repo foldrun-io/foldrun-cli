@@ -170,38 +170,7 @@ test("--local on a foldrun Pro plan whose tier the plan does not pay for: the wa
   }
 });
 
-test("--local on a foldrun Pro plan past its allowance, extra usage off: the limit and its reset, no key made, whatever the wallet holds", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
-  const d = repo();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  const s = await serve({
-    [`GET ${WS}`]: () => ({ name: "desk" }),
-    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 0, boughtUsd: 9 }, plan: { id: "free", name: "Free", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro", periodEnd: "2026-12-20T00:00:00Z", extraUsage: false }, allowance: { windows: [], extraUsage: false, room: false, freeAt: "2026-11-27T00:00:00Z" } }),
-  });
-  try {
-    const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home);
-    try {
-      let at = await t.until(/\w ❯ /);
-      t.send("hi\r");
-      at = await t.until(/used your foldrun Pro allowance — it resets [^;]+; top up and turn on pay as you go to carry on from your balance: koder billing pay-as-you-go on \(or \S+\/dashboard\/billing\)\r?\n/, at);
-      // The offer to wait in this session (FOL-252): a no hands back.
-      at = await t.until(/wait here and carry on at [^\n]*\? \[y\/N\]/, at);
-      t.send("n\r");
-      at = await t.until(/\w ❯ /, at);
-      t.send("/quit\r");
-      await t.done;
-    } finally {
-      t.child.kill();
-    }
-    assert.doesNotMatch(s.seen.map((x: any) => x.url).join(" "), /\/v1\/keys|\/v1\/messages/, "no key made, no model asked");
-  } finally {
-    s.close();
-  }
-});
-
-/** A plan whose allowance is used until `freeAt`, then has room — as the platform would answer over time. */
-test("the allowance is used before a turn: the open session waits for the reset and sends the message once (FOL-252)", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
+test("the allowance is used and the wallet empty before a turn: the open session waits for the reset and sends the message once (FOL-252)", { skip: hasPty ? false : "needs python3's pty", timeout: 90_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const plan = resettingPlan(6000);
@@ -212,6 +181,7 @@ test("the allowance is used before a turn: the open session waits for the reset 
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/billing/coding-plan": plan.answer,
+    "GET /v1/account/usage": () => ({ credits: { pots: { boughtUsd: 0 }, plan: { paysForTokens: false } } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: "Hello after the reset." }]);
@@ -222,7 +192,7 @@ test("the allowance is used before a turn: the open session waits for the reset 
     try {
       let at = await t.until(/\w ❯ /);
       t.send("say hello\r");
-      at = await t.until(/used your foldrun Pro allowance/, at);
+      at = await t.until(/model calls need bought credits/, at);
       at = await t.until(/wait here and carry on at [^\n]*, in \ds\? \[y\/N\]/, at);
       assert.equal(asked.length, 0, "nothing is sent before the reset");
       t.send("y\r");
@@ -252,6 +222,7 @@ test("the wait for the reset is this session's alone: Ctrl-C stops it and nothin
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/billing/coding-plan": plan.answer,
+    "GET /v1/account/usage": () => ({ credits: { pots: { boughtUsd: 0 }, plan: { paysForTokens: false } } }),
   });
   try {
     const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--url", s.url, "--token", "k"], home, { COLUMNS: "200" });
@@ -394,6 +365,7 @@ for (const listed of [true, false]) {
       [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
       "GET /v1/me": () => signIn(s.url),
       "GET /v1/billing/coding-plan": plan.answer,
+      "GET /v1/account/usage": () => ({ credits: { pots: { boughtUsd: 0 }, plan: { paysForTokens: false } } }),
       // 100 tokens read at $1,000 a million is ten cents: past a five-cent ceiling at the first call.
       "GET /v1/account/usage/rates": () => ({ catalogue: { models: { prices: [{ model: listed ? "claude-sonnet-test" : "some-other-model", inputPerMTok: 1000, outputPerMTok: 1000 }] } } }),
       "POST /v1/messages": () => {
