@@ -7941,8 +7941,18 @@ async function loginWithBrowser(/** @type {typeof import("./oauth-login.mjs")} *
       const link = oauthLogin.authorizeUrl(reach, { redirectUri, challenge, state, hostname });
       console.log(`\n  Open this address in a browser, approve the sign-in, and paste the code it shows:\n`);
       console.log(`  ${keepStreamLiteral(link)}\n`);
+      // Bounded like the other ways in (Codex): a denied or expired sign-in gives no code, so the question ends
+      // with the sign-in's own ten minutes rather than wait for ever.
+      const until = Date.now() + tenMinutes;
       for (;;) {
-        const pasted = await promptVisible("  Paste the code here: ");
+        let timer;
+        const pasted = await Promise.race([
+          promptVisible("  Paste the code here: "),
+          new Promise((_, rej) => (timer = setTimeout(() => {
+            process.stdin.pause();
+            rej(new Error(`no code was pasted within ten minutes — run \`${streamExe()} login\` again`));
+          }, Math.max(0, until - Date.now())))),
+        ]).finally(() => clearTimeout(timer));
         if (!pasted.trim()) throw new Error("no code was pasted — the sign-in was not finished");
         const got = oauthLogin.parsePasted(pasted, state);
         if (got) {
