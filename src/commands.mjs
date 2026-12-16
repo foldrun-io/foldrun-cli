@@ -25144,6 +25144,20 @@ async function frontmatterHas(/** @type {string} */ text, /** @type {string} */ 
 /** The model: an agent file sets, as the platform reads it: the YAML
  *  value (`fast#v2` is that whole id, a block scalar its text; Codex r2,
  *  FOL-753); the first word of the line only when the YAML cannot be read. */
+/**
+ * The frontmatter's lines when the whole block is plain (see frontmatterModel),
+ * readable without a YAML parser; null when it is not, undefined when there is none.
+ * @param {string} text
+ */
+function plainFrontLines(text) {
+  text = String(text).replace(/^\uFEFF/, "");
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+  if (!fm) return undefined;
+  const lines = fm.split(/\r?\n/).filter((l) => l.trim() !== "");
+  return lines.every((l) => /^#/.test(l) || PLAIN_LINE.test(l)) ? lines : null;
+}
+const PLAIN_LINE = /^[A-Za-z_][\w-]*[ \t]*:(?:[ \t]+(?:"[^"\\]*"|'[^']*'|\[[^\[\]"']*\]|\{[^{}"']*\}|[^\s"'|>&*!\[{#%@`][^#]*?))?[ \t]*(?:[ \t]#.*)?$/;
+
 export function frontmatterModel(/** @type {string} */ text) {
   text = String(text).replace(/^\uFEFF/, "");
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
@@ -25180,16 +25194,30 @@ export function frontmatterModel(/** @type {string} */ text) {
  * @param {string} text @param {(v: string) => string | null} resolve
  */
 export async function frontmatterEffort(text, resolve) {
+  // A plain block is read here, as frontmatterModel does: a turn on this
+  // computer never loads a YAML parser for it (FOL-265, cli-code-light).
+  const lines = plainFrontLines(text);
+  if (lines === undefined) return null;
+  if (lines) {
+    const at = lines.filter((l) => /^effort[ \t]*:/.test(l));
+    if (at.length === 0) return null;
+    const m = at.length === 1 ? /^effort[ \t]*:[ \t]*(?:"([^"\\]*)"|'([^']*)'|([^\s"'\[{][^#]*?))?[ \t]*(?:[ \t]#.*)?$/.exec(at[0]) : null;
+    if (m) {
+      const v = m[1] ?? m[2] ?? m[3];
+      // A bare YAML word (null, true, 5…) is no level to the platform either.
+      const yamlWord = m[3] !== undefined && /^(?:null|~|true|false|yes|no|on|off|y|n|[-+]?[\d.]+)$/i.test(m[3]);
+      return v === undefined || yamlWord ? null : resolve(v);
+    }
+  }
   const front = await frontOfText(text).catch(() => ({}));
   return resolve(/** @type {any} */ (front).effort);
 }
 
 async function turnModel(s) {
-  const file = await readSource(s, `agents/${s.agent}/agent.md`).catch(() => null);
-  const front = /** @type {Record<string, any>} */ (await frontOfText(file ?? "").catch(() => ({})));
+  const file = (await readSource(s, `agents/${s.agent}/agent.md`).catch(() => null)) ?? "";
   const names = await modelNames();
-  const model = typeof front.model === "string" && front.model.trim() ? front.model.trim() : "sonnet";
-  const effort = names.resolveEffort(front.effort);
+  const model = frontmatterModel(file) ?? "sonnet";
+  const effort = await frontmatterEffort(file, names.resolveEffort);
   return { model, effort };
 }
 
