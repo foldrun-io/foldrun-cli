@@ -564,9 +564,39 @@ With the Anthropic SDK, set the header once:
 |---|---|---|
 | `/v1/files?limit&page` · `/v1/files?ids[]=` | GET, POST | GET lists `{ data: [file], next_page, has_more, first_id, last_id }`, newest first: `limit` 1–1000 (default 20), then either `page` (the `next_page` of the answer before), or the beta SDK's `after_id` (older than that file) or `before_id` (newer); or `ids[]` (repeat it, up to 100, not with any paging; `scope_id`, a session's files, is refused `400`: files here belong to a project) for those files alone. POST uploads one as `multipart/form-data`, at most 10 MB in all (the API's per-request limit; Anthropic's is larger, and a bigger upload path comes later): a part named `file` with a filename, and optionally `expires_in_seconds` (3600–7776000). Only the last part of its name is kept. Its type comes from the name's extension, and from the part's own `Content-Type` only where the extension gives none. A name with `< > : " \| ? * \ /` or a control character is `400`. Answers the file: `{ type: "file", id, created_at, filename, mime_type, size_bytes, downloadable, expires_at }`. Viewers read; uploading needs `workspace:write`. Idempotent |
 | `/v1/files/<id>` | GET, DELETE | the file's metadata. DELETE removes it and answers `{ id, type: "file_deleted" }`. An unknown id is `404` with Anthropic's `not_found_error` |
-| `/v1/files/<id>/content` | GET | the bytes, as an attachment under the file's own type (`nosniff`), streamed from here. Files API files are not in a run's `storage/` folder (a run is handed one as an input, `--file`). Past its `expires_at` the file is gone at every door: here, the Storage page, a download, a share link and a new run's inputs. A run handed it before then keeps its copy, as a run keeps every input it was given. Its bytes are deleted when the Files API next lists, uploads or deletes in that project. A file that holds a secret ([marked](storage-and-sharing#a-file-that-holds-a-secret)) is `403` for a viewer |
+| `/v1/files/<id>/content` | GET | the bytes, as an attachment under the file's own type (`nosniff`), streamed from here. Files API files are not in a run's `storage/` folder (a run is handed one as an input, `--file`). Past its `expires_at` the file is gone at every door: here, the Storage page, a download, a share link and a new run's inputs. A run handed it before then keeps its copy, as a run keeps every input it was given. Expired bytes are reclaimed by the hourly worker sweep and when the Files API lists, uploads or deletes in that project. Large backlogs can take more than one pass. A file that holds a secret ([marked](storage-and-sharing#a-file-that-holds-a-secret)) is `403` for a viewer |
 
-Not yet: a `file_id` in a `/v1/messages` call (`{"type": "document", "source": {"type": "file", "file_id": …}}`) is still refused. It comes next.
+**Use an uploaded file in Messages.** Send the upload's `id` in a document or
+image block. Use a project-readable API key with model access and select the
+project as for the upload. For example, the JSON body of `POST /v1/messages`
+for a PDF is:
+
+```json
+{
+  "model": "claude-sonnet-5-5",
+  "max_tokens": 256,
+  "messages": [{
+    "role": "user",
+    "content": [
+      {"type": "document", "source": {"type": "file", "file_id": "<id from upload>"}},
+      {"type": "text", "text": "Summarize this document."}
+    ]
+  }]
+}
+```
+
+The gateway reads the file before routing the call. PDF documents and JPEG,
+PNG, GIF or WebP images travel as base64. Text documents, including Markdown,
+CSV and JSON, travel as plain text. The same sources work in tool results and
+in `/v1/messages/count_tokens`. The limits are 5 MiB per image, 10 MiB per
+document and 32 MiB for the expanded Messages request, including JSON and
+base64. The model enforces its PDF page limit (100 pages for Claude). A file
+over the size limit returns `413`. A source with an incompatible media type
+returns `400`. An unknown, expired or different project's id returns `404
+not_found_error`. Legacy model-only gateway keys have no storage access.
+
+A `container_upload` block returns `400`. Running code with files needs a code
+execution environment, such as foldrun's `code_run` tool.
 
 ## Files to text
 
