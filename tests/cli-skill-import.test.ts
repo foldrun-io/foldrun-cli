@@ -767,3 +767,69 @@ test("a folder named any way (claude:, a path) with a project's files is not sen
   fs.writeFileSync(path.join(d, "agents", "w", "agent.md"), "---\nname: w\n---\nW.\n");
   await assert.rejects(skillBytes({ kind: "folder", dir: d }), /cannot be told — nothing was sent/);
 });
+
+test("library skills sends nested multipart filenames, project header and version cursors", async (t) => {
+  const { claude } = home();
+  const skill = { type: "skill", id: "skill_one", display_title: "Tidy PDFs" };
+  const version = { type: "skill_version", id: "skver_one", skill_id: skill.id, version: "1234" };
+  const s = await serve({
+    "POST /v1/skills": () => skill,
+    "GET /v1/skills": () => ({ data: [skill], next_page: null }),
+    "GET /v1/skills/skill_one": () => skill,
+    "DELETE /v1/skills/skill_one": () => ({ id: skill.id, type: "skill_deleted" }),
+    "POST /v1/skills/skill_one/versions": () => version,
+    "GET /v1/skills/skill_one/versions": () => ({ data: [version], next_page: null }),
+    "GET /v1/skills/skill_one/versions/1234": () => version,
+    "DELETE /v1/skills/skill_one/versions/1234": () => ({ id: "1234", type: "skill_version_deleted" }),
+  });
+  t.after(() => s.close());
+  const run = (...args: string[]) => cli(["library", "skills", ...args, "--json", "--url", s.url, "--token", "k"]);
+  for (const file of [".git", ".skill-api.json", ".import.json"]) fs.writeFileSync(path.join(claude, "pdf-tidy", file), "local metadata");
+  const put = await run("put", path.join(claude, "pdf-tidy"), "--title", "Tidy PDFs", "--to", "desk", "--once", "tidy-release");
+  assert.equal(put.code, 0, put.out);
+  const posted = s.seen.find(r => r.method === "POST")!;
+  assert.equal(posted.headers["idempotency-key"], "tidy-release");
+  assert.equal(posted.headers["anthropic-workspace-id"], "desk");
+  assert.doesNotMatch(posted.body, /local metadata|\.skill-api\.json|filename="pdf-tidy\/\.git"/);
+  assert.match(posted.body, /filename="pdf-tidy\/scripts\/run.sh"/);
+  assert.match(posted.body, /name="display_title"\r\n\r\nTidy PDFs/);
+  for (const args of [
+    ["ls", "--team", "--limit", "1", "--source", "custom"], ["versions", skill.id, "--page", "cursor"],
+    ["publish", skill.id, path.join(claude, "pdf-tidy")], ["info", skill.id], ["info", skill.id, "1234"],
+    ["rm", skill.id, "1234", "--yes"], ["rm", skill.id, "--yes"],
+  ]) {
+    const r = await run(...args);
+    assert.equal(r.code, 0, r.out);
+  }
+  assert.ok(s.seen.some(r => r.query.get("scope") === "team"));
+  assert.ok(s.seen.some(r => r.query.get("page") === "cursor"));
+  fs.writeFileSync(path.join(claude, "pdf-tidy", "example%22.md"), "example");
+  const before = s.seen.length;
+  const refused = await run("publish", skill.id, path.join(claude, "pdf-tidy"));
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.out, /multipart cannot preserve/);
+  assert.equal(s.seen.length, before);
+});
+
+test("library skills rejects unsafe deletion segments and ambiguous or linked uploads before any request", async (t) => {
+  const s = await serve({});
+  t.after(() => s.close());
+  const { h, claude } = home();
+  const folder = path.join(claude, "pdf-tidy");
+  fs.symlinkSync(claude, path.join(h, "alias"));
+  const agent = path.join(folder, "agents/w");
+  fs.mkdirSync(agent, { recursive: true });
+  fs.writeFileSync(path.join(agent, "agent.md"), "private project agent");
+  const invalid = [
+    ...["", ".", "..", "a/b"].map(v => ["rm", "skill_one", v, "--yes"]),
+    ["rm", "skill_one", "--version", "1234", "--yes"], ["rm", "skill_one", "--version", "--yes"],
+    ["rm", "..", "--yes"], ["ls", "--to"], ["ls", "--to", " "],
+    ["put", folder, "--team"], ["publish", "skill_one", folder],
+    ["put", path.join(h, "alias/notes")],
+  ];
+  for (const args of invalid) {
+    const r = await cli(["library", "skills", ...args, "--url", s.url, "--token", "k"]);
+    assert.notEqual(r.code, 0, JSON.stringify(args));
+  }
+  assert.deepEqual(s.seen.filter(r => r.url.startsWith("/v1/skills")), []);
+});

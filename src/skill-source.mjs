@@ -707,8 +707,24 @@ export async function skillBytes(src, left = []) {
     if (env) throw new Error(`it holds ${oneLine(env.path)} — an .env file may hold secrets: take it out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
     return zipUp(files.map((f) => ({ path: got.folder ? `${got.folder}/${f.path}` : f.path, data: f.bytes })));
   }
-  const { readSkillFolder } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
   const { zip } = /** @type {any} */ (await import("@foldrun/core"));
+  const top = path.basename(src.dir);
+  const sent = await skillFolderFiles(src);
+  // The same .env rule the platform's review leaves such files out by — applied here, so they are never sent.
+  const kept = sent.filter((/** @type {{ path: string }} */ f) => {
+    if (!DOTENV.test(f.path)) return true;
+    left.push(f.path);
+    return false;
+  });
+  return zip(kept.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
+}
+
+
+/** Read the checked folder once and verify that the files belong to a skill.
+ * @param {{ dir: string, seen?: { dev: number, ino: number, real: string } }} src
+ * @returns {Promise<Array<{ path: string, bytes: Buffer }>>} */
+export async function skillFolderFiles(src) {
+  const { readSkillFolder } = /** @type {any} */ (await import("@foldrun/core/skill-import"));
   // The folder read is the folder that was checked, before and after: one swapped for a link, or moved, is refused.
   const same = () => {
     try {
@@ -738,12 +754,5 @@ export async function skillBytes(src, left = []) {
   if (odd) throw new Error(`${oneLine(odd.path)}: a backslash in a file name cannot go in a skill — rename it`);
   // What the skill reader drops is not sent at all: a worktree's `.git` file names where its repository is
   // on this computer; __MACOSX/ and .DS_Store are the Finder's.
-  const sent = read.files.filter((/** @type {{ path: string }} */ f) => !/(^|\/)__MACOSX\//.test(f.path) && !/(^|\/)\.DS_Store$/.test(f.path) && !f.path.split("/").some((c) => c.toLowerCase() === ".git"));
-  // The same .env rule the platform's review leaves such files out by — applied here, so they are never sent.
-  const kept = sent.filter((/** @type {{ path: string }} */ f) => {
-    if (!DOTENV.test(f.path)) return true;
-    left.push(f.path);
-    return false;
-  });
-  return zip(kept.map((/** @type {{ path: string, bytes: Buffer }} */ f) => ({ path: `${top}/${f.path}`, data: f.bytes })));
+  return read.files.filter((/** @type {{ path: string }} */ f) => !/(^|\/)__MACOSX\//.test(f.path) && !/(^|\/)\.DS_Store$/.test(f.path) && !f.path.split("/").some((c) => c.toLowerCase() === ".git"));
 }
