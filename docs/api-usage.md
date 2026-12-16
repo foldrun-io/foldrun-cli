@@ -207,7 +207,7 @@ body whatever version is sent.
 | 403 | `permission_error` | your role or scope does not cover this |
 | 404 | `not_found_error` | no such thing |
 | 409 | `invalid_request_error` | conflict — a run already live (`overlap: skip`), a file changed under `ifMatch`, an idempotent request still in flight, or the account already has its most runs waiting for their turn (`code: "waiting_cap"`, with `limit` and `waiting` — [how many runs may wait](budgets-and-billing#how-many-runs-may-wait); a webhook or inbound email gets this as a `503` with `Retry-After`) |
-| 413 | `request_too_large` | body over 10 MB |
+| 413 | `request_too_large` | body over 10 MB, or a deploy over 10 MB decoded or 16 MB as JSON |
 | 422 | `invalid_request_error` | a refusal to read: a deploy with issues, an Idempotency-Key reused with a different body |
 | 429 | `rate_limit_error` | rate limited — wait `Retry-After`; or, with `code: "busy_account"`, the account already has its limit of deploys, run starts or uploads in progress ([busy at the door](#busy-at-the-door)) |
 | 503 | `api_error` | with `code: "busy_install"`, the whole install is at its cap for deploys, run starts and uploads ([busy at the door](#busy-at-the-door)); wait `Retry-After` |

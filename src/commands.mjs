@@ -285,7 +285,7 @@ function templateFilesFrom(dir) {
       const full = path.join(abs, entry);
       const next = rel ? `${rel}/${entry}` : entry;
       if (fs.statSync(full).isDirectory()) walk(full, next);
-      else out.push({ path: next, content: fs.readFileSync(full, "utf8") });
+      else out.push({ path: next, content: fs.readFileSync(full) });
     }
   };
   walk(path.resolve(dir), "");
@@ -1107,10 +1107,10 @@ async function checkAccount(layout, flags) {
   const scan = await scanCore();
   const fp = scan?.findingFingerprint ?? localFingerprint;
   let lib = problems.map((p) => toFinding({ ...p, where: `library/${p.where}` }, layout.accountRoot, fp));
-  if (scan?.filterIgnored) lib = scan.filterIgnored(lib, files.map((f) => ({ path: `library/${f.kind}/${f.path}`, content: f.content })));
+  if (scan?.filterIgnored) lib = scan.filterIgnored(lib, files.map((f) => ({ ...f, path: `library/${f.kind}/${f.path}` })));
   if (scan) {
     const outward = files.filter((f) => f.kind === "tools" && /^[^/]+(?:\/tool)?\.md$/.test(f.path) && /^outward:\s*true\s*$/m.test(f.content)).map((f) => f.path.replace(/(?:\/tool)?\.md$/, ""));
-    lib.push(...scan.scanFiles(files.map((f) => ({ path: `library/${f.kind}/${f.path}`, content: f.content })), { outwardTools: outward }).map((f) => ({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` })));
+    lib.push(...scan.scanFiles(files.map((f) => ({ ...f, path: `library/${f.kind}/${f.path}` })), { outwardTools: outward }).map((f) => ({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` })));
   }
   const libResult = narrowCheck(lib, layout.accountRoot, opts, "library");
   baselined += libResult.baselined;
@@ -2268,6 +2268,39 @@ async function runTarget(target, flags) {
  */
 const galleryCacheDir = (url) => path.join(cacheDir(), "gallery", new URL(url).host);
 
+// This field shipped between breaking API versions. Even a platform on the
+// same date has to advertise it before a write can safely carry base64.
+const ATTACHMENTS_API = "2026-12-16";
+async function platformFeatures(url, flags) {
+  return remoteCall(url, flags, "/v1/version", { headers: { "foldrun-version": "" } }).catch(() => null);
+}
+
+async function requireAttachments(url, flags, path) {
+  const info = await platformFeatures(url, flags);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(info?.api) || info.api < ATTACHMENTS_API || info?.capabilities?.skillAttachments !== true || versionFor(url) < ATTACHMENTS_API) {
+    throw new Error(`cannot send ${path}: ${url} has not confirmed support for base64 skill attachments. Upgrade the platform before uploading this file.`);
+  }
+}
+
+// An explicit version prevents a rolling upgrade from retrying the write
+// with an older server's contract.
+const attachmentHeaders = (file) => file.encoding ? { "foldrun-version": API_VERSION } : {};
+
+async function uploadFile(url, flags, rel, bytes) {
+  const { isSkillAsset, attachmentSent } = await core();
+  if (!isSkillAsset(rel)) return { content: bytes.toString("utf8"), encoding: undefined };
+  await requireAttachments(url, flags, rel);
+  return attachmentSent(bytes);
+}
+
+/** A file sent over JSON. Keep a skill's attachments as bytes all the way to disk. */
+function fileContent(file) {
+  if (file.encoding !== "base64") return file.content;
+  const bytes = Buffer.from(file.content, "base64");
+  if (bytes.toString("base64") !== file.content) throw new Error(`invalid base64 in ${file.path ?? file.file}`);
+  return bytes;
+}
+
 /** Write the gallery as the platform lays its own shelf down: <kind>/<file>. */
 function writeGalleryCache(dir, tools) {
   // A mirror, not an accumulation: a renamed entry must not leave its old
@@ -2279,7 +2312,7 @@ function writeGalleryCache(dir, tools) {
       const full = path.join(dir, f.kind, f.file);
       if (!full.startsWith(dir + path.sep)) throw new Error(`gallery file outside the shelf: ${f.kind}/${f.file}`);
       fs.mkdirSync(path.dirname(full), { recursive: true });
-      fs.writeFileSync(full, f.content, { mode: 0o644 });
+      fs.writeFileSync(full, fileContent(f), { mode: 0o644 });
       files++;
     }
   }
@@ -2530,9 +2563,11 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved) {
 
   let res;
   try {
-    res = await fetchInVersion(endpoint, {
+    const encoded = files.some((f) => f.encoding);
+    const send = encoded ? fetch : fetchInVersion;
+    res = await send(endpoint, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": versionFor(endpoint), "idempotency-key": crypto.randomUUID() },
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": encoded ? API_VERSION : versionFor(endpoint), "idempotency-key": crypto.randomUUID() },
       body: JSON.stringify({
         files,
         commit: flags.commit ?? null,
@@ -9751,8 +9786,8 @@ async function sourceCmd(positional, flags, layout) {
   }
   if (verb === "cat" || verb === "read" || verb === "get") {
     if (!a) throw new Error("which file? foldrun source cat flows/daily.md --to <workspace>");
-    const { content } = await remoteCall(url, flags, `${base}?path=${encodeURIComponent(a)}`);
-    writeExact(content.endsWith("\n") ? content : `${content}\n`);
+    const content = fileContent(await remoteCall(url, flags, `${base}?path=${encodeURIComponent(a)}`));
+    writeExact(Buffer.isBuffer(content) || content.endsWith("\n") ? content : `${content}\n`);
     return 0;
   }
   if (verb === "put" || verb === "write") {
@@ -9761,11 +9796,12 @@ async function sourceCmd(positional, flags, layout) {
     // does). Without it an empty input is refused: that is nearly always a
     // pipe that broke, and the blank file would be live at once.
     if (flags.empty === true && typeof flags.file === "string") throw new Error("either --empty or --file, not both");
-    const content = flags.empty === true ? "" : typeof flags.file === "string" ? fs.readFileSync(flags.file, "utf8") : fs.readFileSync(0, "utf8");
-    if (!content.trim() && flags.empty !== true) throw new Error("refusing to write an empty file — `foldrun source rm` is the deliberate way to remove one; --empty writes an empty one on purpose");
+    const bytes = flags.empty === true ? Buffer.alloc(0) : fs.readFileSync(typeof flags.file === "string" && flags.file !== "-" ? flags.file : 0);
+    const file = await uploadFile(url, flags, a, bytes);
+    if (!(file.encoding ? bytes.length : file.content.trim()) && flags.empty !== true) throw new Error("refusing to write an empty file — `foldrun source rm` is the deliberate way to remove one; --empty writes an empty one on purpose");
     // --check: the editor's checked save — a file a deploy would refuse is
     // refused (422, with the issues) and nothing is written.
-    const body = { path: a, content, ...(typeof flags.message === "string" ? { message: flags.message } : {}), ...(flags.check === true ? { check: true } : {}) };
+    const body = { path: a, ...file, ...(typeof flags.message === "string" ? { message: flags.message } : {}), ...(flags.check === true ? { check: true } : {}) };
     const printIssues = (issues) => {
       for (const i of issues ?? []) {
         const tag = i.level === "error" ? c.red("error") : c.amber(" warn");
@@ -9774,7 +9810,7 @@ async function sourceCmd(positional, flags, layout) {
     };
     let saved;
     try {
-      saved = await remoteCall(url, flags, base, { method: "PUT", body: JSON.stringify(body) });
+      saved = await remoteCall(url, flags, base, { method: "PUT", headers: attachmentHeaders(file), body: JSON.stringify(body) });
     } catch (err) {
       if (flags.check !== true || !(err instanceof HttpError) || err.status !== 422) throw err;
       console.log(`\n  ${c.red("✗")} ${ws}/${a} ${c.dim("did not check out — nothing was saved")}\n`);
@@ -9782,7 +9818,7 @@ async function sourceCmd(positional, flags, layout) {
       console.log(`\n  ${c.dim("fix it, or save it anyway without --check")}\n`);
       return 1;
     }
-    console.log(`\n  ${c.green("✓")} ${ws}/${a}  ${c.dim(`${content.length} chars · revision recorded${flags.message ? ` · "${flags.message}"` : ""}`)}\n`);
+    console.log(`\n  ${c.green("✓")} ${ws}/${a}  ${c.dim(`${file.encoding ? humanBytes(bytes.length) : `${file.content.length} chars`} · revision recorded${flags.message ? ` · "${flags.message}"` : ""}`)}\n`);
     if (flags.check === true && saved?.issues?.length) {
       printIssues(saved.issues);
       console.log();
@@ -9914,7 +9950,7 @@ function writeStamp(layout, url, workspace, files) {
   all[key] ??= {};
   all[key][workspace] = {
     at: new Date().toISOString(),
-    files: Object.fromEntries(files.map((f) => [f.path, digest(f.content)])),
+    files: Object.fromEntries(files.map((f) => [f.path, digest(fileContent(f))])),
   };
   try {
     fs.mkdirSync(path.dirname(stampFile(layout)), { recursive: true });
@@ -9933,12 +9969,12 @@ async function remoteWorkspaceFiles(url, flags, ws, isSourcePath) {
   // file — asked READ_WIDTH at a time rather than one after another (a
   // 60-file project took 60 round trips in a row).
   const bodies = await pool(wanted, READ_WIDTH, async (rel) => {
-    const { content } = await remoteCall(
+    const file = await remoteCall(
       url,
       flags,
       `/v1/workspaces/${encodeURIComponent(ws)}/source?path=${encodeURIComponent(rel)}`,
     );
-    return content;
+    return fileContent(file);
   });
   return new Map(wanted.map((rel, i) => [rel, bodies[i]]));
 }
@@ -9972,8 +10008,8 @@ async function remoteLibrary(url, flags, kinds) {
         for (const one of wanted) todo.push({ kind, path: one });
       }
       return pool(todo, READ_WIDTH, async ({ kind, path: one }) => {
-        const { content } = await remoteCall(url, flags, `/v1/library/${kind}?path=${encodeURIComponent(one)}`);
-        return { kind, path: one, content };
+        const file = await remoteCall(url, flags, `/v1/library/${kind}?path=${encodeURIComponent(one)}`);
+        return { kind, path: one, content: fileContent(file) };
       });
     }),
   );
@@ -10095,6 +10131,12 @@ async function deployAccount(layout, flags, only) {
 
   console.log(`\n  ${c.bold(url ? url : tenant)} ${c.dim(`← ${tree.root}`)}`);
 
+  // Check the entire account before the first write, including a library-only push.
+  if (url) {
+    const project = tree.workspaces.flatMap((ws) => ws.files).find((f) => f.encoding);
+    const shared = tree.library.find((f) => f.encoding);
+    if (project || shared) await requireAttachments(url, flags, project?.path ?? `library/${shared?.kind}/${shared?.path}`);
+  }
   let worst = 0;
   for (const ws of tree.workspaces) {
     // --to renames the destination. Only when there is one thing to name: a
@@ -10114,13 +10156,14 @@ async function deployAccount(layout, flags, only) {
       for (const f of tree.library) {
         await remoteCall(url, flags, `/v1/library/${f.kind}`, {
           method: "PUT",
-          body: JSON.stringify({ path: f.path, content: f.content }),
+          headers: attachmentHeaders(f),
+          body: JSON.stringify({ path: f.path, content: f.content, encoding: f.encoding }),
         });
       }
       console.log(`  ${c.green("✓")} library ${c.dim(`${tree.library.length} files`)}`);
     } else {
       const { writeLibraryFile } = await core();
-      for (const f of tree.library) writeLibraryFile(tenant, f.kind, f.path, f.content);
+      for (const f of tree.library) writeLibraryFile(tenant, f.kind, f.path, fileContent(f));
       console.log(`  ${c.green("✓")} library ${c.dim(`${tree.library.length} files`)}`);
     }
   }
@@ -10583,10 +10626,10 @@ async function statusCmd(layout, flags, only) {
       console.log(`  ${c.green("+")} ${c.bold(ws.name)}  ${c.dim(`${ws.files.length} files · not on the platform yet`)}`);
       continue;
     }
-    const there = /** @type {Map<string, string>} */ (await reading.get(ws.name));
-    const here = new Map(ws.files.map((f) => [f.path, f.content]));
+    const there = /** @type {Map<string, string | Buffer>} */ (await reading.get(ws.name));
+    const here = new Map(ws.files.map((f) => [f.path, fileContent(f)]));
     const added = [...here.keys()].filter((p) => !there.has(p));
-    const updated = [...here.keys()].filter((p) => there.has(p) && there.get(p) !== here.get(p));
+    const updated = [...here.keys()].filter((p) => there.has(p) && !Buffer.from(there.get(p) ?? "").equals(Buffer.from(here.get(p))));
     const removed = [...there.keys()].filter((p) => !here.has(p));
     // Changed on the platform since we last pushed: compare the live bytes
     // with the stamp of what we sent, not with what is on disk now.
@@ -10643,7 +10686,7 @@ async function pullCmd(layout, flags, only) {
   const names = (await remoteWorkspaceNames(url, flags)).filter((n) => (only ? n === only : true));
   if (only && !names.length) throw new Error(`no project "${only}" on ${url}`);
 
-  /** @type {{ file: string, content: string, same?: (before: string) => boolean }[]} */
+  /** @type {{ file: string, content: string | Buffer, same?: (before: string) => boolean }[]} */
   const incoming = [];
   for (const name of names) {
     if (!SAFE_NAME.test(name)) throw new Error(`the platform named a project "${name}", which is not a project name — refusing to write it`);
@@ -10667,8 +10710,8 @@ async function pullCmd(layout, flags, only) {
 
   const clashes = incoming.filter((f) => {
     try {
-      const before = fs.readFileSync(f.file, "utf8");
-      return f.same ? !f.same(before) : before !== f.content;
+      const before = fs.readFileSync(f.file);
+      return f.same ? !f.same(before.toString("utf8")) : !before.equals(Buffer.from(f.content));
     } catch {
       return false; // absent: nothing to clobber
     }
@@ -10683,14 +10726,12 @@ async function pullCmd(layout, flags, only) {
 
   let written = 0;
   for (const f of incoming) {
-    /** @type {string | null} */
-    let before = null;
     try {
-      before = fs.readFileSync(f.file, "utf8");
+      const before = fs.readFileSync(f.file);
+      if (before.equals(Buffer.from(f.content)) || f.same?.(before.toString("utf8"))) continue;
     } catch {
       /* new */
     }
-    if (before === f.content || (before !== null && f.same?.(before))) continue;
     fs.mkdirSync(path.dirname(f.file), { recursive: true });
     fs.writeFileSync(f.file, f.content);
     written++;
@@ -16927,7 +16968,7 @@ const namesPlatform = (flags) =>
 
 /** The directories a workspace's source never lives in — skipped whole
  *  rather than walked and filtered out file by file. */
-const NOT_WALKED = new Set(["node_modules", ".git", ".foldrun", "runs", "state", "storage", "outputs"]);
+const NOT_WALKED = new Set(["node_modules", ".git", ".foldrun", "runs", "outputs"]);
 
 /** Every source file of a local workspace, by path — what a deploy ships. */
 function localSourceFiles(dir, isSourcePath) {
@@ -16935,11 +16976,15 @@ function localSourceFiles(dir, isSourcePath) {
   const walk = (abs, rel) => {
     for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
       if (e.isDirectory()) {
-        if (NOT_WALKED.has(e.name)) continue;
+        if (NOT_WALKED.has(e.name) || (!rel && e.name === "storage")) continue;
+        if (e.name === "state" && (!rel || /^agents\/[^/]+$/.test(rel))) continue;
         walk(path.join(abs, e.name), rel ? `${rel}/${e.name}` : e.name);
       } else if (e.isFile()) {
         const r = rel ? `${rel}/${e.name}` : e.name;
-        if (isSourcePath(r)) out.set(r, fs.readFileSync(path.join(abs, e.name), "utf8"));
+        if (isSourcePath(r)) {
+          const file = path.join(abs, e.name);
+          out.set(r, /(?:^|\/)skills\//.test(r) ? fs.readFileSync(file) : fs.readFileSync(file, "utf8"));
+        }
       }
     }
   };
@@ -16977,8 +17022,8 @@ async function openDesk(flags, layout, what, flowName) {
     const { files = [] } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`);
     const wanted = files.filter(isSourcePath);
     const contents = await pool(wanted, 8, async (rel) => {
-      const { content } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(rel)}`);
-      return [rel, content];
+      const file = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(rel)}`);
+      return [rel, fileContent(file)];
     });
     return { platform: true, url, ws, label: `${ws} on ${url}`, files: new Map(contents) };
   }
@@ -25126,21 +25171,50 @@ export function frontmatterModel(/** @type {string} */ text) {
  * `high priority` is nothing) — or null: the model's own default.
  * @param {string} text @param {(v: string) => string | null} resolve
  */
-export function frontmatterEffort(text, resolve) {
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
-  const m = fm && /^["']?effort["']?[ \t]*:[ \t]*(.*)$/m.exec(fm);
-  if (!m) return null;
-  let v = m[1].replace(/\s+#.*$/, "").trim();
-  if (/^(["']).*\1$/.test(v)) v = v.slice(1, -1);
-  const got = v ? resolve(v) : null;
-  return got && EFFORTS.includes(got) ? got : null;
+export async function frontmatterEffort(text, resolve) {
+  const front = await frontOfText(text).catch(() => ({}));
+  return resolve(/** @type {any} */ (front).effort);
+}
+
+async function turnModel(s) {
+  const file = await readSource(s, `agents/${s.agent}/agent.md`).catch(() => null);
+  const front = /** @type {Record<string, any>} */ (await frontOfText(file ?? "").catch(() => ({})));
+  const names = await modelNames();
+  const model = typeof front.model === "string" && front.model.trim() ? front.model.trim() : "sonnet";
+  const effort = names.resolveEffort(front.effort);
+  return { model, effort };
+}
+
+// A script and the prompt fill a skill the same way. In the cloud we cannot
+// be sure the skill's folder went up with the snapshot, so leave its path unset.
+async function turnSkillMessage(s, skill, body, args) {
+  const local = s.mode === "local";
+  const dir = local && skill.dir ? path.resolve(/** @type {string} */ (foldersDown(s.dir)[0]), skill.dir) : undefined;
+  let effort;
+  if (s.agent && (body.includes("${CLAUDE_EFFORT}") || args.includes("${CLAUDE_EFFORT}"))) {
+    // A cloud runner alone knows its catalogue and provider. Older runners
+    // take a filled prompt, using what the agent file tells this client.
+    const engine = await import("@foldrun/core/engine-loop");
+    if (local || (await platformFeatures(s.url, s.flags))?.capabilities?.skillEffort === true) {
+      effort = engine.SKILL_EFFORT_TOKEN;
+    } else {
+      s.turnSources = new Map();
+      const setting = await turnModel(s);
+      effort = engine.skillEffort(setting.model, setting.effort, {}, true) ?? undefined;
+    }
+  }
+  return skillMessage({ ...skill, dir }, body, args, {
+    projectDir: local ? s.dir : ".",
+    sessionId: typeof s.context === "string" ? s.context : undefined,
+    effort,
+  });
 }
 
 /** The agent's effort as its file says now, or null when the file cannot be read. */
 async function agentEffort(/** @type {any} */ url, /** @type {any} */ flags, /** @type {string} */ ws, /** @type {string} */ agent) {
   try {
     const cur = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(`agents/${agent}/agent.md`)}`);
-    return frontmatterEffort(String(cur?.content ?? ""), (await modelNames()).resolveEffort) ?? "default";
+    return (await frontmatterEffort(String(cur?.content ?? ""), (await modelNames()).resolveEffort)) ?? "default";
   } catch {
     return null;
   }
@@ -25196,7 +25270,7 @@ async function codeEffort(url, flags, ws, agent, want, s) {
     throw err;
   }
   const raw = String(cur.content ?? "");
-  const now = frontmatterEffort(raw, (await modelNames()).resolveEffort) ?? "default";
+  const now = (await frontmatterEffort(raw, (await modelNames()).resolveEffort)) ?? "default";
   s.effort = now;
   if (!want && codeInteractive && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
     const picked = await pickOne({ title: "How hard the model thinks", subtitle: "from your next message on, here and in the cloud; kept in the agent's file (effort:)", choices: EFFORT_CHOICES, tick: now });
@@ -28640,33 +28714,11 @@ async function codeLocalTurn(s, text) {
     let engineKey = null;
     // The agent's model first: a family is the plan's to pay for, a model
     // named outright is the gateway's to price (Codex review, 20 Nov 2026).
-    let model = "sonnet";
-    /** The agent's `effort:` (FOL-256), the same field a cloud turn runs with; null: the model's own default. */
-    let effort = /** @type {string | null} */ (null);
-    // The agent file and the plan read side by side, not one after the other (owner, 26 Nov 2026).
-    const agentFile = readSource(s, `agents/${s.agent}/agent.md`).then((content) => (content === null ? null : { content }), () => null);
+    const setting = turnModel(s);
     codingPlanOf(s).catch(() => {});
-    try {
-      const cur = await agentFile;
-      if (cur === null) throw new Error("not read");
-      model = frontmatterModel(String(cur?.content ?? "")) ?? "sonnet";
-      effort = frontmatterEffort(String(cur?.content ?? ""), (await modelNames()).resolveEffort);
-    } catch {
-      /* the default tier */
-    }
+    const { model: requested, effort } = await setting;
+    let model = requested;
     s.effort = effort ?? "default";
-    // A model without this level: said once for that model and level, the file keeps what was asked for.
-    {
-      // A pin is checked as the engine runs it (opus-4.6 → claude-opus-4-6).
-      const sentModel = (await modelNames()).resolveModel(localModelOf(model));
-      const eng = /** @type {any} */ (await import("@foldrun/core/engine-loop"));
-      const runs = effort && typeof eng.effortFor === "function" ? eng.effortFor(sentModel, effort) : effort;
-      const said = `${sentModel}\n${effort}`;
-      if (effort && runs !== effort && s.effortSaid !== said) {
-        s.effortSaid = said;
-        console.log(`  ${c.dim(runs === null ? `${plainText(shortModel(sentModel))} takes no effort level: it runs at its own (the agent's file keeps effort: ${effort})` : `${plainText(shortModel(sentModel))} has no ${effort}: it runs at ${runs}`)}`);
-      }
-    }
     if (cancel.asked) return;
     // A retired tier word is refused before anything is sent (FOL-753),
     // with the family to write; a family is read in any case.
@@ -30545,6 +30597,17 @@ async function codeLocalTurn(s, text) {
             ...(effort && /** @type {any} */ (engine).ENGINE_FEATURES?.effort === true ? { effort } : {}),
           },
         });
+    // A model without this level: said once for that model and level, the file keeps what was asked for.
+    {
+      const { model: sentModel, env } = queryArgs.options;
+      const runs = engine.skillEffort(sentModel, effort, env, true);
+      queryArgs.prompt = engine.fillSkillEffort(queryArgs.prompt, sentModel, queryArgs.options.effort, env, true);
+      const said = `${sentModel}\n${effort}`;
+      if (effort && runs !== effort && s.effortSaid !== said) {
+        s.effortSaid = said;
+        console.log(`  ${c.dim(runs === null ? `${plainText(shortModel(sentModel))} takes no effort level: it runs at its own (the agent's file keeps effort: ${effort})` : `${plainText(shortModel(sentModel))} has no ${effort}: it runs at ${runs}`)}`);
+      }
+    }
     // A turn a skill started (FOL-799): the tools it turns off whole are not offered at all — server tools included,
     // which never pass canUseTool.
     {
@@ -31281,9 +31344,10 @@ const SLASH_FILE_CHARS = 40_000;
  * null: not one of the folder's own, sent as written. { refuse }: it cannot run as this turn. { message, limit }:
  * what the turn sends, and the tools its skill turns off for that turn.
  * @param {string} dir @param {string} task @param {string} mode @param {string | undefined} context
+ * @param {string[]} [extraDirs] @param {any} [session]
  * @returns {Promise<null | { refuse: string } | { message: string, limit: any, file: string, raw: string }>}
  */
-export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) {
+export async function scriptSlashTurn(dir, task, mode, context, extraDirs = [], session = undefined) {
   const slash = COMMAND_LINE.exec(task);
   if (!slash) return null;
   const name = String(slash[1]).toLowerCase();
@@ -31319,9 +31383,7 @@ export async function scriptSlashTurn(dir, task, mode, context, extraDirs = []) 
   }
   // What follows the name, as written (an escaped last space is part of it).
   const tail = (slash[2] ?? "").replace(/^\s+/, "");
-  // ${CLAUDE_SKILL_DIR} is the skill's folder as a path from anywhere here; in the cloud, left as written.
-  const at = skill ? { ...skill, dir: mode === "local" && skill.dir ? path.resolve(/** @type {string} */ (foldersDown(dir)[0]), skill.dir) : undefined } : skill;
-  const message = cmd ? expandCommand(read.text, rest) : skillMessage(/** @type {any} */ (at), read.text, tail, { projectDir: mode === "local" ? dir : ".", ...(typeof context === "string" ? { sessionId: context } : {}) });
+  const message = cmd ? expandCommand(read.text, rest) : await turnSkillMessage(session ?? { dir, mode, context }, skill, read.text, tail);
   return { message, limit: limited ? /** @type {any} */ (skill).limit : null, file: file.file, raw: read.raw ?? "" };
 }
 
@@ -31916,7 +31978,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.turnCarriedMid = [];
           delete s.turnRead;
           // `/<skill> …` as the task: the skill's text, filled, and its tool limits for this turn (FOL-799).
-          const slashTurn = await scriptSlashTurn(dir, asTyped(task), "local", s.context, Array.isArray(s.extraDirs) ? s.extraDirs : []);
+          const slashTurn = await scriptSlashTurn(dir, asTyped(task), "local", s.context, Array.isArray(s.extraDirs) ? s.extraDirs : [], s);
           if (slashTurn && "message" in slashTurn) {
             process.stderr.write(`koder: ${plainText(slashTurn.file)}\n`);
             if (slashTurn.limit) /** @type {any} */ (s).skillLimit = slashTurn.limit;
@@ -31979,7 +32041,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const now = was === null ? null : await folderState(dir);
           applied = was !== null && now !== null ? was !== now : [...s.headless.before].some(([f, d]) => fileDigest(f) !== d) || s.headless.commands === true;
         } else {
-          const slashTurn = await scriptSlashTurn(dir, asTyped(task), "cloud", s.context);
+          const slashTurn = await scriptSlashTurn(dir, asTyped(task), "cloud", s.context, [], s);
           if (slashTurn && "refuse" in slashTurn) {
             process.stderr.write(`koder: ${slashTurn.refuse}\n`);
             if (machine) emit({ type: "result", schema: 1, status: "failed", is_error: true, error: slashTurn.refuse, session_id: s.context, where: "cloud" });
@@ -35381,14 +35443,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           s.cloudExtra = { file: file.file, rel: uploadPathOf(dir, file.file), lines: body.split("\n").length, raw: read.raw ?? "" };
         }
         // The prompt the command or skill sends is a prompt like any other: your UserPromptSubmit hooks see it first (Codex).
-        // In the cloud the folders are the uploaded copy's, named from its top; a skill outside the copy has none there.
-        // In the cloud: this computer cannot be sure the skill's folder went up with the copy, so
-        // ${CLAUDE_SKILL_DIR} is left as written there rather than naming a path that may not exist (Codex).
-        const skillAt = skill ? { ...skill, dir: s.mode !== "cloud" && skill.dir ? path.resolve(/** @type {string} */ (foldersDown(dir)[0]), skill.dir) : undefined } : skill;
         // What follows the name as typed (an escaped last space is part of it), when it is the same words.
         const rawTail = COMMAND_LINE.exec(line)?.[2] ?? "";
         const skillArgs = rawTail.trim() === rest ? rawTail.replace(/^\s+/, "") : rest;
-        const message = cmd ? expandCommand(body, rest) : skillMessage(/** @type {any} */ (skillAt), body, skillArgs, { ...(s.mode === "cloud" ? { projectDir: "." } : { projectDir: dir }), ...(typeof s.context === "string" ? { sessionId: s.context } : {}) });
+        const message = cmd ? expandCommand(body, rest) : await turnSkillMessage(s, skill, body, skillArgs);
         const cmdHookAdded = s.mode !== "local" ? "" : await promptHooks(s, message, say);
         if (cmdHookAdded === null) continue;
         // For this turn only: the tools the skill turns off are not offered, and a call of one is refused.
@@ -39580,18 +39638,18 @@ async function libraryCmd(positional, flags) {
   }
   if (verb === "cat") {
     const { kind, rel } = split(spec);
-    const { content } = await remoteCall(url, flags, `/v1/library/${kind}?path=${enc(rel)}`);
-    writeExact(content ?? "");
+    const file = await remoteCall(url, flags, `/v1/library/${kind}?path=${enc(rel)}`);
+    writeExact(fileContent(file) ?? "");
     return 0;
   }
   if (verb === "put") {
     const { kind, rel } = split(spec);
-    let content;
-    if (typeof flags.file === "string" && flags.file !== "-") content = fs.readFileSync(flags.file, "utf8");
-    else if (process.stdin.isTTY) throw new Error("what goes in it? --file <path>, or pipe it in");
-    else content = fs.readFileSync(0, "utf8");
-    await remoteCall(url, flags, `/v1/library/${kind}`, { method: "PUT", body: JSON.stringify({ path: rel, content }) });
-    console.log(`\n  ${c.green("✓")} library/${kind}/${rel} ${c.dim(`${humanBytes(Buffer.byteLength(content))} — every project in the account sees it`)}\n`);
+    const input = typeof flags.file === "string" && flags.file !== "-" ? flags.file : 0;
+    if (input === 0 && process.stdin.isTTY) throw new Error("what goes in it? --file <path>, or pipe it in");
+    const bytes = fs.readFileSync(input);
+    const file = await uploadFile(url, flags, `${kind}/${rel}`, bytes);
+    await remoteCall(url, flags, `/v1/library/${kind}`, { method: "PUT", headers: attachmentHeaders(file), body: JSON.stringify({ path: rel, ...file }) });
+    console.log(`\n  ${c.green("✓")} library/${kind}/${rel} ${c.dim(`${humanBytes(bytes.length)} — every project in the account sees it`)}\n`);
     return 0;
   }
   if (verb === "new") {

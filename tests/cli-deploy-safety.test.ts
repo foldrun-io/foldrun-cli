@@ -191,3 +191,58 @@ test("a platform older than the CLI's API version: the deploy itself steps back 
     fake.close();
   }
 });
+
+test("deploy and pull carry project and library skill attachments as bytes", async () => {
+  const dir = flatWorkspace();
+  const bytes = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+  const rel = "skills/diagrams/logo.png";
+  for (const root of [dir, path.join(dir, "../library")]) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), bytes);
+  }
+  let project: any;
+  let shared: any;
+  const fake = await serve({
+    "/v1/version": () => ({ api: "2026-12-16", capabilities: { skillAttachments: true } }),
+    "/v1/workspaces/blog-desk/deploy": (body) => {
+      project = JSON.parse(body).files.find((f: { path: string }) => f.path === rel);
+      return { added: [rel], updated: [], removed: [], issues: [], warnings: [], blockedBy: [] };
+    },
+    "PUT /v1/library/skills": (body) => { shared = JSON.parse(body); return { ok: true }; },
+    "/v1/workspaces": () => ({ workspaces: [{ name: "blog-desk" }] }),
+    "/v1/workspaces/blog-desk/source": (_, q) => q.has("path") ? project : { files: [rel] },
+    "GET /v1/library/skills": (_, q) => q.has("path") ? shared : { entries: [{ path: shared.path }] },
+  });
+  try {
+    const push = await run(dir, fake.url, "--yes");
+    assert.equal(push.code, 0, push.out);
+    for (const file of [project, shared]) {
+      assert.equal(file.encoding, "base64");
+      assert.deepEqual(Buffer.from(file.content, file.encoding), bytes);
+    }
+    const dest = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-skill-pull-"));
+    const pull = await cli(["pull", "--url", fake.url, "--token", "k"], { cwd: dest });
+    assert.equal(pull.code, 0, pull.out);
+    for (const root of ["workspaces/blog-desk", "library"]) assert.deepEqual(fs.readFileSync(path.join(dest, root, rel)), bytes);
+  } finally {
+    fake.close();
+  }
+});
+
+test("an old, unconfirmed or unreachable API never receives an encoded deploy", async () => {
+  const dir = flatWorkspace();
+  const file = "skills/print/logo.png";
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+  fs.writeFileSync(path.join(dir, file), Buffer.from([255, 0]));
+  for (const reply of [{ api: "2026-12-14" }, { api: "2026-12-16" }, failing(404, {})]) {
+    const fake = await serve({ "/v1/version": () => reply });
+    try {
+      const r = await run(dir, fake.url, "--yes");
+      assert.notEqual(r.code, 0);
+      assert.match(r.out, /skills\/print\/logo.png.*base64/);
+      assert.ok(!fake.seen.some((x) => x.url.endsWith("/deploy")));
+    } finally {
+      fake.close();
+    }
+  }
+});

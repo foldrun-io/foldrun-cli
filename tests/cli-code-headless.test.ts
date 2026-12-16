@@ -54,13 +54,15 @@ const record = (id: string, reply: string, status = "completed") => ({
   }],
 });
 
-async function platform() {
+async function platform(agentFile = "", skillEffort = false) {
   const runs: string[] = [];
   const tasks: string[] = [];
   const s = await serve({
+    "GET /v1/version": () => ({ capabilities: { skillEffort } }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`PUT ${WS}/source`]: () => ({ ok: true }),
+    [`GET ${WS}/source`]: () => ({ content: agentFile }),
     [`POST ${WS}/snapshots`]: () => ({ snapshotId: ID, files: 1, bytes: 6, compressedBytes: 100, expiresAt: "2026-12-01T00:00:00.000Z", reused: false }),
     [`POST ${WS}/agents/coder/run`]: (b) => {
       tasks.push(typed(JSON.parse(String(b)).task));
@@ -272,14 +274,14 @@ function modelStream(content: Array<{ type: "text"; text: string } | { type: "to
   return raw(out, "text/event-stream");
 }
 
-async function localPlatform(d: string, actor: Record<string, unknown> = {}, projects: string[] = ["desk"]) {
+async function localPlatform(d: string, actor: Record<string, unknown> = {}, projects: string[] = ["desk"], effort = "") {
   const said: string[] = [];
   let calls = 0;
   const s = await serve({
     "GET /v1/workspaces": () => ({ workspaces: projects.map((name) => ({ name })) }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
+    [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: `---\nname: coder\nmodel: sonnet\n${effort}---\nYou code.\n`, sha256: "x" }),
     "GET /v1/me": () => signIn(s.url, actor),
     "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
@@ -905,4 +907,56 @@ test("a pipe in a command's place does not hold koder (FOL-799, Codex)", { skip:
   const t0 = Date.now();
   assert.deepEqual(await readSlashBody("PIPE.md", [d]), { text: null, cut: false });
   assert.ok(Date.now() - t0 < 5000);
+});
+
+test("/<skill> sends the turn's effort on the first prompt and leaves a model default alone", async () => {
+  const d = repo();
+  const file = path.join(d, ".claude/skills/ship/SKILL.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "---\nname: ship\ndescription: Ship.\n---\nShip at ${CLAUDE_EFFORT}.\n");
+  git(d, "add", "-A");
+  for (const [setting, expected] of [["effort: extra-high", "high"], ["effort: |-\n  max", "max"], ["", "${CLAUDE_EFFORT}"]]) {
+    const { s, tasks } = await platform(`\uFEFF---\nname: coder\nmodel: claude-opus-4-6\n${setting}\n---\n`);
+    try {
+      const r = await run(s.url, ["code", d, "--cloud", "--to", "desk", "-p", "/ship", "--output-format", "json"]);
+      assert.equal(r.code, 0, r.err);
+      assert.ok(tasks[0].includes(`Ship at ${expected}.`), tasks[0]);
+    } finally {
+      s.close();
+    }
+  }
+});
+
+test("a local /<skill> sends the same effort in the prompt and the model request", async () => {
+  const d = repo();
+  const file = path.join(d, ".claude/skills/ship/SKILL.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "---\nname: ship\ndescription: Ship.\n---\nShip at ${CLAUDE_EFFORT}.\n");
+  const { s } = await localPlatform(d, {}, ["desk"], "effort: >-\n  high\n");
+  try {
+    const r = await run(s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "/ship", "--output-format", "json"]);
+    assert.equal(r.code, 0, r.err);
+    const request = JSON.parse(s.seen.find((x) => x.url === "/v1/messages")!.body);
+    assert.equal(request.output_config.effort, "high");
+    assert.match(JSON.stringify(request.messages.at(-1)), /Ship at high\./);
+  } finally {
+    s.close();
+  }
+});
+
+test("cloud skill turns defer effort to the runner when it can fit the provider and catalogue", async () => {
+  const d = repo();
+  const file = path.join(d, ".claude/skills/ship/SKILL.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "---\nname: ship\ndescription: Ship.\n---\nShip at ${CLAUDE_EFFORT}.\n");
+  git(d, "add", "-A");
+  const { s, tasks } = await platform("---\nmodel: kimi-k3\neffort: medium\n---\n", true);
+  try {
+    const r = await run(s.url, ["code", d, "--cloud", "--to", "desk", "-p", "/ship", "--output-format", "json"]);
+    assert.equal(r.code, 0, r.err);
+    const { fillSkillEffort } = await import("@foldrun/core/engine-loop");
+    assert.match(fillSkillEffort(tasks[0], "kimi-k3", "medium", { ANTHROPIC_BASE_URL: "https://api.moonshot.ai/anthropic" }, false), /Ship at high\./);
+  } finally {
+    s.close();
+  }
 });
