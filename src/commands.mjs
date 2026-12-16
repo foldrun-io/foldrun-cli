@@ -7843,6 +7843,18 @@ async function loginNow(/** @type {any} */ flags) {
     return 0;
   }
 
+  // The browser sign-in, as Claude Code signs in to Claude (16 Dec 2026): approve in the browser and the
+  // terminal finishes by itself. An older platform without it, or a session with neither a browser nor a
+  // terminal to paste into, gets the code page below.
+  const post = (/** @type {string} */ p, /** @type {RequestInit} */ init) => remoteFetch(url, p, init);
+  // Loaded only to sign in (Codex): every other command, `foldrun code` too, keeps its startup modules.
+  const oauthLogin = await import("./oauth-login.mjs");
+  // Asked only when it could be used (Codex): with no terminal to show it in, the code page below at once.
+  if (process.stdout.isTTY && (await oauthLogin.offered(post))) {
+    const done = await loginWithBrowser(oauthLogin, url, flags, wanted, post);
+    if (done !== null) return done;
+  }
+
   /** @type {any} */
   let start;
   try {
@@ -7886,6 +7898,108 @@ async function loginNow(/** @type {any} */ flags) {
     if (poll.status === "approved" && poll.token) return storeSignIn(url, poll, flags, wanted);
   }
   throw new Error(`the code was not approved in the browser within ten minutes — run \`${streamExe()} login\` again and approve the page it opens (if no page opens, open the address it prints and type its new code)`);
+}
+
+/**
+ * `foldrun login` on a platform with the browser sign-in (src/oauth-login.mjs): PKCE, the browser back to a
+ * loopback address here; with `--no-browser`, no browser that opens, or no loopback, the dashboard shows a
+ * code to paste. The key it gets is stored as every sign-in's is.
+ */
+async function loginWithBrowser(/** @type {typeof import("./oauth-login.mjs")} */ oauthLogin, /** @type {string} */ url, /** @type {any} */ flags, /** @type {string | null} */ wanted, /** @type {(p: string, init: RequestInit) => Promise<Response>} */ post) {
+  const { verifier, challenge, state } = oauthLogin.pkcePair();
+  const hostname = os.hostname();
+  const tenMinutes = 10 * 60 * 1000;
+  // The address that answers from here (Codex): the front this computer is routed through when the main one is
+  // not reachable (routes.mjs), as every request takes. The sign-in is kept under `url`, as ever.
+  const reach = groupOf(url) ? routeFor(credentialsDir(), url) : url;
+  // A browser on this computer to come back from: not over SSH (it would open on the far side, or nowhere),
+  // not on a Linux with no display, not when told not to.
+  const browserHere = flags["no-browser"] !== true && Boolean(process.stdout.isTTY) && !process.env.SSH_CONNECTION && !process.env.SSH_TTY && !(process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY);
+  /** @type {any} */
+  let local = browserHere ? await oauthLogin.loopback(state).catch(() => null) : null;
+  /** @type {string | undefined} */
+  let code;
+  /** @type {string} */
+  let redirectUri = "";
+  try {
+    if (local) {
+      const link = oauthLogin.authorizeUrl(reach, { redirectUri: local.url, challenge, state, hostname });
+      const { spawn } = await import("node:child_process");
+      // Only a browser that really started (Codex): else the code to paste, below.
+      if (await oauthLogin.launchBrowser(link, spawn)) {
+        redirectUri = local.url;
+        console.log(`\n  ${c.dim("Opening the browser… approve the sign-in there (within ten minutes).")}`);
+        console.log(`  ${c.dim(`If it did not open, open this on this computer: ${keepStreamLiteral(link)}`)}\n`);
+        let timer;
+        code = await Promise.race([local.code, new Promise((_, rej) => (timer = setTimeout(() => rej(new Error(`the sign-in was not approved in the browser within ten minutes — run \`${streamExe()} login\` again`)), tenMinutes)))]).finally(() => clearTimeout(timer));
+      } else {
+        local.close();
+        local = null;
+      }
+    }
+    if (!code) {
+      // Nowhere to paste a code, or nowhere to show the question (output sent to a file): the platform's code page,
+      // which needs no input here (Codex).
+      if (!process.stdin.isTTY || !process.stdout.isTTY) return null;
+      // No browser here: the dashboard's page shows the code to paste back (as Claude Code's console does).
+      const app = await dashboardOf(url);
+      // The dashboard not known (its address not read), or this computer's own address that a browser elsewhere
+      // could not open (Codex): the platform's code page instead, which needs none.
+      if (!app || /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(new URL(reach).host)) return null;
+      redirectUri = new URL("/cli/callback", app).toString();
+      const link = oauthLogin.authorizeUrl(reach, { redirectUri, challenge, state, hostname });
+      console.log(`\n  Open this address in a browser, approve the sign-in, and paste the code it shows:\n`);
+      console.log(`  ${keepStreamLiteral(link)}\n`);
+      // Bounded like the other ways in (Codex): a denied or expired sign-in gives no code, so the question ends
+      // with the sign-in's own ten minutes rather than wait for ever.
+      const until = Date.now() + tenMinutes;
+      for (;;) {
+        let timer;
+        const pasted = await Promise.race([
+          promptVisible("  Paste the code here: "),
+          new Promise((_, rej) => (timer = setTimeout(() => {
+            process.stdin.pause();
+            rej(new Error(`no code was pasted within ten minutes — run \`${streamExe()} login\` again`));
+          }, Math.max(0, until - Date.now())))),
+        ]).finally(() => clearTimeout(timer));
+        if (!pasted.trim()) throw new Error("no code was pasted — the sign-in was not finished");
+        const got = oauthLogin.parsePasted(pasted, state);
+        if (got) {
+          code = got;
+          break;
+        }
+        console.log(`  ${c.yellow("·")} that is not this sign-in's code — paste the whole line the page shows`);
+      }
+    }
+  } finally {
+    local?.close();
+  }
+  const signedIn = await oauthLogin.exchange(post, { code: /** @type {string} */ (code), verifier, redirectUri, state }).catch((err) => {
+    throw new Error(`the sign-in could not be finished — ${err instanceof Error ? err.message : String(err)}; run \`${streamExe()} login\` again`);
+  });
+  return storeSignIn(url, signedIn, flags, wanted);
+}
+
+/** The dashboard of a platform not signed in to yet: its /v1/version `urls.app`, else the address itself when
+ *  the platform answered with none (an install that serves both at one address); null when it could not be read. */
+async function dashboardOf(/** @type {string} */ url) {
+  try {
+    const res = await remoteFetch(url, "/v1/version");
+    if (!res.ok) return null;
+    const body = /** @type {any} */ (await res.json().catch(() => null));
+    if (!body) return null;
+    const app = body?.urls?.app;
+    if (typeof app !== "string") return url;
+    // A real address or none (Codex): a broken one falls back to the code page rather than stop the sign-in.
+    try {
+      const u = new URL(app);
+      return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
+    } catch {
+      return null;
+    }
+  } catch {
+    return null;
+  }
 }
 
 /**
