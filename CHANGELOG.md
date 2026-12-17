@@ -12,6 +12,45 @@ edited by a person.
 
 <!-- releases -->
 
+## [74.0.0] — 2026-12-17
+
+### Breaking changes
+
+- Replace agent scripts: grants and project or library scripts/ programs with folder tools. Skill-local helper scripts remain supported. (1720a77)
+- callers of /v1/account/... move to /v1/team/... (defaults: /v1/team/defaults). (e6fc07a)
+- the CLI now runs on @foldrun/core 72.0.0, a new major. (012344a)
+- settings leave flow lines; retry: {times, model, effort}; core 70.0.0 (rows 6+8) (#828) (64ade50)
+
+### New in the public API
+
+- the `--worker` flag
+- the `--critic` flag
+- the `--criterion` flag
+- the `--candidate` flag
+- the `--rubric` flag
+- the `--mode` flag
+- the `--coordinator` flag
+- the `--summary` flag
+- the `--summary-instruction` flag
+
+- fix(flow add): refuse flags a pattern would drop, and --off before any insert (FOL-818 follow-up) (#833) ([d40f376](https://github.com/foldrun-io/foldrun-cli/commit/d40f376))
+- fix(check): say how much of the project the server scan read (#831) ([cb7ddc1](https://github.com/foldrun-io/foldrun-cli/commit/cb7ddc1))
+- feat(flow add): review, compare, workers and routers with any number of cases (FOL-818) (#830) ([8135e4e](https://github.com/foldrun-io/foldrun-cli/commit/8135e4e))
+
+### api
+
+- team routes at /v1/team, team defaults at /v1/team/defaults (R1b) (#832) ([e6fc07a](https://github.com/foldrun-io/foldrun-cli/commit/e6fc07a))
+
+### deps
+
+- @foldrun/core 74.1.0 ([73b91cb](https://github.com/foldrun-io/foldrun-cli/commit/73b91cb))
+- @foldrun/core 72.0.0 ([012344a](https://github.com/foldrun-io/foldrun-cli/commit/012344a))
+
+### feat
+
+- drop agent scripts: and the project/library scripts/ kind (#834) ([1720a77](https://github.com/foldrun-io/foldrun-cli/commit/1720a77))
+- settings leave flow lines; retry: {times, model, effort}; core 70.0.0 (rows 6+8) (#828) ([64ade50](https://github.com/foldrun-io/foldrun-cli/commit/64ade50))
+
 ## [73.0.1] — 2026-12-17
 
 ### deps
