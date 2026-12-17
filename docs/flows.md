@@ -258,6 +258,10 @@ approval with a list of nits still passes. When no such line appears, the
 previous group and this one run again, at most `loop:` extra cycles; a loop
 that exhausts its budget fails the editor.
 
+On each extra cycle, every step sent back receives the reviewer’s last reply
+for that round, shortened to 8,000 characters if needed. The writer sees it
+in its prompt. A `run:` command can read it from `$FOLDRUN_LOOP_NOTES_FILE`.
+
 ### Fan-out
 
 ```markdown
