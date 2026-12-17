@@ -8,10 +8,14 @@ and no ceiling can spend in an hour what a month was meant to.
 
 | level | where | what it does when reached |
 |---|---|---|
-| **an agent, per run** | `budget: 2` in the agent's `agent.md` | the most that agent may spend in one run, across every place it has in the flow — it stops itself mid-turn at what is left, and a later turn of its own in the same run is refused before it starts. Its copies running at once share what is left, as a group shares the run's: the copies of a fan-out split the cap, they are not each handed the whole of it |
-| **a run** | `budget: 6` in a flow's frontmatter | a hard cap: between groups the next group does not start; within a group each agent gets an equal share of the remainder and stops itself mid-turn when it is spent — the run cannot end over the cap |
+| **an agent, per run** | `budget: 2` in the agent's `agent.md` | the most that agent may spend in one run, across every place it has in the flow — it stops itself mid-turn at what is left, and a later turn of its own in the same run is refused before it starts. Copies of that agent running in parallel split what is left of its cap |
+| **a run** | `budget: 6` in a flow's frontmatter | a checkpoint between groups: when the run reaches the budget, the next group waits for a person’s decision. An agent already in flight finishes |
 | **a project, over time** | `budget: 60` in the project's `AGENTS.md`, or Settings | new runs refuse until the window turns |
 | **the account, over time** | `budget: 500` in the account's `AGENTS.md`, or Settings | the same, for everything |
+| **runs at once** | `concurrency: 3` in the account's `AGENTS.md`, or Settings → Policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
+| **the queue lane** | the plan's lane (`high` \| `normal` \| `low`; with [plan limits](#plan-limits) on, the plan's fast lane is `high` and every other plan's `normal`); `priority: low` in the account's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, accounts take turns, weighted by lane — high 3, normal 2, low 1: every account's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an account with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
+| **compute at once** | the plan's cores, GiB and disk (below); `compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }` in the account's `AGENTS.md`, or Settings → Policies → Governance, lowers it — and a project's and a flow's `compute:` narrow it further ([four levels](#compute-at-four-levels)) | what all the account's running sandboxes may hold together — each sandbox's cores, memory and disk, its `size:` class's or its own `resources:` ([agents](agents#resources--your-own-numbers)). An agent whose sandbox would pass it waits to start, like a full node — `room: waiting to start — 6 of this account's 8 GiB is held by its running steps…` — and starts in turn when one of the account's sandboxes ends ([waiting for room](#waiting-for-room)). A sandbox that **alone** is bigger than the pool, or than the plan's most for one sandbox, fails at once with that message: nothing finishing would make room. Without a plan, the install's `FOLDRUN_ACCOUNT_VCPU` / `FOLDRUN_ACCOUNT_MEMORY_GIB` / `FOLDRUN_ACCOUNT_DISK_GIB`, or no cap. Your own number can lower it, never raise it. `foldrun usage compute` shows the pool and what is held now. Enforced on the hosted platform and any k8s install; a self-hosted Docker install caps each sandbox at its class but not the pool |
+| **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | an agent whose sandbox would not fit, or whose account already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
 
 **Unset means no limit.** No file, no key, `budget: unlimited` — all the
 same: the platform invents no cap on its own. The two caps over time take
@@ -22,18 +26,11 @@ at midnight where the customer is, not at midnight UTC. The two per-run
 caps take no period — an agent has no calendar, and writing one there is a
 mistake the editor names rather than a cap it quietly keeps.
 
-When an agent's cap and the flow's both apply, the tighter one
-wins, and the agent's error says which line set it: `budget: in the flow
-file` or `budget: on the writer agent`.
-| **runs at once** | `concurrency: 3` in the account's `AGENTS.md`, or Settings → Policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
-| **the queue lane** | the plan's lane (`high` \| `normal` \| `low`; with [plan limits](#plan-limits) on, the plan's fast lane is `high` and every other plan's `normal`); `priority: low` in the account's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, accounts take turns, weighted by lane — high 3, normal 2, low 1: every account's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an account with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
-| **compute at once** | the plan's cores, GiB and disk (below); `compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }` in the account's `AGENTS.md`, or Settings → Policies → Governance, lowers it — and a project's and a flow's `compute:` narrow it further ([four levels](#compute-at-four-levels)) | what all the account's running sandboxes may hold together — each sandbox's cores, memory and disk, its `size:` class's or its own `resources:` ([agents](agents#resources--your-own-numbers)). An agent whose sandbox would pass it waits to start, like a full node — `room: waiting to start — 6 of this account's 8 GiB is held by its running steps…` — and starts in turn when one of the account's sandboxes ends ([waiting for room](#waiting-for-room)). A sandbox that **alone** is bigger than the pool, or than the plan's most for one sandbox, fails at once with that message: nothing finishing would make room. Without a plan, the install's `FOLDRUN_ACCOUNT_VCPU` / `FOLDRUN_ACCOUNT_MEMORY_GIB` / `FOLDRUN_ACCOUNT_DISK_GIB`, or no cap. Your own number can lower it, never raise it. `foldrun usage compute` shows the pool and what is held now. Enforced on the hosted platform and any k8s install; a self-hosted Docker install caps each sandbox at its class but not the pool |
-| **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | an agent whose sandbox would not fit, or whose account already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
-
-A cap is a literal, never an expression, so it is readable off the file. The
-run cap is hard: an agent that reaches its share of the remainder is stopped
-mid-turn, so a runaway costs at most the cap, and the agent's own error says
-how much of its ceiling it reached.
+A cap is a literal, never an expression, so it is readable off the file.
+A flow checks its budget before starting each group. Agents already running
+finish their turns, so a group can take the total above the budget, including
+the last group. A launch can lower the configured budget. A later approval
+at a flow budget gate applies only to that run.
 
 **What counts as spent is the whole bill**, tokens and the sandbox seconds
 behind them. This matters more than it sounds: an agent's work that calls no model —
@@ -222,6 +219,22 @@ The operator watches it on the metrics scrape:
 `foldrun_queue_account_oldest_pending_seconds`, each for the five busiest
 accounts by rank (`rank="1"` … `"5"`) and never by name.
 
+## Welcome credits
+
+When the team owner verifies their email, the team gets **500 welcome
+credits ($5)** by default. Each person gets one gift. Creating another team,
+changing your email or verifying the same address again won’t renew it. You can run
+your first flow without topping up.
+
+Welcome credits pay for models, compute, tools, storage and network traffic.
+They’re spent before top-ups and expire **30 days after the grant**. Check
+**Billing → Balance** or run `foldrun billing` to see how much of the gift
+is left and when it expires. The gift is already included in your balance.
+If it runs out or expires and you have no other credits, top up to start
+another run. Top-ups never expire.
+
+The gift doesn’t count toward the payment requirement for Established status.
+
 ## Pay as you go
 
 Every credit is worth $0.01. Top up under Billing → Balance or with
@@ -233,10 +246,9 @@ remain and links to the team's billing page.
 
 ### Pay as you go from the wallet
 
-A team that has **paid money into its wallet** (a card top-up,
-`foldrun billing top-up <usd>`) runs agents, flows and foldrun code and calls
-foldrun's models paying as it goes, at the list prices for models, compute
-and tools.
+Use welcome credits or top up with `foldrun billing top-up <usd>` to run
+agents, flows and foldrun code. You pay as you go at the list prices for
+models, compute and tools.
 
 - **Monthly spending limit.** Without a plan the limit resets at the start
   of each UTC calendar month. A new wallet starts with the operator’s default.
@@ -247,8 +259,8 @@ and tools.
   it beside everything already running; it never runs on credit. A run the
   wallet already paid for may finish on the small finishing allowance every
   run has.
-- **Only money paid counts.** Credit the operator adds, or a payment that was
-  refunded or lost to a dispute, does not open the wallet-only door.
+- **After the gift.** A manual adjustment alone cannot start paid work.
+  Refunded payments and lost disputes do not count toward the amount paid.
 - New accounts with no plan work at the base limits (2 vCPU and 4 GiB at
   once, five runs at a time).
 
@@ -558,7 +570,7 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
 
 ### Models paid from credits
 
-OpenAI and Amazon Bedrock calls use credits. The available credits must
+OpenAI and Amazon Bedrock calls use credits, including the welcome gift. The available credits must
 cover the call's upper bound, including the requested output. A smaller
 `max_tokens` can reduce the amount held. You pay for actual usage.
 If the balance cannot cover the hold, the call returns `402 credits_empty`.
@@ -808,7 +820,7 @@ does not touch the wallet; it is logged and left to the platform's operator.
 
 **Every line says why it exists.** Each ledger line carries a reason —
 usage, pod, fee, checkout, auto-topup, manual, operator, refund, dispute,
-dispute-won, plan, trial, grant-expired, credits-expired — and lines written
+dispute-won, plan, trial, welcome, grant-expired, credits-expired — and lines written
 before the field have theirs derived from their key and note. Statements
 label lines by it. **Burn**, the 30-day spend and month-to-date count usage
 and the daily fees only — not expiries, refunds, chargebacks or an

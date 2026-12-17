@@ -2314,10 +2314,11 @@ Values are whole numbers, 1 or more; to withhold a tool, leave it out of
   it ends as failed: *stopped: 20 calls were refused by this step's limits and
   the model kept calling — it is stuck*. A model told "no" that often is not
   going to stop by itself.
-- **Nearest wins, per key.** The platform's defaults, then the account's
-  `AGENTS.md`, then the project's, then the agent's own, then a
-  `limits: {web.search: 10}` rule on its flow line. A key set nearer replaces that key;
-  the others stand.
+- **The lowest configured value wins for each key.** Limits can come from the
+  account or project `AGENTS.md`, the flow, the agent, its flow line, or the launch.
+  If the project sets `web.search: 10` and the flow line asks for
+  `web.search: 40`, the step can make 10 searches. Platform defaults apply
+  to keys with no configured value.
 - **On the trace.** The agent lists its limits (the defaults included) when it starts, each refusal
   as it happens, and at the end what it used: `limits: web.search 40/40, crm 3/20 — 2 calls refused`.
 

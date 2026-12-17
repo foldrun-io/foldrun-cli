@@ -78,6 +78,8 @@ refused. See [The four jobs](four-jobs).
 | `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. An unset effort uses the flow's default, then the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
 | `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud runs. In a `foldrun code` session, `/model second` sets it and the tools in one save |
 | `budget` | a number in USD | the most this agent may spend in **one run**, across every place it has in the flow. It stops mid-turn at what is left; a later turn of its own in the same run is refused before it starts. Unset is no limit. Per run only — a cap over a day, week or month belongs in `AGENTS.md` |
+| `timeout` | seconds or a duration such as `5m` | maximum time per attempt. A lower account, project, flow, step, or launch cap still applies |
+| `max_turns` | a positive whole number | maximum model turns per attempt. The lowest applicable cap wins |
 
 The two are orthogonal — the model is which brain, effort is how long it
 thinks — and `haiku` + `effort: max` is a real pairing: the cheap model, told
@@ -562,6 +564,12 @@ All three are **hard ceilings**:
   runs. When the agent's work ends, the files it changed are copied back to the
   project and the sandbox, scratch space included, is deleted.
 
+A `size:` in the team or project `AGENTS.md` or the flow sets a ceiling for
+each agent. The smallest applicable class holds. An agent’s own
+`resources:` can choose different figures within that inherited ceiling.
+An automatic retry after memory or disk exhaustion can move up a class
+when the applicable ceilings allow it.
+
 Pick `small` for an agent that mostly waits on an API, `heavy` for one that
 renders a browser or holds real data. The agent's `resources:` line in the run reports CPU
 busy time, **throttled** time (how long the cap held it back), and peak memory.
@@ -987,7 +995,7 @@ next one waits its turn; see [Budgets and billing](budgets-and-billing)),
 `deploy_block:` (`none`, the default, `secrets` or `security` — what the
 scanner's findings do to a deploy; see [Checks](checks#blocking-a-deploy)),
 `limits:` (call limits for each agent's work in a run, as defaults — the one key that merges: an
-agent's `limits: {web.search: 40}` overrides that key and keeps the rest),
+agent’s `limits: {web.search: 40}` can lower that key and inherits the rest),
 `web.browse:` (see above),
 `foldrun_version:` — and the body is context every agent works under.
 

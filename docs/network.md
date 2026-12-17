@@ -70,7 +70,7 @@ can drop the list: `defaults: false`.
 
 ```yaml
 network: trusted                                  # a level
-network: [api.example.com, "*.example.org"]       # add sites; the level stays
+network: [api.example.com, "*.example.org"]       # shorthand for trusted with an explicit allow list
 network:
   level: none
   allow: [api.example.com]
@@ -81,10 +81,13 @@ A site is a domain or `*.domain` — no scheme, no path, no port; every port
 of the host is covered. `*.example.com` covers `api.example.com`,
 `a.b.example.com` and `example.com` itself. Quote a wildcard in YAML.
 
-It is read on the agent, in the project's `AGENTS.md` and in the account's
-`AGENTS.md`. The level and `defaults` are nearest-wins — the agent's, else the
-project's, else the account's. The `allow` lists add up across all three,
-so a site every agent needs is written once, in the account's `AGENTS.md`.
+The network policy is read from the account and project `AGENTS.md`, the
+flow, and the agent. Each level can narrow what is already allowed. For
+example, a project can choose `none` under a team’s `trusted` policy, and
+an agent can narrow `*.example.org` to `api.example.org`. An explicit
+list intersects a restricted parent's access, so inherited hosts outside
+the list can lose access. Under an `open` parent, the list shorthand
+sets the level to `trusted`. Omitting `allow` keeps the inherited list.
 
 `foldrun check` and every deploy refuse a value they cannot read — a level
 that is not one, a site with `https://` or a path — because it would leave

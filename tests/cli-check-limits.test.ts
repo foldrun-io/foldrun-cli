@@ -65,3 +65,33 @@ test("good limits pass, and AGENTS.md defaults are checked for their values", ()
     fs.rmSync(path.dirname(ws), { recursive: true, force: true });
   }
 });
+
+test("check identifies the file that tried to raise a call cap and the file that set it", () => {
+  const ws = desk({ scout: "tools: [web]\nlimits: {calls: 12}\n" }, "---\nlimits: {calls: 7}\n---\n");
+  try {
+    const result = foldrun("check", ws, "--local", "--json");
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /config\/cap-raised/);
+    assert.match(result.stdout, /agents\/scout\/agent\.md sets limits\.calls to 12; AGENTS\.md sets the ceiling to 7/);
+  } finally {
+    fs.rmSync(path.dirname(ws), { recursive: true, force: true });
+  }
+});
+
+test("a cap warning keeps the same fingerprint in different account checkouts", () => {
+  const workspaces = [desk({ scout: "limits: {calls: 12}\n" }), desk({ scout: "limits: {calls: 12}\n" })];
+  try {
+    const fingerprints = workspaces.map(ws => {
+      fs.writeFileSync(path.join(path.dirname(ws), "AGENTS.md"), "---\nlimits: {calls: 7}\n---\n");
+      const result = foldrun("check", ws, "--local", "--json");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const finding = JSON.parse(result.stdout).findings.find((f: { rule: string }) => f.rule === "config/cap-raised");
+      assert.match(finding?.message ?? "", /team AGENTS\.md sets the ceiling to 7/);
+      assert.ok(finding?.fingerprint);
+      return finding.fingerprint;
+    });
+    assert.equal(fingerprints[0], fingerprints[1]);
+  } finally {
+    for (const ws of workspaces) fs.rmSync(path.dirname(ws), { recursive: true, force: true });
+  }
+});

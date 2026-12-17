@@ -276,8 +276,8 @@ test("frontmatter values: what does nothing is a warning with what to write; ali
     fs.writeFileSync(path.join(ws, rel), text);
   };
   try {
-    write("agents/a/agent.md", "---\nname: a\ndescription: a\neffort: extreme\nsize: giant\ntimeout: 3600\ntolls: [read]\n---\n\nWork.\n");
-    write("agents/b/agent.md", "---\nname: b\ndescription: b\neffort: quick\nsize: heavy\n---\n\nWork.\n");
+    write("agents/a/agent.md", "---\nname: a\ndescription: a\neffort: extreme\nsize: giant\nretry: 2\ntolls: [read]\n---\n\nWork.\n");
+    write("agents/b/agent.md", "---\nname: b\ndescription: b\neffort: quick\nsize: heavy\ntimeout: 3600\n---\n\nWork.\n");
     write("flows/f.md", "---\ntrigger: sometimes\nschedule: every day\nlanguage: en\n---\n\n1. [[a]] — Go.\n");
     const r = foldrun("check", ws, "--local", "--json", "--rule", "config");
     const got = JSON.parse(r.stdout).findings.map((f: any) => `${f.rule} ${f.file}:${f.line}`);
@@ -291,7 +291,7 @@ test("frontmatter values: what does nothing is a warning with what to write; ali
       "config/unknown-field flows/f.md:4",
     ].sort());
     const text = foldrun("check", ws, "--local").stdout;
-    assert.match(text, /`timeout:` is not read on an agent — it is a flow option/);
+    assert.match(text, /`retry:` is not read on an agent — it is a flow option/);
     assert.match(text, /`schedule:` "every day" has 3 fields|`schedule:` "every day" has 2 fields/);
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });

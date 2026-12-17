@@ -146,7 +146,7 @@ instruction.
 | `retry:` | extra attempts, from 0 to 5. A mapping like `retry: {times: 1, model: opus, effort: high}` changes settings only on retries. A retry mapping on a `[[flow:…]]` call has no effect, and `flow set` rejects it on that line. Configure retries on the relevant agent lines inside the called flow. [How retries choose a model](#model-resolution). Each retry waits — 15 s, 30 s, 1 m, 2 m, 4 m, jittered — holding no sandbox while it waits; a stop ends the wait. An attempt the cluster ended for want of memory or disk (OOMKilled, Evicted) is retried one `size:` class up. An agent refused because the model usage cap is reached is not retried: the window resets in hours, not within the waits. An `outward` agent whose check failed after its tools ran is not retried — the retry would send again; `check` and `deploy` warn on `retry:` on an outward agent, because a failure mid-send is still retried |
 | `timeout:` | seconds, or `90s` / `15m` / `4h` / `3d` — **the only clock there is** |
 | `max_turns:` | the most model turns before the agent is stopped (1 to 500) — the third bound beside `budget:` and `timeout:` |
-| `limits:` | the agent's call limits in this flow, on one line — `limits: {web.search: 10, calls: 50}` — over the agent's own, key by key. A call past one is refused, never run ([Tools](tools#limits--how-many-calls-an-agent-may-make)) |
+| `limits:` | the agent's call limits in this flow, on one line — `limits: {web.search: 10, calls: 50}` — combined by taking the lowest count per key. A call past one is refused, never run ([Tools](tools#limits--how-many-calls-an-agent-may-make)) |
 | `verify:` | a shell command, or an assertion (`contains:`, `matches:`, `file:`, `judge:`). The shell runs in the agent's folder and gets the agent's final turn in the file `$FOLDRUN_REPLY_FILE`; `workspace/…` reaches the project root there, and in `file: workspace/storage/x.md`; `node workspace/tools/x/check.mjs` runs as its own main module, so a check it makes counts ([Agents](agents#where-files-live-from-the-agents-point-of-view)). The check runs on what is left of the agent's `timeout:` (at least 30 s of it); with no `timeout:` it has no clock either. A stop ends it |
 | `approve:` | park until a person releases it |
 | `ask:` | the same gate carrying a question; the typed answer reaches the prompt (a plain approval with no note reaches it as "approved with no note"). The run parks with no sandbox while it waits, so it costs nothing: prefer it to an agent's `ask_person` while it works, whose wait is paid, for any question known before the agent starts |
@@ -1007,12 +1007,13 @@ answer its budget gate (it is their own cap). A budget gate opens before an
 `approve:`, `ask:` or `wait: event` gate in the same group; that gate opens
 once the money is answered.
 
-Set it per run, over the flow's: `budget` on `POST …/flows/<flow>/run`,
-`foldrun invoke <flow> --budget 3` (`--budget none` for no budget this
-run), `foldrun run <flow> --budget 3` here, or the **Run with…** dialog's
-budget box. A local `foldrun run` asks at the terminal; with no terminal
-(CI, a pipe) it stops at the gate, "nobody to ask". Inside a
-`[[flow:…]]` line the parent run's budget is the one that counts.
+Set a lower budget for one run with `budget` on `POST …/flows/<flow>/run`,
+`foldrun invoke <flow> --budget 3`, `foldrun run <flow> --budget 3`, or the
+**Run with…** dialog. Leave it blank or omit it to inherit the flow’s ceiling.
+A request to raise or remove the budget returns 400. A local `foldrun run`
+asks at the terminal and stops at the gate if nobody can answer. Inside a
+`[[flow:…]]` line the parent run’s budget is the one that counts.
+
 
 The budget is your own cap, beside the money path: a plan's credit, then
 the wallet, still pay for every call, and an empty wallet still offers an
