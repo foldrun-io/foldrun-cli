@@ -84,7 +84,7 @@ wasted turn; a prompt that names the exact path brings the count to zero.
 
 **A run does not change its own configuration or code.** What an agent
 writes to `AGENTS.md`, `agents/`, `flows/`, `tools/`, `hooks/`, `skills/`,
-`evals/` or `scripts/` is not kept: the project keeps its own copy, and
+`evals/` or a retired `scripts/` directory is not kept: the project keeps its own copy, and
 the run page lists each such path under "Not kept". A prompt injection
 cannot widen what later runs may do. Data comes back as before — `state/`,
 `storage/`, `memory/`, `knowledge/`. The one exception is an agent a person

@@ -95,13 +95,12 @@ The editor offers project names inside both `subagents: [` and a block list. See
 | field | |
 |---|---|
 | `tools` | the one grant list — built-in groups, exact SDK names, and your own tools |
-| `disallowedTools` | subtract from what it would otherwise have, read the way `tools:` grants: a group by its name takes away what that group adds (`code` Bash; `write` Write and Edit, reading stays; `read` Read, Glob and Grep; `search`, `history`, `desks`, `ask`, `peers`, `text`, `symbols`, `install` the whole group); one of your own tools (a folder tool or a `scripts:` entry) by its name or `[[link]]`, and it is never set up, so its secrets are not loaded; an exact SDK name (`Bash`) as written |
-| `tool_search` | `false` sends every tool's definition on every model call. By default, tools from the agent's own MCP servers and `apis:` and rarely used platform tools (browse, extract, docs, code run, debate, review) are kept out of the request once there are many of them (in a run: when their definitions would fill 10% or more of the model's context window; in `foldrun code`: more than 20 of them), and the model finds them with a tool search by name, server, purpose or argument; what it finds is loaded from the next call to the end of the step. Its file and shell tools, `scripts:`, `ask`, `peers`, `install`, colleagues and web search and fetch are always loaded. Search grants nothing: it only finds tools the agent already has, and `disallowedTools` still applies. Works on every model |
+| `disallowedTools` | subtract from what it would otherwise have, read the way `tools:` grants: a group by its name takes away what that group adds (`code` Bash; `write` Write and Edit, reading stays; `read` Read, Glob and Grep; `search`, `history`, `desks`, `ask`, `peers`, `text`, `symbols`, `install` the whole group); one of your own tools by its name or `[[link]]`, and it is never set up, so its secrets are not loaded; an exact SDK name (`Bash`) as written |
+| `tool_search` | `false` sends every tool's definition on every model call. By default, tools from the agent's own MCP servers and `apis:` and rarely used platform tools (browse, extract, docs, code run, debate, review) are kept out of the request once there are many of them (in a run: when their definitions would fill 10% or more of the model's context window; in `foldrun code`: more than 20 of them), and the model finds them with a tool search by name, server, purpose or argument; what it finds is loaded from the next call to the end of the step. Its file and shell tools, script tools, `ask`, `peers`, `install`, colleagues and web search and fetch are always loaded. Search grants nothing: it only finds tools the agent already has, and `disallowedTools` still applies. Works on every model |
 | `skills` | an allowlist. **Absent inherits every skill in scope**; `[]` withholds all of them. The platform's [gallery skills](tools#the-gallery--platform-maintained-tools-and-skills) (`modern-website`, `xlsx`, `pdf`, `data-analysis`, … — `foldrun gallery` lists them) come only by name |
 | `agents` | colleagues it may consult mid-run — an answer, no tools |
 | `subagents` | colleagues it may delegate a whole job to — own context, own tools, never more than its own ([below](#delegating-to-a-sub-agent)) |
 | `sandbox` | `own` \| `parent` (default) — delegated to as a sub-agent, run each job in a sandbox of its own, with its own tools, secrets and network ([below](#isolated-sub-agents-sandbox-own)). In a `.claude/agents/<name>.md` that is a sub-agent of a `foldrun code` session on your computer it means the same: its own sandbox on a private copy of the folder, its changes back as one patch you are asked about ([CLI](cli), `/setup agents`) |
-| `scripts` | programs in `scripts/`, each becoming a callable tool |
 | `hooks` | your own code at every tool call, and when the agent starts and ends — refuse, rewrite, add context — the same on every model ([Hooks](hooks)). Also in a project's or the account's `AGENTS.md` for every agent under it |
 | `apis` | an HTTP API declared inline, as one tool |
 | `mcpServers` | an MCP server declared inline. The same block in a `.claude/agents/<name>.md` also holds when that file is a sub-agent of a `foldrun code` session on your computer: the server is the sub-agent's own, started for its job with your yes ([CLI](cli), `/setup agents`) |
@@ -803,7 +802,6 @@ agents/reporter/
 ├── skills/           # one capability per folder
 ├── knowledge/        # given to it; it may read, never write
 ├── memory/           # what it learned; it writes here
-└── scripts/          # code it can call as a tool
 ```
 
 `memory/` writes are the only writes an agent may make outside `outputs/`
@@ -828,7 +826,7 @@ arguments and in a shell command.
 | the account library (read-only) | `account/knowledge/prices.md` |
 
 `workspace/` resolves the same in the file tools (Read, Write, Edit, Glob,
-Grep), in Bash and the scripts it runs, in `scripts:` and folder tools, and
+Grep), in Bash and the scripts it runs, in folder tools, and
 in a shell `verify:` — while the agent works its folder holds a
 `workspace` link to the project root, removed when its work ends. The older
 `../../storage/…` reaches the same place and keeps working; `foldrun check`
@@ -840,7 +838,7 @@ real path while `process.argv[1]` holds the path as typed, so the usual
 `import.meta.url === pathToFileURL(process.argv[1]).href` check was false
 and the program exited 0 having done nothing — a `verify:` that ran it
 passed on every input. Every child an agent starts (Bash, a shell `verify:`,
-`scripts:` and folder tools, the Test button) now has `process.argv[1]`
+folder tools, the Test button) now has `process.argv[1]`
 set to the real path when it goes through the link, by a preload in
 `NODE_OPTIONS`; nothing else about module resolution changes, and a
 `node_modules/.bin` command runs as before. Python needs nothing:

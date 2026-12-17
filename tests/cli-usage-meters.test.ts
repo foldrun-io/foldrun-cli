@@ -11,7 +11,7 @@ const PLAN = { id: "pro", name: "Pro", feeUsd: 25, creditsPerMonth: 0, rollover:
 const USAGE = {
   tenant: "acme",
   period: { from: "2026-11-01", to: "2026-11-07", basis: "consumption" },
-  credits: { unit: "credit", usdPerCredit: 0.01, pots: { planUsd: 12, boughtUsd: 5 }, plan: { ...PLAN, status: "active", resetsAt: "2026-12-01T00:00:00.000Z" }, boughtOldestExpiresAt: null },
+  credits: { unit: "credit", usdPerCredit: 0.01, pots: { boughtUsd: 5 }, plan: { ...PLAN, status: "active", resetsAt: "2026-12-01T00:00:00.000Z" }, boughtOldestExpiresAt: null },
   tokens: {
     totals: { calls: 12, billedCredits: 42.5, byokTokens: 9000 },
     byModel: [
@@ -45,7 +45,8 @@ test("usage meters: pots, each meter with quantity, rate and credits, the plan f
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "GET");
   assert.match(r.out, /2026-11-01 to 2026-11-07/);
-  assert.match(r.out, /plan credits 1,200 +bought credits 500/);
+  assert.match(r.out, /bought credits 500/);
+  assert.doesNotMatch(r.out, /plan credits|NaN/);
   assert.match(r.out, /vCPU +3\.5 vCPU-hour +at 6 credits per vCPU-hour +21 credits/);
   assert.match(r.out, /storage +12 GB +at 10 credits per GB-month +20 credits \(10 GB included, 2 over\)/);
   assert.match(r.out, /search pods +24 pod-hour +1\.6 credits \(3 sessions, 0\.1 GB in, 0\.05 GB out, 0\.05 GB from before in and out were kept apart\)/, "the search pods are their own meter");

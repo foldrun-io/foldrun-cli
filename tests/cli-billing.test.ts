@@ -330,14 +330,14 @@ test("billing shows the plan's credit in the wallet as money (FOL-585): the wall
 
 test("billing says which pot pays what once plan credit pays Claude only, and always shows how to top up (FOL-753 M3; owner, 10 Dec 2026)", async () => {
   const s = await serve({
-    "/v1/billing": () => ({ enabled: true, balanceUsd: 57, entries: [], paysFrom: { plan: ["claude"], topUps: ["tools", "compute", "network", "storage", "other-models"], paygMeans: "claude-past-plan", toppedUpUsd: 7, minTopUpUsd: 5 }, planCredit: { plan: "pro", usd: 500, usedUsd: 10, leftUsd: 490, endsAt: "2027-01-01T00:00:00Z", nextUsd: 500 }, totalUsd: 497 }),
+    "/v1/billing": () => ({ enabled: true, balanceUsd: 57, entries: [], paysFrom: { plan: ["claude"], topUps: ["tools", "compute", "network", "storage", "other-models"], paygMeans: "claude-past-plan", creditsUsd: 7, minTopUpUsd: 5 }, planCredit: { plan: "pro", usd: 500, usedUsd: 10, leftUsd: 490, endsAt: "2027-01-01T00:00:00Z", nextUsd: 500 }, totalUsd: 497 }),
     "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: {}, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
   });
   const r = await at(s.url, "billing");
   s.close();
   assert.match(r.out, /wallet \$497\.00/);
   assert.match(r.out, /pays for Claude/);
-  assert.match(r.out, /topped up \$7\.00 · pays for tools, cloud runs/);
+  assert.match(r.out, /spendable credits \$7\.00 · pays for tools, cloud runs/);
   assert.match(r.out, /wallet no cap beyond the balance/);
   assert.match(r.out, /top up: koder billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
 });

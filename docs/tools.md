@@ -12,10 +12,11 @@ tools/bounce-verify/       your code — tool.md plus the program it runs
   └── run.py
 ```
 
-There is no field that says what kind of tool it is: its fields say it.
+Foldrun reads the fields in `tool.md` to determine how to call the tool.
 
 | written in `tool.md` | the tool is |
 |---|---|
+| `transport: script` and a fenced program | your code inside `tool.md` |
 | `run: run.py` | your code, the program beside `tool.md` ([Script](#script--code-as-a-tool)) |
 | `base: https://…` | an HTTP API ([HTTP](#http--an-api-as-a-tool)) |
 | `url: https://…` with `operations:` or `mutations:` | a GraphQL API ([GraphQL](#graphql--a-graphql-api-as-a-tool)) |
@@ -31,6 +32,24 @@ inside one into its folder.
 
 Nothing is callable until an agent names it. That is the whole security model:
 reading one `agent.md` tells you its blast radius.
+
+The smallest callable tool is one file. Save this as `tools/hello/tool.md` and grant `tools: [hello]`.
+
+````markdown
+---
+name: hello
+transport: script
+description: Print a greeting
+---
+
+```js
+console.log("Hello");
+```
+````
+
+For this one-file form, keep `transport: script` so the runner reads the fence as code. The `tool/transport-field` warning describes how to split it into two files.
+
+For a helper used by one skill, put the command in `skills/report/SKILL.md`, for example `python3 workspace/skills/report/scripts/check.py`. Grant the agent shell access with `tools: [code]` to run that command. For an agent with no shell grant, use the callable folder tool shown above.
 
 ## What each tool is called
 
@@ -513,7 +532,7 @@ in a local server's `env:` is not filled.
 <account>/library/
 ├── tools/<name>.md
 ├── skills/<name>/SKILL.md
-├── knowledge/ · memory/ · scripts/
+├── knowledge/ · memory/
 ```
 
 Resolution is **nearest wins**: an agent's own beats its project's, which beats
@@ -1709,7 +1728,7 @@ web:
     allowed_domains: [portal.example.com, "*.example-cdn.com"]
     deny: [eval, download, upload]
     boundaries: true
-    init: [scripts/stub-analytics.js]
+    init: [tools/browser/stub-analytics.js]
     state_key: BROWSER_STATE_KEY
 ```
 
@@ -2216,8 +2235,7 @@ line break, and the file's path:
 ```
 
 This applies to an agent that can read the file back — one granted Read or
-Grep (the `read` group, or `web`, which brings Read). An agent granted only
-`apis:` or `scripts:` has no tool to open it, so it gets the whole result up
+Grep (the `read` group, or `web`, which brings Read). An agent without Read or Grep gets the whole result up
 to 20,000 characters, as before.
 
 Nothing is lost: until 18 Oct 2026 these results were cut at 20,000

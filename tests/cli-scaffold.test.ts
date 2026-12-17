@@ -181,3 +181,125 @@ test("new is the only verb, and a missing name says what to type", () => {
   assert.equal(nameless.status, 1);
   assert.match(nameless.stderr, /which flow\? `foldrun flow new <name>`/);
 });
+
+test("extract migrates agent grants, preserves other header text and retains program arguments", () => {
+  const root = tmp();
+  const agent = path.join(root, "agents/reporter");
+  fs.mkdirSync(agent, { recursive: true });
+  fs.mkdirSync(path.join(root, "scripts"));
+  const script = "scripts/report.py";
+  fs.writeFileSync(path.join(root, script), '"""Print the report."""\n');
+  fs.writeFileSync(path.join(root, "scripts/report.json"), '{"args":{"month":"Report month"}}');
+  const raw = "---\nname: reporter # keep\ntools: [read] # keep this too\nscripts: [report.py]\n---\nOriginal body.\n";
+  fs.writeFileSync(path.join(agent, "agent.md"), raw);
+  const preview = run(root, "extract", "--dry-run");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /tools\/report\/tool\.md and tools\/report\/report\.py/);
+  assert.equal(read(agent, "agent.md"), raw);
+  assert.ok(!exists(root, "tools"));
+  const result = run(root, "extract");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(read(root, "tools/report/tool.md"), /run: "report.py"/);
+  assert.match(read(root, "tools/report/tool.md"), /description: "Print the report."/);
+  assert.match(read(root, "tools/report/tool.md"), /args: {"month":"Report month"}/);
+  assert.equal(read(root, "tools/report/report.py"), '"""Print the report."""\n');
+  assert.equal(read(root, "tools/report/report.json"), '{"args":{"month":"Report month"}}');
+  assert.ok(!exists(root, script));
+  assert.match(read(agent, "agent.md"), /name: reporter # keep\ntools: \[read, "report"\] # keep this too/);
+  assert.ok(read(agent, "agent.md").endsWith("---\nOriginal body.\n"));
+});
+
+test("extract checks all destinations before it moves a program, and a shared library tool migrates once", async () => {
+  const { extractAgentScripts } = await import("../src/extract-agent-scripts.mjs");
+  const root = fs.realpathSync(tmp());
+  const library = path.join(root, "library");
+  fs.mkdirSync(path.join(library, "scripts"), { recursive: true });
+  fs.writeFileSync(path.join(library, "scripts", "format.py"), '"""Format a report.\n:param text: Input text\n"""\n');
+  for (const project of ["a", "b"]) {
+    const ws = path.join(root, project);
+    fs.mkdirSync(path.join(ws, "agents/editor"), { recursive: true });
+    fs.writeFileSync(path.join(ws, "agents/editor/agent.md"), "---\nname: editor\nscripts:\n  - format.py\n---\nEdit.\n");
+  }
+  const second = path.join(root, "b");
+  fs.mkdirSync(path.join(second, "tools/format"), { recursive: true });
+  assert.throws(() => extractAgentScripts(second, library, false), /shadow/);
+  assert.ok(exists(library, "scripts/format.py"));
+  fs.rmdirSync(path.join(second, "tools/format"));
+  for (const project of ["a", "b"]) {
+    assert.deepEqual(extractAgentScripts(path.join(root, project), library, false), [["format", "format.py", "library/"]]);
+    assert.match(read(root, project, "agents/editor/agent.md"), /tools: \["format"\]/);
+  }
+  assert.ok(!exists(library, "scripts/format.py"));
+  assert.match(read(library, "tools/format/tool.md"), /args: {"text":"Input text"}/);
+});
+
+test("extract supplies a check finding for a tool that needs a description", async () => {
+  const { extractAgentScripts } = await import("../src/extract-agent-scripts.mjs");
+  const { checkFiles, readTree } = await import("@foldrun/core");
+  const root = fs.realpathSync(tmp());
+  fs.mkdirSync(path.join(root, "agents/editor"), { recursive: true });
+  fs.mkdirSync(path.join(root, "scripts"));
+  fs.writeFileSync(path.join(root, "agents/editor/agent.md"), "---\nname: editor\nscripts: [count.sh]\n---\nCount.\n");
+  fs.writeFileSync(path.join(root, "scripts/count.sh"), "echo 1\n");
+  const issues = () => checkFiles(readTree(root));
+  assert.equal(issues().filter(f => f.rule === "tool/scripts-field" && f.level === "error").length, 2);
+  extractAgentScripts(root, path.join(root, "library"), false);
+  const after = issues();
+  assert.ok(after.every(f => f.rule !== "tool/scripts-field"));
+  assert.ok(after.some(f => f.file === "tools/count/tool.md" && f.message.includes("TODO")));
+});
+
+test("extract updates imported agent files with scalar tools and CRLF", async () => {
+  const { extractAgentScripts } = await import("../src/extract-agent-scripts.mjs");
+  const root = fs.realpathSync(tmp());
+  fs.mkdirSync(path.join(root, ".agents/agents"), { recursive: true });
+  fs.mkdirSync(path.join(root, "scripts"));
+  fs.writeFileSync(path.join(root, "scripts", "monthly.report.mjs"), "/** Report. */\n");
+  const file = path.join(root, ".agents/agents/editor.md");
+  fs.writeFileSync(file, "---\r\ntools: read, write # keep\r\nscripts: [monthly.report.mjs]\r\n---\r\nAct.\r\n");
+  extractAgentScripts(root, path.join(root, "library"), false);
+  assert.match(read(file), /tools: \["read","write","monthly.report"\] # keep\r\n/);
+  assert.ok(read(file).endsWith("---\r\nAct.\r\n"));
+});
+
+test("a granted program inside a skill stays available to the skill after extraction", async () => {
+  const { extractAgentScripts } = await import("../src/extract-agent-scripts.mjs");
+  const root = fs.realpathSync(tmp());
+  const agent = path.join(root, "agents/reporter");
+  const helper = "skills/reports/scripts/clean.py";
+  fs.mkdirSync(path.dirname(path.join(agent, helper)), { recursive: true });
+  fs.writeFileSync(path.join(agent, helper), '"""Clean a report."""\n');
+  fs.writeFileSync(path.join(agent, "agent.md"), `---\nscripts: [{name: clean, run: ./${helper}}]\n---\n`);
+  extractAgentScripts(root, path.join(root, "library"), false);
+  assert.equal(read(agent, helper), read(root, "tools/clean/clean.py"));
+});
+
+test("extract preserves explicit callable names, built-in grants, denials and agent precedence", async () => {
+  const { extractAgentScripts } = await import("../src/extract-agent-scripts.mjs");
+  const root = fs.realpathSync(tmp());
+  const agent = path.join(root, "agents/editor");
+  fs.mkdirSync(agent, { recursive: true });
+  fs.mkdirSync(path.join(root, ".agents/agents"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".agents/agents/editor.md"), "---\nscripts: [missing.py]\n---\n");
+  fs.mkdirSync(path.join(root, "scripts"));
+  fs.writeFileSync(path.join(root, "scripts/render.py"), "print(1)\n");
+  fs.writeFileSync(path.join(root, "scripts/send.py"), "print(2)\n");
+  const file = path.join(agent, "agent.md");
+  fs.writeFileSync(file, "---\ntools: [write]\ndisallowedTools: [send_mail]\nscripts:\n  - {name: write, run: ../../scripts/render.py}\n  - {name: send-mail, run: shared/send.py}\n---\n");
+  extractAgentScripts(root, path.join(root, "library"), false);
+  assert.match(read(file), /tools: \[write, "\[\[write\]\]"\]/);
+  assert.match(read(file), /disallowedTools: \[send_mail\]/);
+  assert.match(read(root, "tools/write/tool.md"), /run: "render.py"/);
+  assert.match(read(root, ".agents/agents/editor.md"), /scripts: \[missing.py\]/);
+});
+
+test("extract keeps a program referenced through the flow's working directory", async () => {
+  const { extractAgentScripts } = await import("../src/extract-agent-scripts.mjs");
+  const root = fs.realpathSync(tmp());
+  for (const dir of ["agents/reporter", "scripts", "flows"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  fs.writeFileSync(path.join(root, "scripts/report.py"), "print(1)\n");
+  fs.writeFileSync(path.join(root, "agents/reporter/agent.md"), "---\nscripts: [report.py]\n---\n");
+  fs.writeFileSync(path.join(root, "flows/report.md"), '1. [[reporter]] — Report\n   run: python3 "$PWD/../../scripts/report.py"\n');
+  assert.throws(() => extractAgentScripts(root, path.join(root, "library"), false), /report.md references report.py/);
+  assert.ok(exists(root, "scripts/report.py"));
+});

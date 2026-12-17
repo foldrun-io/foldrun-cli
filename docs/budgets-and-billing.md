@@ -587,7 +587,7 @@ counted over the agents that report the split (from 18 Oct 2026).
 A byte that differs invalidates everything after it, so the system prompt
 is assembled in **layers**, the ones that never change first (from 20 Oct
 2026): the agent's prose, its locale and place, `AGENTS.md`, skills,
-knowledge, scripts, APIs, tools, secrets and the platform's rules; then
+knowledge, APIs, tools, secrets and the platform's rules; then
 what moves between runs — the memory index, the state files and the clock.
 The prompt is built once each time an agent starts and cached as one block,
 so every turn re-reads it, and so does the same agent's next turn in the

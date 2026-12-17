@@ -188,7 +188,7 @@ test("source new <kind> <name> posts to …/assets — at workspace scope, or in
   assert.equal(sk.code, 0, sk.out);
   assert.match(sk.out, /for writer/);
   assert.equal(bad.code, 1);
-  assert.match(bad.out, /kind is tools, knowledge, memory, skills, scripts/);
+  assert.match(bad.out, /kind is tools, knowledge, memory, skills/);
   assert.deepEqual(writes(s), [
     { method: "POST", url: "/v1/projects/blog-desk/assets", body: { kind: "knowledge", name: "brand" } },
     { method: "POST", url: "/v1/projects/blog-desk/assets", body: { kind: "skills", name: "house-style", agent: "writer" } },

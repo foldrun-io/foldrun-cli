@@ -30,7 +30,7 @@ one permission, `instructions:write`, held by admins and the owner:
 
 - the account's `AGENTS.md` (`PUT /v1/team/agents-md`);
 - the text of a project's `AGENTS.md` (below);
-- the shared **library** — skills, knowledge, tools, hooks, scripts and the
+- the shared **library** — skills, knowledge, tools, hooks and the
   rest of `library/`: creating, writing or deleting one, installing from the
   gallery, and moving a project's file to shared.
 

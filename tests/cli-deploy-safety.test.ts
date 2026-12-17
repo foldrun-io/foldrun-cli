@@ -1,3 +1,4 @@
+import { API_VERSION } from "../src/commands.mjs";
 // Two ways the CLI once acted when a person only asked a question, or did
 // not mean it (2026-09-30):
 //
@@ -273,7 +274,7 @@ test("a downgrade during identity lookup cannot change the apply or the next pro
     assert.ok(fake.seen.some((x) => x.url === "/v1/me" && x.headers["foldrun-version"] === "2026-12-16"));
     const calls = fake.seen.filter((x) => x.url.endsWith("/deploy"));
     assert.deepEqual(calls.map((x) => JSON.parse(x.body).dryRun), [true, false, true, false]);
-    for (const call of calls) assert.equal(call.headers["foldrun-version"], "2026-12-18");
+    for (const call of calls) assert.equal(call.headers["foldrun-version"], API_VERSION);
   } finally {
     fake.close();
   }
@@ -288,7 +289,7 @@ test("an apply refused at the preview date never retries under an older contract
   try {
     const r = await run(flatWorkspace(), fake.url, "--yes");
     assert.notEqual(r.code, 0);
-    assert.deepEqual(fake.seen.filter((x) => x.url.endsWith("/deploy")).map((x) => x.headers["foldrun-version"]), ["2026-12-18", "2026-12-18"]);
+    assert.deepEqual(fake.seen.filter((x) => x.url.endsWith("/deploy")).map((x) => x.headers["foldrun-version"]), [API_VERSION, API_VERSION]);
   } finally {
     fake.close();
   }

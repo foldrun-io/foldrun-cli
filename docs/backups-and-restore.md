@@ -5,8 +5,10 @@ different things:
 
 | | What it brings back | Who does it | How far back |
 |---|---|---|---|
-| **A project's history** | its agents, flows, knowledge, skills, tools, scripts — the markdown | you, from Settings → Backups, `foldrun restore` or the API | every change it ever had |
+| **A project's history** | its agents, flows, knowledge, skills, tools — the markdown | you, from Settings → Backups, `foldrun restore` or the API | every change it ever had |
 | **A database dump before a migration** | the database: people, API keys, the ledger and every balance, the queue, the audit log | the platform team, when you ask | the last 10 deploys that changed the schema |
+
+A revision containing loose scripts or an agent’s `scripts:` field fails restore validation. Recover the complete files from the live project source or a backup before migrating the programs and grants. History shows at most 262,144 characters of each before or after value and can silently truncate a longer program. For a text file missing from the live project, request a restore preview with its revision ID and `dryRun: true`. In its file diff, join the `text` of the `same` and `add` entries, in order, with newlines to recover the revision’s version.
 
 You do not need to switch either on.
 

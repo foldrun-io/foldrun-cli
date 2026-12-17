@@ -1,3 +1,4 @@
+import { API_VERSION } from "../src/commands.mjs";
 // `foldrun import` of a skill (owner, 14 Dec 2026; foldrun-infra docs/skill-import-plan.md):
 // a folder, a .skill, claude:<name>, codex:<name>; the review shown, refused on a blocking
 // finding, applied only with the digest that was reviewed.
@@ -778,7 +779,7 @@ test("only text-only skill imports can step back, for both review and apply", as
   try {
     const r = await run(legacy.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
     assert.equal(r.code, 0, r.out);
-    assert.deepEqual(legacy.seen.map((x) => x.headers["foldrun-version"]), ["2026-12-18", "2026-12-16"]);
+    assert.deepEqual(legacy.seen.map((x) => x.headers["foldrun-version"]), [API_VERSION, "2026-12-16"]);
   } finally {
     legacy.close();
   }

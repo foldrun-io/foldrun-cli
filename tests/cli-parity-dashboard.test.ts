@@ -369,7 +369,6 @@ test("library ls / cat / put / rm go to /v1/library/<kind>", async () => {
   const s = await serve({
     "/v1/library/skills": (_b, q) => (q.get("path") ? { path: q.get("path"), content: "# house style\n" } : { kind: "skills", entries: [{ name: "house-style", description: "How we write." }] }),
     "/v1/library/tools": () => ({ entries: [] }),
-    "/v1/library/scripts": () => ({ entries: [] }),
     "/v1/library/knowledge": () => ({ entries: [] }),
     "/v1/library/memory": () => ({ entries: [] }),
     "PUT /v1/library/skills": () => ({ ok: true }),
@@ -838,7 +837,7 @@ test("report live --follow reads CRLF events split at the CR, keeps a private fi
 });
 
 test("workspace vocabulary prints each list the editor completes", async () => {
-  const s = await serve({ "/v1/projects/blog-desk/vocabulary": () => ({ agents: ["writer"], flows: ["publish"], skills: [], tools: ["web"], secrets: ["CRM"], scripts: [], types: [], docs: [] }) });
+  const s = await serve({ "/v1/projects/blog-desk/vocabulary": () => ({ agents: ["writer"], flows: ["publish"], skills: [], tools: ["web"], secrets: ["CRM"], types: [], docs: [] }) });
   const r = await at(s.url, "workspace", "vocabulary", "--to", "blog-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -953,11 +952,12 @@ test("flow set writes every rule the flow page writes, as its edits do, and clea
       "writer#2",
       {
         verify: "judge: cites a source", retry: "2", "on-fail": "checker", when: "READY", loop: "2", until: "APPROVED", delegate: "editor",
-        preview: "draft/*.md", ask: "Which angle?", wait: "30m", timeout: "900", max_turns: "20",
+        preview: "draft/*.md", timeout: "900", max_turns: "20",
         limits: "{web.search: 10}", output: "json", schema: '{"type":"object"}', inputs: "workspace/storage/a.md", context: "inputs",
       },
       { optional: true, approve: true },
     ],
+    ["writer#2", { ask: "Which angle?", wait: "30m" }, {}],
     ["2 · editor", { case: "GO" }, {}],
     ["2 · writer", { else: "true" }, {}],
     ["3 · writer", { each: "items", max: "5", parallel: "2" }, {}],
@@ -1119,9 +1119,9 @@ test("offline vocabulary uses the installation tenant and never probes the platf
   fs.writeFileSync(guard, 'globalThis.fetch = () => { process.stderr.write("UNEXPECTED FETCH\\n"); throw new Error("offline"); };');
   const cwd = path.join(data, "acme", "workspaces", "blog");
   const account = path.join(data, "override");
-  for (const [base, script] of [[account, "right.py"], [path.join(data, "acme"), "wrong.py"]]) {
-    fs.mkdirSync(path.join(base, "library/scripts"), { recursive: true });
-    fs.writeFileSync(path.join(base, "library/scripts", script), "");
+  for (const [base, skill] of [[account, "right"], [path.join(data, "acme"), "wrong"]]) {
+    fs.mkdirSync(path.join(base, "library/skills", skill), { recursive: true });
+    fs.writeFileSync(path.join(base, "library/skills", skill, "SKILL.md"), `---\nname: ${skill}\ndescription: A skill.\n---\n`);
   }
   const api = await import("@foldrun/core");
   const local = "projectVocabulary" in api;
@@ -1134,7 +1134,8 @@ test("offline vocabulary uses the installation tenant and never probes the platf
       assert.equal(result.status, 0, result.stderr);
       const vocab = JSON.parse(result.stdout);
       assert.deepEqual(vocab.secrets, ["ACME"]);
-      assert.deepEqual(vocab.scripts, ["account/scripts/right.py"]);
+      assert.deepEqual(vocab.skills, ["right"]);
+      assert.ok(!("scripts" in vocab));
     } else {
       assert.match(result.stderr, /Local vocabulary needs a newer @foldrun\/core/);
     }

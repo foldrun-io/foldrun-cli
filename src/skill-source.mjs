@@ -165,12 +165,12 @@ function namesHoldManifest(names) {
   if (names.includes("foldrun-package.json")) return true;
   const tops = new Set(names.map((p) => p.split("/")[0]));
   const [top] = [...tops];
-  const own = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state"];
+  const own = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state"];
   return tops.size === 1 && !!top && names.every((p) => p.includes("/")) && !own.includes(top) && names.includes(`${top}/foldrun-package.json`);
 }
 
 /** The folders core's package reader never takes for a wrapper (readPackage): a SKILL.md alone in one is a package's. */
-const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state"];
+const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state"];
 
 /** A project's own files at the top of a zip: what a hand-zipped project holds and a skill never does.
  *  @param {string[]} names */
@@ -181,7 +181,7 @@ function namesHoldProject(names) {
 }
 
 /** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
-const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts", "memory", "state", "library", "workspaces"];
+const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state", "library", "workspaces"];
 
 
 /** A `.zip` holding one skill, by its names alone: SKILL.md at the top, or in
@@ -603,7 +603,7 @@ export async function packageBytes(spec, bytes) {
     const tops = new Set(names.map((p) => p.split("/")[0]));
     const [one] = [...tops];
     const inner = tops.size === 1 && names.every((p) => p.includes("/")) && !AUTHORED_TOPS.includes(String(one)) ? names.map((p) => p.slice(String(one).length + 1)) : names;
-    if (!inner.some((p) => p === "AGENTS.md" || p === "project.md" || p === "foldrun-package.json" || ["agents", "flows", "evals", "skills", "knowledge", "tools", "scripts"].includes(p.split("/")[0]) && p.includes("/"))) {
+    if (!inner.some((p) => p === "AGENTS.md" || p === "project.md" || p === "foldrun-package.json" || ["agents", "flows", "evals", "skills", "knowledge", "tools"].includes(p.split("/")[0]) && p.includes("/"))) {
       throw new Error(`${spec} holds nothing a project imports (no AGENTS.md, agents/, flows/, skills/ … at its top) — nothing was sent; to import a skill, name its own folder (the one with SKILL.md), or zip that folder alone`);
     }
   }
