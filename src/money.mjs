@@ -31,3 +31,11 @@ export function moneyAt(usd, rate, opts = {}) {
 }
 
 const usdAt = (n, dp) => usd(n, dp);
+
+/** Welcome grants are already in the balance. Older and scoped answers
+ *  omit the breakdown. Each grant keeps its own deadline. */
+export function welcomeCreditLines(grants, rate) {
+  if (!Array.isArray(grants)) return [];
+  return grants.map(({ leftUsd, expiresAt }) =>
+    `welcome gift · ${moneyAt(leftUsd, rate, { tenths: true })} left · expires ${String(expiresAt).slice(0, 10)} UTC`);
+}

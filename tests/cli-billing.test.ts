@@ -328,8 +328,10 @@ test("billing shows subscription credit separately from spendable credits on an 
   assert.doesNotMatch(r.out, /of the allowance used/);
 });
 
-test("billing shows included credits as spendable, with the top-up action", async (t) => {
+test("billing shows included and welcome credits as spendable, with the gift expiry and top-up action", async (t) => {
   const { run } = await import("../src/commands.mjs");
+  const welcomeCredits = [{ leftUsd: 2, expiresAt: "2027-01-16T12:00:00Z" }];
+  const planCredit = { plan: "pro", usd: 500, usedUsd: 10, leftUsd: 490, endsAt: "2027-01-01T00:00:00Z" };
   const lines: string[] = [];
   t.mock.method(console, "log", (...args: unknown[]) => { lines.push(args.join(" ")); });
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -338,8 +340,11 @@ test("billing shows included credits as spendable, with the top-up action", asyn
       assert.equal(new Headers(init?.headers).get("foldrun-version"), "2026-12-21");
       return Response.json({
         enabled: true, balanceUsd: 57, entries: [], paysFrom: { plan: ["claude"], creditsUsd: 3, minTopUpUsd: 5 },
-        planCredit: { plan: "pro", usd: 500, usedUsd: 10, leftUsd: 490, endsAt: "2027-01-01T00:00:00Z" }, totalUsd: 493,
+        welcomeCredits, planCredit, totalUsd: 493,
       });
+    }
+    if (pathname === "/v1/billing/wallet") {
+      return Response.json({ enabled: true, summary: { balanceUsd: 3, welcomeCredits, planCredit, totalUsd: 493 } });
     }
     assert.equal(pathname, "/v1/billing/coding-plan");
     return Response.json(null);
@@ -347,9 +352,18 @@ test("billing shows included credits as spendable, with the top-up action", asyn
   assert.equal(await run("billing", [], { url: "https://billing.example.test", token: "test-token", timeout: 1 }, "."), 0);
   const out = lines.join("\n");
   assert.match(out, /credits \$3\.00/);
+  assert.match(out, /welcome gift · \$2\.00 left · expires 2027-01-16 UTC/);
   assert.match(out, /subscription credit \$490\.00 left/);
   assert.doesNotMatch(out, /topped up|\$493\.00/);
   assert.match(out, /top up: koder billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
+
+  lines.length = 0;
+  assert.equal(await run("billing", ["wallet"], { url: "https://billing.example.test", token: "test-token", timeout: 1 }, "."), 0);
+  const wallet = lines.join("\n");
+  assert.match(wallet, /credits\s+\$3\.00/);
+  assert.match(wallet, /welcome gift · \$2\.00 left · expires 2027-01-16 UTC/);
+  assert.match(wallet, /subscription credit\s+\$490\.00 left/);
+  assert.doesNotMatch(wallet, /topped up|\$493\.00/);
 });
 
 test("billing shows credits where the platform sends its rate; a scoped caller sees the rule without a top-up amount (owner, 3 Dec 2026; Codex r3)", async () => {

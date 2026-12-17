@@ -1,7 +1,7 @@
 // The one dollar format the CLI writes: $1,234.56 and −$1.20.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { usd, moneyAt } from "../src/money.mjs";
+import { usd, moneyAt, welcomeCreditLines } from "../src/money.mjs";
 
 test("an amount has two decimals and thousands commas", () => {
   assert.equal(usd(0), "$0.00");
@@ -41,4 +41,12 @@ test("moneyAt with { dp, tenths }: a step's small share keeps a tenth of a credi
   assert.equal(moneyAt(11.56, 100, { dp: 4, tenths: true }), "1,156 credits");
   assert.equal(moneyAt(8.76, null, { dp: 4, tenths: true }), "$8.7600");
   assert.equal(moneyAt(0.004, 100), "0 credits", "callers without opts unchanged");
+});
+
+test("billing names the welcome gift, remaining amount and expiry only when returned", () => {
+  const grants = [{ leftUsd: 3.75, expiresAt: "2027-01-15T05:00:00.000Z" }];
+  assert.deepEqual(welcomeCreditLines(grants, 100), ["welcome gift · 375 credits left · expires 2027-01-15 UTC"]);
+  assert.deepEqual(welcomeCreditLines(grants, null), ["welcome gift · $3.75 left · expires 2027-01-15 UTC"]);
+  assert.deepEqual(welcomeCreditLines(undefined, 100), []);
+  assert.deepEqual(welcomeCreditLines([], 100), []);
 });
