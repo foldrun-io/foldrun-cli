@@ -485,11 +485,16 @@ test("a review dry-run previews both groups without writing", () => {
   assert.equal(flowOf(ws), FLOW);
 });
 
-const dashboardModel = new URL("../../foldrun-web/components/flow-pattern-model.ts", import.meta.url);
+const dashboard = new URL("../../foldrun-web/", import.meta.url);
+const dashboardModel = new URL("components/flow-pattern-model.ts", dashboard);
 
-test("the review CLI writes the dashboard sheet's exact Markdown", { skip: !fs.existsSync(dashboardModel) }, async () => {
+test("the review CLI writes the dashboard sheet's exact Markdown", { skip: !fs.existsSync(dashboardModel) }, async (t) => {
+  // The dashboard's test loader resolves its aliases, including core source.
+  await import(new URL("tests/register.mjs", dashboard).href);
   const { newPatternDraft, patternPayload } = await import(dashboardModel.href);
+  const { previewPattern } = await import(new URL("app/dashboard/[workspace]/flows/pattern-preview.ts", dashboard).href);
   const { root, ws } = desk();
+  t.after(() => fs.rmSync(path.dirname(root), { recursive: true, force: true }));
   const result = run(root, "flow", "add", "publish", "review", "--after", "1", "--worker", "writer",
     "--instruction", "Draft", "--critic", "editor", "--criterion", "Check citations");
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -498,5 +503,5 @@ test("the review CLI writes the dashboard sheet's exact Markdown", { skip: !fs.e
   draft.secondary = { target: "editor", instruction: "Check citations" };
   const edit = patternPayload("review", 1, draft, { preceding: true, eligible: [], hasNext: true });
   assert.ok(edit);
-  assert.equal(flowOf(ws), applyPatternEdit(FLOW, edit));
+  assert.deepEqual(await previewPattern(FLOW, edit), { text: flowOf(ws) });
 });
