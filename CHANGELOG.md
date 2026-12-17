@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [74.1.0] — 2026-12-17
+
+### feat
+
+- one header for every file; core 75.0.0 (settings plan row 7) (#835) ([2c107ce](https://github.com/foldrun-io/foldrun-cli/commit/2c107ce))
+
 ## [74.0.0] — 2026-12-17
 
 ### Breaking changes
