@@ -44,7 +44,7 @@ has no turns and is the better contract for a list that must arrive exactly.
 The run crossed its `budget:` between two groups; the remaining agents were
 skipped. Look at which agent spent it: a fast-tier agent writing a file one
 line per call, re-sending its whole context each time, is the usual culprit.
-Put `model:` on that agent's flow line, tell the agent to write each file once, and set
+Set `model:` in that agent's file, tell the agent to write each file once, and set
 the cap at two or three times a normal run so real work never trips it.
 
 ## "over budget — nothing left to spend before this step (budget: on the … agent)"
@@ -88,12 +88,13 @@ dashboard banner shows every parked run across projects regardless.
 
 ## It ran on the wrong model
 
-`model:` resolves nearest-wins: the flow line, then the flow, then the agent. A
-flow with `model: haiku` in its frontmatter runs every agent on Haiku
-whatever each agent says. A file that still says `fast`, `default` or `max`
-fails before it starts: those words are no longer model names — write
-`haiku`, `sonnet` or `opus`. The run trace names which level won
-(`model: haiku — flow`). Put `model:` on the agent's flow line to lift one.
+Check the run trace for the source of each setting, for example
+`model: haiku — flow`. Set `model:` and `effort:` in an agent's file to
+change that agent's settings. Flow frontmatter supplies defaults for agents
+that leave those settings unset. For a different model or effort only
+on retries, use the step's `retry:` mapping and keep its retry count.
+Replace retired model names `fast`, `default` and `max` with current names
+such as `haiku`, `sonnet` or `opus`.
 
 ## The schedule fired more often than it should
 

@@ -52,6 +52,7 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
+| `2026-12-19` | Parsed flow lines drop `model`, `models` and `effort`. Optional `retryModels` and `retryEffort` apply to retries only. Earlier pins show the old line options as written. Setting `model` or `effort` on a flow line returns `400` on every API pin. Both PATCH options forms accept `null` to clear either legacy setting. Set initial defaults in agent or flow frontmatter and use a `retry` mapping to change settings on existing retries. |
 | `2026-12-18` | [Skill attachments](api#deploy) travel as base64. Earlier pins omit them from source, library and gallery listings, refuse individual attachment reads with `400`, and keep omitted attachments on deploy. Encoded writes require an explicit version of `2026-12-18` or later. Older clients must update to deploy attachment paths. |
 | `2026-12-17` | Workspace vocabulary returns each agent’s private scripts and skills in `agentLocal`. Earlier pins keep those names in the top-level `scripts` and `skills` arrays. |
 | `2026-12-16` | [HTTP 402 credit errors](api#errors) carry the balance needed, current balances and the billing link. Earlier pins on run routes keep the previous codes. |

@@ -74,8 +74,7 @@ it errors, or it runs out of time or turns:
 4. Still failing, an optional agent (`?`) is passed and the flow continues;
    otherwise the run fails.
 
-The rules that change a model or what the agent is handed (`model:`,
-`effort:`, `output:` / `schema:`, `run:`, `context:`, `inputs:`,
+The rules that change what the agent is handed (`output:` / `schema:`, `run:`, `context:`, `inputs:`,
 `reuse:`) sit beside these and are listed in the same table.
 
 ## What a gate shows
@@ -144,9 +143,7 @@ instruction.
 | `until:` | the marker that ends the loop |
 | `output:` | `json` — the reply must end with one ```json block, parsed and passed on losslessly |
 | `schema:` | with `output: json` — the JSON Schema the value must satisfy: one-line JSON, a YAML block under the key, or a file under the project |
-| `model:` | override the model for this agent in this flow. A list is one model per attempt, the last repeating: `model: [haiku, sonnet]` with `retry: 1` tries the cheap model first and moves up only after a failed try; `[opus, sonnet]` makes the retry cheaper. A retry's wait names the model it moves to, when it changes |
-| `effort:` | override how hard it thinks here |
-| `retry:` | attempts after the first, clamped to 5. Each retry waits — 15 s, 30 s, 1 m, 2 m, 4 m, jittered — holding no sandbox while it waits; a stop ends the wait. An attempt the cluster ended for want of memory or disk (OOMKilled, Evicted) is retried one `size:` class up. An agent refused because the model usage cap is reached is not retried: the window resets in hours, not within the waits. An `outward` agent whose check failed after its tools ran is not retried — the retry would send again; `check` and `deploy` warn on `retry:` on an outward agent, because a failure mid-send is still retried |
+| `retry:` | extra attempts, from 0 to 5. A mapping like `retry: {times: 1, model: opus, effort: high}` changes settings only on retries. A retry mapping on a `[[flow:…]]` call has no effect, and `flow set` rejects it on that line. Configure retries on the relevant agent lines inside the called flow. [How retries choose a model](#model-resolution). Each retry waits — 15 s, 30 s, 1 m, 2 m, 4 m, jittered — holding no sandbox while it waits; a stop ends the wait. An attempt the cluster ended for want of memory or disk (OOMKilled, Evicted) is retried one `size:` class up. An agent refused because the model usage cap is reached is not retried: the window resets in hours, not within the waits. An `outward` agent whose check failed after its tools ran is not retried — the retry would send again; `check` and `deploy` warn on `retry:` on an outward agent, because a failure mid-send is still retried |
 | `timeout:` | seconds, or `90s` / `15m` / `4h` / `3d` — **the only clock there is** |
 | `max_turns:` | the most model turns before the agent is stopped (1 to 500) — the third bound beside `budget:` and `timeout:` |
 | `limits:` | the agent's call limits in this flow, on one line — `limits: {web.search: 10, calls: 50}` — over the agent's own, key by key. A call past one is refused, never run ([Tools](tools#limits--how-many-calls-an-agent-may-make)) |
@@ -372,9 +369,12 @@ command in place of the agent's model, and the line passes when it exits 0:
   model or a sender wrote is ever spliced into the command's text.
 - **`output: json`** reads the whole of stdout as one JSON value (`false` and
   `42` count), checked against `schema:` when the line has one.
-- **`verify:`, `timeout:`, `retry:`, `when:`, `case:`, `each:`, `approve:`,
-  `wait:` and `on-fail:` work as on any flow line.** `timeout:` and a stop end
-  the command's whole process group.
+- **`verify:`, `timeout:`, `when:`, `case:`, `each:`, `approve:`,
+  `wait:` and `on-fail:` work as on other agent lines.** `timeout:` and a stop
+  end the command's whole process group.
+- **Command retries take a count only**, for example `retry: 2`. A retry
+  mapping on a command line accepts only `times`. Setting `model` or `effort`
+  in that mapping is a validation error.
 - **Never run again by itself.** A command may have deployed or pushed, so
   none of the platform's own retries applies to it; only its `retry:` runs it
   again, and only after a recorded failed exit (a non-zero code or the signal
@@ -389,7 +389,7 @@ command in place of the agent's model, and the line passes when it exits 0:
   isolation) has no sandbox, so a command there is refused; set
   `FOLDRUN_RUN_ISOLATION=container` to run it in Docker. A flow made only of
   commands needs no model key to run there.
-- **What cannot go with it**: `model:`, `effort:`, `max_turns:`, `delegate:`,
+- **What cannot go with it**: `max_turns:`, `delegate:`,
   `ask:`, `limits:` and `verify: judge:` (each is about a model or its tool
   calls), and a `[[flow:…]]` line. `foldrun check` names each one. A
   `[[flow:…]]` line is refused when the flow is loaded, before any agent runs.
@@ -566,7 +566,7 @@ editors, see [Frontmatter in your editor](checks.md#frontmatter-in-your-editor).
 | `hooks` | `trigger: webhook` — delivery hooks (`on: webhook.before`) that answer at the door before any run: refuse, reply as the sender expects (a URL check, a signature, XML), or start — see [Delivery hooks](hooks#delivery-hooks) |
 | `delivery` | `trigger: webhook` — `body` (the default) hands the first agent the body; `file` also hands it the whole request (method, URL, headers, exact bytes) at `inputs/webhook.json`, for a signature check of your own — see [Checking any sender's signature](#checking-any-senders-signature) |
 | `filter` | for a `webhook`, `email`, `flow`, `storage` or `websocket` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
-| `model` / `effort` | defaults for every agent in the flow |
+| `model` / `effort` | defaults for any setting an agent leaves unset |
 | `budget` | USD per run — a number, or `unlimited`; unset is none. Once a run has spent it, the run asks a person before it starts its next group: continue once, continue with more, or stop ([a run's budget](#a-runs-budget)). An agent already started finishes |
 | `compute` | what one run's agents may hold together at once — `{ vcpu: 2, memory: 4Gi, disk: 20Gi }`, any of them. Each run has its own; it only narrows the project's and account's. An agent past it waits for another of its run's agents to finish; one bigger than it fails at once ([four levels](budgets-and-billing#compute-at-four-levels)) |
 | `overlap` | `skip` or `queue` when a run is already live |
@@ -1040,17 +1040,42 @@ under their line. See [The four jobs](four-jobs).
 
 ## Model resolution
 
-Nearest wins: the flow line, then the flow's frontmatter, then the agent's own frontmatter. The
-run trace names which level won, so "why did this run on haiku" is answerable
-from the run rather than by opening three files.
+Each setting is independent. The agent's own `model:` or `effort:` wins.
+The flow's frontmatter fills in whatever the agent leaves unset. If neither
+sets it, foldrun uses `sonnet` and the model's default effort.
 
-The consequence people miss: a flow with `model: haiku` in its frontmatter
-runs **every** agent in it on Haiku, whatever each agent's own `model:`
-says. To lift one, put `model:` on its flow line. An agent that composes files
-is the one to check — on the smallest model an agent asked to write a long file may
-write it a line per call, re-sending its whole context each time; one
-translator did that 92 times and cost $22 for twelve lines. The run trace
-shows the tier (`model: haiku — flow`) and the write count.
+```markdown
+---
+model: sonnet
+effort: low
+---
+
+1. [[writer]] — Draft the report.
+   verify: contains: Sources
+   retry: {times: 3, model: [sonnet, opus], effort: high}
+```
+
+If `writer` sets `model: haiku` and leaves effort unset, the first attempt
+uses Haiku with low effort. The first retry uses Sonnet and the next two
+use Opus, all with high effort. Each attempt is priced on the model it uses.
+The run shows where each setting came from and names the next model when it changes.
+
+Use `retry: 2` to repeat the normal settings. In a one-line mapping, `times`
+is required (1–5). Both `model` and `effort` are optional. A single model
+applies to every retry. A list starts with the first retry and its last
+entry repeats. On the canvas, choose **Retry** to set these fields.
+
+Since 16 Dec 2026, a numbered line's old `model:` and `effort:` options are
+ignored. To migrate `model: [haiku, opus]`, put `model: haiku` on the agent.
+Use the flow's frontmatter only if you want the new default to reach every
+agent in that flow that leaves the setting unset. This applies independently
+to model and effort. Keep the line's existing retry count as `times`. For example, if it had `retry: 3`, write
+`retry: {times: 3, model: opus}`. If the step never retried, leave retries off
+and move only the initial model or effort setting.
+
+An agent's model and effort apply wherever that agent is used. To keep a
+setting specific to one step, give that step a dedicated agent with the
+setting. See [migration warnings](checks#config-removed-field).
 
 ## The flow page
 

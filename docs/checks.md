@@ -485,6 +485,28 @@ or flow frontmatter or on a flow line. foldrun ignores this field.
 Each reply can use the model's full allowance. If the maximum is unknown,
 the runtime's default applies.
 
+Since 16 Dec 2026, `model:` and `effort:` under a numbered flow line are
+also ignored. The run records one notice on that line. To keep the first
+attempt's settings, move them to the agent. A default in the flow's
+frontmatter applies only when the agent leaves that setting unset. The
+agent's own `model:` and `effort:` take precedence independently. A setting
+moved to a shared agent applies in every flow that uses it. Use a dedicated
+agent if the change should affect only this step.
+
+For `model: [haiku, opus]` with `retry: 3`, set Haiku on the agent (or as the
+flow default if that agent has no model), and write
+`retry: {times: 3, model: opus}` on the line. Copy the existing retry count
+into `times` (1–5). If the step never retried, leave retries off. An invalid
+type or value in the `retry` option is reported as `config/wrong-type` or
+`config/invalid-value`.
+
+### config/agent-setting-wins
+
+*warn.* Since 16 Dec 2026, an agent's own model and effort take precedence
+over the flow's defaults. One warning per flow and agent lists the settings
+both declare. If the agent should inherit one, remove it from the agent file.
+See [model resolution](flows#model-resolution).
+
 ### config/cron-never-fires
 
 *warn.* A `schedule:` the scheduler can read but whose day never comes:
@@ -496,8 +518,8 @@ day (either then matches), fixes it.
 
 ### config/effort-fitted
 
-*warn, online only.* An `effort:` (an agent's, a flow's default, or one
-flow line's) that the model this account's agents run on does not have. Each model
+*warn, online only.* An `effort:` (an agent's, a flow's default, or a
+retry's) that the model this account's agents run on does not have. Each model
 takes its own levels: Claude and OpenAI's GPT-6 take all five, Gemini stops
 at `high`, Kimi has `low`, `high` and `max`, DeepSeek runs `medium` and
 `xhigh` as `high`. The agent is not refused: it runs at the nearest level the

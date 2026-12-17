@@ -348,7 +348,7 @@ const HELP = `foldrun — agents are just folders
   foldrun agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
   foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
-  foldrun flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
+  foldrun flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set. Set retry mappings on agent lines, including inside a child flow) — diff shown, checked, --dry-run
   foldrun flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
   foldrun flow rm <flow> --at 2,4  take several out in one revision (one write, or one PATCH with --to), as the canvas's multi-select delete
   foldrun flow dup <flow> --at <n|agent>  copy one agent's line (marker and rules) directly under it, in parallel with it — diff, checked, --dry-run
@@ -358,7 +358,7 @@ const HELP = `foldrun — agents are just folders
   foldrun flow inputs save <flow> <name> --task "…"  save one into evals/<flow>-inputs.md (a set of that name is replaced; --file for the task, --to the deployed copy)
   foldrun flow hook <flow>  the flow's webhook URL as it is now, changing nothing (--json) — the URL is a credential
   foldrun flow rotate-hook <flow>  a new webhook URL for a flow; the old one stops at once — asks first, --yes means it
-  foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, model, effort, run, output, schema, inputs, context, reuse, instruction (key= clears) — diff, checked, --dry-run
+  foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …  an agent line's rules, as the flow page writes them: verify, retry, on-fail, optional, when, case, else, loop, until, each, max, parallel, delegate, approve, preview, ask, wait, timeout, max_turns, limits, run, output, schema, inputs, context, reuse, instruction (key= clears). Use retry=2 or 'retry={times: 2, model: [sonnet, opus], effort: high}' — diff, checked, --dry-run
   foldrun flow trigger <flow> manual|webhook|schedule  the trigger picker (--schedule "<cron>", --timezone <zone>) — diff, checked, --dry-run
   foldrun flow compute <flow> vcpu <n> memory <GiB> disk <GiB>  what one run may hold at once across its agents (its compute:) — any of them, --clear for none
   foldrun flow compute <flow> --clear disk  drop just the named figures (vcpu, memory, disk), the rest kept

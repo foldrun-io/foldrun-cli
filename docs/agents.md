@@ -69,8 +69,8 @@ refused. See [The four jobs](four-jobs).
 
 | field | values | |
 |---|---|---|
-| `model` | `fable` \| `opus` \| `sonnet` \| `haiku`, a pinned version (`opus-5.5`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a family name is **that family's latest**, so agents don't rot when a new model ships; a version pins one. Unset is `sonnet`. The old words `fast`, `default` and `max` are no longer model names: `foldrun check` and the deploy refuse them and name the family to write (`haiku`, `sonnet`, `opus`); a project already stored with one keeps running on that family, and the run's trail says which to write. The dashboard editor offers every model of foldrun's catalogue by its `provider/model` name, with its price and who pays (plan credit or top-ups); `foldrun account model prices` lists the same |
-| `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. Unset leaves the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
+| `model` | `fable` \| `opus` \| `sonnet` \| `haiku`, a pinned version (`opus-5.5`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a family name is **that family's latest**, so agents don't rot when a new model ships; a version pins one. An unset model uses the flow's default, then `sonnet`. The old words `fast`, `default` and `max` are no longer model names: `foldrun check` and the deploy refuse them and name the family to write (`haiku`, `sonnet`, `opus`); a project already stored with one keeps running on that family, and the run's trail says which to write. The dashboard editor offers every model of foldrun's catalogue by its `provider/model` name, with its price and who pays (plan credit or top-ups); `foldrun account model prices` lists the same |
+| `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. An unset effort uses the flow's default, then the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
 | `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud runs. In a `foldrun code` session, `/model second` sets it and the tools in one save |
 | `budget` | a number in USD | the most this agent may spend in **one run**, across every place it has in the flow. It stops mid-turn at what is left; a later turn of its own in the same run is refused before it starts. Unset is no limit. Per run only — a cap over a day, week or month belongs in `AGENTS.md` |
 
@@ -82,8 +82,7 @@ To change an agent's model without opening its file: **Edit agent
 definition…** on its card in the [flow page](flows#the-flow-page) (the
 deployed copy), or `foldrun agent link <agent> --model opus` (this folder,
 shipped by `foldrun deploy`; `--to <workspace>` edits the deployed copy). Both
-rewrite only the `model:` line. It is the agent's own default: a flow line's
-or a flow's `model:` still comes first ([model resolution](flows#model-resolution)).
+rewrite only the `model:` line. The agent's own model and effort each take precedence over the flow's defaults. A `retry:` mapping can change either setting after the first attempt ([model resolution](flows#model-resolution)).
 
 Match the model to the work, not to the importance of the desk. An agent that
 orders findings other agents produced is a `haiku` agent even when its output is
