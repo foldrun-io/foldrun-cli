@@ -69,7 +69,7 @@ The versions so far:
 | `2026-10-26` | `GET /v1/team/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
 | `2026-10-01` | The first dated version. CLIs released before 16 Dec 2026 send it. Subsequent CLIs pinned `2026-12-14`, `2026-12-16` and then `2026-12-17`. |
 
-The CLI now sends `2026-12-22`. If an older platform refuses that pin, the
+The CLI now sends `2026-12-21`. If an older platform refuses that pin, the
 CLI retries with the newest version both support, back to `2026-10-01`. Attachment requests are never retried on an older version: they stay on `2026-12-18`.
 When there is no common version, the command exits with status 1:
 a platform older than the CLI names the CLI released with it
