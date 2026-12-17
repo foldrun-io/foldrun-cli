@@ -153,7 +153,7 @@ through and is written to the audit log as `a2a.agent_widened`.
 
 What this does not cover: the **code** of a script, hook or folder tool, and
 an agent's prose, stay an editor's — they change how an agent uses what it
-has, not what it has. A change to the account library (`/v1/library`) is
+has, not what it has. A change to the account library (`/v1/knowledge`, `/v1/tools`, `/v1/hooks`, `/v1/memory`, `/v1/team/skills`) is
 not checked here; the serve-time check above still refuses new tasks for a
 secret-and-code agent it creates.
 

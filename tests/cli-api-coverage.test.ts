@@ -196,11 +196,11 @@ test("source new <kind> <name> posts to …/assets — at workspace scope, or in
   ]);
 });
 
-test("library new <kind>/<name> posts { name, template, language } to /v1/library/<kind>; memory is a kind", async () => {
+test("library new <kind>/<name> posts { name, template, language } to /v1/<kind>; memory is a kind", async () => {
   const s = await serve({
-    "POST /v1/library/tools": () => ({ ok: true, path: "uuid/tool.md" }),
-    "POST /v1/library/memory": () => ({ ok: true, path: "lessons.md" }),
-    "/v1/library/memory": () => ({ kind: "memory", entries: [{ name: "lessons", description: "What runs learned." }] }),
+    "POST /v1/tools": () => ({ ok: true, path: "uuid/tool.md" }),
+    "POST /v1/memory": () => ({ ok: true, path: "lessons.md" }),
+    "/v1/memory": () => ({ kind: "memory", entries: [{ name: "lessons", description: "What runs learned." }] }),
   });
   const t = await at(s.url, "library", "new", "tools/uuid", "--template", "script", "--language", "bash");
   const m = await at(s.url, "library", "new", "memory/lessons");
@@ -213,8 +213,8 @@ test("library new <kind>/<name> posts { name, template, language } to /v1/librar
   assert.match(ls.out, /memory 1[\s\S]*lessons\s+What runs learned\./);
   assert.equal(bad.code, 1);
   assert.deepEqual(writes(s), [
-    { method: "POST", url: "/v1/library/tools", body: { name: "uuid", template: "script", language: "bash" } },
-    { method: "POST", url: "/v1/library/memory", body: { name: "lessons" } },
+    { method: "POST", url: "/v1/tools", body: { name: "uuid", template: "script", language: "bash" } },
+    { method: "POST", url: "/v1/memory", body: { name: "lessons" } },
   ]);
 });
 

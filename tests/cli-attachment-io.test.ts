@@ -19,7 +19,7 @@ for (const command of ["source", "library"]) {
         globalThis.fetch = async (input, init = {}) => {
           const url = new URL(input);
           if (url.pathname === "/v1/version") return Response.json({ api: "2026-12-16", capabilities: { skillAttachments: true } });
-          if (!url.pathname.endsWith("/${command === "source" ? "source" : "library/skills"}")) return Response.json({}, { status: 404 });
+          if (!url.pathname.endsWith("/${command === "source" ? "source" : "team/skills"}")) return Response.json({}, { status: 404 });
           if (init.headers["foldrun-version"] !== "2026-12-18") throw new Error("wrong attachment version");
           const sent = ${JSON.stringify(sent)};
           if (init.method === "PUT") fs.writeFileSync(sent, init.body);
@@ -51,7 +51,7 @@ test("attachment PUTs and reads stop on an unknown version, while text PUTs step
   const { serve, failing, cli } = await import("./fake-platform.ts");
   const old = (_b: string, _q: URLSearchParams, h: import("node:http").IncomingHttpHeaders) =>
     h["foldrun-version"] === "2026-12-16" ? { ok: true } : failing(400, { code: "unknown_api_version", error: "unknown API version", known: ["2026-12-16"] });
-  const s = await serve({ "/v1/projects/desk/source": old, "/v1/library/skills": old, "/v1/library/gallery": old });
+  const s = await serve({ "/v1/projects/desk/source": old, "/v1/team/skills": old, "/v1/team/gallery": old });
   try {
     const send = async (args: string[], text = false) => {
       const start = s.seen.length;

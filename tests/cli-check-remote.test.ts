@@ -31,8 +31,8 @@ function deployed(files: Record<string, string>) {
       if (!path) return { files: Object.keys(files) };
       return { path, content: files[path] ?? "" };
     },
-    "/v1/library/tools": () => ({ entries: [] }),
-    "/v1/library/skills": () => ({ entries: [] }),
+    "/v1/tools": () => ({ entries: [] }),
+    "/v1/team/skills": () => ({ entries: [] }),
   };
 }
 
@@ -94,8 +94,8 @@ test("every source file is fetched by path, and nothing is written into this fol
 test("a workspace with nothing in it says so rather than checking an empty folder", async () => {
   const s = await serve({
     "/v1/projects/rank-desk/source": () => ({ files: [] }),
-    "/v1/library/tools": () => ({ entries: [] }),
-    "/v1/library/skills": () => ({ entries: [] }),
+    "/v1/tools": () => ({ entries: [] }),
+    "/v1/team/skills": () => ({ entries: [] }),
   });
   const r = await at(s.url, "check", "--to", "rank-desk");
   s.close();

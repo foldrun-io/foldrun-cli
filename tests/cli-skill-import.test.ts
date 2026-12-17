@@ -319,7 +319,7 @@ test("--library and --to together are refused before anything is sent; a relativ
 
 test("--library sends it to the library route; --dry-run sends only the review", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/library/skills/import": () => review({ source: "codex", name: "review" }) });
+  const s = await serve({ "POST /v1/team/skills/import": () => review({ source: "codex", name: "review" }) });
   const r = await run(s.url, h, "import", "codex:review", "--library", "--dry-run");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -787,7 +787,7 @@ test("only text-only skill imports can step back, for both review and apply", as
   fs.writeFileSync(archive, await skillBytes({ kind: "folder", dir: folder }));
   for (const library of [true, false]) {
     const platform = await serve({
-      [library ? "POST /v1/library/skills/import" : route]: (_b, q) => q.has("dryRun") ? review() : refuse(),
+      [library ? "POST /v1/team/skills/import" : route]: (_b, q) => q.has("dryRun") ? review() : refuse(),
     });
     try {
       const r = await run(platform.url, h, "import", library ? archive : "claude:pdf-tidy", ...(library ? ["--library"] : ["--to", "desk"]), "--yes");

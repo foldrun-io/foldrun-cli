@@ -1307,7 +1307,7 @@ the page's **•••** menu → **Versions** — a flow, an agent, an eval, a 
 a tool, a hook, a knowledge or memory file, the project's AGENTS.md
 (Settings) and the team library's files alike, and the open file in
 **Files**. The sheet lists the latest 200 versions — who saved it, when and with what
-message — the same list `GET …/history` serves (`GET /v1/library/<kind>/history`
+message — the same list `GET …/history` serves (for example, `GET /v1/tools/history`
 for the library; the CLI's `--limit` reaches older ones). Pick one to see how it differs from the file as it is now.
 **Restore this version** writes that version's text back as a new version,
 `restored <rev> from Versions`, so a restore is undone the same way. It is

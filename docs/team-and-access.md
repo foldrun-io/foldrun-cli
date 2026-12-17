@@ -34,7 +34,7 @@ one permission, `instructions:write`, held by admins and the owner:
   rest of `library/`: creating, writing or deleting one, installing from the
   gallery, and moving a project's file to shared.
 
-The library is every project's, so *reading* it (`GET /v1/library/<kind>`, its
+The library is every project's, so *reading* it (for example, `GET /v1/tools`, its
 history and the gallery) also takes a key, app or member with every project: one
 limited to some projects gets a `403`. Mint an account-wide key (or approve an
 app for all projects) to read it.
