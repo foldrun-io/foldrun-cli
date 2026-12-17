@@ -14,7 +14,7 @@ whose prose is the prompt.
 **AGENTS.md** — context and defaults, at the account and at each project.
 Prose accumulates downward; a frontmatter key replaces whole.
 
-**building blocks** — knowledge, memory, skills, tools, scripts, hooks and
+**building blocks** — knowledge, memory, skills, tools, hooks and
 evals: what agents, flows and koder are made from. Each keeps its own small
 header (a skill's `name:`, a hook's `on:`); the API and CLI call each one a
 `kind` (`/v1/library/<kind>`). koder uses building blocks; an agent's or a

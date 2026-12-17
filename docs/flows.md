@@ -449,7 +449,7 @@ reused answer as **Reused**, with the run it came from.
   `output:`. Change any of them and the agent runs.
 - **Only a read-only checker may reuse.** Its agent has `tools: [read]` and
   `disallowedTools: [install]`, no `secrets:`, `hooks:`, `runtime:`,
-  `mcpServers:`, `apis:`, `remotes:`, `agents:`, `subagents:` or `scripts:`,
+  `mcpServers:`, `apis:`, `remotes:`, `agents:` or `subagents:`,
   and its flow line has no `approve`, `ask:`, `wait:`, `delegate:`, `loop:`,
   `until:`, `each:`, `run:` or `[[flow:…]]`, and only a `verify:` that reads
   the reply (`contains:`, `not-contains:`, `matches:`), checked again on the
@@ -1164,8 +1164,8 @@ Saving adds one undo entry. The same patterns use the flow Markdown below.
 Pass 1 starts with the normal flow inputs. On later passes, the writer
 sees “Your last result was sent back by [[editor]] (round 1 of 2). It
 said:” followed by the critique and, when available, the writer's own
-previous draft in the same prompt block. The latest review is saved as
-`loopNotes` on the step's run record. The critique and draft each fit
+previous draft in the same prompt block. When the reviewer sends the draft
+back, the feedback is saved as `loopNotes` on the writer step's run record. The critique and draft each fit
 within 8,000 Unicode code points. A fallback that takes over a failed
 revision gets the same notes. A `run:` command can read the critique
 from `$FOLDRUN_LOOP_NOTES_FILE`. Steps with `context: inputs` receive
@@ -1183,10 +1183,10 @@ line.
 2. [[editor]] — Prefer accurate answers with clear supporting evidence. Pick one candidate and return its answer, identifying the slot you chose.
 ```
 
-Distinct agents' answers are labeled `Result from <agent>`. When an agent
-occupies multiple slots, the group uses `Candidate 1 (writer)`,
-`Candidate 2 (writer)`, and so on, so the judge can distinguish their
-answers. The judge receives the completed candidates' results when the
+Here the judge sees `Candidate 1 (writer)` and `Candidate 2 (writer)`:
+an agent that runs twice gets a separate slot for each answer. Different
+agents are labeled the same way, by slot, such as `Candidate 1 (writer)`
+and `Candidate 2 (analyst)`. The judge receives the completed candidates' results when the
 group succeeds. A required candidate failure stops the flow.
 
 ### Choose workers

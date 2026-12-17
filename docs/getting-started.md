@@ -28,7 +28,7 @@ at 3am rather than after.
 ```
 my-account/
   AGENTS.md                    context every workspace here inherits
-  library/                     tools, skills, scripts shared by all of them
+  library/                     tools and skills shared by all of them
   workspaces/
     main/
       AGENTS.md                context every agent in THIS workspace sees

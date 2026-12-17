@@ -21,7 +21,7 @@ Only three things:
   `[doc › section]`, which links to the heading. Under each reply,
   **Read N doc sections** lists them.
 - **This project's files**: its `AGENTS.md`, agents, flows, skills,
-  tools, hooks, knowledge, evals and scripts, plus the account library and
+  tools, hooks, knowledge and evals, plus the account library and
   the account's `AGENTS.md`. It lists project files by page and reads them in
   sections, including state and memory. It opens stored files through the file
   store. The vault, staged credentials and stored files marked as holding a
