@@ -112,9 +112,15 @@ test("--to works from anywhere, including a folder that is not a workspace", asy
 });
 
 test("--online (FOL-58) asks the platform for the network checks, prints them and what was not checked", async () => {
+  const queries = new Set<string>();
   const s = await serve({
     ...deployed(clean),
     "/v1/projects/rank-desk/check": (_b: string, q: URLSearchParams) => {
+      if (q.get("rule") === "tool/scripts-field") {
+        queries.add("library");
+        return { findings: [] };
+      }
+      queries.add("online");
       assert.equal(q.get("online"), "1");
       return {
         findings: [{ rule: "supply-chain/known-vulnerability", level: "warn", file: "agents/tracker/agent.md", line: 5, message: "runtime package requests==2.19.0 has 2 known advisories: GHSA-x, PYSEC-y — upgrade it", fingerprint: "f" }],
@@ -130,6 +136,7 @@ test("--online (FOL-58) asks the platform for the network checks, prints them an
   const local = await at(s.url, "check", "--online");
   s.close();
   assert.equal(r.code, 0, `a warning is not an error by default:\n${r.out}`);
+  assert.deepEqual(queries, new Set(["library", "online"]));
   assert.match(r.out, /online checks/);
   assert.match(r.out, /Server scan read 6 of 8 project files/);
   assert.match(r.out, /agents\/tracker\/agent\.md:5\s+runtime package requests==2\.19\.0 has 2 known advisories/);

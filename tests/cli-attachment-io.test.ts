@@ -1,3 +1,4 @@
+import { API_VERSION } from "../src/commands.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -56,7 +57,7 @@ test("attachment PUTs and reads stop on an unknown version, while text PUTs step
       const start = s.seen.length;
       const r = await cli([...args, "--url", s.url, "--token", "k"], { input: "test" });
       assert.equal(r.code, text ? 0 : 1, r.out);
-      assert.deepEqual(s.seen.slice(start).map((x) => x.headers["foldrun-version"]), text ? ["2026-12-18", "2026-12-16"] : ["2026-12-18"]);
+      assert.deepEqual(s.seen.slice(start).map((x) => x.headers["foldrun-version"]), text ? [API_VERSION, "2026-12-16"] : ["2026-12-18"]);
     };
     for (const command of ["source", "library"]) {
       const dest = command === "source" ? ["--to", "desk"] : [];

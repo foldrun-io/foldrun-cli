@@ -316,9 +316,9 @@ test("source share: no terminal needs --yes; the platform's refusal is said and 
     "POST /v1/projects/blog-desk/source/share": (b) =>
       JSON.parse(b).path.startsWith("skills/art")
         ? failing(409, { error: "skills/art holds files the shared library cannot hold (skills/art/logo.png) — only text files go there; nothing was moved" })
-        : { ok: true, kind: "scripts", unit: "scripts/x.py", files: [{ from: "scripts/x.py", to: "x.py", replaces: false }], moved: false },
+        : { ok: true, kind: "tools", unit: "tools/x", files: [{ from: "tools/x/tool.md", to: "x/tool.md", replaces: false }], moved: false },
   });
-  const asked = await at(s.url, "source", "share", "scripts/x.py", "--to", "blog-desk");
+  const asked = await at(s.url, "source", "share", "tools/x/tool.md", "--to", "blog-desk");
   assert.notEqual(asked.code, 0);
   assert.match(asked.out, /--yes/);
   const art = await at(s.url, "source", "share", "skills/art", "--to", "blog-desk", "--yes");
@@ -391,12 +391,12 @@ test("check --to prints when the daily rescan last ran; a platform without it co
 
 test("source share --json prints only JSON: the plan on --dry-run, the answer once moved", async () => {
   const s = await serve({
-    "POST /v1/projects/blog-desk/source/share": (b) => ({ ok: true, kind: "scripts", unit: "scripts/x.py", files: [{ from: "scripts/x.py", to: "x.py", replaces: false }], moved: !JSON.parse(b).dryRun }),
+    "POST /v1/projects/blog-desk/source/share": (b) => ({ ok: true, kind: "tools", unit: "tools/x", files: [{ from: "tools/x/tool.md", to: "x/tool.md", replaces: false }], moved: !JSON.parse(b).dryRun }),
   });
   // stdout may open with the "acting with --token" line; the rest is one JSON value.
   const parse = (out: string) => JSON.parse(out.slice(out.search(/[[{]/)));
-  const dry = await at(s.url, "source", "share", "scripts/x.py", "--to", "blog-desk", "--dry-run", "--json");
-  const done = await at(s.url, "source", "share", "scripts/x.py", "--to", "blog-desk", "--yes", "--json");
+  const dry = await at(s.url, "source", "share", "tools/x/tool.md", "--to", "blog-desk", "--dry-run", "--json");
+  const done = await at(s.url, "source", "share", "tools/x/tool.md", "--to", "blog-desk", "--yes", "--json");
   s.close();
   assert.equal(dry.code, 0, dry.out);
   assert.equal(parse(dry.out).moved, false);

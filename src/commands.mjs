@@ -369,7 +369,7 @@ function assertName(name) {
  *
  *   my-account/
  *   ├── AGENTS.md          config and context every workspace here inherits
- *   ├── library/           skills, tools, scripts, knowledge shared by all of them
+ *   ├── library/           skills, tools, knowledge shared by all of them
  *   └── workspaces/<name>/ the first one, ready to run
  *
  * It used to make the workspace alone, flat, with the account AGENTS.md
@@ -890,19 +890,16 @@ async function extract(workspace, flags) {
   const dry = Boolean(flags["dry-run"]);
   const dir = path.join(workspace, "tools");
 
-  if (!fs.existsSync(dir)) {
-    console.log(`\n  no tools/ in ${workspace} — nothing to extract\n`);
-    return 0;
-  }
-
-  const done = [];
+  const { extractAgentScripts } = await import("./extract-agent-scripts.mjs");
+  const done = extractAgentScripts(workspace, (await core()).libraryDir("default"), dry, GALLERY_TOOLS);
   const skipped = [];
   const failed = [];
 
-  for (const entry of fs.readdirSync(dir).sort()) {
+  for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
     if (!entry.endsWith(".md")) continue;
     const name = entry.replace(/\.md$/, "");
     const flat = path.join(dir, entry);
+    if (!fs.lstatSync(flat).isFile()) continue;
     const raw = fs.readFileSync(flat, "utf8");
 
     // Frontmatter is edited as text, never re-serialised. A YAML round-trip
@@ -986,7 +983,11 @@ async function extract(workspace, flags) {
 
   const label = dry ? "would extract" : "extracted";
   console.log("");
-  for (const [name, what] of done) console.log(`  ${c.green("✓")} ${label} ${c.bold(name)} → tools/${name}/${what}`);
+  for (const [name, what, scope] of done) {
+    const folder = `${scope ?? ""}tools/${name}/`;
+    const files = scope === undefined ? folder + what : `${folder}tool.md and ${folder}${what}`;
+    console.log(`  ${c.green("✓")} ${label} ${c.bold(name)} → ${files}`);
+  }
   for (const [name, why] of skipped) console.log(`  ${c.dim("·")} ${c.dim(`${name} — ${why}`)}`);
   for (const [name, why] of failed) console.log(`  ${c.red("!")} ${c.bold(name)} — ${why}`);
   console.log(
@@ -1069,7 +1070,7 @@ async function platformBrowsers(url) {
  * module cannot make the second workspace read the first one's files.
  */
 async function checkAccount(layout, flags) {
-  const { readLibraryTree, LIBRARY_KINDS } = await core();
+  const { readLibraryTree, retiredLibraryScripts, LIBRARY_KINDS } = await core();
   const opts = checkOptions(flags);
   const text = opts.format === "text";
   if (!layout.workspaces.length) {
@@ -1081,7 +1082,7 @@ async function checkAccount(layout, flags) {
   for (const name of layout.workspaces) {
     const dir = path.join(layout.workspacesDir, name);
     process.env.FOLDRUN_WORKSPACE = dir;
-    const r = await checkWorkspace(dir, flags, opts);
+    const r = await checkWorkspace(dir, flags, opts, false);
     baselined += r.baselined;
     if (text) {
       console.log(`\n  ${c.bold(name)}  ${c.dim(path.relative(layout.accountRoot, dir))}`);
@@ -1112,7 +1113,7 @@ async function checkAccount(layout, flags) {
   if (scan?.filterIgnored) lib = scan.filterIgnored(lib, files.map((f) => ({ ...f, path: `library/${f.kind}/${f.path}` })));
   if (scan) {
     const outward = files.filter((f) => f.kind === "tools" && /^[^/]+(?:\/tool)?\.md$/.test(f.path) && /^outward:\s*true\s*$/m.test(f.content)).map((f) => f.path.replace(/(?:\/tool)?\.md$/, ""));
-    lib.push(...scan.scanFiles(files.map((f) => ({ ...f, path: `library/${f.kind}/${f.path}` })), { outwardTools: outward }).map((f) => ({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` })));
+    lib.push(...scan.scanFiles([...retiredLibraryScripts(layout.accountRoot), ...files.map((f) => ({ ...f, path: `library/${f.kind}/${f.path}` }))], { outwardTools: outward }).map((f) => ({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` })));
   }
   const libResult = narrowCheck(lib, layout.accountRoot, opts, "library");
   baselined += libResult.baselined;
@@ -1130,9 +1131,9 @@ async function checkAccount(layout, flags) {
   return checkExit(all, opts);
 }
 
-async function check(workspace, flags = {}) {
+async function check(workspace, flags = {}, remoteFindings = undefined) {
   const opts = checkOptions(flags);
-  const r = await checkWorkspace(workspace, flags, opts);
+  const r = await checkWorkspace(workspace, flags, opts, remoteFindings === undefined, remoteFindings);
   if (opts.format === "text") printCheck(r, opts);
   else emitCheck(r.findings, opts, { root: workspace, summary: r.summary, baselined: r.baselined });
   return checkExit(r.findings, opts);
@@ -1269,16 +1270,20 @@ function sourcePathOf(workspace, file) {
 /** Everything check finds in one workspace, narrowed by the flags. Findings
  *  about the account library carry `account: true` and paths from the
  *  account root, where they live — not from this workspace. */
-async function checkWorkspace(workspace, flags, opts) {
+async function checkWorkspace(workspace, flags, opts, checkLibraryScripts = true, remoteFindings = []) {
   const { problems, summary, outwardTools } = await checkProblems(workspace, flags);
   const scan = await scanCore();
-  const { libraryDir } = await core();
+  const { libraryDir, libraryScriptCheckFiles } = await core();
   const accountRoot = path.dirname(libraryDir("default"));
   const fp = scan?.findingFingerprint ?? localFingerprint;
   /** @type {any[]} */
   let findings = problems.map((p) => ({ ...toFinding(p, p.where.startsWith("library/") ? accountRoot : workspace, fp), account: p.where.startsWith("library/") }));
   if (scan) {
     const { readTree } = await core();
+    const legacyLibrary = checkLibraryScripts ? libraryScriptCheckFiles(accountRoot) : [];
+    for (const f of scan.scanFiles(legacyLibrary, { only: ["tool/scripts-field"] }).filter(f => f.rule === "tool/scripts-field")) {
+      findings.push({ ...f, where: f.file, account: true });
+    }
     const files = readTree(workspace);
     // One ignore syntax for every rule: check's own findings honour the
     // same `foldrun-ignore <rule>: <reason>` comments the scanner does.
@@ -1294,6 +1299,7 @@ async function checkWorkspace(workspace, flags, opts) {
       findings.push({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` });
     }
   }
+  findings.push(...remoteFindings);
   findings = findings.map((f) => {
     if (f.account) return f;
     const file = sourcePathOf(workspace, f.file);
@@ -2367,7 +2373,7 @@ async function galleryCmd(positional, flags) {
     console.log(JSON.stringify(tools.map(({ name, kind, title, description, installed }) => ({ name, kind, title, description, installed })), null, 2));
     return 0;
   }
-  for (const [kind, heading, grant] of [["tools", "tools", "tools: [name]"], ["skills", "skills", "skills: [name]"], ["scripts", "scripts", "scripts: [name]"]]) {
+  for (const [kind, heading, grant] of [["tools", "tools", "tools: [name]"], ["skills", "skills", "skills: [name]"]]) {
     const shelf = tools.filter((t) => (t.kind ?? "tools") === kind);
     if (!shelf.length) continue;
     console.log(`\n  ${c.bold(heading)} ${c.dim(`— grant with \`${grant}\``)}`);
@@ -2568,10 +2574,11 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved, previ
   // afresh on preview, then apply exactly the contract the user reviewed.
   let res, version;
   try {
-    const negotiate = !previewVersion && !files.some((f) => f.encoding);
+    const encoded = files.some((f) => f.encoding);
+    const negotiate = !previewVersion && !encoded;
     ({ res, version } = await fetchWithVersion(endpoint, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": previewVersion ?? API_VERSION, "idempotency-key": crypto.randomUUID() },
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": USER_AGENT, "foldrun-version": previewVersion ?? (encoded ? ATTACHMENTS_API : API_VERSION), "idempotency-key": crypto.randomUUID() },
       body: JSON.stringify({
         files,
         commit: flags.commit ?? null,
@@ -3245,7 +3252,7 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * answering this CLI in the shape it reads (foldrun-docs/api-usage.md).
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
-export const API_VERSION = "2026-12-18";
+export const API_VERSION = "2026-12-21";
 
 /** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
  *  platform that answers only older ones is refused, not half-read. */
@@ -10037,9 +10044,9 @@ async function sourceCmd(positional, flags, layout) {
   if (verb === "new") {
     // The dashboard's New button for any document (POST …/assets): the
     // platform writes the template — a tool folder, a skill, knowledge,
-    // memory, a script — at workspace scope, or inside one agent (--agent).
+    // memory — at workspace scope, or inside one agent (--agent).
     // `state` makes state/<name>.<format> (--template json|csv|txt|md, json by default).
-    const kinds = ["tools", "knowledge", "memory", "skills", "scripts", "agents", "flows", "evals", "state"];
+    const kinds = ["tools", "knowledge", "memory", "skills", "agents", "flows", "evals", "state"];
     if (!kinds.includes(a) || !b) throw new Error(`\`foldrun source new <kind> <name> --to <workspace>\` — kind is ${kinds.join(", ")} (--agent <name>, --template, --language; state: --template json|csv|txt|md)`);
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(b)) throw new Error(`"${b}" is not a name — kebab-case only`);
     const body = {
@@ -10068,7 +10075,7 @@ async function sourceCmd(positional, flags, layout) {
  * not delete a skill's SKILL.md alone, nor reach its other files safely.
  */
 async function sourceShare(url, flags, ws, spec) {
-  if (!spec) throw new Error("which file? `foldrun source share skills/house-style --to <workspace>` — a skill, tool, script, knowledge or memory file");
+  if (!spec) throw new Error("which file? `foldrun source share skills/house-style --to <workspace>` — a skill, tool, knowledge or memory file");
   const route = `/v1/projects/${enc(ws)}/source/share`;
   const ask = (extra) => remoteCall(url, flags, route, { method: "POST", body: JSON.stringify({ path: spec, ...(flags.overwrite === true ? { overwrite: true } : {}), ...extra }) });
   let plan;
@@ -10323,11 +10330,14 @@ async function deployAccountAgentsMd(url, flags, content, dry) {
  * --platform --yes` is the deliberate way.
  */
 async function deployAccount(layout, flags, only) {
-  const { accountTreeFrom } = await core();
+  const { accountTreeFrom, retiredScriptBlockers } = await core();
   // Ask from the workspace, not the account root, unless this IS an account
   // root: for a flat folder the account root is its parent, and reading the
   // tree from there would find a directory that is not a workspace at all.
   const { tree } = accountTreeFrom(layout.kind === "account" ? layout.accountRoot : layout.workspaceDir, only);
+  const library = [...tree.retiredScripts, ...tree.library.filter(f => f.kind === "tools").map(f => ({ ...f, path: "library/tools/" + f.path }))];
+  const retired = [library, ...tree.workspaces.map(ws => ws.files)].flatMap(retiredScriptBlockers);
+  if (retired.length) throw new Error(retired.map(f => `${f.where}: ${f.message}`).join("\n"));
   const url = flags.local === true ? undefined : remoteUrl(flags);
   const tenant = flags.tenant ?? "default";
   const dry = flags["dry-run"] === true;
@@ -12334,7 +12344,8 @@ async function billingCmd(flags) {
   // The top-ups' own balance when the platform sends it (the wallet's total
   // holds grants too; Codex review).
   const topped = claudeOnly ? (typeof body.paysFrom.toppedUpUsd === "number" ? body.paysFrom.toppedUpUsd : null) : balance;
-  const toppedText = topped === null ? "top-ups" : `topped up ${usd(topped)}`;
+  const spendable = body.paysFrom?.creditsUsd;
+  const toppedText = typeof spendable === "number" ? `spendable credits ${usd(spendable)}` : topped === null ? "top-ups" : `topped up ${usd(topped)}`;
   // `top-up` takes dollars; its least shown in both where credits are on.
   const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${fmtUsd(body.paysFrom.minTopUpUsd, 2)}${rate ? ` = ${moneyAt(body.paysFrom.minTopUpUsd, rate)}` : ""})` : "";
   if (credit) {
@@ -16547,17 +16558,14 @@ async function checkRemote(flags, layout) {
     process.env.FOLDRUN_WORKSPACE = dir;
     process.env.FOLDRUN_ACCOUNT = root;
     // The baseline belongs to the folder it was written in, not to a temp copy.
-    const code = await check(dir, { ...flags, "no-baseline": true });
-    // The Checks page's "Rescanned daily, last …" (--online prints it with
-    // its own answer). Only GET …/check knows it; best-effort, so an older
-    // platform or a slow answer costs this line, never the check. The rule
-    // asked for matches nothing: only the rescan is wanted from it.
+    const platformCheck = await remoteCall(url, { ...flags, quiet: true }, `/v1/projects/${enc(ws)}/check?rule=tool/scripts-field`, {}, { seconds: 15 }).catch(() => undefined);
+    const libraryFindings = (platformCheck?.findings ?? []).filter(f => f.rule === "tool/scripts-field" && f.file?.startsWith("library/"))
+      .map(f => ({ ...f, account: true, where: f.line ? f.file + ":" + f.line : f.file }));
+    if (!platformCheck) console.error("  The deployed library could not be checked.");
+    const code = await check(dir, { ...flags, "no-baseline": true }, libraryFindings);
     if (flags.online !== true && checkOptions(flags).format === "text") {
-      try {
-        const r = await remoteCall(url, { ...flags, quiet: true }, `/v1/projects/${enc(ws)}/check?rule=rescan-only`, {}, { seconds: 15 });
-        if (r?.coverage) say(`  ${checkCoverageLine(r.coverage)}`);
-        if (r?.rescan?.checkedAt) say(`  ${c.dim(`the daily rescan last ran ${r.rescan.checkedAt} — new security findings go to notify:`)}`);
-      } catch {}
+      if (platformCheck?.coverage) say(`  ${checkCoverageLine(platformCheck.coverage)}`);
+      if (platformCheck?.rescan?.checkedAt) say(`  ${c.dim(`the daily rescan last ran ${platformCheck.rescan.checkedAt} — new security findings go to notify:`)}`);
     }
     say(`  ${c.dim(`checked what is deployed, not this folder — ${ws} · ${url}`)}\n`);
     if (flags.online === true) return Math.max(code, await checkOnline(url, flags, ws));
@@ -17847,7 +17855,7 @@ const NOT_IMPORTED = /^(memory|outputs|state|workspace|\.claude)(\/|$)|^\.claude
 /**
  * `foldrun agent import <workspace>/<agent> [--as <name>]` — bring an agent
  * you already have in another workspace into this one: its agent.md and its
- * own skills/, scripts/, knowledge/ — never its memory. With `--to <ws>` it
+ * own skills/, knowledge/ — never its memory. With `--to <ws>` it
  * is the platform's POST /v1/projects/<ws>/agents/import; without, it
  * copies between workspaces of this account folder, into the one you stand
  * in (or `--project <name>`).
@@ -37877,7 +37885,8 @@ async function usageMetersCmd(flags) {
   console.log(`\n  ${c.bold("meters")}  ${c.dim(`${u.period?.from} to ${u.period?.to}, at today's rates`)}`);
   const cr = u.credits;
   if (cr) {
-    console.log(`  ${c.dim("plan credits")} ${creditsText(cr.pots.planUsd / cr.usdPerCredit)}  ${c.dim("bought credits")} ${creditsText(cr.pots.boughtUsd / cr.usdPerCredit)}${cr.plan ? `  ${c.dim(`on ${cr.plan.name}${cr.plan.resetsAt ? `, next ${String(cr.plan.resetsAt).slice(0, 10)}` : ""}`)}` : ""}`);
+    const planCredits = typeof cr.pots.planUsd === "number" ? `${c.dim("plan credits")} ${creditsText(cr.pots.planUsd / cr.usdPerCredit)}  ` : "";
+    console.log(`  ${planCredits}${c.dim("bought credits")} ${creditsText(cr.pots.boughtUsd / cr.usdPerCredit)}${cr.plan ? `  ${c.dim(`on ${cr.plan.name}${cr.plan.resetsAt ? `, next ${String(cr.plan.resetsAt).slice(0, 10)}` : ""}`)}` : ""}`);
   }
   // A platform that keeps traffic each way also sends the deprecated
   // both-ways row for older readers: show each way, not both.
@@ -39921,7 +39930,7 @@ async function scheduleTickCmd(flags) {
   return 0;
 }
 
-const LIBRARY_KINDS_CLI = ["skills", "tools", "hooks", "scripts", "knowledge", "memory"];
+const LIBRARY_KINDS_CLI = ["skills", "tools", "hooks", "knowledge", "memory"];
 
 /** The SDK's Skills API on the project or team shelf. Lists return one page
  * so the same cursor works in a script and in the SDK.
@@ -41749,8 +41758,8 @@ async function vocabularyCmd(flags, layout, workspace) {
     console.log(`\n  ${c.dim(`${k} (${names.length})`)}`);
     if (names.length) console.log(`  ${wrap(names.join(", "), 100).join("\n  ")}`);
   }
-  for (const { agent, skills, scripts } of agentLocal) {
-    const names = [...skills.map((s) => s.modelMayStart ? s.name : `${s.name} (excluded from skill completions)`), ...scripts];
+  for (const { agent, skills } of agentLocal) {
+    const names = skills.map((s) => s.modelMayStart ? s.name : `${s.name} (excluded from skill completions)`);
     if (names.length) console.log(`\n  ${c.dim(`agents/${agent} (${names.length})`)}\n  ${wrap(names.join(", "), 100).join("\n  ")}`);
   }
   console.log();
@@ -42747,7 +42756,7 @@ export async function run(command, positional, flags, workspace, layout) {
       if (positional[0] === "show") return workspacesShowCmd(positional[1], flags);
       return workspacesCmd(positional, flags, layout);
     case "extract":
-      return extract(workspace, flags);
+      return extract(typeof flags.to === "string" || layout.kind === "account" && workspace === layout.accountRoot ? workspaceDirFor(flags, layout) : workspace, flags);
     case "talk":
       return talkCmd(flags);
     case "text":

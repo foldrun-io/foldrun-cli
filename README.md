@@ -29,8 +29,8 @@ about locally is what runs there:
 ```
 competitor-watch/                 the account
 ├── AGENTS.md                     config and context every workspace inherits
-├── library/                      skills, tools, scripts, knowledge shared by all of them
-│   ├── skills/  tools/  scripts/
+├── library/                      skills, tools, knowledge shared by all of them
+│   ├── skills/  tools/
 │   └── knowledge/  memory/
 └── workspaces/
     └── main/                     the first workspace, ready to run
@@ -46,7 +46,7 @@ competitor-watch/                 the account
 
 `--project <name>` names that first workspace (default `main`), and
 `foldrun new <name>` adds another beside it. Every workspace in the account
-resolves `skills:`, `tools:` and `scripts:` against the shared `library/`,
+resolves `skills:` and `tools:` against the shared `library/`,
 nearest-wins — its own file first, the library second.
 
 `foldrun init --flat <dir>` makes the older single-folder shape instead: no
@@ -123,7 +123,7 @@ declared the same way.
 | `foldrun tool test <name>` | exercise one tool alone — no model, no run (`key=value` for its args) |
 | `foldrun run <target>` | run an agent or a flow |
 | `foldrun eval [name]` | run one eval, or all of them — `eval new <name> --to <ws>` makes one on the platform |
-| `foldrun extract [dir]` | move single-file script tools into folders |
+| `foldrun extract [dir]` | convert agent `scripts:` grants and flat inline-code tools into folder tools |
 | `foldrun probe <model>` | live check: can this model hold a tool loop here? |
 | `foldrun logs [run-id]` | recent runs, or one run's full event trail |
 | `foldrun runs` | what has run lately, across the account — `--status`, `--since`, `--to`, `--limit` |
@@ -200,7 +200,7 @@ secrets:
 
 `foldrun secrets set SLACK_WEBHOOK_TOKEN` prompts for it and stores it
 encrypted. Declared secrets are injected as environment variables into the
-agent's scripts and substituted into HTTP headers. They are never returned by
+agent's tool programs and substituted into HTTP headers. They are never returned by
 an API and never reach the model.
 
 ## Running it somewhere else

@@ -15,7 +15,6 @@ my-desk/
     knowledge/         given to this agent only
     memory/            what this agent learned
     outputs/           this run's scratch — archived with the run
-    scripts/           code this agent's tools run
   flows/<name>.md      numbered lines that call agents
   tools/<name>.md      what may be called — an API, a script, an MCP server
   skills/<name>/       a capability, in the open Agent Skills format
@@ -24,7 +23,6 @@ my-desk/
   memory/              what they learned, shared
   state/               what the next run needs from this one
   storage/             files a person reads or downloads
-  scripts/             code shared by this workspace's tools
 ```
 
 Every one of those is optional except `AGENTS.md` and at least one agent.
@@ -38,7 +36,7 @@ shares.
 ```
 my-account/
   AGENTS.md            config and context every workspace here inherits
-  library/             tools, skills, scripts, knowledge, memory — shared
+  library/             tools, skills, knowledge, memory — shared
   workspaces/
     my-desk/           the tree above
     ads-desk/
@@ -77,12 +75,14 @@ and copies the one you pick. From a terminal, `foldrun agent import
 platform with `--to <workspace>`; the route is `POST
 /v1/projects/<ws>/agents/import` with `{ from, agent, as? }`.
 
+Local agent import copies the directory, so migrate the source before copying it. Platform import returns 409 if the source agent declares `scripts:` (even an empty list) or has a private `scripts/` file other than `.gitkeep`. Convert its grants, move the remaining helpers into tools or skills and redeploy the source project before retrying.
+
 What is copied is what the agent **is**: `agent.md` and its own `skills/`,
-`scripts/` and `knowledge/`. What it **accumulated** stays where it was learned:
+`knowledge/`. What it **accumulated** stays where it was learned:
 `memory/`, `outputs/`, `state/` and session files. A name already taken is
 refused — import it under another name with `--as` / `as`, which rewrites its
 `name:`. The import then says what the copy uses that this project lacks —
-tools, skills, scripts, secrets — without refusing: set the secret, import the
+tools, skills, secrets — without refusing: set the secret, import the
 tool, and it runs. The copy is independent; editing one does not change the
 other.
 
@@ -95,20 +95,22 @@ installation — or to hand someone a flow — export it as a `.zip`:
 - **A flow:** **Export** on its card on the Flows page. The package holds the
   flow, every flow it runs in place (`[[flow:…]]`), every agent those flows name (with
   `on-fail:`, `delegate:` and the colleagues those agents consult or delegate to),
-  and the project tools, skills and scripts they grant — including the
+  and the project tools and skills they grant — including the
   script a single-file tool's `run:` names.
 - **An agent:** **Export** on its page: its folder (what agent import copies)
-  and the project tools, skills and scripts it grants. Colleagues it consults
+  and the project tools and skills it grants. Colleagues it consults
   are named, not carried.
 
 A package is authored source only: `AGENTS.md` and the `agents/`, `flows/`,
-`evals/`, `knowledge/`, `skills/`, `tools/` and `scripts/` folders. It never holds
+`evals/`, `knowledge/`, `skills/`, `tools/` folders. It never holds
 `memory/`, `state/`, `outputs/`, storage, runs, `.env` files or a secret's
 value. The secrets it uses travel by **name**, so the importer knows what to
 set. An agent with no `skills:` line gets every skill in scope at run time, so
 its package carries every project skill.
 
-Anything else in a zip — memory, state, a `.gitignore` or `CLAUDE.md` beside a
+Export and import preview reject retired script grants and loose programs with HTTP 400. Migrate the source before exporting. For an older ZIP, unpack it, convert the grants and their programs, then package the corrected files. Use a supported source extension such as `.sh` for a shell program, update `run:`, and check the import preview’s `skipped` list before applying.
+
+Other untracked files in a zip — memory, state, a `.gitignore` or `CLAUDE.md` beside a
 folder you zipped yourself — is **not imported**, and the preview lists it.
 
 To import, use **Import .zip** on the Flows or Agents page or in Settings, or

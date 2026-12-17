@@ -47,7 +47,7 @@ test("init makes the platform's own shape: AGENTS.md, library/, workspaces/<name
   assert.ok(exists(root, "AGENTS.md"), "account AGENTS.md");
   assert.ok(exists(root, ".gitignore"), "account .gitignore");
   assert.match(read(root, ".gitignore"), /^\.foldrun\/$/m, "the vault key is ignored at the account root");
-  for (const kind of ["tools", "knowledge", "memory", "skills", "scripts"]) {
+  for (const kind of ["tools", "knowledge", "memory", "skills"]) {
     assert.ok(exists(root, "library", kind), `library/${kind}`);
   }
   assert.ok(exists(root, "workspaces", "main", "agents", "writer", "agent.md"));

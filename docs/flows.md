@@ -449,7 +449,7 @@ reused answer as **Reused**, with the run it came from.
   `output:`. Change any of them and the agent runs.
 - **Only a read-only checker may reuse.** Its agent has `tools: [read]` and
   `disallowedTools: [install]`, no `secrets:`, `hooks:`, `runtime:`,
-  `mcpServers:`, `apis:`, `remotes:`, `agents:`, `subagents:` or `scripts:`,
+  `mcpServers:`, `apis:`, `remotes:`, `agents:` or `subagents:`,
   and its flow line has no `approve`, `ask:`, `wait:`, `delegate:`, `loop:`,
   `until:`, `each:`, `run:` or `[[flow:…]]`, and only a `verify:` that reads
   the reply (`contains:`, `not-contains:`, `matches:`), checked again on the

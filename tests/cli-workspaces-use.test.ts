@@ -269,20 +269,20 @@ test("deployed vocabulary asks for agent scopes and retries older platforms in t
     globalThis.fetch = async (url, init) => {
       if (String(url) !== "https://api.example/v1/projects/desk/vocabulary") throw new Error("unexpected URL: " + url);
       const version = new Headers(init.headers).get("foldrun-version");
-      const expected = calls++ === 0 ? "2026-12-18" : "2026-12-14";
+      const expected = calls++ === 0 ? "2026-12-21" : "2026-12-14";
       if (version !== expected) throw new Error("unexpected pin: " + version);
-      if (process.env.OLDER_PLATFORM && version === "2026-12-18") {
+      if (process.env.OLDER_PLATFORM && version === "2026-12-21") {
         return Response.json({ type: "error", error: { type: "invalid_request_error", message: "unknown API version", code: "unknown_api_version", known: ["2026-12-14"] } }, { status: 400 });
       }
       const scripts = ["scripts/edit.py"];
       return Response.json(version === "2026-12-14" ? { scripts, skills: [] }
-        : { scripts: [], skills: [], agentLocal: [{ agent: "writer", scripts, skills: [] }] });
+        : { skills: [], agentLocal: [{ agent: "writer", skills: [] }] });
     };`);
   for (const older of ["", "1"]) {
     const r = await run(h, ["workspace", "vocabulary", "--to", "desk", "--json"], { KODER_SITE: "", OLDER_PLATFORM: older }, h, ["--import", stub]);
     assert.equal(r.code, 0, r.err);
     const scripts = ["scripts/edit.py"];
-    assert.deepEqual(JSON.parse(r.out), older ? { scripts, skills: [] } : { scripts: [], skills: [], agentLocal: [{ agent: "writer", skills: [], scripts }] });
+    assert.deepEqual(JSON.parse(r.out), older ? { scripts, skills: [] } : { skills: [], agentLocal: [{ agent: "writer", skills: [] }] });
   }
 });
 
@@ -305,7 +305,7 @@ test("text vocabulary shows a private skill exclusion even when it is the only o
   t.after(() => fs.rmSync(h, { recursive: true, force: true }));
   const stub = path.join(h, "vocabulary.mjs");
   fs.writeFileSync(stub, `globalThis.fetch = async () => Response.json({skills: ["edit"],
-    agentLocal: [{agent: "writer", skills: [{name: "edit", modelMayStart: false}], scripts: []}]});`);
+    agentLocal: [{agent: "writer", skills: [{name: "edit", modelMayStart: false}]}]});`);
   const r = await run(h, ["workspace", "vocabulary", "--to", "desk"], { KODER_SITE: "" }, h, ["--import", stub]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /skills \(1\)\s+edit/);

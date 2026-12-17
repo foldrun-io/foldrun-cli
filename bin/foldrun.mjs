@@ -346,7 +346,7 @@ const HELP = `foldrun — agents are just folders
   foldrun agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   foldrun agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   foldrun agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
+  foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and knowledge, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   foldrun flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, review, compare, workers, approval, ask, wait, rescue, command, subflow (chain, parallel --group, subflow: key=value sets the new line's rules, as flow set. Set retry mappings on agent lines, including inside a child flow) — diff shown, checked, --dry-run
   foldrun flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -374,7 +374,7 @@ const HELP = `foldrun — agents are just folders
   foldrun hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
   foldrun hook test <name>  run one hook here on a sample event, as a run would: its answer and how long it took (--event '<json>'|@file; --to <workspace>: the deployed one, on the platform); a delivery hook's event is a request {method, url, headers, body, secrets} and the answer is what the sender hears
   foldrun hook rm <name>    delete a hook folder — says which agents still turn it on, asks (--yes, --library)
-  foldrun extract [dir]     move single-file script tools into folders (tool.md + run.*)
+  foldrun extract [dir]     convert agent scripts: and single-file tools into folders (tool.md + run.*)
   foldrun run <target>      run an agent or flow HERE (target: name, or flow:name) — on the platform: flow run / invoke a flow, agent run one agent
                             signed in, its model calls go through the platform's model API; --own-key uses this shell's key (also eval, probe)
   foldrun eval [name]       run one eval, or all of them (--to <workspace>: the deployed evals, run on the platform; --last reads their latest results, --run <id> one run's verdict, running nothing)
@@ -479,7 +479,7 @@ const HELP = `foldrun — agents are just folders
   foldrun workspace         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   foldrun workspace clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
   foldrun workspace repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
-  foldrun workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, scripts, types, documents and models (local folder by default, --local, --to <project>, --json)
+  foldrun workspace vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
   foldrun workspace connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   foldrun notify test       send one test notification from a project and say what happened (--to <workspace>)
   foldrun webhooks deliveries  the notify: webhooks a project sent, newest first — status, attempts, last answer (--failed, --status <s>, --event <e>, --limit, --offset, --to)
@@ -503,7 +503,7 @@ const HELP = `foldrun — agents are just folders
   foldrun connect NAME      OAuth sign-in from the terminal, stored as an auto-refreshing secret — --client <saved> runs it from a saved client through the platform, --mcp <url> from an MCP server's URL
   foldrun deploy [dir]      push the whole account, or deploy <workspace> for one of them
   foldrun pull [workspace]  bring the platform's account down here (refuses to clobber; --force overrides)
-  foldrun export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, scripts, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
+  foldrun export [workspace]  a deployed project as a .zip — agents, flows, tools, skills, evals, knowledge; never memory, state or secret values (--flow <name> or --agent <name> for one, with what it needs; --file <path>|-, --force)
   foldrun import <file.zip>  take a package in: shows what it adds, would replace and still needs, then asks (--to <workspace>; a new name makes a project; --dry-run, --overwrite, --yes, --json)
   foldrun import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the account library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
   foldrun import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
@@ -516,13 +516,13 @@ const HELP = `foldrun — agents are just folders
   foldrun workspaces new <name> --platform  make it on the platform: blank (an AGENTS.md), or --starter for the example researcher, writer and flow
   foldrun workspaces demo   make the demo pipeline project on the platform — "Try the demo pipeline"
   foldrun workspaces use <name>  the project your commands use when they name none (no --to, no project folder) — checked on the platform, kept on this sign-in; no name shows it, --clear forgets it
-  foldrun library           the account's shared library on the platform: ls [skills|tools|hooks|scripts|knowledge|memory], cat <kind>/<path>, put <kind>/<path> (--file, else stdin), rm <kind>/<path> (asks)
+  foldrun library           the account's shared library on the platform: ls [skills|tools|hooks|knowledge|memory], cat <kind>/<path>, put <kind>/<path> (--file, else stdin), rm <kind>/<path> (asks)
   foldrun library skills ls | put <folder> | info <id> [version] | versions <id> | publish <id> <folder> | rm <id> [version]  Skills API on the key's project (--to <project>) or --team; ls/versions take --page and --limit, ls takes --source, put takes --title, uploads take --once <key>, rm asks (--yes); --json prints the API response
   foldrun library new <kind>/<name>  a new one from the platform's template, as the Library page's New (--template <transport or gallery entry>, --language)
   foldrun find <words>      search the account as the dashboard's ⌘K does: projects, agents, flows, tools, skills, knowledge, memory, runs (--json)
   foldrun invoke <flow>     start a flow on a running platform (--to <workspace>; --once <key> so a retry never starts a second run; --tag <t> repeatable)
   foldrun source <verb>     the files on a platform, one at a time: ls, cat <path>, put <path>, mv, rm (--to <workspace>)
-  foldrun source new <kind> <name>  the dashboard's New for any document — tools, knowledge, memory, skills, scripts (agents, flows, evals too): the platform writes the template (--agent <a> inside one agent, --template, --language, --to)
+  foldrun source new <kind> <name>  the dashboard's New for any document — tools, knowledge, memory, skills (agents, flows, evals too): the platform writes the template (--agent <a> inside one agent, --template, --language, --to)
   foldrun source put <path> --check  the editor's checked save: refused with the issues (exit 1, nothing saved) when the file would not check out; --empty writes an empty file
   foldrun source share <path>  the dashboard's Move to shared: a skill, tool, script, knowledge or memory file (a skill or folder tool whole) into the account library, then out of the project — asks (--yes), --dry-run, --overwrite (--to)
   foldrun open [page]       the dashboard for this project, in the browser
@@ -1024,7 +1024,7 @@ const workspace = (command === "init" ? null : pinned()) ?? here;
 if (!ACCOUNT_WIDE.has(command)) process.env.FOLDRUN_WORKSPACE = workspace;
 // The account scope, decided once here and honoured by the core's
 // singleAccountRoot — so `library/` beside `workspaces/` is what an agent's
-// skills:, tools: and scripts: resolve against, exactly as it is on the
+// skills: and tools: resolve against, exactly as it is on the
 // platform.
 process.env.FOLDRUN_ACCOUNT ??= layout.accountRoot;
 
