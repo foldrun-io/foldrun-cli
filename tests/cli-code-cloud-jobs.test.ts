@@ -57,7 +57,7 @@ test("the tool the model is offered: many tasks on both paths, a wait, and words
   assert.match(cloudJobsTool(null, true).description, /asked to be asked before cloud jobs start/);
 });
 
-test("cloudRoomText: the account's room from GET /v1/account/usage/compute; a job past it waits, never refused", () => {
+test("cloudRoomText: the account's room from GET /v1/team/usage/compute; a job past it waits, never refused", () => {
   const said = cloudRoomText({ compute: { vcpu: 16, stepVcpu: 2 }, inUse: { vcpu: 6, steps: 3 }, waiting: [{}, {}], runsWaiting: { waiting: 0, limit: 50 } });
   assert.match(said, /3 steps running on the account, holding 6 of its 16 vCPU; room for about 5 more steps of the largest size to start now; 2 waiting for room\./);
   assert.match(said, /waits its turn and starts when there is room \(up to 50 runs may wait/);

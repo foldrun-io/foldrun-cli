@@ -29,7 +29,7 @@ function platform(extra: Record<string, (b: string, q: URLSearchParams) => unkno
     "GET /v1/me": () => signIn(url()),
     "GET /v1/me/invites": () => ({ invites: [] }),
     "GET /v1/team": () => ({ members: [{ id: "u1", email: "a@x.io", workspaces: null }, { id: "u2", email: "b@x.io", workspaces: ["desk"] }, { id: "u3", email: "c@x.io", workspaces: ["other"] }] }),
-    "GET /v1/account/usage": USAGE,
+    "GET /v1/team/usage": USAGE,
     [`GET ${WS}/shared-agent`]: () => STATE([ana]),
     "GET /v1/projects/other/shared-agent": () => STATE([], null, 0, "other"),
     [`GET ${WS}/shared-agent/stream`]: () => stream((w) => { writers.desk = w; w(ev("state", STATE([ana]))); }),

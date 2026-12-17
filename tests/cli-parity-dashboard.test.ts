@@ -644,12 +644,12 @@ test("billing against a platform older than 23 Nov 2026: a limit, a resume or a 
   assert.deepEqual(writes(s), []);
 });
 
-test("api version shows the pin and limits; pin and unpin PATCH /v1/account/api", async () => {
+test("api version shows the pin and limits; pin and unpin PATCH /v1/team/api", async () => {
   const facts = (pinned: string | null) => ({
     version: { current: "2026-10-01", pinned, effective: pinned ?? "2026-10-01", supported: ["2026-09-25", "2026-10-01"], supportMonths: 12 },
     limits: { plan: "free", windowSeconds: 60, perCredential: { read: 300, write: 60 }, perAccount: { read: 900, write: 180 } },
   });
-  const s = await serve({ "GET /v1/account/api": () => facts(null), "PATCH /v1/account/api": (b) => facts(JSON.parse(b).version) });
+  const s = await serve({ "GET /v1/team/api": () => facts(null), "PATCH /v1/team/api": (b) => facts(JSON.parse(b).version) });
   const show = await at(s.url, "api", "version");
   const pin = await at(s.url, "api", "version", "pin", "2026-09-25");
   const unpin = await at(s.url, "api", "version", "unpin");
@@ -673,17 +673,17 @@ test("api version shows the last 30 days by version, and a deprecated route with
     versions: [{ version: "2026-10-01", requests: 412, lastSeen: "2026-10-13T09:00:00Z" }],
     deprecated: [{ route: "DELETE /api/old", requests: 7, lastSeen: "2026-10-12T22:00:00Z", deprecatedAt: "2026-09-01", sunsetAt: "2027-03-01T00:00:00Z", link: "https://docs.foldrun.io/api-usage", callers: [{ credential: 'key "ci" (fr_ab12cd34ef…)', requests: 7, lastSeen: "2026-10-12T22:00:00Z" }] }],
   };
-  const s = await serve({ "GET /v1/account/api": () => ({ ...base, usage }) });
+  const s = await serve({ "GET /v1/team/api": () => ({ ...base, usage }) });
   const r = await at(s.url, "api", "version");
   s.close();
   assert.match(r.out, /your use\s+last 30 days: 2026-10-01 412 \(last 2026-10-13\)/);
   assert.match(r.out, /deprecated\s+DELETE \/api\/old — 7 requests, last 2026-10-12; stops answering 2027-03-01 · https:\/\/docs\.foldrun\.io\/api-usage/);
   assert.match(r.out, /key "ci" \(fr_ab12cd34ef…\): 7, last 2026-10-12/);
-  const quiet = await serve({ "GET /v1/account/api": () => ({ ...base, usage: { days: 30, versions: [], deprecated: [] } }) });
+  const quiet = await serve({ "GET /v1/team/api": () => ({ ...base, usage: { days: 30, versions: [], deprecated: [] } }) });
   const q = await at(quiet.url, "api", "version");
   quiet.close();
   assert.match(q.out, /no API requests in the last 30 days/);
-  const old = await serve({ "GET /v1/account/api": () => base });
+  const old = await serve({ "GET /v1/team/api": () => base });
   const o = await at(old.url, "api", "version");
   old.close();
   assert.doesNotMatch(o.out, /your use/, "an older platform sends no usage; nothing is said about it");
@@ -704,7 +704,7 @@ test("preferences shows and sets the theme", async () => {
 test("changelog prints each release's notes; find prints ranked hits", async () => {
   const s = await serve({
     "/v1/changelog": (_b, q) => ({ version: "v2026.10.02.1", limit: q.get("limit"), releases: [{ version: "v2026.10.02.1", released_at: "2026-10-02T00:00:00Z", previous: null, components: {}, notes: { features: [{ subject: "canvas paste" }], fixes: ["a fix"], docs: [], other: [] } }] }),
-    "/v1/account/search": (_b, q) => ({ hits: q.get("q") === "digest" ? [{ kind: "flow", title: "digest", subtitle: "schedule · 0 9 * * 1", workspace: "blog-desk", href: "/x" }, { kind: "run", title: "run-9", subtitle: "digest — good", workspace: "blog-desk", status: "completed", href: "/y" }] : [] }),
+    "/v1/team/search": (_b, q) => ({ hits: q.get("q") === "digest" ? [{ kind: "flow", title: "digest", subtitle: "schedule · 0 9 * * 1", workspace: "blog-desk", href: "/x" }, { kind: "run", title: "run-9", subtitle: "digest — good", workspace: "blog-desk", status: "completed", href: "/y" }] : [] }),
   });
   const cl = await at(s.url, "changelog", "--limit", "3");
   const f = await at(s.url, "find", "digest");
@@ -717,13 +717,13 @@ test("changelog prints each release's notes; find prints ranked hits", async () 
   assert.match(none.out, /nothing matches "zzz"/);
 });
 
-test("find on a platform from before FOL-518: /v1/account/search answers 404, the old /v1/search is asked", async () => {
+test("find on a platform from before FOL-518: /v1/team/search answers 404, the old /v1/search is asked", async () => {
   const s = await serve({ "/v1/search": () => ({ hits: [{ kind: "flow", title: "digest", subtitle: "manual", workspace: "blog-desk", href: "/x" }] }) });
   const f = await at(s.url, "find", "digest");
   s.close();
   assert.equal(f.code, 0, f.out);
   assert.match(f.out, /flow\s+digest/);
-  assert.deepEqual(s.seen.map((x) => x.url), ["/v1/account/search", "/v1/search"]);
+  assert.deepEqual(s.seen.map((x) => x.url), ["/v1/team/search", "/v1/search"]);
 });
 
 test("changelog leads with the API: its version, breaking changes by version, deprecations; quiet when none", async () => {

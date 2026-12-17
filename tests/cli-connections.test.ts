@@ -36,7 +36,7 @@ test("workspace connections: one GET, each door with what it reaches and who use
 
 test("account connections name each project; --json is the document", async () => {
   const team = { remotes: [{ ...project.remotes[0], project: "ops" }], mcpServers: [], apis: [], sites: [] };
-  const s = await serve({ "/v1/account/connections": () => team });
+  const s = await serve({ "/v1/team/connections": () => team });
   const r = await at(s.url, "account", "connections");
   const j = await at(s.url, "account", "connections", "--json");
   s.close();
@@ -46,7 +46,7 @@ test("account connections name each project; --json is the document", async () =
 });
 
 test("--in against a platform from before S1 (names only): every project for the account, one for the workspace", async () => {
-  const s = await serve({ "/v1/account/ways-in": () => ways });
+  const s = await serve({ "/v1/team/ways-in": () => ways });
   const all = await at(s.url, "account", "connections", "--in");
   const one = await at(s.url, "workspace", "connections", "--to", "ops", "--in");
   s.close();
@@ -61,7 +61,7 @@ test("--in against a platform from before S1 (names only): every project for the
 });
 
 test("workspace connections --in for a project not in the answer is an error", async () => {
-  const s = await serve({ "/v1/account/ways-in": () => ways });
+  const s = await serve({ "/v1/team/ways-in": () => ways });
   const r = await at(s.url, "workspace", "connections", "--to", "nope", "--in");
   s.close();
   assert.equal(r.code, 1);
@@ -85,7 +85,7 @@ const waysS1 = {
 };
 
 test("--in: API endpoints, then each project's flow endpoints with their checks", async () => {
-  const s = await serve({ "/v1/account/ways-in": () => waysS1 });
+  const s = await serve({ "/v1/team/ways-in": () => waysS1 });
   const r = await at(s.url, "account", "connections", "--in");
   s.close();
   assert.match(r.out, /API endpoints/);

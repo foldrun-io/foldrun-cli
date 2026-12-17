@@ -26,7 +26,7 @@ test("koder joins another team's shared session with its own sign-in, sends ther
     "GET /v1/me": (_b, _q, h) => ({ ...signIn(s.url), account: team(h) ? "acme" : "mine" }),
     "GET /v1/me/invites": () => ({ invites: [] }),
     "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/account/usage": USAGE,
+    "GET /v1/team/usage": USAGE,
     "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["other"], expiresAt: null }),
     [`GET ${WS}/shared-agent`]: () => STATE([]),
     [`GET ${WS}/shared-agent/stream`]: () => stream((w) => w(ev("state", STATE([])))),
@@ -76,7 +76,7 @@ test("koder started on a project it chose by itself that this sign-in may not op
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": () => ({ ...signIn(s.url), account: "acme" }),
     "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/account/usage": USAGE,
+    "GET /v1/team/usage": USAGE,
   });
   // This folder was last used with a project of the team this sign-in was not given (another sign-in used it here).
   fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "acme", profiles: { acme: { url: s.url, token: "fr_api_acme", account: "acme", email: "bijan@example.com", minted: true } } }), { mode: 0o600 });
@@ -106,7 +106,7 @@ test("koder started again in the folder reopens a joined team's session with tha
     "GET /v1/me": (_b, _q, h) => ({ ...signIn(s.url), account: team(h) ? "acme" : "mine" }),
     "GET /v1/me/invites": () => ({ invites: [] }),
     "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/account/usage": USAGE,
+    "GET /v1/team/usage": USAGE,
     "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["other"], expiresAt: null }),
     "GET /v1/projects/other/shared-agent": (_b, _q, h) => (team(h) ? STATE([], null, 0, "other") : (asOwn.push("read"), { __status: 404, body: { error: "no such project" } })),
     "GET /v1/projects/other/shared-agent/stream": (_b, _q, h) => (team(h) ? stream((w) => w(ev("state", STATE([], null, 0, "other")))) : (asOwn.push("stream"), { __status: 404, body: { error: "no such project" } })),

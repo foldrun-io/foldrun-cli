@@ -80,7 +80,7 @@ turn, and its trail says which level holds it — `room: waiting to start —
 3 of this run's 4 vCPU is held by its running steps…`. A sandbox that **alone**
 is bigger than a level's whole cap fails at once, naming it. A project's
 figure above the account's grants nothing: the account's still applies.
-`foldrun usage compute` and `GET /v1/account/usage/compute` show every level — the
+`foldrun usage compute` and `GET /v1/team/usage/compute` show every level — the
 account, each project and each live run — with what it holds. Before
 27 Oct 2026 a project's `compute:` was read nowhere; it now caps that
 project.
@@ -108,7 +108,7 @@ fails, at once, because nothing finishing would make room.
   its `retry:`, and a stop ends it like any other.
 - **Seen.** The run page says *Waiting for room to start*, why, and since
   when; Settings → Policies → Governance and `foldrun usage compute` list every
-  waiting agent, oldest first (`waiting` in `GET /v1/account/usage/compute`).
+  waiting agent, oldest first (`waiting` in `GET /v1/team/usage/compute`).
 - **Told.** After an hour (`FOLDRUN_ROOM_ALERT_MIN`) the project's
   `notify:` hears of it once, as event `room`, with what to change: ask for
   less (`size:`, `resources:`) or allow the account more compute.
@@ -179,7 +179,7 @@ that is running.
   may both take the last place.
 - **Seen.** Settings → Policies → Governance and `foldrun usage compute`
   show *N of M runs waiting for their turn* (`runsWaiting` in
-  `GET /v1/account/usage/compute`).
+  `GET /v1/team/usage/compute`).
 
 ### Fair share across accounts
 
@@ -348,7 +348,7 @@ Starter's most, so with no subscription or on Starter give each agent
 `size: small` (or `resources:` within the figures); Pro and Max run the
 default size.
 
-**How credits are spent.** The Usage page and `GET /v1/account/usage` show
+**How credits are spent.** The Usage page and `GET /v1/team/usage` show
 the credits available for cloud runs, tools, models, compute, storage and
 network traffic. The credits that expire soonest are spent first. Top-ups
 never expire on the hosted service. A self-hosted installation can set a
@@ -393,7 +393,7 @@ with no plan (`wallet`). A team still on a plan bought before 15 December
 
 The figures are the
 platform operator's, set in the console, and every surface reads the same
-ones: `foldrun account limits`, Billing → Plan, `GET /v1/account/limits`,
+ones: `foldrun account limits`, Billing → Plan, `GET /v1/team/limits`,
 and the public price list (`GET /v1/pricing`, each subscription's
 `limits`). Until the operator switches plan limits on, nothing here is
 limited and every figure reads "not set".
@@ -451,7 +451,7 @@ before the move takes the new plan's when it starts.
 period starts once foldrun has checked every server records them, and
 lasts as long as the operator set (proposed 30 days); Billing → Plan,
 `foldrun account limits` and the end customers row of `GET
-/v1/account/limits` (`phase`: `record-only` or `enforced`, `recordingFrom`,
+/v1/team/limits` (`phase`: `record-only` or `enforced`, `recordingFrom`,
 `enforcedFrom`) say where it stands. Past it, a run start or gateway call
 naming a new id when the account is full is refused `402 plan_limit` with
 the plan that has room; the refusal does not say how many customers the
@@ -494,7 +494,7 @@ given, for as long as it held it.
 | **warm builds** | when you deploy, your project's environments (the packages an agent declares) are built ahead of its first run, in a short pod. **You pay for it**, because it is the work the first agent would otherwise have done in its own sandbox: a small sandbox's vCPU and RAM, with the disk of the largest agent that uses the environment (a `size: heavy` agent's build gets a heavy sandbox's disk, so it fits), for the seconds it ran from when it was placed on a machine; what it downloads is not charged. Waiting for room is not charged. It is bounded (one build at a time, ten minutes at most) and shown as its own line, so it is never hidden in another |
 
 The rates are on the Usage page's **Rates** tab, in `foldrun usage rates`,
-in `GET /v1/account/usage/rates` and, for anyone, in the public
+in `GET /v1/team/usage/rates` and, for anyone, in the public
 `GET /v1/pricing`. They are the rates charging uses, read when you look.
 In **Usage → Rates**, look for the **Fast** row for a model's fast price.
 **Usage → Tokens** labels fast calls **Fast**. Open **Usage → Batches** to
@@ -656,7 +656,7 @@ The Usage page shows both, by week, with the change between the last two
 **complete** periods so a partial week never reads as a collapse. Charges
 written before attribution existed appear as a remainder rather than being
 quietly dropped: a breakdown that does not add up is worse than one that
-admits what it cannot place. `GET /v1/account/usage/history?days=` is the same
+admits what it cannot place. `GET /v1/team/usage/history?days=` is the same
 thing as JSON.
 
 Inside one run, each agent has its own money too (4 Dec 2026): on the run's
@@ -715,7 +715,7 @@ the balance, not billed by Stripe.
 
 **Your data, and leaving.** Settings → Your data gives the owner one JSON
 file with the account's projects, members, an index of every run and the
-whole ledger (`GET /v1/account/export`). The same place holds **Close
+whole ledger (`GET /v1/team/export`). The same place holds **Close
 account**: type the account's name and it is suspended at once — no new
 runs, schedules stop firing, its gateway keys are refused and the agents
 already running can no longer call a model, a tool or the network — while the platform team settles the last

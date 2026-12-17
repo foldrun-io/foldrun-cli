@@ -53,8 +53,8 @@ async function slowPlatform(files: Map<string, Map<string, string>>) {
         const rel = url.searchParams.get("path");
         return send(rel ? { path: rel, content: own.get(rel) ?? "" } : { files: [...own.keys()] });
       }
-      if (url.pathname === "/v1/account") return send({ defaults: { timezone: "UTC" } });
-      if (url.pathname === "/v1/account/pause") return send({ paused: false, account: null, workspaces: {} });
+      if (url.pathname === "/v1/team/defaults") return send({ defaults: { timezone: "UTC" } });
+      if (url.pathname === "/v1/team/pause") return send({ paused: false, account: null, workspaces: {} });
       if (url.pathname === "/v1/status") return send({ status: "operational", description: "all systems operational", incidents: [] });
       res.statusCode = 404;
       return send({ error: "not found" });

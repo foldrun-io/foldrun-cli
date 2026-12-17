@@ -156,7 +156,7 @@ async function messagingPlatform(ctx: string, models: Array<(n: number) => unkno
       return { ok: true, message: { id: `r${back.length}` } };
     },
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (models[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))(asked.length);
@@ -182,9 +182,9 @@ test("the local agent browses on this computer with the cloud's web tool, asked 
     [`GET ${WS}/sessions/code-w267/messages`]: () => ({ messages: [] }),
     // The agent's file grants the web (FOL-383: browse only for an agent that has it).
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\ntools: [web]\n---\nYou code.\n" } : { content: "" }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -242,9 +242,9 @@ test("the agent's web.browse block holds on this computer as in the cloud: its d
       q.get("path") === "agents/coder/agent.md"
         ? { content: "---\nname: coder\ntools: [web]\nweb:\n  browse:\n    device: iPhone 15\n    deny: [eval]\n    headless: false\n---\nYou code.\n", sha256: "x" }
         : q.get("path") === "AGENTS.md" ? { content: "---\nweb:\n  browse:\n    locale: fr-FR\n---\n", sha256: "y" } : { files: [] },
-    "GET /v1/account/agents-md": () => ({ content: "", sha256: null, exists: false }),
+    "GET /v1/team/agents-md": () => ({ content: "", sha256: null, exists: false }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -293,7 +293,7 @@ test("a message the agent sends shows in this session's transcript as a line of 
     [`GET ${WS}/sessions/code-ss7/messages`]: () => ({ messages: [] }),
     [`POST ${WS}/sessions/code-api/messages`]: () => ({ ok: true, message: { id: "m9" } }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -360,7 +360,7 @@ test("a message from another session shows at an idle prompt with no key pressed
     [`GET ${WS}/sessions/code-ms/messages`]: () => ({ messages: arrived ? [msg] : [] }),
     [`POST ${WS}/sessions/code-ms/messages/take`]: () => ({ taken: [msg] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: "Checked it." }]);
@@ -491,7 +491,7 @@ for (const cols of [200, 80]) test(`the transcript reads as separate blocks with
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-fm/messages`]: () => ({ messages: [{ id: "m1", from: "ana", fromContext: "code-other", text: said }] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => sse([{ type: "thinking", thinking: `${long}\nThen answer.` }, { type: "text", text: "The answer.\n\nA second paragraph." }]),
   });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-fm", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: String(cols), FOLDRUN_CODE_MESSAGE_POLL_MS: "300" });
@@ -548,7 +548,7 @@ test("/model thinking on shows the model's summary of its thinking above the rep
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-th/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -633,7 +633,7 @@ test("f at a command's question keeps a rule for the folder: later sessions run 
     [`GET ${WS}/sessions/code-ru/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/sessions/code-rv/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? say("(no more)"))();
@@ -727,7 +727,7 @@ test("a turn on this computer holds the other sessions' messages it carries and 
       return { used: 1 };
     },
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       if (asked.length === 1) assert.deepEqual(taken, [{ ids: ["sm-l1"] }], "held before the turn is sent, not used yet");
@@ -775,7 +775,7 @@ test("a turn on this computer that never reached the model holds nothing, and of
     },
     // A sign-in without model access: the turn stops before any model is asked.
     "GET /v1/me": () => signIn(s.url, { modelAccess: null }),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
   });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-fr", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
   try {
@@ -933,7 +933,7 @@ test("ask_person in a local turn (FOL-314): a list of choices, an answer of one'
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-q314/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1005,7 +1005,7 @@ process.stdin.on("data", (d) => {
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-y297/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1207,9 +1207,9 @@ test("the web in the cloud by default (FOL-383, FOL-267): the web tool browses t
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-b267/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\ntools: [web]\nweb:\n  browse:\n    allowed_domains: [\"*.shop.example\"]\n---\nYou code.\n" } : { content: "" }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/browse": (b) => {
       browsed.push({ body: JSON.parse(String(b)) });
       return { url: "https://shop.example/", text: "# Shop\nThree hats." };
@@ -1262,9 +1262,9 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-s304/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\ntools: [web]\nweb:\n  actions: [search, browse]\n---\nYou code.\n" } : { content: "" }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1314,9 +1314,9 @@ test("/where web here (FOL-383): search and fetch run from this computer under t
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-w383/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\ntools: [web]\n---\nYou code.\n" } : { content: "" }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1360,9 +1360,9 @@ test("the web for an agent whose file names no tools: [web] (FOL-383, FOL-412): 
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-n383/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\n---\nYou code.\n" } : { content: "" }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: `Answer ${asked.length}.` }]);
@@ -1399,7 +1399,7 @@ test("CPU and memory on this computer (FOL-240): asked once at the start, shown 
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-r240/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\nsize: heavy\n---\nYou code.\n" } : { content: "" }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
   });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-r240", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_RESOURCES: "" });
   try {
@@ -1834,9 +1834,9 @@ test("FOL-636 on a terminal: tool tags in one column at the screen's width, a lo
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\ntools: [web]\nweb:\n  actions: [search]\n---\nYou code.\n" } : { content: "" }),
     [`POST ${WS}/agents/coder/run`]: () => ({ runId: "run-sub-1" }),
     [`GET ${WS}/runs/run-sub-1`]: () => ({ id: "run-sub-1", status: "completed", steps: [{ agent: "coder", result: "Six times seven is 42.", costUsd: 0.01 }] }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => reply[phase](++n),
   }, { headers: { "foldrun-server-tools": "web_search_20250305,web_fetch_20250910" } });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-f636", "--url", s.url, "--token", "k"], home, { TERM: "dumb", PTY_SIZE: "60x40" });
@@ -1907,7 +1907,7 @@ test("FOL-576: --continue says where the conversation stood (the last exchange, 
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-rc/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -1964,7 +1964,7 @@ test("FOL-576: /resume find shows where the conversation stood, as /resume <numb
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => sse([{ type: "text", text: replies[n++] ?? "(no more)" }]),
   });
   const args = ["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-rf", "--url", s.url, "--token", "k"];
@@ -2099,7 +2099,7 @@ test("↑ on an empty line takes back a message sent with Enter that the agent h
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-up/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -2147,7 +2147,7 @@ test("exit typed with Enter while a turn runs stops the turn and leaves; never a
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-exit/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return asked.length === 1 ? sse([{ type: "tool_use", id: "u1", name: "Bash", input: { command: "sleep 30; echo slept" } }]) : sse([{ type: "text", text: "Finished." }]);
@@ -2182,9 +2182,9 @@ test("/sessions jobs lists the sub-agents running now, numbered, and stop <n> st
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-jobs/messages`]: () => ({ messages: [] }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => {
       const k = ++n;
       if (k === 1) return sse([
@@ -2244,7 +2244,7 @@ test("exit leaves even when the turn will not stop: after a short grace, as a se
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-exit2/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     // The model's answer never comes, and the request is held open whatever the client does.
     "POST /v1/messages": () => {
       asked++;
@@ -2280,9 +2280,9 @@ test("memory full in a folder not in git: the sub-agent runs here, never as a cl
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-nogit/messages`]: () => ({ messages: [] }),
     [`POST ${WS}/agents/coder/run`]: () => ((cloudStarted = true), { runId: "run-x-1" }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => {
       const k = ++n;
       if (k === 1) return sse([{ type: "tool_use", id: "a1", name: "agent", input: { description: "look around", prompt: "Say hi." } }]);
@@ -2315,9 +2315,9 @@ test("/help feedback and /help bug send to the foldrun team: the words, koder's 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-fb/messages`]: () => ({ messages: [] }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => sse([{ type: "text", text: "The secret plan is ready." }]),
     "POST /v1/feedback": (b) => (got.push(typeof b === "string" ? JSON.parse(b) : b), { id: `fb_${got.length}`, receivedAt: "2026-12-04T00:00:00Z" }),
   });

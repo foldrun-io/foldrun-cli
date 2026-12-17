@@ -149,7 +149,7 @@ test("storage ls --all lists every workspace's files, busiest first, and names t
 });
 
 test("account model set --use sends source own with the key, in the one request", async () => {
-  const s = await serve({ "PUT /v1/account/model": (body) => ({ ...JSON.parse(body), runsOn: "account", set: true, keyHint: "…9876" }) });
+  const s = await serve({ "PUT /v1/team/model": (body) => ({ ...JSON.parse(body), runsOn: "account", set: true, keyHint: "…9876" }) });
   const r = await at(s.url, "account", "model", "set", "openrouter", "--key", "fake-9876", "--use");
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen.length, 1);

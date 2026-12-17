@@ -217,7 +217,7 @@ export function cloudJobsInput(input, cloud) {
 }
 
 /**
- * The account's room on the platform as GET /v1/account/usage/compute
+ * The account's room on the platform as GET /v1/team/usage/compute
  * answers it, in a line for the agent: what is held and by how many steps,
  * what waits, and that more wait their turn rather than fail. "" when it
  * could not be read.

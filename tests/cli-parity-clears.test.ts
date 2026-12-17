@@ -20,7 +20,7 @@ const bodies = (s: { seen: { method: string; body: string }[] }, method: string)
 
 test("account and workspace clear compute <figure> send just those figures as null", async () => {
   const s = await serve({
-    "PATCH /v1/account": () => ({ ok: true, defaults: {} }),
+    "PATCH /v1/team/defaults": () => ({ ok: true, defaults: {} }),
     "PATCH /v1/projects/desk": () => ({ ok: true }),
     "/v1/projects/desk/source": () => ({ content: "---\nname: desk\n---\n" }),
   });
@@ -78,8 +78,8 @@ test("flow compute --clear disk drops one figure on the platform and in the file
 test("account clear notify email keeps the URL and the events; clear notify url keeps the email", async () => {
   let notify: any = { url: "https://hooks.example.test/x", email: "ops@example.test", events: ["failed", "completed"] };
   const s = await serve({
-    "GET /v1/account": () => ({ defaults: { notify } }),
-    "PATCH /v1/account": (b: string) => ({ ok: true, defaults: { notify: JSON.parse(b).notify } }),
+    "GET /v1/team/defaults": () => ({ defaults: { notify } }),
+    "PATCH /v1/team/defaults": (b: string) => ({ ok: true, defaults: { notify: JSON.parse(b).notify } }),
   });
   const email = await at(s.url, "account", "clear", "notify", "email");
   const url = await at(s.url, "account", "clear", "notify", "url");
@@ -211,8 +211,8 @@ const series = (name: string, totalUsd: number, runs = 1, change: number | null 
 
 test("usage prints by flow and by agent, most charged first, capped by --limit", async () => {
   const s = await serve({
-    "/v1/account/usage": () => ({ tenant: "acme", totals: { runs: 3 }, workspaces: [] }),
-    "/v1/account/usage/history": () => ({
+    "/v1/team/usage": () => ({ tenant: "acme", totals: { runs: 3 }, workspaces: [] }),
+    "/v1/team/usage/history": () => ({
       from: "2026-09-10T00:00:00Z",
       to: "2026-11-05T00:00:00Z",
       bucket: "week",

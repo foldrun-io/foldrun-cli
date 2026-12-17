@@ -73,7 +73,7 @@ async function platform() {
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-r330/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: () => ({ content: "" }),
-    "GET /v1/account/agents-md": () => ({ content: "" }),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
   });
 }
 

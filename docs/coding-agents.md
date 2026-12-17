@@ -94,7 +94,7 @@ api projects/$WS/flows/<flow>/run -X POST   # start one
 | `/export` · `/import` | GET · POST | the project, a flow (`?kind=flow&name=`) or an agent as a .zip; take one in (`?dryRun=1` first, `?overwrite=1` to replace) |
 | `/restore` | POST | the project's source back to a point in its history — `dryRun` first, then `confirm` |
 | `/notify/deliveries` · `/notify/deliveries/<id>/redeliver` | GET · POST | every notify: webhook sent and each attempt; send one again |
-| `/v1/secrets` · `/v1/schedule` · `/v1/account` · `/v1/keys` | account-level | the vault, the clock, defaults, API keys |
+| `/v1/secrets` · `/v1/schedule` · `/v1/team/defaults` · `/v1/keys` | account-level | the vault, the clock, defaults, API keys |
 | `/v1/me/notifications` | GET PATCH | what mail you get, per category; a key acts for whoever minted it |
 
 A key carries a role (viewer, editor, admin) and a project scope no wider

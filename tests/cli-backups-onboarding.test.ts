@@ -80,7 +80,7 @@ const backups = {
 };
 
 test("backups prints the policy, the last snapshot and the list", async () => {
-  const s = await serve({ "/v1/account/backups": () => backups });
+  const s = await serve({ "/v1/team/backups": () => backups });
   const r = await at(s.url, "backups");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -96,7 +96,7 @@ test("backups prints the policy, the last snapshot and the list", async () => {
 
 test("backups request sends what, when and where; refuses without --what or --at", async () => {
   const s = await serve({
-    "POST /v1/account/backups/requests": () => ({ ok: true, request: { id: "rr_1", workspace: "desk", target: "2026-09-28 14:00", notified: true } }),
+    "POST /v1/team/backups/requests": () => ({ ok: true, request: { id: "rr_1", workspace: "desk", target: "2026-09-28 14:00", notified: true } }),
   });
   const bad = await at(s.url, "backups", "request", "--at", "yesterday");
   assert.notEqual(bad.code, 0);
@@ -105,7 +105,7 @@ test("backups request sends what, when and where; refuses without --what or --at
   const r = await at(s.url, "backups", "request", "--what", "runs", "--at", "2026-09-28 14:00", "--to", "desk", "--note", "lost a run");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(posts(s), [{ url: "/v1/account/backups/requests", body: { what: "runs", target: "2026-09-28 14:00", workspace: "desk", backupId: null, note: "lost a run" } }]);
+  assert.deepEqual(posts(s), [{ url: "/v1/team/backups/requests", body: { what: "runs", target: "2026-09-28 14:00", workspace: "desk", backupId: null, note: "lost a run" } }]);
   assert.match(r.out, /asked/);
   assert.match(r.out, /emailed/);
 });

@@ -19,7 +19,7 @@ function routes(url: () => string, model: (body: any, n: number) => unknown, sha
     [`GET ${WS}/sessions/code-q/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(url()),
     "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/account/usage": USAGE,
+    "GET /v1/team/usage": USAGE,
     [`GET ${WS}/shared-agent`]: () => STATE([]),
     [`GET ${WS}/shared-agent/stream`]: () => stream((w) => w(ev("state", STATE([])))),
     [`POST ${WS}/shared-agent`]: (b: string) => {

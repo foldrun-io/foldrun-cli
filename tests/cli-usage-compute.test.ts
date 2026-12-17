@@ -11,7 +11,7 @@ const ago = (mins: number) => new Date(Date.now() - mins * 60_000).toISOString()
 
 test("usage compute lists the steps waiting for room, with how long and why", async () => {
   const s = await serve({
-    "/v1/account/usage/compute": () => ({
+    "/v1/team/usage/compute": () => ({
       compute: { vcpu: 8, memGiB: 16, stepVcpu: 4, stepMemGiB: 8, source: "plan" },
       inUse: { vcpu: 8, memGiB: 12, steps: 3 },
       waiting: [
@@ -31,7 +31,7 @@ test("usage compute lists the steps waiting for room, with how long and why", as
 });
 
 test("with nothing waiting, no waiting section", async () => {
-  const s = await serve({ "/v1/account/usage/compute": () => ({ compute: { vcpu: null, memGiB: null, stepVcpu: null, stepMemGiB: null, source: null }, inUse: { vcpu: 0, memGiB: 0, steps: 0 }, waiting: [] }) });
+  const s = await serve({ "/v1/team/usage/compute": () => ({ compute: { vcpu: null, memGiB: null, stepVcpu: null, stepMemGiB: null, source: null }, inUse: { vcpu: 0, memGiB: 0, steps: 0 }, waiting: [] }) });
   const r = await at(s.url, "usage", "compute");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -42,7 +42,7 @@ test("with nothing waiting, no waiting section", async () => {
 
 test("usage compute shows the account, each workspace and each live run, with disk", async () => {
   const s = await serve({
-    "/v1/account/usage/compute": () => ({
+    "/v1/team/usage/compute": () => ({
       compute: { vcpu: 8, memGiB: 16, diskGiB: 80, stepVcpu: 4, stepMemGiB: 8, stepDiskGiB: 20, source: "plan" },
       inUse: { vcpu: 3, memGiB: 6, diskGiB: 28, steps: 2 },
       workspaces: [
@@ -66,7 +66,7 @@ test("usage compute shows the account, each workspace and each live run, with di
 
 test("account and workspace set compute send only the figures named, disk included", async () => {
   const s = await serve({
-    "PATCH /v1/account": () => ({ ok: true, defaults: {} }),
+    "PATCH /v1/team/defaults": () => ({ ok: true, defaults: {} }),
     "PATCH /v1/projects/desk": () => ({ ok: true }),
     "/v1/projects/desk/source": () => ({ content: "---\nname: desk\n---\n" }),
     "/v1/projects/desk": () => ({ name: "desk" }),
@@ -184,7 +184,7 @@ test("flow compute --dry-run sends nothing to the platform and writes nothing he
 
 test("usage compute prints the runs waiting against the limit, and where a step maximum is the no-plan default", async () => {
   const s = await serve({
-    "/v1/account/usage/compute": () => ({
+    "/v1/team/usage/compute": () => ({
       compute: { vcpu: null, memGiB: null, stepVcpu: 4, stepMemGiB: 8, stepDiskGiB: 20, source: null, stepDefault: ["stepVcpu", "stepMemGiB", "stepDiskGiB"] },
       inUse: { vcpu: 0, memGiB: 0, steps: 0 },
       waiting: [],

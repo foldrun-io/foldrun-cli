@@ -1,5 +1,5 @@
 // `foldrun account limits`: what the plan lets the account hold (FOL-713
-// step 6, GET /v1/account/limits).
+// step 6, GET /v1/team/limits).
 //
 //   node --test tests/cli-account-limits.test.ts
 
@@ -22,11 +22,11 @@ const body = {
 };
 
 test("one GET; each limit, what is in use, every plan's figure, the account's marked, an overage said", async () => {
-  const s = await serve({ "/v1/account/limits": () => body });
+  const s = await serve({ "/v1/team/limits": () => body });
   const r = await at(s.url, "account", "limits");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/account/limits"]);
+  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/team/limits"]);
   assert.match(r.out, /plan\s+Starter/);
   assert.match(r.out, /Starter \*/);
   assert.match(r.out, /API keys\s+2\s+5\s+2\s+5\s+20\s+100/);
@@ -38,15 +38,15 @@ test("one GET; each limit, what is in use, every plan's figure, the account's ma
 });
 
 test("--json is the document; limits not switched on and no plans sold are said", async () => {
-  const s = await serve({ "/v1/account/limits": () => body });
+  const s = await serve({ "/v1/team/limits": () => body });
   const j = await at(s.url, "account", "limits", "--json");
   s.close();
   assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))), body);
-  const off = await serve({ "/v1/account/limits": () => ({ ...body, on: false, plans: { wallet: col(0, 0, 0, false) } }) });
+  const off = await serve({ "/v1/team/limits": () => ({ ...body, on: false, plans: { wallet: col(0, 0, 0, false) } }) });
   const o = await at(off.url, "account", "limits");
   off.close();
   assert.match(o.out, /not switched on yet/);
-  const none = await serve({ "/v1/account/limits": () => ({ on: false, plan: null, limits: [], plans: null, forSale: [] }) });
+  const none = await serve({ "/v1/team/limits": () => ({ on: false, plan: null, limits: [], plans: null, forSale: [] }) });
   const n = await at(none.url, "account", "limits");
   none.close();
   assert.match(n.out, /sells no plans/);
@@ -55,7 +55,7 @@ test("--json is the document; limits not switched on and no plans sold are said"
 test("work at once (slice 2): runs, cloud koder sessions and browsers, and that past one work waits", async () => {
   const w = (runs: number, koder: number, browsers: number) => ({ runs_at_once: runs, koder_sessions_at_once: koder, browsers_at_once: browsers });
   const s = await serve({
-    "/v1/account/limits": () => ({
+    "/v1/team/limits": () => ({
       ...body,
       limits: [
         { name: "runs_at_once", kind: "count", per: "account", waits: true, allowed: 2, used: 1 },
@@ -78,7 +78,7 @@ test("work at once (slice 2): runs, cloud koder sessions and browsers, and that 
 test("compute (slice 3): amounts in their units — the pool at once and one sandbox's most", async () => {
   const c = (v: number, g: number, sv: number, sg: number) => ({ compute_vcpu: v, compute_memory_gib: g, sandbox_vcpu: sv, sandbox_memory_gib: sg });
   const s = await serve({
-    "/v1/account/limits": () => ({
+    "/v1/team/limits": () => ({
       ...body,
       limits: [
         { name: "compute_vcpu", kind: "amount", unit: "vCPU", per: "account", waits: true, allowed: 2, used: 1.5 },
@@ -106,7 +106,7 @@ test("anything after limits is refused before any request", async () => {
 test("run length and lane (slice 4): minutes as min or h, the lane as a switch, and that parked time is not counted", async () => {
   const l = (m: number, fast: boolean) => ({ run_minutes: m, fast_lane: fast });
   const s = await serve({
-    "/v1/account/limits": () => ({
+    "/v1/team/limits": () => ({
       ...body,
       plan: "pro",
       limits: [
@@ -128,7 +128,7 @@ test("run length and lane (slice 4): minutes as min or h, the lane as a switch, 
 test("API rate (slice 5): a multiple of the base", async () => {
   const r5 = (x: number) => ({ api_rate: x });
   const s = await serve({
-    "/v1/account/limits": () => ({
+    "/v1/team/limits": () => ({
       ...body,
       plan: "pro",
       limits: [{ name: "api_rate", kind: "amount", unit: "×", per: "account", allowed: 3, used: null }],
@@ -144,7 +144,7 @@ test("API rate (slice 5): a multiple of the base", async () => {
 test("storage included (slice 8): GB, 0 on the wallet", async () => {
   const g = (x: number) => ({ storage_gb: x });
   const s = await serve({
-    "/v1/account/limits": () => ({
+    "/v1/team/limits": () => ({
       ...body,
       plan: "starter",
       limits: [{ name: "storage_gb", kind: "amount", unit: "GB", per: "account", allowed: 2, used: null }],
@@ -160,7 +160,7 @@ test("storage included (slice 8): GB, 0 on the wallet", async () => {
 test("Fable models (slice 7): a switch, Max only", async () => {
   const f = (x: boolean) => ({ fable_models: x });
   const s = await serve({
-    "/v1/account/limits": () => ({
+    "/v1/team/limits": () => ({
       ...body,
       plan: "pro",
       limits: [{ name: "fable_models", kind: "switch", per: "account", allowed: false, used: null }],
@@ -177,17 +177,17 @@ test("Fable models (slice 7): a switch, Max only", async () => {
 test("compute at once is said to be on shared machines; called a ceiling only while plan limits hold it (9 Dec 2026)", async () => {
   const c = (v: number) => ({ compute_vcpu: v });
   const doc = (on: boolean) => ({ ...body, on, limits: [{ name: "compute_vcpu", kind: "amount", unit: "vCPU", per: "account", waits: true, allowed: 16, used: 2 }], plans: { wallet: c(2), starter: c(2), pro: c(8), max: c(16) } });
-  const s = await serve({ "/v1/account/limits": () => doc(true) });
+  const s = await serve({ "/v1/team/limits": () => doc(true) });
   const r = await at(s.url, "account", "limits");
   s.close();
   assert.match(r.out, /vCPU at once: up to your figure \(yours\) at once, on shared machines/);
   assert.doesNotMatch(r.out, /memory at once/, "only the figures the answer holds are named (Codex r2)");
-  const unl = await serve({ "/v1/account/limits": () => ({ ...doc(true), limits: [{ ...doc(true).limits[0], allowed: "unlimited" }] }) });
+  const unl = await serve({ "/v1/team/limits": () => ({ ...doc(true), limits: [{ ...doc(true).limits[0], allowed: "unlimited" }] }) });
   const u = await at(unl.url, "account", "limits");
   unl.close();
   assert.match(u.out, /on shared machines/);
   assert.doesNotMatch(u.out, /up to your figure/, "no figure is no ceiling (Codex r2)");
-  const off = await serve({ "/v1/account/limits": () => doc(false) });
+  const off = await serve({ "/v1/team/limits": () => doc(false) });
   const o = await at(off.url, "account", "limits");
   off.close();
   assert.match(o.out, /on shared machines/);
