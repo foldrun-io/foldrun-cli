@@ -840,8 +840,12 @@ test("--local: `foldrun use` in another terminal mid-session does not move this 
     } finally {
       t.child.kill();
     }
-    const tokens = new Set(s.seen.map((x: any) => x.headers.authorization));
-    assert.deepEqual([...tokens], ["Bearer fr_api_acme"], "every call, both turns, as the profile it started on");
+    assert.equal(s.seen.filter(call => call.method === "POST" && call.url === "/v1/messages").length, 2);
+    for (const call of s.seen) {
+      // A project route's 404 triggers a public capability probe.
+      const versionProbe = call.method === "GET" && call.url === "/v1/version";
+      assert.equal(call.headers.authorization, versionProbe ? undefined : "Bearer fr_api_acme", `${call.method} ${call.url}`);
+    }
   } finally {
     s.close();
   }
