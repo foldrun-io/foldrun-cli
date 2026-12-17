@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [71.0.0] — 2026-12-17
+
+### Breaking changes
+
+- saved webhook, inbound-mail, event and A2A URLs must be replaced with the new ones (774716e)
+
+### api
+
+- move external deliveries to /v1/inbound/<id> (R2) (#819) ([774716e](https://github.com/foldrun-io/foldrun-cli/commit/774716e))
+
 ## [70.0.0] — 2026-12-17
 
 ### Breaking changes
