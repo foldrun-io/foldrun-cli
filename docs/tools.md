@@ -12,11 +12,21 @@ tools/bounce-verify/       your code — tool.md plus the program it runs
   └── run.py
 ```
 
-Foldrun reads the fields in `tool.md` to determine how to call the tool.
+The shared header has four fields. `name` defaults to the file or folder
+name, and `foldrun check` warns if a declared name differs. `description`
+says what it does and when to use it. When `owner` is unset, a project file
+inherits the project’s owner, falling back to the team’s owner. A shared
+library file inherits the team’s owner. `metadata` is a YAML map of your own
+keys. File views and API responses can show it, and the runner ignores it.
+
+Check reports an error if a skill's `SKILL.md` or a `tool.md` lacks a non-blank
+`description`. The error blocks a new deploy. You can still restore an existing
+revision that contains such a manifest.
+`license` and `compatibility` apply to skills only.
+There is no field that says what kind of tool it is: its fields say it.
 
 | written in `tool.md` | the tool is |
 |---|---|
-| `transport: script` and a fenced program | your code inside `tool.md` |
 | `run: run.py` | your code, the program beside `tool.md` ([Script](#script--code-as-a-tool)) |
 | `base: https://…` | an HTTP API ([HTTP](#http--an-api-as-a-tool)) |
 | `url: https://…` with `operations:` or `mutations:` | a GraphQL API ([GraphQL](#graphql--a-graphql-api-as-a-tool)) |
@@ -32,24 +42,6 @@ inside one into its folder.
 
 Nothing is callable until an agent names it. That is the whole security model:
 reading one `agent.md` tells you its blast radius.
-
-The smallest callable tool is one file. Save this as `tools/hello/tool.md` and grant `tools: [hello]`.
-
-````markdown
----
-name: hello
-transport: script
-description: Print a greeting
----
-
-```js
-console.log("Hello");
-```
-````
-
-For this one-file form, keep `transport: script` so the runner reads the fence as code. The `tool/transport-field` warning describes how to split it into two files.
-
-For a helper used by one skill, put the command in `skills/report/SKILL.md`, for example `python3 workspace/skills/report/scripts/check.py`. Grant the agent shell access with `tools: [code]` to run that command. For an agent with no shell grant, use the callable folder tool shown above.
 
 ## What each tool is called
 
@@ -106,6 +98,7 @@ frontmatter:
 ```yaml
 ---
 name: lawyer_send
+description: Send a document to the lawyer when asked to deliver it.
 outward: true
 run: send.py
 ---
@@ -467,6 +460,7 @@ prints, stdout and stderr together, is what the agent reads back.
 ```yaml
 ---
 name: linear
+description: Read and update Linear issues when tracking project work.
 url: https://mcp.linear.app/sse
 headers:
   Authorization: Bearer ${LINEAR_TOKEN}
@@ -507,6 +501,7 @@ expiry if the server issued a refresh token, and the secret is bound to the serv
 ```yaml
 ---
 name: linear
+description: Read and update Linear issues when tracking project work.
 url: https://mcp.linear.app/mcp
 headers:
   Authorization: Bearer ${LINEAR}
@@ -532,7 +527,7 @@ in a local server's `env:` is not filled.
 <account>/library/
 ├── tools/<name>.md
 ├── skills/<name>/SKILL.md
-├── knowledge/ · memory/
+├── knowledge/ · memory/ · scripts/
 ```
 
 Resolution is **nearest wins**: an agent's own beats its project's, which beats
@@ -1728,7 +1723,7 @@ web:
     allowed_domains: [portal.example.com, "*.example-cdn.com"]
     deny: [eval, download, upload]
     boundaries: true
-    init: [tools/browser/stub-analytics.js]
+    init: [scripts/stub-analytics.js]
     state_key: BROWSER_STATE_KEY
 ```
 
@@ -2235,7 +2230,8 @@ line break, and the file's path:
 ```
 
 This applies to an agent that can read the file back — one granted Read or
-Grep (the `read` group, or `web`, which brings Read). An agent without Read or Grep gets the whole result up
+Grep (the `read` group, or `web`, which brings Read). An agent granted only
+`apis:` or `scripts:` has no tool to open it, so it gets the whole result up
 to 20,000 characters, as before.
 
 Nothing is lost: until 18 Oct 2026 these results were cut at 20,000
@@ -2337,10 +2333,12 @@ folder, then report the verdict in one sentence.
 
 | field | |
 |---|---|
-| `name` | defaults to the folder's name |
-| `description` | **required**: what it does and when to use it. A skill without one is never loaded, because the model chooses skills by their descriptions |
+| `name` | defaults to the folder’s name. A different name produces a check warning |
+| `description` | **required**: what it does and when to use it. The model chooses skills by their descriptions |
 | `when` | run tags: the skill is loaded only on runs carrying one of them |
-| `license`, `compatibility`, `metadata` | the Agent Skills format's optional fields. Accepted and carried, not read by foldrun |
+| `owner` | the person accountable for the skill. Project skills inherit the project’s owner, then the team’s. Shared library skills inherit the team’s owner |
+| `metadata` | an optional map of your own keys, shown in file views and returned with the skill’s header. The runner ignores it |
+| `license`, `compatibility` | the Agent Skills format’s optional fields, kept with the skill |
 | `disable-model-invocation` | Claude Code's: `true` means only a person starts the skill (`/<skill>` in koder). It is never offered to a model, not even one whose `skills:` names it |
 | `user-invocable` | Claude Code's: `false` means only the model starts it; koder leaves it out of the `/` list. Both together leave nobody to start it, and `foldrun check` says so |
 | `when_to_use` | Claude Code's: more on when to use it. It is added to the description the model chooses by |

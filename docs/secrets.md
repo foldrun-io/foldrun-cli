@@ -179,6 +179,7 @@ placeholders like everything else:
 ```yaml
 ---
 name: crm_sync
+description: Sync updated contacts with the CRM.
 run: sync.py
 secrets: proxied      # reads FOLDRUN_EGRESS, sends ${NAME} in its headers
 ---

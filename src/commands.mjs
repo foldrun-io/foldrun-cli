@@ -732,35 +732,6 @@ async function remoteListCmd(kind, flags, layout) {
 
 // ---------------------------------------------------------------- check
 
-// The Agent Skills spec constrains the `name` field and requires a non-empty
-// `description`. Validation is deliberately lenient — the client guide says to
-// warn and load rather than reject, so cross-client skills still run — so these
-// are warnings and one error (an empty description cannot be disclosed, so the
-// runtime skips that skill; the error says why it vanished).
-const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-
-function readFm(file) {
-  const block = readFrontmatter(file);
-  if (block === null) return null;
-  const field = (k) => {
-    const m = new RegExp(`^${k}:\\s*(.+)$`, "m").exec(block);
-    return m ? m[1].trim().replace(/^["']|["']$/g, "") : null;
-  };
-  return { name: field("name"), description: field("description") };
-}
-
-// Every skill root a run reads: each agent's own skills/ and the workspace
-// skills/. .agents/skills and .claude/skills are coding tools' folders, not
-// deployed and never read by a run (skillsInCodingToolsOnly warns).
-function skillRoots(workspace) {
-  const roots = [];
-  for (const agent of ls(path.join(workspace, "agents"))) {
-    roots.push(`agents/${agent}/skills`);
-  }
-  roots.push("skills");
-  return roots;
-}
-
 // A skill kept only in a coding tool's folder (.agents/skills for Codex and
 // the Agent Skills clients, .claude/skills for Claude Code): koder and those
 // tools read it, but a foldrun run never does, here or deployed. A link back
@@ -805,37 +776,33 @@ function skillsInCodingToolsOnly(workspace, note) {
   }
 }
 
-function validateSkills(workspace, note) {
-  for (const root of skillRoots(workspace)) {
-    for (const folder of ls(path.join(workspace, root))) {
-      const dir = path.join(workspace, root, folder);
-      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) continue;
-      const skillMd = path.join(dir, "SKILL.md");
-      if (!fs.existsSync(skillMd)) continue;
-      const where = `${root}/${folder}/SKILL.md`;
-      const fm = readFm(skillMd);
-      if (!fm) { note("warn", where, "no frontmatter — needs name and description"); continue; }
 
-      if (!fm.description) {
-        note("error", where, "no description — the runtime skips a skill it cannot disclose");
-      } else if (fm.description.length > 1024) {
-        note("warn", where, `description is ${fm.description.length} chars — the spec limit is 1024`);
-      }
-
-      const name = fm.name;
-      if (!name) {
-        note("warn", where, "no name — the folder name is used, but declare it");
-      } else {
-        if (name !== folder) {
-          note("warn", where, `name "${name}" does not match its folder "${folder}" — the spec requires they match`);
-        }
-        if (name.length > 64) note("warn", where, `name is ${name.length} chars — the spec limit is 64`);
-        if (!SKILL_NAME_RE.test(name)) {
-          note("warn", where, `name "${name}" is not lowercase-alphanumeric-with-single-hyphens`);
-        }
+// Local runs follow links to skills. Check the manifests that the deploy and
+// library tree readers left out, using their original paths for diagnostics.
+function localSkillSources(root, dirs, sources, prefix = "") {
+  const known = new Set(sources.map((f) => f.path));
+  const extra = [];
+  for (const dir of dirs) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      try {
+        const full = path.join(dir, entry);
+        const stat = fs.statSync(full);
+        const manifest = stat.isDirectory() ? path.join(full, "SKILL.md") : full;
+        if (!manifest.endsWith(".md") || !fs.statSync(manifest).isFile()) continue;
+        const rel = prefix + path.relative(root, manifest).split(path.sep).join("/");
+        if (!known.has(rel)) extra.push({ path: rel, content: fs.readFileSync(manifest, "utf8") });
+      } catch {
+        // Missing or unreadable manifests are skipped by local runs too.
       }
     }
   }
+  return extra;
 }
 
 // Single-file subagents authored by ANY coding tool. The vendor-neutral
@@ -887,6 +854,7 @@ function importedAgentNames(workspace, nativeNames) {
  */
 async function extract(workspace, flags) {
   const { fencedCodeBlock, parseToolDef } = await core();
+  const { manifestRequiredProblems } = await import("@foldrun/core/scan");
   const dry = Boolean(flags["dry-run"]);
   const dir = path.join(workspace, "tools");
 
@@ -945,6 +913,13 @@ async function extract(workspace, flags) {
 
     const manifest =
       `---\n${front.replace(/(^name:.*$)/m, `$1\nrun: ${program}`)}\n---\n\n` + trimmed.replace(/^\n+/, "");
+
+    const manifestPath = `tools/${name}/tool.md`;
+    const [missing] = manifestRequiredProblems({ path: manifestPath, content: manifest });
+    if (missing) {
+      failed.push([name, `${missing.message} — add it to tools/${entry} before extracting`]);
+      continue;
+    }
 
     if (dry) {
       done.push([name, `${program} (${block.code.split("\n").length} lines)`]);
@@ -1061,6 +1036,14 @@ async function platformBrowsers(url) {
   return platformBrowsersCache.get(url);
 }
 
+function readLocalTeamAgentsMd(root) {
+  try {
+    return { content: fs.readFileSync(path.join(root, "AGENTS.md"), "utf8") };
+  } catch (error) {
+    return error.code === "ENOENT" ? {} : { error };
+  }
+}
+
 /**
  * `foldrun check` at an account root: every workspace under it, then the
  * library they all share.
@@ -1101,7 +1084,6 @@ async function checkAccount(layout, flags) {
   const files = readLibraryTree(layout.accountRoot);
   const problems = [];
   const note = (level, where, message) => problems.push({ level, where, message, rule: checkRuleFor(`library/${where}`) });
-  validateSkills(path.join(layout.accountRoot, "library"), note);
   const hc = await hooksCore();
   for (const p of hc ? hc.checkHooksDir(path.join(layout.accountRoot, "library", "hooks"), "account") : []) {
     const m = /^(hooks\/[^/:]+(?:\/hook\.md)?): (.*)$/s.exec(p);
@@ -1113,7 +1095,17 @@ async function checkAccount(layout, flags) {
   if (scan?.filterIgnored) lib = scan.filterIgnored(lib, files.map((f) => ({ ...f, path: `library/${f.kind}/${f.path}` })));
   if (scan) {
     const outward = files.filter((f) => f.kind === "tools" && /^[^/]+(?:\/tool)?\.md$/.test(f.path) && /^outward:\s*true\s*$/m.test(f.content)).map((f) => f.path.replace(/(?:\/tool)?\.md$/, ""));
-    lib.push(...scan.scanFiles([...retiredLibraryScripts(layout.accountRoot), ...files.map((f) => ({ ...f, path: `library/${f.kind}/${f.path}` }))], { outwardTools: outward }).map((f) => ({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` })));
+    const sources = files.map(({ kind, ...f }) => ({ ...f, path: `library/${kind}/${f.path}` }));
+    const { content, error } = readLocalTeamAgentsMd(layout.accountRoot);
+    if (content !== undefined) sources.push({ path: "AGENTS.md", content });
+    if (error) {
+      lib.push(toFinding({ level: "error", where: "AGENTS.md", message: `could not read AGENTS.md: ${error.code ?? error.message}` }, layout.accountRoot, fp));
+    }
+    const library = path.join(layout.accountRoot, "library");
+    const linked = localSkillSources(library, [path.join(library, "skills")], sources, "library/");
+    const ordinary = scan.scanFiles([...retiredLibraryScripts(layout.accountRoot), ...sources], { outwardTools: outward, scopeName: path.basename(layout.accountRoot) });
+    const local = scan.scanFiles(linked, { only: ["config"] });
+    lib.push(...[...ordinary, ...local].map((f) => ({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` })));
   }
   const libResult = narrowCheck(lib, layout.accountRoot, opts, "library");
   baselined += libResult.baselined;
@@ -1295,7 +1287,10 @@ async function checkWorkspace(workspace, flags, opts, checkLibraryScripts = true
     } catch {
       // an unreadable account AGENTS.md is reported by its own check
     }
-    for (const f of scan.scanFiles(files, { outwardTools, accountNetwork })) {
+    const linked = localSkillSources(workspace, bundleDirs(workspace, "skills"), files);
+    const ordinary = scan.scanFiles(files, { outwardTools, accountNetwork, scopeName: path.basename(workspace) });
+    const local = scan.scanFiles(linked, { only: ["config"] });
+    for (const f of [...ordinary, ...local]) {
       findings.push({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` });
     }
   }
@@ -1742,7 +1737,6 @@ async function checkProblems(workspace, flags = {}) {
     );
   }
 
-  validateSkills(workspace, note);
   // skill/config by name: core files .claude/ under agent/config by its top folder.
   skillsInCodingToolsOnly(workspace, (level, where, message) => problems.push({ level, where, message, rule: "skill/config" }));
 
@@ -16815,13 +16809,17 @@ async function hooksHere(flags, layout) {
   const ws = workspaceDirFor(flags, layout);
   const out = [];
   const seen = new Set();
+  const { readAgentsMdKeys } = await import("@foldrun/core/agents-md");
+  const { resolveOwner } = await core();
+  const projectOwner = readAgentsMdKeys(ws).owner;
+  const teamOwner = readAgentsMdKeys(layout.accountRoot).owner;
   for (const [root, scope] of [[ws, "workspace"], [libraryRootOf(layout), "account"]]) {
     for (const dir of h.listHookDirs(path.join(root, "hooks"))) {
       const name = path.basename(dir);
       const def = h.readHookDef(dir, scope);
       const row = "error" in def
         ? { name, scope, error: def.error }
-        : { name, scope, on: def.on, tool: def.tool ?? null, timeout: def.timeoutSec, description: def.description ?? null };
+        : { name, scope, on: def.on, tool: def.tool ?? null, timeout: def.timeoutSec, description: def.description ?? null, owner: resolveOwner(def.owner, scope === "workspace" ? projectOwner : undefined, teamOwner).owner, ...(def.metadata ? { metadata: def.metadata } : {}) };
       // A workspace hook of the same name is the one a run resolves.
       out.push({ ...row, ...(seen.has(name) ? { shadowed: true } : {}) });
       seen.add(name);
@@ -16857,6 +16855,7 @@ async function hookLsRemote(flags) {
       const on = (x.onFor ?? []).length ? `on for ${x.onFor.join(", ")}` : "turned on by nobody";
       const note = x.shadowed ? "(the project's own of this name is the one that runs)" : `${on}${x.description ? ` — ${x.description}` : ""}`;
       console.log(`  ${c.green("✓")} ${c.bold(x.name.padEnd(w))}  ${c.dim(where.padEnd(9))}  ${hookEvent(x.on).padEnd(11)}  ${String(x.tool ?? "*").padEnd(12)}  ${c.dim(note)}`);
+      if (x.metadata) console.log(`    ${c.dim("metadata")}  ${keepData(plainText(JSON.stringify(x.metadata)))}`);
     }
   }
   const recent = r.recent ?? [];
@@ -16891,6 +16890,7 @@ async function hookLsCmd(flags, layout) {
     const what = `${x.on.padEnd(11)}  ${(x.tool ?? "*").padEnd(12)}`;
     const note = x.shadowed ? c.dim("(the project's own of this name is the one that runs)") : c.dim(x.description ?? "");
     console.log(`  ${c.green("✓")} ${c.bold(x.name.padEnd(w))}  ${c.dim(where.padEnd(9))}  ${what}  ${note}`);
+    if (x.metadata) console.log(`    ${c.dim("metadata")}  ${keepData(plainText(JSON.stringify(x.metadata)))}`);
   }
   console.log(`\n  ${c.dim("an agent turns one on with hooks: [name]; AGENTS.md hooks: turns it on for every agent under it")}\n`);
   return hooks.some((x) => x.error) ? 1 : 0;
@@ -18426,6 +18426,7 @@ async function flowShowCmd(positional, flags, layout) {
   const extras = [f.overlap ? `overlap ${f.overlap}` : null, f.priority ? `priority ${f.priority}` : null, f.model ? `model ${f.model}` : null, f.effort ? `effort ${f.effort}` : null].filter(Boolean);
   console.log(`\n  ${p.bold(f.name)}  ${p.dim(`${rel} · ${desk.label}`)}`);
   console.log(`  ${p.dim("trigger")}  ${trigger}${extras.length ? p.dim(`  · ${extras.join(" · ")}`) : ""}`);
+  if (f.metadata) console.log(`  ${p.dim("metadata")}  ${keepData(plainText(JSON.stringify(f.metadata)))}`);
   for (const x of atFlow) console.log(`  ${mark(x)}`);
   // FOL-792: a deployed copy brings its project's files only, not the account's AGENTS.md or library.
   if (desk.platform) console.log(`  ${p.dim("hook may ask: from this project's hooks only; the account's AGENTS.md and library hooks are not read here")}`);
@@ -42717,7 +42718,9 @@ export async function run(command, positional, flags, workspace, layout) {
       }
       // A coding agent is running `check` in a folder without the current
       // rules: write them, once, and say so — what `next dev` does.
-      if (layout.kind !== "empty" && codingAgent() && !hasCurrentAgentRules(layout.accountRoot)) {
+      if (layout.kind !== "empty" && codingAgent() && !hasCurrentAgentRules(layout.accountRoot) &&
+          // The account check reports an unreadable team file with its findings.
+          !(layout.kind === "account" && readLocalTeamAgentsMd(layout.accountRoot).error)) {
         const r = writeAgentFiles(layout.accountRoot);
         // JSON and SARIF own stdout; a note there would break the parse.
         const say = flags.json === true || (typeof flags.format === "string" && flags.format !== "text") ? console.error : console.log;

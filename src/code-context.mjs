@@ -211,7 +211,7 @@ function entries(/** @type {string} */ folder) {
  * policy); `hint` is Claude Code's `argument-hint` (FOL-799).
  * @returns {Array<SkillEntry>}
  */
-/** @typedef {{ name: string, description: string, file: string, invoke: import("@foldrun/core/skill-fields").SkillInvoke, hint?: string, label?: string, args?: string[], limit?: import("@foldrun/core/skill-fields").SkillToolLimit, dir?: string }} SkillEntry */
+/** @typedef {{ name: string, description: string, owner?: string, metadata?: Record<string, unknown>, file: string, invoke: import("@foldrun/core/skill-fields").SkillInvoke, hint?: string, label?: string, args?: string[], limit?: import("@foldrun/core/skill-fields").SkillToolLimit, dir?: string }} SkillEntry */
 
 /** Every folder a skill of `dir` may sit in, nearest last. */
 function skillRoots(/** @type {string[]} */ folders) {
@@ -281,6 +281,8 @@ export function folderSkills(/** @type {string} */ dir, /** @type {{ relativeTo?
       found.set(name, {
         name,
         description,
+        ...(typeof yaml.owner === "string" ? { owner: yaml.owner } : {}),
+        ...sf?.documentMetadata?.(yaml.metadata),
         file: path.relative(from, file),
         invoke: sf ? sf.skillInvoke(yaml, codex) : "both",
         // `argument-hint: [issue-number]` (Claude Code's own example) is a

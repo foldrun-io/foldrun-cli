@@ -40,8 +40,9 @@ foldrun deploy             # push the account (or `deploy <workspace>`) to the p
 | `workspaces/<name>/evals/` | tests for agents, same idea as unit tests |
 | `workspaces/<name>/skills/` | a procedure an agent can follow, named in `skills:` |
 | `workspaces/<name>/tools/` | a folder tool: its definition and its code together |
+| `workspaces/<name>/scripts/` | code the agents call, referenced by `scripts:` |
 | `workspaces/<name>/state/` | what runs accumulate. Yours to read, never deployed over |
-| `library/` | skills, tools and knowledge shared by every project here |
+| `library/` | skills, tools, scripts and knowledge shared by every project here |
 | `.claude/agents/<name>.md` | a Claude Code subagent — deploys AS an agent |
 
 `knowledge/` is what you tell the agents; `memory/` is what they worked out.
@@ -93,7 +94,7 @@ api projects/$WS/flows/<flow>/run -X POST   # start one
 | `/export` · `/import` | GET · POST | the project, a flow (`?kind=flow&name=`) or an agent as a .zip; take one in (`?dryRun=1` first, `?overwrite=1` to replace) |
 | `/restore` | POST | the project's source back to a point in its history — `dryRun` first, then `confirm` |
 | `/notify/deliveries` · `/notify/deliveries/<id>/redeliver` | GET · POST | every notify: webhook sent and each attempt; send one again |
-| `/v1/secrets` · `/v1/schedule` · `/v1/team/defaults` · `/v1/keys` | account-level | the vault, the clock, defaults, API keys |
+| `/v1/secrets` · `/v1/schedule` · `/v1/account` · `/v1/keys` | account-level | the vault, the clock, defaults, API keys |
 | `/v1/me/notifications` | GET PATCH | what mail you get, per category; a key acts for whoever minted it |
 
 A key carries a role (viewer, editor, admin) and a project scope no wider
@@ -222,6 +223,7 @@ second_model: openai/gpt-5.5  # with tools: [debate, review]: another provider's
 disallowedTools: [Bash]     # subtract from what it would otherwise have
 skills: [house-style]       # from skills/, the library, or the platform's gallery (modern-website, xlsx, pdf, data-analysis, … — `foldrun gallery` lists them; by name only)
 hooks: [no-force-push]      # from hooks/ or the library: code at every tool call
+scripts: [summarise.py]     # from scripts/, each becomes a callable tool
 apis: [{ name: crm }]       # an HTTP API, as a tool
 mcpServers: {}              # an MCP server, as a tool
 remotes: []                 # outside A2A agents [{name, card, secret?}] — the a2a_send/status/reply/cancel tools

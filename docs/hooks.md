@@ -20,6 +20,13 @@ library/hooks/<name>/        the same, shared by every workspace
 
 ## Turning one on
 
+The shared header has four fields. `name` defaults to the file or folder
+name, and `foldrun check` warns if a declared name differs. `description`
+says what it does and when to use it. When `owner` is unset, a project file
+inherits the project’s owner, falling back to the team’s owner. A shared
+library file inherits the team’s owner. `metadata` is a YAML map of your own
+keys. File views and API responses can show it, and the runner ignores it.
+
 ```yaml
 # agents/deployer/agent.md
 hooks: [no-force-push]
