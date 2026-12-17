@@ -28,7 +28,7 @@ A refused call answers `403` with the role that was needed.
 What the team or a project tells every agent and every coding agent is
 one permission, `instructions:write`, held by admins and the owner:
 
-- the account's `AGENTS.md` (`PUT /v1/account/agents-md`);
+- the account's `AGENTS.md` (`PUT /v1/team/agents-md`);
 - the text of a project's `AGENTS.md` (below);
 - the shared **library** — skills, knowledge, tools, hooks, scripts and the
   rest of `library/`: creating, writing or deleting one, installing from the
@@ -69,7 +69,7 @@ it counts as a change too. A dry run (deploy, import, restore) is not
 refused.
 
 The account's own `AGENTS.md` is written only through the account's settings
-(`PATCH /v1/account`), which needs an admin with access to every project.
+(`PATCH /v1/team/defaults`), which needs an admin with access to every project.
 
 ## Scoped members
 

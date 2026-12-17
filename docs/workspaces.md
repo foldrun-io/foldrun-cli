@@ -216,7 +216,7 @@ to the next level with one line in the trace rather than failing the agent.
 When something is going wrong — an agent posting what it should not, a
 loop spending money — pause the project, or the whole account, from its
 Settings → Policies → Pause runs, `foldrun workspace pause` / `foldrun account pause`, or
-the API (`POST /v1/projects/<ws>/pause`, `POST /v1/account/pause`).
+the API (`POST /v1/projects/<ws>/pause`, `POST /v1/team/pause`).
 
 While paused, nothing new starts: a schedule's fire, a webhook delivery, a
 chained flow, a person's Run and a rerun are all refused, and the

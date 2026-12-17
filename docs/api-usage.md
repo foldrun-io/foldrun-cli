@@ -20,6 +20,8 @@ handful of routes are a person's alone and refuse a key — see
 
 ## Versions
 
+Move `GET` and `PATCH /v1/account` to `/v1/team/defaults`. For each `/v1/account/<suffix>`, use `/v1/team/<suffix>` with the same HTTP method. `GET /v1/team` lists members. Retired paths return 404 even with an older version pin.
+
 The API is versioned by date, Stripe-style. Send the version your code was
 written against:
 
@@ -30,7 +32,7 @@ Foldrun-Version: 2026-10-01
 Every response says which version answered it, in `Foldrun-Version`.
 
 - **No header**: for an API key, your account's pin (**API keys → API**, or
-  `PATCH /v1/account/api {"version": "2026-10-01"}`), and with no pin, the
+  `PATCH /v1/team/api {"version": "2026-10-01"}`), and with no pin, the
   current version. For compatibility, unversioned source, skills library
   and gallery reads and replacement deploys use the pre-attachment contract.
   The dashboard always uses the current version: it ships
@@ -59,9 +61,9 @@ The versions so far:
 | `2026-12-17` | Workspace vocabulary returns each agent’s private scripts and skills in `agentLocal`. Earlier pins keep those names in the top-level `scripts` and `skills` arrays. |
 | `2026-12-16` | [HTTP 402 credit errors](api#errors) carry the balance needed, current balances and the billing link. Earlier pins on run routes keep the previous codes. |
 | `2026-12-14` | No "step" in the API: a number in the flow is `at`, an agent's name `agent`. A run's `steps` are `agents` (`GET …/runs`, `…/runs/<id>`, its stream, every start and `?wait` answer), and so are a flow's parsed lines (`GET …/<workspace>`, `…/flows`, `PATCH …/flows/<flow>`); an index `step` is `at` (approvals and questions, message, compare, compute's `waiting`, insights' evidence, hooks' `recent`, `rerunOf`; approve, the approve link and events answer `at` in place of `steps`); counts named `steps` are `agents` (schedule, compute's `inUse`, usage `bySize`, budget gates) or `ran` on a row that is one agent (observe, insights); compute's `stepVcpu`, `stepMemGiB`, `stepDiskGiB`, `stepDefault` are `agentVcpu`, `agentMemGiB`, `agentDiskGiB`, `agentDefault`. Usage buckets count `agents` (`totals`, each project, its `byFlow` and `byAgent`). Requests take `at` (and `agent` on message) and still read `step`; an `at` and `step` that disagree are a `400`, and so is a null `at` beside a `step`. Approve with nothing named decides the one agent waiting, and with several is a `400` listing them unless the body says `all: true`. An agent that took a kept answer (`reuse: true`) says where from as `reusedFrom: { run, at, time }`. A caller pinned earlier gets the old names (`reusedFrom: { run, step, at }`), and the old approve. |
-| `2026-11-30` | The old platform plans are gone: `GET /v1/pricing` and `GET /v1/account/usage/rates` (its `catalogue`) no longer carry `plans`, and `GET /v1/billing/wallet` no longer carries `dunning`. A caller pinned earlier gets `plans: []` and `dunning: { "status": "none" }`. The routes `/v1/billing/plans` and `/v1/billing/subscribe` are removed. |
+| `2026-11-30` | The old platform plans are gone: `GET /v1/pricing` and `GET /v1/team/usage/rates` (its `catalogue`) no longer carry `plans`, and `GET /v1/billing/wallet` no longer carries `dunning`. A caller pinned earlier gets `plans: []` and `dunning: { "status": "none" }`. The routes `/v1/billing/plans` and `/v1/billing/subscribe` are removed. |
 | `2026-11-22` | One API, as Anthropic's: every refusal is Anthropic's error body, `{ "type": "error", "error": { "type", "message" } }`, with a `code` and figures inside `error` — the body `/v1` answers with. The key may be sent as `x-api-key` as well as `Authorization: Bearer` (that part breaks nothing). A caller pinned earlier, and a browser, keep `{ "error": "..." }`. |
-| `2026-10-26` | `GET /v1/account/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
+| `2026-10-26` | `GET /v1/team/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
 | `2026-10-01` | The first dated version. CLIs released before 16 Dec 2026 send it. Subsequent CLIs pinned `2026-12-14`, `2026-12-16` and then `2026-12-17`. |
 
 The CLI now sends `2026-12-20`. If an older platform refuses that pin, the
@@ -135,7 +137,7 @@ Over the limit the answer is `429`, with `Retry-After` in seconds and
 { "error": "rate limit: this API key may make 120 writes a minute — retry in 41s", "retry_after": 41 }
 ```
 
-Your account's limits are on **API keys → API** and at `GET /v1/account/api`.
+Your account's limits are on **API keys → API** and at `GET /v1/team/api`.
 The counters are shared by every server in the deployment. A self-hosted
 install can switch them off with `FOLDRUN_API_RATE_LIMIT=off` (for example
 behind its own gateway).
@@ -223,7 +225,7 @@ body whatever version is sent.
 
 foldrun answers programs at one address, everything under `/v1`: the model
 routes (`/v1/messages`, `/v1/models`) and the platform routes
-(`/v1/projects`, `/v1/keys`, `/v1/account/…`) together, for API keys, the
+(`/v1/projects`, `/v1/keys`, `/v1/team/…`) together, for API keys, the
 CLI and Claude Code alike — with one key, sent as `x-api-key` or
 `Authorization: Bearer` on either half, and one error body.
 
@@ -235,7 +237,7 @@ curl -H "x-api-key: $FOLDRUN_TOKEN" https://api.foldrun.dev/v1/projects/my-desk/
 The path carries the API's generation, `v1`; the `Foldrun-Version` header
 ([Versions](#versions)) carries every dated change inside it, as Stripe's and
 Anthropic's do. Every platform route is named as in the
-[reference](api.md); the account's usage is `/v1/account/usage/…`, because
+[reference](api.md); the account's usage is `/v1/team/usage/…`, because
 `/v1/usage` is a key's own spend. There is no other spelling: `/api` is gone
 (23 Nov 2026), and a self-hosted install with no API address of its own
 serves the same `/v1` paths on its one address. Dev is `https://api.foldrun.dev`;
@@ -1061,7 +1063,7 @@ the account, visible only to your account.
 - CLI: `foldrun usage --calls` (totals) and `foldrun usage --calls --list`
   (the newest calls); `--parallel <n>` keeps replies with at least *n* tool
   calls, `--errors` keeps failures and tool errors. See [cli](cli.md).
-- API: `GET /v1/account/diagnostics` and `GET /v1/account/diagnostics/calls`
+- API: `GET /v1/team/diagnostics` and `GET /v1/team/diagnostics/calls`
   ([api](api.md)).
 - Who sees it: a member or key with every project. The calls are the whole
   account's, so one limited to some projects is refused.

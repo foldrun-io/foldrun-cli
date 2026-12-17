@@ -178,7 +178,7 @@ interface Fake {
   library: Map<string, Map<string, string>>;
   deploys: string[];
   deleted: string[];
-  /** The account's AGENTS.md (/v1/account/agents-md) — served only when `route` is on, as a platform of 11 Nov 2026 does. */
+  /** The account's AGENTS.md (/v1/team/agents-md) — served only when `route` is on, as a platform of 11 Nov 2026 does. */
   accountMd: { route: boolean; content: string | null; puts: { content: string; ifMatch: unknown }[] };
 }
 
@@ -199,7 +199,7 @@ function fakePlatform(): Promise<Fake> {
         res.setHeader("content-type", "application/json");
         const send = (o: unknown) => res.end(JSON.stringify(o));
 
-        if (url.pathname === "/v1/account/agents-md" && accountMd.route) {
+        if (url.pathname === "/v1/team/agents-md" && accountMd.route) {
           if (req.method === "PUT") {
             accountMd.puts.push({ content: json.content, ifMatch: json.ifMatch });
             const now = accountMd.content === null ? null : shaOf(accountMd.content);

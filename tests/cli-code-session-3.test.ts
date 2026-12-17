@@ -121,7 +121,7 @@ test("a message queued with Tab while a turn runs is sent when that turn has fin
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-qu/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -222,7 +222,7 @@ test("a line typed and not sent when a turn ends stays on the input line through
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-dq/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -276,7 +276,7 @@ test("on a turn on this computer what is typed shows on the working line — aft
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-ty/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -325,7 +325,7 @@ for (const how of ["typed", "dismissed", "pasted"] as const) {
       [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
       [`GET ${WS}/sessions/code-dr/messages`]: () => ({ messages: [] }),
       "GET /v1/me": () => signIn(s.url),
-      "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+      "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
       "POST /v1/messages": (b) => {
         asked.push(JSON.parse(String(b)));
         return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -388,7 +388,7 @@ for (const how of ["typed", "dismissed", "pasted"] as const) {
       [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
       [`GET ${WS}/sessions/code-di/messages`]: () => ({ messages: [] }),
       "GET /v1/me": () => signIn(s.url),
-      "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+      "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
       "POST /v1/messages": (b) => {
         asked.push(JSON.parse(String(b)));
         return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -440,7 +440,7 @@ test("a message typed during a turn that is wider than the screen wraps onto mor
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-tw/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -507,7 +507,7 @@ test("an input line held to one row on a short screen marks what is cut below it
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-t1/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => (++n === 1 ? sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "sleep 6; echo slept" } }]) : sse([{ type: "text", text: "Finished." }])),
   });
   // 11 rows: room for one row of the input line only.
@@ -543,7 +543,7 @@ test("a line typed while the turn looks up the plan answers nothing: no question
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-tk/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => new Promise((r) => setTimeout(() => r({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }), 4000)),
+    "GET /v1/team/usage": () => new Promise((r) => setTimeout(() => r({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }), 4000)),
     "POST /v1/messages": () => sse([{ type: "text", text: "Done." }]),
   });
   const t = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk", "--context", "code-tk", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "160" });
@@ -577,7 +577,7 @@ test("a line being typed when a permission prompt comes is drawn again after it,
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-td/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -624,7 +624,7 @@ test("a named file is read into text on foldrun's servers: into text for the age
       extracts.push({ name: q.get("name"), bytes: Buffer.byteLength(String(b)) });
       return q.get("name") === "note.m4a" ? { kind: "audio", text: "Meet at nine on Friday.", seconds: 4 } : { kind: "document", text: "Invoice 42\nTotal: 10 USD", pages: 1 };
     },
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: "Friday at nine." }]);
@@ -691,7 +691,7 @@ test("an image sent to the model as it is: the token estimate shown, the image b
       extracted += 1;
       return { text: "never" };
     },
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return sse([{ type: "text", text: "The button is cut off." }]);

@@ -23,7 +23,7 @@ function platform(model: (n: number) => unknown = () => modelSse([{ type: "text"
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": () => me ?? signIn(url()),
     "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/account/usage": USAGE,
+    "GET /v1/team/usage": USAGE,
     [`GET ${WS}/shared-agent`]: () => STATE([]),
     [`GET ${WS}/shared-agent/stream`]: () => stream((w, end) => { writers.push(w); ends.push(end); w(ev("state", STATE([]))); }),
     [`POST ${WS}/shared-agent`]: (b: string) => { sharedPosts.push(JSON.parse(b)); return { ok: true, turn: "x", queued: false, runId: "r", revision: 1 }; },

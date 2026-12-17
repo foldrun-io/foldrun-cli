@@ -1,4 +1,4 @@
-// `foldrun usage members` (FOL-596): spend per member, from GET /v1/account/usage/members.
+// `foldrun usage members` (FOL-596): spend per member, from GET /v1/team/usage/members.
 //   node --test tests/cli-usage-members.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ const BODY = {
 };
 
 test("usage members: each member's spend, the unattributed line apart, the period passed on", async () => {
-  const s = await serve({ "/v1/account/usage/members": () => BODY });
+  const s = await serve({ "/v1/team/usage/members": () => BODY });
   const r = await at(s.url, "usage", "members", "--from", "2026-12-01", "--until", "2026-12-01");
   s.close();
   assert.equal(r.code, 0, r.out);

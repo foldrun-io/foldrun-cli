@@ -49,7 +49,7 @@ function platform(accountOn: boolean, workspaceOn: boolean) {
   return serve({
     "/v1/projects/blog-desk/source": () => ({ path: "AGENTS.md", content: wsOn ? "---\nnetwork_enforce: true\n---\n" : "---\nname: blog-desk\n---\n" }),
     "/v1/projects/blog-desk/pause": () => ({ paused: null }),
-    "/v1/account": () => ({ defaults: { networkEnforce: accountOn } }),
+    "/v1/team/defaults": () => ({ defaults: { networkEnforce: accountOn } }),
     "PATCH /v1/projects/blog-desk": (b) => {
       wsOn = JSON.parse(b).network_enforce === true;
       return { ok: true, name: "blog-desk", renamed: false, defaults: { timezone: null, budget: null, notify: null, networkEnforce: wsOn }, brokeWebhooks: [] };
@@ -84,7 +84,7 @@ test("a key that may not read the account still shows the workspace (the account
   const s = await serve({
     "/v1/projects/blog-desk/source": () => ({ path: "AGENTS.md", content: "---\nname: blog-desk\n---\n" }),
     "/v1/projects/blog-desk/pause": () => ({ paused: null }),
-    "/v1/account": () => ({ __status: 403, body: { error: "this key is scoped to workspaces" } }),
+    "/v1/team/defaults": () => ({ __status: 403, body: { error: "this key is scoped to workspaces" } }),
   });
   const view = await at(s.url, "workspace", "--to", "blog-desk");
   s.close();

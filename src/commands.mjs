@@ -4115,7 +4115,8 @@ async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry
     // The API's error envelope ({type:"error", error:{message, code, runId}}) holds the sentence in error.message;
     // read as a string it printed "[object Object]".
     const said = typeof body?.error === "string" ? body.error : typeof body?.error?.message === "string" ? body.error.message : "";
-    const failure = new HttpError(`${said || `${apiPath} → HTTP ${res.status}`}${hint}`, res.status, body);
+    const teamHint = missingTeamRouteHint(res.status, apiPath, said);
+    const failure = new HttpError(`${said || `${apiPath} → HTTP ${res.status}`}${hint}${teamHint}`, res.status, body);
     // Where the platform put them: in the envelope's `error`, or at the top level (older answers).
     const type = body?.error?.type ?? body?.errorType;
     const code = body?.error?.code ?? body?.code ?? (type === "credits_empty" || type === "subscription_credit_used" ? type : undefined);
@@ -10220,12 +10221,12 @@ async function remoteWorkspaceNames(url, flags) {
 
 /**
  * The account's own AGENTS.md — the shared context and defaults every agent
- * in every workspace reads — through GET/PUT /v1/account/agents-md (11 Nov
+ * in every workspace reads — through GET/PUT /v1/team/agents-md (11 Nov
  * 2026; cloudhost's CI copied it into every workspace for want of it). A
  * platform older than that answers 404: said once, as the old gap was.
  */
 const NO_ACCOUNT_FILE_API =
-  "this platform has no /v1/account/agents-md yet, so the account's AGENTS.md is not synced — edit it in Settings, or update the platform.";
+  "this platform has no /v1/team/agents-md yet, so the account's AGENTS.md is not synced — edit it in Settings, or update the platform.";
 
 /** The managed coding-agent block (guide.mjs) is the CLI's, never a running
  *  agent's (core withoutAgentRules): two copies that differ only there are the same. */
@@ -10236,11 +10237,17 @@ function sameAccountMd(a, b) {
   return withAgentRules(String(a ?? ""), { compare: true }) === withAgentRules(String(b ?? ""), { compare: true });
 }
 
+async function readTeamAgentsMd(url, flags, options = {}) {
+  const file = await remoteCall(url, flags, "/v1/team/agents-md", {}, options);
+  if (typeof file?.content !== "string") throw new Error("the platform returned no readable content for /v1/team/agents-md");
+  return file;
+}
+
 /** { content, sha256, exists } on the platform; null on a platform without the
  *  route (404); { refused } when this caller may not read it (403). */
 async function remoteAccountAgentsMd(url, flags) {
   try {
-    return await remoteCall(url, flags, "/v1/account/agents-md");
+    return await readTeamAgentsMd(url, flags);
   } catch (err) {
     if (err instanceof HttpError && err.status === 404) return null;
     if (err instanceof HttpError && err.status === 403) return { refused: err.message };
@@ -10290,7 +10297,7 @@ async function deployAccountAgentsMd(url, flags, content, dry) {
     }
   }
   try {
-    const done = await remoteCall(url, flags, "/v1/account/agents-md", { method: "PUT", body: JSON.stringify({ content, ifMatch: there.exists ? there.sha256 : null, message: "foldrun deploy" }) });
+    const done = await remoteCall(url, flags, "/v1/team/agents-md", { method: "PUT", body: JSON.stringify({ content, ifMatch: there.exists ? there.sha256 : null, message: "foldrun deploy" }) });
     const warns = (done.issues ?? []).filter((i) => i.level !== "error").length;
     console.log(`  ${c.green("✓")} AGENTS.md ${c.dim(`(account) sent — every project reads it${warns ? ` · ${warns} warning${warns === 1 ? "" : "s"}` : ""}`)}`);
     return 0;
@@ -12069,8 +12076,8 @@ async function scheduleCmd(flags) {
  */
 async function providersCmd(url, flags) {
   const body = flags.check === true
-    ? { ...(await remoteCall(url, flags, "/v1/account/providers")), lastCheck: (await remoteCall(url, flags, "/v1/account/providers", { method: "POST", body: "{}" })).lastCheck }
-    : await remoteCall(url, flags, "/v1/account/providers");
+    ? { ...(await remoteCall(url, flags, "/v1/team/providers")), lastCheck: (await remoteCall(url, flags, "/v1/team/providers", { method: "POST", body: "{}" })).lastCheck }
+    : await remoteCall(url, flags, "/v1/team/providers");
   const configured = body.configured ?? [];
   const last = body.lastCheck ?? null;
   if (!configured.length) {
@@ -12095,7 +12102,7 @@ async function providersCmd(url, flags) {
 
 /**
  * `foldrun account model` — what every step runs on unless a provider: block
- * names another (/v1/account/model): the account's own model key, or
+ * names another (/v1/team/model): the account's own model key, or
  * foldrun's models (the platform's keys for one provider, billed in credits
  * at foldrun's price list — hosted only).
  *
@@ -12172,18 +12179,18 @@ async function accountModelCmd(url, positional, flags) {
   };
   const out = (r) => (flags.json === true ? console.log(JSON.stringify(r, null, 2)) : show(r));
   const put = (body) =>
-    remoteCall(url, flags, "/v1/account/model", {
+    remoteCall(url, flags, "/v1/team/model", {
       method: "PUT",
       body: JSON.stringify(body),
       headers: { "idempotency-key": crypto.randomUUID() },
     });
   if (!verb) {
-    const r = await remoteCall(url, flags, "/v1/account/model");
+    const r = await remoteCall(url, flags, "/v1/team/model");
     out(r);
     return runnable(r) ? 0 : 1;
   }
   if (verb === "remove") {
-    out(await remoteCall(url, flags, "/v1/account/model", { method: "DELETE" }));
+    out(await remoteCall(url, flags, "/v1/team/model", { method: "DELETE" }));
     return 0;
   }
   if (verb === "use") {
@@ -12212,7 +12219,7 @@ async function accountModelCmd(url, positional, flags) {
     return runnable(r) ? 0 : 1;
   }
   if (verb === "prices") {
-    const r = await remoteCall(url, flags, "/v1/account/model");
+    const r = await remoteCall(url, flags, "/v1/team/model");
     const f = fm(r);
     const only = typeof flags.provider === "string" ? flags.provider : null;
     const prices = (f?.prices ?? []).filter((p) => !only || p.provider === only);
@@ -12413,7 +12420,7 @@ async function billingCmd(flags) {
 const NOTIFY_EVENTS = ["failed", "awaiting-approval", "completed"];
 
 /** Why a caller limited to some workspaces sees "set" for the account's
- *  notify: URL or telemetry: (GET /v1/account answers `hidden: true`). */
+ *  notify: URL or telemetry: (GET /v1/team/defaults answers `hidden: true`). */
 const HIDDEN_NOTE = "where it goes is shown only to a member or key with every project";
 
 /** The account's defaults, as one readable block. */
@@ -12446,7 +12453,7 @@ function networkEnforceText(on, above, aboveOn = false) {
  *  this credential may not read the account (a workspace-scoped key). */
 async function accountEnforces(url, flags) {
   try {
-    const { defaults } = await remoteCall(url, flags, "/v1/account");
+    const { defaults } = await remoteCall(url, flags, "/v1/team/defaults");
     return defaults?.networkEnforce === true;
   } catch (err) {
     if (err instanceof HttpError && (err.status === 403 || err.status === 404)) return null;
@@ -12479,7 +12486,7 @@ function onOff(key, value, how) {
 async function telemetryCmd(url, args, flags) {
   const [sub, endpoint] = args;
   if (!sub) {
-    const { defaults } = await remoteCall(url, flags, "/v1/account");
+    const { defaults } = await remoteCall(url, flags, "/v1/team/defaults");
     const t = defaults?.telemetry;
     if (!t) {
       console.log(`\n  ${c.dim("runs are not sent anywhere — foldrun account telemetry set https://<collector>/v1/traces --header authorization=\${OTEL_TOKEN}")}\n`);
@@ -12495,13 +12502,13 @@ async function telemetryCmd(url, args, flags) {
     return 0;
   }
   if (sub === "test") {
-    const r = await remoteCall(url, flags, "/v1/account/telemetry/test", { method: "POST", body: "{}" });
+    const r = await remoteCall(url, flags, "/v1/team/telemetry/test", { method: "POST", body: "{}" });
     if (r.ok) console.log(`\n  ${c.green("✓")} ${r.endpoint} took it — ${r.spans} spans, HTTP ${r.status}. Look for the trace "run foldrun-telemetry-test".\n`);
     else console.log(`\n  ${c.red("✗")} not delivered to ${r.endpoint} — ${r.error}\n`);
     return r.ok ? 0 : 1;
   }
   if (sub === "clear") {
-    await remoteCall(url, flags, "/v1/account", { method: "PATCH", body: JSON.stringify({ telemetry: null }) });
+    await remoteCall(url, flags, "/v1/team/defaults", { method: "PATCH", body: JSON.stringify({ telemetry: null }) });
     console.log(`\n  ${c.green("✓")} runs are no longer sent\n`);
     return 0;
   }
@@ -12517,7 +12524,7 @@ async function telemetryCmd(url, args, flags) {
     if (i < 1) throw new Error(`--header is name=value (name= drops it), e.g. --header authorization='\${OTEL_TOKEN}' — not "${h}"`);
     given[h.slice(0, i).trim().toLowerCase()] = h.slice(i + 1).trim();
   }
-  const { defaults } = await remoteCall(url, flags, "/v1/account");
+  const { defaults } = await remoteCall(url, flags, "/v1/team/defaults");
   const current = defaults?.telemetry;
   if (current?.hidden) throw new Error("the account's telemetry is hidden from this key (it needs access to every project) — set it from a key or login that has them all");
   const headers = { ...(current?.headers ?? {}) };
@@ -12526,7 +12533,7 @@ async function telemetryCmd(url, args, flags) {
     else delete headers[k];
   }
   const kept = Object.keys(headers).filter((k) => !(k in given));
-  const r = await remoteCall(url, flags, "/v1/account", { method: "PATCH", body: JSON.stringify({ telemetry: { otlp: endpoint, ...(Object.keys(headers).length ? { headers } : {}) } }) });
+  const r = await remoteCall(url, flags, "/v1/team/defaults", { method: "PATCH", body: JSON.stringify({ telemetry: { otlp: endpoint, ...(Object.keys(headers).length ? { headers } : {}) } }) });
   console.log(`\n  ${c.green("✓")} every run that finishes is sent to ${r.defaults?.telemetry?.endpoint ?? endpoint} — \`foldrun account telemetry test\` proves it arrives`);
   if (kept.length) console.log(`  ${c.dim(`kept the header${kept.length === 1 ? "" : "s"} already set: ${kept.join(", ")} (--header name= drops one)`)}`);
   console.log();
@@ -12536,13 +12543,13 @@ async function telemetryCmd(url, args, flags) {
 // ---------------------------------------------------------- the four jobs
 //
 // governance, guardrail, observability, evaluation — what each AGENTS.md
-// field does, as the platform maps it (GET /v1/account/jobs). The CLI reads
+// field does, as the platform maps it (GET /v1/team/jobs). The CLI reads
 // the map from the platform rather than from @foldrun/core, so it always
 // matches the platform it is talking to.
 
-/** GET /v1/account/jobs, for the account or one workspace. */
+/** GET /v1/team/jobs, for the account or one workspace. */
 function jobsOf(url, flags, workspace) {
-  return remoteCall(url, flags, `/v1/account/jobs${workspace ? `?workspace=${enc(workspace)}` : ""}`);
+  return remoteCall(url, flags, `/v1/team/jobs${workspace ? `?workspace=${enc(workspace)}` : ""}`);
 }
 
 /**
@@ -12746,9 +12753,9 @@ async function accountCmd(positional, flags) {
 
   if (!verb) {
     // Both asked at once; the pause answer is read after the defaults print.
-    const pausing = pauseState(remoteCall(url, flags, "/v1/account/pause"));
+    const pausing = pauseState(remoteCall(url, flags, "/v1/team/pause"));
     pausing.catch(() => {});
-    const { defaults } = await remoteCall(url, flags, "/v1/account");
+    const { defaults } = await remoteCall(url, flags, "/v1/team/defaults");
     printDefaults(defaults ?? {});
     const halt = await pausing;
     const own = Object.keys(halt?.workspaces ?? {});
@@ -12760,8 +12767,8 @@ async function accountCmd(positional, flags) {
   if (verb === "telemetry") return telemetryCmd(url, positional.slice(1), flags);
   if (verb === "pause" || verb === "resume") {
     return pauseCmd(flags, verb, "every project in the account", {
-      post: (body) => remoteCall(url, flags, "/v1/account/pause", { method: "POST", body }),
-      del: () => remoteCall(url, flags, "/v1/account/pause", { method: "DELETE" }),
+      post: (body) => remoteCall(url, flags, "/v1/team/pause", { method: "POST", body }),
+      del: () => remoteCall(url, flags, "/v1/team/pause", { method: "DELETE" }),
     });
   }
   if (verb === "model") return accountModelCmd(url, positional.slice(1), flags);
@@ -12791,7 +12798,7 @@ async function accountCmd(positional, flags) {
     // emptied field does; the platform keeps the others.
     patch = { compute: computeClears(positional.slice(2), "`foldrun account clear compute [vcpu] [memory] [disk]` — none named clears all three") };
   } else if (verb === "clear" && key === "notify" && positional.length > 2) {
-    const { defaults } = await remoteCall(url, flags, "/v1/account");
+    const { defaults } = await remoteCall(url, flags, "/v1/team/defaults");
     patch = { notify: notifyWithout(defaults?.notify, positional[2], "foldrun account clear notify") };
   } else if (verb === "clear") {
     patch = { [key]: null };
@@ -12810,7 +12817,7 @@ async function accountCmd(positional, flags) {
       throw new Error("`foldrun account set notify email <address>` or `set notify url <https://…>` — and --events failed,awaiting-approval,completed");
     }
     if (!value && flags.events === undefined) throw new Error(`\`foldrun account set notify ${channel} <value>\` — or --events alone to change only what is notified on`);
-    const { defaults } = await remoteCall(url, flags, "/v1/account");
+    const { defaults } = await remoteCall(url, flags, "/v1/team/defaults");
     const current = defaults?.notify ?? {};
     const events =
       typeof flags.events === "string"
@@ -12843,7 +12850,7 @@ async function accountCmd(positional, flags) {
     };
   }
 
-  const answer = await remoteCall(url, flags, "/v1/account", { method: "PATCH", body: JSON.stringify(patch) });
+  const answer = await remoteCall(url, flags, "/v1/team/defaults", { method: "PATCH", body: JSON.stringify(patch) });
   printDefaults(answer.defaults ?? {});
   console.log(`\n  ${c.green("✓")} ${verb === "clear" ? `${key} cleared` : `${key} set`} — every project in this account reads it\n`);
   return 0;
@@ -13505,7 +13512,7 @@ function warmCodeTurn(s) {
   if (!s.accountAgentsRead || Date.now() - s.accountAgentsRead.at >= 10_000) {
     /** @type {{ token?: string }} */
     const sent = {};
-    const read = remoteCall(s.url, s.flags, "/v1/account/agents-md", {}, { sent });
+    const read = readTeamAgentsMd(s.url, s.flags, { sent });
     read.catch(() => {});
     s.accountAgentsRead = { read, sent, at: Date.now(), reader: readerOf(s), url: s.url };
   }
@@ -13522,7 +13529,7 @@ function warmCodeSession(s) {
   if (s.mode !== "local") return;
   meOf(s).catch(() => {});
   if (!s.creditsOk && !s.usageRead) {
-    const read = remoteCall(s.url, s.flags, "/v1/account/usage");
+    const read = remoteCall(s.url, s.flags, "/v1/team/usage");
     read.catch(() => {});
     s.usageRead = { read, at: Date.now(), reader: readerOf(s), url: s.url };
   }
@@ -13825,12 +13832,7 @@ async function webMayBeNarrowed(s, file) {
   let yes;
   try {
     const [agent, project] = await Promise.all([readSourceAt(s, file), readSourceAt(s, "AGENTS.md")]);
-    let account = null;
-    try {
-      account = (await remoteCall(s.url, s.flags, "/v1/account/agents-md"))?.content ?? null;
-    } catch (err) {
-      if (!(err instanceof HttpError && err.status === 404)) throw err;
-    }
+    const account = (await readTeamAgentsMd(s.url, s.flags)).content;
     yes = says(agent.content) || says(project.content) || says(account);
   } catch {
     yes = true;
@@ -14230,15 +14232,15 @@ async function accountFrontRead(/** @type {any} */ s, /** @type {string} */ aske
     if (early) readAt = early.at;
     /** @type {{ token?: string }} */
     const sent = early ? early.sent : {};
-    const got = await (early?.read ?? remoteCall(s.url, s.flags, "/v1/account/agents-md", {}, { sent }));
+    const got = await (early?.read ?? readTeamAgentsMd(s.url, s.flags, { sent }));
     // Kept under the sign-in the call actually went as: a renewal or a switch in between makes it someone
     // else's answer (Codex round 4).
     if (typeof sent.token === "string") who = `${sent.token}\n${s.url}`;
     if (typeof got?.content === "string" && got.content) front = await frontOfText(got.content);
   } catch (err) {
-    if (!(err instanceof HttpError && (err.status === 403 || err.status === 404))) throw err;
+    if (!(err instanceof HttpError) || err.status !== 403) throw err;
     // Its locks (allowed_domains, deny) cannot be skipped because this key may not read them (Codex).
-    if (err.status === 403) throw new Error("this key may not read the account's AGENTS.md, where browse limits can be set — sign in with `foldrun login` as someone who reads the whole account");
+    throw new Error("this key may not read the account's AGENTS.md, where browse limits can be set — sign in with `foldrun login` as someone who reads the whole account");
   }
   // Kept under the sign-in that asked, never under one that took over while it was read (Codex).
   s.accountFront = { front, note, at: readAt, who };
@@ -19352,19 +19354,27 @@ async function apiCmd(positional, flags) {
   return 0;
 }
 
+/** A version pin cannot restore a removed route on a platform from before R1b. */
+function missingTeamRouteHint(status, apiPath, message) {
+  return status === 404 && apiPath.startsWith("/v1/team/") && message.startsWith("no route ")
+    ? " — update the platform to a version that serves this team route" : "";
+}
+
 /** A GET whose answer is a file, not JSON — the error body still is. */
 async function remoteBytes(url, flags, apiPath, what) {
   const token = await renewedToken(url, flags);
   const res = await remoteFetch(url, apiPath, {}, { token, seconds: timeoutSeconds(flags) });
   if (!res.ok) {
     const said = await res.text();
-    let why = said.slice(0, 200);
+    let why = "";
     try {
-      why = JSON.parse(said).error ?? why;
+      const error = JSON.parse(said)?.error;
+      if (typeof error === "string") why = error;
+      else if (typeof error?.message === "string") why = error.message;
     } catch {
       /* not JSON — whatever it said is the message */
     }
-    throw new HttpError(`${what}: ${why}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}`, res.status, {});
+    throw new HttpError(`${what}: ${why || said.slice(0, 200)}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : missingTeamRouteHint(res.status, apiPath, why)}`, res.status, {});
   }
   // The server's name is a suggestion for a file in THIS folder: only its
   // last segment, and never a dot-file (".zshrc", "..").
@@ -24347,10 +24357,10 @@ async function jobsUsage(s, jobs, url, flags, ws, ms = 4_000) {
   for (const x of local) said(x);
   // The lookups, side by side. A failed one leaves its answer unset, so the next /sessions jobs asks again (Codex).
   const rates = local.length && s.rates == null
-    ? remoteCall(url, quiet, "/v1/account/usage/rates", {}, { seconds: 3, retry: false }).then((r) => { s.rates = r; }, () => {})
+    ? remoteCall(url, quiet, "/v1/team/usage/rates", {}, { seconds: 3, retry: false }).then((r) => { s.rates = r; }, () => {})
     : Promise.resolve();
   const credit = s.creditsPerUsd === undefined
-    ? remoteCall(url, quiet, "/v1/account/usage", {}, { seconds: 3, retry: false }).then((u) => {
+    ? remoteCall(url, quiet, "/v1/team/usage", {}, { seconds: 3, retry: false }).then((u) => {
         const per = Number(/** @type {any} */ (u)?.credits?.usdPerCredit);
         s.creditsPerUsd = per > 0 ? 1 / per : null;
       }, () => {})
@@ -24959,7 +24969,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
  */
 
 /**
- * The models behind foldrun's proxy (GET /v1/account/model, 23 Nov 2026),
+ * The models behind foldrun's proxy (GET /v1/team/model, 23 Nov 2026),
  * and what each tier word runs on where the next turn runs — or null: an
  * older platform without the list, a read that failed, or a cloud turn on
  * the account's own key, where a name goes to its endpoint as written
@@ -24973,7 +24983,7 @@ export async function proxyCatalog(/** @type {any} */ url, /** @type {any} */ fl
 
 /**
  * Every model foldrun has turned on, as /model lists them (owner's yes, 9 Dec 2026), read from today's
- * GET /v1/account/model; and why there is no list when there is none — a read that failed, or (in the cloud) an account
+ * GET /v1/team/model; and why there is no list when there is none — a read that failed, or (in the cloud) an account
  * on its own provider key. Each model carries who pays and what blocks it, ONLY in words the platform sends: `covered`
  * is plan credit, else pay as you go; a model it cannot run here is blocked by its own `reason` when it sends one
  * (FOL-753's catalogue), else its provider's `reason` (foldrunModels.providers), else nothing — never a word made up
@@ -24987,7 +24997,7 @@ export async function modelListOf(/** @type {any} */ url, /** @type {any} */ fla
   /** @type {any} */
   let r;
   try {
-    r = await remoteCall(url, flags, "/v1/account/model");
+    r = await remoteCall(url, flags, "/v1/team/model");
   } catch (err) {
     return { cat: null, failed: rowText(explain(err)), own: null };
   }
@@ -25342,7 +25352,7 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
     }
   };
   // The project's AGENTS.md, else its project.md (the runner's order, core readAgentsMdKeys; Codex), then the account's.
-  for (const at of [`/v1/projects/${enc(ws)}/source?path=AGENTS.md`, `/v1/projects/${enc(ws)}/source?path=project.md`, "/v1/account/agents-md"]) {
+  for (const at of [`/v1/projects/${enc(ws)}/source?path=AGENTS.md`, `/v1/projects/${enc(ws)}/source?path=project.md`, "/v1/team/agents-md"]) {
     if (at.endsWith("project.md") && projectHad) continue;
     const text = await read(at);
     // An AGENTS.md that is there, empty or not, is the project's file: project.md is then not read.
@@ -25350,7 +25360,7 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
     const has = text === null ? null : text === undefined ? false : await frontmatterHas(text, "provider");
     if (has !== false && has !== "cleared") return has === true ? "yes" : "unknown";
     // The project's `provider: null` is spread over the account's keys (core workspaceFrontmatter): none (Codex).
-    if (has === "cleared" && at !== "/v1/account/agents-md") return "no";
+    if (has === "cleared" && at !== "/v1/team/agents-md") return "no";
   }
   return "no";
 }
@@ -26594,7 +26604,7 @@ async function walletReady(/** @type {any} */ s, /** @type {string | null} */ ti
   const early = s.usageRead && Date.now() - s.usageRead.at < 60_000 && s.usageRead.reader === readerOf(s) && s.usageRead.url === s.url ? s.usageRead.read : null;
   s.usageRead = null;
   try {
-    cr = (await (early ?? remoteCall(s.url, s.flags, "/v1/account/usage")))?.credits;
+    cr = (await (early ?? remoteCall(s.url, s.flags, "/v1/team/usage")))?.credits;
   } catch {
     cr = undefined;
     if (!early) return true;
@@ -26602,7 +26612,7 @@ async function walletReady(/** @type {any} */ s, /** @type {string | null} */ ti
   const refuses = (/** @type {any} */ x) => Boolean(x && typeof x === "object" && typeof x.pots?.boughtUsd === "number" && x.pots.boughtUsd <= 0 && x.plan?.paysForTokens === false);
   if (early && (cr === undefined || refuses(cr))) {
     try {
-      cr = (await remoteCall(s.url, s.flags, "/v1/account/usage"))?.credits;
+      cr = (await remoteCall(s.url, s.flags, "/v1/team/usage"))?.credits;
     } catch {
       return true;
     }
@@ -26646,13 +26656,13 @@ export function planTitle(/** @type {unknown} */ code) {
 /**
  * The person's foldrun plan, as the line after each turn names it (owner,
  * 20 Nov 2026: their plan on foldrun, not their Anthropic one). Read once a
- * session from GET /v1/account/usage/rates; "foldrun" alone where the platform
+ * session from GET /v1/team/usage/rates; "foldrun" alone where the platform
  * names no plan (an install without billing) or cannot be read.
  */
 async function foldrunPlanLabel(/** @type {any} */ s) {
   if (typeof s.planLabel === "string") return s.planLabel;
   try {
-    const d = await remoteCall(s.url, s.flags, "/v1/account/usage/rates");
+    const d = await remoteCall(s.url, s.flags, "/v1/team/usage/rates");
     const name = typeof d?.plan?.name === "string" ? oneLine(d.plan.name).trim().replace(/\s+plan$/i, "").slice(0, 40) : "";
     s.planLabel = planLabelOf(name);
   } catch {
@@ -27856,7 +27866,7 @@ export function cloudJobContext(parent, n, request) {
 /** The account's room on the platform now, for the agent; "" when it cannot be read in a few seconds. */
 async function cloudRoom(/** @type {any} */ s) {
   try {
-    return cloudRoomText(await remoteCall(s.url, s.flags, "/v1/account/usage/compute", {}, { seconds: 6 }));
+    return cloudRoomText(await remoteCall(s.url, s.flags, "/v1/team/usage/compute", {}, { seconds: 6 }));
   } catch {
     return "";
   }
@@ -32498,7 +32508,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (!hintLine(kind, base)) return;
     // Priced only by the model that served this side's last call, and not once /model chose another (Codex).
     if (base.price === undefined && m?.model && a.modelChanged !== true) {
-      if (a.rates === undefined) a.rates = await remoteCall(url, flags, "/v1/account/usage/rates").catch(() => null);
+      if (a.rates === undefined) a.rates = await remoteCall(url, flags, "/v1/team/usage/rates").catch(() => null);
       base.price = priceOf(a.rates, m.model);
     }
     giveHint(s, kind, base, { off, print: (l) => console.log(`  ${c.amber("$")} ${c.grey(l)}\n`) });
@@ -32522,7 +32532,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     /** @type {any} */
     let price = null;
     if (m?.model && a.modelChanged !== true) {
-      if (a.rates === undefined) a.rates = await remoteCall(url, flags, "/v1/account/usage/rates", {}, { seconds: 5, retry: false }).catch(() => null);
+      if (a.rates === undefined) a.rates = await remoteCall(url, flags, "/v1/team/usage/rates", {}, { seconds: 5, retry: false }).catch(() => null);
       price = priceOf(a.rates, m.model);
     }
     const lastAt = Number(m?.at) || Number(aside.at) || Date.now();
@@ -32654,7 +32664,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
       if (s.rates == null) {
         try {
-          s.rates = await remoteCall(url, flags, "/v1/account/usage/rates");
+          s.rates = await remoteCall(url, flags, "/v1/team/usage/rates");
         } catch {
           s.rates = null;
         }
@@ -33450,7 +33460,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // a failed ask is tried again at a later prompt, at most once a minute.
     if (s.rates == null && !s.shared && !(/** @type {any} */ (s).ratesAskedAt > Date.now() - 60_000)) {
       /** @type {any} */ (s).ratesAskedAt = Date.now();
-      remoteCall(url, { ...flags, quiet: true }, "/v1/account/usage/rates", {}, { seconds: 5, retry: false }).then((r) => {
+      remoteCall(url, { ...flags, quiet: true }, "/v1/team/usage/rates", {}, { seconds: 5, retry: false }).then((r) => {
         if (s.rates == null) s.rates = r;
         /** @type {any} */ (s).statsAt = 0;
       }, () => {});
@@ -34120,7 +34130,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (name === "#usage") {
       // The plan and the balance now. `foldrun usage` has the tables.
       try {
-        console.log(usageBlock(await remoteCall(url, flags, "/v1/account/usage")));
+        console.log(usageBlock(await remoteCall(url, flags, "/v1/team/usage")));
       } catch (err) {
         console.log(`  ${c.red("✗")} ${plainText(explain(err))}\n`);
       }
@@ -34400,7 +34410,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // The listed prices, for the turns on this computer: read once.
       if (s.rates == null && rows.some((/** @type {any} */ r) => r.costUsd === undefined)) {
         try {
-          s.rates = await remoteCall(url, flags, "/v1/account/usage/rates");
+          s.rates = await remoteCall(url, flags, "/v1/team/usage/rates");
         } catch {
           s.rates = null;
         }
@@ -37217,7 +37227,7 @@ const IDLE_SUMMARY_LABEL = "idle summary";
 /**
  * The platform's own figures for a turn's calls (6 Dec 2026, owner: "platform shows the cost it needs to be pulled
  * from platform"): the call ids the gateway handed back (foldrun-call-id, collected by the model relay) read from
- * GET /v1/account/usage/calls, and put on the turn's rows — what was charged, and the provider's list price. A call
+ * GET /v1/team/usage/calls, and put on the turn's rows — what was charged, and the provider's list price. A call
  * the gateway is still closing is asked once more after a moment; any failure leaves the rows' estimate. At most
  * about four seconds, once a turn.
  * @param {any} s @param {import("./code-cost.mjs").CostRow[]} rows
@@ -37239,7 +37249,7 @@ async function callCostsInto(s, ids, rows) {
   for (const wait of [0, 900]) {
     if (wait) await new Promise((r) => setTimeout(r, wait));
     try {
-      const got = /** @type {any} */ (await remoteCall(s.url, { ...(s.flags ?? {}), quiet: true }, `/v1/account/usage/calls?ids=${ids.map(encodeURIComponent).join(",")}`, {}, { seconds: 2, retry: false }));
+      const got = /** @type {any} */ (await remoteCall(s.url, { ...(s.flags ?? {}), quiet: true }, `/v1/team/usage/calls?ids=${ids.map(encodeURIComponent).join(",")}`, {}, { seconds: 2, retry: false }));
       const calls = Array.isArray(got?.calls) ? got.calls : [];
       if (calls.length === ids.length && applyCallCosts(rows, calls)) return;
       if (calls.length === ids.length && !calls.some((/** @type {any} */ c) => c?.status === "open")) return;
@@ -37596,7 +37606,7 @@ async function usageSessionCmd(flags) {
   if (rows.some((r) => r.costUsd === undefined)) {
     try {
       const url = platformFor(flags, "usage");
-      if (!one.url || url === one.url) rates = await remoteCall(url, flags, "/v1/account/usage/rates");
+      if (!one.url || url === one.url) rates = await remoteCall(url, flags, "/v1/team/usage/rates");
     } catch {
       rates = null;
     }
@@ -37612,11 +37622,11 @@ async function usageSessionCmd(flags) {
 }
 
 /** `foldrun usage --calls --trace [on|off|forget]`: the opt-in trace (FOL-581,
- *  GET|POST|DELETE /v1/account/diagnostics/trace). On keeps, for --minutes
+ *  GET|POST|DELETE /v1/team/diagnostics/trace). On keeps, for --minutes
  *  (default 30, at most 120), what the model asked this account's tools to
  *  do: the tool and its input, secrets masked. Never a prompt or a reply. */
 async function usageTraceCmd(url, flags) {
-  const route = "/v1/account/diagnostics/trace";
+  const route = "/v1/team/diagnostics/trace";
   const what = typeof flags.trace === "string" ? flags.trace : "show";
   if (!["show", "on", "off", "forget"].includes(what)) throw new Error("--trace takes on, off or forget; alone it shows what the trace kept");
   if (what === "on") {
@@ -37641,7 +37651,7 @@ async function usageTraceCmd(url, flags) {
 }
 
 /** `foldrun usage --calls`: how this account's model calls through the gateway
- *  went (GET /v1/account/diagnostics[/calls]): totals by client and model, or
+ *  went (GET /v1/team/diagnostics[/calls]): totals by client and model, or
  *  with --list the newest calls one by one. Counts only. */
 async function usageCallsCmd(flags) {
   if (flags.ids !== undefined) return usageCallCostsCmd(flags);
@@ -37653,7 +37663,7 @@ async function usageCallsCmd(flags) {
   for (const k of ["client", "model", "parallel", "limit"]) if (flags[k] !== undefined && flags[k] !== true) q.set(k, String(flags[k]));
   if (flags.errors !== undefined && flags.errors !== "false") q.set("errors", "1");
   if (flags.list === true || flags.parallel !== undefined || flags.errors !== undefined) {
-    const r = await remoteCall(url, flags, `/v1/account/diagnostics/calls?${q}`);
+    const r = await remoteCall(url, flags, `/v1/team/diagnostics/calls?${q}`);
     if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return 0; }
     if (!r.calls.length) { console.log(`\n  ${c.dim("no model calls match")}\n`); return 0; }
     console.log(`\n  ${c.bold("newest model calls")}  ${c.dim("when · client · model · status · time · tools offered/called/at once/errors · stop")}`);
@@ -37661,7 +37671,7 @@ async function usageCallsCmd(flags) {
     console.log();
     return 0;
   }
-  const r = await remoteCall(url, flags, `/v1/account/diagnostics?days=${days}`);
+  const r = await remoteCall(url, flags, `/v1/team/diagnostics?days=${days}`);
   if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return 0; }
   if (!r.byClient.length) { console.log(`\n  ${c.dim(`no model calls in the last ${r.days} day${r.days === 1 ? "" : "s"}`)}\n`); return 0; }
   const rows = (title, list) => {
@@ -37685,7 +37695,7 @@ async function usageCmd(flags) {
   // How many rows of the by-flow and by-agent tables (the Usage page's).
   const limit = flags.limit === undefined ? 10 : Number(flags.limit);
   if (!Number.isInteger(limit) || limit < 0) throw new Error("--limit is a whole number of rows for by flow and by agent, 0 to hide them");
-  const [u, h] = await Promise.all([remoteCall(url, flags, "/v1/account/usage"), remoteCall(url, flags, `/v1/account/usage/history?days=${days}`)]);
+  const [u, h] = await Promise.all([remoteCall(url, flags, "/v1/team/usage"), remoteCall(url, flags, `/v1/team/usage/history?days=${days}`)]);
   if (flags.json === true) {
     console.log(JSON.stringify({ usage: u, history: h }, null, 2));
     return 0;
@@ -37835,11 +37845,11 @@ function usagePeriodQuery(flags) {
  * used by meter: the two credit pots, compute and storage and network with
  * quantity, rate and credits, the plan fee, each step size, and tokens by
  * provider and model with your own key at 0 billed (the Usage page's
- * Compute and Tokens tabs; GET /v1/account/usage?from&to).
+ * Compute and Tokens tabs; GET /v1/team/usage?from&to).
  */
 async function usageMetersCmd(flags) {
   const url = platformFor(flags, "usage meters");
-  const u = await remoteCall(url, flags, `/v1/account/usage${usagePeriodQuery(flags)}`);
+  const u = await remoteCall(url, flags, `/v1/team/usage${usagePeriodQuery(flags)}`);
   if (flags.json === true) {
     const { period, credits, tokens, compute, billed } = u;
     console.log(JSON.stringify({ period, credits, tokens, compute, billed }, null, 2));
@@ -37896,7 +37906,7 @@ async function usageMetersCmd(flags) {
 /**
  * `foldrun usage --calls --ids <id>,…` — what single model calls cost, as the platform metered them (6 Dec 2026):
  * the ids each reply carries in its foldrun-call-id header; their tokens, the provider's list price and koder's
- * price (GET /v1/account/usage/calls). koder's status line reads the same route.
+ * price (GET /v1/team/usage/calls). koder's status line reads the same route.
  * @param {Record<string, any>} flags
  */
 async function usageCallCostsCmd(flags) {
@@ -37904,7 +37914,7 @@ async function usageCallCostsCmd(flags) {
   if (!want.length) throw new Error("--ids <id>,… — one or more call ids, comma separated (the foldrun-call-id header of a reply through foldrun's API)");
   if (want.length > 100) throw new Error("at most 100 call ids at a time");
   const url = platformFor(flags, "usage");
-  const d = /** @type {any} */ (await remoteCall(url, flags, `/v1/account/usage/calls?ids=${want.map(encodeURIComponent).join(",")}`));
+  const d = /** @type {any} */ (await remoteCall(url, flags, `/v1/team/usage/calls?ids=${want.map(encodeURIComponent).join(",")}`));
   if (flags.json === true) {
     console.log(JSON.stringify(d, null, 2));
     return 0;
@@ -37935,11 +37945,11 @@ async function usageCallCostsCmd(flags) {
 /**
  * `foldrun usage rates` — what each meter costs this account, its plan and
  * the subscription's sizes, and the price list for foldrun's models (the
- * Usage page's Rates tab; GET /v1/account/usage/rates).
+ * Usage page's Rates tab; GET /v1/team/usage/rates).
  */
 async function usageRatesCmd(flags) {
   const url = platformFor(flags, "usage rates");
-  const d = await remoteCall(url, flags, "/v1/account/usage/rates");
+  const d = await remoteCall(url, flags, "/v1/team/usage/rates");
   if (flags.json === true) {
     console.log(JSON.stringify(d, null, 2));
     return 0;
@@ -37996,11 +38006,11 @@ async function usageRatesCmd(flags) {
 /**
  * `foldrun usage compute` — the cores and GiB the account's running steps
  * may hold together and in one step, what they hold now, and the steps
- * waiting for room (Settings → Policies → Governance, GET /v1/account/usage/compute).
+ * waiting for room (Settings → Policies → Governance, GET /v1/team/usage/compute).
  */
 async function usageComputeCmd(flags) {
   const url = platformFor(flags, "usage compute");
-  const d = await remoteCall(url, flags, "/v1/account/usage/compute");
+  const d = await remoteCall(url, flags, "/v1/team/usage/compute");
   if (flags.json === true) {
     console.log(JSON.stringify(d, null, 2));
     return 0;
@@ -38652,7 +38662,7 @@ const FLAG_SOURCES = {
  * `foldrun account beta [on|off]` — the account's beta (13 Nov 2026): in it,
  * every flag marked beta is on for the account before its rollout reaches
  * everyone. Bare: where it stands and the beta flags. on/off: join or leave
- * (an admin of every workspace; GET/PUT /v1/account/beta).
+ * (an admin of every workspace; GET/PUT /v1/team/beta).
  * @param {string} url
  * @param {string[]} rest
  * @param {Record<string, any>} flags
@@ -38661,8 +38671,8 @@ async function accountBetaCmd(url, rest, flags) {
   const want = rest[0];
   if (want !== undefined && want !== "on" && want !== "off") throw new Error("`foldrun account beta` shows it, `foldrun account beta on` joins the beta, `foldrun account beta off` leaves it");
   const r = want === undefined
-    ? await remoteCall(url, flags, "/v1/account/beta")
-    : await remoteCall(url, flags, "/v1/account/beta", { method: "PUT", body: JSON.stringify({ beta: want === "on" }) });
+    ? await remoteCall(url, flags, "/v1/team/beta")
+    : await remoteCall(url, flags, "/v1/team/beta", { method: "PUT", body: JSON.stringify({ beta: want === "on" }) });
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
@@ -38721,7 +38731,7 @@ function limitFigure(kind, v, unit) {
 
 /**
  * `foldrun account limits` — what the account's plan lets it hold (FOL-713
- * step 6; GET /v1/account/limits): each limit's figure, what the account
+ * step 6; GET /v1/team/limits): each limit's figure, what the account
  * holds now, and every plan's figure beside it. Read-only: the figures are
  * the platform operator's, the plan is changed with `koder billing plans`.
  * @param {string} url
@@ -38730,7 +38740,7 @@ function limitFigure(kind, v, unit) {
  */
 async function accountLimitsCmd(url, rest, flags) {
   if (rest.length) throw new Error("`foldrun account limits` shows the plan's limits (--json for the figures) — they change with the plan: `koder billing plans`");
-  const r = await remoteCall(url, flags, "/v1/account/limits");
+  const r = await remoteCall(url, flags, "/v1/team/limits");
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
@@ -38786,7 +38796,7 @@ async function accountLimitsCmd(url, rest, flags) {
 async function flagsCmd(positional, flags) {
   const url = platformFor(flags, "flags");
   if (positional[0]) throw new Error("`foldrun flags` lists this account's feature flags — only the platform's operator changes them, not from here");
-  const r = await remoteCall(url, flags, "/v1/account/flags");
+  const r = await remoteCall(url, flags, "/v1/team/flags");
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
@@ -38935,15 +38945,15 @@ async function backupsCmd(positional, flags) {
       backupId: typeof flags.backup === "string" ? flags.backup : null,
       note: typeof flags.note === "string" ? flags.note : null,
     };
-    const { request } = await remoteCall(url, flags, "/v1/account/backups/requests", { method: "POST", body: JSON.stringify(body) });
+    const { request } = await remoteCall(url, flags, "/v1/team/backups/requests", { method: "POST", body: JSON.stringify(body) });
     console.log(`\n  ${c.green("✓")} asked ${c.dim(`· ${request.id} · ${what} in ${request.workspace ?? "every project"} as at ${request.target}`)}`);
     console.log(`  ${request.notified ? c.dim("the platform team has been emailed; nothing is restored until they do it") : c.yellow("recorded, but the email to the platform team did not send — contact them as well")}\n`);
     return 0;
   }
   if (verb === "requests") {
     // Every restore this account has asked the platform team for, and where
-    // each stands (GET /v1/account/backups/requests) — `backups` shows five.
-    const { requests = [] } = await remoteCall(url, flags, "/v1/account/backups/requests");
+    // each stands (GET /v1/team/backups/requests) — `backups` shows five.
+    const { requests = [] } = await remoteCall(url, flags, "/v1/team/backups/requests");
     if (flags.json === true) {
       console.log(JSON.stringify(requests, null, 2));
       return 0;
@@ -38961,7 +38971,7 @@ async function backupsCmd(positional, flags) {
     return 0;
   }
   if (verb !== "ls" && verb !== "list") throw new Error(`unknown backups verb "${verb}" — ls, request, requests`);
-  const b = await remoteCall(url, flags, "/v1/account/backups");
+  const b = await remoteCall(url, flags, "/v1/team/backups");
   if (flags.json === true) {
     console.log(JSON.stringify(b, null, 2));
     return 0;
@@ -39051,7 +39061,7 @@ async function restoreCmd(positional, flags) {
 async function accountExportCmd(url, flags) {
   let got;
   try {
-    got = await remoteBytes(url, flags, "/v1/account/export", "account export");
+    got = await remoteBytes(url, flags, "/v1/team/export", "account export");
   } catch (err) {
     if (err instanceof HttpError && err.status === 403) throw new Error(`account export is the account owner's alone — ${err.message}`);
     throw err;
@@ -40593,14 +40603,14 @@ async function apiVersionCmd(positional, flags) {
   if (verb === "pin" || verb === "unpin") {
     if (verb === "pin" && !/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) throw new Error("`foldrun api version pin YYYY-MM-DD` — one of the versions `foldrun api version` lists");
     try {
-      facts = await remoteCall(url, flags, "/v1/account/api", { method: "PATCH", body: JSON.stringify({ version: verb === "pin" ? date : null }) });
+      facts = await remoteCall(url, flags, "/v1/team/api", { method: "PATCH", body: JSON.stringify({ version: verb === "pin" ? date : null }) });
     } catch (err) {
       if (err instanceof HttpError && err.status === 403) throw new Error(`pinning the API version needs keys:manage (an admin) — ${err.message}`);
       throw err;
     }
     console.log(`\n  ${c.green("✓")} ${verb === "pin" ? `requests with no Foldrun-Version header now get ${date}` : "unpinned — requests with no header get the current version"}`);
   } else if (verb === undefined) {
-    facts = await remoteCall(url, flags, "/v1/account/api");
+    facts = await remoteCall(url, flags, "/v1/team/api");
   } else {
     throw new Error(`unknown api version verb "${verb}" — pin <YYYY-MM-DD> or unpin`);
   }
@@ -40884,11 +40894,16 @@ async function findCmd(positional, flags) {
   if (!q) throw new Error("`foldrun find <words>` — a name, a run id, or words from a run's headline");
   let hits = [];
   try {
-    ({ hits = [] } = await remoteCall(url, flags, `/v1/account/search?q=${enc(q)}`));
+    ({ hits = [] } = await remoteCall(url, flags, `/v1/team/search?q=${enc(q)}`));
   } catch (err) {
     // A platform from before FOL-518 (29 Nov 2026) answers account find at the old path; goes with FOL-520.
     if (!(err instanceof HttpError) || err.status !== 404) throw err;
-    ({ hits = [] } = await remoteCall(url, flags, `/v1/search?q=${enc(q)}`));
+    try {
+      ({ hits = [] } = await remoteCall(url, flags, `/v1/search?q=${enc(q)}`));
+    } catch (fallbackError) {
+      if (fallbackError instanceof HttpError && [404, 405].includes(fallbackError.status)) throw err;
+      throw fallbackError;
+    }
   }
   if (flags.json === true) {
     console.log(JSON.stringify(hits, null, 2));
@@ -41735,7 +41750,7 @@ async function vocabularyCmd(flags, layout, workspace) {
  */
 async function connectionsCmd(url, flags, ws) {
   if (flags.in === true) {
-    const w = await remoteCall(url, flags, "/v1/account/ways-in");
+    const w = await remoteCall(url, flags, "/v1/team/ways-in");
     const projects = (w.projects ?? []).filter((p) => ws === null || p.project === ws);
     if (ws !== null && !projects.length) {
       console.error(`  no project ${ws} that you may see`);
@@ -41770,7 +41785,7 @@ async function connectionsCmd(url, flags, ws) {
     console.log();
     return 0;
   }
-  const v = ws === null ? await remoteCall(url, flags, "/v1/account/connections") : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/connections`);
+  const v = ws === null ? await remoteCall(url, flags, "/v1/team/connections") : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/connections`);
   if (flags.json === true) {
     console.log(JSON.stringify(v, null, 2));
     return 0;
@@ -42480,16 +42495,16 @@ async function a2aCardCmd(flow, flags, layout) {
 /**
  * `foldrun usage budget [--to <ws>]` — the Spend limits page: each cap, what
  * is spent in its window (today, this week, this month) and how far that is,
- * from GET /v1/account/usage/budget. A key scoped to some workspaces sees those, and
+ * from GET /v1/team/usage/budget. A key scoped to some workspaces sees those, and
  * not the account's figure.
  */
-/** `foldrun usage members [--from D --to D --json]` — what each member spent this period (FOL-596; GET /v1/account/usage/members). */
+/** `foldrun usage members [--from D --to D --json]` — what each member spent this period (FOL-596; GET /v1/team/usage/members). */
 async function usageMembersCmd(flags) {
   const url = platformFor(flags, "usage members");
   const q = new URLSearchParams();
   if (typeof flags.from === "string") q.set("from", flags.from);
   if (typeof flags.until === "string") q.set("to", flags.until);
-  const d = await remoteCall(url, flags, `/v1/account/usage/members${q.size ? `?${q}` : ""}`);
+  const d = await remoteCall(url, flags, `/v1/team/usage/members${q.size ? `?${q}` : ""}`);
   if (flags.json === true) {
     console.log(JSON.stringify(d, null, 2));
     return 0;
@@ -42506,7 +42521,7 @@ async function usageMembersCmd(flags) {
 
 async function usageBudgetCmd(flags) {
   const url = platformFor(flags, "usage budget");
-  const d = await remoteCall(url, flags, "/v1/account/usage/budget");
+  const d = await remoteCall(url, flags, "/v1/team/usage/budget");
   const ws = typeof flags.to === "string" ? flags.to : null;
   const rows = (Array.isArray(d.workspaces) ? d.workspaces : []).filter((w) => !ws || w.workspace === ws);
   if (ws && !rows.length) throw new Error(`no project "${ws}" among the ones this credential may open`);

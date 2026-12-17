@@ -7,7 +7,7 @@
 // A turn in the cloud has its cost on the run record. A turn on this
 // computer is metered at foldrun's gateway by the key, not by the turn, so
 // its cost here is worked out: its token counts at the prices the platform
-// lists (GET /v1/account/usage/rates). That figure is marked as an estimate
+// lists (GET /v1/team/usage/rates). That figure is marked as an estimate
 // wherever it is shown.
 
 import crypto from "node:crypto";
@@ -424,7 +424,7 @@ export function overNote(/** @type {PromptCard | undefined} */ over, /** @type {
   return `over ${k} prompt tokens ${money(over.inputPerMTok)}/${money(over.outputPerMTok)}`;
 }
 
-/** The listed price of a model, from GET /v1/account/usage/rates (`catalogue.models.prices`). @returns {Price | null} */
+/** The listed price of a model, from GET /v1/team/usage/rates (`catalogue.models.prices`). @returns {Price | null} */
 export function priceOf(/** @type {any} */ rates, /** @type {string | undefined} */ model) {
   const list = rates?.catalogue?.models?.prices;
   if (!Array.isArray(list) || !model) return null;
@@ -501,7 +501,7 @@ export function sessionStats(rows, rates) {
 
 /**
  * The platform's figures for a turn's rows (6 Dec 2026, owner: "platform shows the cost it needs to be pulled from
- * platform"): each call's charge and list price, from GET /v1/account/usage/calls, added to the row of its model —
+ * platform"): each call's charge and list price, from GET /v1/team/usage/calls, added to the row of its model —
  * the same name first, then the same name without its date, or the one row when the turn had one. Only when every
  * call has ended and was priced exactly (none `open` or `estimated`), each finds its row, and the calls cover every
  * row's own count; else the rows are left as they were and keep the estimate (a call with no id — one through a
@@ -564,7 +564,7 @@ export function rowName(/** @type {CostRow} */ r) {
  * The session's rows ranked by what they cost, with totals and the one
  * biggest cause in a sentence.
  * @param {CostRow[]} rows
- * @param {any} [rates] GET /v1/account/usage/rates, when it could be read
+ * @param {any} [rates] GET /v1/team/usage/rates, when it could be read
  */
 export function explainCost(rows, rates) {
   const priced = rows.map((r) => {

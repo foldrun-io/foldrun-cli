@@ -336,7 +336,7 @@ test("source share on a platform from before the route says so", async () => {
 });
 
 test("account model use --if-version sends ifVersion; a bad value is refused before anything is sent", async () => {
-  const s = await serve({ "PUT /v1/account/model": () => ({ set: false, runsOn: "account", source: "own" }) });
+  const s = await serve({ "PUT /v1/team/model": () => ({ set: false, runsOn: "account", source: "own" }) });
   await at(s.url, "account", "model", "use", "own", "--if-version", "3");
   await at(s.url, "account", "model", "use", "foldrun", "--provider", "openai", "--if-version", "0");
   const bad = await at(s.url, "account", "model", "use", "own", "--if-version", "x");

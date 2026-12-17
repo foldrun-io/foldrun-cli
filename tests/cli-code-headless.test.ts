@@ -280,14 +280,14 @@ async function localPlatform(d: string, actor: Record<string, unknown> = {}, pro
   const s = await serve({
     ...(plan ? {
       "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro" }, allowance: { room: true } }),
-      "GET /v1/account/model": () => ({ foldrunModels: { codeTiers: { default: { id: `${plan.provider}/${plan.model}`, ...plan } } } }),
+      "GET /v1/team/model": () => ({ foldrunModels: { codeTiers: { default: { id: `${plan.provider}/${plan.model}`, ...plan } } } }),
     } : {}),
     "GET /v1/projects": () => ({ workspaces: projects.map((name) => ({ name })) }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: `---\nname: coder\nmodel: sonnet\n${effort}---\nYou code.\n`, sha256: "x" }),
     "GET /v1/me": () => signIn(s.url, actor),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       calls++;
       // The first call edits hello.txt; the second reads what the tool answered and replies with it.
@@ -453,7 +453,7 @@ test("-p on this computer: ask_person is refused with nobody to ask, and the age
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       calls++;
       if (calls === 1) return modelStream([{ type: "tool_use", id: "q1", name: "ask_person", input: { question: "Red or green?", options: ["red", "green"], answer: "green" } }]);
@@ -498,7 +498,7 @@ test("-p on this computer: a long command's whole output is kept in a private te
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       calls++;
       if (calls === 1) return modelStream([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "seq 1 10000; echo 'error TS2304: Cannot find name x'; seq 10001 20000; exit 2" } }]);
@@ -581,7 +581,7 @@ test("-p on this computer: --include-messages brings waiting messages in, settle
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     [`GET ${WS}/sessions/code-t1/messages`]: () => ({ context: "code-t1", messages: [note] }),
     [`POST ${WS}/sessions/code-t1/messages/take`]: (b) => (JSON.parse(String(b)).ids ? { taken: [{ id: "sm-1" }], hold: "lt-aaaaaaaaaaaaaaaaaaaaaaaa" } : { used: 1 }),
     [`POST ${WS}/sessions/claude-x-k3x9/messages`]: (b) => (posted.push(`claude-x-k3x9:${JSON.parse(String(b)).text}`), { ok: true, message: { id: "sm-r" } }),
@@ -615,7 +615,7 @@ test("-p on this computer: --include-messages brings waiting messages in, settle
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s2.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     [`GET ${WS}/sessions/code-t2/messages`]: () => ({ context: "code-t2", messages: [{ ...note, context: "code-t2" }] }),
     [`POST ${WS}/sessions/claude-x-k3x9/messages`]: () => (posted.push("sent"), { ok: true }),
     "POST /v1/messages": (b) => {
@@ -644,7 +644,7 @@ async function refusing(d: string, tool: string, input: unknown) {
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url, {}),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       calls++;
       if (calls % 2 === 1) return modelStream([{ type: "tool_use", id: `t${calls}`, name: tool, input }]);
@@ -706,7 +706,7 @@ test("-p on this computer: a turn stops after 25 tool steps in a row, no call af
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     // A model that never stops reading (bounded here, so a missing limit fails rather than hangs).
     "POST /v1/messages": () => {
       calls++;
@@ -762,7 +762,7 @@ test("-p: a sub-agent is not moved to the cloud for memory — a script has no o
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       const k = ++calls;
       seen.push(JSON.stringify(JSON.parse(String(b)).messages.at(-1)));

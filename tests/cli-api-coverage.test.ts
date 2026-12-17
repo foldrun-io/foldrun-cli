@@ -237,9 +237,9 @@ test("workspaces new <name> --platform posts { name, template: true } — or { n
 
 // ------------------------------------------------------------ the account
 
-test("backups requests reads GET /v1/account/backups/requests", async () => {
+test("backups requests reads GET /v1/team/backups/requests", async () => {
   const requests = [{ id: "rr-1", tenant: "t", workspace: "blog-desk", target: "yesterday 9am", backupId: null, what: "runs", note: "lost a run", by: "me@x.com", at: "2026-10-04T09:00:00Z", status: "open", notified: true }];
-  const s = await serve({ "/v1/account/backups/requests": () => ({ requests }) });
+  const s = await serve({ "/v1/team/backups/requests": () => ({ requests }) });
   const r = await at(s.url, "backups", "requests");
   const j = await at(s.url, "backups", "requests", "--json");
   s.close();

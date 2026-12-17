@@ -136,8 +136,8 @@ test("two reads at once to an older platform: each steps back, neither fails bec
   let n = 0;
   const refuse = () => failing(400, envelope("invalid_request_error", "unknown API version", { code: "unknown_api_version", known: ["2026-10-01", older] }));
   const s = await serve({
-    "/v1/account/usage": (_b, _q, h) => (h["foldrun-version"] === older ? { totals: { costUsd: 0, steps: 0 }, bySize: [] } : refuse()),
-    "/v1/account/usage/history": async (_b, _q, h) => {
+    "/v1/team/usage": (_b, _q, h) => (h["foldrun-version"] === older ? { totals: { costUsd: 0, steps: 0 }, bySize: [] } : refuse()),
+    "/v1/team/usage/history": async (_b, _q, h) => {
       // the second refusal arrives after the first has already been settled
       if (h["foldrun-version"] !== older) { n++; await new Promise((r) => setTimeout(r, 150)); return refuse(); }
       return { days: [] };
@@ -147,7 +147,7 @@ test("two reads at once to an older platform: each steps back, neither fails bec
   s.close();
   assert.doesNotMatch(r.out, /answers API versions up to|older than the CLI|no longer answers/, r.out);
   assert.equal(n, 1, "the history read was refused once");
-  assert.ok(s.seen.some((x) => x.url.startsWith("/v1/account/usage/history") && x.headers["foldrun-version"] === older), "and asked again in the older version");
+  assert.ok(s.seen.some((x) => x.url.startsWith("/v1/team/usage/history") && x.headers["foldrun-version"] === older), "and asked again in the older version");
 });
 
 const refuseUnless = (ok: string, known: string[]) => (h: Record<string, unknown>) =>
@@ -171,7 +171,7 @@ test("a retry that lands on an older platform steps back too (a 502 first, then 
 
 test("a refusal about another date (an account pin in the body) is not asked again in an older version", async () => {
   const s = await serve({
-    "PATCH /v1/account/api": () => failing(400, envelope("invalid_request_error", "unknown API version 2026-09-25", { code: "unknown_api_version", known: ["2026-10-01", API_VERSION] })),
+    "PATCH /v1/team/api": () => failing(400, envelope("invalid_request_error", "unknown API version 2026-09-25", { code: "unknown_api_version", known: ["2026-10-01", API_VERSION] })),
   });
   const r = await at(s.url, "api", "version", "pin", "2026-09-25");
   s.close();

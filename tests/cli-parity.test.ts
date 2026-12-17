@@ -319,12 +319,12 @@ test("observe --to prints where the steps' first seconds went, phase by phase", 
 
 test("usage prints what was consumed and what was charged", async () => {
   const s = await serve({
-    "/v1/account/usage": () => ({
+    "/v1/team/usage": () => ({
       tenant: "acme", totals: { runs: 12, steps: 40, inputTokens: 1000, outputTokens: 500, computeSecs: 600, modelUsd: 2, platformUsd: 1, storageBytes: 2048 },
       workspaces: [{ workspace: "blog-desk", runs: 12, modelUsd: 2, platformUsd: 1, storage: { sourceBytes: 1024, filesBytes: 0, runsBytes: 1024 } }],
       ledger: { balanceUsd: 40 }, waived: [],
     }),
-    "/v1/account/usage/history": () => ({
+    "/v1/team/usage/history": () => ({
       from: "2026-08-05T00:00:00Z", to: "2026-09-30T00:00:00Z", bucket: "week", periods: [], byFlow: [], byAgent: [],
       byWorkspace: [{ name: "blog-desk", totalUsd: 3, runs: 12, periods: [], change: 0.5 }],
       unattributedUsd: 0, totalUsd: 3, modelUsd: 2, platformUsd: 1, unsplitUsd: 0,
@@ -336,7 +336,7 @@ test("usage prints what was consumed and what was charged", async () => {
   assert.match(r.out, /12 runs · 40 steps/);
   assert.match(r.out, /blog-desk\s+12 runs\s+\$3\.00/);
   assert.match(r.out, /\+50% vs the week before/);
-  assert.equal(s.seen.find((x) => x.url === "/v1/account/usage/history")!.query.get("days"), "28");
+  assert.equal(s.seen.find((x) => x.url === "/v1/team/usage/history")!.query.get("days"), "28");
 });
 
 // ------------------------------------------------------------------ billing
@@ -508,7 +508,7 @@ test("flow hook prints the current URL with a GET and rotates nothing; --json is
 test("account export writes the file and counts what is in it; a 403 says owner only", async () => {
   let refuse = false;
   const body = JSON.stringify({ account: "acme", workspaces: [{}], members: [{}, {}], runs: [{}, {}, {}], ledger: [] });
-  const s = await serve({ "/v1/account/export": () => (refuse ? failing(403, { error: "forbidden" }) : raw(body, "application/json", { "content-disposition": 'attachment; filename="foldrun-acme-export.json"' })) });
+  const s = await serve({ "/v1/team/export": () => (refuse ? failing(403, { error: "forbidden" }) : raw(body, "application/json", { "content-disposition": 'attachment; filename="foldrun-acme-export.json"' })) });
   const file = tmpFile("export.json");
   const r = await at(s.url, "account", "export", "--file", file);
   refuse = true;

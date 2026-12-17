@@ -91,7 +91,7 @@ const coreServerTools = typeof ((await import("@foldrun/core/engine-common")) as
 const skip = !coreServerTools ? "needs a core with the engine's serverTools (FOL-304)" : !hasPty ? "needs python3's pty" : false;
 
 /** One session: two messages, with /where web typed after each. `models` answers GET /v1/models, call by call. */
-async function session(agentMd: string, models: (n: number) => unknown, files: { project?: string; account?: string } = {}) {
+async function session(agentMd: string, models: (n: number) => unknown, files: { project?: string; account?: string | null } = {}) {
   const saved: string[] = [];
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
@@ -107,9 +107,9 @@ async function session(agentMd: string, models: (n: number) => unknown, files: {
       return { ok: true };
     },
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: agentMd, sha256: `sha-${saved.length}` } : q.get("path") === "AGENTS.md" ? { content: files.project ?? "" } : { content: "" }),
-    "GET /v1/account/agents-md": () => ({ content: files.account ?? "" }),
+    "GET /v1/team/agents-md": () => files.account === null ? failing(404, { error: "no route GET /v1/team/agents-md" }) : ({ content: files.account ?? "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/account/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "GET /v1/models": () => models(++modelsCalls),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
@@ -130,6 +130,17 @@ async function session(agentMd: string, models: (n: number) => unknown, files: {
   return { t, types, asked0: () => asked[0].tools ?? [], toolsOf: (n: number) => asked[n].tools ?? [], system: (n: number) => asked[n].system, saved, send, close, stop: () => { t.child.kill(); s.close(); } };
 }
 const announces = () => raw("{}", "application/json", { "foldrun-server-tools": ANNOUNCED });
+
+test("an unavailable team policy keeps web tools off", { skip, timeout: 120_000 }, async () => {
+  const x = await session("---\nname: coder\n---\nYou code.\n", announces, { account: null });
+  try {
+    await x.send("hello", 1, await x.t.until(/\w ❯ /));
+    assert.ok(!x.toolsOf(0).some((tool: { name: string }) => ["web", "web_search", "web_fetch"].includes(tool.name)));
+    await x.close();
+  } finally {
+    x.stop();
+  }
+});
 
 test("an agent with no tools: [web] is offered search and fetch all the same: every tool the API runs is on by default (FOL-412)", { skip, timeout: 120_000 }, async () => {
   const x = await session("---\nname: coder\ntools: [write, code]\n---\nYou code.\n", announces);
@@ -170,7 +181,7 @@ test("the project's or account's AGENTS.md narrows the web for every agent: disa
 test("foldrun_extract (FOL-519, Codex): offered where fetch may go; web.actions without fetch, or disallowedTools in any form, takes it away", { skip, timeout: 240_000 }, async () => {
   const withExtract = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129` });
   const plain = "---\nname: coder\n---\nYou code.\n";
-  const cases: [string, { project?: string; account?: string }, string[]][] = [
+  const cases: [string, { project?: string; account?: string | null }, string[]][] = [
     ["nothing narrows it", {}, ["web_search", "web_fetch", "foldrun_extract"]],
     ["web.actions: [search] — no fetch, so no extract", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search"]],
     ["web.actions: [search, fetch]", { project: "---\nweb:\n  actions: [search, fetch]\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"]],
@@ -193,7 +204,7 @@ test("foldrun_extract (FOL-519, Codex): offered where fetch may go; web.actions 
 test("docs_read (FOL-303, FOL-628): the one docs tool — offered by its own name, held to foldrun's own docs where the web is off; disallowedTools naming it or its area takes it away; foldrun_extract still works", { skip, timeout: 300_000 }, async () => {
   const withDocs = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129,docs_read_20261201` });
   const plain = "---\nname: coder\n---\nYou code.\n";
-  const cases: [string, { project?: string; account?: string }, string[], string[] | undefined][] = [
+  const cases: [string, { project?: string; account?: string | null }, string[], string[] | undefined][] = [
     ["nothing narrows it", {}, ["web_search", "web_fetch", "foldrun_extract", "docs_read"], undefined],
     ["disallowedTools: [docs_read]", { project: "---\ndisallowedTools: [docs_read]\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"], undefined],
     ["disallowedTools: docs (its area, as the grant is written)", { account: "---\ndisallowedTools: docs\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"], undefined],
@@ -206,7 +217,7 @@ test("docs_read (FOL-303, FOL-628): the one docs tool — offered by its own nam
     ["code_run offered", {}, ["web_search", "web_fetch", "code_run"]],
     ["disallowedTools: [code]", { project: "---\ndisallowedTools: [code]\n---\n" }, ["web_search", "web_fetch"]],
     ["disallowedTools: [code_run]", { account: "---\ndisallowedTools: [code_run]\n---\n" }, ["web_search", "web_fetch"]],
-  ] as [string, { project?: string; account?: string }, string[]][]) {
+  ] as [string, { project?: string; account?: string | null }, string[]][]) {
     const x = await session(plain, withCode, files);
     try {
       let at = await x.t.until(/\w ❯ /);
