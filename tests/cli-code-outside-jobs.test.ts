@@ -11,7 +11,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { serve, raw, signIn } from "./fake-platform.ts";
 import { typer } from "./pty-type.ts";
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 import { hasPty } from "./pty-support.ts";
 
 function repo(): string {

@@ -185,7 +185,7 @@ Project settings has a button that sends one real message to the saved
 destination and reports what came back, including the provider's own words
 on a failure. Those words are the value: "domain not verified" and "you can
 only send to your own address" send you to two different pages, and a status
-code sends you to neither. `POST /v1/workspaces/<ws>/notify/test` is the
+code sends you to neither. `POST /v1/projects/<ws>/notify/test` is the
 same thing. A project gets 10 test sends an hour; past that the button
 says to wait.
 
@@ -282,7 +282,7 @@ manage the project) goes to the project's settings, where `notify:` is set
 and tested. From a terminal, `foldrun webhooks deliveries --to
 <ws>` (`--failed` for the ones that gave up) and `foldrun webhooks
 redeliver <id> --to <ws>`; over HTTP, `GET
-/v1/workspaces/<ws>/notify/deliveries` and `POST
+/v1/projects/<ws>/notify/deliveries` and `POST
 …/deliveries/<id>/redeliver`. A redelivery is one attempt, now, with the
 same id and body, signed afresh. The log shows a gate's approve and
 reject links as `[redacted]`: they decide without a login, and every role

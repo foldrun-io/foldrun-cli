@@ -269,7 +269,7 @@ const run = (url: string, h: string, ...args: string[]) => cli([...args, "--url"
 test("foldrun import claude:<name> --yes: reviews (dryRun), shows it, then applies with the digest reviewed", async () => {
   const { h } = home();
   const s = await serve({
-    "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md", "skills/pdf-tidy/scripts/run.sh"], digest: "d-1" }),
+    "POST /v1/projects/desk/import": (_b, q) => (q.get("dryRun") ? review() : { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md", "skills/pdf-tidy/scripts/run.sh"], digest: "d-1" }),
   });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   s.close();
@@ -332,7 +332,7 @@ test("--library sends it to the library route; --dry-run sends only the review",
 test("a blocking finding refuses it: nothing is applied", async () => {
   const { h, claude } = home();
   const s = await serve({
-    "POST /v1/workspaces/desk/import": () => review({ blocking: true, findings: [{ rule: "skill/decode-run", level: "block", file: "scripts/run.sh", line: 3, message: "decodes base64 and runs it" }] }),
+    "POST /v1/projects/desk/import": () => review({ blocking: true, findings: [{ rule: "skill/decode-run", level: "block", file: "scripts/run.sh", line: 3, message: "decodes base64 and runs it" }] }),
   });
   const r = await run(s.url, h, "import", path.join(claude, "notes"), "--to", "desk", "--yes");
   s.close();
@@ -345,7 +345,7 @@ test("a blocking finding refuses it: nothing is applied", async () => {
 test("a 422 blocked at apply lists the findings; a 409 stale says run again", async () => {
   const { h } = home();
   let answer: unknown = failing(422, { code: "blocked", findings: [{ rule: "skill/reverse-shell", level: "block", file: "x.sh", message: "opens a shell to another machine" }] });
-  const s = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : answer) });
+  const s = await serve({ "POST /v1/projects/desk/import": (_b, q) => (q.get("dryRun") ? review() : answer) });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /opens a shell to another machine/);
@@ -369,7 +369,7 @@ test("a name that is taken: refused without --overwrite; --as imports it under a
   const { h } = home();
   const taken = review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"], keep: [] } });
   const s = await serve({
-    "POST /v1/workspaces/desk/import": (_b, q) => {
+    "POST /v1/projects/desk/import": (_b, q) => {
       if (q.get("as") === "pdf-tidy-2") return q.get("dryRun") ? review({ name: "pdf-tidy-2" }) : { kind: "skill", name: "pdf-tidy-2", written: ["skills/pdf-tidy-2/SKILL.md"], digest: "d-2" };
       if (q.get("dryRun")) return taken;
       return q.get("overwrite") ? { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md"], digest: "d-1" } : failing(409, { code: "clash" });
@@ -393,14 +393,14 @@ test("a name that is taken: refused without --overwrite; --as imports it under a
   assert.equal(s.seen.at(-1)!.query.get("expect"), "d-1");
 
   // A clash the review did not see (another import since): the 409 says what to do.
-  const s2 = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : failing(409, { code: "clash" })) });
+  const s2 = await serve({ "POST /v1/projects/desk/import": (_b, q) => (q.get("dryRun") ? review() : failing(409, { code: "clash" })) });
   const clash = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   s.close();
   s2.close();
   assert.equal(clash.code, 1, clash.out);
   assert.match(clash.out, /already in project desk — --as <name> .*--overwrite/);
   // The platform's own reason, when it gives one: an overwrite is not offered where it would not settle it.
-  const s3 = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : failing(409, { code: "clash", error: "the skill folder notes already declares the name pdf-tidy" })) });
+  const s3 = await serve({ "POST /v1/projects/desk/import": (_b, q) => (q.get("dryRun") ? review() : failing(409, { code: "clash", error: "the skill folder notes already declares the name pdf-tidy" })) });
   const named = await run(s3.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   s3.close();
   assert.equal(named.code, 1, named.out);
@@ -410,7 +410,7 @@ test("a name that is taken: refused without --overwrite; --as imports it under a
 
 test("no terminal and no --yes: refused after the review; claude: alone prints the list; --json is the answer", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md"], digest: "d-1" }) });
+  const s = await serve({ "POST /v1/projects/desk/import": (_b, q) => (q.get("dryRun") ? review() : { kind: "skill", name: "pdf-tidy", written: ["skills/pdf-tidy/SKILL.md"], digest: "d-1" }) });
   const asked = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk");
   assert.notEqual(asked.code, 0);
   assert.match(asked.out, /--yes/);
@@ -438,7 +438,7 @@ test("a package .zip still imports as a package; --library on one is refused", a
   const { zip } = (await import("@foldrun/core")) as unknown as { zip: (e: Array<{ path: string; data: Buffer }>) => Buffer };
   const file = path.join(tmp, "pkg.zip");
   fs.writeFileSync(file, zip([{ path: "foldrun-package.json", data: Buffer.from("{}") }, { path: "flows/a.md", data: Buffer.from("x") }]));
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => ({ kind: "flow", name: "a", added: [], overwritten: [], unchanged: ["flows/a.md"] }) });
+  const s = await serve({ "POST /v1/projects/desk/import": () => ({ kind: "flow", name: "a", added: [], overwritten: [], unchanged: ["flows/a.md"] }) });
   const r = await run(s.url, h, "import", file, "--to", "desk", "--dry-run");
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0]!.query.get("kind"), null);
@@ -455,7 +455,7 @@ test("a package .zip still imports as a package; --library on one is refused", a
   // A skill .zip goes the skill way.
   const skillZip = path.join(tmp, "skill.zip");
   fs.writeFileSync(skillZip, zip([{ path: "notes/SKILL.md", data: Buffer.from("---\nname: notes\n---\n") }]));
-  const s2 = await serve({ "POST /v1/workspaces/desk/import": () => review({ name: "notes", source: "plain" }) });
+  const s2 = await serve({ "POST /v1/projects/desk/import": () => review({ name: "notes", source: "plain" }) });
   const r2 = await run(s2.url, h, "import", skillZip, "--to", "desk", "--dry-run");
   s2.close();
   assert.equal(r2.code, 0, r2.out);
@@ -499,7 +499,7 @@ test("codex:<name> takes the first real skill folder of that name, as the list d
 
 test("an answer that is no skill review is refused before anything is shown or applied; the platform's refusal is said and nothing asked", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => ({ kind: "flow", added: [], overwritten: [], unchanged: [] }) });
+  const s = await serve({ "POST /v1/projects/desk/import": () => ({ kind: "flow", added: [], overwritten: [], unchanged: [] }) });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   s.close();
   assert.equal(r.code, 1, r.out);
@@ -510,7 +510,7 @@ test("an answer that is no skill review is refused before anything is shown or a
   for (const gone of ["blocking", "installable"]) {
     const partial = review();
     delete (partial as Record<string, unknown>)[gone];
-    const s3 = await serve({ "POST /v1/workspaces/desk/import": () => partial });
+    const s3 = await serve({ "POST /v1/projects/desk/import": () => partial });
     const r3 = await run(s3.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
     s3.close();
     assert.equal(r3.code, 1, r3.out);
@@ -518,7 +518,7 @@ test("an answer that is no skill review is refused before anything is shown or a
     assert.equal(s3.seen.length, 1);
   }
 
-  const s2 = await serve({ "POST /v1/workspaces/desk/import": () => review({ installable: false, refusal: "another skill is already called pdf-tidy — import under a new name (as)" }) });
+  const s2 = await serve({ "POST /v1/projects/desk/import": () => review({ installable: false, refusal: "another skill is already called pdf-tidy — import under a new name (as)" }) });
   const r2 = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   s2.close();
   assert.equal(r2.code, 1, r2.out);
@@ -526,7 +526,7 @@ test("an answer that is no skill review is refused before anything is shown or a
   assert.equal(s2.seen.length, 1, "nothing applied");
 
   // An install answer that cannot be read is not reported as installed.
-  const s3 = await serve({ "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review() : { ok: true }) });
+  const s3 = await serve({ "POST /v1/projects/desk/import": (_b, q) => (q.get("dryRun") ? review() : { ok: true }) });
   const r3 = await run(s3.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes");
   s3.close();
   assert.equal(r3.code, 1, r3.out);
@@ -536,14 +536,14 @@ test("an answer that is no skill review is refused before anything is shown or a
 
 test("an overwrite shows the files it keeps; a refusal exits 1 with --json --dry-run as without", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"], keep: ["skills/pdf-tidy/old.sh"] } }) });
+  const s = await serve({ "POST /v1/projects/desk/import": () => review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"], keep: ["skills/pdf-tidy/old.sh"] } }) });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--dry-run");
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /kept \(1\)[\s\S]*skills\/pdf-tidy\/old\.sh/);
   assert.match(r.out, /replaced \(1\)[\s\S]*~ skills\/pdf-tidy\/SKILL\.md/);
   s.close();
   const no = review({ installable: false, refusal: "skills/pdf-tidy/x.bin is already there and would be kept, but cannot be reviewed — remove it, or import under a new name (as)" });
-  const s2 = await serve({ "POST /v1/workspaces/desk/import": () => no });
+  const s2 = await serve({ "POST /v1/projects/desk/import": () => no });
   const plain = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--dry-run");
   const json = await run(s2.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--dry-run", "--json");
   s2.close();
@@ -554,7 +554,7 @@ test("an overwrite shows the files it keeps; a refusal exits 1 with --json --dry
 
 test("--as with no name is refused before anything is sent; an overwrite review with no plan digest is no review", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ planDigest: undefined }) });
+  const s = await serve({ "POST /v1/projects/desk/import": () => review({ planDigest: undefined }) });
   const noName = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--as");
   assert.notEqual(noName.code, 0);
   assert.match(noName.out, /--as needs the name/);
@@ -568,7 +568,7 @@ test("--as with no name is refused before anything is sent; an overwrite review 
 
 test("the review's names and paths are shown one to a line: a newline or a direction mark in one is a ?", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ findings: [{ rule: "skill/network", level: "confirm", file: "a\nb.sh", message: "calls\u202ehost" }], files: [{ path: "x\ny.md", bytes: 1 }], plan: { add: [], overwrite: ["SKILL.md"], keep: ["old\nfake.md"] } }) });
+  const s = await serve({ "POST /v1/projects/desk/import": () => review({ findings: [{ rule: "skill/network", level: "confirm", file: "a\nb.sh", message: "calls\u202ehost" }], files: [{ path: "x\ny.md", bytes: 1 }], plan: { add: [], overwrite: ["SKILL.md"], keep: ["old\nfake.md"] } }) });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run", "--overwrite");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -579,7 +579,7 @@ test("the review's names and paths are shown one to a line: a newline or a direc
 
 test("a blocking finding the platform explains says its reason and remedy", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ blocking: true, installable: false, refusal: "old.sh, which an overwrite keeps, cannot be reviewed — import under a new name (as)", findings: [{ rule: "skill/decode-run", level: "block", file: "old.sh", message: "decodes and runs" }] }) });
+  const s = await serve({ "POST /v1/projects/desk/import": () => review({ blocking: true, installable: false, refusal: "old.sh, which an overwrite keeps, cannot be reviewed — import under a new name (as)", findings: [{ rule: "skill/decode-run", level: "block", file: "old.sh", message: "decodes and runs" }] }) });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--overwrite", "--yes");
   s.close();
   assert.equal(r.code, 1, r.out);
@@ -614,7 +614,7 @@ test("an .env file left out is said, on stderr with --json; an archive holding o
   // One whose list of files cannot be read is not sent unseen.
   await assert.rejects(skillBytes({ kind: "archive", bytes: Buffer.from("not a zip at all") }), /list of files cannot be read/);
   fs.writeFileSync(path.join(claude, "pdf-tidy", ".env"), "API_KEY=x\n");
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => review() });
+  const s = await serve({ "POST /v1/projects/desk/import": () => review() });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
   const j = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run", "--json");
   s.close();
@@ -626,7 +626,7 @@ test("an .env file left out is said, on stderr with --json; an archive holding o
 test("every finding that needs an OK is shown, however many", async () => {
   const { h } = home();
   const many = Array.from({ length: 40 }, (_, i) => ({ rule: "skill/network", level: "confirm", file: "a.sh", line: i + 1, message: `calls host-${i}.example.com` }));
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ findings: many }) });
+  const s = await serve({ "POST /v1/projects/desk/import": () => review({ findings: many }) });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -708,7 +708,7 @@ test("an archive is sent rebuilt from the files the skill reader takes out of it
 test("an overwrite review that does not say which files it keeps is not confirmed: nothing is applied (Codex)", async () => {
   const { h } = home();
   const s = await serve({
-    "POST /v1/workspaces/desk/import": (_b, q) => (q.get("dryRun") ? review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"] } }) : { kind: "skill", name: "pdf-tidy", written: [], digest: "d-1" }),
+    "POST /v1/projects/desk/import": (_b, q) => (q.get("dryRun") ? review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"] } }) : { kind: "skill", name: "pdf-tidy", written: [], digest: "d-1" }),
   });
   const r = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--yes", "--overwrite");
   s.close();
@@ -738,7 +738,7 @@ test("a package is sent rebuilt from the files its list names: bytes it no longe
 
 test("a dry run that would replace files without --overwrite fails as the install would, in both formats (Codex)", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/workspaces/desk/import": () => review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"], keep: [] } }) });
+  const s = await serve({ "POST /v1/projects/desk/import": () => review({ plan: { add: [], overwrite: ["skills/pdf-tidy/SKILL.md"], keep: [] } }) });
   const plain = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
   const json = await run(s.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run", "--json");
   s.close();
@@ -773,7 +773,7 @@ test("only text-only skill imports can step back, for both review and apply", as
   const archive = path.join(h, "pdf-tidy.skill");
   const folder = path.join(claude, "pdf-tidy");
   const refuse = () => failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] });
-  const route = "POST /v1/workspaces/desk/import";
+  const route = "POST /v1/projects/desk/import";
   const legacy = await serve({ [route]: (_b, _q, headers) => headers["foldrun-version"] === "2026-12-16" ? review() : refuse() });
   try {
     const r = await run(legacy.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");

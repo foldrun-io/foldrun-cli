@@ -465,7 +465,7 @@ reused answer as **Reused**, with the run it came from.
 - **A loop that winds back runs the agent again**: a loop asks again by design.
 - **To run everything fresh**, start the run with `fresh` (`foldrun run
   <flow> --fresh`, the run dialog's **Run fresh**, or `"fresh": true` on `POST
-  /v1/workspaces/<ws>/flows/<flow>/run`). Its answers are kept for the next run.
+  /v1/projects/<ws>/flows/<flow>/run`). Its answers are kept for the next run.
 
 ### Verification is where arithmetic goes
 
@@ -582,7 +582,7 @@ editors, see [Frontmatter in your editor](checks.md#frontmatter-in-your-editor).
 | `approvers` | who may decide this flow's gates — addresses, or `admins` |
 | `approve_within` | how long a gate waits before the run is rejected |
 | `live` | `true` to make this flow's runs real where the platform would otherwise make them [test runs](runs#test-runs): as an eval's subject. Only ever an opt-out of the safe default |
-| `a2a` | serve this flow to outside agents over A2A 1.0 — `{ publish: true, name?, description?, examples?, public_card?, input?, accept_risk? }`: the agent card's name, description and example requests (else the flow's own), `public_card: true` to let the card be read without a key, `input` a JSON Schema the request's data part must match, and `accept_risk` the agents an admin accepts holding a secret while they can run code (without it such a flow is not published — [A2A](a2a#secret-and-code-accept_risk)). A caller still needs an A2A key that names the flow; a block `foldrun check` cannot read publishes nothing. Changing it needs `workspace:manage`. See [A2A](a2a) |
+| `a2a` | serve this flow to outside agents over A2A 1.0 — `{ publish: true, name?, description?, examples?, public_card?, input?, accept_risk? }`: the agent card's name, description and example requests (else the flow's own), `public_card: true` to let the card be read without a key, `input` a JSON Schema the request's data part must match, and `accept_risk` the agents an admin accepts holding a secret while they can run code (without it such a flow is not published — [A2A](a2a#secret-and-code-accept_risk)). A caller still needs an A2A key that names the flow; a block `foldrun check` cannot read publishes nothing. Changing it needs `project:manage`. See [A2A](a2a) |
 
 Every duration here is written the way `wait:` is — `45s`, `10m`, `2h`, `3d`,
 or bare seconds — and capped at thirty days. A duration under a second

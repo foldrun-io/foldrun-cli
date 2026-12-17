@@ -41,9 +41,9 @@ test("customers: ls shows limits (marking a changed one) and blocks; block, unbl
 
 test("--customer names the run's customer on agent run and invoke; runs --customer lists only its runs", async () => {
   const s = await serve({
-    "POST /v1/workspaces/rank-desk/agents/tracker/run": () => ({ ok: true, runId: "run-1", test: false, customer: "c-1" }),
-    "POST /v1/workspaces/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-2", steps: 1, test: false }),
-    "GET /v1/workspaces/rank-desk/runs": () => ({
+    "POST /v1/projects/rank-desk/agents/tracker/run": () => ({ ok: true, runId: "run-1", test: false, customer: "c-1" }),
+    "POST /v1/projects/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-2", steps: 1, test: false }),
+    "GET /v1/projects/rank-desk/runs": () => ({
       runs: [
         { id: "run-a", flow: "adhoc:tracker", status: "completed", startedAt: "2026-11-11T01:00:00.000Z", finishedAt: "2026-11-11T01:01:00.000Z", summary: "for c-1", customer: "c-1", steps: [] },
         { id: "run-b", flow: "adhoc:tracker", status: "completed", startedAt: "2026-11-11T00:00:00.000Z", finishedAt: "2026-11-11T00:01:00.000Z", summary: "for someone else", customer: "c-2", steps: [] },

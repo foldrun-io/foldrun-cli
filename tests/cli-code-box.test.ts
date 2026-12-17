@@ -69,7 +69,7 @@ test("planField: the name and the window nearest its limit; null when the platfo
 
 // ------------------------------------------------------------------ on a terminal
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 
 function repo(): string {

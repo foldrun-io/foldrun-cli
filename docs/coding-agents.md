@@ -70,13 +70,13 @@ too, with the same key:
 ```sh
 api() { p=$1; shift; curl -sS -H "authorization: Bearer $FOLDRUN_TOKEN" "$FOLDRUN_URL/v1/$p" "$@"; }
 
-api workspaces/$WS/runs                       # recent runs, newest first
-api workspaces/$WS/runs/<id>                  # the full trail of one
-api workspaces/$WS/runs/<id>/stream           # follow a live one (SSE)
-api workspaces/$WS/flows/<flow>/run -X POST   # start one
+api projects/$WS/runs                       # recent runs, newest first
+api projects/$WS/runs/<id>                  # the full trail of one
+api projects/$WS/runs/<id>/stream           # follow a live one (SSE)
+api projects/$WS/flows/<flow>/run -X POST   # start one
 ```
 
-| Route (`/v1/workspaces/<ws>` unless noted) | Methods | For |
+| Route (`/v1/projects/<ws>` unless noted) | Methods | For |
 |---|---|---|
 | `/` | GET DELETE PATCH | the project itself |
 | `/deploy` | POST | what `foldrun deploy` calls |

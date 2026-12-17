@@ -28,7 +28,7 @@ const run = {
 };
 
 test("report prints a failed step's kind and each failed try's", async () => {
-  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/workspaces/blog-desk/runs/run-why": () => run });
+  const s = await serve({ "/v1/projects": () => WORKSPACES, "/v1/projects/blog-desk/runs/run-why": () => run });
   const r = await at(s.url, "report", "run-why", "--to", "blog-desk");
   const j = await at(s.url, "report", "run-why", "--to", "blog-desk", "--json");
   s.close();
@@ -56,7 +56,7 @@ test("the failed step's red line is its own reason, not an earlier try's error (
       tries: [{ n: 1, status: "failed", costUsd: 1, tokens: null, computeSecs: 5, startedAt: "a", finishedAt: "b", error: "the model stream ended early", failure: failure("model", "The model's process failed.") }],
     }],
   };
-  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/workspaces/blog-desk/runs/run-budget": () => budget });
+  const s = await serve({ "/v1/projects": () => WORKSPACES, "/v1/projects/blog-desk/runs/run-budget": () => budget });
   const r = await at(s.url, "report", "run-budget", "--to", "blog-desk");
   s.close();
   assert.match(r.out, /over budget: the run spent its \$1\.00/);

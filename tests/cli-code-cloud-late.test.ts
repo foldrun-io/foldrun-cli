@@ -98,8 +98,8 @@ test("a job on the fake platform: listed while it runs, kept when it finishes af
   let release: () => void = () => {};
   const gate = new Promise<void>((r) => (release = r));
   const p = await serve({
-    "POST /v1/workspaces/desk/agents/coder/run": () => ({ ok: true, runId: "run-late" }),
-    "GET /v1/workspaces/desk/runs/run-late": async (_b, q) => {
+    "POST /v1/projects/desk/agents/coder/run": () => ({ ok: true, runId: "run-late" }),
+    "GET /v1/projects/desk/runs/run-late": async (_b, q) => {
       if (q.get("wait")) await gate;
       return { id: "run-late", status: "completed", steps: [{ result: "Report: the task is done." }] };
     },

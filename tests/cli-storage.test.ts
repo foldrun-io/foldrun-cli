@@ -30,7 +30,7 @@ const downloads: Record<string, Buffer> = {
 
 function storage() {
   return {
-    "/v1/workspaces/rank-desk/storage": () => listing,
+    "/v1/projects/rank-desk/storage": () => listing,
   };
 }
 
@@ -65,7 +65,7 @@ test("ls with no verb at all is still ls, and a prefix narrows it", async () => 
 });
 
 test("an empty store says so rather than printing a header over nothing", async () => {
-  const s = await serve({ "/v1/workspaces/rank-desk/storage": () => ({ files: [], driver: "fs", used: 0 }) });
+  const s = await serve({ "/v1/projects/rank-desk/storage": () => ({ files: [], driver: "fs", used: 0 }) });
   const r = await at(s.url, "storage", "ls", "--to", "rank-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -170,7 +170,7 @@ test("an unknown verb names the verbs there are", async () => {
 
 test("ls marks a file a run saved holding a secret, naming the secret and what it means (FOL-808)", async () => {
   const marked = { path: "debug.txt", sha: "d".repeat(64), size: 9, mime: "text/plain", updatedAt: "2026-12-15T01:00:00.000Z", by: "run:run-x", secret: "it holds the secret CRM_TOKEN" };
-  const s = await serve({ "/v1/workspaces/rank-desk/storage": () => ({ ...listing, files: [...files, marked] }) });
+  const s = await serve({ "/v1/projects/rank-desk/storage": () => ({ ...listing, files: [...files, marked] }) });
   const r = await at(s.url, "storage", "ls", "--to", "rank-desk");
   s.close();
   assert.equal(r.code, 0, r.out);

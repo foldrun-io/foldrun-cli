@@ -16,7 +16,7 @@ import crypto from "node:crypto";
 import { serve, raw, signIn } from "./fake-platform.ts";
 import { typer } from "./pty-type.ts";
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 const PROBE = path.join(import.meta.dirname, "fixtures", "weight-probe.mjs");
 import { hasPty, ptySkipReason } from "./pty-support.ts";

@@ -42,7 +42,7 @@ my-account/
 ```
 
 That is the shape the platform keeps, so the folder you edit is the folder that
-runs. `--workspace <name>` names the first project (default `main`) and
+runs. `--project <name>` names the first project (default `main`) and
 `foldrun new <name>` adds another. `foldrun init --flat` makes the older
 single-folder shape instead, and every command still reads it.
 

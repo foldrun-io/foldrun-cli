@@ -208,6 +208,15 @@ process.removeAllListeners("warning");
 process.on("warning", () => {});
 
 const [, , command, ...rest] = process.argv;
+if (rest.some((arg) => arg === "--workspace" || arg.startsWith("--workspace="))) {
+  console.error("unknown flag --workspace (use --project)");
+  await exitDrained(1);
+}
+
+if (rest.some((arg) => arg.startsWith("--project="))) {
+  console.error("write --project <value> with a space");
+  await exitDrained(1);
+}
 
 // CloudAgent's words on everything a command prints that is koder's own (src/brand-words.mjs): help,
 // errors, sign-in, doctor, update notices, a verb's own lines. Not a command whose output is data, a
@@ -337,7 +346,7 @@ const HELP = `foldrun — agents are just folders
   foldrun agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   foldrun agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   foldrun agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   foldrun flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   foldrun flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -359,7 +368,7 @@ const HELP = `foldrun — agents are just folders
   foldrun flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   foldrun flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   foldrun assistant ["<message>"]  the dashboard's assistant (also: foldrun ai): answers from the foldrun docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  foldrun assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  foldrun assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   foldrun tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   foldrun hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   foldrun hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -399,9 +408,9 @@ const HELP = `foldrun — agents are just folders
   foldrun report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   foldrun approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   foldrun insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  foldrun inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  foldrun inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   foldrun inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  foldrun inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  foldrun inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   foldrun mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: \`claude mcp add foldrun -- foldrun mcp\` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   foldrun mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   foldrun mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -442,7 +451,7 @@ const HELP = `foldrun — agents are just folders
   foldrun docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   foldrun triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   foldrun storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  foldrun storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  foldrun storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   foldrun storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   foldrun runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   foldrun billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -588,7 +597,7 @@ Signing in
   foldrun --help            everything; \`foldrun <command> --help\`, \`-h\` or \`foldrun help <command>\` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -635,7 +644,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -945,19 +954,19 @@ function helpFor(which) {
 const ACCOUNT_WIDE = new Set(["deploy", "pull", "status", "workspaces", "new"]);
 
 // `init` and `check` take a directory; `run` and `eval` take the name of a
-// thing to run, so a directory there would be ambiguous — use --workspace.
+// thing to run, so a directory there would be ambiguous — use --project.
 const takesDir = command === "init" || command === "check" || command === "extract";
 // For `init` the flag names the first WORKSPACE, not a directory — the
 // directory it makes is the account. A value that looks like a path is still
-// read as one, so `foldrun init --workspace ./desk` keeps working.
+// read as one, so `foldrun init --project ./desk` keeps working.
 const flagIsName =
   command === "init" &&
-  typeof flags.workspace === "string" &&
-  !flags.workspace.includes(path.sep) &&
-  !flags.workspace.includes("/") &&
-  !fs.existsSync(flags.workspace);
+  typeof flags.project === "string" &&
+  !flags.project.includes(path.sep) &&
+  !flags.project.includes("/") &&
+  !fs.existsSync(flags.project);
 const here = path.resolve(
-  (flagIsName ? undefined : flags.workspace) ?? (takesDir ? positional.shift() ?? "." : "."),
+  (flagIsName ? undefined : flags.project) ?? (takesDir ? positional.shift() ?? "." : "."),
 );
 
 // Which shape is this? One helper in the core answers, so `check`, `deploy`,
@@ -965,8 +974,8 @@ const here = path.resolve(
 const { detectLayout, installationDataRoot } = await import("@foldrun/core/layout");
 const layout = detectLayout(here);
 const byName =
-  typeof flags.workspace === "string" && layout.workspacesDir && layout.workspaces.includes(flags.workspace)
-    ? path.join(layout.workspacesDir, flags.workspace)
+  typeof flags.project === "string" && layout.workspacesDir && layout.workspaces.includes(flags.project)
+    ? path.join(layout.workspacesDir, flags.project)
     : null;
 
 /**
@@ -977,7 +986,7 @@ const byName =
  * by name, rather than picking.
  */
 function pinned() {
-  // `--workspace blog-desk` inside an account names one of its workspaces, not
+  // `--project blog-desk` inside an account names one of its workspaces, not
   // a directory relative to here. Only when it IS one of them, so a path that
   // happens to look like a name still resolves as a path.
   if (byName) return byName;
@@ -1010,7 +1019,7 @@ process.env.FOLDRUN_ACCOUNT ??= layout.accountRoot;
 //
 // A workspace that belongs to an INSTALLATION is a third case: it sits at
 // `<data>/<tenant>/workspaces/<name>`, and its secrets belong to the tenant,
-// two levels up — so pointing --workspace at one and defaulting to `.foldrun/`
+// two levels up — so pointing --project at one and defaulting to `.foldrun/`
 // opened an empty store beside it. Every declared secret came back missing,
 // and the error told you to add secrets that were already there. The shape
 // alone cannot tell an installation from an account folder (they are the same

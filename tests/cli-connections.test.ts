@@ -16,17 +16,17 @@ const project = {
 const ways = {
   api: "https://api.example.test/v1", openapi: "https://api.example.test/v1/openapi.json", mcp: "https://api.example.test/v1/mcp",
   projects: [
-    { project: "desk", socket: "wss://api.example.test/v1/workspaces/desk/socket", webhooks: ["hook"], email: [], a2a: [{ flow: "triage", card: "https://dash.example.test/a2a/a2a_example", published: false }] },
-    { project: "ops", socket: "wss://api.example.test/v1/workspaces/ops/socket", webhooks: [], email: ["inbox"], a2a: [] },
+    { project: "desk", socket: "wss://api.example.test/v1/projects/desk/socket", webhooks: ["hook"], email: [], a2a: [{ flow: "triage", card: "https://dash.example.test/a2a/a2a_example", published: false }] },
+    { project: "ops", socket: "wss://api.example.test/v1/projects/ops/socket", webhooks: [], email: ["inbox"], a2a: [] },
   ],
 };
 
 test("workspace connections: one GET, each door with what it reaches and who uses it", async () => {
-  const s = await serve({ "/v1/workspaces/desk/connections": () => project });
+  const s = await serve({ "/v1/projects/desk/connections": () => project });
   const r = await at(s.url, "workspace", "connections", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/workspaces/desk/connections"]);
+  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/projects/desk/connections"]);
   assert.match(r.out, /Remote agents \(1\)/);
   assert.match(r.out, /checker\s+https:\/\/agents\.example\.com\/\.well-known\/agent-card\.json\s+secret CHECKER_KEY/);
   assert.match(r.out, /docs\s+http\s+https:\/\/mcp\.example\.com\/mcp\s+sends credentials\s+·\s+no agent yet/);
@@ -56,7 +56,7 @@ test("--in against a platform from before S1 (names only): every project for the
   assert.match(all.out, /a2a\s+triage\s+\S+\s+not published/);
   assert.match(one.out, /email\s+inbox/);
   // Each project's own run socket, against a platform from before S1 too.
-  assert.match(one.out, /socket\s+wss:\/\/api\.example\.test\/v1\/workspaces\/ops\/socket/);
+  assert.match(one.out, /socket\s+wss:\/\/api\.example\.test\/v1\/projects\/ops\/socket/);
   assert.doesNotMatch(one.out, /desk/);
 });
 
@@ -72,7 +72,7 @@ test("workspace connections --in for a project not in the answer is an error", a
 // endpoints with the checks at each door; never a token.
 const waysS1 = {
   ...ways,
-  socket: "wss://api.example.test/v1/workspaces/<project>/socket",
+  socket: "wss://api.example.test/v1/projects/<project>/socket",
   messages: "https://api.example.test/v1/messages",
   projects: [{
     ...ways.projects[0],
@@ -89,7 +89,7 @@ test("--in: API endpoints, then each project's flow endpoints with their checks"
   const r = await at(s.url, "account", "connections", "--in");
   s.close();
   assert.match(r.out, /API endpoints/);
-  assert.match(r.out, /run socket\s+wss:\/\/api\.example\.test\/v1\/workspaces\/<project>\/socket/);
+  assert.match(r.out, /run socket\s+wss:\/\/api\.example\.test\/v1\/projects\/<project>\/socket/);
   assert.match(r.out, /model API\s+https:\/\/api\.example\.test\/v1\/messages\s+\(one model call, never an agent run\)/);
   assert.match(r.out, /desk\s+flow endpoints/);
   assert.match(r.out, /webhook\s+hook\s+https:\/\/api\.example\.test\/v1\/inbound\/webhook_example\s+signature github · filter · hook check-sender · start hook office-hours/);
@@ -100,7 +100,7 @@ test("--in: API endpoints, then each project's flow endpoints with their checks"
 });
 
 test("Out lists MCP servers, then Remote agents, then APIs & services, as the dashboard does", async () => {
-  const s = await serve({ "/v1/workspaces/desk/connections": () => project });
+  const s = await serve({ "/v1/projects/desk/connections": () => project });
   const r = await at(s.url, "workspace", "connections", "--to", "desk");
   s.close();
   assert.ok(r.out.indexOf("MCP servers") < r.out.indexOf("Remote agents") && r.out.indexOf("Remote agents") < r.out.indexOf("APIs & services"), r.out);

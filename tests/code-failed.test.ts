@@ -121,7 +121,7 @@ test("on a terminal: a chain whose last part fails silently shows ✗ exit 1 on 
   execFileSync("git", ["-C", d, "init", "-q"]);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   let calls = 0;
-  const WS = "/v1/workspaces/desk";
+  const WS = "/v1/projects/desk";
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),

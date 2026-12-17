@@ -14,7 +14,7 @@
 //   shared publish [dir]   that folder as the next revision — only on the revision it was pulled at
 //   shared stop [<turn>]   stop the running turn (its starter, or an admin); with a turn id, take back that waiting turn
 //
-// Everything goes through the platform (GET/POST /v1/workspaces/<p>/shared-agent…); nothing here is billed but the
+// Everything goes through the platform (GET/POST /v1/projects/<p>/shared-agent…); nothing here is billed but the
 // turns themselves, which the project's account pays, as any cloud turn.
 
 import fs from "node:fs";
@@ -515,7 +515,7 @@ export function turnLines(t, c, plainText) {
  */
 export async function sharedCmd(args, flags, d) {
   const { url, ws, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText } = d;
-  const base = `/v1/workspaces/${encodeURIComponent(ws)}/shared-agent`;
+  const base = `/v1/projects/${encodeURIComponent(ws)}/shared-agent`;
   // Every line that names the session names its team too when it is known (FOL-689): `acme/desk`, not `desk`.
   const label = typeof d.team === "string" && d.team ? `${d.team}/${ws}` : ws;
   const verb = args[0] ?? "show";

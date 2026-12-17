@@ -115,7 +115,7 @@ test("approvals says so plainly when nothing is waiting", async () => {
 test("approvals names the workspace, the step, the question and what it previews", async () => {
   const s = await serve({
     "/v1/approvals": () => ({ approvals: [gate] }),
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
   });
   const r = await at(s.url, "approvals");
   s.close();
@@ -133,7 +133,7 @@ test("approvals --to keeps one workspace's gates", async () => {
   const other = { ...gate, workspace: "rank-desk", runId: "run-bbb" };
   const s = await serve({
     "/v1/approvals": () => ({ approvals: [gate, other] }),
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
   });
   const r = await at(s.url, "approvals", "--to", "blog-desk");
   s.close();
@@ -170,9 +170,9 @@ test("approvals lists a call a hook holds as an approval, with the gate id to de
 
 test("approve --gate: refused on a pipe without --yes; with --yes it posts the gate id alone", async () => {
   const routes = {
-    "/v1/workspaces": () => WORKSPACES,
+    "/v1/projects": () => WORKSPACES,
     "/v1/approvals": () => ({ approvals: [], questions: [held] }),
-    "POST /v1/workspaces/blog-desk/runs/run-live/approve": () => ({ ok: true, decision: "approve", gate: "q_held1", steps: [0] }),
+    "POST /v1/projects/blog-desk/runs/run-live/approve": () => ({ ok: true, decision: "approve", gate: "q_held1", steps: [0] }),
   };
   const s1 = await serve(routes);
   const no = await at(s1.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1");
@@ -191,9 +191,9 @@ test("approve --gate: refused on a pipe without --yes; with --yes it posts the g
 
 test("reject --gate sends the note as the reason and needs no confirmation; an unknown gate posts nothing", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
+    "/v1/projects": () => WORKSPACES,
     "/v1/approvals": () => ({ approvals: [], questions: [held] }),
-    "POST /v1/workspaces/blog-desk/runs/run-live/approve": () => ({ ok: true, decision: "reject", gate: "q_held1", steps: [0] }),
+    "POST /v1/projects/blog-desk/runs/run-live/approve": () => ({ ok: true, decision: "reject", gate: "q_held1", steps: [0] }),
   });
   const r = await at(s.url, "reject", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--note", "not on a Friday");
   const bad = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_nope", "--yes");
@@ -219,9 +219,9 @@ test("a held call is shown exactly: spaces kept, control characters escaped, not
 test("answer refuses a held call by its id, and never picks one on its own", async () => {
   const plain = { ...held, id: "q_plain", question: "Which list?", approval: undefined };
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
+    "/v1/projects": () => WORKSPACES,
     "/v1/approvals": () => ({ approvals: [], questions: [held, plain] }),
-    "POST /v1/workspaces/blog-desk/runs/run-live/answer": () => ({ ok: true, answer: "the second" }),
+    "POST /v1/projects/blog-desk/runs/run-live/answer": () => ({ ok: true, answer: "the second" }),
   });
   const named = await at(s.url, "answer", "run-live", "--question", "q_held1", "yes", "--to", "blog-desk");
   const auto = await at(s.url, "answer", "run-live", "the second", "--to", "blog-desk");
@@ -235,7 +235,7 @@ test("answer refuses a held call by its id, and never picks one on its own", asy
 });
 
 test("--gate with --at is refused before anything is posted", async () => {
-  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/approvals": () => ({ approvals: [], questions: [held] }) });
+  const s = await serve({ "/v1/projects": () => WORKSPACES, "/v1/approvals": () => ({ approvals: [], questions: [held] }) });
   const r = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--at", "2", "--yes");
   s.close();
   assert.notEqual(r.code, 0);
@@ -247,8 +247,8 @@ test("--gate with --at is refused before anything is posted", async () => {
 
 test("approve without --yes on a pipe refuses, and posts nothing", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
   });
   const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk");
   s.close();
@@ -259,9 +259,9 @@ test("approve without --yes on a pipe refuses, and posts nothing", async () => {
 
 test("approve --yes posts the decision, and says what it is about to release first", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
-    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [2] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/projects/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [2] }),
   });
   const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--note", "skip the Sydney batch");
   s.close();
@@ -276,9 +276,9 @@ test("approve --yes posts the decision, and says what it is about to release fir
 
 test("reject sends the note as the reason too, and needs no confirmation", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
-    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "reject", steps: [2] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/projects/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "reject", steps: [2] }),
   });
   const r = await at(s.url, "reject", "run-aaa", "--to", "blog-desk", "--note", "the draft names a price");
   s.close();
@@ -290,9 +290,9 @@ test("reject sends the note as the reason too, and needs no confirmation", async
 
 test("--at decides one gate, by the number the report prints", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
-    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [2] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/projects/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [2] }),
   });
   const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--at", "3");
   s.close();
@@ -302,8 +302,8 @@ test("--at decides one gate, by the number the report prints", async () => {
 
 test("a step that is not waiting is refused, with the ones that are", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
   });
   const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--at", "1");
   s.close();
@@ -325,9 +325,9 @@ const eventRun = {
 
 test("approve --payload releases the wait: event step with the body, JSON as JSON", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-evt": () => eventRun,
-    "POST /v1/workspaces/blog-desk/runs/run-evt/approve": () => ({ ok: true, decision: "approve", steps: [1] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-evt": () => eventRun,
+    "POST /v1/projects/blog-desk/runs/run-evt/approve": () => ({ ok: true, decision: "approve", steps: [1] }),
   });
   const r = await at(s.url, "approve", "run-evt", "--to", "blog-desk", "--yes", "--payload", '{"brief":"spring sale"}');
   s.close();
@@ -339,9 +339,9 @@ test("approve --payload @file sends the file; plain text stays text", async () =
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-payload-")), "brief.txt");
   fs.writeFileSync(file, "the spring sale brief");
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-evt": () => eventRun,
-    "POST /v1/workspaces/blog-desk/runs/run-evt/approve": () => ({ ok: true, decision: "approve", steps: [1] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-evt": () => eventRun,
+    "POST /v1/projects/blog-desk/runs/run-evt/approve": () => ({ ok: true, decision: "approve", steps: [1] }),
   });
   const r = await at(s.url, "approve", "run-evt", "--to", "blog-desk", "--yes", "--payload", `@${file}`);
   s.close();
@@ -351,8 +351,8 @@ test("approve --payload @file sends the file; plain text stays text", async () =
 
 test("approve --payload on a run with no wait: event step is refused, nothing posted", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
   });
   const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--payload", "hi");
   s.close();
@@ -363,8 +363,8 @@ test("approve --payload on a run with no wait: event step is refused, nothing po
 
 test("reject --payload is refused before anything is sent", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-evt": () => eventRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-evt": () => eventRun,
   });
   const r = await at(s.url, "reject", "run-evt", "--to", "blog-desk", "--payload", "hi");
   s.close();
@@ -375,8 +375,8 @@ test("reject --payload is refused before anything is sent", async () => {
 
 test("a finished run has no gate, and says so instead of approving", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-ok": () => completedRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-ok": () => completedRun,
   });
   const r = await at(s.url, "approve", "run-ok", "--to", "blog-desk", "--yes");
   s.close();
@@ -387,8 +387,8 @@ test("a finished run has no gate, and says so instead of approving", async () =>
 
 test("without --to the run's workspace is found, and a run in none of them says which door was tried", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/rank-desk/runs/run-ok": () => completedRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/rank-desk/runs/run-ok": () => completedRun,
   });
   const found = await at(s.url, "report", "run-ok");
   assert.equal(found.code, 0, found.out);
@@ -404,9 +404,9 @@ test("without --to the run's workspace is found, and a run in none of them says 
 
 test("runs merges every workspace, newest first, with the summary underneath", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs": () => runsIn([failedRun]),
-    "/v1/workspaces/rank-desk/runs": () => runsIn([completedRun]),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs": () => runsIn([failedRun]),
+    "/v1/projects/rank-desk/runs": () => runsIn([completedRun]),
   });
   const r = await at(s.url, "runs");
   s.close();
@@ -421,9 +421,9 @@ test("runs merges every workspace, newest first, with the summary underneath", a
 
 test("runs --status keeps only those, and says so when nothing matches", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs": () => runsIn([failedRun]),
-    "/v1/workspaces/rank-desk/runs": () => runsIn([completedRun]),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs": () => runsIn([failedRun]),
+    "/v1/projects/rank-desk/runs": () => runsIn([completedRun]),
   });
   const failed = await at(s.url, "runs", "--status", "failed");
   assert.equal(failed.code, 0, failed.out);
@@ -438,9 +438,9 @@ test("runs --status keeps only those, and says so when nothing matches", async (
 
 test("runs --since drops what is older, and a bad span is refused before any call", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs": () => runsIn([failedRun]),
-    "/v1/workspaces/rank-desk/runs": () => runsIn([completedRun]),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs": () => runsIn([failedRun]),
+    "/v1/projects/rank-desk/runs": () => runsIn([completedRun]),
   });
   const old = await at(s.url, "runs", "--since", "1h");
   assert.equal(old.code, 0, old.out);
@@ -461,21 +461,21 @@ test("runs --since drops what is older, and a bad span is refused before any cal
 
 test("runs --to asks one workspace and --limit caps the list", async () => {
   const s = await serve({
-    "/v1/workspaces/blog-desk/runs": () => runsIn([failedRun, { ...completedRun, id: "run-two", startedAt: "2026-09-14T19:00:00.000Z" }]),
+    "/v1/projects/blog-desk/runs": () => runsIn([failedRun, { ...completedRun, id: "run-two", startedAt: "2026-09-14T19:00:00.000Z" }]),
   });
   const r = await at(s.url, "runs", "--to", "blog-desk", "--limit", "1");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /run-bad/);
   assert.doesNotMatch(r.out, /run-two/);
-  assert.ok(!s.seen.some((x) => x.url === "/v1/workspaces"), "--to asks for no workspace list");
+  assert.ok(!s.seen.some((x) => x.url === "/v1/projects"), "--to asks for no workspace list");
 });
 
 test("a workspace that will not answer is named, and the rest still print", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs": () => failing(500, { error: "the box is mid-deploy" }),
-    "/v1/workspaces/rank-desk/runs": () => runsIn([completedRun]),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs": () => failing(500, { error: "the box is mid-deploy" }),
+    "/v1/projects/rank-desk/runs": () => runsIn([completedRun]),
   });
   const r = await at(s.url, "runs");
   s.close();
@@ -489,8 +489,8 @@ test("a workspace that will not answer is named, and the rest still print", asyn
 
 test("report reads a completed run end to end: header, step, verify, files, links", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-ok": () => completedRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-ok": () => completedRun,
   });
   const r = await at(s.url, "report", "run-ok", "--to", "blog-desk");
   s.close();
@@ -509,8 +509,8 @@ test("report reads a completed run end to end: header, step, verify, files, link
 
 test("report on a failed run shows the error and the last events, and exits 1", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-bad": () => failedRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-bad": () => failedRun,
   });
   const r = await at(s.url, "report", "run-bad", "--to", "blog-desk");
   s.close();
@@ -523,8 +523,8 @@ test("report on a failed run shows the error and the last events, and exits 1", 
 
 test("report on a parked run ends with what is still waiting, and how to release it", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
   });
   const r = await at(s.url, "report", "run-aaa", "--to", "blog-desk");
   s.close();
@@ -535,8 +535,8 @@ test("report on a parked run ends with what is still waiting, and how to release
 
 test("report --json is the record itself, and nothing else", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-ok": () => completedRun,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-ok": () => completedRun,
   });
   const r = await at(s.url, "report", "run-ok", "--to", "blog-desk", "--json");
   s.close();
@@ -551,13 +551,13 @@ test("report --json is the record itself, and nothing else", async () => {
 test("every one of them works from an account folder, a flat one, and nowhere in particular", async () => {
   const s = await serve({
     "/v1/approvals": () => ({ approvals: [] }),
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs": () => runsIn([failedRun]),
-    "/v1/workspaces/rank-desk/runs": () => runsIn([completedRun]),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs": () => runsIn([failedRun]),
+    "/v1/projects/rank-desk/runs": () => runsIn([completedRun]),
   });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-approvals-"));
   const account = path.join(home, "acme");
-  await cli(["init", account, "--workspace", "blog-desk"]);
+  await cli(["init", account, "--project", "blog-desk"]);
   const flat = path.join(home, "solo");
   await cli(["init", flat, "--flat"]);
 
@@ -578,7 +578,7 @@ test("without a platform they say which door to open, rather than failing at a f
 
 test("approve --gate with --note is refused (an approved call carries no guidance); a typed \\t and a tab look different", async () => {
   const odd = { ...held, question: "run: cat 'a\\tb' 'a\tb'" };
-  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/approvals": () => ({ approvals: [], questions: [odd] }) });
+  const s = await serve({ "/v1/projects": () => WORKSPACES, "/v1/approvals": () => ({ approvals: [], questions: [odd] }) });
   const r = await at(s.url, "approve", "run-live", "--to", "blog-desk", "--gate", "q_held1", "--note", "only staging", "--yes");
   const list = await at(s.url, "approvals");
   s.close();
@@ -590,9 +590,9 @@ test("approve --gate with --note is refused (an approved call carries no guidanc
 
 test("the old --step is refused before anything is sent — never widened to every waiting gate", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
-    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [1, 2] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/projects/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [1, 2] }),
   });
   const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes", "--step", "2");
   s.close();
@@ -603,9 +603,9 @@ test("the old --step is refused before anything is sent — never widened to eve
 
 test("message --at counts from 1 like approve: --at 2 sends the API's step 1", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
-    "POST /v1/workspaces/blog-desk/runs/run-aaa/message": () => ({ ok: true, step: 1, message: "m" }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/projects/blog-desk/runs/run-aaa/message": () => ({ ok: true, step: 1, message: "m" }),
   });
   const r = await at(s.url, "message", "run-aaa", "look again", "--to", "blog-desk", "--at", "2");
   s.close();
@@ -629,9 +629,9 @@ const twoPeople = {
 
 test("two agents waiting on a person, none named: one call each, naming it — only what was shown and confirmed is decided", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-two": () => twoPeople,
-    "POST /v1/workspaces/blog-desk/runs/run-two/approve": (b: string) => ({ ok: true, decision: "approve", at: [JSON.parse(b).step] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-two": () => twoPeople,
+    "POST /v1/projects/blog-desk/runs/run-two/approve": (b: string) => ({ ok: true, decision: "approve", at: [JSON.parse(b).step] }),
   });
   const r = await at(s.url, "approve", "run-two", "--to", "blog-desk", "--yes");
   s.close();
@@ -644,9 +644,9 @@ test("two agents waiting on a person, none named: one call each, naming it — o
 
 test("one of the confirmed agents is no longer waiting: it is said, and the other is still decided", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-two": () => twoPeople,
-    "POST /v1/workspaces/blog-desk/runs/run-two/approve": (b: string) =>
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-two": () => twoPeople,
+    "POST /v1/projects/blog-desk/runs/run-two/approve": (b: string) =>
       JSON.parse(b).step === 1 ? failing(409, { type: "error", error: { type: "invalid_request_error", message: "that agent is not waiting on a person" } }) : { ok: true, decision: "approve", at: [2] },
   });
   const r = await at(s.url, "approve", "run-two", "--to", "blog-desk", "--yes");
@@ -665,9 +665,9 @@ const twoEvents = {
 
 test("approve --payload with two agents on wait: event sends no `all` (the API refuses it beside a payload)", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-evts": () => twoEvents,
-    "POST /v1/workspaces/blog-desk/runs/run-evts/approve": () => ({ ok: true, decision: "approve", at: [1, 2] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-evts": () => twoEvents,
+    "POST /v1/projects/blog-desk/runs/run-evts/approve": () => ({ ok: true, decision: "approve", at: [1, 2] }),
   });
   const r = await at(s.url, "approve", "run-evts", "--to", "blog-desk", "--yes", "--payload", "hi");
   s.close();
@@ -679,9 +679,9 @@ test("approve --payload with two agents on wait: event sends no `all` (the API r
 
 test("one agent shown and confirmed: it is named in the body, so another that parks meanwhile is not decided instead", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => waitingRun,
-    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", at: [2] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => waitingRun,
+    "POST /v1/projects/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", at: [2] }),
   });
   const r = await at(s.url, "approve", "run-aaa", "--to", "blog-desk", "--yes");
   s.close();
@@ -691,9 +691,9 @@ test("one agent shown and confirmed: it is named in the body, so another that pa
 
 test("a refusal that is not 'no longer waiting' (a hook's veto, 403) stops there: the next confirmed agent is not sent", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-two": () => twoPeople,
-    "POST /v1/workspaces/blog-desk/runs/run-two/approve": () => failing(403, { type: "error", error: { type: "permission_error", message: "an approval.before hook refused it" } }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-two": () => twoPeople,
+    "POST /v1/projects/blog-desk/runs/run-two/approve": () => failing(403, { type: "error", error: { type: "permission_error", message: "an approval.before hook refused it" } }),
   });
   const r = await at(s.url, "approve", "run-two", "--to", "blog-desk", "--yes");
   s.close();
@@ -714,9 +714,9 @@ const gatedRun = {
 
 test("a gate with an id is decided by that id; --gate sg-… names it; a stale id is refused before anything is sent", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => gatedRun,
-    "POST /v1/workspaces/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [2] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-aaa": () => gatedRun,
+    "POST /v1/projects/blog-desk/runs/run-aaa/approve": () => ({ ok: true, decision: "approve", steps: [2] }),
   });
   let plain, named, stale, mixed;
   try {
@@ -743,7 +743,7 @@ test("a gate with an id is decided by that id; --gate sg-… names it; a stale i
 test("approvals shows a gate's id", async () => {
   const s = await serve({
     "/v1/approvals": () => ({ approvals: [{ ...gate, gate: "sg-00000000000000a1" }], questions: [] }),
-    "/v1/workspaces/blog-desk/runs/run-aaa": () => gatedRun,
+    "/v1/projects/blog-desk/runs/run-aaa": () => gatedRun,
   });
   let r;
   try {

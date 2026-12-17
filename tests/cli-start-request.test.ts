@@ -20,8 +20,8 @@ const { startRun, StartUnknownError, runOfRequest, REQUEST_ID_SHAPE, HttpError, 
 const { credentialsDir } = await import("../src/credentials.mjs");
 const { cloudStartedText } = await import("../src/code-cloud-jobs.mjs");
 
-const RUN = "/v1/workspaces/desk/agents/coder/run";
-const LIST = "/v1/workspaces/desk/runs";
+const RUN = "/v1/projects/desk/agents/coder/run";
+const LIST = "/v1/projects/desk/runs";
 const flags = { token: "k" };
 // A pending record belongs to the account that made it (here: the key `flags` sends).
 const mine = accountKey("", flags);
@@ -206,7 +206,7 @@ test("cloudStartedText keeps an unknown start apart from one that was not starte
 test("foldrun runs --request <id> asks the platform for exactly that id, and says so in --help", async () => {
   const id = request();
   const s = await serve({
-    "/v1/workspaces/desk/runs": (_b, q) => ({ runs: q.get("request") === id ? [{ id: "run-r1", flow: "adhoc:coder", status: "completed", request: id, startedAt: "2026-11-29T01:00:00.000Z", steps: [] }] : [] }),
+    "/v1/projects/desk/runs": (_b, q) => ({ runs: q.get("request") === id ? [{ id: "run-r1", flow: "adhoc:coder", status: "completed", request: id, startedAt: "2026-11-29T01:00:00.000Z", steps: [] }] : [] }),
   });
   const r = await at(s.url, "runs", "--request", id, "--to", "desk", "--json");
   assert.equal(r.code, 0, r.out);
@@ -540,7 +540,7 @@ test("R4-3. a pending record belongs to the account that made it: another accoun
 
 test("R4-4. foldrun runs --request: rows without `request`, or a failed lookup, is UNKNOWN and non-zero — never 'no runs'", async () => {
   const id = request();
-  const blind = await serve({ "/v1/workspaces/desk/runs": () => ({ runs: [{ id: "run-lone", flow: "adhoc:coder", status: "completed", startedAt: "2026-11-29T01:00:00.000Z", steps: [] }] }) });
+  const blind = await serve({ "/v1/projects/desk/runs": () => ({ runs: [{ id: "run-lone", flow: "adhoc:coder", status: "completed", startedAt: "2026-11-29T01:00:00.000Z", steps: [] }] }) });
   const t = await at(blind.url, "runs", "--request", id, "--to", "desk");
   assert.notEqual(t.code, 0, t.out);
   assert.match(t.out, /cannot answer by request id/);
@@ -551,7 +551,7 @@ test("R4-4. foldrun runs --request: rows without `request`, or a failed lookup, 
   const o = JSON.parse(j.out.slice(j.out.indexOf("{"), j.out.lastIndexOf("}") + 1));
   assert.deepEqual([o.runs, o.request, o.known], [[], id, false]);
   blind.close();
-  const down = await serve({ "/v1/workspaces/desk/runs": () => failing(500, { error: "down" }) });
+  const down = await serve({ "/v1/projects/desk/runs": () => failing(500, { error: "down" }) });
   const d = await at(down.url, "runs", "--request", id, "--to", "desk");
   assert.notEqual(d.code, 0, d.out);
   const dj = await at(down.url, "runs", "--request", id, "--to", "desk", "--json");
@@ -559,7 +559,7 @@ test("R4-4. foldrun runs --request: rows without `request`, or a failed lookup, 
   assert.equal(JSON.parse(dj.out.slice(dj.out.indexOf("{"), dj.out.lastIndexOf("}") + 1)).known, false);
   down.close();
   // an empty list, or rows that carry `request`, is definite
-  const sure = await serve({ "/v1/workspaces/desk/runs": () => ({ runs: [{ id: "run-o", request: "other-request-1", flow: "adhoc:coder", status: "completed", startedAt: "2026-11-29T01:00:00.000Z", steps: [] }] }) });
+  const sure = await serve({ "/v1/projects/desk/runs": () => ({ runs: [{ id: "run-o", request: "other-request-1", flow: "adhoc:coder", status: "completed", startedAt: "2026-11-29T01:00:00.000Z", steps: [] }] }) });
   assert.equal((await at(sure.url, "runs", "--request", id, "--to", "desk")).code, 0);
   sure.close();
 });
@@ -627,14 +627,14 @@ test("R3-3b. --continue -p follow: a stream that ends clean with the run still l
   const server = http.createServer((req, res) => {
     const u = (req.url ?? "").split("?")[0];
     if (u === LIST) { res.writeHead(200, { "content-type": "application/json" }); return void res.end(JSON.stringify({ runs: [live] })); }
-    if (u === "/v1/workspaces/desk/runs/run-live/stream") {
+    if (u === "/v1/projects/desk/runs/run-live/stream") {
       res.writeHead(200, { "content-type": "text/event-stream" });
       // The first connection ends in good order with the run live and no `done`; the second sees it finish.
       if (++streams === 1) { res.write(`event: run\ndata: ${JSON.stringify(live)}\n\n`); return void res.end(); }
       res.write(`event: run\ndata: ${JSON.stringify(done)}\n\n`);
       return void res.end("event: done\ndata: {}\n\n");
     }
-    if (u === "/v1/workspaces/desk/runs/run-live") { res.writeHead(200, { "content-type": "application/json" }); return void res.end(JSON.stringify(live)); }
+    if (u === "/v1/projects/desk/runs/run-live") { res.writeHead(200, { "content-type": "application/json" }); return void res.end(JSON.stringify(live)); }
     res.writeHead(404); res.end("{}");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -696,7 +696,7 @@ test("R5-1. the find command names the account the start used, so it is not aske
 
 test("R5-2. runs --request: a 200 that is not a list of runs (an HTML error page) is UNKNOWN and non-zero, never an empty answer", async () => {
   const id = request();
-  const html = await serve({ "/v1/workspaces/desk/runs": () => raw("<html>proxy error</html>", "text/html") });
+  const html = await serve({ "/v1/projects/desk/runs": () => raw("<html>proxy error</html>", "text/html") });
   const j = await at(html.url, "runs", "--request", id, "--to", "desk", "--json");
   html.close();
   assert.notEqual(j.code, 0, j.out);

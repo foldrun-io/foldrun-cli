@@ -29,16 +29,16 @@ const FLOWS = [
 
 // ------------------------------------------------------------ reading a workspace
 
-test("workspaces show <name> reads GET /v1/workspaces/<name>: agents, flows, files by folder", async () => {
+test("workspaces show <name> reads GET /v1/projects/<name>: agents, flows, files by folder", async () => {
   const doc = { name: "blog desk", agents: AGENTS, flows: FLOWS, files: ["AGENTS.md", "agents/researcher/agent.md", "agents/writer/agent.md", "flows/publish.md", "flows/nightly.md"] };
-  const s = await serve({ "/v1/workspaces/blog%20desk": () => doc });
+  const s = await serve({ "/v1/projects/blog%20desk": () => doc });
   const r = await at(s.url, "workspaces", "show", "blog desk");
   const j = await at(s.url, "workspaces", "show", "blog desk", "--json");
   const none = await at(s.url, "workspaces", "show");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "GET");
-  assert.equal(s.seen[0].url, "/v1/workspaces/blog%20desk", "the name is encoded");
+  assert.equal(s.seen[0].url, "/v1/projects/blog%20desk", "the name is encoded");
   assert.match(r.out, /2 agents, 2 flows, 5 files/);
   assert.match(r.out, /researcher\s+fast\s+Finds sources\./);
   assert.match(r.out, /nightly\s+schedule 0 3 \* \* \* Australia\/Sydney/);
@@ -50,8 +50,8 @@ test("workspaces show <name> reads GET /v1/workspaces/<name>: agents, flows, fil
 
 test("agent ls / flow ls read GET …/agents and …/flows of the workspace --to names", async () => {
   const s = await serve({
-    "/v1/workspaces/blog-desk/agents": () => ({ agents: AGENTS }),
-    "/v1/workspaces/blog-desk/flows": () => ({ flows: FLOWS }),
+    "/v1/projects/blog-desk/agents": () => ({ agents: AGENTS }),
+    "/v1/projects/blog-desk/flows": () => ({ flows: FLOWS }),
   });
   const a = await at(s.url, "agent", "ls", "--to", "blog-desk");
   const f = await at(s.url, "flow", "ls", "--to", "blog-desk");
@@ -64,7 +64,7 @@ test("agent ls / flow ls read GET …/agents and …/flows of the workspace --to
   assert.match(f.out, /publish\s+manual/);
   assert.match(f.out, /nightly\s+schedule 0 3 \* \* \*/);
   assert.deepEqual(json(aj.out), AGENTS);
-  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/workspaces/blog-desk/agents", "GET /v1/workspaces/blog-desk/flows", "GET /v1/workspaces/blog-desk/agents"]);
+  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/projects/blog-desk/agents", "GET /v1/projects/blog-desk/flows", "GET /v1/projects/blog-desk/agents"]);
 });
 
 test("agent ls shows when each agent last ran; --stale <days> keeps the idle and never-run ones", async () => {
@@ -74,7 +74,7 @@ test("agent ls shows when each agent last ran; --stale <days> keeps the idle and
     { name: "idle", model: "fast", description: "Forgotten.", lastRunAt: new Date(Date.now() - 45 * day).toISOString(), stale: true },
     { name: "unborn", model: "fast", description: "Never ran.", lastRunAt: null, stale: false },
   ];
-  const s = await serve({ "/v1/workspaces/blog-desk/agents": () => ({ agents }) });
+  const s = await serve({ "/v1/projects/blog-desk/agents": () => ({ agents }) });
   const all = await at(s.url, "agent", "ls", "--to", "blog-desk");
   const idle = await at(s.url, "agent", "ls", "--to", "blog-desk", "--stale", "30");
   const flagged = await at(s.url, "agent", "ls", "--to", "blog-desk", "--stale");
@@ -94,7 +94,7 @@ test("agent ls shows when each agent last ran; --stale <days> keeps the idle and
 
 test("agent import --list reads GET …/agents/import and imports nothing", async () => {
   const s = await serve({
-    "/v1/workspaces/blog-desk/agents/import": () => ({ workspaces: [{ name: "rank-desk", agents: [{ name: "auditor", description: "Audits pages." }] }] }),
+    "/v1/projects/blog-desk/agents/import": () => ({ workspaces: [{ name: "rank-desk", agents: [{ name: "auditor", description: "Audits pages." }] }] }),
   });
   const r = await at(s.url, "agent", "import", "--list", "--to", "blog-desk");
   s.close();
@@ -108,7 +108,7 @@ test("agent import --list reads GET …/agents/import and imports nothing", asyn
 
 test("agent new --platform posts { name, description, model } to …/agents; nothing written here", async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cov-"));
-  const s = await serve({ "POST /v1/workspaces/blog-desk/agents": () => ({ ok: true, path: "agents/checker/agent.md" }) });
+  const s = await serve({ "POST /v1/projects/blog-desk/agents": () => ({ ok: true, path: "agents/checker/agent.md" }) });
   const r = await cli(["agent", "new", "checker", "--platform", "--to", "blog-desk", "--description", "Checks facts.", "--model", "opus", "--url", s.url, "--token", "k"], { cwd });
   const bare = await cli(["agent", "new", "editor", "--platform", "--to", "blog-desk", "--url", s.url, "--token", "k"], { cwd });
   // A retired tier word is refused before the POST (FOL-753).
@@ -120,15 +120,15 @@ test("agent new --platform posts { name, description, model } to …/agents; not
   assert.match(r.out, /created agent checker in blog-desk/);
   assert.match(r.out, /agents\/checker\/agent\.md/);
   assert.deepEqual(writes(s), [
-    { method: "POST", url: "/v1/workspaces/blog-desk/agents", body: { name: "checker", description: "Checks facts.", model: "opus" } },
-    { method: "POST", url: "/v1/workspaces/blog-desk/agents", body: { name: "editor" } },
+    { method: "POST", url: "/v1/projects/blog-desk/agents", body: { name: "checker", description: "Checks facts.", model: "opus" } },
+    { method: "POST", url: "/v1/projects/blog-desk/agents", body: { name: "editor" } },
   ]);
   assert.equal(bare.code, 0, bare.out);
   assert.deepEqual(fs.readdirSync(cwd), [], "the folder is untouched");
 });
 
 test("flow new --platform posts { name, pattern } to …/flows, and refuses a shape the platform lacks", async () => {
-  const s = await serve({ "POST /v1/workspaces/blog-desk/flows": (b) => ({ ok: true, path: `flows/${JSON.parse(b).name}.md`, pattern: JSON.parse(b).pattern ?? "pipeline" }) });
+  const s = await serve({ "POST /v1/projects/blog-desk/flows": (b) => ({ ok: true, path: `flows/${JSON.parse(b).name}.md`, pattern: JSON.parse(b).pattern ?? "pipeline" }) });
   const r = await at(s.url, "flow", "new", "review", "--platform", "--to", "blog-desk", "--pattern", "review-loop");
   const bad = await at(s.url, "flow", "new", "x", "--platform", "--to", "blog-desk", "--pattern", "spiral");
   s.close();
@@ -136,20 +136,20 @@ test("flow new --platform posts { name, pattern } to …/flows, and refuses a sh
   assert.match(r.out, /flows\/review\.md · review-loop/);
   assert.equal(bad.code, 1);
   assert.match(bad.out, /--pattern takes pipeline, review-loop, fan-out, debate, router/);
-  assert.deepEqual(writes(s), [{ method: "POST", url: "/v1/workspaces/blog-desk/flows", body: { name: "review", pattern: "review-loop" } }]);
+  assert.deepEqual(writes(s), [{ method: "POST", url: "/v1/projects/blog-desk/flows", body: { name: "review", pattern: "review-loop" } }]);
 });
 
 test("tool new --platform posts kind tools to …/assets — a script tool by default, as here", async () => {
-  const s = await serve({ "POST /v1/workspaces/blog-desk/assets": () => ({ ok: true, path: "tools/uuid/tool.md", type: null }) });
+  const s = await serve({ "POST /v1/projects/blog-desk/assets": () => ({ ok: true, path: "tools/uuid/tool.md", type: null }) });
   const r = await at(s.url, "tool", "new", "uuid", "--platform", "--to", "blog-desk", "--language", "python");
   const http = await at(s.url, "tool", "new", "crm", "--platform", "--to", "blog-desk", "--transport", "http");
   const web = await at(s.url, "tool", "new", "browse", "--platform", "--to", "blog-desk", "--template", "web");
   s.close();
   for (const x of [r, http, web]) assert.equal(x.code, 0, x.out);
   assert.deepEqual(writes(s), [
-    { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "tools", name: "uuid", template: "script", language: "python" } },
-    { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "tools", name: "crm", template: "http" } },
-    { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "tools", name: "browse", template: "web" } },
+    { method: "POST", url: "/v1/projects/blog-desk/assets", body: { kind: "tools", name: "uuid", template: "script", language: "python" } },
+    { method: "POST", url: "/v1/projects/blog-desk/assets", body: { kind: "tools", name: "crm", template: "http" } },
+    { method: "POST", url: "/v1/projects/blog-desk/assets", body: { kind: "tools", name: "browse", template: "web" } },
   ]);
 });
 
@@ -164,7 +164,7 @@ test("without --platform, agent new --to still names a workspace of this folder"
 });
 
 test("eval new <name> --to posts { name } to …/evals", async () => {
-  const s = await serve({ "POST /v1/workspaces/blog-desk/evals": () => ({ ok: true, path: "evals/writer-quality.md" }) });
+  const s = await serve({ "POST /v1/projects/blog-desk/evals": () => ({ ok: true, path: "evals/writer-quality.md" }) });
   const r = await at(s.url, "eval", "new", "writer-quality", "--to", "blog-desk");
   const bad = await at(s.url, "eval", "new", "Bad_Name", "--to", "blog-desk");
   s.close();
@@ -172,11 +172,11 @@ test("eval new <name> --to posts { name } to …/evals", async () => {
   assert.match(r.out, /created eval writer-quality in blog-desk/);
   assert.match(r.out, /foldrun eval writer-quality --to blog-desk/);
   assert.equal(bad.code, 1);
-  assert.deepEqual(writes(s), [{ method: "POST", url: "/v1/workspaces/blog-desk/evals", body: { name: "writer-quality" } }]);
+  assert.deepEqual(writes(s), [{ method: "POST", url: "/v1/projects/blog-desk/evals", body: { name: "writer-quality" } }]);
 });
 
 test("source new <kind> <name> posts to …/assets — at workspace scope, or inside one agent", async () => {
-  const s = await serve({ "POST /v1/workspaces/blog-desk/assets": (b) => ({ ok: true, path: JSON.parse(b).agent ? `agents/${JSON.parse(b).agent}/skills/house-style/SKILL.md` : "knowledge/brand.md" }) });
+  const s = await serve({ "POST /v1/projects/blog-desk/assets": (b) => ({ ok: true, path: JSON.parse(b).agent ? `agents/${JSON.parse(b).agent}/skills/house-style/SKILL.md` : "knowledge/brand.md" }) });
   const k = await at(s.url, "source", "new", "knowledge", "brand", "--to", "blog-desk");
   const sk = await at(s.url, "source", "new", "skills", "house-style", "--agent", "writer", "--to", "blog-desk");
   const bad = await at(s.url, "source", "new", "widgets", "x", "--to", "blog-desk");
@@ -190,9 +190,9 @@ test("source new <kind> <name> posts to …/assets — at workspace scope, or in
   assert.equal(bad.code, 1);
   assert.match(bad.out, /kind is tools, knowledge, memory, skills, scripts/);
   assert.deepEqual(writes(s), [
-    { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "knowledge", name: "brand" } },
-    { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "skills", name: "house-style", agent: "writer" } },
-    { method: "POST", url: "/v1/workspaces/blog-desk/assets", body: { kind: "state", name: "cursor", template: "csv" } },
+    { method: "POST", url: "/v1/projects/blog-desk/assets", body: { kind: "knowledge", name: "brand" } },
+    { method: "POST", url: "/v1/projects/blog-desk/assets", body: { kind: "skills", name: "house-style", agent: "writer" } },
+    { method: "POST", url: "/v1/projects/blog-desk/assets", body: { kind: "state", name: "cursor", template: "csv" } },
   ]);
 });
 
@@ -220,7 +220,7 @@ test("library new <kind>/<name> posts { name, template, language } to /v1/librar
 
 test("workspaces new <name> --platform posts { name, template: true } — or { name, starter: true }", async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cov-"));
-  const s = await serve({ "POST /v1/workspaces": (b) => ({ ok: true, name: JSON.parse(b).name, tenant: "default", agents: JSON.parse(b).starter ? 2 : 0, flows: JSON.parse(b).starter ? 1 : 0 }) });
+  const s = await serve({ "POST /v1/projects": (b) => ({ ok: true, name: JSON.parse(b).name, tenant: "default", agents: JSON.parse(b).starter ? 2 : 0, flows: JSON.parse(b).starter ? 1 : 0 }) });
   const blank = await cli(["workspaces", "new", "ads-desk", "--platform", "--url", s.url, "--token", "k"], { cwd });
   const starter = await cli(["workspaces", "new", "seo-desk", "--platform", "--starter", "--url", s.url, "--token", "k"], { cwd });
   s.close();
@@ -229,8 +229,8 @@ test("workspaces new <name> --platform posts { name, template: true } — or { n
   assert.equal(starter.code, 0, starter.out);
   assert.match(starter.out, /seo-desk.*2 agents, 1 flow\b/);
   assert.deepEqual(writes(s), [
-    { method: "POST", url: "/v1/workspaces", body: { name: "ads-desk", template: true } },
-    { method: "POST", url: "/v1/workspaces", body: { name: "seo-desk", starter: true } },
+    { method: "POST", url: "/v1/projects", body: { name: "ads-desk", template: true } },
+    { method: "POST", url: "/v1/projects", body: { name: "seo-desk", starter: true } },
   ]);
   assert.deepEqual(fs.readdirSync(cwd), [], "nothing made here");
 });
@@ -369,7 +369,7 @@ test("team invites resend and link act on one invite; mine, join and decline are
 // ------------------------------------------------------------ runs, billing, windows
 
 test("stop/rerun --until sends until with the filter to runs/bulk — a span or a date", async () => {
-  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "POST /v1/workspaces/blog-desk/runs/bulk": () => ({ ok: true, dryRun: true, matched: [] }) });
+  const s = await serve({ "/v1/projects": () => WORKSPACES, "POST /v1/projects/blog-desk/runs/bulk": () => ({ ok: true, dryRun: true, matched: [] }) });
   const before = Date.now();
   const span = await at(s.url, "stop", "--status", "running", "--until", "2h", "--to", "blog-desk");
   const date = await at(s.url, "rerun", "--until", "2026-10-05T09:00:00Z", "--to", "blog-desk");
@@ -399,8 +399,8 @@ test("billing credit is retired (FOL-94): it sends nothing and points at top-up"
 
 test("observe and triggers send their window as days", async () => {
   const s = await serve({
-    "/v1/workspaces/blog-desk/observe": () => ({ workspace: "blog-desk", sinceDays: 7, runs: 0, failedRuns: 0, steps: 0, costUsd: 0, flows: [], agents: [], tools: [], failures: [] }),
-    "/v1/workspaces/blog-desk/triggers": () => ({ days: 3, flows: [], events: [] }),
+    "/v1/projects/blog-desk/observe": () => ({ workspace: "blog-desk", sinceDays: 7, runs: 0, failedRuns: 0, steps: 0, costUsd: 0, flows: [], agents: [], tools: [], failures: [] }),
+    "/v1/projects/blog-desk/triggers": () => ({ days: 3, flows: [], events: [] }),
   });
   const o = await at(s.url, "observe", "--to", "blog-desk", "--since", "7");
   const t = await at(s.url, "triggers", "--to", "blog-desk", "--since", "3");
@@ -421,14 +421,14 @@ test("text posts the file's bytes to /v1/extract; storage text posts { path, wri
   const result = { sha256: "0".repeat(64), kind: "document", format: "docx", text: "the memo", engine: { parser: "docling" }, truncated: false, warnings: [], cached: true, ms: 3 };
   const s = await serve({
     "POST /v1/extract": () => result,
-    "POST /v1/workspaces/blog-desk/storage/extract": () => ({ ...result, wrote: "memo.docx.txt" }),
+    "POST /v1/projects/blog-desk/storage/extract": () => ({ ...result, wrote: "memo.docx.txt" }),
   });
   const t = await at(s.url, "text", file);
   const st = await at(s.url, "storage", "text", "memo.docx", "--to", "blog-desk");
   s.close();
   assert.equal(t.code, 0, t.out);
   assert.equal(st.code, 0, st.out);
-  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["POST /v1/extract", "POST /v1/workspaces/blog-desk/storage/extract"]);
+  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["POST /v1/extract", "POST /v1/projects/blog-desk/storage/extract"]);
   assert.equal(s.seen[0].query.get("name"), "memo.docx");
   assert.equal(s.seen[0].body, "PK bytes");
   assert.deepEqual(JSON.parse(s.seen[1].body), { path: "memo.docx", write: true });

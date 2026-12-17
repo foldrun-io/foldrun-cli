@@ -17,7 +17,7 @@ const READER = `---\nname: reader\nmodel: haiku\ntools: [code]\n---\n\nYou read.
 
 function desk() {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-link-remote-")), "acme");
-  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   const file = (a: string) => path.join(ws, "agents", a, "agent.md");

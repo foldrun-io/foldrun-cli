@@ -68,7 +68,7 @@ test("words that go on a reply already begun carry no second ◆", () => {
 // ---------------------------------------------------------------- on a terminal
 
 const ESC_RE = /\u001b\[[0-9;?]*[A-Za-z]/g;
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const PROMPT = /\w(?:\u001b\[[0-9;]*m)* (?:\u001b\[[0-9;]*m)*❯(?:\u001b\[[0-9;]*m)* /;
 const ev = (e: Record<string, unknown>) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
 const start = ev({ type: "message_start", message: { id: "m", model: "claude-sonnet-test", usage: { input_tokens: 100, output_tokens: 1 } } });

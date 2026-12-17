@@ -22,13 +22,13 @@ test("budgetFlag: USD to whole cents; none is null; out of range or bare is refu
 
 // The platform's OpenAPI document, as one that holds a run's budget (or not) lists a flow start.
 const openapi = (withBudget: boolean) => () => ({
-  paths: { "/v1/workspaces/{workspace}/flows/{flow}/run": { post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { task: { type: "string" }, ...(withBudget ? { budget: { type: ["number", "null"] } } : {}) } } } } } } } },
+  paths: { "/v1/projects/{workspace}/flows/{flow}/run": { post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { task: { type: "string" }, ...(withBudget ? { budget: { type: ["number", "null"] } } : {}) } } } } } } } },
 });
 
 test("invoke --budget sends budget; --budget none sends null; without it nothing", async () => {
   const s = await serve({
     "/v1/openapi.json": openapi(true),
-    "POST /v1/workspaces/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-2", steps: 1, test: false }),
+    "POST /v1/projects/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-2", steps: 1, test: false }),
   });
   try {
     assert.equal((await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x", "--budget", "2.5")).code, 0);
@@ -46,7 +46,7 @@ test("invoke --budget on a platform that does not hold a run's budget starts not
   for (const doc of [openapi(false), () => ({})]) {
     const s = await serve({
       "/v1/openapi.json": doc,
-      "POST /v1/workspaces/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-3", steps: 1, test: false }),
+      "POST /v1/projects/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-3", steps: 1, test: false }),
     });
     try {
       const r = await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x", "--budget", "2");
@@ -68,15 +68,15 @@ const run = {
   steps: [{ agent: "a", group: 1, status: "completed", attempts: 1, costUsd: 2.4, events: [] }, held("b"), held("c")],
 };
 const platform = (decided: unknown = { ok: true, steps: [1, 2] }) => ({
-  "/v1/workspaces": () => WORKSPACES,
-  "/v1/workspaces/blog-desk/runs/run-b": () => run,
-  "POST /v1/workspaces/blog-desk/runs/run-b/approve": () => decided,
+  "/v1/projects": () => WORKSPACES,
+  "/v1/projects/blog-desk/runs/run-b": () => run,
+  "POST /v1/projects/blog-desk/runs/run-b/approve": () => decided,
 });
 
 test("approvals lists a budget gate once, with spent, budget and how to answer it", async () => {
   const s = await serve({
     "/v1/approvals": () => ({ approvals: [{ workspace: "blog-desk", runId: "run-b", flow: "build", step: 1, agent: "b", question: "go", asked: false, startedAt: run.startedAt, waitingSince: gate.at, budget: { gate: "bg-1", spentUsd: 2.4, ceilingUsd: 2, steps: 2 } }] }),
-    "/v1/workspaces/blog-desk/runs/run-b": () => run,
+    "/v1/projects/blog-desk/runs/run-b": () => run,
   });
   const r = await at(s.url, "approvals");
   s.close();
@@ -125,7 +125,7 @@ test("at a gate that shows credits, --raise is credits ($ for dollars), and the 
   assert.equal(raiseToUsd("3", {}), 3);
   assert.equal(raiseToUsd("0.5", { creditsPerUsd: 100 }), null, "half a credit is under a cent");
   const credited = { ...run, steps: run.steps.map((s) => (s.status === "awaiting-approval" ? { ...s, budgetGate: { ...gate, creditsPerUsd: 100 } } : s)) };
-  const s = await serve({ ...platform(), "/v1/workspaces/blog-desk/runs/run-b": () => credited });
+  const s = await serve({ ...platform(), "/v1/projects/blog-desk/runs/run-b": () => credited });
   const r = await at(s.url, "approve", "run-b", "--to", "blog-desk", "--yes", "--raise", "300");
   s.close();
   assert.equal(r.code, 0, r.out);

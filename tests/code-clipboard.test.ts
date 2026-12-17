@@ -85,7 +85,7 @@ test("withoutPasteControls: a paste keeps its text, marks, tabs, line ends and U
 async function platform() {
   const bodies: any[] = [];
   const s = await serve({
-    "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }),
+    "GET /v1/projects": () => ({ workspaces: [{ name: "desk" }] }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),

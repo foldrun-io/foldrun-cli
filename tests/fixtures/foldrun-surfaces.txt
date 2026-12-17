@@ -36,7 +36,7 @@ The platform — agents are just folders
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   koder flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   koder flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -58,7 +58,7 @@ The platform — agents are just folders
   koder flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   koder flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   koder tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   koder hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   koder hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -98,9 +98,9 @@ The platform — agents are just folders
   koder report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   koder approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   koder insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   koder mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- koder mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   koder mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   koder mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -141,7 +141,7 @@ The platform — agents are just folders
   koder docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   koder triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   koder runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   koder billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -287,7 +287,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `koder help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -334,7 +334,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -523,7 +523,7 @@ foldrun — agents are just folders
   foldrun agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   foldrun agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   foldrun agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   foldrun flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   foldrun flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -545,7 +545,7 @@ foldrun — agents are just folders
   foldrun flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   foldrun flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   foldrun assistant ["<message>"]  the dashboard's assistant (also: foldrun ai): answers from the foldrun docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  foldrun assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  foldrun assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   foldrun tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   foldrun hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   foldrun hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -585,9 +585,9 @@ foldrun — agents are just folders
   foldrun report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   foldrun approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   foldrun insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  foldrun inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  foldrun inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   foldrun inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  foldrun inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  foldrun inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   foldrun mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- foldrun mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   foldrun mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   foldrun mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -628,7 +628,7 @@ foldrun — agents are just folders
   foldrun docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   foldrun triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   foldrun storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  foldrun storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  foldrun storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   foldrun storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   foldrun runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   foldrun billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -774,7 +774,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `foldrun help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -821,7 +821,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -1039,7 +1039,7 @@ Options:
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
 
 Options:
@@ -1096,7 +1096,7 @@ foldrun — agents are just folders
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   koder flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   koder flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -1118,7 +1118,7 @@ foldrun — agents are just folders
   koder flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   koder flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   koder tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   koder hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   koder hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -1158,9 +1158,9 @@ foldrun — agents are just folders
   koder report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   koder approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   koder insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   koder mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- koder mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   koder mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   koder mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -1201,7 +1201,7 @@ foldrun — agents are just folders
   koder docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   koder triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   koder runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   koder billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -1347,7 +1347,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `koder help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -1394,7 +1394,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -1597,7 +1597,7 @@ Options:
 === koder help assistant (exit 0)
 
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
 
 Options:
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
@@ -1927,7 +1927,7 @@ foldrun — agents are just folders
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   koder flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   koder flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -1949,7 +1949,7 @@ foldrun — agents are just folders
   koder flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   koder flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   koder tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   koder hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   koder hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -1989,9 +1989,9 @@ foldrun — agents are just folders
   koder report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   koder approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   koder insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   koder mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- koder mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   koder mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   koder mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -2032,7 +2032,7 @@ foldrun — agents are just folders
   koder docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   koder triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   koder runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   koder billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -2178,7 +2178,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `koder help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -2225,7 +2225,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -2450,7 +2450,7 @@ foldrun — agents are just folders
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   koder flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   koder flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -2472,7 +2472,7 @@ foldrun — agents are just folders
   koder flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   koder flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   koder tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   koder hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   koder hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -2512,9 +2512,9 @@ foldrun — agents are just folders
   koder report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   koder approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   koder insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   koder mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- koder mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   koder mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   koder mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -2555,7 +2555,7 @@ foldrun — agents are just folders
   koder docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   koder triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   koder runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   koder billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -2701,7 +2701,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `koder help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -2748,7 +2748,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -2932,12 +2932,12 @@ Options:
 
 === koder help inbox (exit 0)
 
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
 
 Options:
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
 
 `koder --help` for everything.
@@ -3188,7 +3188,7 @@ foldrun — agents are just folders
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   koder flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   koder flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -3210,7 +3210,7 @@ foldrun — agents are just folders
   koder flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   koder flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   koder tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   koder hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   koder hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -3250,9 +3250,9 @@ foldrun — agents are just folders
   koder report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   koder approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   koder insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   koder mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- koder mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   koder mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   koder mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -3293,7 +3293,7 @@ foldrun — agents are just folders
   koder docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   koder triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   koder runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   koder billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -3439,7 +3439,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `koder help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -3486,7 +3486,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -3685,7 +3685,7 @@ foldrun — agents are just folders
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   koder flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   koder flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -3707,7 +3707,7 @@ foldrun — agents are just folders
   koder flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   koder flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   koder tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   koder hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   koder hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -3747,9 +3747,9 @@ foldrun — agents are just folders
   koder report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   koder approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   koder insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   koder mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- koder mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   koder mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   koder mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -3790,7 +3790,7 @@ foldrun — agents are just folders
   koder docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   koder triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   koder runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   koder billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -3936,7 +3936,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `koder help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -3983,7 +3983,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -4197,7 +4197,7 @@ foldrun — agents are just folders
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   koder flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   koder flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -4219,7 +4219,7 @@ foldrun — agents are just folders
   koder flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   koder flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   koder tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   koder hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   koder hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -4259,9 +4259,9 @@ foldrun — agents are just folders
   koder report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   koder approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   koder insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   koder mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- koder mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   koder mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   koder mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -4302,7 +4302,7 @@ foldrun — agents are just folders
   koder docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   koder triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   koder runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   koder billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -4448,7 +4448,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `koder help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -4495,7 +4495,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort
@@ -4875,7 +4875,7 @@ Options:
 === koder help storage (exit 0)
 
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
 
 Options:
@@ -4924,7 +4924,7 @@ foldrun — agents are just folders
   koder agent link <agent>  add to its team, in its frontmatter: --subagent <worker> (--isolated: sandbox: own on the worker), --consult <agent> or --can-ask (--description for a worker with none); or an outside A2A agent in remotes:: --remote <name> --card <url> [--secret NAME]; or its own model: --model <name>
   koder agent unlink <agent>  take one away: --subagent <name>, --consult <name>, --can-ask or --remote <name>
   koder agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
-  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --workspace <name>; --to <ws> on the platform)
+  koder agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   koder agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
   koder flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set) — diff shown, checked, --dry-run
   koder flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
@@ -4946,7 +4946,7 @@ foldrun — agents are just folders
   koder flow paste <flow>  flow lines from stdin or --file in as new groups (--after <g>, default last) or beside one (--group <g>) — diff, checked, --dry-run
   koder flow draft "<what it should do>"  Draft with AI on the platform (--to; --flow <name> redrafts one): shows the files and the check, saves on yes (--yes, --dry-run)
   koder assistant ["<message>"]  the dashboard's assistant (also: koder ai): answers from the koder docs and the deployed project's files, writes agents, flows, tools and skills as diffs with the check, saves on yes (--to, --yes, --dry-run, --json; --page "<what you are looking at>" as the dashboard sends the page it is on); every reply is kept — --conversation <id> carries one on; no message in a terminal is a conversation (/save, /files, /drop, /new, /quit)
-  koder assistant history  your kept conversations, newest first (--q <text> searches them, --workspace, --limit <n>, --json); show <id> prints one, rm <id> deletes it
+  koder assistant history  your kept conversations, newest first (--q <text> searches them, --project, --limit <n>, --json); show <id> prints one, rm <id> deletes it
   koder tool test <name>  exercise one tool alone, no model and no run (key=value args, --operation, --message, --to)
   koder hook ls           the hooks in this project and the account library: on, tool, description — invalid ones with the reason (--json); --to <ws>: the DEPLOYED project's, who turns each on, and what they denied, rewrote or failed lately (--runs <n>, --all)
   koder hook add <name> --on <event>  a hook folder: hook.md and a run.mjs that allows everything, the contract in its comments (--tool <pattern>, --library, --to); --on delivery: a webhook flow's door, named in the flow's hooks:
@@ -4986,9 +4986,9 @@ foldrun — agents are just folders
   koder report <run-id> live  the live browser view: which agents have a frame; --agent <name> saves the newest as a JPEG (--file <path>|-); --follow follows it as it happens, a line per frame, the newest saved over the file
   koder approvals         every gate waiting on a person, with its question (--to <workspace> for one)
   koder insights          recurring problems found in the runs, with what they cost and what to do (--days, --to, --json)
-  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --workspace <ws>, --unread, --dismissed)
+  koder inbox                         what waits on you: approvals, questions, issues, proposed fixes, your failed runs (--team, --started, --mine, --all, --kind, --project <ws>, --unread, --dismissed)
   koder inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
-  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --workspace)
+  koder inbox read --all              mark all read: every unread item (--team, --started, --mine for one tab; --kind, --project)
   koder mcp                           this account as MCP tools for an AI app, over stdio, with this machine's sign-in: `claude mcp add foldrun -- koder mcp` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent)
   koder mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   koder mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
@@ -5029,7 +5029,7 @@ foldrun — agents are just folders
   koder docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   koder triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <workspace>, --json)
   koder storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
-  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --workspace <ws>)
+  koder storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   koder storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   koder runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
   koder billing           the account's balance and its recent ledger entries (--limit <n>)
@@ -5175,7 +5175,7 @@ Signing in
   foldrun --help            everything; `foldrun <command> --help`, `-h` or `koder help <command>` for one (never runs it)
 
 Options
-  --workspace <dir>         the project folder (default: .) — on init, the first project's name
+  --project <dir>         the project folder (default: .) — on init, the first project's name
   --flat                    init: the old single-folder shape, no account around it
   --from <template>         init: start from a shipped template, e.g. templates/hello (new takes it too)
   --starter                 new, workspaces new: include the example researcher, writer and publish flow (a new project is blank)
@@ -5222,7 +5222,7 @@ Options
   --on-fail <agent>         flow add: who takes the job over when it fails
   --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
-  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --workspace <ws> only that project's items; inbox read --all marks every unread one read
+  --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
   --read-only               mcp: offer the AI app only the tools that read — no run, approve, answer, message or stop
   --models <m[:effort],…>   eval compare: two to four tiers or model ids to compare, each with an optional :effort

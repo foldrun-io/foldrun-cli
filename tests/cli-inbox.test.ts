@@ -44,6 +44,10 @@ test("inbox read / dismiss / restore send the ids and the action", async () => {
     const bad = await at(fake.url, "inbox", "approve", "x");
     assert.notEqual(bad.code, 0);
     assert.match(bad.out, /verbs are read, unread, dismiss and restore/);
+    const unscoped = await at(fake.url, "inbox", "read", "--all", "--project=desk");
+    assert.equal(unscoped.code, 1);
+    assert.match(unscoped.out, /--project <value> with a space/);
+    assert.equal(fake.seen.length, 1, "no bulk write was sent");
     const none = await at(fake.url, "inbox", "read");
     assert.notEqual(none.code, 0);
   } finally {

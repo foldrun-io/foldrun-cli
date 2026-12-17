@@ -14,7 +14,7 @@ import { typer } from "./pty-type.ts";
 
 
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const ID = "c".repeat(64);
 const RUN = "run-sess-1";
 import { hasPty, ptySkipReason } from "./pty-support.ts";
@@ -822,7 +822,7 @@ test("/rename and /resume (FOL-264): a name kept on the platform too; /resume li
       renamed.push(JSON.parse(String(b)));
       return { name: "desk2", renamed: true, brokeWebhooks: ["intake"] };
     },
-    [`GET /v1/workspaces/desk2/sessions`]: () => ({ sessions: [] }),
+    [`GET /v1/projects/desk2/sessions`]: () => ({ sessions: [] }),
   });
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-rn", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
   try {
@@ -855,7 +855,7 @@ test("/rename and /resume (FOL-264): a name kept on the platform too; /resume li
     at = await t.until(/\w ❯ /, at);
     t.send("/resume all\r");
     at = await t.until(/\w ❯ /, at);
-    assert.ok(s.seen.some((x: any) => x.url === "/v1/workspaces/desk2/sessions"), "the session goes on under the new name");
+    assert.ok(s.seen.some((x: any) => x.url === "/v1/projects/desk2/sessions"), "the session goes on under the new name");
     t.send("/quit\r");
     await t.done;
   } finally {

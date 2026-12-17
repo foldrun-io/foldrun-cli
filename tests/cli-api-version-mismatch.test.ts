@@ -19,13 +19,37 @@ const refusal = (known: string[], withCode = true) =>
     ...(withCode ? { code: "unknown_api_version", known } : {}),
   });
 
-test("a platform older than the CLI: says so, names the CLI released with it, exit 1", async () => {
-  const s = await serve({ "/v1/workspaces": () => refusal([OLDER]) }, { headers: { "x-foldrun-cli": "1.9.0" } });
+test("a pre-rename platform with the same API date names its matching CLI on a project 404", async () => {
+  const s = await serve({
+    "/v1/workspaces": () => ({ workspaces: [] }),
+    "/v1/version": () => ({ api: API_VERSION, version: "v2026.12.15.3" }),
+  }, { headers: { "x-foldrun-cli": "1.9.0" } });
   const r = await at(s.url, "workspaces");
   s.close();
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, new RegExp(`answers API versions up to ${OLDER}.*speaks ${API_VERSION}.*older than the CLI.*npm i -g foldrun@1\\.9\\.0`, "s"));
+  assert.match(r.out, /predates project routes.*npm i -g foldrun@1\.9\.0/);
+  assert.deepEqual(s.seen.map(req => req.url), ["/v1/projects", "/v1/version"]);
+  assert.equal(s.seen[1].headers["foldrun-version"], undefined);
   assert.doesNotMatch(r.out, /no workspaces/);
+});
+
+test("a project-route 404 from a current platform keeps its original error", async () => {
+  const s = await serve({
+    "/v1/projects": () => failing(404, { error: "specific project error" }),
+    "/v1/version": () => ({ api: API_VERSION, capabilities: { projectRoutes: true } }),
+  });
+  const r = await at(s.url, "workspaces");
+  s.close();
+  assert.match(r.out, /specific project error/);
+  assert.doesNotMatch(r.out, /npm i -g/);
+});
+
+test("an older platform that refuses the version on an existing route names its matching CLI", async () => {
+  const s = await serve({ "/v1/schedule": () => refusal([OLDER]) }, { headers: { "x-foldrun-cli": "1.9.0" } });
+  const r = await at(s.url, "schedule");
+  s.close();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /older than the CLI.*npm i -g foldrun@1\.9\.0/s);
 });
 
 test("a platform that retired the CLI's version: update the CLI, exit 1", async () => {

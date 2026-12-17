@@ -24,7 +24,7 @@ const jobTask = (task: string) => {
 const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S]*?reaches it\.\n\n/, "").replace(/^This session's own id is [\s\S]*?shows the same id\.\n\n/, "");
 
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const ID = "c".repeat(64);
 const RUN = "run-sess-1";
 const PATCH = "diff --git a/a.txt b/a.txt\nindex 7898192..422c2b7 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n";
@@ -2527,7 +2527,7 @@ test("every new session asks where (last answer ticked, Enter keeps it); the pro
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await serve({
-    "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }, { name: "other" }] }),
+    "GET /v1/projects": () => ({ workspaces: [{ name: "desk" }, { name: "other" }] }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
   });

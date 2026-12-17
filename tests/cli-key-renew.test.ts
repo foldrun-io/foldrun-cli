@@ -34,7 +34,7 @@ test("under 14 days left: the next command rotates the key from itself and store
   const s = await serve({
     "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(5) }),
     "POST /v1/keys/k1/rotate": () => ({ ok: true, key: "mda_new", id: "k2", prefix: "mda_new", expiresAt: inDays(90), replaced: { id: "k1", endsAt: inDays(0) } }),
-    "/v1/workspaces": () => WORKSPACES,
+    "/v1/projects": () => WORKSPACES,
   });
   const dir = home(s.url);
   const first = await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } });
@@ -49,14 +49,14 @@ test("under 14 days left: the next command rotates the key from itself and store
   assert.equal(after.token, "mda_new");
   assert.equal(after.renews, true);
   assert.equal(after.minted, true, "still a login key, so logout still revokes it");
-  const listed = s.seen.filter((x) => x.url.startsWith("/v1/workspaces"));
+  const listed = s.seen.filter((x) => x.url.startsWith("/v1/projects"));
   assert.equal(listed.at(-1)!.headers.authorization, "Bearer mda_new", "the command itself already uses the new key");
   assert.equal(calls(s, "/v1/me").length, 1, "the second command knows the end and asks nothing");
   assert.doesNotMatch(second.out, /renewed/);
 });
 
 test("plenty of time left: nothing is rotated, and the end is remembered", async () => {
-  const s = await serve({ "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(80) }), "/v1/workspaces": () => WORKSPACES });
+  const s = await serve({ "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(80) }), "/v1/projects": () => WORKSPACES });
   const dir = home(s.url);
   assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } })).code, 0);
   assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } })).code, 0);
@@ -68,7 +68,7 @@ test("plenty of time left: nothing is rotated, and the end is remembered", async
 });
 
 test("a key that does not renew (an older platform, a person's key) is never rotated, and asked about at most daily", async () => {
-  const s = await serve({ "/v1/me": () => me({ expiresAt: inDays(3) }), "/v1/workspaces": () => WORKSPACES });
+  const s = await serve({ "/v1/me": () => me({ expiresAt: inDays(3) }), "/v1/projects": () => WORKSPACES });
   const dir = home(s.url);
   assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } })).code, 0);
   assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } })).code, 0);
@@ -79,7 +79,7 @@ test("a key that does not renew (an older platform, a person's key) is never rot
 });
 
 test("--token, FOLDRUN_TOKEN and a key stored with `login --token` are never renewed", async () => {
-  const s = await serve({ "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(1) }), "/v1/workspaces": () => WORKSPACES });
+  const s = await serve({ "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(1) }), "/v1/projects": () => WORKSPACES });
   const dir = home(s.url);
   const handed = home(s.url, { minted: false });
   assert.equal((await cli(["workspaces", "--token", "mda_ci"], { env: { FOLDRUN_HOME: dir } })).code, 0);
@@ -95,7 +95,7 @@ test("a rotation the platform refuses leaves the old key and the command alone",
   const s = await serve({
     "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(2) }),
     "POST /v1/keys/k1/rotate": () => failing(403, { error: "this key may not do that" }),
-    "/v1/workspaces": () => WORKSPACES,
+    "/v1/projects": () => WORKSPACES,
   });
   const dir = home(s.url);
   const r = await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } });
@@ -109,7 +109,7 @@ test("a credentials file this CLI cannot write: nothing is rotated, so the new k
   const s = await serve({
     "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(5) }),
     "POST /v1/keys/k1/rotate": () => ({ ok: true, key: "mda_new", id: "k2", prefix: "mda_new", expiresAt: inDays(90), replaced: { id: "k1", endsAt: inDays(0) } }),
-    "/v1/workspaces": () => WORKSPACES,
+    "/v1/projects": () => WORKSPACES,
   });
   const dir = home(s.url);
   fs.chmodSync(path.join(dir, "credentials.json"), 0o444);
@@ -124,7 +124,7 @@ test("a writable credentials file in a folder this CLI cannot write: nothing is 
   const s = await serve({
     "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(5) }),
     "POST /v1/keys/k1/rotate": () => ({ ok: true, key: "mda_new", id: "k2", prefix: "mda_new", expiresAt: inDays(90), replaced: { id: "k1", endsAt: inDays(0) } }),
-    "/v1/workspaces": () => WORKSPACES,
+    "/v1/projects": () => WORKSPACES,
   });
   const dir = home(s.url);
   fs.chmodSync(dir, 0o555);
@@ -140,7 +140,7 @@ test("a command that fetches bytes itself (storage cat) renews too", async () =>
   const s = await serve({
     "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(5) }),
     "POST /v1/keys/k1/rotate": () => ({ ok: true, key: "mda_new", id: "k2", prefix: "mda_new", expiresAt: inDays(90), replaced: { id: "k1", endsAt: inDays(0) } }),
-    "/v1/workspaces/blog-desk/storage/download": () => ({ __raw: "# notes\n", type: "text/markdown" }),
+    "/v1/projects/blog-desk/storage/download": () => ({ __raw: "# notes\n", type: "text/markdown" }),
   });
   const dir = home(s.url);
   const r = await cli(["storage", "cat", "notes.md", "--to", "blog-desk"], { env: { FOLDRUN_HOME: dir } });
@@ -149,5 +149,5 @@ test("a command that fetches bytes itself (storage cat) renews too", async () =>
   assert.match(r.out, /# notes/);
   assert.equal(calls(s, "/v1/keys/k1/rotate").length, 1);
   assert.equal(stored(dir).token, "mda_new");
-  assert.equal(calls(s, "/v1/workspaces/blog-desk/storage/download").at(-1)!.headers.authorization, "Bearer mda_new");
+  assert.equal(calls(s, "/v1/projects/blog-desk/storage/download").at(-1)!.headers.authorization, "Bearer mda_new");
 });

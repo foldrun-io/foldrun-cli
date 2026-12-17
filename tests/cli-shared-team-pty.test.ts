@@ -22,7 +22,7 @@ test("koder joins another team's shared session with its own sign-in, sends ther
   s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    "GET /v1/workspaces/other/agents": () => ({ agents: [{ name: "coder" }] }),
+    "GET /v1/projects/other/agents": () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": (_b, _q, h) => ({ ...signIn(s.url), account: team(h) ? "acme" : "mine" }),
     "GET /v1/me/invites": () => ({ invites: [] }),
     "GET /v1/team": () => ({ members: [] }),
@@ -30,9 +30,9 @@ test("koder joins another team's shared session with its own sign-in, sends ther
     "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["other"], expiresAt: null }),
     [`GET ${WS}/shared-agent`]: () => STATE([]),
     [`GET ${WS}/shared-agent/stream`]: () => stream((w) => w(ev("state", STATE([])))),
-    "GET /v1/workspaces/other/shared-agent": (_b, _q, h) => (team(h) ? STATE([], null, 0, "other") : { __status: 403, body: { error: "not a member" } }),
-    "GET /v1/workspaces/other/shared-agent/stream": (_b, _q, h) => (team(h) ? stream((w) => w(ev("state", STATE([], null, 0, "other")))) : { __status: 403, body: { error: "not a member" } }),
-    "POST /v1/workspaces/other/shared-agent": (_b, _q, h) => {
+    "GET /v1/projects/other/shared-agent": (_b, _q, h) => (team(h) ? STATE([], null, 0, "other") : { __status: 403, body: { error: "not a member" } }),
+    "GET /v1/projects/other/shared-agent/stream": (_b, _q, h) => (team(h) ? stream((w) => w(ev("state", STATE([], null, 0, "other")))) : { __status: 403, body: { error: "not a member" } }),
+    "POST /v1/projects/other/shared-agent": (_b, _q, h) => {
       posts.push({ url: "other", auth: String(h?.authorization ?? "") });
       return { __status: 202, body: { ok: true, turn: "o1", queued: false, runId: "r", revision: 0 } };
     },
@@ -70,8 +70,8 @@ test("koder started on a project it chose by itself that this sign-in may not op
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   let s: any;
   s = await serve({
-    "GET /v1/workspaces/secret": () => ({ __status: 403, body: { error: "this workspace is not one you were given access to" } }),
-    "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }),
+    "GET /v1/projects/secret": () => ({ __status: 403, body: { error: "this workspace is not one you were given access to" } }),
+    "GET /v1/projects": () => ({ workspaces: [{ name: "desk" }] }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": () => ({ ...signIn(s.url), account: "acme" }),
@@ -108,8 +108,8 @@ test("koder started again in the folder reopens a joined team's session with tha
     "GET /v1/team": () => ({ members: [] }),
     "GET /v1/account/usage": USAGE,
     "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["other"], expiresAt: null }),
-    "GET /v1/workspaces/other/shared-agent": (_b, _q, h) => (team(h) ? STATE([], null, 0, "other") : (asOwn.push("read"), { __status: 404, body: { error: "no such project" } })),
-    "GET /v1/workspaces/other/shared-agent/stream": (_b, _q, h) => (team(h) ? stream((w) => w(ev("state", STATE([], null, 0, "other")))) : (asOwn.push("stream"), { __status: 404, body: { error: "no such project" } })),
+    "GET /v1/projects/other/shared-agent": (_b, _q, h) => (team(h) ? STATE([], null, 0, "other") : (asOwn.push("read"), { __status: 404, body: { error: "no such project" } })),
+    "GET /v1/projects/other/shared-agent/stream": (_b, _q, h) => (team(h) ? stream((w) => w(ev("state", STATE([], null, 0, "other")))) : (asOwn.push("stream"), { __status: 404, body: { error: "no such project" } })),
   });
   fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "mine", profiles: { mine: { url: s.url, token: "fr_api_mine", account: "mine", email: "bijan@example.com", minted: true } } }), { mode: 0o600 });
   const first = onTerminal(["code", d, "--local", "--no-sandbox", "--to", "desk"], home, { FOLDRUN_CONFIG_DIR: cfg });

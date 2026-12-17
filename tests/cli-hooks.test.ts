@@ -147,7 +147,7 @@ test("check: a tool.before hook on an agent whose web search runs at the model p
 
 test("hook test --to posts { event } to the deployed workspace's hooks/<name>/test and prints the answer", async () => {
   const s = await serve({
-    "POST /v1/workspaces/blog-desk/hooks/guard/test": () => ({ on: "tool.before", ok: true, decision: "deny", reason: "no pushes", ms: 12 }),
+    "POST /v1/projects/blog-desk/hooks/guard/test": () => ({ on: "tool.before", ok: true, decision: "deny", reason: "no pushes", ms: 12 }),
   });
   const r = await at(s.url, "hook", "test", "guard", "--to", "blog-desk", "--event", '{"tool":{"name":"Bash","input":{"command":"git push"}}}');
   s.close();
@@ -156,7 +156,7 @@ test("hook test --to posts { event } to the deployed workspace's hooks/<name>/te
   assert.match(r.out, /decision\s+deny/);
   assert.match(r.out, /reason\s+no pushes/);
   const post = s.seen.find((x) => x.method === "POST")!;
-  assert.equal(post.url, "/v1/workspaces/blog-desk/hooks/guard/test");
+  assert.equal(post.url, "/v1/projects/blog-desk/hooks/guard/test");
   assert.deepEqual(JSON.parse(post.body), { event: { tool: { name: "Bash", input: { command: "git push" } } } });
 });
 
@@ -179,12 +179,12 @@ test("hook ls --to <ws> reads the DEPLOYED workspace's hooks: who turns each on,
     ],
     recent: [{ runId: "run-1", flow: "publish", agent: "writer", step: 2, t: "2026-10-13T01:02:03Z", record: { hook: "no-rm-rf", event: "tool.before", did: "deny", tool: "Bash", reason: "rm -rf is refused", ms: 4 } }],
   };
-  const s = await serve({ "/v1/workspaces/blog-desk/hooks": (_b: unknown, q: URLSearchParams) => ({ ...doc, q: q.toString() }) });
+  const s = await serve({ "/v1/projects/blog-desk/hooks": (_b: unknown, q: URLSearchParams) => ({ ...doc, q: q.toString() }) });
   const r = await at(s.url, "hook", "ls", "--to", "blog-desk", "--runs", "200", "--all");
   const j = await at(s.url, "hook", "ls", "--to", "blog-desk", "--json");
   s.close();
   assert.equal(s.seen[0].method, "GET");
-  assert.equal(s.seen[0].url, "/v1/workspaces/blog-desk/hooks");
+  assert.equal(s.seen[0].url, "/v1/projects/blog-desk/hooks");
   assert.equal(s.seen[0].query.get("runs"), "200");
   assert.equal(s.seen[0].query.get("all"), "1");
   assert.equal(r.code, 1, "an invalid hook fails the listing, as locally");
@@ -347,9 +347,9 @@ test("a deploy here whose core cannot load deployProject is refused, never writt
 test("a deploy over the API prints what the platform's deploy hooks said", async () => {
   const { root } = account();
   const fake = await serve({
-    "/v1/workspaces/main/deploy": (body: string) => ({ ok: true, added: ["AGENTS.md"], updated: [], removed: [], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: "c0ffee", ...(JSON.parse(body).dryRun ? {} : { hooks: ["hook audit (deploy.after): logged to #deploys"] }) }),
+    "/v1/projects/main/deploy": (body: string) => ({ ok: true, added: ["AGENTS.md"], updated: [], removed: [], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: "c0ffee", ...(JSON.parse(body).dryRun ? {} : { hooks: ["hook audit (deploy.after): logged to #deploys"] }) }),
     "/v1/me": () => ({ actor: { kind: "user", email: "dev@example.com" }, account: "acct", role: "owner", workspaces: null }),
-    "/v1/workspaces/main/runtimes": () => ({ runtimes: [] }),
+    "/v1/projects/main/runtimes": () => ({ runtimes: [] }),
   });
   try {
     const r = await run(root, "deploy", "main", "--yes", "--url", fake.url, "--token", "k");

@@ -85,16 +85,16 @@ test("a2aBlockFor merges the patch over the flow's block as the platform does: p
 
 // ------------------------------------------------------------------ a2a ls
 
-test("a2a ls --to reads GET /v1/workspaces/<ws>/a2a: flows with their cards, keys, tasks with the key that asked", async () => {
+test("a2a ls --to reads GET /v1/projects/<ws>/a2a: flows with their cards, keys, tasks with the key that asked", async () => {
   let base = "";
-  const s = await serve({ "/v1/workspaces/blog-desk/a2a": () => view(base) });
+  const s = await serve({ "/v1/projects/blog-desk/a2a": () => view(base) });
   base = s.url;
   const r = await at(s.url, "a2a", "ls", "--to", "blog-desk");
   const j = await at(s.url, "a2a", "ls", "--to", "blog-desk", "--json");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "GET");
-  assert.equal(s.seen[0].url, "/v1/workspaces/blog-desk/a2a");
+  assert.equal(s.seen[0].url, "/v1/projects/blog-desk/a2a");
   assert.match(r.out, /published\s+publish\s+Lead finder\s+private card/);
   assert.match(r.out, new RegExp(`card\\s+${base}/a2a/a2a_publish`));
   assert.match(r.out, /not published\s+draft/);
@@ -107,7 +107,7 @@ test("a2a ls --to reads GET /v1/workspaces/<ws>/a2a: flows with their cards, key
 
 test("a2a ls prints each secret-and-code agent and how to accept it (FOL-112)", async () => {
   let base = "";
-  const s = await serve({ "/v1/workspaces/blog-desk/a2a": () => ({ ...view(base), risks: [{ flow: "publish", agent: "coder", secrets: ["CRM_TOKEN"], accepted: false }, { flow: "draft", agent: "helper", secrets: ["X"], accepted: true }] }) });
+  const s = await serve({ "/v1/projects/blog-desk/a2a": () => ({ ...view(base), risks: [{ flow: "publish", agent: "coder", secrets: ["CRM_TOKEN"], accepted: false }, { flow: "draft", agent: "helper", secrets: ["X"], accepted: true }] }) });
   base = s.url;
   const r = await at(s.url, "a2a", "ls", "--to", "blog-desk");
   s.close();
@@ -120,7 +120,7 @@ test("a2a ls prints each secret-and-code agent and how to accept it (FOL-112)", 
 
 test("a2a ls: the accept line names every risky agent of the flow — the list replaces the flow's", async () => {
   let base = "";
-  const s = await serve({ "/v1/workspaces/blog-desk/a2a": () => ({ ...view(base), risks: [{ flow: "publish", agent: "coder", secrets: ["A"], accepted: false }, { flow: "publish", agent: "analyst", secrets: ["B"], accepted: true }] }) });
+  const s = await serve({ "/v1/projects/blog-desk/a2a": () => ({ ...view(base), risks: [{ flow: "publish", agent: "coder", secrets: ["A"], accepted: false }, { flow: "publish", agent: "analyst", secrets: ["B"], accepted: true }] }) });
   base = s.url;
   const r = await at(s.url, "a2a", "ls", "--to", "blog-desk");
   s.close();
@@ -152,7 +152,7 @@ test("a2a publish --accept-risk on a core without accept_risk refuses clearly an
 
 test("a2a ls: keys null (not an admin) leaves the keys out; no workspace is refused before any request", async () => {
   let base = "";
-  const s = await serve({ "/v1/workspaces/blog-desk/a2a": () => ({ ...view(base), keys: null, tasks: [] }) });
+  const s = await serve({ "/v1/projects/blog-desk/a2a": () => ({ ...view(base), keys: null, tasks: [] }) });
   base = s.url;
   const r = await at(s.url, "a2a", "ls", "--to", "blog-desk");
   const none = await cli(["a2a", "ls", "--url", s.url, "--token", "k"], { cwd: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-a2a-empty-")) });
@@ -221,10 +221,10 @@ function platformDesk(flow = FLOW) {
     files,
     setBase: (b: string) => (base = b),
     routes: {
-      "/v1/workspaces/blog-desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
-      "/v1/workspaces/blog-desk": () => ({ name: "blog-desk" }),
-      "PATCH /v1/workspaces/blog-desk/flows/publish": () => ({ ok: true }),
-      "/v1/workspaces/blog-desk/a2a": () => view(base),
+      "/v1/projects/blog-desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
+      "/v1/projects/blog-desk": () => ({ name: "blog-desk" }),
+      "PATCH /v1/projects/blog-desk/flows/publish": () => ({ ok: true }),
+      "/v1/projects/blog-desk/a2a": () => view(base),
     },
   };
 }
@@ -239,7 +239,7 @@ test("a2a publish --to sends the flow page's PATCH { a2a, expect } and prints th
   const w = writes(s);
   assert.equal(w.length, 1, "one write");
   assert.equal(w[0].method, "PATCH");
-  assert.equal(w[0].url, "/v1/workspaces/blog-desk/flows/publish");
+  assert.equal(w[0].url, "/v1/projects/blog-desk/flows/publish");
   assert.deepEqual(JSON.parse(w[0].body), { a2a: { publish: true, name: "Lead finder", examples: ["Perth dentists"], public_card: true }, expect: sha(FLOW) });
   assert.match(r.out, /\+ a2a:/, "the diff is shown");
   assert.match(r.out, /\+\s+publish: true/);
@@ -274,7 +274,7 @@ test("a2a publish: the platform's refusal (an editor) is its own words", { skip:
   const d = platformDesk();
   const s = await serve({
     ...d.routes,
-    "PATCH /v1/workspaces/blog-desk/flows/publish": () => failing(403, { error: "this would change a2a: in flows/publish.md — changing it needs the admin role (workspace:manage); your role is editor." }),
+    "PATCH /v1/projects/blog-desk/flows/publish": () => failing(403, { error: "this would change a2a: in flows/publish.md — changing it needs the admin role (project:manage); your role is editor." }),
   });
   const r = await at(s.url, "a2a", "publish", "publish", "--to", "blog-desk");
   s.close();
@@ -313,7 +313,7 @@ test("a2a card: a public card is fetched with no Authorization at all — never 
   let base = "";
   const card = { name: "Lead finder", supportedInterfaces: [{ url: "x", protocolBinding: "JSONRPC", protocolVersion: "1.0" }] };
   const s = await serve({
-    "/v1/workspaces/blog-desk/a2a": () => view(base, { publicCard: true }),
+    "/v1/projects/blog-desk/a2a": () => view(base, { publicCard: true }),
     "/a2a/a2a_publish": () => card,
   });
   base = s.url;
@@ -329,7 +329,7 @@ test("a2a card: a public card is fetched with no Authorization at all — never 
 test("a2a card: a private card without an A2A key prints the URLs and says how; with one, sends only that key", async () => {
   let base = "";
   const s = await serve({
-    "/v1/workspaces/blog-desk/a2a": () => view(base),
+    "/v1/projects/blog-desk/a2a": () => view(base),
     "/a2a/a2a_publish": () => ({ name: "Lead finder" }),
   });
   base = s.url;

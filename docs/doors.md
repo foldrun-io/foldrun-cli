@@ -52,7 +52,7 @@ What starts a flow on its own (a schedule, a watch) is under the project's
 
 ## REST API
 
-`/v1/workspaces/<ws>/…`, an API key or an OAuth app's token. HTTP, OpenAPI 3.1 (`/v1/openapi.json`). The whole platform; every other door is a view on these routes.
+`/v1/projects/<ws>/…`, an API key or an OAuth app's token. HTTP, OpenAPI 3.1 (`/v1/openapi.json`). The whole platform; every other door is a view on these routes.
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|
@@ -112,7 +112,7 @@ What starts a flow on its own (a schedule, a watch) is under the project's
 
 ## Run socket
 
-`/v1/workspaces/<ws>/socket` (subprotocol `foldrun.runs.v1`), an API key or an OAuth app's token. WebSocket (RFC 6455). For a program that keeps one connection open: start, follow, answer, approve and stop runs over it; each frame is the REST route it names, with that route's checks.
+`/v1/projects/<ws>/socket` (subprotocol `foldrun.runs.v1`), an API key or an OAuth app's token. WebSocket (RFC 6455). For a program that keeps one connection open: start, follow, answer, approve and stop runs over it; each frame is the REST route it names, with that route's checks.
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|

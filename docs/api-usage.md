@@ -9,7 +9,7 @@ renders it at **Docs → API reference**.
 ## Authentication
 
 ```sh
-curl -H "Authorization: Bearer $FOLDRUN_TOKEN" "$FOLDRUN_URL/v1/workspaces"
+curl -H "Authorization: Bearer $FOLDRUN_TOKEN" "$FOLDRUN_URL/v1/projects"
 ```
 
 A key comes from **API keys** and carries a role (viewer, editor,
@@ -220,13 +220,13 @@ body whatever version is sent.
 
 foldrun answers programs at one address, everything under `/v1`: the model
 routes (`/v1/messages`, `/v1/models`) and the platform routes
-(`/v1/workspaces`, `/v1/keys`, `/v1/account/…`) together, for API keys, the
+(`/v1/projects`, `/v1/keys`, `/v1/account/…`) together, for API keys, the
 CLI and Claude Code alike — with one key, sent as `x-api-key` or
 `Authorization: Bearer` on either half, and one error body.
 
 ```sh
-curl -H "x-api-key: $FOLDRUN_TOKEN" https://api.foldrun.dev/v1/workspaces
-curl -H "x-api-key: $FOLDRUN_TOKEN" https://api.foldrun.dev/v1/workspaces/my-desk/runs
+curl -H "x-api-key: $FOLDRUN_TOKEN" https://api.foldrun.dev/v1/projects
+curl -H "x-api-key: $FOLDRUN_TOKEN" https://api.foldrun.dev/v1/projects/my-desk/runs
 ```
 
 The path carries the API's generation, `v1`; the `Foldrun-Version` header
@@ -550,7 +550,7 @@ A fetch here has no conversation to take its URL from, so it reads any
 public address you name; a redirect is followed only inside your domain
 lists, and only to a URL whose credentials (a `user:password`, a
 `token=`-like query value) are the ones you wrote. To read a file (a PDF, an
-image, a recording) as text, use `POST /v1/workspaces/{ws}/storage/extract`.
+image, a recording) as text, use `POST /v1/projects/{ws}/storage/extract`.
 
 ### Server tool: a page in a cloud browser
 
@@ -1021,7 +1021,7 @@ uses, so your coding model never has to write the diff out as tokens.
 ## Pagination
 
 There is no cursor yet. The lists that can grow — runs — answer newest first
-and take `limit` (`/v1/workspaces/<ws>/runs?limit=`, default 50, at most
+and take `limit` (`/v1/projects/<ws>/runs?limit=`, default 50, at most
 500). Everything else (flows, agents, keys,
 secrets, projects) comes whole. A cursor, when one is added, will be a new
 optional parameter and will not move the API version.

@@ -210,7 +210,7 @@ test("a new session registers with the platform, and an id someone else owns is 
     const taken = await registerSessionOwner({ url, flags, ws: "desk", context: "code-taken" });
     assert.equal(taken.ok, false);
     assert.match(taken.reason!, /belongs to someone else/);
-    assert.deepEqual(seen, ["POST /v1/workspaces/desk/sessions/code-new1/owner", "POST /v1/workspaces/desk/sessions/code-taken/owner"]);
+    assert.deepEqual(seen, ["POST /v1/projects/desk/sessions/code-new1/owner", "POST /v1/projects/desk/sessions/code-taken/owner"]);
   } finally {
     server.close();
   }
@@ -226,7 +226,7 @@ test("registration remembers the session it made this person's; trust is kept on
       seen.push(`${req.method} ${req.url} ${body}`);
       res.setHeader("content-type", "application/json");
       // code-bob is another person's: its side is refused.
-      if (req.url!.startsWith("/v1/workspaces/desk/sessions/code-bob/")) {
+      if (req.url!.startsWith("/v1/projects/desk/sessions/code-bob/")) {
         res.statusCode = 403;
         return res.end(JSON.stringify({ error: "code-bob belongs to someone else" }));
       }
@@ -247,12 +247,12 @@ test("registration remembers the session it made this person's; trust is kept on
     assert.match(await platformTrust(s, "code-bob", "revoke"), /^ended on the platform$/);
     assert.equal(await platformTrust({ ...s, localOnly: true }, "code-bob", "grant"), "", "this computer only: nothing leaves");
     assert.deepEqual(seen.slice(1).map((l) => l.replace(/ (\{.*)?$/, "")), [
-      "POST /v1/workspaces/desk/sessions/code-me1/trust",
-      "POST /v1/workspaces/desk/sessions/code-mine2/trust",
-      "POST /v1/workspaces/desk/sessions/code-me1/trust",
-      "POST /v1/workspaces/desk/sessions/code-bob/trust",
-      "DELETE /v1/workspaces/desk/sessions/code-me1/trust?with=code-bob&direction=both ",
-      "DELETE /v1/workspaces/desk/sessions/code-bob/trust?with=code-me1&direction=both ",
+      "POST /v1/projects/desk/sessions/code-me1/trust",
+      "POST /v1/projects/desk/sessions/code-mine2/trust",
+      "POST /v1/projects/desk/sessions/code-me1/trust",
+      "POST /v1/projects/desk/sessions/code-bob/trust",
+      "DELETE /v1/projects/desk/sessions/code-me1/trust?with=code-bob&direction=both ",
+      "DELETE /v1/projects/desk/sessions/code-bob/trust?with=code-me1&direction=both ",
     ].map((l) => l.trim()));
     assert.match(seen[1]!, /"with":"code-mine2","direction":"both"/);
   } finally {

@@ -61,14 +61,14 @@ function fakePlatform(mode: Mode) {
   const server = http.createServer((req, res) => {
     const url = req.url ?? "";
     res.setHeader("content-type", "application/json");
-    if (url === "/v1/workspaces/ws/flows/daily/run") return res.end(JSON.stringify({ runId: "r1" }));
-    if (url.startsWith("/v1/workspaces/ws/runs/r1/stream")) {
+    if (url === "/v1/projects/ws/flows/daily/run") return res.end(JSON.stringify({ runId: "r1" }));
+    if (url.startsWith("/v1/projects/ws/runs/r1/stream")) {
       seen.streamHits++;
       res.statusCode = 500;
       return res.end("{}");
     }
-    if (url.startsWith("/v1/workspaces/ws/runs/r1")) return res.end(JSON.stringify(record("running", 0)));
-    if (url === "/v1/workspaces/ws/socket") {
+    if (url.startsWith("/v1/projects/ws/runs/r1")) return res.end(JSON.stringify(record("running", 0)));
+    if (url === "/v1/projects/ws/socket") {
       if (mode === "refuse") {
         res.statusCode = 401;
         return res.end(JSON.stringify({ error: "this key was revoked" }));
@@ -146,7 +146,7 @@ test("invoke --watch --ws follows over the socket: the key in the subprotocol, n
     assert.match(r.out, /✓.*completed/);
     assert.equal(p.seen.streamHits, 0, "the SSE stream was not read");
     const up = p.seen.upgrades[0];
-    assert.equal(up.url, "/v1/workspaces/ws/socket", "no credential in the URL");
+    assert.equal(up.url, "/v1/projects/ws/socket", "no credential in the URL");
     assert.equal(up.protocols[0], "foldrun.runs.v1");
     assert.equal(Buffer.from(up.protocols[1].replace("foldrun.bearer.", ""), "base64url").toString(), KEY);
     assert.deepEqual(p.seen.follows[0], { type: "follow", id: "follow", run: "r1" });

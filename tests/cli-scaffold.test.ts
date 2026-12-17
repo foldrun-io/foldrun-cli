@@ -29,7 +29,7 @@ const exists = (...p: string[]) => fs.existsSync(path.join(...p));
 /** An account with one workspace, and one with two. */
 function account(...workspaces: string[]): string {
   const root = path.join(tmp(), "acme");
-  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", workspaces[0]], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", workspaces[0]], { encoding: "utf8", env: ENV });
   for (const w of workspaces.slice(1)) run(root, "new", w);
   return root;
 }

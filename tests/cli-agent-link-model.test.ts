@@ -23,7 +23,7 @@ const BARE = `---\nname: bare\ndescription: No model of its own.\n---\n\nYou hel
 
 function desk() {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-link-model-")), "acme");
-  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   const file = (a: string) => path.join(ws, "agents", a, "agent.md");
@@ -75,14 +75,14 @@ test("--model refuses a retired word, a sentence and company, writing nothing; -
 test("--model --to sends the sheet's PATCH { set: { key: model } }", async () => {
   const files: Record<string, string> = { "AGENTS.md": "---\nname: desk\n---\n", "agents/writer/agent.md": WRITER };
   const s = await serve({
-    "/v1/workspaces/desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
-    "PATCH /v1/workspaces/desk/agents/writer": () => ({ ok: true, changed: true }),
+    "/v1/projects/desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
+    "PATCH /v1/projects/desk/agents/writer": () => ({ ok: true, changed: true }),
   } as Record<string, (b: string, q: URLSearchParams) => unknown>);
   const r = await at(s.url, "agent", "link", "writer", "--model", "fable", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   const sent = s.seen.filter((x: { method: string }) => x.method === "PATCH");
-  assert.deepEqual(sent.map((x: { url: string; body: string }) => ({ url: x.url, body: JSON.parse(x.body) })), [{ url: "/v1/workspaces/desk/agents/writer", body: { set: { key: "model", value: "fable" } } }]);
+  assert.deepEqual(sent.map((x: { url: string; body: string }) => ({ url: x.url, body: JSON.parse(x.body) })), [{ url: "/v1/projects/desk/agents/writer", body: { set: { key: "model", value: "fable" } } }]);
 });
 
 test("--model refuses an edit that would lose a comment indented under model:", () => {

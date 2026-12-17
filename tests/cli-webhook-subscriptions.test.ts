@@ -139,6 +139,7 @@ test("spellings that would quietly mean every project, the wrong log or an uncha
     ["webhooks", "subscriptions", "add", "https://x.example/", "--events", "failed", "--to", "desk"],
     ["webhooks", "subscriptions", "set", "whs_1", "--receiver", "--rotate-secret"],
     ["webhooks", "deliveries", "--subscription"],
+    ["webhooks", "redeliver", "dlv_1", "--subscription", "whs_1", "--project", "desk"],
     ["webhooks", "redeliver", "dlv_1", "--subscription", ""],
   ]) {
     const r = await at(s.url, ...args);
@@ -148,10 +149,10 @@ test("spellings that would quietly mean every project, the wrong log or an uncha
   assert.equal(s.seen.length, 0, "nothing was sent");
 });
 
-test("near misses are refused, not dropped: --workspace, add --enabled, a word after --rotate-secret", async () => {
+test("near misses are refused, not dropped: --project, add --enabled, a word after --rotate-secret", async () => {
   const s = await serve({});
   for (const args of [
-    ["webhooks", "subscriptions", "add", "https://x.example/", "--events", "failed", "--workspace", "desk"],
+    ["webhooks", "subscriptions", "add", "https://x.example/", "--events", "failed", "--project", "desk"],
     ["webhooks", "subscriptions", "add", "https://x.example/", "--events", "failed", "--enabled", "false"],
     ["webhooks", "subscriptions", "set", "whs_1", "--rotate-secret", "false"],
     ["webhooks", "deliveries", "--subscription=whs_1"],

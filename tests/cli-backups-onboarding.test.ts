@@ -127,7 +127,7 @@ const plan = {
 };
 
 test("restore --dry-run shows the diff and sends only the dry run", async () => {
-  const s = await serve({ "POST /v1/workspaces/desk/restore": () => plan });
+  const s = await serve({ "POST /v1/projects/desk/restore": () => plan });
   const r = await at(s.url, "restore", "desk", "--to", "3d", "--dry-run");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -138,7 +138,7 @@ test("restore --dry-run shows the diff and sends only the dry run", async () => 
 });
 
 test("restore without a terminal or --yes sends nothing but the dry run", async () => {
-  const s = await serve({ "POST /v1/workspaces/desk/restore": () => plan });
+  const s = await serve({ "POST /v1/projects/desk/restore": () => plan });
   const r = await at(s.url, "restore", "desk", "--to", "3d");
   s.close();
   assert.notEqual(r.code, 0);
@@ -148,7 +148,7 @@ test("restore without a terminal or --yes sends nothing but the dry run", async 
 
 test("restore --yes restores the exact commit the dry run showed, with its removals", async () => {
   const s = await serve({
-    "POST /v1/workspaces/desk/restore": (body) =>
+    "POST /v1/projects/desk/restore": (body) =>
       JSON.parse(body).dryRun ? plan : { ok: true, applied: true, to: plan.to, from: plan.from, main: "3333333ccccccc" },
   });
   const r = await at(s.url, "restore", "desk", "--to", "2026-09-28", "--yes");

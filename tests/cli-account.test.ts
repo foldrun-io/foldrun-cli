@@ -59,20 +59,20 @@ test("init makes the platform's own shape: AGENTS.md, library/, workspaces/<name
   assert.deepEqual(fs.readdirSync(path.dirname(root)), ["acme"]);
 });
 
-test("--workspace names the first workspace, and --from fills it", () => {
+test("--project names the first workspace, and --from fills it", () => {
   const root = path.join(tmp(), "acme");
-  assert.equal(foldrun("init", root, "--workspace", "blog-desk").status, 0);
+  assert.equal(foldrun("init", root, "--project", "blog-desk").status, 0);
   assert.ok(exists(root, "workspaces", "blog-desk", "flows", "publish.md"));
 
   const other = path.join(tmp(), "b");
-  const r = foldrun("init", other, "--workspace", "hello", "--from", "templates/hello");
+  const r = foldrun("init", other, "--project", "hello", "--from", "templates/hello");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(exists(other, "workspaces", "hello", "AGENTS.md"));
   assert.ok(exists(other, "library"), "a template still lands inside an account");
 });
 
 test("a workspace name that is not kebab-case is refused, with the rule", () => {
-  const r = foldrun("init", path.join(tmp(), "x"), "--workspace", "Blog Desk");
+  const r = foldrun("init", path.join(tmp(), "x"), "--project", "Blog Desk");
   assert.equal(r.status, 1);
   assert.match(r.stderr, /kebab-case/);
 });
@@ -212,13 +212,13 @@ function fakePlatform(): Promise<Fake> {
           }
           return send({ content: accountMd.content ?? "", sha256: accountMd.content === null ? null : shaOf(accountMd.content), exists: accountMd.content !== null });
         }
-        let m = /^\/v1\/workspaces\/([^/]+)\/source$/.exec(url.pathname);
+        let m = /^\/v1\/projects\/([^/]+)\/source$/.exec(url.pathname);
         if (m) {
           const files = workspaces.get(m[1]) ?? new Map();
           const rel = url.searchParams.get("path");
           return send(rel ? { path: rel, content: files.get(rel) ?? "" } : { files: [...files.keys()] });
         }
-        m = /^\/v1\/workspaces\/([^/]+)\/deploy$/.exec(url.pathname);
+        m = /^\/v1\/projects\/([^/]+)\/deploy$/.exec(url.pathname);
         if (m) {
           const files = new Map<string, string>(json.files.map((f: { path: string; content: string }) => [f.path, f.content]));
           // A dry run plans and changes nothing, as the platform's does —
@@ -229,13 +229,13 @@ function fakePlatform(): Promise<Fake> {
           }
           return send({ added: [...files.keys()], updated: [], removed: [], issues: [], blockedBy: [], preserved: 0, commit: null });
         }
-        m = /^\/v1\/workspaces\/([^/]+)$/.exec(url.pathname);
+        m = /^\/v1\/projects\/([^/]+)$/.exec(url.pathname);
         if (m && req.method === "DELETE") {
           deleted.push(m[1]);
           workspaces.delete(m[1]);
           return send({ ok: true });
         }
-        if (url.pathname === "/v1/workspaces") {
+        if (url.pathname === "/v1/projects") {
           return send({ workspaces: [...workspaces.keys()].map((name) => ({ name })) });
         }
         m = /^\/v1\/library\/([^/]+)$/.exec(url.pathname);

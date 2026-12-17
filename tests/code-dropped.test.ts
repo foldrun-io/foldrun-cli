@@ -105,7 +105,7 @@ test("on a terminal: a screenshot path that macOS already removed is said when t
   execFileSync("git", ["-C", d, "init", "-q"]);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const gone = path.join(root, "var/folders/zz/T/TemporaryItems/NSIRD_screencaptureui_Q/Screenshot 2026-12-03 at 9.00.00 AM.png");
-  const WS = "/v1/workspaces/desk";
+  const WS = "/v1/projects/desk";
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
@@ -219,7 +219,7 @@ test("on a terminal: a screenshot path sent into a running turn reaches the agen
   const bodies: string[] = [];
   let release = () => {};
   const firstHeld = new Promise<void>((r) => (release = r));
-  const WS = "/v1/workspaces/desk";
+  const WS = "/v1/projects/desk";
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),

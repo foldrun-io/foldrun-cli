@@ -92,7 +92,7 @@ test("end to end: the model API sees the sign-in as a bearer; the run itself hol
   fs.writeFileSync(path.join(ws, "AGENTS.md"), "---\nname: desk\n---\n");
   fs.writeFileSync(path.join(ws, "agents/a/agent.md"), "---\nname: a\ndescription: says done\nmodel: haiku\n---\n\nSay done.\n");
   try {
-    const r = await cli(["run", "a", "--workspace", ws, "--url", s.url, "--token", "sign-in-token"], {
+    const r = await cli(["run", "a", "--project", ws, "--url", s.url, "--token", "sign-in-token"], {
       env: { ANTHROPIC_API_KEY: "sk-shell", FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-data-")), FOLDRUN_EXECUTOR: "sandbox" },
     });
     assert.match(r.out, /models: through http:\/\/127\.0\.0\.1:\d+ as acme/, r.out);
@@ -137,7 +137,7 @@ test("the loopback forwarder passes model calls only: the platform's other route
     const call = (method: string, p: string, key = f.key) => fetch(`${f.baseUrl}${p}`, { method, headers: { "x-api-key": key, "content-type": "application/json" }, body: method === "POST" ? "{}" : undefined });
     assert.equal((await call("POST", "/v1/messages")).status, 200);
     assert.equal((await call("POST", "/v1/messages/count_tokens")).status, 200);
-    assert.equal((await call("GET", "/v1/workspaces")).status, 403, "a platform route is refused");
+    assert.equal((await call("GET", "/v1/projects")).status, 403, "a platform route is refused");
     assert.equal((await call("DELETE", "/v1/keys/abc")).status, 403);
     assert.equal((await call("POST", "/v1/messages", "fr-local-wrong-key-of-the-same-len")).status, 401);
     assert.deepEqual(hits.map((h) => `${h.method} ${h.url}`), ["POST /v1/messages", "POST /v1/messages/count_tokens"], "only the model calls reached upstream");
@@ -184,7 +184,7 @@ test("FOL-708: a flow of command steps only asks for no model key and no models 
   fs.writeFileSync(path.join(ws, "agents/builder/agent.md"), "---\nname: builder\ndescription: builds\ntools: [code]\n---\n\nBuild.\n");
   fs.writeFileSync(path.join(ws, "flows/build.md"), "---\ntrigger: manual\n---\n\n1. [[builder]] — Test it.\n   run: npm test\n");
   try {
-    const r = await cli(["run", "build", "--workspace", ws, "--url", s.url, "--token", "k"], {
+    const r = await cli(["run", "build", "--project", ws, "--url", s.url, "--token", "k"], {
       env: { ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-data-")) },
     });
     assert.doesNotMatch(r.out, /no model credential/, r.out);
@@ -207,7 +207,7 @@ test("FOL-708: a command flow with an on-fail: rescuer still goes through the mo
   fs.writeFileSync(path.join(ws, "agents/builder/agent.md"), "---\nname: builder\ndescription: builds\ntools: [code]\n---\n\nBuild.\n");
   fs.writeFileSync(path.join(ws, "flows/build.md"), "---\ntrigger: manual\n---\n\n1. [[builder]] — Test it.\n   run: npm test\n   on-fail: [[builder]]\n");
   try {
-    const r = await cli(["run", "build", "--workspace", ws, "--url", s.url, "--token", "k"], {
+    const r = await cli(["run", "build", "--project", ws, "--url", s.url, "--token", "k"], {
       env: { ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-data-")) },
     });
     assert.ok(s.seen.some((x) => x.url.startsWith("/v1/me")), "the models door was asked:\n" + r.out);
@@ -226,7 +226,7 @@ test("FOL-708: a command-only flow still refuses an empty --token before anythin
   fs.writeFileSync(path.join(ws, "agents/builder/agent.md"), "---\nname: builder\ndescription: builds\ntools: [code]\n---\n\nBuild.\n");
   fs.writeFileSync(path.join(ws, "flows/build.md"), "---\ntrigger: manual\n---\n\n1. [[builder]] — Test it.\n   run: touch ran\n");
   try {
-    const r = await cli(["run", "build", "--workspace", ws, "--token", ""], {
+    const r = await cli(["run", "build", "--project", ws, "--token", ""], {
       env: { ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", FOLDRUN_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-run-door-data-")) },
     });
     assert.notEqual(r.code, 0, r.out);

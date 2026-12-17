@@ -92,12 +92,12 @@ function fakePlatform(
         res.end(JSON.stringify({ error: "forbidden" }));
         return;
       }
-      if (req.method === "POST" && url.startsWith("/v1/workspaces/ws/flows/daily/run")) {
+      if (req.method === "POST" && url.startsWith("/v1/projects/ws/flows/daily/run")) {
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify({ runId: "r1" }));
         return;
       }
-      if (url === "/v1/workspaces/ws/runs/r1/stream") {
+      if (url === "/v1/projects/ws/runs/r1/stream") {
         stalledClosedAtConnect.push(stalledClosed);
         connectTimes.push(Date.now());
         const mode = streams[connections++] ?? "stall";
@@ -145,7 +145,7 @@ function fakePlatform(
         }
         return;
       }
-      if (url === "/v1/workspaces/ws/runs/r1") {
+      if (url === "/v1/projects/ws/runs/r1") {
         // `reads`, one entry per read: "html" a proxy's 200 page, "500" a retryable failure, "slow" the record after
         // `slowMs`; then the record.
         readTimes.push(Date.now());

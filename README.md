@@ -44,7 +44,7 @@ competitor-watch/                 the account
         └── evals/writer-quality.md   what "good" means, as a test
 ```
 
-`--workspace <name>` names that first workspace (default `main`), and
+`--project <name>` names that first workspace (default `main`), and
 `foldrun new <name>` adds another beside it. Every workspace in the account
 resolves `skills:`, `tools:` and `scripts:` against the shared `library/`,
 nearest-wins — its own file first, the library second.

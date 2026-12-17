@@ -39,3 +39,15 @@ test("init with the default directory (.) uses the current directory, not a pare
   assert.ok(!fs.existsSync(path.join(home, "workspaces")));
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test("the retired --workspace flag fails before init writes anything", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-retired-flag-"));
+  try {
+    const r = await cli(["init", "--workspace", "desk"], { cwd: dir });
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /unknown flag --workspace .*--project/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

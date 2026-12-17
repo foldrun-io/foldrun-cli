@@ -49,7 +49,7 @@ const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\n
 
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-parity2-")), "acme");
-  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
@@ -74,8 +74,8 @@ function platformDesk() {
   return {
     files,
     routes: {
-      "/v1/workspaces/blog-desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
-      "PATCH /v1/workspaces/blog-desk/flows/publish": () => ({ ok: true }),
+      "/v1/projects/blog-desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
+      "PATCH /v1/projects/blog-desk/flows/publish": () => ({ ok: true }),
     } as Record<string, (b: string, q: URLSearchParams) => unknown>,
   };
 }
@@ -224,7 +224,7 @@ test("flow set --to sends the rules panel's one PATCH { edits }, with the text i
   assert.deepEqual(writes(s), [
     {
       method: "PATCH",
-      url: "/v1/workspaces/blog-desk/flows/publish",
+      url: "/v1/projects/blog-desk/flows/publish",
       body: {
         edits: [
           { op: "optional", step: 1, on: true },
@@ -259,7 +259,7 @@ test("flow trigger, move and paste --to send the dashboard's bodies", async () =
 
 function draftPlatform() {
   return serve({
-    "POST /v1/workspaces/blog-desk/flows/draft": () => ({
+    "POST /v1/projects/blog-desk/flows/draft": () => ({
       ok: true,
       files: [
         { path: "flows/weekly.md", content: "---\nname: weekly\n---\n\n1. [[writer]] — write it\n", before: null, sha256: null },
@@ -270,7 +270,7 @@ function draftPlatform() {
       notes: "A weekly flow.",
       supply: "mock",
     }),
-    "PUT /v1/workspaces/blog-desk/source": () => ({ ok: true }),
+    "PUT /v1/projects/blog-desk/source": () => ({ ok: true }),
   });
 }
 
@@ -299,9 +299,9 @@ test("history restore puts one file back as a revision left it, with ifMatch, on
   const now = "1. [[writer]] — now\n";
   const then = "1. [[writer]] — then\n";
   const s = await serve({
-    "/v1/workspaces/blog-desk/history": (_b, q) => ({ id: q.get("id"), at: "2026-10-01T00:00:00Z", by: "matt", commit: "abcdef1234567890", files: [{ path: q.get("path"), before: "x", after: then, diff: [] }] }),
-    "/v1/workspaces/blog-desk/source": (_b, q) => ({ path: q.get("path"), content: now, sha256: sha(now) }),
-    "PUT /v1/workspaces/blog-desk/source": () => ({ ok: true, issues: [{ level: "error", rule: "flow/config", where: "flows/publish.md", message: "no agent named writer" }] }),
+    "/v1/projects/blog-desk/history": (_b, q) => ({ id: q.get("id"), at: "2026-10-01T00:00:00Z", by: "matt", commit: "abcdef1234567890", files: [{ path: q.get("path"), before: "x", after: then, diff: [] }] }),
+    "/v1/projects/blog-desk/source": (_b, q) => ({ path: q.get("path"), content: now, sha256: sha(now) }),
+    "PUT /v1/projects/blog-desk/source": () => ({ ok: true, issues: [{ level: "error", rule: "flow/config", where: "flows/publish.md", message: "no agent named writer" }] }),
   });
   const pipe = await at(s.url, "history", "restore", "flows/publish.md", "--id", "r1", "--to", "blog-desk");
   const yes = await at(s.url, "history", "restore", "flows/publish.md", "--id", "r1", "--to", "blog-desk", "--yes");
@@ -311,7 +311,7 @@ test("history restore puts one file back as a revision left it, with ifMatch, on
   assert.equal(yes.code, 0, yes.out);
   assert.match(yes.out, /- 1\. \[\[writer\]\] — now[\s\S]*\+ 1\. \[\[writer\]\] — then/);
   assert.match(yes.out, /does not pass today's checks: flows\/publish\.md — no agent named writer/, "a restore that fails today's checks says so (FOL-57)");
-  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/workspaces/blog-desk/source", body: { path: "flows/publish.md", content: then, message: "restored abcdef1 from Versions", ifMatch: sha(now) } }]);
+  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/projects/blog-desk/source", body: { path: "flows/publish.md", content: then, message: "restored abcdef1 from Versions", ifMatch: sha(now) } }]);
   assert.equal(s.seen.find((x) => x.url.endsWith("/history"))!.query.get("path"), "flows/publish.md");
 });
 
@@ -742,7 +742,7 @@ test("changelog leads with the API: its version, breaking changes by version, de
 });
 
 test("workspaces demo POSTs { demo: true }", async () => {
-  const s = await serve({ "POST /v1/workspaces": () => ({ ok: true, name: "demo-pipeline", agents: 4, flows: 1 }) });
+  const s = await serve({ "POST /v1/projects": () => ({ ok: true, name: "demo-pipeline", agents: 4, flows: 1 }) });
   const r = await at(s.url, "workspaces", "demo");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -753,8 +753,8 @@ test("workspaces demo POSTs { demo: true }", async () => {
 test("report live lists the agents with frames and saves the newest one", async () => {
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   const s = await serve({
-    "/v1/workspaces/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
-    "/v1/workspaces/blog-desk/runs/run-1/live": (_b, q) =>
+    "/v1/projects/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
+    "/v1/projects/blog-desk/runs/run-1/live": (_b, q) =>
       q.get("agent") ? raw(jpeg, "image/jpeg", { "x-live-url": encodeURIComponent("https://example.com/a b"), "x-live-at": "2026-10-02T00:00:00Z", "x-live-ended": "1", "x-live-engine": "chromium" }) : { agents: { scout: "2026-10-02T00:00:00Z", reader: "2026-10-02T00:00:01Z" } },
   });
   const list = await at(s.url, "report", "run-1", "live", "--to", "blog-desk");
@@ -773,8 +773,8 @@ test("report live --follow saves each new frame over the file, resumes after a c
   const frame = (n: number) => ev("frame", { agent: "scout", at: `2026-12-04T00:00:0${n}Z`, url: `https://example.com/p${n}`, engine: "chromium", ended: false, digest: `${n}`.repeat(16), size: 5, jpeg: jpeg(n).toString("base64") }, `f~scout~${`${n}`.repeat(16)}~2026-12-04T00:00:0${n}Z`);
   const resumes: (string | undefined)[] = [];
   const s = await serve({
-    "/v1/workspaces/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
-    "/v1/workspaces/blog-desk/runs/run-1/live/stream": () =>
+    "/v1/projects/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
+    "/v1/projects/blog-desk/runs/run-1/live/stream": () =>
       stream((write, end, headers, cut) => {
         const last = headers["last-event-id"] as string | undefined;
         resumes.push(last);
@@ -810,8 +810,8 @@ test("report live --follow reads CRLF events split at the CR, keeps a private fi
   const data = JSON.stringify({ agent: "scout", at: "2026-12-04T00:00:07Z", url: "https://example.com/p7", engine: "chromium", ended: false, digest: "7".repeat(16), size: 5, jpeg: jpeg.toString("base64") });
   const evil = JSON.stringify({ agent: "../evil", at: "2026-12-04T00:00:08Z", url: "x", engine: "chromium", ended: false, digest: "8".repeat(16), size: 5, jpeg: jpeg.toString("base64") });
   const s = await serve({
-    "/v1/workspaces/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
-    "/v1/workspaces/blog-desk/runs/run-1/live/stream": () =>
+    "/v1/projects/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
+    "/v1/projects/blog-desk/runs/run-1/live/stream": () =>
       stream((write, end) => {
         write(`id: f~scout~${"7".repeat(16)}~2026-12-04T00:00:07Z\r\nevent: frame\r`);
         setTimeout(() => {
@@ -835,7 +835,7 @@ test("report live --follow reads CRLF events split at the CR, keeps a private fi
 });
 
 test("workspace vocabulary prints each list the editor completes", async () => {
-  const s = await serve({ "/v1/workspaces/blog-desk/vocabulary": () => ({ agents: ["writer"], flows: ["publish"], skills: [], tools: ["web"], secrets: ["CRM"], scripts: [], types: [], docs: [] }) });
+  const s = await serve({ "/v1/projects/blog-desk/vocabulary": () => ({ agents: ["writer"], flows: ["publish"], skills: [], tools: ["web"], secrets: ["CRM"], scripts: [], types: [], docs: [] }) });
   const r = await at(s.url, "workspace", "vocabulary", "--to", "blog-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -863,10 +863,10 @@ test("each verb's --help lists exactly its own options: restore gets --dry-run/-
 
 test("source ls / cat / put / mv / rm — the editor's file door, which had no test of its own", async () => {
   const s = await serve({
-    "GET /v1/workspaces/blog-desk/source": (_b, q) => (q.get("path") ? { path: q.get("path"), content: "# hi" } : { files: ["AGENTS.md", "flows/publish.md"] }),
-    "PUT /v1/workspaces/blog-desk/source": () => ({ ok: true }),
-    "PATCH /v1/workspaces/blog-desk/source": () => ({ ok: true }),
-    "DELETE /v1/workspaces/blog-desk/source": () => ({ ok: true }),
+    "GET /v1/projects/blog-desk/source": (_b, q) => (q.get("path") ? { path: q.get("path"), content: "# hi" } : { files: ["AGENTS.md", "flows/publish.md"] }),
+    "PUT /v1/projects/blog-desk/source": () => ({ ok: true }),
+    "PATCH /v1/projects/blog-desk/source": () => ({ ok: true }),
+    "DELETE /v1/projects/blog-desk/source": () => ({ ok: true }),
   });
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-src-")), "x.md");
   fs.writeFileSync(file, "# new\n");
@@ -883,9 +883,9 @@ test("source ls / cat / put / mv / rm — the editor's file door, which had no t
   for (const r of [put, mv, rm]) assert.equal(r.code, 0, r.out);
   assert.equal(rmPipe.code, 1);
   assert.deepEqual(writes(s), [
-    { method: "PUT", url: "/v1/workspaces/blog-desk/source", body: { path: "knowledge/x.md", content: "# new\n", message: "why" } },
-    { method: "PATCH", url: "/v1/workspaces/blog-desk/source", body: { from: "knowledge/x.md", to: "knowledge/y.md" } },
-    { method: "DELETE", url: "/v1/workspaces/blog-desk/source", body: { path: "knowledge/y.md" } },
+    { method: "PUT", url: "/v1/projects/blog-desk/source", body: { path: "knowledge/x.md", content: "# new\n", message: "why" } },
+    { method: "PATCH", url: "/v1/projects/blog-desk/source", body: { from: "knowledge/x.md", to: "knowledge/y.md" } },
+    { method: "DELETE", url: "/v1/projects/blog-desk/source", body: { path: "knowledge/y.md" } },
   ]);
 });
 
@@ -1147,7 +1147,7 @@ test("local vocabulary uses the selected project even when gallery configuration
   const api = await import("@foldrun/core");
   for (const env of [{}, { FOLDRUN_URL: "invalid url" }, { KODER_SITE: "unknown.invalid" }]) {
     await t.test(JSON.stringify(env), () => {
-      const result = spawnSync(process.env.KODER_RUNTIME || process.execPath, [CLI, "workspace", "vocabulary", "--local", "--workspace", "beta", "--json"], {
+      const result = spawnSync(process.env.KODER_RUNTIME || process.execPath, [CLI, "workspace", "vocabulary", "--local", "--project", "beta", "--json"], {
         cwd, encoding: "utf8", env: { ...ENV, ...env },
       });
       if (!("projectVocabulary" in api)) return assert.match(result.stderr, /Local vocabulary needs a newer @foldrun\/core/);

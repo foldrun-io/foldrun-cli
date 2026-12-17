@@ -14,7 +14,7 @@ import { typer } from "./pty-type.ts";
 
 
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 import { hasPty } from "./pty-support.ts";
 
 function repo(): string {

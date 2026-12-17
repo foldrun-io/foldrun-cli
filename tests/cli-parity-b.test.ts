@@ -96,7 +96,7 @@ const TRIGGERS = {
 };
 
 test("triggers prints the newest decisions and the deliveries; --limit cuts both; --json is the document", async () => {
-  const s = await serve({ "/v1/workspaces/sales/triggers": () => TRIGGERS });
+  const s = await serve({ "/v1/projects/sales/triggers": () => TRIGGERS });
   const r = await at(s.url, "triggers", "--to", "sales");
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /every decision, newest first/);
@@ -115,7 +115,7 @@ test("triggers prints the newest decisions and the deliveries; --limit cuts both
 });
 
 test("triggers with no flow fired still shows a refused delivery — it never becomes a trigger event", async () => {
-  const s = await serve({ "/v1/workspaces/sales/triggers": () => ({ days: 7, flows: [], events: [], deliveries: [TRIGGERS.deliveries[0]] }) });
+  const s = await serve({ "/v1/projects/sales/triggers": () => ({ days: 7, flows: [], events: [], deliveries: [TRIGGERS.deliveries[0]] }) });
   const r = await at(s.url, "triggers", "--to", "sales");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -125,10 +125,10 @@ test("triggers with no flow fired still shows a refused delivery — it never be
 
 test("storage ls --all lists every workspace's files, busiest first, and names the empty ones", async () => {
   const s = await serve({
-    "GET /v1/workspaces": () => ({ workspaces: [{ name: "empty-desk" }, { name: "small-desk" }, { name: "big-desk" }] }),
-    "GET /v1/workspaces/empty-desk/storage": () => ({ files: [], used: 0 }),
-    "GET /v1/workspaces/small-desk/storage": () => ({ files: [{ path: "notes.md", size: 10, updatedAt: "2026-11-04T01:00:00Z", by: "user:a@b.test" }], used: 10 }),
-    "GET /v1/workspaces/big-desk/storage": () => ({ files: [{ path: "report.pdf", size: 5000, updatedAt: "2026-11-03T01:00:00Z", by: "run:r1" }, { path: "draft/a.md", size: 50, updatedAt: "2026-11-04T01:00:00Z", by: "run:r2" }], used: 5050, quotaMb: 5120 }),
+    "GET /v1/projects": () => ({ workspaces: [{ name: "empty-desk" }, { name: "small-desk" }, { name: "big-desk" }] }),
+    "GET /v1/projects/empty-desk/storage": () => ({ files: [], used: 0 }),
+    "GET /v1/projects/small-desk/storage": () => ({ files: [{ path: "notes.md", size: 10, updatedAt: "2026-11-04T01:00:00Z", by: "user:a@b.test" }], used: 10 }),
+    "GET /v1/projects/big-desk/storage": () => ({ files: [{ path: "report.pdf", size: 5000, updatedAt: "2026-11-03T01:00:00Z", by: "run:r1" }, { path: "draft/a.md", size: 50, updatedAt: "2026-11-04T01:00:00Z", by: "run:r2" }], used: 5050, quotaMb: 5120 }),
   });
   const r = await at(s.url, "storage", "ls", "--all");
   assert.equal(r.code, 0, r.out);

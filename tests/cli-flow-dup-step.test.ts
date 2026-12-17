@@ -37,7 +37,7 @@ const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\n
 
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-dupstep-")), "acme");
-  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
@@ -84,9 +84,9 @@ test("--to sends the canvas's PATCH { edit: { op: duplicate } }", async () => {
     "agents/watchdog/agent.md": agent("watchdog"),
   };
   const s = await serve({
-    "/v1/workspaces/blog-desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
-    "/v1/workspaces/blog-desk": () => ({ name: "blog-desk" }),
-    "PATCH /v1/workspaces/blog-desk/flows/morning": () => ({ ok: true }),
+    "/v1/projects/blog-desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
+    "/v1/projects/blog-desk": () => ({ name: "blog-desk" }),
+    "PATCH /v1/projects/blog-desk/flows/morning": () => ({ ok: true }),
   });
   const r = await at(s.url, "flow", "dup", "morning", "--to", "blog-desk", "--at", "watchdog");
   s.close();

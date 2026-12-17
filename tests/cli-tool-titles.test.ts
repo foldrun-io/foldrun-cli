@@ -123,7 +123,7 @@ test("a cloud turn's tool lines are titles, with no place tag and no raw name", 
   execFileSync("git", ["-C", d, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"]);
   execFileSync("git", ["-C", d, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"]);
   const ID = "b".repeat(64);
-  const WS = "/v1/workspaces/desk";
+  const WS = "/v1/projects/desk";
   const names = ["Bash", "bash_outside", "cloud_jobs", "Read", "Glob", "Grep", "Edit", "mcp__foldrun_ask__ask_person", "mcp__foldrun_peers__peers_message", "mcp__foldrun_text__extract_text", "mcp__foldrun_history__recall_runs", "mcp__foldrun_second__review", "mcp__github__create_issue", "web_search", "foldrun_extract", "debate"];
   const events = names.flatMap((text, i) => [{ type: "tool", text, call: `c${i}` }, { type: "tool", text, call: `c${i}`, ms: 5, io: { input: { command: `step ${i}` } } }]);
   const s = await serve({
@@ -162,7 +162,7 @@ test("a cloud turn decodes JSON-text inputs (Browse, Transcribe) and folds bare 
   execFileSync("git", ["-C", d, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"]);
   execFileSync("git", ["-C", d, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"]);
   const ID = "d".repeat(64);
-  const WS = "/v1/workspaces/desk";
+  const WS = "/v1/projects/desk";
   const pair = (text: string, call: string, input?: string) => [{ type: "tool", text, call }, { type: "tool", text, call, ms: 5, ...(input ? { io: { input } } : {}) }];
   const events = [
     ...pair("web_search", "a1"), ...pair("web_fetch", "a2"),

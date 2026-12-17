@@ -12,7 +12,7 @@ import { serve, raw, signIn } from "./fake-platform.ts";
 import { hasPty } from "./pty-support.ts";
 import { typer } from "./pty-type.ts";
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 
 function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-idle-"));

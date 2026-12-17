@@ -180,7 +180,7 @@ test("connect: a secret with a saved client reconnects through the platform — 
     } else { res.statusCode = 404; res.end("{}"); }
   });
   try {
-    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", "LINKEDIN_OAUTH", "--provider", "linkedin", "--workspace", "linkedin-desk", "--url", platform.url, "--token", "ptok", "--no-browser"], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "connect", "LINKEDIN_OAUTH", "--provider", "linkedin", "--project", "linkedin-desk", "--url", platform.url, "--token", "ptok", "--no-browser"], {
       cwd: ROOT,
       env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, OAUTH_CLIENT_ID: undefined, OAUTH_CLIENT_SECRET: undefined, NO_COLOR: "1" },
       stdio: ["ignore", "pipe", "pipe"],

@@ -14,8 +14,8 @@ test("report --json past 64 KiB, into a shell pipe whose reader starts late, arr
   const big = "x".repeat(400_000);
   const run = { id: "run-big", workspace: "blog-desk", flow: "daily", status: "completed", startedAt: "2026-12-02T01:00:00Z", endedAt: "2026-12-02T01:01:00Z", steps: [{ id: "s1", agent: "writer", status: "completed", result: big }] };
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-big": () => run,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-big": () => run,
   } as any);
   try {
     // As a person runs it: `foldrun report … --json | jq`, here a reader that starts two seconds late. Before the

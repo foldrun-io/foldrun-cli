@@ -104,7 +104,7 @@ foldrun agent network crm-sync inherit                # back to the workspace's 
 ```
 
 Both write the one `network:` line of `agent.md` and nothing else. Over the
-API it is `PATCH /v1/workspaces/<ws>/agents/<agent>` with `{ "network": … }`
+API it is `PATCH /v1/projects/<ws>/agents/<agent>` with `{ "network": … }`
 (`null` inherits).
 
 ## How it is held
@@ -280,7 +280,7 @@ preview's host, and the agent that checks it cannot open another customer's prev
 the same domain, whatever its script tries.
 
 ```sh
-curl -X POST "$FOLDRUN_URL/v1/workspaces/$WS/flows/build/run" \
+curl -X POST "$FOLDRUN_URL/v1/projects/$WS/flows/build/run" \
   -H "authorization: Bearer $FOLDRUN_TOKEN" -H "content-type: application/json" \
   -d '{"task": "check the deploy", "allowedHosts": ["preview-42.example.com"]}'
 ```
