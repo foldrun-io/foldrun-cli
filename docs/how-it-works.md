@@ -242,20 +242,28 @@ model ships; `opus-5.5` pins a version. `effort:` is the orthogonal half:
 which brain, versus how long it thinks. `haiku` + `effort: max` is a real
 pairing — the cheap model, told to take its time.
 
-Resolution is nearest-wins — the flow line, then the flow, then the agent — and the
-run trace names which level won, so "why did this run on haiku" is answerable
-from the run rather than by opening three files.
+The agent's own `model:` and `effort:` take precedence. Flow frontmatter
+supplies a default for each setting the agent leaves unset. Here the scout
+inherits Haiku from the flow and the analyst uses its own Opus and `xhigh`.
+If the analyst needs a different model or effort on a retry, set those in
+the step's `retry:` mapping. The run trace shows where each setting came from.
 
 ```markdown
 ---
 name: digest
-model: haiku             # every agent here, unless its flow line says otherwise
+model: haiku
 ---
 
 1. [[scout]] — list the URLs
 2. [[analyst]] — the one hard job
-   model: opus
-   effort: xhigh
+   retry: {times: 1, model: fable}
+```
+
+In `agents/analyst/agent.md` frontmatter:
+
+```yaml
+model: opus
+effort: xhigh
 ```
 
 Match the model to the work, not to the importance of the desk. An agent that

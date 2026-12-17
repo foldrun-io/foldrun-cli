@@ -84,14 +84,14 @@ function platformDesk() {
 
 test("flow set writes what the rules panel writes: options, the instruction, key= clears", () => {
   const { root, ws } = desk();
-  const r = run(root, ["flow", "set", "publish", "--at", "writer", "model=opus", "timeout=900", "verify=judge: cites a source", "limits={web.search: 10}", "retry=", "instruction=draft it twice"]);
+  const r = run(root, ["flow", "set", "publish", "--at", "writer", "timeout=900", "verify=judge: cites a source", "limits={web.search: 10}", "retry=", "instruction=draft it twice"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const want = applied(FLOW, [
-    { op: "options", step: 1, set: { model: "opus", timeout: "900", verify: "judge: cites a source", limits: "{web.search: 10}", retry: null } },
+    { op: "options", step: 1, set: { timeout: "900", verify: "judge: cites a source", limits: "{web.search: 10}", retry: null } },
     { op: "instruction", step: 1, text: "draft it twice" },
   ]);
   assert.equal(flowOf(ws), want);
-  assert.match(flowOf(ws), /2\. \[\[writer\]\] — draft it twice\n   model: opus/);
+  assert.match(flowOf(ws), /2\. \[\[writer\]\] — draft it twice\n   timeout: 900/);
   assert.doesNotMatch(flowOf(ws), /retry/);
   assert.match(r.stdout, /set 2 · writer/);
 });
@@ -114,7 +114,7 @@ test("flow set refuses what the editor would silently drop, and unknown keys", (
   const core = run(root, ["flow", "set", "publish", "--at", "2", "context=some"]);
   assert.equal(core.status, 1);
   assert.match(core.stdout + core.stderr, /context: is all or inputs/);
-  const none = run(root, ["flow", "set", "publish", "model=max"]);
+  const none = run(root, ["flow", "set", "publish", "retry=2"]);
   assert.equal(none.status, 1);
   assert.match(none.stdout + none.stderr, /which agent\?/);
   assert.equal(flowOf(ws), FLOW);
@@ -127,7 +127,10 @@ test("flow set refuses a value core's rewriter would drop or zero: effort, timeo
   for (const [pair, why] of [
     ["timeout=15m", /timeout=15m.*seconds.*timeout=900/],
     ["timeout=0", /timeout=0.*whole number of seconds/],
-    ["effort=hihg", /effort=hihg.*low, medium, high, xhigh, max/],
+    ["effort=high", /"effort" is not an option/],
+    ["model=opus", /"model" is not an option/],
+    ["effort=high", /"effort" is not an option/],
+    ["retry={model: opus}", /times is required/],
     ["retry=abc", /retry=abc.*0 to 5/],
     ["retry=9", /retry=9.*0 to 5/],
     ["loop=0", /loop=0.*1 to 5/],
@@ -136,12 +139,12 @@ test("flow set refuses a value core's rewriter would drop or zero: effort, timeo
   ] as const) {
     const r = run(root, ["flow", "set", "publish", "--at", "2", pair]);
     assert.equal(r.status, 1, `${pair}: ${r.stdout}${r.stderr}`);
-    assert.match(r.stderr, why, pair);
+    assert.match(r.stdout + r.stderr, why, pair);
     assert.equal(flowOf(ws), before, `${pair} left the file as it was`);
   }
-  const ok = run(root, ["flow", "set", "publish", "--at", "2", "timeout=1800", "effort=deep", "retry=0", "loop=5", "max=20"]);
+  const ok = run(root, ["flow", "set", "publish", "--at", "2", "timeout=1800", "retry={times: 2, model: [sonnet, opus], effort: high}", "loop=5", "max=20"]);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-  assert.equal(flowOf(ws), applied(before, [{ op: "options", step: 1, set: { timeout: "1800", effort: "deep", retry: "0", loop: "5", max: "20" } }]));
+  assert.equal(flowOf(ws), applied(before, [{ op: "options", step: 1, set: { timeout: "1800", retry: "{times: 2, model: [sonnet, opus], effort: high}", loop: "5", max: "20" } }]));
 });
 
 test("flow set to what the step already says changes nothing — no reordering diff, no platform revision", async () => {
@@ -218,7 +221,7 @@ test("flow copy prints core's step markdown, and flow paste puts it into another
 test("flow set --to sends the rules panel's one PATCH { edits }, with the text it expects", async () => {
   const d = platformDesk();
   const s = await serve(d.routes);
-  const r = await at(s.url, "flow", "set", "publish", "--to", "blog-desk", "--at", "2", "instruction=draft it twice", "effort=high", "optional=true", "approve=true");
+  const r = await at(s.url, "flow", "set", "publish", "--to", "blog-desk", "--at", "2", "instruction=draft it twice", "retry={times: 1, effort: high}", "optional=true", "approve=true");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(writes(s), [
@@ -229,7 +232,7 @@ test("flow set --to sends the rules panel's one PATCH { edits }, with the text i
         edits: [
           { op: "optional", step: 1, on: true },
           { op: "approve", step: 1, on: true },
-          { op: "options", step: 1, set: { effort: "high" } },
+          { op: "options", step: 1, set: { retry: "{times: 1, effort: high}" } },
           { op: "instruction", step: 1, text: "draft it twice" },
         ],
         expect: sha(FLOW),
@@ -951,7 +954,7 @@ test("flow set writes every rule the flow page writes, as its edits do, and clea
       {
         verify: "judge: cites a source", retry: "2", "on-fail": "checker", when: "READY", loop: "2", until: "APPROVED", delegate: "editor",
         preview: "draft/*.md", ask: "Which angle?", wait: "30m", timeout: "900", max_turns: "20",
-        limits: "{web.search: 10}", model: "opus", effort: "high", output: "json", schema: '{"type":"object"}', inputs: "workspace/storage/a.md", context: "inputs",
+        limits: "{web.search: 10}", output: "json", schema: '{"type":"object"}', inputs: "workspace/storage/a.md", context: "inputs",
       },
       { optional: true, approve: true },
     ],
@@ -1016,9 +1019,9 @@ test("flow set names an agent line as the flow page does: place, \"n · agent\",
 
 test("flow add chain takes the new line's rules as key=value, as the page's + does; on an existing line it points at flow set", async () => {
   const { root, ws } = rulesDesk();
-  const r = run(root, ["flow", "add", "publish", "chain", "--agent", "checker", "--instruction", "check it", "retry=2", "model=haiku"]);
+  const r = run(root, ["flow", "add", "publish", "chain", "--agent", "checker", "--instruction", "check it", "retry={times: 2, model: haiku}"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(flowOf(ws), applyPatternEdit(RULES_FLOW, { op: "insert", target: "checker", instruction: "check it", at: { rail: 3 }, options: { retry: "2", model: "haiku" } }));
+  assert.equal(flowOf(ws), applyPatternEdit(RULES_FLOW, { op: "insert", target: "checker", instruction: "check it", at: { rail: 3 }, options: { retry: "{times: 2, model: haiku}" } }));
   const wrong = run(root, ["flow", "add", "publish", "ask", "--at", "1", "--question", "Which?", "retry=2"]);
   assert.equal(wrong.status, 1);
   assert.match(wrong.stderr, /set its other rules with `foldrun flow set publish/);
@@ -1155,4 +1158,15 @@ test("local vocabulary uses the selected project even when gallery configuration
       assert.deepEqual(JSON.parse(result.stdout).agents, ["beta"]);
     });
   }
+});
+
+test("flow show prints only the retry count for a command step", () => {
+  const { root, ws } = desk();
+  fs.writeFileSync(path.join(ws, "flows/publish.md"), FLOW.replace(
+    "   retry: 1",
+    "   run: make test\n   retry: {times: 2, model: opus, effort: high}",
+  ));
+  const shown = run(root, ["flow", "show", "publish"]);
+  assert.match(shown.stdout, /writer +\[run: make test\] \[retry 2\]/);
+  assert.doesNotMatch(shown.stdout, /\[retry 2 ·/);
 });

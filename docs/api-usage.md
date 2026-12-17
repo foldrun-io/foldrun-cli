@@ -52,6 +52,9 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
+| `2026-12-20` | `GET /v1/billing` reports spendable credits in `paysFrom.creditsUsd`. Earlier pins receive the remaining top-up balance as `paysFrom.toppedUpUsd`. |
+| `2026-12-19` | Usage and rates omit the retired plan balance and carry-forward terms. Earlier pins receive `credits.pots.planUsd: 0` on usage and `rollover: false`, `rolloverCapCredits: 0` on any returned plan. Older JSON statements, billing entries and account exports report `carriedUsd: 0` on grants and `draw: null`. Older exports also return `pots: null`. |
+| `2026-12-19` | Parsed flow lines drop `model`, `models` and `effort`. Optional `retryModels` and `retryEffort` apply to retries only. Earlier pins show the old line options as written. Setting `model` or `effort` on a flow line returns `400` on every API pin. Both PATCH options forms accept `null` to clear either legacy setting. Set initial defaults in agent or flow frontmatter and use a `retry` mapping to change settings on existing retries. |
 | `2026-12-18` | [Skill attachments](api#deploy) travel as base64. Earlier pins omit them from source, library and gallery listings, refuse individual attachment reads with `400`, and keep omitted attachments on deploy. Encoded writes require an explicit version of `2026-12-18` or later. Older clients must update to deploy attachment paths. |
 | `2026-12-17` | Workspace vocabulary returns each agent’s private scripts and skills in `agentLocal`. Earlier pins keep those names in the top-level `scripts` and `skills` arrays. |
 | `2026-12-16` | [HTTP 402 credit errors](api#errors) carry the balance needed, current balances and the billing link. Earlier pins on run routes keep the previous codes. |
@@ -61,7 +64,7 @@ The versions so far:
 | `2026-10-26` | `GET /v1/account/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
 | `2026-10-01` | The first dated version. CLIs released before 16 Dec 2026 send it. Subsequent CLIs pinned `2026-12-14`, `2026-12-16` and then `2026-12-17`. |
 
-The CLI now sends `2026-12-18`. If an older platform refuses that pin, the
+The CLI now sends `2026-12-20`. If an older platform refuses that pin, the
 CLI retries with the newest version both support, back to `2026-10-01`. Attachment requests are never retried on an older version: they stay on `2026-12-18`.
 When there is no common version, the command exits with status 1:
 a platform older than the CLI names the CLI released with it

@@ -36,6 +36,23 @@ function desk(): string {
   return ws;
 }
 
+test("check warns on removed flow settings and explains the winning agent once", () => {
+  const ws = desk();
+  try {
+    fs.mkdirSync(path.join(ws, "flows"));
+    fs.writeFileSync(path.join(ws, "agents/scout/agent.md"), "---\nname: scout\ndescription: reads\nmodel: opus\n---\nRead.\n");
+    fs.writeFileSync(path.join(ws, "flows/f.md"), "---\ntrigger: manual\nmodel: sonnet\n---\n1. [[scout]] — read\n   model: [haiku, opus]\n   effort: high\n2. [[scout]] — finish\n");
+    const r = foldrun("check", ws, "--local");
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.stdout.match(/config\/agent-setting-wins/g)?.length, 1);
+    assert.equal(r.stdout.match(/config\/removed-field/g)?.length, 2);
+    assert.match(r.stdout, /retry: \{times: <existing retry count>, model: opus\}/);
+    assert.match(r.stdout, /If the step never retried, leave retries off/);
+  } finally {
+    clean(ws);
+  }
+});
+
 const clean = (ws: string) => fs.rmSync(path.dirname(ws), { recursive: true, force: true });
 
 test("check shows the scanner's findings with their rule ids; --security fails on a warning", () => {

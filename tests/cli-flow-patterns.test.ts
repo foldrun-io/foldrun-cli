@@ -233,6 +233,22 @@ test("flow show draws the groups, the chips and each agent's team — plain text
   assert.equal(r.status, 1, "a flow with a check error exits 1");
 });
 
+test("flow show hides retry settings on a hand-edited subflow call", (t) => {
+  const { root, ws } = desk();
+  t.after(() => fs.rmSync(path.dirname(root), { recursive: true, force: true }));
+  fs.writeFileSync(path.join(ws, "flows/publish.md"), [
+    "1. [[flow:digest]] — call the child",
+    "   retry: {times: 2, model: opus, effort: high}",
+    "2. [[editor]] — edit the result",
+    "   retry: {times: 2, model: opus, effort: high}",
+    "",
+  ].join("\n"));
+  const shown = run(root, "flow", "show", "publish");
+  assert.equal(shown.status, 0, shown.stdout + shown.stderr);
+  assert.match(shown.stdout, /flow:digest +— call the child/);
+  assert.match(shown.stdout, /editor +\[retry 2 · opus · high\]/);
+});
+
 test("flow show marks a step whose agent runs a hook that may ask a person (FOL-792)", () => {
   const { root, ws } = desk();
   fs.mkdirSync(path.join(ws, "hooks/deletes"), { recursive: true });
@@ -319,7 +335,7 @@ test("flow show --to reads the deployed copy", async () => {
   assert.match(r.out, /2\.\s+writer\s+\[approve\] \[ask: Which list\?\]/);
 });
 
-test("flow add command: --run is required, --off takes it off, and a model option beside it is refused, nothing written", () => {
+test("flow add command: --run is required, --off takes it off, and a removed model option beside it is ignored", () => {
   const { root, ws } = desk();
   assert.match(run(root, "flow", "add", "publish", "command", "--at", "3").stderr, /command: --run "<command>"/);
   assert.equal(run(root, "flow", "add", "publish", "command", "--at", "3", "--run", "npm test").status, 0);
@@ -327,9 +343,34 @@ test("flow add command: --run is required, --off takes it off, and a model optio
   assert.equal(run(root, "flow", "add", "publish", "command", "--at", "3", "--off").status, 0);
   assert.equal(flowOf(ws), FLOW);
   fs.writeFileSync(path.join(ws, "flows/publish.md"), FLOW.replace("3. [[editor]] — tighten it", "3. [[editor]] — tighten it\n   model: opus"));
-  const before = flowOf(ws);
   const r = run(root, "flow", "add", "publish", "command", "--at", "3", "--run", "npm test");
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /model: cannot go with run:/);
-  assert.equal(flowOf(ws), before, "nothing written");
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(flowOf(ws), /run: npm test/);
+  assert.match(flowOf(ws), /model: opus/, "the author can still migrate the old line");
+});
+
+test("flow set clears both legacy settings while adding a retry mapping", () => {
+  const { root, ws } = desk();
+  const file = path.join(ws, "flows/publish.md");
+  fs.writeFileSync(file, FLOW.replace(" — draft it\n", " — draft it\n   model: sonnet\n   effort: low\n"));
+  const result = run(root, "flow", "set", "publish", "--at", "writer", "model=", "effort=", "retry={times: 2, model: opus}");
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.doesNotMatch(flowOf(ws), /\n\s+(model|effort):/);
+  assert.match(flowOf(ws), /retry: \{times: 2, model: opus\}/);
+});
+
+test("flow add and flow set refuse a retry mapping on a subflow call", () => {
+  const { root, ws } = desk();
+  const retry = "retry={times: 2, model: opus}";
+  const add = run(root, "flow", "add", "publish", "subflow", "--flow", "digest", retry);
+  assert.notEqual(add.status, 0);
+  assert.match(add.stderr, /set retry on the relevant agent line inside the child flow/);
+  assert.equal(flowOf(ws), FLOW);
+  const plain = run(root, "flow", "add", "publish", "subflow", "--flow", "digest", "--after", "3");
+  assert.equal(plain.status, 0, plain.stderr || plain.stdout);
+  const before = flowOf(ws);
+  const set = run(root, "flow", "set", "publish", "--at", "4", retry);
+  assert.notEqual(set.status, 0);
+  assert.match(set.stdout + set.stderr, /set retry on the relevant agent line inside the child flow/);
+  assert.equal(flowOf(ws), before);
 });

@@ -532,6 +532,8 @@ const KEY_NOTES = {
     ["name", "how it is run: foldrun run <name>"],
     ["description", "one line; what it accomplishes end to end"],
     ["trigger", "manual | schedule | webhook — schedule: needs schedule: and timezone:"],
+    ["model / effort", "in the flow's top, defaults for agents that leave them unset"],
+    ["retry", "under an agent line: 1 or {times: 2, model: [sonnet, opus], effort: high}"],
     ["1. [[agent]]", "the NUMBER is the group: same number runs in parallel, and the flow waits"],
   ],
   tools: [
@@ -2214,7 +2216,7 @@ async function runTarget(target, flags) {
           i === 0 ? { ...s, instruction: `${s.instruction}\n\n<run_task>\n${flags.task}\n</run_task>` } : s,
         )
       : flow.steps;
-    run = startFlowRun(T, P, steps, flow.name, flow.model, [], null, null, opts, budget);
+    run = startFlowRun(T, P, steps, flow.name, flow.model, [], flow.effort, null, opts, budget);
   } else {
     run = startFlowRun(T, P, [{ agent: name, instruction: flags.task ?? "", group: 1, optional: false }], `cli:${name}`, null, [], null, null, opts);
   }
@@ -17554,7 +17556,7 @@ async function flowAddCmd(positional, flags, layout) {
   const flow = positional[1];
   const word = positional[2];
   const names = Object.keys(FLOW_PATTERNS).join(", ");
-  if (!flow || !word) throw new Error(`\`foldrun flow add <flow> <pattern>\` — the patterns are ${names}`);
+  if (!flow || !word) throw new Error(`\`foldrun flow add <flow> <pattern>\` — the patterns are ${names}. On a new line, use retry=2 or 'retry={times: 1, model: opus}'`);
   const pattern = patternOf(word);
   if (!pattern) throw new Error(`"${word}" is not a pattern — ${names}`);
 
@@ -17573,6 +17575,7 @@ async function flowAddCmd(positional, flags, layout) {
     if (edit.op !== "insert") throw new Error(`${pattern} changes an agent line that is there — set its other rules with \`foldrun flow set ${flow} --at <n|agent> ${pairs.join(" ")}\``);
     const rules = await ruleEdits(pairs, "`foldrun flow add <flow> chain|parallel|subflow … key=value …`");
     if (rules.instruction !== undefined || rules.approve !== undefined || rules.optional !== undefined) throw new Error("flow add takes the line's options as key=value; --instruction is its text, and approve / optional are `flow set` (or the approval pattern)");
+    checkSubflowRetry(edit.subflow, rules.options.retry);
     edit.options = rules.options;
   }
 
@@ -18026,7 +18029,7 @@ async function agentLinkCmd(positional, flags, layout) {
   const add = verb === "link";
   const name = positional[1];
   if (flags.model !== undefined) {
-    if (!add) throw new Error("--model goes with `agent link <agent> --model <name>` — an agent always has a model (its own, else the flow's, else the project's)");
+    if (!add) throw new Error("--model goes with `agent link <agent> --model <name>` — an agent always has a model (its own, else the flow's, else the default)");
     if (flags.subagent !== undefined || flags.consult !== undefined || flags["can-ask"] !== undefined || flags.isolated !== undefined || flags.remote !== undefined) {
       throw new Error("--model goes alone: not with --subagent, --consult, --can-ask, --isolated or --remote");
     }
@@ -18357,11 +18360,10 @@ async function flowShowCmd(positional, flags, layout) {
       s.each ? `each: ${s.each === "rows" && s.eachPath ? `rows of ${s.eachPath}` : s.each}${s.max ? ` ×${s.max}` : ""}` : null,
       s.loop ? `loop ${s.loop}${s.until ? ` until ${s.until}` : ""}` : null,
       s.verify ? `verify: ${firstLine(s.verify, 40)}` : null,
-      s.retry ? `retry ${s.retry}` : null,
+      !s.subflow && s.retry ? [`retry ${s.retry}`, s.run === undefined ? s.retryModels?.join(" → ") : null, s.run === undefined ? s.retryEffort : null].filter(Boolean).join(" · ") : null,
       s.waitFor === "event" ? "wait: event" : s.waitSecs != null ? `wait ${waitSpan(s.waitSecs)}` : null,
       s.ask ? `ask: ${firstLine(s.ask, 40)}` : null,
       s.onFail ? `on-fail → ${s.onFail}` : null,
-      s.model ? `model ${s.model}` : null,
       s.output ? `output: ${s.output}` : null,
     ]
       .filter(Boolean)
@@ -39067,6 +39069,10 @@ async function flowEditCmd(flags, layout, { flow, what, label, compute, bodies }
   return 0;
 }
 
+function checkSubflowRetry(subflow, retry) {
+  if (subflow && retry?.startsWith("{")) throw new Error("retry mappings are for agent lines — set retry on the relevant agent line inside the child flow");
+}
+
 async function flowRuleKeys() {
   const { RULE_OPTION_KEYS } = await patterns();
   return [...RULE_OPTION_KEYS.filter((k) => k !== "approve"), "approve", "optional", "instruction"];
@@ -39084,7 +39090,7 @@ async function flowRuleKeys() {
  */
 async function ruleEdits(pairs, usage) {
   const KEYS = await flowRuleKeys();
-  const { resolveEffort, EFFORT_LEVELS, parseDuration } = await core();
+  const { parseDuration } = await core();
   const COUNTS = { retry: [0, 5, "extra attempts"], loop: [1, 5, "extra cycles"], max: [1, 20, "items"] };
   const flag = (key, value) => {
     if (value === "" || value === "false" || value === "no" || value === "0") return false;
@@ -39114,13 +39120,13 @@ async function ruleEdits(pairs, usage) {
       continue;
     }
     if (key === "onfail") throw new Error("onfail is spelled on-fail");
-    if (!KEYS.includes(key)) throw new Error(`"${key}" is not an option of an agent line — ${KEYS.join(", ")}`);
-    if (key === "effort" && value && !resolveEffort(value)) throw new Error(`effort=${value} is not an effort — ${EFFORT_LEVELS.join(", ")} (or effort= to clear it)`);
+    const legacyClear = !value && (key === "model" || key === "effort");
+    if (!legacyClear && !KEYS.includes(key)) throw new Error(`"${key}" is not an option of an agent line — ${KEYS.join(", ")}`);
     if (key === "timeout" && value && !/^[1-9]\d*$/.test(value)) {
       const secs = parseDuration(value);
       throw new Error(`timeout=${value}: flow set writes a whole number of seconds — ${secs ? `timeout=${secs}` : "e.g. timeout=900 for 15 minutes"} (or timeout= to clear it)`);
     }
-    if (key in COUNTS && value) {
+    if (key in COUNTS && value && !(key === "retry" && value.startsWith("{"))) {
       const [lo, hi, what] = COUNTS[key];
       if (!/^\d+$/.test(value) || Number(value) < lo || Number(value) > hi) throw new Error(`${key}=${value}: a whole number of ${what}, ${lo} to ${hi} (or ${key}= to clear it)`);
     }
@@ -39149,7 +39155,7 @@ async function ruleEdits(pairs, usage) {
 async function flowSetCmd(positional, flags, layout) {
   const flow = positional[1];
   const pairs = positional.slice(2);
-  const usage = `\`foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …\` — keys: ${(await flowRuleKeys()).join(", ")} (key= clears)`;
+  const usage = `\`foldrun flow set <flow> --at <n|agent|agent#n|"n · agent"> key=value …\` — keys: ${(await flowRuleKeys()).join(", ")} (key= clears). Use retry=2 or 'retry={times: 1, model: opus, effort: high}'`;
   if (!flow || !pairs.length) throw new Error(usage);
   const rules = await ruleEdits(pairs, usage);
   const { applyPatternEdit } = await patterns();
@@ -39161,6 +39167,7 @@ async function flowSetCmd(positional, flags, layout) {
       const i = pickStep(steps, flags.at, flow);
       // The same instruction is no edit: rewriting it would fold its
       // wrapped lines into one for no change.
+      checkSubflowRetry(steps[i].subflow, rules.options.retry);
       const edits = rules.edits(i).filter((e) => !(e.op === "instruction" && e.text === (steps[i].instruction ?? "")));
       let next = raw;
       for (const e of edits) next = applyPatternEdit(next, e);

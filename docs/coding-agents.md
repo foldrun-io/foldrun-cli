@@ -139,7 +139,7 @@ trigger: manual          # manual | schedule | webhook | email | flow | once | w
 schedule: "0 9 * * 1"    # cron, when trigger: schedule
 timezone: Australia/Sydney
 owner: ana@example.com   # who answers for it; else the workspace's, else the account's
-model: sonnet            # a default for every agent in this flow
+model: sonnet            # fallback for agents without their own model
 effort: low
 overlap: skip            # skip | queue — what a second run does while one is live
 priority: normal         # high | normal | low — where its runs stand in the queue
@@ -149,7 +149,6 @@ a2a: { publish: false }  # true: outside agents may call it over A2A (admin only
 
 1. [[researcher]] — Find three sources on {{topic}}.
 2. [[writer]] — Draft from what the researcher found.
-   model: opus
    verify: judge: the draft cites every source
 3?. [[editor]] — Tighten it.
 4!. [[publisher]] — Publish it.
@@ -158,6 +157,8 @@ a2a: { publish: false }  # true: outside agents may call it over A2A (admin only
 `3?.` is optional — it may be skipped. `4!.` needs a human to approve before
 it runs. `[[flow:other-flow]]` in place of an agent runs another flow in
 its place.
+
+To run the writer on Opus in this example, set `model: opus` in the frontmatter of `agents/writer/agent.md`. The agent's own `model` and `effort` take precedence over the flow defaults.
 
 Indented under a flow line, any of these rules for that agent:
 
@@ -172,7 +173,7 @@ Indented under a flow line, any of these rules for that agent:
 | `verify: <shell>` | the agent fails unless the command exits 0; the reply is in `$FOLDRUN_REPLY_FILE`, this attempt's id in `$FOLDRUN_STEP_ATTEMPT_ID` (stamp proof with it: a retry must not pass on an earlier attempt's); one line written to `$FOLDRUN_FAIL_RUN_FILE` with a non-zero exit ends the whole run, no retry or rescue |
 | `verify: judge: <claim>` | a model grades the claim against the output |
 | `verify: contains:` / `not-contains:` / `matches:` / `file:` | the cheap checks, no shell |
-| `model:` / `effort:` | override the flow's default for this agent |
+| `retry: {times: 1, model: opus, effort: high}` | change the model or effort only on retries of an agent line |
 | `loop: 3` / `until: <condition>` | repeat until it holds, at most 5 |
 | `each: lines` | run once per line of the previous result |
 | `each: rows of <path>` | run once per CSV row |
