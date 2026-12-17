@@ -632,7 +632,7 @@ Options
   --q <words>               runs: the runs page's text search — every word, any order, across id, flow, project, status, verdict, summary and failure; assistant history: search the conversations
   --flow <name>             export: that flow and everything it runs; runs, stop, rerun: only that flow's runs; flow add: the other flow a subflow line runs; flow draft: the existing flow to redraft
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router line adds; rerun: from the first place that agent has; report live: whose browser frame; source new: the agent the document belongs to
-  --instruction "<text>"    flow add: what a new agent's line (chain, parallel, router) is told to do
+  --instruction "<text>"    flow add: what a new agent does (chain, review writer, workers coordinator, parallel with --group, router with --agent)
   --after <n>               flow add, flow move, flow paste: put the new group after the nth (0 = first); --before <n> before it (flow add); default last
   --group <n>               flow add, flow move, flow paste: the group a line joins, in parallel
   --at <n|agent>            flow add, flow rm, flow dup, flow set, flow move, flow copy: where a pattern goes on (or what is taken out, copied, edited, moved) — named as the flow page names it: its place (1 = the first; agents side by side share one), "3 · writer", the agent's name, or writer#2 for its second line
@@ -641,15 +641,15 @@ Options
   --worker <agent>          flow add review: the writer. --critic <agent> reviews using --criterion "<text>"
   --candidate <agent>       flow add compare: repeat 2–4 times with --judge <agent> --rubric "<text>" --mode pick|combine
   --coordinator <agent>     flow add workers: repeat --worker 1–5 times. --summary <agent> adds synthesis
-  --summary-instruction "<text>"  flow add workers: what the summarizing agent should return
-                            flow add parallel: repeat --agent to create one group. Use --group with one --agent to join an existing group
+  --summary-instruction "<text>"  flow add workers: what the summarizing agent should return (requires --summary <agent>)
+                            flow add parallel: repeat --agent <name[=instruction]> to create a group. With --group use --agent <name> and optional --instruction
   --each <e>                flow add: lines, items or "rows of <path>"; --max <n> caps it (1-20)
   --loop <n>                flow add: extra cycles, 1-5 (loop defaults to 3, review to 2); --until <MARKER> ends it (default APPROVED)
   --judge "<claim>"         flow add loop: adds a verify: judge: check to the step
   --question "<text>"       flow add: the ask a person gets before the agent starts; answer: which question of several (its id)
   --wait <span|event>       flow add: 90s, 30m, 4h, 3d or event
   --on-fail <agent>         flow add: who takes the job over when it fails
-  --off                     flow add: take the pattern off instead (fan-out, loop, approval, ask, wait, rescue, command)
+  --off                     flow add: remove a pattern from an existing step (fan-out, loop, approval, ask, wait, rescue, command)
   --schedule "<cron>"       flow trigger: the cron line a schedule fires on (5 fields, or @daily); --timezone <zone> the zone it is read in
   --team, --started, --mine, --all  inbox: which bucket (default: assigned to you and started by you); --project <ws> only that project's items; inbox read --all marks every unread one read
   --dismissed, --unread     inbox: what you set aside; only what you have not read
@@ -903,9 +903,10 @@ for (let i = 0; i < rest.length; i++) {
   else flags[name] = value;
 }
 // Other flow commands and single-agent patterns keep the last repeated flag.
+// Parallel joins check for inline instructions before choosing the last agent.
 if (command === "flow") {
   for (const key of FLOW_ADD_REPEATABLE) {
-    const repeatable = positional[0] === "add" && (key !== "agent" || (positional[2] === "parallel" && flags.group === undefined));
+    const repeatable = positional[0] === "add" && (key !== "agent" || positional[2] === "parallel");
     if (!repeatable && Array.isArray(flags[key])) flags[key] = flags[key].at(-1);
   }
 }
