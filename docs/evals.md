@@ -29,6 +29,12 @@ satisfy. The heading is the case's name, so make it the thing being checked.
 
 ## Frontmatter
 
+The shared header has four fields. `name` defaults to the file or folder
+name, and `foldrun check` warns if a declared name differs. `description`
+says what it does and when to use it. `owner` defaults to the project’s
+owner, then the team’s. `metadata` is a YAML map of your own keys. File
+views and API responses can show it, and the runner ignores it.
+
 | field | |
 |---|---|
 | `name` | the eval's identity |

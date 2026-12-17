@@ -545,6 +545,12 @@ normal outcome, recorded as one.
 
 ## Flow frontmatter
 
+The shared header has four fields. `name` defaults to the file or folder
+name, and `foldrun check` warns if a declared name differs. `description`
+says what it does and when to use it. `owner` defaults to the project’s
+owner, then the team’s. `metadata` is a YAML map of your own keys. File
+views and API responses can show it, and the runner ignores it.
+
 In the dashboard's Text view, type a frontmatter field, an indented step
 option or `[[` to see the choices at the cursor. For example, `context:`
 offers `all` and `inputs`, and `on-fail:` offers an agent link. For local

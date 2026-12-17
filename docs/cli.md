@@ -478,6 +478,18 @@ and command.
 
 ## The shape of a folder
 
+The shared header has four fields. `name` defaults to the file or folder
+name, and `foldrun check` warns if a declared name differs. `description`
+says what it does and when to use it. `owner` defaults to the project’s
+owner, then the team’s. `metadata` is a YAML map of your own keys. File
+views and API responses can show it, and the runner ignores it.
+
+Check reports an error when a `skills/<name>/SKILL.md` or
+`tools/<name>/tool.md` manifest is missing a non-blank `description`.
+The same rule applies to manifests in the shared library and to skills
+under an agent's `skills/` folder.
+`license` and `compatibility` apply to skills only.
+
 `foldrun init` makes an **account folder** — the same shape the platform keeps,
 so what you reason about on a laptop is what runs on a box:
 

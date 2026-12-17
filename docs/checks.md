@@ -94,20 +94,21 @@ fails on a warning) or `--fail-on warn`.
 
 ## Blocking a deploy
 
-By default the scanner's findings never stop a deploy: they are warnings,
-listed with it. `deploy_block:` in `AGENTS.md` turns them into refusals:
+A new deploy always requires a description in each skill and tool manifest
+it ships ([`config/missing-field`](#config-missing-field)). For security
+findings, `deploy_block:` in `AGENTS.md` controls which ones stop a deploy.
 
 | `deploy_block:` | refuses a deploy that carries |
 |---|---|
-| `none` (default) | nothing — findings are warnings |
+| `none` (default) | no security findings |
 | `secrets` | a key or password written into a file (`secret/hardcoded`) |
 | `security` | any security finding: `secret/*`, `content/*`, `security/*`, `supply-chain/*`, and `flow/outward-ungated` (an agent that acts outside with no check or approval) |
 
 Set it in the account's `AGENTS.md` for every project, or in one
 project's `AGENTS.md`, which wins. Settings → Policies → Governance → **Refuse a
 deploy on**, or `foldrun account set deploy_block secrets`. A refused
-deploy names each finding and its rule; a `foldrun-ignore` with a reason
-(below) still accepts one.
+deploy names each finding and its rule. A `foldrun-ignore` with a reason
+(below) can accept a security finding.
 
 ## Online checks and the daily rescan
 
@@ -157,8 +158,9 @@ the rule and saying why:
 A category (`secret`) covers its rules. **The reason is required**: an ignore
 without one ignores nothing and is reported itself
 (`check/ignore-needs-reason`), because "why is this allowed?" is the question
-the next reviewer will ask. The same comments work for every rule, check's
-own included, in the CLI, the dashboard and the API.
+the next reviewer will ask. These comments work in the CLI, dashboard and
+API. A missing description in a skill or tool manifest remains an error
+even when the file has an ignore comment.
 
 Ignores in `memory/` are not honoured. Agents write their memory
 themselves, so an ignore there could have been written by whatever an agent
@@ -468,8 +470,13 @@ so nothing is reported twice.
 
 ### config/missing-field
 
-*warn.* A required field is absent: a skill with no `description:` is never
-loaded, because the model chooses skills by their descriptions.
+*error.* A skill's `SKILL.md` or a `tool.md` is missing a readable, non-blank
+`description`. Describe what it does and when to use it. This error blocks
+new deploys and stays visible even with a `foldrun-ignore` comment. Existing
+revisions can still be restored.
+
+A legacy flat skill with frontmatter and no readable description gets a
+warning because the runtime skips it.
 
 Every field these four rules know is listed, with its type and values, in one
 place in `@foldrun/core` (`frontmatter-fields.ts`), and so is every rule a

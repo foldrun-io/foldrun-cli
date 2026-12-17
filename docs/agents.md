@@ -31,6 +31,12 @@ and new posts. Write the digest to outputs/digest.md.
 | `description` | what it does *and when to use it*. Other agents read this when consulting; people read it in the dashboard |
 | `owner` | the person who answers for it — an email or a name. Unset, it is the project `AGENTS.md`'s `owner:`, then the account's. Shown on the agent list, the agent's page and `foldrun agent ls` |
 
+The shared header has four fields. `name` defaults to the file or folder
+name, and `foldrun check` warns if a declared name differs. `description`
+says what it does and when to use it. `owner` defaults to the project’s
+owner, then the team’s. `metadata` is a YAML map of your own keys. File
+views and API responses can show it, and the runner ignores it.
+
 ### Who owns it, and whether anyone still uses it
 
 `owner:` names the person who answers for the agent. The agent list shows it
@@ -40,8 +46,7 @@ used in months is visible, and `alerts: stale_days` in `AGENTS.md` tells
 An idle agent still holds every tool and secret it was granted: retire it
 by deleting its folder and redeploying.
 
-Only `name` and the body are required. Every other field widens or narrows
-what the agent can reach, and the default is narrow.
+The agent’s instructions go in the body.
 
 ### Grouped by job
 

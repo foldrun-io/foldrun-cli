@@ -12,6 +12,17 @@ tools/bounce-verify/       your code — tool.md plus the program it runs
   └── run.py
 ```
 
+The shared header has four fields. `name` defaults to the file or folder
+name, and `foldrun check` warns if a declared name differs. `description`
+says what it does and when to use it. When `owner` is unset, a project file
+inherits the project’s owner, falling back to the team’s owner. A shared
+library file inherits the team’s owner. `metadata` is a YAML map of your own
+keys. File views and API responses can show it, and the runner ignores it.
+
+Check reports an error if a skill's `SKILL.md` or a `tool.md` lacks a non-blank
+`description`. The error blocks a new deploy. You can still restore an existing
+revision that contains such a manifest.
+`license` and `compatibility` apply to skills only.
 Foldrun reads the fields in `tool.md` to determine how to call the tool.
 
 | written in `tool.md` | the tool is |
@@ -106,6 +117,7 @@ frontmatter:
 ```yaml
 ---
 name: lawyer_send
+description: Send a document to the lawyer when asked to deliver it.
 outward: true
 run: send.py
 ---
@@ -467,6 +479,7 @@ prints, stdout and stderr together, is what the agent reads back.
 ```yaml
 ---
 name: linear
+description: Read and update Linear issues when tracking project work.
 url: https://mcp.linear.app/sse
 headers:
   Authorization: Bearer ${LINEAR_TOKEN}
@@ -507,6 +520,7 @@ expiry if the server issued a refresh token, and the secret is bound to the serv
 ```yaml
 ---
 name: linear
+description: Read and update Linear issues when tracking project work.
 url: https://mcp.linear.app/mcp
 headers:
   Authorization: Bearer ${LINEAR}
@@ -2337,10 +2351,12 @@ folder, then report the verdict in one sentence.
 
 | field | |
 |---|---|
-| `name` | defaults to the folder's name |
-| `description` | **required**: what it does and when to use it. A skill without one is never loaded, because the model chooses skills by their descriptions |
+| `name` | defaults to the folder’s name. A different name produces a check warning |
+| `description` | **required**: what it does and when to use it. The model chooses skills by their descriptions |
 | `when` | run tags: the skill is loaded only on runs carrying one of them |
-| `license`, `compatibility`, `metadata` | the Agent Skills format's optional fields. Accepted and carried, not read by foldrun |
+| `owner` | the person accountable for the skill. Project skills inherit the project’s owner, then the team’s. Shared library skills inherit the team’s owner |
+| `metadata` | an optional map of your own keys, shown in file views and returned with the skill’s header. The runner ignores it |
+| `license`, `compatibility` | the Agent Skills format’s optional fields, kept with the skill |
 | `disable-model-invocation` | Claude Code's: `true` means only a person starts the skill (`/<skill>` in koder). It is never offered to a model, not even one whose `skills:` names it |
 | `user-invocable` | Claude Code's: `false` means only the model starts it; koder leaves it out of the `/` list. Both together leave nobody to start it, and `foldrun check` says so |
 | `when_to_use` | Claude Code's: more on when to use it. It is added to the description the model chooses by |

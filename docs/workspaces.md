@@ -137,6 +137,14 @@ The routes are `GET /v1/projects/<ws>/export` and
 
 ## `AGENTS.md` — context and defaults
 
+The shared header has four fields. `name` defaults to the project or team
+name, and `foldrun check` warns if a declared name differs. `description`
+says what it does and when to use it. If the project’s `AGENTS.md` omits
+`owner`, it inherits the owner from the team’s `AGENTS.md`. The team file
+has no higher owner to inherit. Agents and other project files without an
+owner inherit the project’s effective owner. `metadata` is a YAML map of
+your own keys. File views and API responses can show it, and the runner ignores it.
+
 The body is prose every agent in the project sees before its own prompt.
 Put the things that are true of the whole desk there: the business, the
 standing rules, what the reader is like.
