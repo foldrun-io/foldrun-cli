@@ -390,6 +390,28 @@ test("foldrun's surfaces are what they were (snapshot from main)", { timeout: 60
   }
 });
 
+test("flow pattern help matches the surfaces snapshot without a platform", async () => {
+  const home = tmp("koder-fr-help-");
+  try {
+    fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site: "foldrun.io", by: "installer" }) + "\n");
+    const snapshot = fs.readFileSync(SNAPSHOT, "utf8");
+    for (const [label, bin, args] of [
+      ["koder --help", KODER, ["--help"]],
+      ["the older program's --help", FOLDRUN, ["--help"]],
+      ["koder help flow", KODER, ["help", "flow"]],
+    ] as const) {
+      const result = await run(bin, [...args], { FOLDRUN_HOME: home });
+      assert.equal(result.code, 0);
+      const header = `=== ${label} (exit 0)\n`;
+      assert.ok(snapshot.includes(header), label);
+      const expected = snapshot.split(header)[1].split("\n=== ")[0];
+      assert.equal(result.out.replace(/\d+\.\d+\.\d+(?=\D|$)/g, "X.Y.Z"), expected, label);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // FOL-777 (owner, 9 Dec 2026, recording CloudAgent's tutorial): lines koder writes itself outside the surfaces
 // above still said foldrun on a CloudAgent computer — the sign-in's model line and "`foldrun accounts` lists
 // them" (a computer with no saved site learns its brand only from the sign-in), `keys create --gateway`'s

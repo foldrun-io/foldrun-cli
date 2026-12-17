@@ -17344,7 +17344,10 @@ const FLOW_PATTERNS = {
   parallel: ["parallel"],
   router: ["router", "route"],
   "fan-out": ["fan-out", "fanout", "each"],
-  loop: ["loop", "evaluator"],
+  loop: ["loop"],
+  review: ["review", "evaluator", "critic"],
+  compare: ["compare", "ensemble", "vote"],
+  workers: ["workers", "orchestrator", "delegate"],
   approval: ["approval", "approve", "gate"],
   ask: ["ask"],
   wait: ["wait"],
@@ -17352,7 +17355,8 @@ const FLOW_PATTERNS = {
   command: ["command", "cmd"],
   subflow: ["subflow", "flow"],
 };
-const patternOf = (word) => Object.keys(FLOW_PATTERNS).find((k) => FLOW_PATTERNS[k].includes(word));
+const patternOf = (word, flags) => word === "evaluator" && flags.at !== undefined
+  ? "loop" : Object.keys(FLOW_PATTERNS).find((k) => FLOW_PATTERNS[k].includes(word));
 
 /** The names an agent line goes by, as the flow page labels it: its place
  *  (the group, counted 1, 2, 3 in order, as a person reads it), a letter
@@ -17433,6 +17437,16 @@ const need = (v, what) => {
   return v.trim();
 };
 
+const flagValues = (value) => value === undefined ? [] : Array.isArray(value) ? value : [value];
+
+/** Repeatable agent slots take a name, optionally followed by =instruction. */
+function agentSlots(value, flag) {
+  return flagValues(value).map((item) => {
+    const [target, ...words] = need(item, `--${flag} needs an agent`).split("=");
+    return { target: need(target, `--${flag} needs an agent`), instruction: words.length ? words.join("=") : undefined };
+  });
+}
+
 /** One pattern, from the command line, as the edit the canvas sends.
  *  @returns {any} a core PatternEdit */
 function patternEdit(pattern, flags, steps, groups, flow) {
@@ -17442,29 +17456,67 @@ function patternEdit(pattern, flags, steps, groups, flow) {
     case "chain":
       return { op: "insert", target: need(flags.agent, "chain: --agent <name> — the agent the new step runs"), instruction, at: { rail: railOf(flags, groups) } };
     case "parallel": {
+      if (flags.group === undefined) {
+        const targets = agentSlots(flags.agent, "agent");
+        if (targets.length < 2) throw new Error("parallel: repeat --agent at least twice, or give --group with a single --agent");
+        return { op: "parallel", rail: railOf(flags, groups), targets };
+      }
       const g = Number(flags.group);
       if (!Number.isInteger(g) || g < 1 || g > groups.length) throw new Error(`parallel: --group <1-${groups.length}> — the group the new step runs beside`);
       return { op: "insert", target: need(flags.agent, "parallel: --agent <name> — the agent the new step runs"), instruction, at: { column: g - 1 } };
     }
     case "router": {
-      const cases = String(need(flags.cases, "router: --cases BUG=bugs,DOCS=docs — each marker and the agent it routes to"))
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean)
-        .map((x) => {
-          const m = /^(.+?)\s*[=:]\s*([A-Za-z0-9_-]+)$/.exec(x);
-          if (!m) throw new Error(`router: "${x}" names no agent — --cases ${x}=<agent>`);
-          return { value: m[1], target: m[2] };
-        });
+      if (flags.case !== undefined && flags.cases !== undefined) {
+        throw new Error("router: use either repeated --case or one --cases list so branch order is clear");
+      }
+      const cases = [
+        ...(flags.cases === undefined ? [] : need(flags.cases, "router: --cases needs outcome=agent pairs").split(",").map((x) => x.trim()).filter(Boolean)),
+        ...flagValues(flags.case),
+      ].map((item) => {
+        const text = need(item, "router: --case needs outcome=agent");
+        const m = /^(.+?)\s*[=:]\s*([A-Za-z0-9_-]+)$/.exec(text);
+        if (!m) throw new Error(`router: "${text}" names no agent — use --case outcome=agent`);
+        return { value: m[1], target: m[2] };
+      });
       return {
         op: "router",
-        router: need(flags.agent, "router: --agent <name> — the triage agent whose reply is routed on"),
+        router: flags.agent === undefined ? undefined : need(flags.agent, "router: --agent needs a deciding agent"),
         instruction,
         rail: railOf(flags, groups),
         cases,
         ...(typeof flags.else === "string" ? { else: flags.else } : {}),
       };
     }
+    case "review": {
+      if (flags.judge !== undefined) throw new Error("review does not accept --judge; use --criterion for the reviewer or flow add loop --judge for a verify check");
+      const criterion = flags.criterion === undefined ? undefined : need(flags.criterion, "review: --criterion needs text");
+      const criticInstruction = !criterion || /[.!?…。！？؟]["'”’»)]*$/.test(criterion) ? criterion : `${criterion}.`;
+      return {
+        op: "review", rail: railOf(flags, groups), workerInstruction: instruction,
+        worker: need(flags.worker ?? flags.agent, "review: --worker <agent>"),
+        critic: need(flags.critic, "review: --critic <agent>"),
+        criticInstruction,
+        until: flags.until === undefined ? undefined : need(flags.until, "review: --until needs a marker"),
+        loop: flags.loop === undefined ? undefined : Number(need(flags.loop, "review: --loop needs a number")),
+      };
+    }
+    case "compare":
+      return {
+        op: "compare", rail: railOf(flags, groups), candidates: agentSlots(flags.candidate, "candidate"),
+        judge: need(flags.judge, "compare: --judge <agent>"),
+        judgeInstruction: need(flags.rubric, "compare: --rubric <text>"),
+        mode: flags.mode ?? "pick",
+      };
+    case "workers":
+      return {
+        op: "workers", rail: railOf(flags, groups), instruction,
+        coordinator: need(flags.coordinator, "workers: --coordinator <agent>"),
+        roster: flagValues(flags.worker).map((worker) => need(worker, "workers: --worker <agent>")),
+        summary: flags.summary === undefined ? undefined : {
+          target: need(flags.summary, "workers: --summary <agent>"),
+          instruction: flags["summary-instruction"] === undefined ? undefined : need(flags["summary-instruction"], "workers: --summary-instruction needs text"),
+        },
+      };
     case "subflow":
       return { op: "insert", target: need(flags.flow, "subflow: --flow <name> — the other flow to run as a step"), subflow: true, at: { rail: railOf(flags, groups) } };
   }
@@ -17557,7 +17609,7 @@ async function flowAddCmd(positional, flags, layout) {
   const word = positional[2];
   const names = Object.keys(FLOW_PATTERNS).join(", ");
   if (!flow || !word) throw new Error(`\`foldrun flow add <flow> <pattern>\` — the patterns are ${names}. On a new line, use retry=2 or 'retry={times: 1, model: opus}'`);
-  const pattern = patternOf(word);
+  const pattern = patternOf(word, flags);
   if (!pattern) throw new Error(`"${word}" is not a pattern — ${names}`);
 
   const desk = await openDesk(flags, layout, `flow add ${flow}`, flow);
@@ -17572,7 +17624,7 @@ async function flowAddCmd(positional, flags, layout) {
   // line they are \`flow set\`'s job.
   const pairs = positional.slice(3);
   if (pairs.length) {
-    if (edit.op !== "insert") throw new Error(`${pattern} changes an agent line that is there — set its other rules with \`foldrun flow set ${flow} --at <n|agent> ${pairs.join(" ")}\``);
+    if (edit.op !== "insert") throw new Error(`${pattern} does not accept key=value options — set its other rules with \`foldrun flow set ${flow} --at <n|agent> ${pairs.join(" ")}\``);
     const rules = await ruleEdits(pairs, "`foldrun flow add <flow> chain|parallel|subflow … key=value …`");
     if (rules.instruction !== undefined || rules.approve !== undefined || rules.optional !== undefined) throw new Error("flow add takes the line's options as key=value; --instruction is its text, and approve / optional are `flow set` (or the approval pattern)");
     checkSubflowRetry(edit.subflow, rules.options.retry);

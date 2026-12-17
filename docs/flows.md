@@ -399,7 +399,7 @@ command in place of the agent's model, and the line passes when it exits 0:
   names an `on-fail:` agent still needs a model key because the rescuer
   calls its model.
 
-On the canvas it is the **Command** block; from a terminal, `foldrun flow add
+On the canvas it is **Run a command**; from a terminal, `foldrun flow add
 <flow> command --at <n> --run "<command>"` (`--off` takes it off).
 
 ### Reusing an answer
@@ -1124,6 +1124,76 @@ own file key by key, as `foldrun agent link` does. The same edits from a termina
 move`, `foldrun flow rm`, and `foldrun agent link <agent> --model <name>` (or
 `--subagent`, `--consult`, `--can-ask`) for the agent sheet
 ([CLI reference](cli)).
+
+## Patterns
+
+Open **+** between groups, or **Add first step** in an empty flow. Choose a
+pattern, then check the diagram and expand **Markdown** to see the exact edit.
+Saving adds one undo entry. The same patterns use the flow Markdown below.
+
+| Pattern | When to use it | Markdown |
+|---|---|---|
+| Route by outcome | Choose one branch using the preceding group's output or a new deciding agent. The first matching case runs. With no match, run the explicit fallback or skip the branch group. | One number shared by the branches, each with `case: MARKER`, and optionally one `else: true` |
+| Run together | Run independent assignments in parallel before continuing to the next group. | `2. [[writer]] — draft the answer` and `2. [[checker]] — check the facts` |
+| Run for each item | Process text lines, an upstream JSON array, or rows in a CSV. At the start of a flow, use a CSV path. The default cap is 10. | `each: lines`, `each: items` or `each: rows of workspace/storage/input.csv`. Set `max:` for the cap and `parallel:` for concurrency. |
+| Review and repeat | Revise a draft based on a review until it passes or runs out of attempts. | Writer and reviewer in successive groups, with `loop: 2` and `until: APPROVED` on the reviewer |
+| Compare answers | Ask two to four candidates to answer independently, then have a judge pick one or combine the best parts using a rubric. | Candidates share a group number. The next numbered line names the judge and gives the rubric and deliverable. |
+| Use a fallback agent | Let another agent take over a step if it fails. | `on-fail: [[fixer]]` on the protected step |
+| Require approval | Pause the next group until a person approves it, including any parallel siblings. | `2! [[publisher]]` |
+| Ask a person | Give a person's answer to an agent before it runs. | `ask: What should we cover?` on the receiving step |
+| Wait | Defer a group by a duration or until somebody resumes the run. | `wait: 30m` or `wait: event` |
+| Run another flow | Call an existing flow at this position. | `2. [[flow:digest]]` |
+| Run a command | Run a one-line shell command in the selected agent's sandbox without a model call. | `run: node workspace/scripts/check.mjs` under that agent |
+| Choose workers | Let a coordinator assign work to zero or more members of a fixed roster of up to five agents. | `delegate: [[researcher]], [[writer]]` on the coordinator. Add a following agent line for optional synthesis. |
+
+### Review and repeat
+
+```markdown
+1. [[writer]] — Draft the answer.
+2. [[editor]] — Check whether every claim has a source. If it passes, write "APPROVED" on a line of its own. Otherwise give specific feedback for revision.
+   until: APPROVED
+   loop: 2
+```
+
+Pass 1 starts with the normal flow inputs. On later passes, the writer
+sees “Your last result was sent back by [[editor]] (round 1 of 2). It
+said:” followed by the critique and, when available, the writer's own
+previous draft in the same prompt block. The latest review is saved as
+`loopNotes` on the step's run record. The critique and draft each fit
+within 8,000 Unicode code points. A fallback that takes over a failed
+revision gets the same notes. A `run:` command can read the critique
+from `$FOLDRUN_LOOP_NOTES_FILE`. Steps with `context: inputs` receive
+neither the critique nor the draft.
+
+The reviewer then reads the revised draft. Two extra cycles allow up to
+three passes. The flow fails if no pass produces the marker on its own
+line.
+
+### Compare answers
+
+```markdown
+1. [[writer]] — Draft a concise answer.
+1. [[writer]] — Draft an answer with a worked example.
+2. [[editor]] — Prefer accurate answers with clear supporting evidence. Pick one candidate and return its answer, identifying the slot you chose.
+```
+
+Distinct agents' answers are labeled `Result from <agent>`. When an agent
+occupies multiple slots, the group uses `Candidate 1 (writer)`,
+`Candidate 2 (writer)`, and so on, so the judge can distinguish their
+answers. The judge receives the completed candidates' results when the
+group succeeds. A required candidate failure stops the flow.
+
+### Choose workers
+
+```markdown
+1. [[triager]] — Decide which follow-up tasks are needed and assign them.
+   delegate: [[researcher]], [[writer]]
+2. [[editor]] — Summarize the chosen workers’ results, or explain what the coordinator decided if none ran.
+```
+
+The coordinator chooses who runs and assigns each worker an instruction.
+The chosen workers run before the synthesis step. Synthesis receives their
+results, or the coordinator's result with a note that no workers were selected.
 
 ## Editing on the canvas
 
