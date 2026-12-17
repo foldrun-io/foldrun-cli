@@ -43,7 +43,7 @@ test("workspaces show <name> reads GET /v1/projects/<name>: agents, flows, files
   assert.match(r.out, /researcher\s+fast\s+Finds sources\./);
   assert.match(r.out, /nightly\s+schedule 0 3 \* \* \* Australia\/Sydney/);
   assert.match(r.out, /agents\/ 2\s+flows\/ 2/);
-  assert.deepEqual(json(j.out), doc);
+  assert.deepEqual(json(j.out), { resourceSizeCeiling: null, ...doc }, "the platform answers the project with its resource ceiling (row 9)");
   assert.equal(none.code, 1);
   assert.match(none.out, /which project\?/);
 });
