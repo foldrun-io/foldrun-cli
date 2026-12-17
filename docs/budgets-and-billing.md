@@ -348,44 +348,18 @@ Starter's most, so with no subscription or on Starter give each agent
 `size: small` (or `resources:` within the figures); Pro and Max run the
 default size.
 
-**One wallet** (27 Nov 2026, switched on by the operator with
-`billing.one_wallet`). One balance pays for everything: tokens on
-foldrun's models, compute, storage and network.
-
-- **Granted credits** (a goodwill credit from the operator, or what an
-  older grant left) are spent **first**, on anything.
-- **Bought credits** (a top-up by card, or in Toman on foldrun.ir) pay for
-  the rest. A card top-up is any amount from $5 (500 credits) up, in whole
-  cents; the billing page offers $10, $25, $50 and $100 beside a box for any
-  other amount (the operator sets the least, and may set a most). Topped-up
-  credit never expires. A coding subscription's own fee is paid from bought credits
-  only, so a plan's grant never pays for the next plan.
-
-The Usage page and `GET /v1/account/usage` still show the two parts
-separately: what is left of a grant, and what you bought.
-
-**No free credits.** A new account is given no credits on confirming, and
-there is no free monthly grant: a plan pays for runs.
-Free credits granted before 27 Nov 2026 still run to the end of their month,
-then what is unused expires and nothing new lands.
-
-**How long a credit lasts.** Credit **bought** (Balance → Add credit)
-**never expires**. A self-hosted install may set a lifetime
-(`FOLDRUN_CREDIT_TTL_MONTHS`, `0` by default: never); whoever sets one should
-know that prepaid credit sold to Australian consumers can attract gift-card
-rules, which are three years. A plan's credit is different: it ends with its
-period.
-
-Which credit a run spends is the order that favours the customer: granted
-credit first, then bought credit oldest-first — so the credit closest to
-expiring is always the credit being used.
+**How credits are spent.** The Usage page and `GET /v1/account/usage` show
+the credits available for cloud runs, tools, models, compute, storage and
+network traffic. The credits that expire soonest are spent first. Top-ups
+never expire on the hosted service. A self-hosted installation can set a
+lifetime with `FOLDRUN_CREDIT_TTL_MONTHS`.
 
 **Seats are unlimited** on every plan: agents work, people supervise, and a
 per-seat fee would tax the approver the safety story depends on.
 
 **Bring your own model key** and tokens cost no credits at all — the model
-is billed to your own provider account — so a plan then buys sandbox time
-and the platform, which is most of what a BYOK customer's credits go on.
+is billed to your own provider account. Credits still pay for sandbox
+time and other platform usage.
 An agent's work counts as BYOK when it ran on a key of the account's own
 (Settings → Models, or a `provider:` block); the run page says which
 credential each agent used. On a hosted platform every customer account brings one
@@ -445,7 +419,7 @@ limited and every figure reads "not set".
 | **end customers** | the [end customers](runs#end-customers) the account has named on runs and gateway calls, or an admin added, and not forgotten. Every id is recorded first; for a record-only period nothing is refused, so the customers you serve are all recorded (register ones that have not called lately with `foldrun customers add`). After it, only a **new** id past the figure is refused; one already recorded never is, whatever the count. An admin frees a place by forgetting one (`foldrun customers forget`, API keys → Customers) |
 | **run history and backups kept** | how long the plan keeps run history and backups **at least**. Shown only: nothing is deleted because of the plan, and the platform keeps them as long as its own window (90 days on foldrun's hosted platform) |
 | **audit log kept** | how long the plan keeps the audit log **at least**. Shown only, the same way (365 days on foldrun's hosted platform) |
-| **Fable models** | whether the plan's credit pays for Fable models (Max's alone, at the figures set today). On a plan without them a Fable call uses wallet credits. The model list (`GET /v1/models` through the gateway) leaves Fable out. Every place that decides it reads this one figure: the Claude logins, foldrun's keys, a run's funding, the model list, the plan cards and the price list |
+| **Fable models** | Whether subscription credit covers eligible Fable messages through the login pool. Other Fable calls use credits. The gateway omits Fable from `GET /v1/models` when the plan excludes it. |
 
 An account with no plan (wallet only) has the smallest figures. A plan
 whose renewal is being retried (up to three days past its period) keeps its
@@ -582,7 +556,7 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
 - **Your own key costs no credits.** The Usage page's Tokens tab lists those
   calls at 0 credits so you can still see what was used.
 
-### Models paid from top-ups only
+### Models paid from credits
 
 OpenAI and Amazon Bedrock calls use credits. The available credits must
 cover the call's upper bound, including the requested output. A smaller
@@ -691,7 +665,7 @@ each entry of `steps` (one per agent) in `GET /v1/projects/<ws>/runs/<id>`. An a
 calls to foldrun's models and tools as the door metered them (every retry,
 and the attempt still going) plus its share of the run's compute; once the
 run is settled, its charge is its calls' share of each "foldrun's models"
-line (wallet and plan credit apart; a waived line gives nothing) and its
+line (a waived line adds nothing) and its
 share of the run's own line. So "where did this run's money go" — the
 fixer's fourth try, the checkers it started — is read off the agents, not
 guessed from token counts.
