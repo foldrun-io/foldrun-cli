@@ -78,6 +78,8 @@ refused. See [The four jobs](four-jobs).
 | `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. An unset effort uses the flow's default, then the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
 | `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud runs. In a `foldrun code` session, `/model second` sets it and the tools in one save |
 | `budget` | a number in USD | the most this agent may spend in **one run**, across every place it has in the flow. It stops mid-turn at what is left; a later turn of its own in the same run is refused before it starts. Unset is no limit. Per run only — a cap over a day, week or month belongs in `AGENTS.md` |
+| `timeout` | seconds or a duration such as `5m` | maximum time per attempt. A lower account, project, flow, step, or launch cap still applies |
+| `max_turns` | a positive whole number | maximum model turns per attempt. The lowest applicable cap wins |
 
 The two are orthogonal — the model is which brain, effort is how long it
 thinks — and `haiku` + `effort: max` is a real pairing: the cheap model, told
