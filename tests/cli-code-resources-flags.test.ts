@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { serve } from "./fake-platform.ts";
+import { failing, serve } from "./fake-platform.ts";
 import { typer } from "./pty-type.ts";
 
 const WS = "/v1/projects/desk";
@@ -34,9 +34,10 @@ function outerEnv() {
   return env;
 }
 
-function onTerminal(args: string[], home: string, extraEnv: Record<string, string> = {}) {
+function onTerminal(args: string[], home: string, extraEnv: Record<string, string> = {}, cwd?: string) {
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), cli, ...args], {
+    cwd,
     env: { ...outerEnv(), FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: process.env.FOLDRUN_TEST_RESOURCES ?? "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", ...extraEnv },
   });
   let out = "";
@@ -69,7 +70,7 @@ const skip = !coreResources ? "needs a core with local-resources (FOL-240)" : !h
 
 async function platform() {
   return serve({
-    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}`]: () => ({ name: "desk", resourceSizeCeiling: null }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-r330/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: () => ({ content: "" }),
@@ -136,5 +137,34 @@ test("a --resources that cannot be read, or contradicts --no-resources, is refus
     }
   } finally {
     s.close();
+  }
+});
+
+test("a project-scoped coding session reads its resource ceiling through the selected project", { skip, timeout: 120_000 }, async () => {
+  const invocation = repo();
+  const selected = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  fs.writeFileSync(path.join(invocation, "AGENTS.md"), "---\nsize: heavy\n---\n");
+  const project = "/v1/projects/other";
+  const s = await serve({
+    [`GET ${project}`]: () => ({ name: "other", resourceSizeCeiling: "small" }),
+    [`GET ${project}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${project}/source`]: () => ({ content: "---\nsize: heavy\n---\n" }),
+    "GET /v1/team/agents-md": () => failing(403, { error: "this key is limited to one project" }),
+  });
+  const t = onTerminal(["code", selected, "--local", "--to", "other", "--resources", "cpu=1,memory=1Gi", "--url", s.url, "--token", "k"],
+    home, { COLUMNS: "200", FOLDRUN_CODE_RESOURCES: "", FOLDRUN_RUNNER_CPUS_SMALL: "0.5" }, invocation);
+  try {
+    const at = await t.until(/\w ❯ /, 0, 30_000);
+    t.send("/permissions resources\r");
+    await t.until(/coder asks +0\.5 cores?/, at);
+    assert.ok(s.seen.some(r => r.url === project));
+    assert.ok(!s.seen.some(r => r.url === "/v1/team/agents-md"));
+    t.send("/quit\r");
+    await t.ended();
+  } finally {
+    t.child.kill();
+    s.close();
+    for (const dir of [home, invocation, selected]) fs.rmSync(dir, { recursive: true, force: true });
   }
 });

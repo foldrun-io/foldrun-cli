@@ -756,6 +756,8 @@ Options
   --event <json|@file>      hook test: the event the hook reads on stdin (default: a sample for its on:)
   --watch                   invoke: follow the run's trace here as it happens
   --print                   open: print the URL only
+  --budget <usd>            run starts and evals: a budget at or below the configured ceiling
+  --caps <json>             run starts and evals: stricter limits, max_turns, timeout, size or compute
   --from <n>                invoke, flow run, rerun: start at place n; the earlier ones are recorded as skipped (a bulk rerun defaults to 1)
   --no-browser              login, connect, billing top-up/card/plan: print the address instead of opening it
   --provider <name>         connect: (deprecated — use --authorize-url, --token-url and --authorize-param) google, github, microsoft or linkedin

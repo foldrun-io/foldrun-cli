@@ -788,3 +788,9 @@ how many files were read. The API lists each skipped path, its size and the reas
 
 Everywhere, `foldrun check` included, one rule is listed at most 100 times in
 one file. The rest are counted in one more finding ("and N more like this").
+
+### config/cap-raised
+
+`config/cap-raised` names the closer file and its requested cap, then the
+file that sets the tighter ceiling and its value. The runner uses the tighter
+ceiling. Omit the closer value to inherit it.

@@ -81,10 +81,11 @@ A site is a domain or `*.domain` — no scheme, no path, no port; every port
 of the host is covered. `*.example.com` covers `api.example.com`,
 `a.b.example.com` and `example.com` itself. Quote a wildcard in YAML.
 
-It is read on the agent, in the project's `AGENTS.md` and in the account's
-`AGENTS.md`. The level and `defaults` are nearest-wins — the agent's, else the
-project's, else the account's. The `allow` lists add up across all three,
-so a site every agent needs is written once, in the account's `AGENTS.md`.
+The network policy is read from the account and project `AGENTS.md`, the
+flow, and the agent. Each level can narrow what is already allowed. For
+example, a project can choose `none` under a team’s `trusted` policy, and
+an agent can narrow `*.example.org` to `api.example.org`. With no closer
+`allow` list the inherited sites stay in scope.
 
 `foldrun check` and every deploy refuse a value they cannot read — a level
 that is not one, a site with `https://` or a path — because it would leave

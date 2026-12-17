@@ -562,6 +562,12 @@ All three are **hard ceilings**:
   runs. When the agent's work ends, the files it changed are copied back to the
   project and the sandbox, scratch space included, is deleted.
 
+A `size:` in the team or project `AGENTS.md` or the flow sets a ceiling for
+each agent. The smallest applicable class holds. An agent’s own
+`resources:` can choose different figures within that inherited ceiling.
+An automatic retry after memory or disk exhaustion can move up a class
+when the applicable ceilings allow it.
+
 Pick `small` for an agent that mostly waits on an API, `heavy` for one that
 renders a browser or holds real data. The agent's `resources:` line in the run reports CPU
 busy time, **throttled** time (how long the cap held it back), and peak memory.
@@ -987,7 +993,7 @@ next one waits its turn; see [Budgets and billing](budgets-and-billing)),
 `deploy_block:` (`none`, the default, `secrets` or `security` — what the
 scanner's findings do to a deploy; see [Checks](checks#blocking-a-deploy)),
 `limits:` (call limits for each agent's work in a run, as defaults — the one key that merges: an
-agent's `limits: {web.search: 40}` overrides that key and keeps the rest),
+agent’s `limits: {web.search: 40}` can lower that key and inherits the rest),
 `web.browse:` (see above),
 `foldrun_version:` — and the body is context every agent works under.
 

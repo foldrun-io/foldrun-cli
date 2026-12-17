@@ -1281,15 +1281,19 @@ async function checkWorkspace(workspace, flags, opts, checkLibraryScripts = true
     // One ignore syntax for every rule: check's own findings honour the
     // same `foldrun-ignore <rule>: <reason>` comments the scanner does.
     if (scan.filterIgnored) findings = [...scan.filterIgnored(findings.filter((f) => !f.account), files), ...findings.filter((f) => f.account)];
-    let accountNetwork;
+    let accountCaps;
+    let accountCapsFile;
     try {
       const md = path.join(accountRoot, "AGENTS.md");
-      if (md !== path.join(workspace, "AGENTS.md") && fs.existsSync(md)) accountNetwork = (await import("gray-matter")).default(fs.readFileSync(md, "utf8"), {}).data?.network;
+      if (accountRoot !== workspace) {
+        accountCaps = (await core()).readAgentsMd(accountRoot)?.data;
+        accountCapsFile = fs.existsSync(md) ? "team AGENTS.md" : "team project.md";
+      }
     } catch {
       // an unreadable account AGENTS.md is reported by its own check
     }
     const linked = localSkillSources(workspace, bundleDirs(workspace, "skills"), files);
-    const ordinary = scan.scanFiles(files, { outwardTools, accountNetwork, scopeName: path.basename(workspace) });
+    const ordinary = scan.scanFiles(files, { outwardTools, accountNetwork: accountCaps?.network, accountCaps, accountCapsFile, scopeName: path.basename(workspace) });
     const local = scan.scanFiles(linked, { only: ["config"] });
     for (const f of [...ordinary, ...local]) {
       findings.push({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` });
@@ -2199,15 +2203,10 @@ async function runTarget(target, flags) {
   // scripts, FOLDRUN_TEST_MODE=1 is set, and state/ and storage/ writes
   // are moved under runs/<id>/test-writes/ after each step.
   // --fresh (FOL-668): every reuse: step runs, looking up no kept answer; its answers are still kept.
-  const opts = { ...(flags.test === true ? { test: true } : {}), ...(flags.fresh === true ? { fresh: true } : {}) };
-  // --budget <usd> | none (FOL-669): this run's own budget, over the flow's.
   const budget = budgetFlag(flags.budget);
-  if (budget !== undefined && !asFlow) throw new Error("--budget is for flows: a run's budget asks between its steps, and an agent run is one step");
-  // The runner that holds a run's budget ships in @foldrun/core with FOL-669;
-  // an older one would drop the argument and run with no budget at all.
-  if (budget !== undefined && typeof coreApi.effectiveBudget !== "function") {
-    throw new Error("--budget on a run here needs a newer @foldrun/core than this CLI carries — `foldrun invoke <flow> --budget …` holds it on the platform; nothing was started");
-  }
+  const caps = capsFlag(flags);
+  requireLaunchCaps(coreApi, budget, caps);
+  const opts = { ...(flags.test === true ? { test: true } : {}), ...(flags.fresh === true ? { fresh: true } : {}), caps };
   let run;
   if (asFlow) {
     const flow = loaded;
@@ -2219,7 +2218,7 @@ async function runTarget(target, flags) {
       : flow.steps;
     run = startFlowRun(T, P, steps, flow.name, flow.model, [], flow.effort, null, opts, budget);
   } else {
-    run = startFlowRun(T, P, [{ agent: name, instruction: flags.task ?? "", group: 1, optional: false }], `cli:${name}`, null, [], null, null, opts);
+    run = startFlowRun(T, P, [{ agent: name, instruction: flags.task ?? "", group: 1, optional: false }], `cli:${name}`, null, [], null, null, opts, budget);
   }
 
   console.log(`\n  ${c.bold(run.flow)}  ${c.dim(run.id)}${run.test ? `  ${c.amber("TEST")}` : ""}\n`);
@@ -2507,7 +2506,13 @@ async function runEvals(name, flags = {}) {
   await useAccountDoor(flags);
   assertCredentials();
   await useGallery(flags);
-  const { listEvals, runEval, workspaceDir } = await core();
+  const lib = await core();
+  const { listEvals, runEval, workspaceDir } = lib;
+  const budget = budgetFlag(flags.budget);
+  const caps = capsFlag(flags);
+  requireLaunchCaps(lib, budget, caps);
+  /** @type {NonNullable<Parameters<typeof runEval>[3]> & { budget?: number | null, caps?: unknown }} */
+  const evalOpts = { budget, caps };
   const T = "default";
   const P = "workspace";
   // Where this workspace's evals are, for telling a grader by its file when
@@ -2533,7 +2538,7 @@ async function runEvals(name, flags = {}) {
   let failed = 0;
   for (const info of all) {
     console.log(`\n  ${c.bold(info.name)} ${c.dim(`${info.cases.length} cases`)}`);
-    const result = await runEval(T, P, info);
+    const result = await runEval(T, P, info, evalOpts);
     printEvalResult(result);
     failed += result.failed;
   }
@@ -3591,6 +3596,9 @@ export async function versionRefusal(res, target, sent = API_VERSION) {
   // date (an account pin in the body): its own words say it, not a CLI hint.
   if (known.includes(sent)) return null;
   const newest = known.at(-1);
+  if (sent > API_VERSION && newest && newest < sent) {
+    return `${target.host} refused the required API version ${sent} (it answers up to ${newest}) — nothing was started`;
+  }
   const theirs = String(res.headers.get("x-foldrun-cli") ?? "").trim();
   const cli = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(theirs) ? theirs : null;
   if (newest && API_VERSION > newest) {
@@ -7184,14 +7192,16 @@ async function invoke(target, flags, layout) {
   const budget = budgetFlag(flags.budget);
   // An older platform ignores a body field it does not know: the run would
   // start with no budget at all. Ask first, and start nothing if it cannot.
-  if (budget !== undefined) await assertPlatformHoldsBudget(url, flags);
+  const caps = capsFlag(flags);
+  await assertPlatformTakesCaps(url, flags, "/v1/projects/{workspace}/flows/{flow}/run", budget, caps);
   // Likewise a host list (FOL-703): a platform from before FOL-695 would start the run unheld.
   if (allowedHosts !== undefined) await assertPlatformTakesAllowedHosts(url, flags, "/v1/projects/{workspace}/flows/{flow}/run");
+  const verifyStart = allowedHosts !== undefined || budget !== undefined || caps !== undefined;
   let body;
   try {
     // A held start is never waited on in the start itself (FOL-703, Codex r2):
     // its answer is read for the held list first, then the run is followed.
-    body = await remoteCall(url, flags, `/v1/projects/${ws}/flows/${target}/run${allowedHosts !== undefined ? "" : wait}`, {
+    body = await remoteCall(url, flags, `/v1/projects/${ws}/flows/${target}/run${verifyStart ? "" : wait}`, {
       method: "POST",
       // The route reads the Idempotency-Key header before the body's key, and
       // every write carries a fresh one — so --once must BE that header.
@@ -7219,9 +7229,9 @@ async function invoke(target, flags, layout) {
         // --allowed-hosts a,b (FOL-695): every step held to these hosts;
         // `none` (or "") holds it to no host.
         ...(allowedHosts !== undefined ? { allowedHosts } : {}),
-        // --budget <usd> | none (FOL-669): this run's own budget, over the
-        // flow's; once spent, the run asks before its next step.
+        // The platform checks the amount against the flow's launch ceiling.
         ...(budget !== undefined ? { budget } : {}),
+        ...(caps !== undefined ? { caps } : {}),
       }),
     });
   } catch (err) {
@@ -7235,7 +7245,8 @@ async function invoke(target, flags, layout) {
     throw err;
   }
   await assertHeldAnswer(url, flags, ws, body, allowedHosts);
-  if (allowedHosts !== undefined && flags.wait === true) body = { ...body, timedOut: true };
+  await assertCapsAnswer(url, flags, ws, body, budget, caps);
+  if (verifyStart && flags.wait === true) body = { ...body, timedOut: true };
   while (flags.wait === true && body?.timedOut === true && body.runId) {
     try {
       body = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${body.runId}${wait}`);
@@ -11825,12 +11836,21 @@ async function rerunCmd(runId, flags, layout) {
   if ((from === undefined || !Number.isInteger(from) || from < 1) && !agent) {
     throw new Error("where from? --from <step> (as the flow numbers them) or --agent <name> (the first step that agent runs)");
   }
+  const budget = budgetFlag(flags.budget);
+  const allowedHosts = allowedHostsFlag(flags["allowed-hosts"]);
+  const caps = capsFlag(flags);
+  await assertPlatformTakesCaps(url, flags, "/v1/projects/{workspace}/runs/{runId}/rerun", budget, caps);
+  if (allowedHosts !== undefined) {
+    await assertPlatformTakesAllowedHosts(url, flags, "/v1/projects/{workspace}/runs/{runId}/rerun");
+  }
   const ws = await workspaceOfRun(url, flags, layout, runId);
   const body = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/rerun`, {
     method: "POST",
     // --instruction: what that step is told this once (FOL-72 step 6).
-    body: JSON.stringify({ ...(agent ? { agent } : { step: from }), ...(typeof flags.instruction === "string" ? { instruction: flags.instruction } : {}) }),
+    body: JSON.stringify({ ...(agent ? { agent } : { step: from }), ...(budget !== undefined ? { budget } : {}), ...(caps !== undefined ? { caps } : {}), ...(allowedHosts !== undefined ? { allowedHosts } : {}), ...(typeof flags.instruction === "string" ? { instruction: flags.instruction } : {}) }),
   });
+  await assertHeldAnswer(url, flags, ws, body, allowedHosts);
+  await assertCapsAnswer(url, flags, ws, body, budget, caps);
   const id = body.runId ?? body.id;
   console.log(`\n  ${c.green("✓")} ${c.bold(id)}  ${c.dim(`${ws} · again from ${agent ? `agent ${agent}` : `step ${from}`} of ${runId} · ${startedCount(body)} steps${typeof flags.instruction === "string" ? " · with your instruction for that step" : ""}`)}`);
   console.log(`  ${c.dim(`foldrun logs ${id} --to ${ws}${flags.wait === true ? "" : " · --wait follows it"}`)}\n`);
@@ -13719,6 +13739,14 @@ async function computerBudget(asking, flags = {}) {
   return { R, computer, budget: R.budgetFor(answer, computer), source: "kept for this computer" };
 }
 
+/** The parent configuration for this laptop turn's resource request. */
+async function koderResourceCaps(s) {
+  const { resourceSizeCeiling: size } = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}`);
+  if (size === null) return [];
+  if (size === "small" || size === "large" || size === "heavy") return [{ size }];
+  throw new Error("this platform did not report the project's resource ceiling");
+}
+
 /** The resources report: this computer, the budget, what the agent asks, what is in force and how it is held. @param {any} s */
 async function resourcesReport(s) {
   const r = s.resources;
@@ -13730,7 +13758,13 @@ async function resourcesReport(s) {
   } catch {
     /* the agent's file could not be read: what it asks is not known */
   }
-  const asked = await R.agentAsks(front);
+  let parents;
+  try {
+    parents = await koderResourceCaps(s);
+  } catch (err) {
+    return [`resource limits could not be read: ${plainText(explain(err)).split("\n")[0]}`];
+  }
+  const asked = await R.agentAsks(front, parents);
   // On a Mac, memory is watched (sampled) and CPU held by priority while the session works here (FOL-240); Linux
   // holds neither yet (its cgroup is a later step).
   // With no limit chosen on this computer, foldrun holds nothing here: the agent's ask is shown, not put in force.
@@ -14507,12 +14541,9 @@ const eventSteps = (run) =>
     .map((s, i) => ({ step: s, index: i }))
     .filter(({ step }) => step.status === "awaiting-approval" && step.waitFor === "event" && !budgetHeld(step));
 
-/** `--budget <usd>` or `--budget none` (FOL-669): a number of USD, null for
- *  none, undefined when not given. */
-/** Does this platform hold a run's own budget (FOL-669)? Its OpenAPI
- *  document (open, no sign-in) lists `budget` on a flow start. Refuses
- *  before anything starts when it does not, or cannot be asked. */
-async function assertPlatformHoldsBudget(url, flags) {
+/** Require a platform that documents tighten-only budget starts. */
+async function assertPlatformTakesCaps(url, flags, route, budget, caps) {
+  if (budget === undefined && caps === undefined) return;
   /** @type {any} */
   let doc = null;
   try {
@@ -14521,10 +14552,13 @@ async function assertPlatformHoldsBudget(url, flags) {
   } catch {
     doc = null;
   }
-  const start = doc?.paths?.["/v1/projects/{workspace}/flows/{flow}/run"]?.post;
+  const start = doc?.paths?.[route]?.post;
   const props = start?.requestBody?.content?.["application/json"]?.schema?.properties;
-  if (!props || !("budget" in props)) {
-    throw new Error(`${new URL(url).host} does not hold a run's own budget yet (its API lists no budget on a flow start) — nothing was started. Run it without --budget, or set budget: in the flow`);
+  if (budget !== undefined && props?.budget?.type !== "number") {
+    throw new Error(`${new URL(url).host} does not enforce tighten-only budgets on this start yet — nothing was started. Set budget: in the target file, or omit --budget`);
+  }
+  if (caps !== undefined && props?.caps?.type !== "object") {
+    throw new Error(`${new URL(url).host} does not support --caps on this start — nothing was started`);
   }
 }
 
@@ -14559,23 +14593,51 @@ async function assertHeldAnswer(url, flags, ws, body, allowedHosts) {
   // no trailing dot, each once): never a wider one (Codex r2).
   const norm = (l) => JSON.stringify([...new Set(l.map((h) => String(h).trim().toLowerCase().replace(/\.$/, "")))].sort());
   if (Array.isArray(body.allowedHosts) && norm(body.allowedHosts) === norm(allowedHosts)) return;
+  const named = Array.isArray(body.allowedHosts) ? `[${body.allowedHosts.join(", ")}]` : "no allowedHosts";
+  await refuseUnheldStart(url, flags, ws, body.runId, `the hosts asked for (its answer names ${named})`);
+}
+
+async function assertCapsAnswer(url, flags, ws, body, budget, caps, evaluation = false) {
+  if (budget === undefined && caps === undefined || body?.launchCapsHeld === true) return;
+  if (body?.runId && !evaluation) await refuseUnheldStart(url, flags, ws, body.runId, "the launch caps asked for");
+  throw new Error(`${new URL(url).host} did not confirm the requested launch caps${body?.runId ? ` for ${body.runId}` : ""}`);
+}
+
+async function refuseUnheldStart(url, flags, ws, runId, restriction) {
   let stopped = false;
   try {
-    await remoteCall(url, flags, `/v1/projects/${ws}/runs/${encodeURIComponent(body.runId)}/stop`, { method: "POST" });
+    await remoteCall(url, flags, `/v1/projects/${ws}/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" });
     stopped = true;
   } catch {
     stopped = false;
   }
-  throw new Error(`${new URL(url).host} started ${body.runId} without holding it to the hosts asked for (its answer names ${Array.isArray(body.allowedHosts) ? `[${body.allowedHosts.join(", ")}]` : "no allowedHosts"}) — ${stopped ? "it was stopped" : `it could NOT be stopped: stop it now with \`foldrun stop ${body.runId} --to ${decodeURIComponent(ws)}\``}`);
+  throw new Error(`${new URL(url).host} started ${runId} without holding it to ${restriction} — ${stopped ? "it was stopped" : `it could NOT be stopped: stop it now with \`foldrun stop ${runId} --to ${decodeURIComponent(ws)}\``}`);
+}
+
+/** A CLI build can still carry the prior core release while it rolls out. */
+function requireLaunchCaps(lib, budget, caps) {
+  if ((budget !== undefined || caps !== undefined) && typeof lib.runBudgetOverride !== "function") {
+    throw new Error("launch caps need a newer @foldrun/core that checks ceilings — nothing was started");
+  }
+}
+
+function capsFlag(flags) {
+  if (flags.caps === undefined) return undefined;
+  if (typeof flags.caps !== "string") throw new Error("--caps needs a JSON object");
+  try {
+    const caps = JSON.parse(flags.caps);
+    if (caps !== null && typeof caps === "object" && !Array.isArray(caps)) return caps;
+  } catch { /* Report the expected shape below. */ }
+  throw new Error("--caps needs a JSON object; omit it to inherit the configured ceilings");
 }
 
 export function budgetFlag(v) {
   if (v === undefined) return undefined;
-  if (v === true) throw new Error("--budget needs an amount in USD, or none — `--budget 2`");
+  if (v === true) throw new Error("--budget needs an amount in USD — `--budget 2`");
   if (/^(none|unlimited|off)$/i.test(String(v))) return null;
   const n = Number(String(v).replace(/^\$/, ""));
-  if (!Number.isFinite(n) || n < 0.01 || n > 100000) throw new Error(`--budget: "${v}" is not an amount in USD from 0.01 to 100000, or none`);
-  return Math.round(n * 100) / 100;
+  if (!Number.isFinite(n) || n < 0.01 || n > 100000) throw new Error(`--budget: "${v}" is not an amount in USD from 0.01 to 100000`);
+  return n;
 }
 
 /** A local run at its budget gate (FOL-669): on a terminal, ask more / once
@@ -16406,6 +16468,7 @@ async function agentRunCmd(positional, flags, layout) {
   // run. Never dropped silently: a platform that does not list it on this
   // route would start the run unheld, so it is asked first.
   const allowedHosts = allowedHostsFlag(flags["allowed-hosts"]);
+  const budget = budgetFlag(flags.budget);
   const name = positional[1];
   if (!name) throw new Error('which agent? `foldrun agent run <name> --to <workspace> --task "…"`');
   const ws = platformWorkspace(flags, layout, `agent run ${name}`);
@@ -16432,6 +16495,9 @@ async function agentRunCmd(positional, flags, layout) {
   const snapshot = flags.snapshot === undefined ? null : await snapshotFor(url, flags, ws, flags.snapshot);
   if (allowedHosts !== undefined) await assertPlatformTakesAllowedHosts(url, flags, "/v1/projects/{workspace}/agents/{agent}/run");
 
+  const caps = capsFlag(flags);
+  await assertPlatformTakesCaps(url, flags, "/v1/projects/{workspace}/agents/{agent}/run", budget, caps);
+
   // A waited run that FAILS is the answer to the question, not a fault in
   // the call: 200 with its status since FOL-106, 500 with the same record
   // from a platform before. Either way the run id is taken off it and the
@@ -16445,21 +16511,23 @@ async function agentRunCmd(positional, flags, layout) {
     }
   };
 
+  const verifyStart = allowedHosts !== undefined || budget !== undefined || caps !== undefined;
   let body = await waited(() =>
-    remoteCall(url, flags, `${base}/run${allowedHosts !== undefined ? "" : wait}`, {
+    remoteCall(url, flags, `${base}/run${verifyStart ? "" : wait}`, {
       method: "POST",
       // --test: the platform marks the run a test run — sends refused or sunk
       // at the proxy, send-capable secrets withheld, state/ kept.
       // --context <id> (FOL-162): a turn of that conversation — the agent
       // reads the earlier runs started with the same context first.
-      body: JSON.stringify({ ...(task ? { task } : {}), ...(flags.test === true ? { test: true } : {}), ...(typeof flags.context === "string" ? { context: flags.context } : {}), ...(files.length ? { inputs: files } : {}), ...(typeof flags.customer === "string" ? { customer: flags.customer } : {}), ...(snapshot ? { snapshot } : {}), ...(allowedHosts !== undefined ? { allowedHosts } : {}) }),
+      body: JSON.stringify({ ...(task ? { task } : {}), ...(budget !== undefined ? { budget } : {}), ...(caps !== undefined ? { caps } : {}), ...(flags.test === true ? { test: true } : {}), ...(typeof flags.context === "string" ? { context: flags.context } : {}), ...(files.length ? { inputs: files } : {}), ...(typeof flags.customer === "string" ? { customer: flags.customer } : {}), ...(snapshot ? { snapshot } : {}), ...(allowedHosts !== undefined ? { allowedHosts } : {}) }),
     }),
   );
   const runId = body?.runId;
   if (!runId) throw new Error(`${url} started no run for ${name} — ${JSON.stringify(body).slice(0, 200)}`);
   await assertHeldAnswer(url, flags, encodeURIComponent(ws), body, allowedHosts);
+  await assertCapsAnswer(url, flags, encodeURIComponent(ws), body, budget, caps);
   // Held: the start was not waited on (above); followed from here as --wait does.
-  if (allowedHosts !== undefined && flags.wait === true) body = { ...body, timedOut: true };
+  if (verifyStart && flags.wait === true) body = { ...body, timedOut: true };
 
   if (flags.wait !== true) {
     console.log(
@@ -18579,7 +18647,15 @@ function printEvalResult(result) {
  */
 async function remoteEvalRun(url, flags, ws, name) {
   const path = `/v1/projects/${enc(ws)}/evals/${enc(name)}/run`;
-  const started = await remoteCall(url, flags, path, { method: "POST", body: JSON.stringify({ async: true }) }, { seconds: explicitTimeout(flags) ?? 900 });
+  const budget = budgetFlag(flags.budget);
+  const caps = capsFlag(flags);
+  await assertPlatformTakesCaps(url, flags, "/v1/projects/{workspace}/evals/{evalName}/run", budget, caps);
+  // Pin the start itself to the cap-aware API. An older replica can still
+  // receive this POST after a newer one served OpenAPI, so never negotiate
+  // this request down to a version that could start the eval uncapped.
+  const headers = budget !== undefined || caps !== undefined ? { "foldrun-version": "2026-12-23" } : undefined;
+  const started = await remoteCall(url, flags, path, { method: "POST", headers, body: JSON.stringify({ async: true, ...(budget !== undefined ? { budget } : {}), ...(caps !== undefined ? { caps } : {}) }) }, { seconds: explicitTimeout(flags) ?? 900 });
+  await assertCapsAnswer(url, flags, enc(ws), started, budget, caps, true);
   if (!started?.started) return started;
   console.log(`  ${c.dim(`run ${started.runId}`)}`);
   const deadline = Date.now() + (explicitTimeout(flags) ?? 900) * 1000;
@@ -32066,14 +32142,15 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (!limited || /** @type {any} */ (s).resAskRead) return true;
     const atTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY) && typeof flags.task !== "string" && !s.headless;
     let front = {};
+    let parents;
     try {
-      front = await projectFront(s, `agents/${s.agent}/agent.md`);
+      [front, parents] = await Promise.all([projectFront(s, `agents/${s.agent}/agent.md`), koderResourceCaps(s)]);
     } catch (err) {
       // Not known is not "asks nothing": this turn waits, and the next one reads it again (Codex).
       console.log(`  ${c.amber("■")} ${c.grey(`not run — this agent's size: and resources: could not be read (${plainText(explain(err)).split("\n")[0]}); try again`)}`);
       return false;
     }
-    const ask = (await r.R.agentAsks(front)).ask;
+    const ask = (await r.R.agentAsks(front, parents)).ask;
     const rows = r.R.resolveLocal({ budget: r.budget, session: /** @type {any} */ (s).resCeiling ?? null, ask });
     const over = rows.filter((/** @type {any} */ x) => x.over);
     let byYes = false;
@@ -42910,6 +42987,9 @@ export async function run(command, positional, flags, workspace, layout) {
     case "sessions":
       return sessionsCmd(positional, flags, layout);
     case "rerun":
+      if ((positional.length > 1 || !positional[0] && hasBulkFilter(flags)) && (flags.budget !== undefined || flags.caps !== undefined || flags["allowed-hosts"] !== undefined)) {
+        throw new Error("--budget, --caps and --allowed-hosts apply when rerunning one run; a bulk rerun inherits each run’s caps");
+      }
       if (!positional[0] && hasBulkFilter(flags)) return bulkCmd("rerun", flags);
       if (positional.length > 1) return bulkIdsCmd("rerun", positional, flags, layout);
       return rerunCmd(positional[0], flags, layout);

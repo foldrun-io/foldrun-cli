@@ -1,5 +1,5 @@
 // FOL-669: a run's budget from the CLI — `invoke --budget` sends the start's
-// budget (none is null), `approvals` lists a budget gate with its figures,
+// budget (a removal is sent to the platform for its ceiling error), `approvals` lists a budget gate with its figures,
 // and `approve`/`reject` answer it by naming the gate: --raise continues
 // with more, plain approve once, reject stops.
 //
@@ -7,13 +7,13 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { serve, at, WORKSPACES } from "./fake-platform.ts";
-import { budgetFlag, raiseToUsd } from "../src/commands.mjs";
+import { serve, at, failing, WORKSPACES } from "./fake-platform.ts";
+import { budgetFlag, raiseToUsd, run as runCommand } from "../src/commands.mjs";
 
-test("budgetFlag: USD to whole cents; none is null; out of range or bare is refused", () => {
+test("budgetFlag: preserves the amount for ceiling validation and forwards explicit removal", () => {
   assert.equal(budgetFlag(undefined), undefined);
   assert.equal(budgetFlag("2"), 2);
-  assert.equal(budgetFlag("$1.234"), 1.23);
+  assert.equal(budgetFlag("$1.234"), 1.234);
   assert.equal(budgetFlag("none"), null);
   assert.throws(() => budgetFlag(true), /amount in USD/);
   assert.throws(() => budgetFlag("0"), /0\.01 to 100000/);
@@ -22,19 +22,27 @@ test("budgetFlag: USD to whole cents; none is null; out of range or bare is refu
 
 // The platform's OpenAPI document, as one that holds a run's budget (or not) lists a flow start.
 const openapi = (withBudget: boolean) => () => ({
-  paths: { "/v1/projects/{workspace}/flows/{flow}/run": { post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { task: { type: "string" }, ...(withBudget ? { budget: { type: ["number", "null"] } } : {}) } } } } } } } },
+  paths: { "/v1/projects/{workspace}/flows/{flow}/run": { post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { task: { type: "string" }, caps: { type: "object" }, ...(withBudget ? { budget: { type: "number" } } : {}) } } } } } } } },
 });
 
-test("invoke --budget sends budget; --budget none sends null; without it nothing", async () => {
+test("invoke honours a lower budget and surfaces the ceiling on attempts to raise or remove it", async () => {
   const s = await serve({
     "/v1/openapi.json": openapi(true),
-    "POST /v1/projects/rank-desk/flows/weekly/run": () => ({ ok: true, runId: "run-2", steps: 1, test: false }),
+    "POST /v1/projects/rank-desk/flows/weekly/run": (body) => {
+      const { budget } = JSON.parse(body);
+      return budget === null || budget > 3
+        ? failing(400, { error: "budget may only tighten its ceiling ($3.00)" })
+        : { ok: true, runId: "run-2", steps: 1, test: false, launchCapsHeld: budget !== undefined };
+    },
   });
   try {
     assert.equal((await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x", "--budget", "2.5")).code, 0);
     assert.equal(JSON.parse(s.seen.at(-1)!.body).budget, 2.5);
-    assert.equal((await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x", "--budget", "none")).code, 0);
-    assert.equal(JSON.parse(s.seen.at(-1)!.body).budget, null);
+    for (const amount of ["none", "3.01"]) {
+      const refused = await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x", "--budget", amount);
+      assert.notEqual(refused.code, 0);
+      assert.match(refused.out, /budget.*ceiling.*\$3\.00/);
+    }
     assert.equal((await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x")).code, 0);
     assert.equal("budget" in JSON.parse(s.seen.at(-1)!.body), false);
   } finally {
@@ -51,7 +59,7 @@ test("invoke --budget on a platform that does not hold a run's budget starts not
     try {
       const r = await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x", "--budget", "2");
       assert.notEqual(r.code, 0);
-      assert.match(r.out, /does not hold a run's own budget yet .* nothing was started/);
+      assert.match(r.out, /does not enforce tighten-only budgets .* nothing was started/);
       assert.ok(!s.seen.some((x) => x.method === "POST"), "no start was sent");
       // Without --budget it starts as it always did.
       assert.equal((await at(s.url, "invoke", "weekly", "--to", "rank-desk", "--task", "x")).code, 0);
@@ -132,4 +140,53 @@ test("at a gate that shows credits, --raise is credits ($ for dollars), and the 
   assert.match(r.out, /spent 240 credits of its 200 credits budget/);
   assert.match(r.out, /continuing with 300 credits more: the budget becomes 540 credits/);
   assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "POST")!.body), { decision: "approve", gate: "bg-1", raise: 3 });
+});
+
+test("an upgraded OpenAPI response cannot vouch for an older replica's start", async t => {
+  const requests: { method: string; url: URL }[] = [];
+  t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
+    const url = new URL(input);
+    requests.push({ method: init.method ?? "GET", url });
+    switch (url.pathname) {
+      case "/v1/openapi.json": return Response.json(openapi(true)());
+      case "/v1/projects/rank-desk/flows/weekly/run": return Response.json({ ok: true, runId: "run-unconfirmed", budget: null });
+      case "/v1/projects/rank-desk/runs/run-unconfirmed/stop": return Response.json({ ok: true });
+      default: throw new Error(`unexpected request: ${url}`);
+    }
+  });
+  for (const options of [{ caps: '{"max_turns":5}' }, { budget: "none" }]) {
+    await assert.rejects(runCommand("invoke", ["weekly"], {
+      url: "https://api.example.test", to: "rank-desk", token: "fake", task: "x", wait: true, ...options,
+    }, ".", undefined), /without holding it to the launch caps.*it was stopped/);
+  }
+  const starts = requests.filter(x => x.method === "POST" && x.url.pathname.endsWith("/run"));
+  assert.equal(starts.length, 2);
+  assert.ok(starts.every(x => !x.url.searchParams.has("wait")), "verify the receipt before waiting");
+  assert.equal(requests.filter(x => x.method === "POST" && x.url.pathname.endsWith("/stop")).length, 2);
+});
+
+
+test("a capped eval refuses an older start replica without retrying on an older version", async (t) => {
+  const versions: (string | null)[] = [];
+  const route = "/v1/projects/{workspace}/evals/{evalName}/run";
+  const doc = { paths: { [route]: { post: { requestBody: { content: { "application/json": {
+    schema: { properties: { budget: { type: "number" }, caps: { type: "object" } } },
+  } } } } } } };
+  t.mock.method(globalThis, "fetch", async (input: URL | string, init?: RequestInit) => {
+    const { pathname } = new URL(input);
+    if (pathname === "/v1/openapi.json") return Response.json(doc);
+    if (pathname === "/v1/projects/rank-desk/evals") return Response.json({ evals: [{ name: "quality" }] });
+    if (pathname === "/v1/projects/rank-desk/evals/quality/run" && init?.method === "POST") {
+      const version = new Headers(init.headers).get("foldrun-version");
+      versions.push(version);
+      if (version === "2026-12-23") {
+        return Response.json({ error: "unknown API version 2026-12-23", code: "unknown_api_version", known: ["2026-12-21"] }, { status: 400 });
+      }
+      return Response.json({ started: true, runId: "uncapped" }, { status: 202 });
+    }
+    throw new Error(`unexpected request to ${pathname}`);
+  });
+  await assert.rejects(runCommand("eval", ["quality"], { to: "rank-desk", url: "https://rollout.example.test", token: "fixture", budget: "1" }, process.cwd(), null),
+    /required API version 2026-12-23.*nothing was started/);
+  assert.deepEqual(versions, ["2026-12-23"]);
 });
