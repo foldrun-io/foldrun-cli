@@ -17468,15 +17468,27 @@ function patternEdit(pattern, flags, steps, groups, flow) {
       return { op: "insert", target: need(flags.agent, "chain: --agent <name> — the agent the new step runs"), instruction, at: { rail: railOf(flags, groups) } };
     case "parallel": {
       if (flags.group === undefined) {
+        if (flags.instruction !== undefined) throw new Error('parallel: give each new agent its own instruction with --agent "name=instruction"');
         const targets = agentSlots(flags.agent, "agent");
         if (targets.length < 2) throw new Error("parallel: repeat --agent at least twice, or give --group with a single --agent");
         return { op: "parallel", rail: railOf(flags, groups), targets };
       }
       const g = Number(flags.group);
       if (!Number.isInteger(g) || g < 1 || g > groups.length) throw new Error(`parallel: --group <1-${groups.length}> — the group the new step runs beside`);
-      return { op: "insert", target: need(flags.agent, "parallel: --agent <name> — the agent the new step runs"), instruction, at: { column: g - 1 } };
+      const agents = flagValues(flags.agent);
+      if (agents.some((agent) => typeof agent === "string" && agent.includes("="))) {
+        throw new Error("parallel: with --group, use --agent <name> and give its text with --instruction");
+      }
+      return {
+        op: "insert", target: need(agents.at(-1), "parallel: --agent <name> — the agent the new step runs"),
+        instruction: flags.instruction === undefined ? undefined : need(flags.instruction, "parallel: --instruction needs text"),
+        at: { column: g - 1 },
+      };
     }
     case "router": {
+      if (flags.instruction !== undefined && flags.agent === undefined) {
+        throw new Error("router: --instruction requires --agent <name> to add a deciding agent. To use an eligible preceding group, edit its instruction with flow set.");
+      }
       if (flags.case !== undefined && flags.cases !== undefined) {
         throw new Error("router: use either repeated --case or one --cases list so branch order is clear");
       }
@@ -17492,7 +17504,7 @@ function patternEdit(pattern, flags, steps, groups, flow) {
       return {
         op: "router",
         router: flags.agent === undefined ? undefined : need(flags.agent, "router: --agent needs a deciding agent"),
-        instruction,
+        instruction: flags.instruction === undefined ? undefined : need(flags.instruction, "router: --instruction needs text"),
         rail: railOf(flags, groups),
         cases,
         ...(typeof flags.else === "string" ? { else: flags.else } : {}),
@@ -17519,6 +17531,9 @@ function patternEdit(pattern, flags, steps, groups, flow) {
         mode: flags.mode ?? "pick",
       };
     case "workers":
+      if (flags["summary-instruction"] !== undefined && flags.summary === undefined) {
+        throw new Error("workers: --summary-instruction requires --summary <agent>");
+      }
       return {
         op: "workers", rail: railOf(flags, groups), instruction,
         coordinator: need(flags.coordinator, "workers: --coordinator <agent>"),
@@ -17622,6 +17637,9 @@ async function flowAddCmd(positional, flags, layout) {
   if (!flow || !word) throw new Error(`\`foldrun flow add <flow> <pattern>\` — the patterns are ${names}. On a new line, use retry=2 or 'retry={times: 1, model: opus}'`);
   const pattern = patternOf(word, flags);
   if (!pattern) throw new Error(`"${word}" is not a pattern — ${names}`);
+  if (flags.off === true && !["fan-out", "loop", "approval", "ask", "wait", "rescue", "command"].includes(pattern)) {
+    throw new Error(`${pattern}: --off only removes a pattern on an existing step (fan-out, loop, approval, ask, wait, rescue, command)`);
+  }
 
   const desk = await openDesk(flags, layout, `flow add ${flow}`, flow);
   const rel = await flowFileOf(desk, flow);
