@@ -220,7 +220,7 @@ the API (`POST /v1/projects/<ws>/pause`, `POST /v1/account/pause`).
 
 While paused, nothing new starts: a schedule's fire, a webhook delivery, a
 chained flow, a person's Run and a rerun are all refused, and the
-project's Triggers page logs each refused fire as *paused by a
+project's **Flows → Triggers** tab logs each refused fire as *paused by a
 person*. A refused fire is not run later. A run that was queued before
 the pause and has not begun waits until the resume. Add `--stop` (or tick
 *Also stop the runs going now*) to stop the runs already going — and the

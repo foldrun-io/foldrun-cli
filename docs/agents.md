@@ -813,7 +813,10 @@ the file tools and through bash.
 ### Where files live, from the agent's point of view
 
 An agent's working directory is its own folder, `agents/<name>/`, and every
-path is relative to it. The project root is `workspace/` — write that,
+path is relative to it. Scratch left in that folder is discarded after the step.
+Use `outputs/` for work the next step needs and `workspace/state/` for later runs.
+A step with source-edit approval can update a file it was handed or add a recognized
+project definition or its supporting files. The project root is `workspace/` — write that,
 everywhere: in the agent's prose, in a flow's options, in a script's
 arguments and in a shell command.
 

@@ -771,13 +771,16 @@ the first line, not the only one: [network](network) policy, bound
 the files say. MCP servers are never started to inspect their tools, and no
 URL is fetched.
 
+### check/coverage
+
 On the platform (the Checks page, the editor, `GET …/check` and the daily
 rescan) the checks read a bounded amount. In `state/` and `memory/` (the
 project's, or one agent's), which is what agents write as they run, a file
 over 5 MiB is not read, and nor is anything past 32 MiB or 5,000 files in all.
 The rescan lists what it left out, and keeps what it found in those files
-before. If everything else in the project is over 64 MiB, the project is
-not checked at all, and the check says so (`GET …/check` answers 413).
+before. Project, agent, flow, skill, tool, hook and eval definitions have a separate
+64 MiB budget and a 5 MiB per-file limit. Other source files share a 64 MiB budget. The Checks page shows
+how many files were read. The API lists each skipped path, its size and the reason.
 `foldrun check` on your own machine reads everything.
 
 Everywhere, `foldrun check` included, one rule is listed at most 100 times in

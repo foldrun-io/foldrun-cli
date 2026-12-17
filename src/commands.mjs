@@ -16462,6 +16462,10 @@ async function agentRunCmd(positional, flags, layout) {
   return reportCmd(runId, { ...flags, to: ws }, layout);
 }
 
+export function checkCoverageLine(coverage) {
+  return `Server scan read ${coverage.read} of ${coverage.total} project files.`;
+}
+
 /**
  * `foldrun check --to <ws> --online` (FOL-58): the network checks, from the
  * platform — known vulnerabilities for exact runtime pins (OSV) and what
@@ -16486,8 +16490,12 @@ async function checkOnline(url, flags, ws) {
   const problems = answer.online?.problems ?? [];
   console.log(`  ${c.bold("online checks")}  ${c.dim("OSV for exact runtime pins · remote MCP servers' tool text")}`);
   for (const f of findings) console.log(`  ${c.amber(" warn")}  ${c.bold(`${f.file}${f.line ? `:${f.line}` : ""}`)}  ${f.message}  ${c.dim(`[${f.rule}]`)}`);
-  if (!findings.length) console.log(`  ${c.green("✓")} ${c.dim(problems.length ? "nothing found in what could be checked" : "nothing found")}`);
+  if (!findings.length) {
+    const partial = problems.length || (answer.coverage && answer.coverage.read < answer.coverage.total);
+    console.log(`  ${c.green("✓")} ${c.dim(partial ? "nothing found in what could be checked" : "nothing found")}`);
+  }
   for (const p of problems) console.log(`  ${c.amber("!")} ${c.dim("not checked:")} ${p}`);
+  if (answer.coverage) console.log(`  ${checkCoverageLine(answer.coverage)}`);
   if (answer.rescan?.checkedAt) console.log(`  ${c.dim(`the daily rescan last ran ${answer.rescan.checkedAt}`)}`);
   console.log();
   const { failOn } = checkOptions(flags);
@@ -16545,6 +16553,7 @@ async function checkRemote(flags, layout) {
     if (flags.online !== true && checkOptions(flags).format === "text") {
       try {
         const r = await remoteCall(url, { ...flags, quiet: true }, `/v1/projects/${enc(ws)}/check?rule=rescan-only`, {}, { seconds: 15 });
+        if (r?.coverage) say(`  ${checkCoverageLine(r.coverage)}`);
         if (r?.rescan?.checkedAt) say(`  ${c.dim(`the daily rescan last ran ${r.rescan.checkedAt} — new security findings go to notify:`)}`);
       } catch {}
     }
