@@ -766,7 +766,7 @@ headers, exact bytes) at `inputs/webhook.json`.
 ```json
 {
   "method": "POST",
-  "url": "https://api.foldrun.io/v1/hooks/acme/sales/inbound?token=…",
+  "url": "https://api.foldrun.io/v1/inbound/webhook_…",
   "headers": { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "…" },
   "body": "Body=hi&From=%2B15550001&MessageSid=SM1"
 }
@@ -776,8 +776,9 @@ headers, exact bytes) at `inputs/webhook.json`.
 file is held for the run like any [input](runs#inputs), counted in the
 project's storage while the run is kept and gone when it is deleted; runs
 need an isolated executor (docker or Kubernetes) to be handed files. It
-holds the URL's `?token=`, so whoever can read the run's files can read the
-token. A check there runs after the run has started; a delivery hook is the
+holds the sender's exact URL. Anyone who can read the file can reuse a
+credential carried in that URL. To keep the credential out of the file, use `headerPath` and send the token in the
+`X-Foldrun-Token` header. A `?token=` query parameter is saved in the file. A check there runs after the run has started; a delivery hook is the
 place for one that must stop a forgery before anything runs.
 
 ### Which deliveries start a run

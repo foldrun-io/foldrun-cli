@@ -34,11 +34,11 @@ const FLOW = "---\ntrigger: manual\n---\n\n1. [[researcher]] — Find three lead
 const PUBLISHED = "---\ntrigger: manual\na2a:\n  publish: true\n  name: Lead finder\n  public_card: true\n---\n\n1. [[researcher]] — Find three leads for {{city}}.\n";
 
 function view(base: string, over: Record<string, unknown> = {}) {
-  const endpoint = `${base}/a2a/acme/blog-desk/flows/publish`;
+  const endpoint = `${base}/v1/inbound/a2a_publish`;
   return {
     flows: [
-      { flow: "publish", published: true, publicCard: false, name: "Lead finder", description: "Finds leads.", hasInputSchema: false, card: `${endpoint}/.well-known/agent-card.json`, url: endpoint, ...over },
-      { flow: "draft", published: false, publicCard: false, name: "draft", description: null, hasInputSchema: false, card: `${base}/a2a/acme/blog-desk/flows/draft/.well-known/agent-card.json`, url: `${base}/a2a/acme/blog-desk/flows/draft` },
+      { flow: "publish", published: true, publicCard: false, name: "Lead finder", description: "Finds leads.", hasInputSchema: false, card: `${base}/a2a/a2a_publish`, url: endpoint, ...over },
+      { flow: "draft", published: false, publicCard: false, name: "draft", description: null, hasInputSchema: false, card: `${base}/a2a/a2a_draft`, url: `${base}/v1/inbound/a2a_draft` },
     ],
     keys: [{ id: "k9", label: "partner bot", prefix: "fr_a2a_a2a12345", flows: ["publish"], maxTasks: 10, expiresAt: null }],
     tasks: [
@@ -96,9 +96,9 @@ test("a2a ls --to reads GET /v1/workspaces/<ws>/a2a: flows with their cards, key
   assert.equal(s.seen[0].method, "GET");
   assert.equal(s.seen[0].url, "/v1/workspaces/blog-desk/a2a");
   assert.match(r.out, /published\s+publish\s+Lead finder\s+private card/);
-  assert.match(r.out, new RegExp(`card\\s+${base}/a2a/acme/blog-desk/flows/publish/\\.well-known/agent-card\\.json`));
+  assert.match(r.out, new RegExp(`card\\s+${base}/a2a/a2a_publish`));
   assert.match(r.out, /not published\s+draft/);
-  assert.doesNotMatch(r.out, /flows\/draft\/\.well-known/, "an unpublished flow's card is not offered");
+  assert.doesNotMatch(r.out, /a2a\/a2a_draft/, "an unpublished flow's card is not offered");
   assert.match(r.out, /k9\s+fr_a2a_a2a12345…\s+partner bot\s+publish · up to 10 open/);
   assert.match(r.out, /✓ completed\s+publish\s+A2A · partner bot/);
   assert.match(r.out, /working\s+publish\s+A2A · a key since removed/);
@@ -177,7 +177,7 @@ test("keys create --a2a posts { purpose: a2a, workspace, flows, maxTasks } and p
   assert.deepEqual(JSON.parse(s.seen[0].body), { label: "partner bot", purpose: "a2a", workspace: "blog-desk", flows: ["publish", "draft"], maxTasks: 3, expires: "90d" });
   assert.match(r.out, /✓ partner bot\s+k9\s+A2A · blog-desk · publish, draft · up to 3 open/);
   assert.equal(r.out.split("fr_a2a_a2asecret").length - 1, 1, "the key is printed once");
-  assert.match(r.out, /opens \/a2a only/);
+  assert.match(r.out, /GET \/a2a lists the granted flows and their card URLs/);
   assert.match(r.out, /FOLDRUN_A2A_KEY=<key> foldrun a2a call/);
 });
 
@@ -243,7 +243,7 @@ test("a2a publish --to sends the flow page's PATCH { a2a, expect } and prints th
   assert.deepEqual(JSON.parse(w[0].body), { a2a: { publish: true, name: "Lead finder", examples: ["Perth dentists"], public_card: true }, expect: sha(FLOW) });
   assert.match(r.out, /\+ a2a:/, "the diff is shown");
   assert.match(r.out, /\+\s+publish: true/);
-  assert.match(r.out, new RegExp(`card\\s+${s.url}/a2a/acme/blog-desk/flows/publish/\\.well-known/agent-card\\.json`));
+  assert.match(r.out, new RegExp(`card\\s+${s.url}/a2a/a2a_publish`));
   assert.match(r.out, /foldrun keys create <label> --a2a --to blog-desk --flows publish/);
 });
 
@@ -314,13 +314,13 @@ test("a2a card: a public card is fetched with no Authorization at all — never 
   const card = { name: "Lead finder", supportedInterfaces: [{ url: "x", protocolBinding: "JSONRPC", protocolVersion: "1.0" }] };
   const s = await serve({
     "/v1/workspaces/blog-desk/a2a": () => view(base, { publicCard: true }),
-    "/a2a/acme/blog-desk/flows/publish/.well-known/agent-card.json": () => card,
+    "/a2a/a2a_publish": () => card,
   });
   base = s.url;
   const r = await cli(["a2a", "card", "publish", "--to", "blog-desk", "--url", s.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "fr_a2a_a2asecret" } });
   s.close();
   assert.equal(r.code, 0, r.out);
-  const got = s.seen.find((x) => x.url.endsWith("agent-card.json"))!;
+  const got = s.seen.find((x) => x.url.endsWith("/a2a/a2a_publish"))!;
   assert.equal(got.headers.authorization, undefined, "a public card needs no key, so none is sent");
   assert.equal(got.headers["a2a-version"], "1.0");
   assert.match(r.out, /"name": "Lead finder"/);
@@ -330,13 +330,13 @@ test("a2a card: a private card without an A2A key prints the URLs and says how; 
   let base = "";
   const s = await serve({
     "/v1/workspaces/blog-desk/a2a": () => view(base),
-    "/a2a/acme/blog-desk/flows/publish/.well-known/agent-card.json": () => ({ name: "Lead finder" }),
+    "/a2a/a2a_publish": () => ({ name: "Lead finder" }),
   });
   base = s.url;
   const bare = await cli(["a2a", "card", "publish", "--to", "blog-desk", "--url", s.url, "--token", "k"], { env: { FOLDRUN_A2A_KEY: "" } });
   assert.equal(bare.code, 0, bare.out);
   assert.match(bare.out, /a private card — reading it takes an A2A key/);
-  assert.equal(s.seen.filter((x) => x.url.endsWith("agent-card.json")).length, 0, "nothing sent to the card");
+  assert.equal(s.seen.filter((x) => x.url.endsWith("/a2a/a2a_publish")).length, 0, "nothing sent to the card");
   const keyed = await cli(["a2a", "card", "publish", "--to", "blog-desk", "--url", s.url, "--token", "k", "--key-env", "PARTNER_KEY"], { env: { PARTNER_KEY: "fr_a2a_partner" } });
   // koder's name for the variable works when named too (Codex, slice D).
   const koderNamed = await cli(["a2a", "card", "publish", "--to", "blog-desk", "--url", s.url, "--token", "k", "--key-env", "KODER_A2A_KEY"], { env: { KODER_A2A_KEY: "fr_a2a_koder", FOLDRUN_A2A_KEY: "" } });
@@ -345,12 +345,12 @@ test("a2a card: a private card without an A2A key prints the URLs and says how; 
   const unpub = await at(s.url, "a2a", "card", "draft", "--to", "blog-desk");
   s.close();
   assert.equal(keyed.code, 0, keyed.out);
-  const got = s.seen.find((x) => x.url.endsWith("agent-card.json"))!;
+  const got = s.seen.find((x) => x.url.endsWith("/a2a/a2a_publish"))!;
   assert.equal(got.headers.authorization, "Bearer fr_a2a_partner");
   assert.equal(koderNamed.code, 0, koderNamed.out);
   assert.equal(unsetKoder.code, 1, unsetKoder.out);
   assert.match(unsetKoder.out, /KODER_A2A_KEY is not set/);
-  assert.ok(s.seen.some((x) => x.url.endsWith("agent-card.json") && x.headers.authorization === "Bearer fr_a2a_koder"));
+  assert.ok(s.seen.some((x) => x.url.endsWith("/a2a/a2a_publish") && x.headers.authorization === "Bearer fr_a2a_koder"));
   assert.equal(unpub.code, 1);
   assert.match(unpub.out, /is not published/);
 });
@@ -361,18 +361,18 @@ test("a2a card: a private card without an A2A key prints the URLs and says how; 
 async function agent(answer: (method: string, params: any) => unknown) {
   let base = "";
   const s = await serve({
-    "/a2a/acme/blog-desk/flows/publish/.well-known/agent-card.json": () => ({
+    "/a2a/a2a_publish": () => ({
       name: "Lead finder",
-      supportedInterfaces: [{ url: `${base}/a2a/acme/blog-desk/flows/publish`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
+      supportedInterfaces: [{ url: `${base}/v1/inbound/a2a_publish`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
       capabilities: { streaming: false, pushNotifications: false },
     }),
-    "POST /a2a/acme/blog-desk/flows/publish": (body) => {
+    "POST /v1/inbound/a2a_publish": (body) => {
       const req = JSON.parse(body);
       return { jsonrpc: "2.0", id: req.id, ...(answer(req.method, req.params) as object) };
     },
   });
   base = s.url;
-  return { ...s, card: `${s.url}/a2a/acme/blog-desk/flows/publish/.well-known/agent-card.json` };
+  return { ...s, card: `${s.url}/a2a/a2a_publish` };
 }
 
 const task = (state: string, extra: Record<string, unknown> = {}) => ({ id: "t1", contextId: "c1", status: { state, ...(state === "TASK_STATE_WORKING" ? { message: { messageId: "s", role: "ROLE_AGENT", parts: [{ text: "waiting for a person" }] } } : {}) }, ...extra });
@@ -557,12 +557,12 @@ async function streamingAgent(events: (method: string, params: any) => unknown[]
   let base = "";
   const calls: { method: string; params: any }[] = [];
   const s = await serve({
-    "/a2a/acme/blog-desk/flows/publish/.well-known/agent-card.json": () => ({
+    "/a2a/a2a_publish": () => ({
       name: "Lead finder",
-      supportedInterfaces: [{ url: `${base}/a2a/acme/blog-desk/flows/publish`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
+      supportedInterfaces: [{ url: `${base}/v1/inbound/a2a_publish`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
       capabilities: { streaming: true, pushNotifications: false },
     }),
-    "POST /a2a/acme/blog-desk/flows/publish": (body) => {
+    "POST /v1/inbound/a2a_publish": (body) => {
       const req = JSON.parse(body);
       calls.push({ method: req.method, params: req.params });
       if (req.method !== "SendStreamingMessage" && req.method !== "SubscribeToTask") return { jsonrpc: "2.0", id: req.id, ...(answer(req.method, req.params) as object) };
@@ -582,7 +582,7 @@ async function streamingAgent(events: (method: string, params: any) => unknown[]
     },
   });
   base = s.url;
-  return { ...s, calls, card: `${s.url}/a2a/acme/blog-desk/flows/publish/.well-known/agent-card.json` };
+  return { ...s, calls, card: `${s.url}/a2a/a2a_publish` };
 }
 
 const STREAMED = [

@@ -553,7 +553,7 @@ Signing in
   foldrun accounts prune    forget the saved sign-ins that no longer work (--unreachable: also those whose platform did not answer)
   foldrun use <name>        act as one of them from here on
   foldrun keys ls           the account's API keys: created, last used, expires, scope, and which are a machine's CLI sign-in (they renew themselves) — also create <label> [--expires 90d], rotate <id> [--grace 1h], revoke <id>
-  foldrun keys create <label> --a2a --to <ws> --flows a,b  a key for an OUTSIDE agent: it opens /a2a for those published flows and no platform route (--max-tasks N open at once, default 10; --expires); shown once
+  foldrun keys create <label> --a2a --to <ws> --flows a,b  a key for an OUTSIDE agent: it reads their cards at /a2a/<id> and calls them at /v1/inbound/<id> (--max-tasks N open at once, default 10; --expires); shown once
   foldrun keys service ls --to <ws>   the project's service accounts: identities it owns for a partner's keys, so a key outlives the person who made it (add <name>, disable <name>, rm <name>: disable and rm revoke its keys)
   foldrun keys create <label> --a2a --to <ws> --flows a,b --service <name>   an A2A key owned by that service account, not by you (90 days at most; rotate it with keys rotate)
   foldrun keys set <id> --sonnet openai/gpt-6   which model a gateway key runs each Claude Code tier on (--opus, --haiku; - clears one, --clear all)

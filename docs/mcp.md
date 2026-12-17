@@ -226,7 +226,7 @@ folder and `foldrun deploy` it ([CLI](cli)); both reach the same files.
 Nothing a key could not. Each tool is a call to the route in the table, made
 with the same key — so a viewer's key cannot start, approve or stop; a key
 scoped to some projects sees and touches only those; an
-[A2A key](a2a#a2a-keys) is refused (it opens `/a2a` and nothing else); and
+[A2A key](a2a#a2a-keys) is refused (its grant covers A2A discovery, cards and inbound RPC); and
 every check, limit and refusal is the route's own. A tool whose route refused
 answers `isError: true` with the route's words: `HTTP 403: this project is
 not one you were given access to`.

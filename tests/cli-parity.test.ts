@@ -481,28 +481,28 @@ test("repo is gone with the platform's own git, and says where history and rollb
 });
 
 test("flow rotate-hook asks, then prints the new URL", async () => {
-  const s = await serve({ "POST /v1/workspaces/blog-desk/hooks/inbound/rotate": () => ({ ok: true, path: "/v1/hooks/acme/blog-desk/inbound?token=new" }) });
+  const s = await serve({ "POST /v1/workspaces/blog-desk/hooks/inbound/rotate": () => ({ ok: true, path: "/v1/inbound/webhook_new" }) });
   const piped = await at(s.url, "flow", "rotate-hook", "inbound", "--to", "blog-desk");
   const r = await at(s.url, "flow", "rotate-hook", "inbound", "--to", "blog-desk", "--yes");
   s.close();
   assert.equal(piped.code, 1);
   assert.match(piped.out, /rotating a webhook needs a person/);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /\/v1\/hooks\/acme\/blog-desk\/inbound\?token=new/);
+  assert.match(r.out, /\/v1\/inbound\/webhook_new/);
   assert.equal(posts(s).length, 1);
 });
 
 test("flow hook prints the current URL with a GET and rotates nothing; --json is machine-readable", async () => {
   const s = await serve({
-    "GET /v1/workspaces/blog-desk/hooks/inbound": () => ({ ok: true, flow: "inbound", path: "/v1/hooks/acme/blog-desk/inbound?token=cur", url: "https://dev.example/v1/hooks/acme/blog-desk/inbound?token=cur" }),
+    "GET /v1/workspaces/blog-desk/hooks/inbound": () => ({ ok: true, flow: "inbound", path: "/v1/inbound/webhook_cur", url: "https://dev.example/v1/inbound/webhook_cur", headerPath: "/v1/inbound/webhook_header", token: "flow-token" }),
   });
   const r = await at(s.url, "flow", "hook", "inbound", "--to", "blog-desk");
   const j = await at(s.url, "flow", "hook", "inbound", "--to", "blog-desk", "--json");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /https:\/\/dev\.example\/v1\/hooks\/acme\/blog-desk\/inbound\?token=cur/);
+  assert.match(r.out, /https:\/\/dev\.example\/v1\/inbound\/webhook_cur/);
   assert.equal(posts(s).length, 0, "reading a hook must never POST (rotate)");
-  assert.deepEqual(JSON.parse(j.out.trim().split("\n").pop() ?? ""), { flow: "inbound", url: "https://dev.example/v1/hooks/acme/blog-desk/inbound?token=cur", path: "/v1/hooks/acme/blog-desk/inbound?token=cur" });
+  assert.deepEqual(JSON.parse(j.out.trim().split("\n").pop() ?? ""), { flow: "inbound", url: "https://dev.example/v1/inbound/webhook_cur", headerPath: "/v1/inbound/webhook_header", token: "flow-token", path: "/v1/inbound/webhook_cur" });
 });
 
 test("account export writes the file and counts what is in it; a 403 says owner only", async () => {
