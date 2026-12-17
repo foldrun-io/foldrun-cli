@@ -9256,6 +9256,157 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
 }
 
 
+function batchRequests(file) {
+  const requests = [];
+  const ids = new Set();
+  for (const [index, line] of fs.readFileSync(file, "utf8").split("\n").entries()) {
+    if (!line.trim()) continue;
+    const where = `${file}, line ${index + 1}`;
+    let row;
+    try { row = JSON.parse(line); }
+    catch { throw new Error(`${where}: invalid JSON`); }
+    if (typeof row?.custom_id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(row.custom_id)) {
+      throw new Error(`${where}: custom_id needs 1–64 letters, digits, underscores or hyphens`);
+    }
+    if (ids.has(row.custom_id)) throw new Error(`${where}: duplicate custom_id "${row.custom_id}"`);
+    if (!row.params || typeof row.params !== "object" || Array.isArray(row.params)) throw new Error(`${where}: params must be a Messages object`);
+    ids.add(row.custom_id);
+    requests.push(row);
+  }
+  if (!requests.length) throw new Error(`${file}: the batch needs at least one JSONL request`);
+  return requests;
+}
+
+/** Buffers pass through the brand stream verbatim. writeExact still filters terminal controls on a TTY. */
+const writeBatchData = (chunk) => writeExact(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+
+/** Forward chunks as they arrive and validate each complete JSONL record before finishing. */
+async function* batchResultChunks(body, tty = false) {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  let pending = "";
+  let records = 0;
+  function checkLine(line) {
+    let row;
+    try { row = JSON.parse(line); }
+    catch { throw new Error(`batch results line ${records + 1}: invalid JSON`); }
+    if (typeof row?.custom_id !== "string") throw new Error(`batch results line ${records + 1}: expected an object with custom_id`);
+    records++;
+  }
+  for await (const chunk of body) {
+    const text = decoder.decode(chunk, { stream: true });
+    yield tty ? text : chunk;
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length - 1; i++) {
+      checkLine(pending + lines[i]);
+      pending = "";
+    }
+    pending += lines[lines.length - 1];
+  }
+  pending += decoder.decode();
+  if (pending) checkLine(pending);
+  if (!records) throw new Error("the gateway returned empty batch results");
+}
+
+/** Stream stdout with backpressure. Replace a named file only once the entire download succeeds. */
+async function writeBatchResults(body, out) {
+  if (!out) {
+    const { once } = await import("node:events");
+    for await (const chunk of batchResultChunks(body, process.stdout.isTTY)) {
+      if (!writeBatchData(chunk)) await once(process.stdout, "drain");
+    }
+    return;
+  }
+  const { pipeline } = await import("node:stream/promises");
+  const dir = fs.mkdtempSync(path.join(path.dirname(out), ".foldrun-batch-"));
+  const tmp = path.join(dir, "results");
+  try {
+    await pipeline(batchResultChunks(body), fs.createWriteStream(tmp, { mode: 0o600 }));
+    fs.renameSync(tmp, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Use the gateway environment as a pair. An explicit CLI destination always uses CLI credentials.
+ * @param {Record<string, any>} flags @param {string} apiPath @param {string} method @param {string} [body] */
+async function batchFetch(flags, apiPath, method, body = undefined) {
+  for (const name of ["url", "token"]) {
+    if (flags[name] !== undefined && (typeof flags[name] !== "string" || !flags[name].trim())) throw new Error(`--${name} needs a value`);
+  }
+  const cliTarget = flags.profile !== undefined || flags.url !== undefined || flags.token !== undefined || env("FOLDRUN_URL") || env("FOLDRUN_TOKEN");
+  const gateway = !cliTarget && env("ANTHROPIC_BASE_URL");
+  const base = gateway || platformFor(flags, "gateway batches");
+  const token = gateway ? env("ANTHROPIC_AUTH_TOKEN") || env("ANTHROPIC_API_KEY") : await renewedToken(base, flags);
+  if (!token) throw new Error("set ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY for ANTHROPIC_BASE_URL");
+  // Keep a mounted gateway prefix on the selected host, even if its path begins with two slashes.
+  const prefix = new URL(base).pathname.replace(/^\/+/, "/").replace(/\/+$/, "");
+  const res = await remoteFetch(base, prefix + apiPath, {
+    method, redirect: "error", body,
+    headers: { "anthropic-version": "2023-06-01", ...(body ? { "content-type": "application/json" } : {}),
+      ...(body && flags.customer ? { "x-foldrun-customer": flags.customer } : {}) },
+  }, { token, seconds: timeoutSeconds(flags), route: !gateway, retry: method === "GET" });
+  if (!res.ok) {
+    const said = await res.text();
+    let message;
+    try { message = errorText(JSON.parse(said)); } catch { /* a proxy may answer with plain text */ }
+    throw new HttpError(`${method} ${apiPath} → HTTP ${res.status}: ${message || said.slice(0, 200)}`, res.status, {});
+  }
+  return res;
+}
+
+async function gatewayBatches([action, arg, ...extra], flags) {
+  const cmd = "foldrun gateway batches";
+  let res;
+  if (extra.length) throw new Error(`unexpected argument: ${extra[0]} — ${cmd} ${action} --help`);
+  if (action === "create") {
+    if (!arg) throw new Error(`usage: ${cmd} create <requests.jsonl>`);
+    if (flags.customer !== undefined && (typeof flags.customer !== "string" || !flags.customer.trim())) throw new Error("--customer needs an end customer ID");
+    res = await batchFetch(flags, "/v1/messages/batches", "POST", JSON.stringify({ requests: batchRequests(arg) }));
+  } else if (action === "list") {
+    if (arg) throw new Error(`unexpected argument: ${arg} — ${cmd} list --help`);
+    const query = new URLSearchParams();
+    if (flags.limit !== undefined) {
+      if (!/^\d+$/.test(flags.limit) || +flags.limit < 1 || +flags.limit > 1000) throw new Error("--limit must be a whole number from 1 to 1000");
+      query.set("limit", flags.limit);
+    }
+    if (flags["before-id"] !== undefined && flags["after-id"] !== undefined) throw new Error("choose one of --before-id and --after-id");
+    for (const cursor of ["before", "after"]) {
+      const value = flags[`${cursor}-id`];
+      if (value === undefined) continue;
+      if (typeof value !== "string" || !value) throw new Error(`--${cursor}-id needs a batch ID`);
+      query.set(`${cursor}_id`, value);
+    }
+    res = await batchFetch(flags, `/v1/messages/batches${query.size ? "?" + query : ""}`, "GET");
+  } else {
+    if (!["show", "cancel", "delete", "results"].includes(action)) throw new Error(`usage: ${cmd} create|list|show|cancel|delete|results — see --help`);
+    if (!arg || !/^msgbatch_[a-zA-Z0-9_-]+$/.test(arg)) throw new Error(`${cmd} ${action} needs a msgbatch_… ID`);
+    const batch = `/v1/messages/batches/${arg}`;
+    if (action === "results") {
+      if (flags.out !== undefined && (typeof flags.out !== "string" || !flags.out)) throw new Error("--out needs a file path");
+      res = await batchFetch(flags, `${batch}/results`, "GET");
+      const type = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+      if (res.status !== 200 || !["application/binary", "application/x-ndjson", "application/ndjson", "application/jsonl", "application/octet-stream"].includes(type ?? "")) {
+        await res.body?.cancel();
+        throw new Error(`expected HTTP 200 with JSONL results, got HTTP ${res.status} (${type || "no content type"})`);
+      }
+      if (!res.body) throw new Error("the gateway returned no results body");
+      await writeBatchResults(res.body, flags.out);
+      return 0;
+    }
+    if (action !== "show" && !process.stdout.isTTY && flags.yes !== true) throw new Error(`${cmd} ${action} needs --yes when stdout is redirected`);
+    if (action === "show") res = await batchFetch(flags, batch, "GET");
+    else if (action === "cancel") {
+      if (!(await confirmed(flags, "gateway batches cancel", `Cancel pending requests in ${arg}? [y/N] `))) return 1;
+      res = await batchFetch(flags, `${batch}/cancel`, "POST");
+    } else {
+      if (!(await sureToDelete(flags, "gateway batches delete", `Batch ${arg} and its stored results`))) return 1;
+      res = await batchFetch(flags, batch, "DELETE");
+    }
+  }
+  writeBatchData(JSON.stringify(await res.json(), null, 2) + "\n");
+  return 0;
+}
+
 /**
  * `foldrun gateway status-line` — one line for Claude Code's status line:
  * what the gateway key in this environment has spent against its limits,
@@ -9270,7 +9421,8 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
  */
 async function gatewayCmd(positional, flags) {
   const sub = positional[0];
-  if (sub !== "status-line") throw new Error("foldrun gateway status-line — the one line Claude Code's status line shows: the gateway key's spend and limits");
+  if (sub === "batches") return gatewayBatches(positional.slice(1), flags);
+  if (sub !== "status-line") throw new Error("foldrun gateway status-line | batches — see foldrun gateway --help");
   // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
   // (the setup scripts' check, a terminal), the gateway's one line as before.
   const session = await statusLineSession();

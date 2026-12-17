@@ -267,6 +267,7 @@ its calls for end customers.
 | Route | For |
 |---|---|
 | `POST /v1/messages` | a model call, whole or streamed |
+| `POST /v1/messages/batches`, `GET /v1/messages/batches` | submit [Message Batches](#message-batches) or list your team's batches |
 | `POST /v1/messages/count_tokens` | what a request would count |
 | `GET /v1/models` | the models the key can call: on foldrun's models, only those on foldrun's price list (a model the list does not price is refused, so it is not shown); a key signed in to a Claude plan sees the whole list. Claude's models come first, as Anthropic lists them; then every other model foldrun serves that the key can call now (Bedrock, OpenAI, Gemini…), as `provider/model` — the name to send in `model` — paged together with Claude's |
 | `GET /v1/usage` | the key's spend; for a key that sees the whole account, also the plan (`plan`), what the wallet may still spend (`leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `Pro · 12,400 credits left · weekly cap 40%`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
@@ -297,14 +298,66 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
   -d '{"model": "openai/gpt-5", "max_tokens": 200, "messages": [{"role": "user", "content": "hi"}]}'
 ```
 
-**Fast mode.** Send `speed: "fast"` on `POST /v1/messages` with a Claude model
-that has a fast price. This works on every key, including Claude Code
-sign-in through the login pool. You pay the fast price from credits.
-Subscription credit never covers fast mode. If you don’t have enough
-credits, top up or send the request again without `speed`.
+**Fast mode.** Send `speed: "fast"` on `POST /v1/messages` with Fable 5.2,
+Mythos 5.2 or Opus 5.5. Use the usual model ID. The console's fast price row
+for that model sets the rate. Fast mode uses bought credits (top-ups) on
+every key, including Claude Code sign-in through the login pool. If you
+have too few credits, top up or send the request again without `speed`.
+
+When the provider reports the speed, the reply carries it in `usage.speed`.
+A reply with `"fast"` uses the fast rate. A reply with `"standard"` uses the
+standard rate. Message Batches accept only standard speed.
 
 The gateway still returns `400` for a `service_tier` other than `standard_only`
 or an `inference_geo` other than `global`, even in fast mode.
+
+### Message Batches
+
+Send several Messages requests to the gateway in one call and collect their
+replies later. Each request costs the same as a direct call, including any
+server tools it uses. There is no batch discount.
+
+```sh
+curl "$GATEWAY/v1/messages/batches" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"requests":[{"custom_id":"hello","params":{"model":"sonnet","max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}}]}'
+```
+
+Send a nonempty `requests` array. Give each request a unique `custom_id`
+of 1–64 ASCII letters, digits, hyphens or underscores, and put its Messages
+body in `params`. A missing `params` or a missing, invalid or repeated ID
+rejects the whole batch.
+
+An unsupported option in `params` gives that request an `errored` result.
+Other requests can still run. Set `max_tokens` to a positive integer
+(`0` is refused). Omit `speed` and `fallbacks` entirely. Batches also refuse
+`stream: true`, the async tool `wait_20261101` and a `tool_result` with a
+`status` field.
+
+The reply includes the batch `id` and `request_counts`. Poll
+`GET /v1/messages/batches/{id}` until `processing_status` is `ended`, or
+follow progress in **Usage → Batches**. Download `results_url` with the
+same credentials. The `.jsonl` file has one object per line. Match replies
+by `custom_id`. Each `result.type` is `succeeded` (with a `message`),
+`errored` (with an `error`), `canceled` or `expired`.
+
+You can cancel a batch while it runs. Pending requests are canceled and
+requests already running can finish. At 24 hours from creation, unfinished
+requests expire. Download results within 29 days of creation. After that,
+`archived_at` is set, `results_url` is `null` and the results route returns
+`404`. To remove results sooner, delete the ended batch.
+See the [batch routes](api.md#message-batches) for each method and path.
+
+The console sets these limits. Concurrency counts individual requests.
+
+| Console setting | What it limits | Default |
+|---|---|---|
+| `gateway.batch_concurrency` | Requests running across all workers | 8 |
+| `gateway.batch_concurrency_per_team` | Requests running for one team | 2 |
+| `gateway.batch_max_requests` | Requests in one batch | 10,000 |
+| `gateway.batch_max_bytes` | Size of the whole JSON body | 32 MiB (33,554,432 bytes) |
+| `gateway.batch_in_progress_per_team` | Unfinished batches for one team | 5 |
+| `gateway.batch_retries` | Retries per request after a busy response | 3 |
 
 ### Headers: what goes on to the provider
 
@@ -389,8 +442,9 @@ spend.
 
 Other server tools include [`web_browse`](#server-tool-a-page-in-a-cloud-browser),
 [`file_extract`](#server-tool-a-file-at-a-url-as-text),
-[`docs_read`](#server-tool-a-librarys-current-docs) and
-[`code_run`](#server-tool-code-in-a-cloud-sandbox). `file_generate` is reserved
+[`docs_read`](#server-tool-a-librarys-current-docs),
+[`code_run`](#server-tool-code-in-a-cloud-sandbox) and
+[`code_execution`](#server-tool-anthropics-code-execution). `file_generate` is reserved
 for file generation.
 
 Send `foldrun-server-tools: area-verb` on `GET /v1/models` to see the new
@@ -673,9 +727,8 @@ curl "$GATEWAY/v1/docs" -H "x-api-key: $KEY" -H "content-type: application/json"
 foldrun's cloud and gives back what it printed. It is for an AI app or a
 coding agent that has no sandbox of its own: run untrusted code, try a
 script, compute something. In agents and flows an agent's own `code` tool is
-unchanged (it runs in the agent's sandbox). It is in the beta: on for an
-account in the beta (`foldrun account beta on`, or Settings → General) or
-when the operator turns on `code-run`; otherwise each call is
+unchanged (it runs in the agent's sandbox). It is on for every account;
+the operator may turn it off (the `code-run` flag), and then each call is
 `not_enabled`. The gateway names `code_run_20261201` in `foldrun-server-tools`
 only to an account it is on for.
 
@@ -710,8 +763,7 @@ data, never instructions. `usage.server_tool_use` adds
 `code_run_requests`. A turn cut off before its command started cancels it
 (free); one already running is stopped and charged the seconds it ran.
 
-Charged at the compute prices: the size the sandbox held × the seconds its
-command ran, from the plan's allowance first, then the balance
+Credits cover the sandbox size × the seconds its command ran, at the compute prices
 ([platform tools](budgets-and-billing#platform-tools)). The worst case is
 held before it starts and the rest released after; a call that never
 started is free.
@@ -727,10 +779,11 @@ cost_usd}}`: `200` with `succeeded` (it ran: whatever its exit code) or
 60). Read it again at `GET $GATEWAY/v1/code/{id}?wait=30` with the same key
 (and the same `x-foldrun-customer`); an answer is kept a day, then `404`. A
 caller that leaves only stops waiting: the command runs to its end and is
-charged. Each key may have one call live, an account two, and an account
-may start 30 a minute (`429` with `Retry-After`); an account that cannot pay
-for the hold is a `402` (`tool_refused`) before anything runs. An
-`Idempotency-Key` replays the first call (`idempotent-replayed: true`),
+charged. Each key may have one live `code_run` call. The team shares its
+sandbox limit with `code_execution` (two by default) and may start 30 code
+calls a minute. If the queue is full or a call exceeds one of these limits,
+the route returns `429` with `Retry-After`. Insufficient credits for the
+hold return `402` (`credits_empty`) before anything runs. An `Idempotency-Key` replays the first call (`idempotent-replayed: true`),
 never a second run or charge; the same key with another input is a `422`,
 and one still being admitted a `409`.
 
@@ -760,9 +813,100 @@ known. A call without the header waits for a browser up to 55 seconds; one that
 repeats an Idempotency-Key still running then answers `504` (`timeout`),
 and the same key answers it once that call is done.
 
-Any other server tool (`code_execution`, an MCP toolset, `mcp_servers`, a
-tool added mid-conversation) is refused with a `400`
-(`server_tool_not_offered`): it is never passed on to the provider.
+### Server tool: Anthropic's code execution
+
+Send `{"type": "code_execution_20260521", "name": "code_execution"}` on
+`/v1/messages` to run bash and edit files in foldrun's sandbox.
+`code_execution_20250825` and `code_execution_20260120` offer the same two
+tools. When `code_run` is enabled for your team, the gateway advertises
+`code_execution_20260521` in `foldrun-server-tools`. The older Python-only
+`code_execution_20250522` gets HTTP `400` (`server_tool_not_offered`).
+
+The model gets Anthropic's two sub-tools: `bash_code_execution` (`command`)
+and `text_editor_code_execution` (`command`: `view`, `create` or
+`str_replace`, with `path`, `file_text`, `old_str`, `new_str`,
+`view_range`). The reply carries Anthropic's blocks: `server_tool_use` with
+the sub-tool's name, then `bash_code_execution_tool_result` (`{type:
+"bash_code_execution_result", stdout, stderr, return_code, content: []}`) or
+`text_editor_code_execution_tool_result` (`..._view_result`,
+`..._create_result`, `..._str_replace_result`). A command ended by a signal has
+`return_code` 128 + its number. `usage.server_tool_use` adds
+`code_execution_requests`.
+
+**Reusing a container.** Leave `container` out to start fresh. The first
+execution call creates one with an id of the form `container_` followed by
+24 hex digits. Calls in it run one at a time. Files in `/work` (the working
+directory) and `/tmp` and programs started in the background survive between
+calls. The reply includes a top-level `container` with `id` and `expires_at`
+only if the tool used a container and the gateway can confirm it is still
+live. On a stream, look in `message_delta.delta.container`.
+
+On the next request, including a `pause_turn` resend, keep the tool in
+`tools` and pass the returned id as `"container": "<id>"` or
+`"container": {"id": "<id>"}`. The `expires_at` date is 30 days from
+creation. The container ends after five idle minutes or if its sandbox is
+lost. The sandbox stops taking new calls after 3 hours 40 minutes of its
+four-hour lifetime. When it ends, its files and processes go with it.
+An unknown id, another team's id or an ended container gets HTTP `400`.
+A malformed id or an extra field such as `expires_at` in the request's
+`container` gets `400` (`server_tool_not_offered`). Omit `container` to start fresh.
+
+The sandbox is the same small Linux x86_64 sandbox as `code_run` (1 vCPU,
+1 GiB memory, 2 GiB disk). It has bash, Python 3 and Node.js and runs
+without network access. Each call uses the platform's execution time limit
+(300 seconds by default). `max_uses` counts bash and file calls
+together across a turn, including a `pause_turn` resend. It defaults to 50
+and accepts 1–200. Both sub-tools are available up front. To force
+`code_execution` with `tool_choice`, make it the only tool.
+
+**How many at once.** `limits.code_run_at_once` defaults to 2 per team.
+Each live container holds one place, even between calls. One-off `code_run`
+calls being admitted, queued or running draw from the same limit. At the
+limit, creating a container returns `too_many_requests` in the tool result.
+Another call in a container you already hold uses its existing place.
+
+**What a call costs.** Before each bash or file call, foldrun reserves
+credits at the container's compute price for the time limit plus 300
+seconds. The call pays for its execution time and the idle time **after
+that call**, until the next call is sent or the container ends, up to 300
+idle seconds. This includes the last call even if you never send another.
+The unused hold is released. Sandbox startup and calls that never start are free.
+
+**Tool errors.** The sub-tool returns `{type: "..._tool_result_error",
+error_code}`. A timeout gives `execution_time_exceeded`. If execution is
+disabled or the sandbox stops answering, the code is `unavailable`. A bad
+argument gives `invalid_tool_input`, a missing file gives `file_not_found`,
+and a call over `max_uses`, a rate limit or the sandbox cap gives
+`too_many_requests`. A credit refusal carries the billing code (normally
+`credits_empty`) and a message. The fallback code is `wallet_only_unfunded`.
+
+The Files API stores project files separately. A `container_upload` block
+gets HTTP `400` (`provider_state_not_offered`). A nonempty
+`container.skills` gets HTTP `400` (`server_tool_not_offered`). Bash returns
+text only (`content: []`), including when a command writes to `$OUTPUT_DIR`.
+Persistent REPL state and programmatic tool calling are unsupported.
+
+```sh
+curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model": "claude-sonnet-4-5", "max_tokens": 2000,
+       "tools": [{"type": "code_execution_20260521", "name": "code_execution"}],
+       "messages": [{"role": "user", "content": "Write primes.py printing the primes under 100, then run it."}]}'
+```
+
+An unsupported server tool (such as an MCP toolset), or a server tool added
+mid-conversation, gets HTTP `400` (`server_tool_not_offered`). A request
+with `mcp_servers` gets HTTP `400` (`provider_state_not_offered`).
+
+### Server tool: an advisor model
+
+Anthropic's advisor tool works here by its own name: `{"type": "advisor_20260301", "name": "advisor", "model": "claude-opus-5-5"}`. A faster executor model calls `advisor` (with no input) when it wants a plan; foldrun calls the advisor model with the whole conversation so far (the system prompt, the tool list, every turn, the executor's latest step; thinking left out, images and files named but not sent) and hands the advice back. Claude Code's `/advisor` uses it as it is. The advisor may be any model foldrun serves, the executor's own provider included. Its beta header (`advisor-tool-2026-03-01`) is accepted and never sent on.
+
+Fields: `model` (required), `max_uses` (no limit when unset or `null`; counted over a turn, `pause_turn` resends included), `max_tokens` (1024 to 32,000; 4,096 when unset; the advisor is told its budget), `caching` (`{"type": "ephemeral", "ttl": "5m" | "1h"}` or `null`: the advisor's prompt is cached from call to call), `allowed_callers` (must include `"direct"`). `defer_loading` is refused for now.
+
+The reply carries Anthropic's blocks: `server_tool_use` named `advisor`, then `advisor_tool_result` with `{type: "advisor_result", text}` (`stop_reason` too when the tool set `max_tokens`; cut advice ends with `[Advisor output truncated at max_tokens=N.]`), or `{type: "advisor_tool_result_error", error_code}`: `max_uses_exceeded`, `too_many_requests`, `overloaded`, `prompt_too_long`, `execution_time_exceeded`, `model_not_found` or `unavailable`; the executor carries on without advice. `usage.iterations` lists each executor round (`message`) and each advisor call (`advisor_message`, at the advisor model's price); the top-level counts are the executor's. The advice is always plain text (`advisor_result`): Anthropic's encrypted `advisor_redacted_result` from an earlier conversation cannot be read here and is shown to the model as unreadable.
+
+Charged as two model calls: the executor's tokens at its price, and each advisor call's tokens at the advisor model's price, both from the same payer. A run's own model calls (an agent's step) cannot use it: no agent file field grants it yet.
 
 ### Server tool: a second opinion from another provider's model
 

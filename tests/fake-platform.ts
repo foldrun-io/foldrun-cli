@@ -101,8 +101,8 @@ export function cli(args: string[], opts: { cwd?: string; env?: Record<string, s
       env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...(opts.env ?? {}) },
     });
     let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
+    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+    child.stderr.setEncoding("utf8").on("data", (d) => (out += d));
     child.stdin.end(opts.input ?? "");
     // A runtime that cannot be started (not on the PATH a test gave it) is an answer, never a wait for ever.
     child.on("error", (err) => resolve({ out: `${out}${String(err)}`, code: 127 }));

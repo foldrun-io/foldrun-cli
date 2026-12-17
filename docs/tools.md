@@ -637,7 +637,7 @@ command in a fresh foldrun sandbox with no network, charged at the compute
 prices ([Using the API](api-usage#server-tool-code-in-a-cloud-sandbox)). In
 a run, an agent's own `code` grant is unchanged. `foldrun code` on this
 computer offers `code_run` to the model when web is in the cloud and the
-account has it (beta); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
+account has it (on for every account unless the operator turned it off); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
 
 ### Video — `video`
 

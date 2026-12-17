@@ -5,7 +5,10 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { serve, at, cli } from "./fake-platform.ts";
+import { API_VERSION } from "../src/commands.mjs";
+import { serve, at, cli, raw, failing } from "./fake-platform.ts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -611,4 +614,167 @@ test("keys ls shows an API key's model access beside its role", async () => {
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /editor · all projects · models: plan first · credits \$0\.00 of \$5\.00 · \$1\.00 spent · \$1\.00 of \$50\.00 today/);
+});
+
+test("gateway batches submits JSONL, pages, shows, cancels, deletes and downloads the gateway's exact replies", async (t) => {
+  const base = "/v1/messages/batches";
+  const id = "msgbatch_abc";
+  const batch = { id, type: "message_batch", processing_status: "in_progress",
+    request_counts: { processing: 2, canceled: 0, errored: 0, succeeded: 0, expired: 0 }, results_url: null };
+  const list = { data: [batch], has_more: true, first_id: id, last_id: id };
+  const canceled = { ...batch, processing_status: "canceling" };
+  const deleted = { id, type: "message_batch_deleted" };
+  const results = JSON.stringify({ custom_id: "a", result: { type: "succeeded", message: "日本語".repeat(32000) } }) + "\n"
+    + '{"custom_id":"b","result":{"type":"expired"}}\n';
+  const s = await serve({
+    [`POST ${base}`]: () => batch, [`GET ${base}`]: () => list,
+    [`GET ${base}/${id}`]: () => batch, [`POST ${base}/${id}/cancel`]: () => canceled,
+    [`DELETE ${base}/${id}`]: () => deleted, [`GET ${base}/${id}/results`]: () => raw(results, "application/binary"),
+  });
+  t.after(s.close);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-batches-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "requests.jsonl");
+  const out = path.join(dir, "results.jsonl");
+  const records = ["a", "b"].map(custom_id => ({ custom_id, params: { model: "sonnet", max_tokens: 20, messages: [{ role: "user", content: "Hi" }] } }));
+  fs.writeFileSync(file, records.map(r => JSON.stringify(r)).join("\r\n") + "\r\n");
+  const call = (...args: string[]) => at(s.url, "gateway", "batches", ...args, "--quiet");
+  for (const [args, expected] of [
+    [["create", file, "--customer", "reader"], batch],
+    [["list", "--after-id", id, "--limit", "10"], list], [["list", "--before-id", id], list],
+    [["show", id], batch], [["cancel", id, "--yes"], canceled], [["delete", id, "--yes"], deleted],
+  ] as const) {
+    const r = await call(...args);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(JSON.parse(r.out), expected);
+  }
+  assert.deepEqual(JSON.parse(s.seen[0].body), { requests: records });
+  assert.equal(s.seen[0].headers["x-foldrun-customer"], "reader");
+  assert.deepEqual(Object.fromEntries(s.seen[1].query), { limit: "10", after_id: id });
+  assert.deepEqual(Object.fromEntries(s.seen[2].query), { before_id: id });
+  assert.deepEqual(await call("results", id), { out: results, code: 0 });
+  fs.writeFileSync(out, "old");
+  assert.deepEqual(await call("results", id, "--out", out), { out: "", code: 0 });
+  assert.equal(fs.readFileSync(out, "utf8"), results);
+  for (const req of s.seen) {
+    assert.equal(req.headers.authorization, "Bearer k");
+    assert.equal(req.headers["anthropic-version"], "2023-06-01");
+    assert.equal(req.headers["foldrun-version"], API_VERSION);
+  }
+});
+
+test("batch help and invalid arguments make no requests", async (t) => {
+  const s = await serve({});
+  t.after(s.close);
+  const call = (...args: string[]) => at(s.url, "gateway", "batches", ...args);
+  for (const action of ["create", "list", "show", "cancel", "delete", "results"]) {
+    const h = await call(action, "--help");
+    assert.equal(h.code, 0);
+    assert.match(h.out, new RegExp(`foldrun gateway batches ${action} `));
+    assert.equal(h.out.split("foldrun gateway batches ").length, 2);
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-bad-batch-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "in.jsonl");
+  for (const [data, message] of [
+    [" \n", /at least one/], ['{"custom_id":"a","params":{}}\n{oops', /line 2: invalid JSON/],
+    ['{"custom_id":"a","params":{}}\n{"custom_id":"a","params":{}}', /line 2: duplicate/],
+    ['{"custom_id":"a","params":[]}', /line 1: params/], ['{"params":{}}', /line 1: custom_id/],
+  ] as const) {
+    fs.writeFileSync(file, data);
+    const r = await call("create", file);
+    assert.equal(r.code, 1);
+    assert.match(r.out, message);
+  }
+  for (const args of [["list", "--limit", "0"], ["list", "--after-id", "a", "--before-id", "b"], ["show"], ["delete", ".."], ["delete", "msgbatch_a"], ["cancel", "msgbatch_a"], ["results", "msgbatch_a", "--out"]]) {
+    assert.equal((await call(...args)).code, 1);
+  }
+  for (const flag of ["--url", "--token"]) {
+    for (const args of [[flag, ""], [flag], [flag + "="]]) {
+      const r = await cli(["gateway", "batches", "list", ...args], {
+        env: { ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "gateway-key" },
+      });
+      assert.equal(r.code, 1);
+      assert.match(r.out, new RegExp(flag));
+    }
+  }
+  assert.deepEqual(s.seen, []);
+});
+
+test("batch JSON and JSONL preserve model text on a branded terminal, and redirected mutations require --yes", async (t) => {
+  const batch = "/v1/messages/batches/msgbatch_a";
+  const reply = { message: "run foldrun login" };
+  const jsonl = JSON.stringify({ custom_id: "a", ...reply }) + "\n";
+  let results = jsonl;
+  const s = await serve({
+    [batch]: () => reply,
+    [batch + "/results"]: () => raw(results, "application/x-ndjson; charset=utf-8"),
+  });
+  t.after(s.close);
+  const run = (action: string, stdoutTTY: boolean) => promisify(execFile)(process.execPath, [
+    `--import=data:text/javascript,process.stdin.isTTY=true;process.stdout.isTTY=${stdoutTTY}`,
+    path.join(import.meta.dirname, "../bin/foldrun.mjs"), "gateway", "batches", action, "msgbatch_a",
+    "--url", s.url, "--token", "k", "--quiet",
+  ], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", KODER_SITE: "cloudagent.ir" }, timeout: 5000 });
+  assert.deepEqual(JSON.parse((await run("show", true)).stdout), reply);
+  assert.equal((await run("results", true)).stdout, jsonl);
+  results = jsonl + "\x1b[2J<html>sign in</html>\n";
+  await assert.rejects(run("results", true), { code: 1, stdout: jsonl + "<html>sign in</html>\n", stderr: /line 2: invalid JSON/ });
+  for (const action of ["cancel", "delete"]) {
+    await assert.rejects(run(action, false), { code: 1, stdout: "", stderr: /--yes/ });
+  }
+  assert.equal(s.seen.length, 3);
+});
+
+test("batch results keeps the previous file on a refusal or interrupted download, including on a mounted gateway", async (t) => {
+  const root = "/gateway/v1/messages/batches/msgbatch_a/results";
+  let response: unknown = failing(400, { type: "error", error: { type: "invalid_request_error", message: "batch is still processing" } });
+  const s = await serve({ [root]: () => response });
+  t.after(s.close);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-refused-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, "out.jsonl");
+  fs.writeFileSync(out, "original");
+  const call = () => cli(["gateway", "batches", "results", "msgbatch_a", "--out", out],
+    { env: { ANTHROPIC_BASE_URL: s.url + "/gateway/", ANTHROPIC_AUTH_TOKEN: "batch-key" } });
+  const refused = await call();
+  assert.equal(refused.code, 1);
+  assert.match(refused.out, /batch is still processing/);
+  for (const invalid of [
+    raw("partial", "application/jsonl", { "content-length": "100", connection: "close" }),
+    raw("partial", "application/jsonl", {}, 206),
+    raw("<html>sign in</html>", "text/html"),
+    raw("", "application/ndjson"),
+    raw("<html>sign in</html>", "application/octet-stream"),
+    raw('{"custom_id":"a"}\n{}', "application/jsonl"),
+    raw('{"custom_id":"a"}\n\n', "application/jsonl"),
+    raw('{"error":"failed"}', "application/json"),
+  ]) {
+    response = invalid;
+    assert.equal((await call()).code, 1);
+    assert.equal(fs.readFileSync(out, "utf8"), "original");
+    assert.deepEqual(fs.readdirSync(dir), ["out.jsonl"]);
+  }
+  const results = '{"custom_id":"a"}\r\n{"custom_id":"b"}';
+  for (const type of ["application/jsonl", "application/octet-stream", "application/ndjson"]) {
+    response = raw(results, type);
+    assert.equal((await call()).code, 0);
+    assert.equal(fs.readFileSync(out, "utf8"), results);
+  }
+  assert.equal(s.seen[0].headers.authorization, "Bearer batch-key");
+});
+
+test("a batch write refused for its API version retries in the supported version with the same idempotency key", async (t) => {
+  const supported = "2026-12-14";
+  const base = "/v1/messages/batches/msgbatch_a/cancel";
+  const reply = { id: "msgbatch_a", type: "message_batch", processing_status: "canceling" };
+  const s = await serve({ [`POST ${base}`]: (_body, _query, headers) => headers["foldrun-version"] === supported ? reply
+    : failing(400, { type: "error", error: { code: "unknown_api_version", message: "unknown API version", known: [supported] } }) });
+  t.after(s.close);
+  const r = await at(s.url, "gateway", "batches", "cancel", "msgbatch_a", "--yes", "--quiet");
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(r.out), reply);
+  assert.deepEqual(s.seen.map(req => req.headers["foldrun-version"]), [API_VERSION, supported]);
+  assert.ok(s.seen[0].headers["idempotency-key"]);
+  assert.equal(s.seen[0].headers["idempotency-key"], s.seen[1].headers["idempotency-key"]);
 });

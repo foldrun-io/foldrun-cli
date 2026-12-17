@@ -590,6 +590,18 @@ one; a body that does not match the length it declared is a `400`.
 Blobs go to object storage; the index of what exists stays local. Presigned
 URLs mean nothing in a run pod ever holds the bucket credential.
 
+## Message Batches
+
+Use the same gateway and credentials as for `POST /v1/messages`.
+For a request example, prices and limits, see [Message Batches](api-usage.md#message-batches).
+
+| Route | Methods | |
+|---|---|---|
+| `/v1/messages/batches` | POST, GET | Submit a batch. GET lists the team's batches newest first. Use `limit` (1–1,000, default 20), `after_id` for older batches or `before_id` for newer ones. |
+| `/v1/messages/batches/<id>` | GET, DELETE | Read the batch status and request counts. DELETE removes an ended batch and its results. |
+| `/v1/messages/batches/<id>/cancel` | POST | Cancel pending requests. Requests already running can finish. |
+| `/v1/messages/batches/<id>/results` | GET | Download the ended batch as a `.jsonl` file with one result per `custom_id`. |
+
 ## Skills — Anthropic's Skills API
 
 Use the beta SDK's `client.beta.skills` with your API host and key. Send the key in `x-api-key` or as a Bearer token. A single-project key uses its project by default. For any other key, set `anthropic-workspace-id` to the project name. Project reads need `workspace:read` and writes need `workspace:write`. Add `?scope=team` to any operation to use the shared Skills library. Team reads require account-wide read access and writes require account-wide `instructions:write`.
