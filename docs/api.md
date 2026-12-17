@@ -71,7 +71,7 @@ Errors are Anthropic's error body, the one `/v1` answers with (API version
 (413), `rate_limit_error` (429, with `Retry-After` and `error.retry_after`),
 `api_error` (5xx). Anything more a refusal carries — a `code` to branch on
 (`waiting_cap`, `unknown_api_version`), a `runId`, the `issues` a deploy
-found — sits inside `error`. The current CLI sends `2026-12-22`.
+found — sits inside `error`. The current CLI sends `2026-12-21`.
 A caller pinned before `2026-11-22` (CLIs released before 16 Dec 2026 pin `2026-10-01`),
 and a browser (the dashboard and the sign-in pages), get
 the older `{ "error": "...", ... }` with the same status and the same fields
