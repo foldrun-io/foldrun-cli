@@ -53,7 +53,7 @@ test("a template runs, and leaves a conformant workspace behind", opts, () => {
     const created = foldrun("init", ws, "--from", "../foldrun-core/templates/hello");
     assert.equal(created.status, 0, `init failed:\n${created.stderr}`);
 
-    const run = foldrun("run", "note", "--workspace", ws);
+    const run = foldrun("run", "note", "--project", ws);
     assert.equal(run.status, 0, `run failed:\n${run.stdout}\n${run.stderr}`);
     assert.match(run.stdout, /completed/, "the flow did not report completion");
 

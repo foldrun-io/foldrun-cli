@@ -241,13 +241,13 @@ test("startCloudJobs: tasks in different repositories send a copy each; a side-b
   let snaps = 0;
   let runs = 0;
   const p = await serve({
-    "GET /v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "POST /v1/workspaces/desk/snapshots": () => ({ snapshotId: `snap-${++snaps}`, files: 1, bytes: 1 }),
-    "POST /v1/workspaces/desk/agents/coder/run": () => ({ ok: true, runId: `run-sbs-${++runs}` }),
+    "GET /v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "POST /v1/projects/desk/snapshots": () => ({ snapshotId: `snap-${++snaps}`, files: 1, bytes: 1 }),
+    "POST /v1/projects/desk/agents/coder/run": () => ({ ok: true, runId: `run-sbs-${++runs}` }),
     ...Object.fromEntries(
       [1, 2, 3].flatMap((n) => [
-        [`GET /v1/workspaces/desk/runs/run-sbs-${n}`, () => ({ id: `run-sbs-${n}`, status: "completed", snapshot: { id: `snap-${n}` }, steps: [{ agent: "coder", result: "done" }] })],
-        [`GET /v1/workspaces/desk/runs/run-sbs-${n}/archive`, (_b: string, q: URLSearchParams) => (q.get("path") === "snapshot.json" ? { status: n === 1 ? "changed" : "unchanged", modified: [] } : raw(whole, "application/octet-stream"))],
+        [`GET /v1/projects/desk/runs/run-sbs-${n}`, () => ({ id: `run-sbs-${n}`, status: "completed", snapshot: { id: `snap-${n}` }, steps: [{ agent: "coder", result: "done" }] })],
+        [`GET /v1/projects/desk/runs/run-sbs-${n}/archive`, (_b: string, q: URLSearchParams) => (q.get("path") === "snapshot.json" ? { status: n === 1 ? "changed" : "unchanged", modified: [] } : raw(whole, "application/octet-stream"))],
       ]),
     ),
   } as any);

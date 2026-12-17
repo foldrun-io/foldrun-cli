@@ -542,7 +542,7 @@ const canListen = await new Promise<boolean>((resolve) => {
 });
 
 test("P2 --continue: started in the home folder, the newest conversation that can be taken up is, and where it worked and its project come from it", { skip: !hasPty ? "needs python3's pty" : !canListen ? "needs a local port" : false, timeout: 60_000 }, async () => {
-  const WS = "/v1/workspaces/desk";
+  const WS = "/v1/projects/desk";
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),

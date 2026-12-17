@@ -14,7 +14,7 @@ import { summaryLabel } from "../src/commands.mjs";
 import { hasPty } from "./pty-support.ts";
 import { typer } from "./pty-type.ts";
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 
 function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-code-cc-"));
@@ -148,9 +148,9 @@ test("a compaction run in a run list is labelled \"conversation summary\"; an or
 test("foldrun runs: the summary run of a conversation says so, and the ordinary turn does not", async () => {
   const row = (id: string, compaction: boolean) => ({ id, flow: "adhoc:coder", status: "completed", startedAt: "2026-11-30T01:00:00.000Z", steps: [], context: { id: "code-cc", ...(compaction ? { compaction: true } : {}) } });
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs": () => ({ runs: [row("run-turn", false), row("run-sum", true)] }),
-    "/v1/workspaces/rank-desk/runs": () => ({ runs: [] }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs": () => ({ runs: [row("run-turn", false), row("run-sum", true)] }),
+    "/v1/projects/rank-desk/runs": () => ({ runs: [] }),
   });
   try {
     const r = await at(s.url, "runs", "--to", "blog-desk");

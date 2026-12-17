@@ -23,24 +23,24 @@ const foldrun = (...args: string[]) =>
     env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_SECRET_KEY: undefined },
   });
 
-test("secrets set --workspace lands under the folder's name, --account under the account", () => {
+test("secrets set --project lands under the folder's name, --account under the account", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-secrets-"));
   const ws = path.join(root, "acme");
   fs.mkdirSync(path.join(ws, "agents"), { recursive: true });
   try {
     // --local: the store on this machine, whether or not the developer
     // running the tests happens to be signed in to a platform.
-    const set = foldrun("secrets", "set", "API_KEY", "--value", "s3cret", "--workspace", ws, "--local");
+    const set = foldrun("secrets", "set", "API_KEY", "--value", "s3cret", "--project", ws, "--local");
     assert.equal(set.status, 0, set.stdout + set.stderr);
     assert.ok(fs.existsSync(path.join(ws, ".foldrun/default/workspaces/acme/secrets.json")), "workspace-scoped store");
     assert.ok(!fs.existsSync(path.join(ws, ".foldrun/default/workspaces/workspace")), "no literal 'workspace' store");
 
     // The boolean flag no longer swallows the value that follows it.
-    const acct = foldrun("secrets", "set", "SHARED", "--account", "--value", "acct", "--workspace", ws, "--local");
+    const acct = foldrun("secrets", "set", "SHARED", "--account", "--value", "acct", "--project", ws, "--local");
     assert.equal(acct.status, 0, acct.stdout + acct.stderr);
     assert.ok(fs.existsSync(path.join(ws, ".foldrun/default/secrets.json")), "account store");
 
-    const ls = foldrun("secrets", "ls", "--workspace", ws, "--local");
+    const ls = foldrun("secrets", "ls", "--project", ws, "--local");
     assert.equal(ls.status, 0, ls.stdout + ls.stderr);
     assert.match(ls.stdout, /API_KEY/);
     assert.match(ls.stdout, /SHARED/);
@@ -48,13 +48,13 @@ test("secrets set --workspace lands under the folder's name, --account under the
 
     // A delete asks first; with no terminal it needs --yes, and without it
     // nothing is removed.
-    const refused = foldrun("secrets", "rm", "API_KEY", "--workspace", ws, "--local");
+    const refused = foldrun("secrets", "rm", "API_KEY", "--project", ws, "--local");
     assert.notEqual(refused.status, 0);
     assert.match(refused.stdout + refused.stderr, /--yes/);
-    assert.match(foldrun("secrets", "ls", "--workspace", ws, "--local").stdout, /API_KEY/, "refused means kept");
-    const rm = foldrun("secrets", "rm", "API_KEY", "--workspace", ws, "--local", "--yes");
+    assert.match(foldrun("secrets", "ls", "--project", ws, "--local").stdout, /API_KEY/, "refused means kept");
+    const rm = foldrun("secrets", "rm", "API_KEY", "--project", ws, "--local", "--yes");
     assert.equal(rm.status, 0, rm.stdout + rm.stderr);
-    assert.doesNotMatch(foldrun("secrets", "ls", "--workspace", ws, "--local").stdout, /API_KEY/);
+    assert.doesNotMatch(foldrun("secrets", "ls", "--project", ws, "--local").stdout, /API_KEY/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

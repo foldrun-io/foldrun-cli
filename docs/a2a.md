@@ -50,13 +50,13 @@ a2a:
 
 A block `foldrun check` cannot read publishes nothing — a typo never opens a
 flow nobody meant to open. Whether a flow is published is the project's
-policy, so changing `a2a:` needs the **admin** role (`workspace:manage`) by
+policy, so changing `a2a:` needs the **admin** role (`project:manage`) by
 every door: the editor, a deploy, `PATCH /flows/<f>`, `PUT /source`. An
 editor's change that leaves `a2a:` as it was goes through.
 
 From the dashboard: **Flows**, the flow's card, **Publish over A2A…**
 (admins only; others see it read-only) — it edits the block through
-`PATCH /v1/workspaces/<ws>/flows/<f>` `{ a2a: {…} }` (merged over what the
+`PATCH /v1/projects/<ws>/flows/<f>` `{ a2a: {…} }` (merged over what the
 flow says: a key sent replaces it, `null` removes it, `a2a: null` removes the
 block) and shows the card URL and a `curl` to try it. From the terminal:
 
@@ -68,7 +68,7 @@ foldrun a2a unpublish lead-finder --to sales
 ```
 
 The project's **Triggers** page, section **Outside agents (A2A)** (and
-`GET /v1/workspaces/<ws>/a2a`), lists every
+`GET /v1/projects/<ws>/a2a`), lists every
 flow that says `a2a:`, its card and endpoint URLs, the project's A2A keys and
 the newest tasks with the key that asked. Its **Publish a flow** button
 (admins) picks a flow and opens the same card editor as the flow's own page.
@@ -222,7 +222,7 @@ foldrun keys service disable acme --to sales  # every key it owns stops now
 In the dashboard: the project's **In → Service accounts**. A2A keys without a
 service account are listed there too, apart; each works until revoked or
 expired, and one a person made also ends when they leave. The API:
-`/v1/workspaces/<ws>/service-accounts` and `POST /v1/keys { serviceAccount,
+`/v1/projects/<ws>/service-accounts` and `POST /v1/keys { serviceAccount,
 workspace, flows }` ([api](api#flows)).
 
 ## Calling a published flow
@@ -468,7 +468,7 @@ Add one without editing the file: the dashboard's **Remote agents** page
 (**Add remote agent**: the project, the agent, a name, the card URL and an
 optional secret), `foldrun agent link <agent> --remote <name> --card <url>
 [--secret NAME]` (`foldrun agent unlink <agent> --remote <name>` takes it out), or `PATCH
-/v1/workspaces/<ws>/agents/<agent>` with `{ remote }` ([API](api)). Only the
+/v1/projects/<ws>/agents/<agent>` with `{ remote }` ([API](api)). Only the
 agent's `remotes:` line changes.
 
 Every field and rule is in [agents](agents#calling-an-outside-agent-remotes).

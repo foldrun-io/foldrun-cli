@@ -177,7 +177,7 @@ It is the same approval as a flow's `!` gate, with the same rules: a person
 decides it (signed in, or their own `foldrun login`; never a key made by
 hand), the flow's `approvers:` list holds, and nobody approves a run they
 started (they may still reject it). It is decided with
-`POST /v1/workspaces/<ws>/runs/<id>/approve` and `{"decision", "gate": <id>}`
+`POST /v1/projects/<ws>/runs/<id>/approve` and `{"decision", "gate": <id>}`
 ([API](api)), or `foldrun approve <run-id> --gate <id>`. `…/answer` refuses
 it: typed text never approves a call.
 
@@ -245,7 +245,7 @@ foldrun check
 ```
 
 `foldrun hook test` runs the hook on your machine exactly as an agent runs it.
-`POST /v1/workspaces/<ws>/hooks/<name>/test` does the same on the platform
+`POST /v1/projects/<ws>/hooks/<name>/test` does the same on the platform
 (see [API](api)). A delivery hook's event is a request — `{"method": "POST",
 "url": "…", "headers": {…}, "body": "…", "secrets": {"NAME": "test value"}}`
 — and its Test runs in the same engine on your machine, in the dashboard and

@@ -1773,7 +1773,7 @@ minutes after the last. Nothing to switch on; `web: {browse: live_view: false}`
 turns it off for an agent. Lightpanda draws nothing, so it shows nothing.
 
 Your own app can show the same view without polling: `GET
-/v1/workspaces/<ws>/runs/<id>/live/stream` (server-sent events, any key that
+/v1/projects/<ws>/runs/<id>/live/stream` (server-sent events, any key that
 may read the run) sends a `frame` event with each new picture inline (the
 JPEG as base64, with the page's address), an `end` when that browser closes,
 and `done` when the run is over. `?agent=<name>` follows one agent. A
@@ -2506,7 +2506,7 @@ tool is broken" and "the agent used it wrong", and it costs no model call.
 
 ## The Test button
 
-Every tool has a Test button, and `POST /v1/workspaces/<ws>/tools/<tool>/test`
+Every tool has a Test button, and `POST /v1/projects/<ws>/tools/<tool>/test`
 behind it: it calls the tool with typed arguments from where a run would call
 it, shows the raw result, and costs no model call. On an install that
 isolates runs (the hosted platform, a Docker or Kubernetes self-host) a

@@ -73,7 +73,7 @@ test("join: the waiting invite to that account is taken, then the shared session
     "/v1/me/invites": () => ({ invites: [{ id: "i9", account: "acme", role: "editor" }, { id: "i8", account: "other", role: "viewer" }] }),
     "POST /v1/me/invites/i9": () => ({ account: "acme", role: "editor" }),
     "/v1/me": () => ME,
-    "/v1/workspaces/desk/shared-agent": () => STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a login page", status: "done", answer: "added it", revision: 1, at: "2026-12-02T10:00:00Z" }]),
+    "/v1/projects/desk/shared-agent": () => STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a login page", status: "done", answer: "added it", revision: 1, at: "2026-12-02T10:00:00Z" }]),
   });
   const r = await cli(["sessions", "join", "acme/desk", "--url", s.url, "--token", "k"], { cwd: fs.mkdtempSync(path.join(os.tmpdir(), "join-")) });
   s.close();
@@ -96,10 +96,10 @@ test("join: signed in to another account, it says how to switch and does not rea
 test("shared send: one start with a request id, then the answer when the turn ends", async () => {
   let reads = 0;
   const s = await serve({
-    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-    "POST /v1/workspaces/desk/shared-agent": () => ({ ok: true, turn: "t2", runId: "run-x", revision: 1 }),
-    "GET /v1/workspaces/desk/shared-agent": () =>
+    "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "POST /v1/projects/desk/shared-agent": () => ({ ok: true, turn: "t2", runId: "run-x", revision: 1 }),
+    "GET /v1/projects/desk/shared-agent": () =>
       ++reads < 2 ? STATE([{ id: "t2", kind: "turn", by: "Me", mine: true, prompt: "fix it", status: "running", at: "2026-12-02T10:00:00Z" }]) : STATE([{ id: "t2", kind: "turn", by: "Me", mine: true, prompt: "fix it", status: "done", answer: "fixed the bug", revision: 2, at: "2026-12-02T10:00:00Z" }]),
   });
   const r = await at(s.url, "sessions", "shared", "send", "fix", "it", "--to", "desk");
@@ -114,7 +114,7 @@ test("shared send: one start with a request id, then the answer when the turn en
 });
 
 test("shared send: busy is said with who holds it", async () => {
-  const s = await serve({ "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }), "/v1/workspaces/desk/source": () => ({ content: "mine" }), "POST /v1/workspaces/desk/shared-agent": () => failing(409, { error: "Ana is running a turn of the shared agent — wait for it to finish, then send again", code: "busy" }) });
+  const s = await serve({ "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }), "/v1/projects/desk/source": () => ({ content: "mine" }), "POST /v1/projects/desk/shared-agent": () => failing(409, { error: "Ana is running a turn of the shared agent — wait for it to finish, then send again", code: "busy" }) });
   const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
   s.close();
   assert.notEqual(r.code, 0);
@@ -139,9 +139,9 @@ test("shared pull then publish: the revision lands in a folder, and the changed 
   const cfg = fs.mkdtempSync(path.join(os.tmpdir(), "cfg-"));
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pull-")), "code");
   const s = await serve({
-    "GET /v1/workspaces/desk/shared-agent/revision": () => raw(archive, "application/gzip", { "x-foldrun-revision": "4" }),
-    "POST /v1/workspaces/desk/snapshots": () => ({ snapshotId: "b".repeat(64), files: 2, bytes: 10 }),
-    "POST /v1/workspaces/desk/shared-agent/revision": () => ({ ok: true, published: true, revision: 5 }),
+    "GET /v1/projects/desk/shared-agent/revision": () => raw(archive, "application/gzip", { "x-foldrun-revision": "4" }),
+    "POST /v1/projects/desk/snapshots": () => ({ snapshotId: "b".repeat(64), files: 2, bytes: 10 }),
+    "POST /v1/projects/desk/shared-agent/revision": () => ({ ok: true, published: true, revision: 5 }),
   });
   const env = { FOLDRUN_CONFIG_DIR: cfg };
   const p = await cli(["sessions", "shared", "pull", dir, "--to", "desk", "--url", s.url, "--token", "k"], { env });
@@ -162,7 +162,7 @@ test("shared pull again: a file changed here is not written over; a file that be
   const f = (p: string, t: string) => ({ path: p, mode: 0o644, content: Buffer.from(t) });
   let rev = [f("a", "file a\n"), f("keep.txt", "1\n"), f("old.txt", "bye\n")];
   let n = 1;
-  const s = await serve({ "GET /v1/workspaces/desk/shared-agent/revision": () => raw(packSnapshot(rev).archive, "application/gzip", { "x-foldrun-revision": String(n) }) });
+  const s = await serve({ "GET /v1/projects/desk/shared-agent/revision": () => raw(packSnapshot(rev).archive, "application/gzip", { "x-foldrun-revision": String(n) }) });
   const env = { FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")) };
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pull2-")), "code");
   const pull = (...extra: string[]) => cli(["sessions", "shared", "pull", dir, "--to", "desk", "--url", s.url, "--token", "k", ...extra], { env });
@@ -222,7 +222,7 @@ test("followShared: reconnects after the server ends the stream, sending Last-Ev
   const ids: (string | undefined)[] = [];
   let n = 0;
   const s = await serve({
-    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end, headers) => {
+    "/v1/projects/desk/shared-agent/stream": () => stream((write, end, headers) => {
       ids.push(headers["last-event-id"] as string | undefined);
       n++;
       if (n === 1) {
@@ -236,7 +236,7 @@ test("followShared: reconnects after the server ends the stream, sending Last-Ev
   const lives: string[] = [];
   const states: unknown[] = [];
   const r = await followShared({
-    open: (last: string | undefined) => fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`, { headers: last ? { "last-event-id": last } : {}, signal: ac.signal }),
+    open: (last: string | undefined) => fetch(`${s.url}/v1/projects/desk/shared-agent/stream`, { headers: last ? { "last-event-id": last } : {}, signal: ac.signal }),
     onState: (st: unknown) => states.push(st),
     onLive: (e: any) => { lives.push(e.text); if (lives.length === 2) ac.abort(); },
     signal: ac.signal,
@@ -249,7 +249,7 @@ test("followShared: reconnects after the server ends the stream, sending Last-Ev
   assert.deepEqual(ids, [undefined, "t1:1"]);
   const old = await serve({});
   let said = 0;
-  const u = await followShared({ open: () => fetch(`${old.url}/v1/workspaces/desk/shared-agent/stream`), onUnsupported: () => said++, signal: new AbortController().signal });
+  const u = await followShared({ open: () => fetch(`${old.url}/v1/projects/desk/shared-agent/stream`), onUnsupported: () => said++, signal: new AbortController().signal });
   old.close();
   assert.equal(u, "unsupported");
   assert.equal(said, 1);
@@ -257,8 +257,8 @@ test("followShared: reconnects after the server ends the stream, sending Last-Ev
 
 test("followShared: a refused stream (403) is said, never retried", async () => {
   const { followShared } = await import("../src/shared-session.mjs");
-  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => failing(403, { error: "no" }) });
-  await assert.rejects(followShared({ open: () => fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`), signal: new AbortController().signal }), /403/);
+  const s = await serve({ "/v1/projects/desk/shared-agent/stream": () => failing(403, { error: "no" }) });
+  await assert.rejects(followShared({ open: () => fetch(`${s.url}/v1/projects/desk/shared-agent/stream`), signal: new AbortController().signal }), /403/);
   s.close();
   assert.equal(s.seen.length, 1);
 });
@@ -298,11 +298,11 @@ test("shared send: follows the stream — a queued turn waits, then its words, t
   const run = { id: "t9", kind: "turn", by: "Ana", mine: false, prompt: "big job", status: "running", revision: null, at: "x" };
   const mine = { id: "t10", kind: "turn", by: "Me", mine: true, prompt: "fix it", status: "waiting", revision: null, at: "x" };
   const s = await serve({
-    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-    "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t10", queued: true, position: 1, runId: null } }),
-    "GET /v1/workspaces/desk/shared-agent": () => STATE([run, mine], { by: "Ana" }),
-    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => {
+    "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "POST /v1/projects/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t10", queued: true, position: 1, runId: null } }),
+    "GET /v1/projects/desk/shared-agent": () => STATE([run, mine], { by: "Ana" }),
+    "/v1/projects/desk/shared-agent/stream": () => stream((write, end) => {
       write(ev("state", STATE([run, mine], { by: "Ana" })));
       setTimeout(() => {
         write(ev("state", STATE([{ ...run, status: "done", answer: "ok", revision: 2 }, { ...mine, status: "running" }], { by: "Me" })));
@@ -320,16 +320,16 @@ test("shared send: follows the stream — a queued turn waits, then its words, t
   assert.match(r.out, /waits for Ana's turn/);
   assert.match(r.out, /you: fix it[\s\S]*Fixed the bug\.[\s\S]*→ revision 3/);
   // One read before the POST (the baseline) and one after a waiting answer (who holds the turn now): no polling.
-  assert.ok(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/workspaces/desk/shared-agent").length <= 2, "no polling while the stream is there");
+  assert.ok(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/projects/desk/shared-agent").length <= 2, "no polling while the stream is there");
 });
 
 test("shared send: an older platform (no stream route) is followed by reading the history", async () => {
   let reads = 0;
   const s = await serve({
-    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-    "POST /v1/workspaces/desk/shared-agent": () => ({ ok: true, turn: "t2", runId: "run-x", revision: 1 }),
-    "GET /v1/workspaces/desk/shared-agent": () => (++reads < 2 ? STATE([{ id: "t2", kind: "turn", by: "Me", mine: true, prompt: "go", status: "running", at: "x" }]) : STATE([{ id: "t2", kind: "turn", by: "Me", mine: true, prompt: "go", status: "failed", note: "boom", revision: null, at: "x" }])),
+    "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "POST /v1/projects/desk/shared-agent": () => ({ ok: true, turn: "t2", runId: "run-x", revision: 1 }),
+    "GET /v1/projects/desk/shared-agent": () => (++reads < 2 ? STATE([{ id: "t2", kind: "turn", by: "Me", mine: true, prompt: "go", status: "running", at: "x" }]) : STATE([{ id: "t2", kind: "turn", by: "Me", mine: true, prompt: "go", status: "failed", note: "boom", revision: null, at: "x" }])),
   });
   const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
   s.close();
@@ -342,7 +342,7 @@ test("shared watch: the history, then live lines, until the person stops it", as
   const { stream } = await import("./fake-platform.ts");
   const { spawn } = await import("node:child_process");
   const s = await serve({
-    "/v1/workspaces/desk/shared-agent/stream": () => stream((write) => {
+    "/v1/projects/desk/shared-agent/stream": () => stream((write) => {
       write(ev("state", STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a page", status: "done", answer: "added", revision: 1, at: "x" }])));
       write(ev("state", STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a page", status: "done", answer: "added", revision: 1, at: "x" }, { id: "t2", kind: "turn", by: "Bijan", mine: false, prompt: "style it", status: "running", at: "x" }], { by: "Bijan" })));
       write(ev("live", { turn: "t2", seq: 1, kind: "tool", tool: "Edit", title: "Edit app.css" }, "t2:1"));
@@ -362,7 +362,7 @@ test("shared watch: the history, then live lines, until the person stops it", as
 });
 
 test("shared stop <turn>: takes back that waiting turn", async () => {
-  const s = await serve({ "POST /v1/workspaces/desk/shared-agent/stop": () => ({ ok: true, revision: 1 }) });
+  const s = await serve({ "POST /v1/projects/desk/shared-agent/stop": () => ({ ok: true, revision: 1 }) });
   const r = await at(s.url, "sessions", "shared", "stop", "t7", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -385,11 +385,11 @@ test("SSE parser: lone CR line endings, and a CR that ends one chunk with LF sta
 test("followShared: connections that die right after the first state back off more each time", async () => {
   const { followShared } = await import("../src/shared-session.mjs");
   const { stream } = await import("./fake-platform.ts");
-  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE())); end(); }) });
+  const s = await serve({ "/v1/projects/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE())); end(); }) });
   const ac = new AbortController();
   const waits: number[] = [];
   await followShared({
-    open: () => fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`, { signal: ac.signal }),
+    open: () => fetch(`${s.url}/v1/projects/desk/shared-agent/stream`, { signal: ac.signal }),
     signal: ac.signal,
     sleep: async (ms: number) => { waits.push(ms); if (waits.length === 4) ac.abort(); },
   });
@@ -415,17 +415,17 @@ test("shared send: a fast turn that changed the code says so (the baseline is re
   const { stream } = await import("./fake-platform.ts");
   const t = { id: "t5", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "changed it", revision: 2, at: "x" };
   const s = await serve({
-    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
-    "POST /v1/workspaces/desk/shared-agent": () => ({ ok: true, turn: "t5", queued: false, runId: "r", revision: 1 }),
-    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", { ...STATE([t]), revision: 2 })); end(); }),
+    "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/projects/desk/shared-agent": () => STATE([]),
+    "POST /v1/projects/desk/shared-agent": () => ({ ok: true, turn: "t5", queued: false, runId: "r", revision: 1 }),
+    "/v1/projects/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", { ...STATE([t]), revision: 2 })); end(); }),
   });
   const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /→ revision 2/);
-  const order = s.seen.filter((x) => x.url === "/v1/workspaces/desk/shared-agent").map((x) => x.method);
+  const order = s.seen.filter((x) => x.url === "/v1/projects/desk/shared-agent").map((x) => x.method);
   assert.deepEqual(order.slice(0, 2), ["GET", "POST"]);
 });
 
@@ -434,7 +434,7 @@ test("shared watch: the reconnect sends the id of the last whole frame (a frame 
   const { spawn } = await import("node:child_process");
   const ids: (string | undefined)[] = [];
   const s = await serve({
-    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end, headers) => {
+    "/v1/projects/desk/shared-agent/stream": () => stream((write, end, headers) => {
       ids.push(headers["last-event-id"] as string | undefined);
       if (ids.length === 1) {
         write(ev("state", STATE()));
@@ -459,7 +459,7 @@ test("shared watch: the reconnect sends the id of the last whole frame (a frame 
 
 test("shared watch: Ctrl-C while the stream has not answered yet ends at once (the fetch is aborted)", async () => {
   const { spawn } = await import("node:child_process");
-  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => new Promise(() => {}) });
+  const s = await serve({ "/v1/projects/desk/shared-agent/stream": () => new Promise(() => {}) });
   const child = spawn((process.env.KODER_RUNTIME || process.execPath), [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "watch", "--to", "desk", "--url", s.url, "--token", "k"], { env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
@@ -517,14 +517,14 @@ test("sharedView: an answer the live words did not hold prints in full", async (
 test("followShared: a stream that goes quiet (not even a keepalive) is dropped and reopened, told it follows a drop", async () => {
   const { followShared } = await import("../src/shared-session.mjs");
   const { stream } = await import("./fake-platform.ts");
-  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write) => write(ev("state", STATE()))) });
+  const s = await serve({ "/v1/projects/desk/shared-agent/stream": () => stream((write) => write(ev("state", STATE()))) });
   const ac = new AbortController();
   const drops: unknown[] = [];
   await followShared({
     open: (_last: string | undefined, afterDrop?: boolean) => {
       drops.push(afterDrop);
       if (drops.length === 3) ac.abort();
-      return fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`, { signal: ac.signal });
+      return fetch(`${s.url}/v1/projects/desk/shared-agent/stream`, { signal: ac.signal });
     },
     signal: ac.signal,
     idleMs: 150,
@@ -539,11 +539,11 @@ test("shared send: the waiting line names who holds the turn now (a fresh read),
   let reads = 0;
   const mine = { id: "t10", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
   const s = await serve({
-    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-    "GET /v1/workspaces/desk/shared-agent": () => (++reads === 1 ? STATE([], { by: "Ana" }) : STATE([], { by: "Bijan" })),
-    "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t10", queued: true, position: 1, runId: null } }),
-    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE([mine]))); end(); }),
+    "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/projects/desk/shared-agent": () => (++reads === 1 ? STATE([], { by: "Ana" }) : STATE([], { by: "Bijan" })),
+    "POST /v1/projects/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t10", queued: true, position: 1, runId: null } }),
+    "/v1/projects/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE([mine]))); end(); }),
   });
   const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
   s.close();
@@ -555,9 +555,9 @@ test("shared send: the waiting line names who holds the turn now (a fresh read),
 test("followShared: `end` with reason access stops for good — no reconnect; shared watch says so and exits 1", async () => {
   const { followShared } = await import("../src/shared-session.mjs");
   const { stream } = await import("./fake-platform.ts");
-  const s = await serve({ "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE())); write(ev("end", { reason: "access" })); end(); }) });
+  const s = await serve({ "/v1/projects/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE())); write(ev("end", { reason: "access" })); end(); }) });
   let opens = 0;
-  await assert.rejects(followShared({ open: () => { opens++; return fetch(`${s.url}/v1/workspaces/desk/shared-agent/stream`); }, signal: new AbortController().signal, sleep: async () => {} }), (e: any) => e.access === true);
+  await assert.rejects(followShared({ open: () => { opens++; return fetch(`${s.url}/v1/projects/desk/shared-agent/stream`); }, signal: new AbortController().signal, sleep: async () => {} }), (e: any) => e.access === true);
   assert.equal(opens, 1);
   const r = await at(s.url, "sessions", "shared", "watch", "--to", "desk");
   s.close();
@@ -568,10 +568,10 @@ test("followShared: `end` with reason access stops for good — no reconnect; sh
 
 test("shared send: a turn whose claim was lost (409 not_started) says to send it again", async () => {
   const s = await serve({
-    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
-    "POST /v1/workspaces/desk/shared-agent": () => failing(409, { error: "lost", code: "not_started" }),
+    "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/projects/desk/shared-agent": () => STATE([]),
+    "POST /v1/projects/desk/shared-agent": () => failing(409, { error: "lost", code: "not_started" }),
   });
   const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
   s.close();
@@ -583,26 +583,26 @@ test("shared send: a start the account cannot take now waits with its reason, an
   const { stream } = await import("./fake-platform.ts");
   const mine = { id: "t11", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
   const s = await serve({
-    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
-    "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t11", queued: true, position: 1, runId: null, held: "runs are paused for this account" } }),
-    "/v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE([mine]))); end(); }),
+    "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/projects/desk/shared-agent": () => STATE([]),
+    "POST /v1/projects/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t11", queued: true, position: 1, runId: null, held: "runs are paused for this account" } }),
+    "/v1/projects/desk/shared-agent/stream": () => stream((write, end) => { write(ev("state", STATE([mine]))); end(); }),
   });
   const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /waits — runs are paused for this account/);
   assert.match(r.out, /ok/);
-  assert.equal(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/workspaces/desk/shared-agent").length, 1, "no fresh read for a held start");
+  assert.equal(s.seen.filter((x) => x.method === "GET" && x.url === "/v1/projects/desk/shared-agent").length, 1, "no fresh read for a held start");
 });
 
 test("shared send: a replayed request of a start that never ran (409 not_started, replayed) says to send it again", async () => {
   const s = await serve({
-    "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-    "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-    "GET /v1/workspaces/desk/shared-agent": () => STATE([]),
-    "POST /v1/workspaces/desk/shared-agent": () => failing(409, { error: "did not start", code: "not_started", replayed: true }),
+    "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+    "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+    "GET /v1/projects/desk/shared-agent": () => STATE([]),
+    "POST /v1/projects/desk/shared-agent": () => failing(409, { error: "did not start", code: "not_started", replayed: true }),
   });
   const r = await at(s.url, "sessions", "shared", "send", "go", "--to", "desk");
   s.close();
@@ -653,7 +653,7 @@ test("shared watch (standalone): the profile signed in as another account mid-st
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const ends: (() => void)[] = [];
   const s = await serve({
-    "GET /v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { ends.push(end); write(ev("state", STATE())); }),
+    "GET /v1/projects/desk/shared-agent/stream": () => stream((write, end) => { ends.push(end); write(ev("state", STATE())); }),
   });
   const creds = (account: string, email: string, token: string) => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "acme", profiles: { acme: { url: s.url, token, account, email } } }), { mode: 0o600 });
   creds("acme", "ana@example.com", "fr_api_acme");
@@ -679,7 +679,7 @@ test("shared watch (standalone, no --profile): `current` switched to another pro
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const ends: (() => void)[] = [];
   const s = await serve({
-    "GET /v1/workspaces/desk/shared-agent/stream": () => stream((write, end) => { ends.push(end); write(ev("state", STATE())); }),
+    "GET /v1/projects/desk/shared-agent/stream": () => stream((write, end) => { ends.push(end); write(ev("state", STATE())); }),
   });
   const creds = (current: string) => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current, profiles: { a: { url: s.url, token: "fr_api_aaa", account: "acme", email: "ana@example.com" }, b: { url: s.url, token: "fr_api_bbb", account: "other-co", email: "bo@example.com" } } }), { mode: 0o600 });
   creds("a");
@@ -710,20 +710,20 @@ test("shared send: the profile switched during the baseline read — the POST st
     const write = (current: string, aAccount = "acme", aEmail = "ana@example.com", aToken = "fr_api_aaa") => fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current, profiles: { a: { url: s.url, token: aToken, account: aAccount, email: aEmail }, b: { url: s.url, token: "fr_api_bbb", account: "other-co", email: "bo@example.com" } } }), { mode: 0o600 });
     const mine = { id: "t20", kind: "turn", by: "Me", mine: true, prompt: "go", status: "done", answer: "ok", revision: null, at: "x" };
     s = await serve({
-      "/v1/workspaces/desk/agents": () => ({ agents: [{ name: "coder" }] }),
-      "/v1/workspaces/desk/source": () => ({ content: "mine", sha256: "x" }),
-      "GET /v1/workspaces/desk/shared-agent": () => {
+      "/v1/projects/desk/agents": () => ({ agents: [{ name: "coder" }] }),
+      "/v1/projects/desk/source": () => ({ content: "mine", sha256: "x" }),
+      "GET /v1/projects/desk/shared-agent": () => {
         // Another terminal signs in meanwhile: `current` moves to b, or a itself becomes another person.
         if (how === "current") write("b");
         else write("a", "other-co", "bo@example.com", "fr_api_ccc");
         return STATE([]);
       },
-      "POST /v1/workspaces/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t20", queued: false, runId: "r", revision: 1 } }),
-      "/v1/workspaces/desk/shared-agent/stream": () => stream((w, end) => { w(ev("state", STATE([mine]))); end(); }),
+      "POST /v1/projects/desk/shared-agent": () => ({ __status: 202, body: { ok: true, turn: "t20", queued: false, runId: "r", revision: 1 } }),
+      "/v1/projects/desk/shared-agent/stream": () => stream((w, end) => { w(ev("state", STATE([mine]))); end(); }),
     });
     write("a");
     const r = await cli(["sessions", "shared", "send", "go", "--to", "desk"], { env: { FOLDRUN_HOME: home } });
-    const posts = s.seen.filter((x: any) => x.method === "POST" && x.url === "/v1/workspaces/desk/shared-agent");
+    const posts = s.seen.filter((x: any) => x.method === "POST" && x.url === "/v1/projects/desk/shared-agent");
     const auths = s.seen.map((x: any) => String(x.headers?.authorization ?? ""));
     s.close();
     assert.ok(!auths.some((a: string) => a.includes("fr_api_bbb") || a.includes("fr_api_ccc")), `${how}: nothing sent as another identity: ${auths.join(", ")}`);
@@ -748,7 +748,7 @@ const teamPlatform = async (opts: { secondKeyAnswers?: boolean } = {}) => {
     "/v1/me": (_b, _q, h) =>
       who(h).includes("fr_api_acme") ? (opts.secondKeyAnswers === false ? failing(401, { error: "invalid API key" }) : { account: "acme", actor: { id: "k2", kind: "key" } }) : { account: "mine", actor: { id: "k1", kind: "key" } },
     "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["desk"], expiresAt: null }),
-    "/v1/workspaces/desk/shared-agent": () => STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a login page", status: "done", answer: "added it", revision: 1, at: "2026-12-02T10:00:00Z" }]),
+    "/v1/projects/desk/shared-agent": () => STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a login page", status: "done", answer: "added it", revision: 1, at: "2026-12-02T10:00:00Z" }]),
     "DELETE /v1/keys": () => ({ ok: true }),
   });
 };
@@ -770,7 +770,7 @@ test("join another team (FOL-689): a sign-in there is made from this one, kept b
   assert.ok(mint, "asked for a sign-in in acme");
   assert.equal(JSON.parse(mint.body).team, "acme");
   assert.match(String(mint.headers.authorization), /fr_api_mine/, "asked with this machine's own sign-in");
-  const read = s.seen.find((x) => x.url === "/v1/workspaces/desk/shared-agent");
+  const read = s.seen.find((x) => x.url === "/v1/projects/desk/shared-agent");
   assert.match(String(read?.headers.authorization), /fr_api_acme_new/, "the session is read as acme, never as the own team");
   const creds = readCreds(home);
   assert.equal(creds.current, "mine", "the person's own team stays the current one");
@@ -909,14 +909,14 @@ test("shared all (FOL-688): every shared session the person can reach, in every 
 test("shared (FOL-688): reading the history is a look, and who joined is listed", async () => {
   const s = await serve({
     "/v1/me": () => ME,
-    "GET /v1/workspaces/desk/shared-agent": () => ({ ...STATE([]), members: [{ by: "Ana", mine: false, at: "a" }, { by: "me@x.io", mine: true, at: "b" }] }),
-    "POST /v1/workspaces/desk/shared-agent/seen": () => ({ ok: true, joined: false, joinedAt: null, seenBefore: null }),
+    "GET /v1/projects/desk/shared-agent": () => ({ ...STATE([]), members: [{ by: "Ana", mine: false, at: "a" }, { by: "me@x.io", mine: true, at: "b" }] }),
+    "POST /v1/projects/desk/shared-agent/seen": () => ({ ok: true, joined: false, joinedAt: null, seenBefore: null }),
   });
   const r = await at(s.url, "sessions", "shared", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /joined: Ana, you/);
-  const look = s.seen.find((x) => x.method === "POST" && x.url === "/v1/workspaces/desk/shared-agent/seen");
+  const look = s.seen.find((x) => x.method === "POST" && x.url === "/v1/projects/desk/shared-agent/seen");
   assert.ok(look, "a look was marked");
   assert.deepEqual(JSON.parse(look!.body), {}, "reading is a look, not a join");
 });

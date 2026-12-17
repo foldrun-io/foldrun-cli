@@ -149,7 +149,7 @@ test("text checks its options and the file before it calls anything", async () =
 
 test("storage text posts { path, options, write } to …/storage/extract and says what it wrote", async () => {
   const s = await serve({
-    "POST /v1/workspaces/blog-desk/storage/extract": (b) => ({ ...RESULT, wrote: `${JSON.parse(b).path}.txt` }),
+    "POST /v1/projects/blog-desk/storage/extract": (b) => ({ ...RESULT, wrote: `${JSON.parse(b).path}.txt` }),
   });
   const r = await at(s.url, "storage", "text", "storage/inbox/scan.pdf", "--to", "blog-desk", "--lang", "fa", "--ocr", "auto", "--wait", "20");
   s.close();
@@ -161,9 +161,9 @@ test("storage text posts { path, options, write } to …/storage/extract and say
   assert.match(r.out, /wrote inbox\/scan\.pdf\.txt/);
 });
 
-test("storage text --no-write sends write: false; --workspace names the workspace", async () => {
-  const s = await serve({ "POST /v1/workspaces/rank-desk/storage/extract": () => RESULT });
-  const r = await at(s.url, "storage", "text", "notes/call.m4a", "--workspace", "rank-desk", "--no-write");
+test("storage text --no-write sends write: false; --project names the workspace", async () => {
+  const s = await serve({ "POST /v1/projects/rank-desk/storage/extract": () => RESULT });
+  const r = await at(s.url, "storage", "text", "notes/call.m4a", "--project", "rank-desk", "--no-write");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(s.seen[0].body), { path: "notes/call.m4a", write: false });
@@ -173,13 +173,13 @@ test("storage text --no-write sends write: false; --workspace names the workspac
 test("storage text follows a 202 the same way, at the poll URL the platform names", async () => {
   let polls = 0;
   const s = await serve({
-    "POST /v1/workspaces/blog-desk/storage/extract": () => running("ex_9"),
+    "POST /v1/projects/blog-desk/storage/extract": () => running("ex_9"),
     "GET /v1/extract/ex_9": () => (++polls < 2 ? running("ex_9") : { id: "ex_9", status: "done", result: { ...RESULT, wrote: "a.pdf.txt" } }),
   });
   const r = await at(s.url, "storage", "text", "a.pdf", "--to", "blog-desk", "--json");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["POST /v1/workspaces/blog-desk/storage/extract", "GET /v1/extract/ex_9", "GET /v1/extract/ex_9"]);
+  assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["POST /v1/projects/blog-desk/storage/extract", "GET /v1/extract/ex_9", "GET /v1/extract/ex_9"]);
   assert.equal(json(r.out).wrote, "a.pdf.txt");
 });
 

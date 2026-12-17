@@ -22,7 +22,7 @@ const delivery = (over: Record<string, unknown>) => ({
 
 test("deliveries lists each one with its status and attempts; --failed narrows it", async () => {
   const s = await serve({
-    "/v1/workspaces/desk/notify/deliveries": (_b, q) => ({
+    "/v1/projects/desk/notify/deliveries": (_b, q) => ({
       deliveries: q.get("status") === "failed"
         ? [delivery({ id: "dlv_2", status: "failed", attempts: 6, lastStatusCode: 503 })]
         : [delivery({}), delivery({ id: "dlv_3", status: "pending", attempts: 2, lastStatusCode: null, lastError: "timed out", nextAttemptAt: "2026-10-01T01:06:00.000Z" })],
@@ -33,7 +33,7 @@ test("deliveries lists each one with its status and attempts; --failed narrows i
     }),
   });
   const all = await at(s.url, "webhooks", "deliveries", "--to", "desk");
-  const failed = await at(s.url, "webhooks", "deliveries", "--failed", "--to", "desk");
+  const failed = await at(s.url, "webhooks", "deliveries", "--failed", "--project", "desk");
   s.close();
   assert.equal(all.code, 0, all.out);
   assert.match(all.out, /failed\s+delivered\s+1×\s+HTTP 200.*dlv_1/);
@@ -46,7 +46,7 @@ test("deliveries lists each one with its status and attempts; --failed narrows i
 
 test("a switched-off endpoint is said first, with the way back", async () => {
   const s = await serve({
-    "/v1/workspaces/desk/notify/deliveries": () => ({
+    "/v1/projects/desk/notify/deliveries": () => ({
       deliveries: [delivery({ status: "skipped", attempts: 0, lastStatusCode: null, lastError: "not attempted: the endpoint is switched off" })],
       total: 1, limit: 30, offset: 0,
       endpoint: { disabledAt: "2026-09-30T00:00:00.000Z", disabledReason: "every delivery failed for 3 days running", failingSince: "2026-09-27T00:00:00.000Z" },
@@ -60,13 +60,13 @@ test("a switched-off endpoint is said first, with the way back", async () => {
 
 test("redeliver posts to the delivery and exits on whether it landed", async () => {
   const s = await serve({
-    "POST /v1/workspaces/desk/notify/deliveries/dlv_9/redeliver": () => ({
+    "POST /v1/projects/desk/notify/deliveries/dlv_9/redeliver": () => ({
       ok: false,
       attempt: { n: 7, statusCode: 500, durationMs: 41, response: "boom", error: "HTTP 500", manual: true },
       delivery: delivery({ id: "dlv_9" }),
     }),
   });
-  const r = await at(s.url, "webhooks", "redeliver", "dlv_9", "--to", "desk");
+  const r = await at(s.url, "webhooks", "redeliver", "dlv_9", "--project", "desk");
   s.close();
   assert.equal(r.code, 1, r.out);
   assert.equal(s.seen[0].method, "POST");

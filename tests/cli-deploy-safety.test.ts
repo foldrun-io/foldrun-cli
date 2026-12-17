@@ -36,9 +36,9 @@ async function platform(plan: Plan) {
     return { ok: true, ...plan, issues: [], warnings: [], blockedBy: [], preserved: 0, commit: "c0ffee" };
   };
   const fake = await serve({
-    "/v1/workspaces/blog-desk/deploy": answer,
+    "/v1/projects/blog-desk/deploy": answer,
     "/v1/me": () => ({ actor: { kind: "user", email: "dev@example.com" }, account: "matt", role: "owner", workspaces: null }),
-    "/v1/workspaces/blog-desk/runtimes": () => ({ runtimes: [] }),
+    "/v1/projects/blog-desk/runtimes": () => ({ runtimes: [] }),
   });
   return { fake, deploys };
 }
@@ -118,13 +118,13 @@ test("--dry-run asks for the plan once and deletes nothing", async () => {
 test("the real deploy carries the confirmed removals as expectRemoved", async () => {
   const bodies: any[] = [];
   const fake = await serve({
-    "/v1/workspaces/blog-desk/deploy": (body: string) => {
+    "/v1/projects/blog-desk/deploy": (body: string) => {
       const b = JSON.parse(body || "{}");
       bodies.push(b);
       return { ok: true, added: [], updated: [], removed: ["storage/report.md"], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: null };
     },
     "/v1/me": () => ({ actor: { kind: "user", email: "dev@example.com" }, account: "matt" }),
-    "/v1/workspaces/blog-desk/runtimes": () => ({ runtimes: [] }),
+    "/v1/projects/blog-desk/runtimes": () => ({ runtimes: [] }),
   });
   try {
     const r = await run(flatWorkspace(), fake.url, "--yes");
@@ -140,7 +140,7 @@ test("the real deploy carries the confirmed removals as expectRemoved", async ()
 test("a 409 (removals changed since the yes) is shown and refused without a terminal, even with --yes", async () => {
   const bodies: any[] = [];
   const fake = await serve({
-    "/v1/workspaces/blog-desk/deploy": (body: string) => {
+    "/v1/projects/blog-desk/deploy": (body: string) => {
       const b = JSON.parse(body || "{}");
       bodies.push(b);
       if (b.dryRun) return { ok: true, added: [], updated: [], removed: ["storage/report.md"], issues: [], warnings: [], blockedBy: [], preserved: 0 };
@@ -153,7 +153,7 @@ test("a 409 (removals changed since the yes) is shown and refused without a term
       });
     },
     "/v1/me": () => ({ actor: { kind: "user", email: "dev@example.com" }, account: "matt" }),
-    "/v1/workspaces/blog-desk/runtimes": () => ({ runtimes: [] }),
+    "/v1/projects/blog-desk/runtimes": () => ({ runtimes: [] }),
   });
   try {
     const r = await run(flatWorkspace(), fake.url, "--yes");
@@ -170,7 +170,7 @@ test("a platform older than the CLI's API version: the deploy itself steps back 
   const older = "2026-12-13";
   const versions: string[] = [];
   const fake = await serve({
-    "/v1/workspaces/blog-desk/deploy": (body: string, _q: URLSearchParams, h: Record<string, unknown>) => {
+    "/v1/projects/blog-desk/deploy": (body: string, _q: URLSearchParams, h: Record<string, unknown>) => {
       versions.push(String(h["foldrun-version"]));
       if (h["foldrun-version"] !== older) {
         return failing(400, { type: "error", error: { type: "invalid_request_error", message: "unknown API version", code: "unknown_api_version", known: ["2026-10-01", older] } });
@@ -178,7 +178,7 @@ test("a platform older than the CLI's API version: the deploy itself steps back 
       return { ok: true, added: ["agents/writer/agent.md"], updated: [], removed: [], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: "c0ffee", dryRun: JSON.parse(body || "{}").dryRun === true };
     },
     "/v1/me": () => ({ actor: { kind: "user", email: "dev@example.com" }, account: "matt", role: "owner", workspaces: null }),
-    "/v1/workspaces/blog-desk/runtimes": () => ({ runtimes: [] }),
+    "/v1/projects/blog-desk/runtimes": () => ({ runtimes: [] }),
   });
   try {
     const r = await run(flatWorkspace(), fake.url);
@@ -203,16 +203,16 @@ test("deploy and pull carry project and library skill attachments as bytes", asy
   let project: any;
   let shared: any;
   const fake = await serve({
-    "/v1/version": () => ({ api: "2026-12-16", capabilities: { skillAttachments: true } }),
-    "/v1/workspaces/blog-desk/deploy": (body) => {
+    "/v1/version": () => ({ api: "2026-12-16", capabilities: { skillAttachments: true, projectRoutes: true } }),
+    "/v1/projects/blog-desk/deploy": (body) => {
       project = JSON.parse(body).files.find((f: { path: string }) => f.path === rel);
       return { added: [rel], updated: [], removed: [], issues: [], warnings: [], blockedBy: [] };
     },
     "PUT /v1/library/skills": (body) => { shared = JSON.parse(body); return { ok: true }; },
-    "/v1/workspaces": (_body, _q, headers) => headers["foldrun-version"] === "2026-12-16"
+    "/v1/projects": (_body, _q, headers) => headers["foldrun-version"] === "2026-12-16"
       ? { workspaces: [{ name: "blog-desk" }] }
       : failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] }),
-    "/v1/workspaces/blog-desk/source": (_, q) => q.has("path") ? project : { files: [rel] },
+    "/v1/projects/blog-desk/source": (_, q) => q.has("path") ? project : { files: [rel] },
     "GET /v1/library/skills": (_, q) => q.has("path") ? shared : { entries: [{ path: shared.path }] },
   });
   try {
@@ -225,7 +225,7 @@ test("deploy and pull carry project and library skill attachments as bytes", asy
     const dest = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-skill-pull-"));
     const pull = await cli(["pull", "--url", fake.url, "--token", "k"], { cwd: dest });
     assert.equal(pull.code, 0, pull.out);
-    assert.ok(fake.seen.some((x) => x.url === "/v1/workspaces" && x.headers["foldrun-version"] === "2026-12-16"));
+    assert.ok(fake.seen.some((x) => x.url === "/v1/projects" && x.headers["foldrun-version"] === "2026-12-16"));
     for (const x of fake.seen.filter((x) => /\/(source|deploy|library\/skills)$/.test(x.url))) {
       assert.equal(x.headers["foldrun-version"], "2026-12-18", x.url);
     }
@@ -242,7 +242,7 @@ test("an encoded deploy never steps back, even if another server advertised atta
   fs.writeFileSync(path.join(dir, file), Buffer.from([255, 0]));
   const fake = await serve({
     "/v1/version": () => ({ api: "2026-12-18", capabilities: { skillAttachments: true } }),
-    "/v1/workspaces/blog-desk/deploy": () => failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] }),
+    "/v1/projects/blog-desk/deploy": () => failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] }),
   });
   try {
     const r = await run(dir, fake.url, "--yes");
@@ -261,8 +261,8 @@ test("a downgrade during identity lookup cannot change the apply or the next pro
   for (const name of ["one", "two"]) fs.cpSync(dir, path.join(account, "workspaces", name), { recursive: true });
   const plan = () => ({ added: [], updated: [], removed: ["skills/print/logo.png"], issues: [] });
   const fake = await serve({
-    "/v1/workspaces/one/deploy": plan,
-    "/v1/workspaces/two/deploy": plan,
+    "/v1/projects/one/deploy": plan,
+    "/v1/projects/two/deploy": plan,
     "/v1/me": (_, _q, h) => h["foldrun-version"] === "2026-12-16"
       ? { actor: { kind: "user", email: "test@example.com" } }
       : failing(400, { code: "unknown_api_version", known: ["2026-12-16"] }),
@@ -281,7 +281,7 @@ test("a downgrade during identity lookup cannot change the apply or the next pro
 
 test("an apply refused at the preview date never retries under an older contract", async () => {
   const fake = await serve({
-    "/v1/workspaces/blog-desk/deploy": (body) => JSON.parse(body).dryRun
+    "/v1/projects/blog-desk/deploy": (body) => JSON.parse(body).dryRun
       ? { added: [], updated: [], removed: ["skills/print/logo.png"], issues: [] }
       : failing(400, { error: "unknown API version", code: "unknown_api_version", known: ["2026-12-16"] }),
   });

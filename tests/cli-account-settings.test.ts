@@ -194,7 +194,7 @@ test("account with no verb shows the pause, and says nothing of it on a platform
 
 test("pause --stop names a run it could not stop and exits 1", async () => {
   const s = await serve({
-    "POST /v1/workspaces/desk/pause": () => ({ ok: true, paused: { at: "2026-10-21T04:00:00Z", by: "x", scope: "workspace" }, stopped: [], failed: [{ workspace: "desk", runId: "run-9", error: "queue file is busy" }] }),
+    "POST /v1/projects/desk/pause": () => ({ ok: true, paused: { at: "2026-10-21T04:00:00Z", by: "x", scope: "workspace" }, stopped: [], failed: [{ workspace: "desk", runId: "run-9", error: "queue file is busy" }] }),
   });
   const r = await at(s.url, "workspace", "pause", "--stop", "--yes", "--to", "desk");
   s.close();
@@ -315,7 +315,7 @@ test("a workspace's own alerts stay its own: the last threshold off leaves {}, n
   const view = { jobs: JOBS_VIEW.jobs.map((j) => ({ ...j, fields: j.fields.map((f) => (f.key === "alerts" ? { ...f, workspace: { stale_days: 30 } } : { ...f, workspace: null })) })) };
   const s = await serve({
     "GET /v1/account/jobs": () => view,
-    "PATCH /v1/workspaces/desk": (body: string) => { seen.push(body); return { ok: true }; },
+    "PATCH /v1/projects/desk": (body: string) => { seen.push(body); return { ok: true }; },
   });
   const off = await at(s.url, "workspace", "set", "alerts", "stale_days", "off", "--to", "desk");
   const host = await at(s.url, "workspace", "set", "alerts", "new_host", "off", "--to", "desk");
@@ -326,7 +326,7 @@ test("a workspace's own alerts stay its own: the last threshold off leaves {}, n
   // Editing another threshold keeps the opt-out.
   const seen2: string[] = [];
   const optedOut = { jobs: JOBS_VIEW.jobs.map((j) => ({ ...j, fields: j.fields.map((f) => (f.key === "alerts" ? { ...f, workspace: { new_host: false } } : { ...f, workspace: null })) })) };
-  const s2 = await serve({ "GET /v1/account/jobs": () => optedOut, "PATCH /v1/workspaces/desk": (body: string) => { seen2.push(body); return { ok: true }; } });
+  const s2 = await serve({ "GET /v1/account/jobs": () => optedOut, "PATCH /v1/projects/desk": (body: string) => { seen2.push(body); return { ok: true }; } });
   const more = await at(s2.url, "workspace", "set", "alerts", "stale_days", "14", "--to", "desk");
   s2.close();
   assert.equal(more.code, 0, more.out);

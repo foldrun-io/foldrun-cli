@@ -21,8 +21,8 @@ const bodies = (s: { seen: { method: string; body: string }[] }, method: string)
 test("account and workspace clear compute <figure> send just those figures as null", async () => {
   const s = await serve({
     "PATCH /v1/account": () => ({ ok: true, defaults: {} }),
-    "PATCH /v1/workspaces/desk": () => ({ ok: true }),
-    "/v1/workspaces/desk/source": () => ({ content: "---\nname: desk\n---\n" }),
+    "PATCH /v1/projects/desk": () => ({ ok: true }),
+    "/v1/projects/desk/source": () => ({ content: "---\nname: desk\n---\n" }),
   });
   const one = await at(s.url, "account", "clear", "compute", "disk");
   const two = await at(s.url, "workspace", "clear", "compute", "vcpu", "memory", "--to", "desk");
@@ -39,7 +39,7 @@ test("account and workspace clear compute <figure> send just those figures as nu
 
 test("flow compute --clear disk drops one figure on the platform and in the file", async () => {
   const s = await serve({
-    "PATCH /v1/workspaces/desk/flows/daily": () => ({ ok: true, flow: { name: "daily", compute: { vcpu: 2, memGiB: null, diskGiB: null } } }),
+    "PATCH /v1/projects/desk/flows/daily": () => ({ ok: true, flow: { name: "daily", compute: { vcpu: 2, memGiB: null, diskGiB: null } } }),
   });
   const r = await at(s.url, "flow", "compute", "daily", "--clear", "disk", "--to", "desk");
   s.close();
@@ -51,7 +51,7 @@ test("flow compute --clear disk drops one figure on the platform and in the file
   const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
   const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-clears-")), "acme");
-  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   fs.writeFileSync(path.join(ws, "flows/daily.md"), "---\nname: daily\ncompute: { vcpu: 2, memory: 4Gi, disk: 20Gi }\n---\n\n1. [[writer]] — write\n");
@@ -104,8 +104,8 @@ test("account clear notify email keeps the URL and the events; clear notify url 
 
 test("workspace clear notify url reads the workspace's own block and keeps the email", async () => {
   const s = await serve({
-    "/v1/workspaces/desk/source": () => ({ content: "---\nname: desk\nnotify:\n  url: https://hooks.example.test/y\n  email: desk@example.test\n  events: [failed]\n---\n" }),
-    "PATCH /v1/workspaces/desk": () => ({ ok: true }),
+    "/v1/projects/desk/source": () => ({ content: "---\nname: desk\nnotify:\n  url: https://hooks.example.test/y\n  email: desk@example.test\n  events: [failed]\n---\n" }),
+    "PATCH /v1/projects/desk": () => ({ ok: true }),
   });
   const r = await at(s.url, "workspace", "clear", "notify", "url", "--to", "desk");
   s.close();

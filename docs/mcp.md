@@ -137,7 +137,7 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 | tool | does | route |
 |---|---|---|
 | `whoami` | the account, role and projects this key acts for | `GET /v1/me` |
-| `list_workspaces` | the projects it may open | `GET /v1/workspaces` |
+| `list_workspaces` | the projects it may open | `GET /v1/projects` |
 | `inbox` | what waits on you: approvals, questions, issues, proposed fixes, your failed runs (`bucket`, `kind`, `workspace`) | `GET /v1/me/inbox` |
 | `list_approvals` | every gate waiting on a person, and every question an agent is asking | `GET /v1/approvals` |
 | `list_flows` | a project's flows | `GET …/flows` |
@@ -156,7 +156,7 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 | `send_session_message` | message a koder session (`to`, `text`, `from` your return address); it reads it at its next turn | `POST …/sessions/<id>/messages` |
 | `session_messages` | what a conversation was sent — your inbox with `waiting: true`, a thread with `with` | `GET …/sessions/<id>/messages` |
 | `mark_session_messages_read` | mark the ids you read, so they stop showing as waiting | `POST …/sessions/<id>/messages/take` |
-| `create_workspace` | a new, blank project — an `AGENTS.md` and nothing else; refused when the name is taken | `POST /v1/workspaces` |
+| `create_workspace` | a new, blank project — an `AGENTS.md` and nothing else; refused when the name is taken | `POST /v1/projects` |
 | `write_file` | create or replace one file — an agent, a flow, knowledge, a skill, `AGENTS.md` (`message` for the revision, `if_match` below) | `PUT …/source` |
 | `delete_file` | delete one file or folder | `DELETE …/source` |
 

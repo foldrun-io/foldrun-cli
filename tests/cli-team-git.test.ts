@@ -59,13 +59,13 @@ test("team git lists the connections, connect prints the address, disconnect ask
 test("workspace repo shows, links (with --branch) and unlinks a project's repository", async () => {
   let link: unknown = null;
   const s = await serve({
-    "GET /v1/workspaces/site/repo": () => ({ link }),
-    "PUT /v1/workspaces/site/repo": (body) => {
+    "GET /v1/projects/site/repo": () => ({ link }),
+    "PUT /v1/projects/site/repo": (body) => {
       const b = JSON.parse(body);
       link = { connectionId: b.connectionId, provider: "github", repo: b.repo, repoId: "1", branch: b.branch ?? "main", linkedBy: "a@b.test", linkedAt: "2026-12-08T04:00:00Z" };
       return { link };
     },
-    "DELETE /v1/workspaces/site/repo": () => ({ ok: true, unlinked: true }),
+    "DELETE /v1/projects/site/repo": () => ({ ok: true, unlinked: true }),
   });
   try {
     const none = await at(s.url, "workspace", "repo", "--to", "site");

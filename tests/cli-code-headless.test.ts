@@ -20,7 +20,7 @@ const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S
 
 
 const ID = "c".repeat(64);
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const CLI = path.join(import.meta.dirname, "..", "bin", "foldrun.mjs");
 const KODER = path.join(import.meta.dirname, "..", "bin", "koder.mjs");
 
@@ -282,7 +282,7 @@ async function localPlatform(d: string, actor: Record<string, unknown> = {}, pro
       "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro" }, allowance: { room: true } }),
       "GET /v1/account/model": () => ({ foldrunModels: { codeTiers: { default: { id: `${plan.provider}/${plan.model}`, ...plan } } } }),
     } : {}),
-    "GET /v1/workspaces": () => ({ workspaces: projects.map((name) => ({ name })) }),
+    "GET /v1/projects": () => ({ workspaces: projects.map((name) => ({ name })) }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: `---\nname: coder\nmodel: sonnet\n${effort}---\nYou code.\n`, sha256: "x" }),

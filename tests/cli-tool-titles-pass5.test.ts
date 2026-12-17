@@ -15,7 +15,7 @@ async function turn(events: any[]) {
   execFileSync("git", ["-C", d, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"]);
   execFileSync("git", ["-C", d, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"]);
   const ID = "d".repeat(64);
-  const WS = "/v1/workspaces/desk";
+  const WS = "/v1/projects/desk";
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),

@@ -463,7 +463,7 @@ import crypto from "node:crypto";
 const OWNER_K = crypto.createHash("sha256").update("t:k").digest("hex").slice(0, 24);
 void OWNER_K;
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const ID = "c".repeat(64);
 const RUN = "run-ctx-1";
 const PATCH = "diff --git a/a.txt b/a.txt\nindex 7898192..422c2b7 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n";

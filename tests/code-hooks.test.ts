@@ -14,7 +14,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { serve, raw, signIn } from "./fake-platform.ts";
 
 const CLI = path.join(import.meta.dirname, "..", "bin", "foldrun.mjs");
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const tmp = (p: string) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
 // Every test here has its own FOLDRUN_HOME (approvals) and Claude settings folder (your own hooks): never the person's.
@@ -345,7 +345,7 @@ function modelStream(content: Array<{ type: "text"; text: string } | { type: "to
 async function localPlatform(answer: (n: number, body: any) => ReturnType<typeof modelStream>) {
   const bodies: any[] = [];
   const s = await serve({
-    "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }),
+    "GET /v1/projects": () => ({ workspaces: [{ name: "desk" }] }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),

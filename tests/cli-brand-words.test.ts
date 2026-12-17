@@ -325,7 +325,7 @@ async function fakePlatform() {
   return serve((req, res) => {
     res.setHeader("content-type", "application/json");
     if (req.url === "/v1/healthz") return void res.end(JSON.stringify({ ok: true, version: "v2026.12.06.1", role: "web" }));
-    if (req.url === "/v1/version") return void res.end(JSON.stringify({ version: "v2026.12.06.1", api: "2026-11-30", urls: {} }));
+    if (req.url === "/v1/version") return void res.end(JSON.stringify({ version: "v2026.12.06.1", api: "2026-11-30", capabilities: { projectRoutes: true }, urls: {} }));
     if (req.url?.startsWith("/v1/me")) {
       res.writeHead(401);
       return void res.end(JSON.stringify({ error: "this key is not valid — run `foldrun login` again" }));

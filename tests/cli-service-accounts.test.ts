@@ -13,7 +13,7 @@ const KEY = { id: "k1", prefix: "fr_a2a_abc", label: "acme", flows: ["leads"], m
 const list = (keys = [KEY], legacy: unknown[] = []) => () => ({ serviceAccounts: [{ ...SA, keys }], legacyA2aKeys: legacy });
 
 test("keys service ls --to lists each account with its keys, and the legacy A2A keys apart", async () => {
-  const s = await serve({ "/v1/workspaces/desk/service-accounts": list([KEY], [{ ...KEY, id: "k0", label: "old bot", issuedBy: "bo@example.com" }]) });
+  const s = await serve({ "/v1/projects/desk/service-accounts": list([KEY], [{ ...KEY, id: "k0", label: "old bot", issuedBy: "bo@example.com" }]) });
   const r = await at(s.url, "keys", "service", "ls", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -25,10 +25,10 @@ test("keys service ls --to lists each account with its keys, and the legacy A2A 
 
 test("keys service add posts { name, description }; disable and rm find the account by name", async () => {
   const s = await serve({
-    "POST /v1/workspaces/desk/service-accounts": () => ({ ok: true, serviceAccount: { ...SA, keys: [] } }),
-    "/v1/workspaces/desk/service-accounts": list(),
-    "PATCH /v1/workspaces/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 1, serviceAccount: SA }),
-    "DELETE /v1/workspaces/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 0 }),
+    "POST /v1/projects/desk/service-accounts": () => ({ ok: true, serviceAccount: { ...SA, keys: [] } }),
+    "/v1/projects/desk/service-accounts": list(),
+    "PATCH /v1/projects/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 1, serviceAccount: SA }),
+    "DELETE /v1/projects/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 0 }),
   });
   const add = await at(s.url, "keys", "service", "add", "acme", "--to", "desk", "--description", "Acme's agent");
   const dis = await at(s.url, "keys", "service", "disable", "acme", "--to", "desk", "--yes");
@@ -47,7 +47,7 @@ test("keys service add posts { name, description }; disable and rm find the acco
 
 test("keys create --a2a --service names the account by id in the mint", async () => {
   const s = await serve({
-    "/v1/workspaces/desk/service-accounts": list([]),
+    "/v1/projects/desk/service-accounts": list([]),
     "POST /v1/keys": () => ({ ok: true, key: "fr_a2a_secret", id: "k2", prefix: "fr_a2a_secr", purpose: "a2a", workspace: "desk", flows: ["leads"], maxTasks: 10, role: "viewer", workspaces: ["desk"], expiresAt: "2027-03-11T00:00:00Z" }),
   });
   const r = await at(s.url, "keys", "create", "acme key", "--a2a", "--to", "desk", "--flows", "leads", "--service", "acme");
@@ -60,7 +60,7 @@ test("keys create --a2a --service names the account by id in the mint", async ()
 });
 
 test("keys service refuses without --to, and an unknown account by name", async () => {
-  const s = await serve({ "/v1/workspaces/desk/service-accounts": list() });
+  const s = await serve({ "/v1/projects/desk/service-accounts": list() });
   const noTo = await at(s.url, "keys", "service", "ls");
   const unknown = await at(s.url, "keys", "service", "disable", "nobody", "--to", "desk");
   s.close();
@@ -77,7 +77,7 @@ test("keys --help names the service accounts", async () => {
 });
 
 test("keys service disable and rm ask first: with no terminal and no --yes nothing is sent", async () => {
-  const s = await serve({ "/v1/workspaces/desk/service-accounts": list(), "PATCH /v1/workspaces/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 1 }), "DELETE /v1/workspaces/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 1 }) });
+  const s = await serve({ "/v1/projects/desk/service-accounts": list(), "PATCH /v1/projects/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 1 }), "DELETE /v1/projects/desk/service-accounts/sa_1": () => ({ ok: true, keysRevoked: 1 }) });
   const dis = await at(s.url, "keys", "service", "disable", "acme", "--to", "desk");
   const rm = await at(s.url, "keys", "service", "rm", "acme", "--to", "desk");
   const writes = s.seen.filter((x) => x.method !== "GET");
@@ -97,7 +97,7 @@ test("keys create --service without --a2a is refused before any request (it woul
 });
 
 test("keys create --service refuses --forever and an empty --expires before any request", async () => {
-  const s = await serve({ "/v1/workspaces/desk/service-accounts": list(), "POST /v1/keys": () => ({ ok: true }) });
+  const s = await serve({ "/v1/projects/desk/service-accounts": list(), "POST /v1/keys": () => ({ ok: true }) });
   const a = await at(s.url, "keys", "create", "p", "--a2a", "--to", "desk", "--flows", "leads", "--service", "acme", "--forever");
   const b = await at(s.url, "keys", "create", "p", "--a2a", "--to", "desk", "--flows", "leads", "--service", "acme", "--expires");
   const posts = s.seen.filter((x) => x.method === "POST");

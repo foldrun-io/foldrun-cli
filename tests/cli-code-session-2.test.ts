@@ -14,7 +14,7 @@ import {rememberSession} from "../src/code-session.mjs";
 import {folderChoice, isLeave} from "../src/code-session.mjs";
 import { typer } from "./pty-type.ts";
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const ID = "c".repeat(64);
 const RUN = "run-sess-1";
 const PATCH = "diff --git a/a.txt b/a.txt\nindex 7898192..422c2b7 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n";
@@ -840,8 +840,12 @@ test("--local: `foldrun use` in another terminal mid-session does not move this 
     } finally {
       t.child.kill();
     }
-    const tokens = new Set(s.seen.map((x: any) => x.headers.authorization));
-    assert.deepEqual([...tokens], ["Bearer fr_api_acme"], "every call, both turns, as the profile it started on");
+    assert.equal(s.seen.filter(call => call.method === "POST" && call.url === "/v1/messages").length, 2);
+    for (const call of s.seen) {
+      // A project route's 404 triggers a public capability probe.
+      const versionProbe = call.method === "GET" && call.url === "/v1/version";
+      assert.equal(call.headers.authorization, versionProbe ? undefined : "Bearer fr_api_acme", `${call.method} ${call.url}`);
+    }
   } finally {
     s.close();
   }
@@ -1982,7 +1986,7 @@ test("three ways to work (FOL-258, FOL-263): /where local takes the agent's clou
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
   const s = await serve({
-    "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }),
+    "GET /v1/projects": () => ({ workspaces: [{ name: "desk" }] }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": () => signIn(s.url),

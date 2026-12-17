@@ -24,22 +24,22 @@ function platform(extra: Record<string, (b: string, q: URLSearchParams) => unkno
   const routes = (url: () => string) => ({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    "GET /v1/workspaces/other/agents": () => ({ agents: [{ name: "coder" }] }),
+    "GET /v1/projects/other/agents": () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-sh/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(url()),
     "GET /v1/me/invites": () => ({ invites: [] }),
     "GET /v1/team": () => ({ members: [{ id: "u1", email: "a@x.io", workspaces: null }, { id: "u2", email: "b@x.io", workspaces: ["desk"] }, { id: "u3", email: "c@x.io", workspaces: ["other"] }] }),
     "GET /v1/account/usage": USAGE,
     [`GET ${WS}/shared-agent`]: () => STATE([ana]),
-    "GET /v1/workspaces/other/shared-agent": () => STATE([], null, 0, "other"),
+    "GET /v1/projects/other/shared-agent": () => STATE([], null, 0, "other"),
     [`GET ${WS}/shared-agent/stream`]: () => stream((w) => { writers.desk = w; w(ev("state", STATE([ana]))); }),
-    "GET /v1/workspaces/other/shared-agent/stream": () => stream((w) => { writers.other = w; w(ev("state", STATE([], null, 0, "other"))); }),
+    "GET /v1/projects/other/shared-agent/stream": () => stream((w) => { writers.other = w; w(ev("state", STATE([], null, 0, "other"))); }),
     [`POST ${WS}/shared-agent`]: (b: string) => {
       sharedPosts.push({ body: JSON.parse(b), key: undefined, url: WS });
       return { __status: 202, body: { ok: true, turn: "t3", queued: true, position: 1, runId: null } };
     },
-    "POST /v1/workspaces/other/shared-agent": (b: string) => {
-      sharedPosts.push({ body: JSON.parse(b), key: undefined, url: "/v1/workspaces/other" });
+    "POST /v1/projects/other/shared-agent": (b: string) => {
+      sharedPosts.push({ body: JSON.parse(b), key: undefined, url: "/v1/projects/other" });
       return { __status: 202, body: { ok: true, turn: "o1", queued: false, runId: "r", revision: 0 } };
     },
     "POST /v1/messages": (b: string) => {
@@ -154,7 +154,7 @@ test("joined to another project, /sessions shared watch and the next line stay i
     at = await t.until(/shared · acme\/other — this window[\s\S]*your own conversation/, at);
     await t.enter("fix it");
     assert.ok(await waitFor(() => p.sharedPosts.length === 1), t.out());
-    assert.equal(p.sharedPosts[0]!.url, "/v1/workspaces/other");
+    assert.equal(p.sharedPosts[0]!.url, "/v1/projects/other");
     assert.ok(!s.seen.some((x: any) => x.url.startsWith(`${WS}/shared-agent`)), "the project koder started in was never read as the shared session");
     await t.leave();
   } finally {

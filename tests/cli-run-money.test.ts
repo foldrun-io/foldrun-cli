@@ -17,7 +17,7 @@ for (const [label, over, expect] of [
   ["not settled", { chargedUsd: null, estimatedUsd: 0.05, settled: false }, /\$0\.0500 estimated, not settled yet/],
 ] as const) {
   test(`report shows the run's money — ${label}`, async () => {
-    const s = await serve({ "/v1/workspaces/desk/runs/run-m1": () => run(over), "/v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }), "/v1/workspaces/desk/runs": () => ({ runs: [run(over)] }) });
+    const s = await serve({ "/v1/projects/desk/runs/run-m1": () => run(over), "/v1/projects": () => ({ workspaces: [{ name: "desk" }] }), "/v1/projects/desk/runs": () => ({ runs: [run(over)] }) });
     const r = await at(s.url, "report", "run-m1", "--to", "desk");
     s.close();
     assert.equal(r.code, 0, r.out);
@@ -35,7 +35,7 @@ for (const [label, step, expect, not] of [
 ] as const) {
   test(`report shows each step's money — ${label}`, async () => {
     const over = { chargedUsd: null, estimatedUsd: 9, settled: false, steps: [{ agent: "fixer", status: "running", events: [], result: null, ...step }] };
-    const s = await serve({ "/v1/workspaces/desk/runs/run-m1": () => run(over), "/v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }), "/v1/workspaces/desk/runs": () => ({ runs: [run(over)] }) });
+    const s = await serve({ "/v1/projects/desk/runs/run-m1": () => run(over), "/v1/projects": () => ({ workspaces: [{ name: "desk" }] }), "/v1/projects/desk/runs": () => ({ runs: [run(over)] }) });
     const r = await at(s.url, "report", "run-m1", "--to", "desk");
     s.close();
     assert.match(r.out, expect);
@@ -48,7 +48,7 @@ for (const [label, step, expect, not] of [
 // providers' token price stays in dollars.
 test("report shows the run's and each step's money in credits at the platform's rate", async () => {
   const over = { chargedUsd: null, estimatedUsd: 19.8, settled: false, creditsPerUsd: 100, steps: [{ agent: "fixer", status: "running", events: [], result: null, chargedUsd: null, estimatedUsd: 8.76, costUsd: 5.3 }] };
-  const s = await serve({ "/v1/workspaces/desk/runs/run-m1": () => run(over), "/v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }), "/v1/workspaces/desk/runs": () => ({ runs: [run(over)] }) });
+  const s = await serve({ "/v1/projects/desk/runs/run-m1": () => run(over), "/v1/projects": () => ({ workspaces: [{ name: "desk" }] }), "/v1/projects/desk/runs": () => ({ runs: [run(over)] }) });
   const r = await at(s.url, "report", "run-m1", "--to", "desk");
   s.close();
   assert.match(r.out, /1,980 credits estimated, not settled yet/);

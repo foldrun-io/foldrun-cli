@@ -31,7 +31,7 @@ function deployed(agent: string, chrome: string | null, chromium: string | null 
     "flows/daily.md": "---\ntrigger: manual\n---\n\n1. [[reader]] — Read it.\n",
   };
   return {
-    "/v1/workspaces/desk/source": (_b: string, q: URLSearchParams) => {
+    "/v1/projects/desk/source": (_b: string, q: URLSearchParams) => {
       const p = q.get("path");
       return p ? { path: p, content: files[p] ?? "" } : { files: Object.keys(files) };
     },

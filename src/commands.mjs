@@ -396,7 +396,7 @@ async function init(root, from, flags = {}) {
     return 0;
   }
 
-  const name = assertName(typeof flags.workspace === "string" ? flags.workspace : "main");
+  const name = assertName(typeof flags.project === "string" ? flags.project : "main");
   const account = path.resolve(root);
   const wsDir = path.join(account, "workspaces", name);
   const files = await workspaceFiles(name, from);
@@ -448,7 +448,7 @@ function report(where, written, outside, wsDir, files) {
     foldrun check ${keepData(rel)}${" ".repeat(Math.max(1, 16 - rel.length))}${c.dim("validate it — costs nothing")}
     ${
       flow
-        ? `foldrun run ${keepData(flow)} --workspace ${keepData(path.relative(process.cwd(), wsDir) || ".")}   ${c.dim("run the flow")}`
+        ? `foldrun run ${keepData(flow)} --project ${keepData(path.relative(process.cwd(), wsDir) || ".")}   ${c.dim("run the flow")}`
         : `foldrun agent import <workspace>/<agent>   ${c.dim("bring in an agent you already have — or `foldrun agent new <name>`")}`
     }
 `));
@@ -655,7 +655,7 @@ async function platformScaffold(kind, name, flags, layout) {
   const one = { agents: "agent", flows: "flow", tools: "tool" }[kind];
   const url = platformFor(flags, `${one} new --platform`);
   const ws = platformWorkspace(flags, layout, `${one} new ${name} --platform`);
-  let route = `/v1/workspaces/${enc(ws)}/${kind}`;
+  let route = `/v1/projects/${enc(ws)}/${kind}`;
   let body;
   if (kind === "agents") {
     if (typeof flags.model === "string") await refuseRetiredModel(flags.model);
@@ -668,7 +668,7 @@ async function platformScaffold(kind, name, flags, layout) {
   } else {
     // A script tool, as `tool new` makes here — the platform's own default
     // with no template is an http one.
-    route = `/v1/workspaces/${enc(ws)}/assets`;
+    route = `/v1/projects/${enc(ws)}/assets`;
     const template = typeof flags.template === "string" ? flags.template : typeof flags.transport === "string" ? flags.transport : "script";
     body = { kind: "tools", name, template, ...(typeof flags.language === "string" ? { language: flags.language } : {}) };
   }
@@ -690,7 +690,7 @@ async function remoteListCmd(kind, flags, layout) {
   const one = kind === "agents" ? "agent" : "flow";
   const url = platformFor(flags, `${one} ls`);
   const ws = platformWorkspace(flags, layout, `${one} ls`);
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/${kind}`);
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/${kind}`);
   let list = r[kind] ?? [];
   // --stale [days]: the agents nobody has run lately — with a number, not
   // run in that many days (never run included); bare, the ones past the
@@ -2287,7 +2287,7 @@ async function uploadFile(rel, bytes) {
 async function attachmentRead(target) {
   if (target.pathname === "/v1/library/gallery") return true;
   const shelf = target.pathname === "/v1/library/skills";
-  if (!shelf && !/^\/v1\/workspaces\/[^/]+\/source$/.test(target.pathname)) return false;
+  if (!shelf && !/^\/v1\/projects\/[^/]+\/source$/.test(target.pathname)) return false;
   const rel = target.searchParams.get("path");
   if (!rel) return true;
   const normalized = path.posix.normalize(shelf ? `skills/${rel}` : rel);
@@ -2560,7 +2560,7 @@ async function runEvals(name, flags = {}) {
  */
 async function deployOverHttp(url, workspace, files, flags, expectRemoved, previewVersion) {
   const token = await renewedToken(url, flags);
-  const endpoint = `${url.replace(/\/+$/, "")}/v1/workspaces/${encodeURIComponent(workspace)}/deploy`;
+  const endpoint = `${url.replace(/\/+$/, "")}/v1/projects/${encodeURIComponent(workspace)}/deploy`;
 
   // Omission can delete an attachment even in a text-only deploy. Negotiate
   // afresh on preview, then apply exactly the contract the user reviewed.
@@ -3522,10 +3522,39 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   }
   if (routes) noteWorked(routes, url, target.origin);
   updateNotice(res);
+  if (res.status === 404) await checkProjectRoute(res, target, timeoutMs(), stop);
   const refused = await versionRefusal(res, target, /** @type {any} */ (headers)["foldrun-version"]);
   // The platform answered and did nothing: a final refusal, never a lost answer (FOL-482).
   if (refused) throw Object.assign(new Error(refused), { definite: true, status: 400 });
   return flatRefusal(res);
+}
+
+/** A missing route and a missing project can both be 404. The rename kept
+ * the existing API date, so ask the same origin which routes it serves.
+ * @param {Response} res @param {URL} target @param {number} timeoutMs @param {AbortSignal | null} [stop]
+ */
+async function checkProjectRoute(res, target, timeoutMs, stop) {
+  if (!/^\/v1\/projects(?:\/|$)/.test(target.pathname)) return;
+  let info;
+  let theirCli;
+  try {
+    const timeout = AbortSignal.timeout(Math.min(timeoutMs, 3000));
+    const probe = await fetch(new URL("/v1/version", target.origin), {
+      redirect: "error", signal: stop ? AbortSignal.any([timeout, stop]) : timeout,
+    });
+    if (!probe.ok) {
+      await probe.body?.cancel();
+      return;
+    }
+    info = await probe.json();
+    theirCli = info?.packages?.cli ?? probe.headers.get("x-foldrun-cli") ?? res.headers.get("x-foldrun-cli");
+  } catch {
+    return; // Discovery failed; keep the original 404.
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(info?.api) || info.capabilities?.projectRoutes === true) return;
+  const install = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(theirCli) ? `: npm i -g foldrun@${theirCli}` : ".";
+  await res.body?.cancel().catch(() => {});
+  throw Object.assign(new Error(`${target.host} serves API ${info.api} and predates project routes. Use the CLI released with it${install}`), { definite: true });
 }
 
 /**
@@ -3589,6 +3618,7 @@ async function fetchWithVersion(target, init, negotiate = true) {
     sent = use;
     res = await fetch(target, { ...init, headers: { ...init.headers, "foldrun-version": use } });
   }
+  if (res.status === 404) await checkProjectRoute(res, new URL(target), 3000, init.signal);
   return { res, version: sent };
 }
 
@@ -4258,7 +4288,7 @@ const knowsRequest = new Set();
  */
 export async function lookupRequest(url, flags, ws, request) {
   try {
-    const answer = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs?request=${encodeURIComponent(request)}`, {}, { seconds: 15 });
+    const answer = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?request=${encodeURIComponent(request)}`, {}, { seconds: 15 });
     if (!Array.isArray(answer?.runs)) return { state: "unknown" };
     const rows = answer.runs;
     if (rows.some((/** @type {any} */ r) => typeof r?.request === "string")) knowsRequest.add(url);
@@ -4306,7 +4336,7 @@ export async function runOfRequest(url, flags, ws, request) {
  */
 export async function startRun(url, flags, ws, agent, payload, { request, stopBefore, keep, onRetry }) {
   if (!REQUEST_ID_SHAPE.test(request)) throw new Error(`internal: ${JSON.stringify(request)} is not a request id the platform accepts`);
-  const route = `/v1/workspaces/${enc(ws)}/agents/${enc(agent)}/run`;
+  const route = `/v1/projects/${enc(ws)}/agents/${enc(agent)}/run`;
   // The record only matters across a restart: within this process the same id on every send (body and
   // Idempotency-Key) is what keeps one start one run. So a home that cannot be written (read-only, CI) still
   // starts, with a warning that a start lost to a restart then has to be found by hand.
@@ -5587,7 +5617,7 @@ export function sseFields(frame) {
 async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print = {}) {
   const token = await renewedToken(url, flags);
   const idle = streamIdleSeconds();
-  const target = new URL(`/v1/workspaces/${ws}/runs/${runId}/stream`, url);
+  const target = new URL(`/v1/projects/${ws}/runs/${runId}/stream`, url);
   const ctrl = new AbortController();
   /** The latest the stream is kept open without a valid run frame (followRemote's budget). @type {(() => number) | undefined} */
   const until = /** @type {any} */ (print).until;
@@ -5717,7 +5747,7 @@ export async function socketOnce(url, flags, ws, runId, seen, open = new Map(), 
   // The address remoteFetch and remoteStream use, worked out on every attempt: a route group's front is followed,
   // and a front the API no longer names is never sent the key (routes.mjs).
   const routes = groupOf(url) ? credentialsDir() : null;
-  const target = new URL(`/v1/workspaces/${enc(ws)}/socket`, routes ? routeFor(routes, url) : url);
+  const target = new URL(`/v1/projects/${enc(ws)}/socket`, routes ? routeFor(routes, url) : url);
   const wsUrl = new URL(target);
   wsUrl.protocol = target.protocol === "https:" ? "wss:" : "ws:";
   /** @type {(() => number) | undefined} */
@@ -5931,7 +5961,7 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
           // second one after it, and no timeout longer than the time left (FOL-563).
           // `deadline`: the read is ended there in whole milliseconds, and no route probing after a stall runs past it.
           const deadline = lastGood + budget;
-          const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`, {}, { seconds: timeoutSeconds(flags), retry: false, deadline });
+          const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}`, {}, { seconds: timeoutSeconds(flags), retry: false, deadline });
           // Only a record of this run with one of the platform's statuses counts: a 200 with a proxy's page parses
           // to {}, and {status:"unavailable"} is no verdict — neither is contact nor a finished run.
           if (!isCloudRunRecord(got, runId)) throw Object.assign(new Error(`the platform's answer was not run ${runId}`), { notARun: true });
@@ -6031,7 +6061,7 @@ async function openCmd(positional, flags) {
 function takeWorkspace(positional, layout) {
   if (layout && layout.workspaces.includes(positional[0])) return positional.shift();
   if (layout && layout.workspaceDir) return path.basename(layout.workspaceDir);
-  // `--workspace <name>` already pinned one of this account's workspaces.
+  // `--project <name>` already pinned one of this account's workspaces.
   const pinned = process.env.FOLDRUN_WORKSPACE ? path.basename(process.env.FOLDRUN_WORKSPACE) : null;
   if (layout && pinned && layout.workspaces.includes(pinned)) return pinned;
   if (layout && layout.workspaces.length === 1) return layout.workspaces[0];
@@ -6049,7 +6079,7 @@ function takeWorkspace(positional, layout) {
 function needsOne(layout, what) {
   if (layout.kind === "account" && !layout.workspaceDir && layout.workspaces.length !== 1) {
     throw new Error(
-      `which project? \`foldrun ${what} <target> --workspace <name>\` — this account has ${layout.workspaces.join(", ") || "none"}`,
+      `which project? \`foldrun ${what} <target> --project <name>\` — this account has ${layout.workspaces.join(", ") || "none"}`,
     );
   }
 }
@@ -6574,7 +6604,7 @@ async function secretsCmd(positional, flags, layout) {
   // secret set from the terminal landed under workspaces/workspace/ and every
   // run, reading under workspaces/<name>/, reported it missing. The same
   // scope goes to the platform: it used to take only --to there, so
-  // `--workspace .` was silently an account-wide secret.
+  // `--project .` was silently an account-wide secret.
   // Inside an account folder the workspace is a positional — or the only one
   // there is. Outside, it is the folder's own basename, as it always was.
   const named = takeWorkspace(positional, layout);
@@ -6870,7 +6900,7 @@ async function remoteLogs(url, positional, flags) {
   const ws = flags.to ?? path.basename(process.env.FOLDRUN_WORKSPACE ?? process.cwd());
   const runId = positional[0];
   if (!runId) {
-    const { runs } = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs?limit=20`);
+    const { runs } = await remoteCall(url, flags, `/v1/projects/${ws}/runs?limit=20`);
     if (!runs?.length) {
       console.log(`\n  ${c.dim(`no runs in ${ws} on ${url}`)}\n`);
       return 0;
@@ -6884,7 +6914,7 @@ async function remoteLogs(url, positional, flags) {
     console.log(`\n  ${c.dim("foldrun logs <run-id> --to " + ws + " for the full trail; --follow tails a live one")}\n`);
     return 0;
   }
-  let run = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}`);
+  let run = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}`);
   console.log(`\n  ${c.bold(run.flow)}  ${c.dim(run.id)}  ${c.dim(run.status)}\n`);
   const seen = new Map();
   const open = new Map();
@@ -6902,7 +6932,7 @@ async function remoteLogs(url, positional, flags) {
  */
 async function savedInputs(url, flags, ws, flow, name) {
   if (typeof flags.task === "string") throw new Error("--inputs and --task both name the task — pick one");
-  const { evals = [] } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals`);
+  const { evals = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals`);
   const mine = evals
     .filter((e) => e.flow === flow)
     .sort((a, b) => Number(b.inputs === true) - Number(a.inputs === true));
@@ -7018,7 +7048,7 @@ async function flowInputsCmd(positional, flags, layout) {
 
   if (!saving) {
     let evals;
-    if (platform) ({ evals = [] } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals`));
+    if (platform) ({ evals = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals`));
     else {
       const { parseEval } = await core();
       const evalsDir = path.join(dir, "evals");
@@ -7053,7 +7083,7 @@ async function flowInputsCmd(positional, flags, layout) {
   const message = `input set "${heading}" saved for ${flow}`;
 
   if (platform) {
-    const at = `/v1/workspaces/${enc(ws)}/source`;
+    const at = `/v1/projects/${enc(ws)}/source`;
     /** @type {{ content?: string, sha256?: string } | null} */
     let current = null;
     try {
@@ -7150,12 +7180,12 @@ async function invoke(target, flags, layout) {
   // start with no budget at all. Ask first, and start nothing if it cannot.
   if (budget !== undefined) await assertPlatformHoldsBudget(url, flags);
   // Likewise a host list (FOL-703): a platform from before FOL-695 would start the run unheld.
-  if (allowedHosts !== undefined) await assertPlatformTakesAllowedHosts(url, flags, "/v1/workspaces/{workspace}/flows/{flow}/run");
+  if (allowedHosts !== undefined) await assertPlatformTakesAllowedHosts(url, flags, "/v1/projects/{workspace}/flows/{flow}/run");
   let body;
   try {
     // A held start is never waited on in the start itself (FOL-703, Codex r2):
     // its answer is read for the held list first, then the run is followed.
-    body = await remoteCall(url, flags, `/v1/workspaces/${ws}/flows/${target}/run${allowedHosts !== undefined ? "" : wait}`, {
+    body = await remoteCall(url, flags, `/v1/projects/${ws}/flows/${target}/run${allowedHosts !== undefined ? "" : wait}`, {
       method: "POST",
       // The route reads the Idempotency-Key header before the body's key, and
       // every write carries a fresh one — so --once must BE that header.
@@ -7202,7 +7232,7 @@ async function invoke(target, flags, layout) {
   if (allowedHosts !== undefined && flags.wait === true) body = { ...body, timedOut: true };
   while (flags.wait === true && body?.timedOut === true && body.runId) {
     try {
-      body = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${body.runId}${wait}`);
+      body = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${body.runId}${wait}`);
     } catch (err) {
       if (err?.body?.runId && err.body.status) return reportFailedRun(err.body, ws);
       throw err;
@@ -7328,7 +7358,7 @@ function showPublicJwk(jwk) {
 
 async function connect(positional, flags) {
   const name = positional[0];
-  if (!name) throw new Error("usage: foldrun connect NAME --authorize-url <url> --token-url <url> [--authorize-param name=value …] [--scopes …] [--token-auth basic|post|none] [--workspace <name>] [--new-client]");
+  if (!name) throw new Error("usage: foldrun connect NAME --authorize-url <url> --token-url <url> [--authorize-param name=value …] [--scopes …] [--token-auth basic|post|none] [--project <name>] [--new-client]");
   if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error(`secret name "${name}" must be UPPER_SNAKE_CASE`);
   const { OAUTH_PRESETS } = await core();
 
@@ -7352,7 +7382,7 @@ async function connect(positional, flags) {
   const url = flags.local === true ? undefined : remoteUrl(flags);
   // Signed in (and the token renewed) before the browser opens.
   if (url) await renewedToken(url, flags);
-  const workspaceName = flags.to ?? (flags.workspace ? path.basename(path.resolve(flags.workspace)) : undefined);
+  const workspaceName = flags.to ?? (flags.project ? path.basename(path.resolve(flags.project)) : undefined);
 
   // Reconnecting: the platform already holds the client this secret (or this
   // provider) was connected with, so run its consent flow — no client id, no
@@ -8795,7 +8825,7 @@ async function keysCmd(positional, flags) {
 async function keysServiceCmd(url, positional, flags) {
   const [verb = "ls", name] = positional;
   if (typeof flags.to !== "string" || !flags.to) throw new Error("which project? `" + ownExe() + " keys service " + verb + (name ? ` ${name}` : "") + " --to <project>`");
-  const base = `/v1/workspaces/${encodeURIComponent(flags.to)}/service-accounts`;
+  const base = `/v1/projects/${encodeURIComponent(flags.to)}/service-accounts`;
   if (verb === "ls" || verb === "list") {
     const { serviceAccounts, legacyA2aKeys } = await remoteCall(url, flags, base);
     const day = (iso) => (iso ? iso.slice(0, 10) : "never");
@@ -8846,7 +8876,7 @@ async function keysServiceCmd(url, positional, flags) {
 
 /** A project's service account by name or id; a clear error when there is none. */
 async function findServiceAccount(url, flags, workspace, nameOrId) {
-  const { serviceAccounts } = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(workspace)}/service-accounts`);
+  const { serviceAccounts } = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(workspace)}/service-accounts`);
   const sa = serviceAccounts.find((s) => s.id === nameOrId || s.name === nameOrId);
   if (!sa) throw new Error(`no service account "${nameOrId}" in ${workspace} — \`${ownExe()} keys service ls --to ${workspace}\` lists them`);
   return sa;
@@ -9931,7 +9961,7 @@ async function sourceCmd(positional, flags, layout) {
   // before), and never for a delete: a delete names its project.
   const ws = flags.to ?? (verb === "rm" || verb === "delete" || inProjectFolder(layout) ? undefined : savedDefault(flags));
   if (!ws) throw new Error("which project? pass --to <workspace>");
-  const base = `/v1/workspaces/${encodeURIComponent(ws)}/source`;
+  const base = `/v1/projects/${encodeURIComponent(ws)}/source`;
 
   if (verb === "ls" || verb === "list" || verb === undefined) {
     const { files } = await remoteCall(url, flags, base);
@@ -10016,7 +10046,7 @@ async function sourceCmd(positional, flags, layout) {
       ...(typeof flags.template === "string" ? { template: flags.template } : {}),
       ...(typeof flags.language === "string" ? { language: flags.language } : {}),
     };
-    const r = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/assets`, { method: "POST", body: JSON.stringify(body) });
+    const r = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/assets`, { method: "POST", body: JSON.stringify(body) });
     console.log(`\n  ${c.green("✓")} ${ws}/${r.path ?? b}  ${c.dim(`a new ${a.replace(/s$/, "")}${flags.agent ? ` for ${flags.agent}` : ""} · revision recorded`)}\n`);
     return 0;
   }
@@ -10025,7 +10055,7 @@ async function sourceCmd(positional, flags, layout) {
 
 /**
  * `foldrun source share <path> --to <ws>` — the dashboard's "Move to shared":
- * POST /v1/workspaces/<ws>/source/share, which moves it on the server in one
+ * POST /v1/projects/<ws>/source/share, which moves it on the server in one
  * call. A skill or folder tool (skills/x/SKILL.md, tools/x/tool.md, or the
  * folder) moves whole; a folder holding a file the library cannot hold (an
  * image, a binary) is refused and nothing moves. It asks the platform what
@@ -10036,7 +10066,7 @@ async function sourceCmd(positional, flags, layout) {
  */
 async function sourceShare(url, flags, ws, spec) {
   if (!spec) throw new Error("which file? `foldrun source share skills/house-style --to <workspace>` — a skill, tool, script, knowledge or memory file");
-  const route = `/v1/workspaces/${enc(ws)}/source/share`;
+  const route = `/v1/projects/${enc(ws)}/source/share`;
   const ask = (extra) => remoteCall(url, flags, route, { method: "POST", body: JSON.stringify({ path: spec, ...(flags.overwrite === true ? { overwrite: true } : {}), ...extra }) });
   let plan;
   try {
@@ -10125,7 +10155,7 @@ const digest = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(
 
 /** Every source file of one workspace on the platform, by path. */
 async function remoteWorkspaceFiles(url, flags, ws, isSourcePath) {
-  const { files } = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/source`);
+  const { files } = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/source`);
   const wanted = (files ?? []).filter(isSourcePath);
   // The API has no "every file with its text" read, so it is one request per
   // file — asked READ_WIDTH at a time rather than one after another (a
@@ -10134,7 +10164,7 @@ async function remoteWorkspaceFiles(url, flags, ws, isSourcePath) {
     const file = await remoteCall(
       url,
       flags,
-      `/v1/workspaces/${encodeURIComponent(ws)}/source?path=${encodeURIComponent(rel)}`,
+      `/v1/projects/${encodeURIComponent(ws)}/source?path=${encodeURIComponent(rel)}`,
     );
     return fileContent(file);
   });
@@ -10182,7 +10212,7 @@ async function remoteLibrary(url, flags, kinds) {
 
 /** The workspaces the platform holds, by name. */
 async function remoteWorkspaceNames(url, flags) {
-  const { workspaces } = await remoteCall(url, flags, "/v1/workspaces");
+  const { workspaces } = await remoteCall(url, flags, "/v1/projects");
   return (workspaces ?? []).map((w) => w.name).filter(Boolean).sort();
 }
 
@@ -10505,7 +10535,7 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
 
 /**
  * The runtimes a deployed workspace's agents need, and whether each is built
- * (GET /v1/workspaces/<ws>/runtimes). With waitSeconds, polls while any is
+ * (GET /v1/projects/<ws>/runtimes). With waitSeconds, polls while any is
  * still pending or building. A platform without the endpoint says nothing:
  * older installs simply build on first run, as they always did.
  */
@@ -10514,7 +10544,7 @@ async function reportRuntimes(url, workspace, flags, { waitSeconds = 0 } = {}) {
   let runtimes = [];
   for (;;) {
     try {
-      runtimes = (await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(workspace)}/runtimes`)).runtimes ?? [];
+      runtimes = (await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(workspace)}/runtimes`)).runtimes ?? [];
     } catch (err) {
       if (err instanceof HttpError && err.status === 404) return [];
       throw err;
@@ -10948,7 +10978,7 @@ async function workspacesUseCmd(name, flags) {
   assertName(name);
   const url = p.url;
   try {
-    await remoteCall(url, { ...flags, profile: p.name }, `/v1/workspaces/${encodeURIComponent(name)}`);
+    await remoteCall(url, { ...flags, profile: p.name }, `/v1/projects/${encodeURIComponent(name)}`);
   } catch (err) {
     if (err?.status === 404) throw new Error(`no project "${name}" on ${url} — \`foldrun workspaces new ${name} --platform\` makes it`);
     throw err;
@@ -10975,7 +11005,7 @@ async function workspacesCmd(positional, flags, layout) {
     if (!url) throw new Error("--platform needs a platform — pass --url, or `foldrun login` first");
     if (!name) throw new Error("which project? `foldrun workspaces new <name> --platform`");
     assertName(name);
-    const r = await remoteCall(url, flags, "/v1/workspaces", {
+    const r = await remoteCall(url, flags, "/v1/projects", {
       method: "POST",
       body: JSON.stringify(flags.starter === true ? { name, starter: true } : { name, template: true }),
     });
@@ -10998,7 +11028,7 @@ async function workspacesCmd(positional, flags, layout) {
       if (flags.yes !== true) {
         throw new Error(`this deletes ${name} and every run in it on ${url}, for everyone — add --yes if that is what you mean`);
       }
-      await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(name)}`, { method: "DELETE" });
+      await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(name)}`, { method: "DELETE" });
       console.log(`\n  ${c.green("✓")} deleted ${c.bold(name)} on ${url}\n`);
       return 0;
     }
@@ -11209,7 +11239,7 @@ function humanBytes(n) {
  * `foldrun storage ls --all` — every workspace's files, as the dashboard's
  * account Storage page: a block per workspace, those with files first and
  * the busiest first, then the names of the empty ones. The workspaces are
- * the ones this key may open (GET /v1/workspaces), each listed by its own
+ * the ones this key may open (GET /v1/projects), each listed by its own
  * storage route.
  */
 // ----------------------------------------------------------- files to text
@@ -11374,7 +11404,7 @@ async function storageTextCmd(url, ws, positional, flags) {
   const opts = extractOptions(flags);
   const seconds = explicitTimeout(flags) ?? Math.max(timeoutSeconds(flags), (opts.wait ?? 50) + 30);
   const token = await renewedToken(url, flags);
-  const apiPath = `/v1/workspaces/${enc(ws)}/storage/extract`;
+  const apiPath = `/v1/projects/${enc(ws)}/storage/extract`;
   const res = await remoteFetch(
     url,
     apiPath,
@@ -11393,12 +11423,12 @@ function secretMark(f) {
 }
 
 async function storageLsAll(url, prefix, flags) {
-  const { workspaces = [] } = await remoteCall(url, flags, "/v1/workspaces");
+  const { workspaces = [] } = await remoteCall(url, flags, "/v1/projects");
   const inPrefix = (f) => (prefix ? f.path === prefix || f.path.startsWith(prefix.replace(/\/*$/, "/")) : true);
   const desks = await Promise.all(
     workspaces.map(async (w) => {
       try {
-        const body = await remoteCall(url, flags, `/v1/workspaces/${enc(w.name)}/storage`);
+        const body = await remoteCall(url, flags, `/v1/projects/${enc(w.name)}/storage`);
         return { workspace: w.name, ...body, files: (body.files ?? []).filter(inPrefix) };
       } catch (err) {
         return { workspace: w.name, files: [], error: err instanceof Error ? err.message : String(err) };
@@ -11532,8 +11562,8 @@ async function storageCmd(positional, flags, layout) {
   // fall back to the directory's NAME, which from ~/Downloads asks the
   // platform for a workspace called "Downloads" and reports a 404 as though
   // the file were missing. --to is the answer from anywhere else.
-  // `storage text` also takes --workspace <name> — a name, not a folder.
-  const named = positional[0] === "text" && typeof flags.workspace === "string" && /^[^/\\.][^/\\]*$/.test(flags.workspace) ? flags.workspace : null;
+  // `storage text` also takes --project <name> — a name, not a folder.
+  const named = positional[0] === "text" && typeof flags.project === "string" && /^[^/\\.][^/\\]*$/.test(flags.project) ? flags.project : null;
   const ws = typeof flags.to === "string" ? flags.to : named ?? (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? (positional[0] === "rm" ? null : savedDefault(flags));
   if (!ws) throw new Error("which project? `foldrun storage ls --to <workspace>` — or run it inside one");
   const verb = positional[0] ?? "ls";
@@ -11542,7 +11572,7 @@ async function storageCmd(positional, flags, layout) {
   if (verb === "files") return storageFilesCmd(url, ws, positional, flags);
 
   if (verb === "ls") {
-    const body = await remoteCall(url, flags, `/v1/workspaces/${ws}/storage`);
+    const body = await remoteCall(url, flags, `/v1/projects/${ws}/storage`);
     const prefix = positional[1];
     const files = (body.files ?? []).filter((f) => (prefix ? f.path === prefix || f.path.startsWith(prefix.replace(/\/*$/, "/")) : true));
     if (!files.length) {
@@ -11583,7 +11613,7 @@ async function storageCmd(positional, flags, layout) {
     if (flags.forever === true && flags.ttl !== undefined) throw new Error("--forever or --ttl <days>, not both");
     const ttlDays = flags.forever === true ? null : flags.ttl !== undefined ? Number(flags.ttl) : undefined;
     if (ttlDays !== undefined && ttlDays !== null && !(Number.isFinite(ttlDays) && ttlDays > 0)) throw new Error("--ttl is a number of days, more than zero");
-    const body = await remoteCall(url, flags, `/v1/workspaces/${ws}/shares`, {
+    const body = await remoteCall(url, flags, `/v1/projects/${ws}/shares`, {
       method: "POST",
       body: JSON.stringify({ path: rel.startsWith("storage/") ? rel : `storage/${rel}`, ...(ttlDays !== undefined ? { ttlDays } : {}) }),
     });
@@ -11592,7 +11622,7 @@ async function storageCmd(positional, flags, layout) {
     return 0;
   }
   if (verb === "shares") {
-    const { shares = [] } = await remoteCall(url, flags, `/v1/workspaces/${ws}/shares`);
+    const { shares = [] } = await remoteCall(url, flags, `/v1/projects/${ws}/shares`);
     const now = Date.now();
     const live = (x) => !x.revokedAt && (!x.expiresAt || Date.parse(x.expiresAt) > now);
     const rows = flags.all === true ? shares : shares.filter(live);
@@ -11616,7 +11646,7 @@ async function storageCmd(positional, flags, layout) {
     const token = positional[1];
     if (!token) throw new Error("`foldrun storage unshare <token|id>` — `foldrun storage shares` lists them (an id, sh_…, where the token is not yours to see)");
     if (!(await sureToDelete(flags, "storage unshare", `share link ${token} (anyone holding it gets 404)`))) return 1;
-    const { revoked } = await remoteCall(url, flags, `/v1/workspaces/${ws}/shares?${token.startsWith("sh_") ? "id" : "token"}=${encodeURIComponent(token)}`, { method: "DELETE" });
+    const { revoked } = await remoteCall(url, flags, `/v1/projects/${ws}/shares?${token.startsWith("sh_") ? "id" : "token"}=${encodeURIComponent(token)}`, { method: "DELETE" });
     if (!revoked) {
       console.log(`\n  ${c.dim(`nothing revoked — ${token} is not a live link of this account's`)}\n`);
       return 1;
@@ -11682,7 +11712,7 @@ async function storageCmd(positional, flags, layout) {
     const rel = positional[1];
     if (!rel) throw new Error("`foldrun storage rm <path>` — `foldrun storage ls` names them");
     if (!(await sureToDelete(flags, "storage rm", `${ws}/storage/${rel}`))) return 1;
-    await remoteCall(url, flags, `/v1/workspaces/${ws}/storage?path=${encodeURIComponent(rel)}`, { method: "DELETE" });
+    await remoteCall(url, flags, `/v1/projects/${ws}/storage?path=${encodeURIComponent(rel)}`, { method: "DELETE" });
     console.log(`\n  ${c.green("✓")} ${ws}/storage/${rel} removed\n`);
     return 0;
   }
@@ -11697,7 +11727,7 @@ async function storageCmd(positional, flags, layout) {
   // --preview: the platform reads the file (a PDF, a sheet, a deck, a zip)
   // and answers what is in it as data — the storage browser's preview.
   if (verb === "cat" && flags.preview === true) {
-    printPreview(await remoteCall(url, flags, `/v1/workspaces/${ws}/storage/preview?path=${encodeURIComponent(rel)}`), rel);
+    printPreview(await remoteCall(url, flags, `/v1/projects/${ws}/storage/preview?path=${encodeURIComponent(rel)}`), rel);
     return 0;
   }
 
@@ -11706,7 +11736,7 @@ async function storageCmd(positional, flags, layout) {
   // follows redirects — not remoteCall, which parses JSON and would make a
   // markdown file look like a broken platform.
   const token = await renewedToken(url, flags);
-  const res = await remoteFetch(url, `/v1/workspaces/${ws}/storage/download?path=${encodeURIComponent(rel)}`, {}, { token });
+  const res = await remoteFetch(url, `/v1/projects/${ws}/storage/download?path=${encodeURIComponent(rel)}`, {}, { token });
   if (!res.ok) {
     const said = await res.text();
     let why = said.slice(0, 200);
@@ -11758,7 +11788,7 @@ async function rerunCmd(runId, flags, layout) {
     throw new Error("where from? --from <step> (as the flow numbers them) or --agent <name> (the first step that agent runs)");
   }
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const body = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/rerun`, {
+  const body = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/rerun`, {
     method: "POST",
     // --instruction: what that step is told this once (FOL-72 step 6).
     body: JSON.stringify({ ...(agent ? { agent } : { step: from }), ...(typeof flags.instruction === "string" ? { instruction: flags.instruction } : {}) }),
@@ -11867,7 +11897,7 @@ async function triggersCmd(flags, layout) {
   const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   if (!ws) throw new Error("which project? `foldrun triggers --to <workspace>` — or run it inside one");
   const days = Number(flags.since) > 0 ? Math.floor(Number(flags.since)) : 7;
-  const body = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/triggers?days=${days}`);
+  const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/triggers?days=${days}`);
   const rows = body.flows ?? [];
   if (flags.json === true) {
     console.log(JSON.stringify(body, null, 2));
@@ -12989,7 +13019,7 @@ async function answerCmd(positional, flags) {
     text = q.options[n - 1];
   }
   if (!text) throw new Error(`what is the answer? \`foldrun answer ${runId} "…"\`${q.options?.length ? " or --option <n>" : ""}`);
-  const res = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(q.workspace)}/runs/${encodeURIComponent(runId)}/answer`, {
+  const res = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(q.workspace)}/runs/${encodeURIComponent(runId)}/answer`, {
     method: "POST",
     body: JSON.stringify({ question: q.id, answer: text }),
   });
@@ -13017,7 +13047,7 @@ async function messageCmd(positional, flags, layout) {
     step = Number(flags.at) - 1;
   }
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const sent = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/runs/${encodeURIComponent(runId)}/message`, {
+  const sent = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/runs/${encodeURIComponent(runId)}/message`, {
     method: "POST",
     body: JSON.stringify(step === undefined ? { text } : { text, step }),
   });
@@ -13119,14 +13149,14 @@ async function sessionsCmd(positional, flags, layout) {
   const team = typeof pf.token === "string" || env("FOLDRUN_TOKEN") ? undefined : chosenProfile(pf)?.account;
   if (verb === "share") return shareCmd(positional.slice(1), pf, { ...sharedDeps, ws, team });
   if (verb === "shared") return sharedCmd(positional.slice(1), pf, { ...sharedDeps, ws, team });
-  const base = (ctx) => `/v1/workspaces/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
+  const base = (ctx) => `/v1/projects/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
   // Sessions of this project kept on this computer: the platform's list does not hold a laptop-only one (FOL-526/529).
   const mine = () => listedConversations().filter((x) => x.ws === ws);
   // An id, the start of one, or the name a session was given (FOL-529).
   const resolve = async (/** @type {string | undefined} */ ref) => {
     let ids = [];
     try {
-      const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions?limit=200`);
+      const got = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/sessions?limit=200`);
       ids = (Array.isArray(got?.sessions) ? got.sessions : []).map((/** @type {any} */ x) => String(x?.context ?? "")).filter(Boolean);
     } catch {
       /* the platform's list is a help here, not a requirement */
@@ -13274,7 +13304,7 @@ async function sessionsCmd(positional, flags, layout) {
   if (verb) throw new Error('`foldrun sessions` lists the project\'s conversations; `foldrun sessions send <conversation> "…"`, `foldrun sessions messages <conversation> [--waiting | --sent | --with <other>]`, `foldrun sessions search <words>`, `foldrun sessions share <email>`, `foldrun sessions join <account>/<project>`, `foldrun sessions shared [all|send|watch|pull|publish|stop]`');
   // No verb: the project's conversations, the most recently used first (FOL-236).
   const limit = typeof flags.limit === "string" && /^\d+$/.test(flags.limit) ? `?limit=${flags.limit}` : "";
-  const got = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/sessions${limit}`);
+  const got = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/sessions${limit}`);
   const list = Array.isArray(got?.sessions) ? got.sessions : [];
   // A session worked on this computer alone is not on the platform: listed here, marked, never hidden (FOL-526/527).
   const onPlatform = new Set(list.map((/** @type {any} */ x) => String(x?.context ?? "")));
@@ -13529,7 +13559,7 @@ function readSourceAt(s, file) {
   const held = s.turnSources.get(key);
   if (held && Date.now() - held.at < 10_000) return held.read;
   const at = Date.now();
-  const read = remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/source?path=${encodeURIComponent(file)}`).then(
+  const read = remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/source?path=${encodeURIComponent(file)}`).then(
     (got) => ({ content: typeof got?.content === "string" ? got.content : null, at }),
     (err) => {
       if (err instanceof HttpError && err.status === 404) return { content: null, at };
@@ -14393,7 +14423,7 @@ async function workspaceOfRun(url, flags, layout, runId) {
 
   const found = await pool(order, 8, async (ws) => {
     try {
-      await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}`);
+      await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}`);
       return ws;
     } catch (err) {
       if (err instanceof HttpError && err.status === 404) return null;
@@ -14472,7 +14502,7 @@ async function assertPlatformHoldsBudget(url, flags) {
   } catch {
     doc = null;
   }
-  const start = doc?.paths?.["/v1/workspaces/{workspace}/flows/{flow}/run"]?.post;
+  const start = doc?.paths?.["/v1/projects/{workspace}/flows/{flow}/run"]?.post;
   const props = start?.requestBody?.content?.["application/json"]?.schema?.properties;
   if (!props || !("budget" in props)) {
     throw new Error(`${new URL(url).host} does not hold a run's own budget yet (its API lists no budget on a flow start) — nothing was started. Run it without --budget, or set budget: in the flow`);
@@ -14512,7 +14542,7 @@ async function assertHeldAnswer(url, flags, ws, body, allowedHosts) {
   if (Array.isArray(body.allowedHosts) && norm(body.allowedHosts) === norm(allowedHosts)) return;
   let stopped = false;
   try {
-    await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${encodeURIComponent(body.runId)}/stop`, { method: "POST" });
+    await remoteCall(url, flags, `/v1/projects/${ws}/runs/${encodeURIComponent(body.runId)}/stop`, { method: "POST" });
     stopped = true;
   } catch {
     stopped = false;
@@ -14962,11 +14992,11 @@ async function inboxCmd(positional, flags) {
     if (!action) throw new Error(`\`foldrun inbox\` lists what waits on you; its verbs are read, unread, dismiss and restore — not ${verb}`);
     // `inbox read --all`: the inbox's "Mark all read" — every unread item in
     // the view (--team, --started, --mine narrow it to a tab; --kind,
-    // --workspace as for the list), in calls of 200, the route's most.
+    // --project as for the list), in calls of 200, the route's most.
     if (action === "read" && !ids.length && flags.all === true) {
       const q = new URLSearchParams({ bucket: flags.team === true ? "team" : flags.started === true ? "started" : flags.mine === true ? "mine" : "all" });
       if (typeof flags.kind === "string") q.set("kind", flags.kind);
-      if (typeof flags.workspace === "string") q.set("workspace", flags.workspace);
+      if (typeof flags.project === "string") q.set("workspace", flags.project);
       const view = await remoteCall(url, flags, `/v1/me/inbox?${q}`);
       const unread = (view.items ?? []).filter((i) => !i.read).map((i) => i.id);
       for (let i = 0; i < unread.length; i += 200) {
@@ -14987,7 +15017,7 @@ async function inboxCmd(positional, flags) {
   else if (flags.mine === true) q.set("bucket", "mine");
   if (flags.dismissed === true) q.set("dismissed", "1");
   if (typeof flags.kind === "string") q.set("kind", flags.kind);
-  if (typeof flags.workspace === "string") q.set("workspace", flags.workspace);
+  if (typeof flags.project === "string") q.set("workspace", flags.project);
   const view = await remoteCall(url, flags, `/v1/me/inbox${q.size ? `?${q}` : ""}`);
   const items = (view.items ?? []).filter((i) => (flags.unread === true ? !i.read : true));
   if (flags.json) {
@@ -15117,7 +15147,7 @@ async function approvalsCmd(flags) {
     const ids = [...new Set(waiting.filter((a) => a.workspace === ws).map((a) => a.runId))];
     await pool(ids, 6, async (id) => {
       try {
-        runs.set(`${ws}/${id}`, await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${id}`));
+        runs.set(`${ws}/${id}`, await remoteCall(url, flags, `/v1/projects/${ws}/runs/${id}`));
       } catch {
         /* the index already told us enough to name it */
       }
@@ -15182,7 +15212,7 @@ async function decideLiveApproval(url, flags, decision, ws, runId, gate) {
       return 1;
     }
   }
-  await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
+  await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/approve`, {
     method: "POST",
     body: JSON.stringify({ decision, gate, ...(note && decision === "reject" ? { reason: note } : {}) }),
   });
@@ -15215,7 +15245,7 @@ async function decideCmd(decision, runId, flags, layout) {
   const stepGate = typeof flags.gate === "string" && /^sg-[0-9a-f]{16}$/.test(flags.gate) ? flags.gate : null;
   if (typeof flags.gate === "string" && !stepGate) return decideLiveApproval(url, flags, decision, ws, runId, flags.gate);
   if (flags.gate !== undefined && !stepGate) throw new Error("--gate needs the id `foldrun approvals` shows — `foldrun approve <run-id> --gate <id>`");
-  const run = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}`);
+  const run = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}`);
   // --payload releases a `wait: event` step as its event URL would, so those
   // are the steps it chooses from; every other decision is a person's gate.
   const payload = flags.payload === undefined ? undefined : eventPayload(flags.payload);
@@ -15274,7 +15304,7 @@ async function decideCmd(decision, runId, flags, layout) {
       console.log(`\n  ${c.dim("nothing answered")}\n`);
       return 1;
     }
-    const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
+    const answer = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/approve`, {
       method: "POST",
       body: JSON.stringify({ decision, gate: gate.id, ...(raise !== undefined ? { raise } : {}), ...(note && decision === "reject" ? { reason: note } : {}) }),
     });
@@ -15311,7 +15341,7 @@ async function decideCmd(decision, runId, flags, layout) {
     // One call per step, each naming it: a reject with no step refuses every
     // step that waits, a person's gate included. The dashboard's reason.
     for (const { index } of chosen) {
-      const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
+      const answer = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/approve`, {
         method: "POST",
         body: JSON.stringify({ decision, step: index, reason: note ?? "rejected while waiting for its event", ...(note ? { note } : {}) }),
       });
@@ -15326,7 +15356,7 @@ async function decideCmd(decision, runId, flags, layout) {
     const missed = [];
     for (const { index } of chosen) {
       try {
-        const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
+        const answer = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/approve`, {
           method: "POST",
           body: JSON.stringify({ decision, ...gateOf(chosen.find((x) => x.index === index)?.step, index), ...(note ? { note, ...(decision === "reject" ? { reason: note } : {}) } : {}) }),
         });
@@ -15356,7 +15386,7 @@ async function decideCmd(decision, runId, flags, layout) {
       ...(only !== null ? gateOf(payload === undefined ? chosen[0]?.step : undefined, only) : payload === undefined && chosen.length === 1 ? gateOf(chosen[0].step, chosen[0].index) : {}),
       ...(payload === undefined ? {} : { payload }),
     };
-    const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/approve`, {
+    const answer = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/approve`, {
       method: "POST",
       body: JSON.stringify(body),
     });
@@ -15404,7 +15434,7 @@ async function stopCmd(runId, flags, layout) {
   const url = platformFor(flags, "stop");
   if (!runId) throw new Error("which run? `foldrun stop <run-id>` — `foldrun runs --status running` lists them");
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const run = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}`);
+  const run = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}`);
 
   if (run.status === "completed" || run.status === "failed") {
     // Not an error worth a stack: the thing you wanted — it is not running —
@@ -15429,7 +15459,7 @@ async function stopCmd(runId, flags, layout) {
     return 1;
   }
 
-  const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/stop`, { method: "POST" });
+  const answer = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/stop`, { method: "POST" });
   console.log(
     `\n  ${c.green("✓")} stopped ${runId} in ${ws}${answer.status ? ` — now ${answer.status}` : ""}` +
       `\n  ${c.dim(`foldrun report ${runId} --to ${ws} for what it got through first`)}\n`,
@@ -15454,7 +15484,7 @@ async function stopCmd(runId, flags, layout) {
  * through the platform — what `storage put` and `--input ./file` both do.
  */
 async function uploadToStorage(url, token, ws, rel, bytes) {
-  const base = `/v1/workspaces/${encodeURIComponent(ws)}/storage`;
+  const base = `/v1/projects/${encodeURIComponent(ws)}/storage`;
   const said = async (res) => {
     const text = await res.text();
     try { return JSON.parse(text).error ?? text.slice(0, 200); } catch { return text.slice(0, 200); }
@@ -15626,7 +15656,7 @@ async function runsCmd(flags, layout) {
         const forApi = new URLSearchParams([...search].filter(([k]) => ["tool", "tool_error", "agent", "model", "min_tokens", "min_secs", "context", "customer", "request"].includes(k)));
         forApi.set("limit", String(perWorkspace));
         if (cursor) forApi.set("before", cursor);
-        const answer = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs?${forApi}`);
+        const answer = await remoteCall(url, flags, `/v1/projects/${ws}/runs?${forApi}`);
         // A platform from before paging answers no `next` and ignores before=.
         // Looking up a request id, only a real list is an answer: an HTML error page read as {} is not "no run".
         if (search.has("request") && !Array.isArray(answer?.runs)) throw new Error("the platform's answer was not a list of runs");
@@ -15763,7 +15793,7 @@ async function runsCursorOf(url, flags, layout, before) {
   const v = before.trim();
   if (v.includes("~") || /^\d{4}-\d{2}-\d{2}/.test(v)) return v;
   const ws = await workspaceOfRun(url, flags, layout, v);
-  const run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(v)}`);
+  const run = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(v)}`);
   if (typeof run.startedAt !== "string") throw new Error(`run ${v} has no start time to page from`);
   return runCursor({ startedAt: run.startedAt, id: v });
 }
@@ -15935,7 +15965,7 @@ async function reportCallCmd(runId, callId, flags, layout) {
   const url = platformFor(flags, "report");
   if (!runId || !callId) throw new Error("`foldrun report <run-id> call <call-id>` — `foldrun report <run-id> --calls` lists the recorded calls");
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const { call } = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/calls/${encodeURIComponent(callId)}`);
+  const { call } = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/calls/${encodeURIComponent(callId)}`);
   if (flags.json === true) return console.log(JSON.stringify(call, null, 2)), 0;
   // The title, as every screen says it; the recorded name stays beside the id (it is what a hook or a search matches).
   console.log(`\n  ${c.bold(eventTitle(call.tool, call.input, call.display))}  ${c.dim(`${call.id} · recorded as ${call.tool}`)}`);
@@ -15952,7 +15982,7 @@ async function reportCallCmd(runId, callId, flags, layout) {
 /** `foldrun report <run-id> --tree` — the run as one tree, run → step →
  *  model call → tool call, from GET …/runs/<id>/trace (FOL-72 step 5). */
 async function reportTreeCmd(url, flags, ws, runId) {
-  const { tree, failure = [] } = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/trace`);
+  const { tree, failure = [] } = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/trace`);
   if (flags.json === true) return console.log(JSON.stringify({ tree, failure }, null, 2)), 0;
   // The deepest span on the way to the failure is the one to point at.
   const culprit = failure.length ? failure[failure.length - 1] : null;
@@ -15983,7 +16013,7 @@ async function reportTreeCmd(url, flags, ws, runId) {
  *  last good run (or the one named), from GET …/compare (FOL-72 step 6). */
 async function reportCompareCmd(url, flags, ws, runId) {
   const other = typeof flags.compare === "string" ? flags.compare : null;
-  const { comparison: cmp, chosen } = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}/compare${other ? `?with=${encodeURIComponent(other)}` : ""}`);
+  const { comparison: cmp, chosen } = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}/compare${other ? `?with=${encodeURIComponent(other)}` : ""}`);
   if (flags.json === true) return console.log(JSON.stringify({ comparison: cmp, chosen }, null, 2)), 0;
   console.log(`\n  ${c.bold(runId)} ${c.dim(`(${cmp.run.status})`)} beside ${c.bold(cmp.base.id)} ${c.dim(`(${chosen}, ${cmp.base.status})`)}`);
   const files = !cmp.revisionChanged
@@ -16036,7 +16066,7 @@ async function reportCmd(runId, flags, layout) {
   const ws = await workspaceOfRun(url, flags, layout, runId);
   if (flags.tree === true) return reportTreeCmd(url, flags, ws, runId);
   if (flags.compare !== undefined) return reportCompareCmd(url, flags, ws, runId);
-  const run = await remoteCall(url, flags, `/v1/workspaces/${ws}/runs/${runId}`);
+  const run = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}`);
 
   if (flags.json === true) {
     console.log(JSON.stringify(run, null, 2));
@@ -16286,7 +16316,7 @@ async function toolTestCmd(positional, flags, layout) {
     r = await remoteCall(
       url,
       flags,
-      `/v1/workspaces/${encodeURIComponent(ws)}/tools/${encodeURIComponent(name)}/test`,
+      `/v1/projects/${encodeURIComponent(ws)}/tools/${encodeURIComponent(name)}/test`,
       {
         method: "POST",
         // `path:` is the http transport's probe path, appended to `base:`;
@@ -16374,14 +16404,14 @@ async function agentRunCmd(positional, flags, layout) {
   // agent can think for many minutes.
   const WAIT_PIECE_S = 25;
   const wait = flags.wait === true ? `?wait=true&timeout=${WAIT_PIECE_S}` : "";
-  const base = `/v1/workspaces/${encodeURIComponent(ws)}/agents/${encodeURIComponent(name)}`;
+  const base = `/v1/projects/${encodeURIComponent(ws)}/agents/${encodeURIComponent(name)}`;
   if (flags.context !== undefined && typeof flags.context !== "string") throw new Error("which conversation? `--context <id>`");
   const files = await runInputs(url, flags, ws);
   // --snapshot [dir|id]: a folder for the agent to work on (Part B3). It
   // finds it in snapshot/; the patch of what it changed is on the run when
   // it ends (`foldrun report <run-id> patch`).
   const snapshot = flags.snapshot === undefined ? null : await snapshotFor(url, flags, ws, flags.snapshot);
-  if (allowedHosts !== undefined) await assertPlatformTakesAllowedHosts(url, flags, "/v1/workspaces/{workspace}/agents/{agent}/run");
+  if (allowedHosts !== undefined) await assertPlatformTakesAllowedHosts(url, flags, "/v1/projects/{workspace}/agents/{agent}/run");
 
   // A waited run that FAILS is the answer to the question, not a fault in
   // the call: 200 with its status since FOL-106, 500 with the same record
@@ -16423,7 +16453,7 @@ async function agentRunCmd(positional, flags, layout) {
   }
 
   while (body?.timedOut === true) {
-    body = await waited(() => remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/runs/${runId}${wait}`));
+    body = await waited(() => remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/runs/${runId}${wait}`));
   }
   // The same report `foldrun report` prints, from the same code — a summary
   // written twice is a summary that disagrees with itself by Friday.
@@ -16441,7 +16471,7 @@ async function checkOnline(url, flags, ws) {
   const answer = await remoteCall(
     url,
     flags,
-    `/v1/workspaces/${enc(ws)}/check?online=1&rule=supply-chain/known-vulnerability,content/mcp-tool-text`,
+    `/v1/projects/${enc(ws)}/check?online=1&rule=supply-chain/known-vulnerability,content/mcp-tool-text`,
     {},
     { seconds: Math.max(timeoutSeconds(flags), 120) },
   );
@@ -16512,7 +16542,7 @@ async function checkRemote(flags, layout) {
     // asked for matches nothing: only the rescan is wanted from it.
     if (flags.online !== true && checkOptions(flags).format === "text") {
       try {
-        const r = await remoteCall(url, { ...flags, quiet: true }, `/v1/workspaces/${enc(ws)}/check?rule=rescan-only`, {}, { seconds: 15 });
+        const r = await remoteCall(url, { ...flags, quiet: true }, `/v1/projects/${enc(ws)}/check?rule=rescan-only`, {}, { seconds: 15 });
         if (r?.rescan?.checkedAt) say(`  ${c.dim(`the daily rescan last ran ${r.rescan.checkedAt} — new security findings go to notify:`)}`);
       } catch {}
     }
@@ -16780,14 +16810,14 @@ async function hooksHere(flags, layout) {
 }
 
 /** `hook ls --to <ws>`: the DEPLOYED workspace's hooks and what they did
- *  lately — GET /v1/workspaces/<ws>/hooks, the dashboard's Hooks panel. */
+ *  lately — GET /v1/projects/<ws>/hooks, the dashboard's Hooks panel. */
 async function hookLsRemote(flags) {
   const url = platformFor(flags, "hook ls");
   const ws = String(flags.to);
   const q = new URLSearchParams();
   if (flags.all === true) q.set("all", "1");
   if (flags.runs !== undefined) q.set("runs", String(flags.runs));
-  const r = /** @type {{ hooks: any[], recent: any[] }} */ (await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(ws)}/hooks${q.size ? `?${q}` : ""}`));
+  const r = /** @type {{ hooks: any[], recent: any[] }} */ (await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/hooks${q.size ? `?${q}` : ""}`));
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
@@ -17050,7 +17080,7 @@ async function hookTestCmd(positional, flags, layout) {
     const r = /** @type {any} */ (await remoteCall(
       url,
       flags,
-      `/v1/workspaces/${enc(ws)}/hooks/${enc(name)}/test`,
+      `/v1/projects/${enc(ws)}/hooks/${enc(name)}/test`,
       { method: "POST", body: JSON.stringify({ event }) },
     ));
     const a = r?.answer ?? r ?? {};
@@ -17153,7 +17183,7 @@ function localSourceFiles(dir, isSourcePath) {
 }
 
 /** The local workspace a flow or agent edit is about: the one this terminal
- *  stands in, the one --workspace names, the only one, or — in an account
+ *  stands in, the one --project names, the only one, or — in an account
  *  with several — the one that has a flow of that name. */
 function localDeskDir(layout, flowName) {
   if (layout.workspaceDir && layout.kind !== "empty") return layout.workspaceDir;
@@ -17164,7 +17194,7 @@ function localDeskDir(layout, flowName) {
       const hits = layout.workspaces.filter((ws) => fs.existsSync(path.join(layout.workspacesDir, ws, "flows", `${flowName}.md`)));
       if (hits.length === 1) return path.join(layout.workspacesDir, hits[0]);
     }
-    throw new Error(`which project? --workspace <name> — this account has ${layout.workspaces.join(", ") || "none"} (--to <workspace> edits the deployed copy instead)`);
+    throw new Error(`which project? --project <name> — this account has ${layout.workspaces.join(", ") || "none"} (--to <workspace> edits the deployed copy instead)`);
   }
   throw new Error("this is not a project — `foldrun init <dir>` makes one, or cd into an existing one (--to <workspace> reaches a deployed one)");
 }
@@ -17179,10 +17209,10 @@ async function openDesk(flags, layout, what, flowName) {
   if (namesPlatform(flags)) {
     const url = platformFor(flags, what);
     const ws = platformWorkspace(flags, layout, what);
-    const { files = [] } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`);
+    const { files = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`);
     const wanted = files.filter(isSourcePath);
     const contents = await pool(wanted, 8, async (rel) => {
-      const file = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(rel)}`);
+      const file = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=${enc(rel)}`);
       return [rel, fileContent(file)];
     });
     return { platform: true, url, ws, label: `${ws} on ${url}`, files: new Map(contents) };
@@ -17570,7 +17600,7 @@ async function flowAddCmd(positional, flags, layout) {
     return 0;
   }
   if (desk.platform) {
-    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ edit, expect: textSha(raw) }) });
+    await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ edit, expect: textSha(raw) }) });
     console.log(`${added.length ? "\n" : ""}  ${c.green("✓")} ${rel} ${c.dim(`in ${desk.ws} — a revision on the platform, as the canvas writes it`)}\n`);
   } else {
     writeIfUnchanged(desk, rel, raw, next);
@@ -17620,7 +17650,7 @@ async function flowDupStepCmd(positional, flags, layout) {
     return 0;
   }
   if (desk.platform) {
-    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ edit: { op: "duplicate", step: i }, expect: textSha(raw) }) });
+    await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ edit: { op: "duplicate", step: i }, expect: textSha(raw) }) });
     console.log(`${added.length ? "\n" : ""}  ${c.green("✓")} ${rel} ${c.dim(`in ${desk.ws} — a revision on the platform, as the canvas writes it`)}\n`);
   } else {
     writeIfUnchanged(desk, rel, raw, next);
@@ -17683,7 +17713,7 @@ async function flowRmStepCmd(positional, flags, layout) {
   }
   if (desk.platform) {
     const change = picked.length === 1 ? { edit: { op: "remove", step: i } } : { edits: picked.map((step) => ({ op: "remove", step })) };
-    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ ...change, expect: textSha(raw) }) });
+    await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ ...change, expect: textSha(raw) }) });
     console.log(`  ${c.green("✓")} ${rel} ${c.dim(`in ${desk.ws} — a revision on the platform, as the canvas writes it`)}\n`);
   } else {
     writeIfUnchanged(desk, rel, raw, next);
@@ -17734,9 +17764,9 @@ const NOT_IMPORTED = /^(memory|outputs|state|workspace|\.claude)(\/|$)|^\.claude
  * `foldrun agent import <workspace>/<agent> [--as <name>]` — bring an agent
  * you already have in another workspace into this one: its agent.md and its
  * own skills/, scripts/, knowledge/ — never its memory. With `--to <ws>` it
- * is the platform's POST /v1/workspaces/<ws>/agents/import; without, it
+ * is the platform's POST /v1/projects/<ws>/agents/import; without, it
  * copies between workspaces of this account folder, into the one you stand
- * in (or `--workspace <name>`).
+ * in (or `--project <name>`).
  */
 async function agentImportCmd(positional, flags, layout) {
   // --list: what could be imported into a deployed workspace — every other
@@ -17744,7 +17774,7 @@ async function agentImportCmd(positional, flags, layout) {
   if (flags.list === true) {
     const url = platformFor(flags, "agent import --list");
     const ws = platformWorkspace(flags, layout, "agent import --list");
-    const { workspaces = [] } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/agents/import`);
+    const { workspaces = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/import`);
     if (flags.json === true) {
       console.log(JSON.stringify(workspaces, null, 2));
       return 0;
@@ -17769,7 +17799,7 @@ async function agentImportCmd(positional, flags, layout) {
 
   if (typeof flags.to === "string") {
     const url = platformFor(flags, "agent import");
-    const body = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(flags.to)}/agents/import`, {
+    const body = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(flags.to)}/agents/import`, {
       method: "POST",
       body: JSON.stringify({ from, agent, ...(as ? { as } : {}) }),
     });
@@ -17790,12 +17820,12 @@ async function agentImportCmd(positional, flags, layout) {
     throw new Error(`no agent "${agent}" in ${from} — ${layout.workspaces.includes(from) ? "" : `this account has ${layout.workspaces.join(", ") || "no projects"}`}`.replace(/ — $/, ""));
   }
   const target =
-    typeof flags.workspace === "string"
-      ? path.join(layout.workspacesDir, flags.workspace)
+    typeof flags.project === "string"
+      ? path.join(layout.workspacesDir, flags.project)
       : layout.workspaceDir && layout.kind !== "empty"
         ? layout.workspaceDir
         : null;
-  if (!target || !fs.existsSync(target)) throw new Error("into which project? cd into it, or --workspace <name>");
+  if (!target || !fs.existsSync(target)) throw new Error("into which project? cd into it, or --project <name>");
   if (path.resolve(target) === path.resolve(path.join(layout.workspacesDir, from)) && name === agent) {
     throw new Error(`${agent} is already in ${from} — give the copy another name with --as`);
   }
@@ -17925,7 +17955,7 @@ async function agentRemoteCmd(name, add, flags, layout) {
   }
   if (desk.platform) {
     const body = add ? { remote: { action: "add", ...entry } } : { remote: { action: "remove", name: remote } };
-    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify(body) });
+    await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify(body) });
   } else {
     assertUnchanged(desk, rel, raw);
     writeIfUnchanged(desk, rel, raw, next);
@@ -17978,7 +18008,7 @@ async function agentModelCmd(name, flags, layout) {
     return 0;
   }
   if (desk.platform) {
-    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify({ set: { key: "model", value: model } }) });
+    await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify({ set: { key: "model", value: model } }) });
   } else {
     writeIfUnchanged(desk, rel, raw, next);
   }
@@ -18095,7 +18125,7 @@ async function agentLinkCmd(positional, flags, layout) {
   for (const e of edits) {
     if (desk.platform) {
       for (const body of e.bodies) {
-        await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/agents/${enc(e.agent)}`, { method: "PATCH", body: JSON.stringify(body) });
+        await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/agents/${enc(e.agent)}`, { method: "PATCH", body: JSON.stringify(body) });
       }
     } else {
       writeIfUnchanged(desk, e.rel, e.before, e.after);
@@ -18233,7 +18263,7 @@ async function agentNetworkCmd(positional, flags, layout) {
     return 0;
   }
   if (desk.platform) {
-    await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify({ network: setting }) });
+    await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/agents/${enc(name)}`, { method: "PATCH", body: JSON.stringify({ network: setting }) });
   } else {
     assertUnchanged(desk, rel, raw);
     writeIfUnchanged(desk, rel, raw, next);
@@ -18384,7 +18414,7 @@ async function flowHookCmd(positional, flags, layout) {
   if (!flow) throw new Error("which flow? `foldrun flow hook <flow> --to <workspace>`");
   const url = platformFor(flags, "flow hook");
   const ws = platformWorkspace(flags, layout, `flow hook ${flow}`);
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/hooks/${enc(flow)}`);
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/hooks/${enc(flow)}`);
   const full = r.url ?? new URL(r.path, url).toString();
   if (flags.json) {
     console.log(JSON.stringify({ flow, url: full, path: r.path, headerPath: r.headerPath, token: r.token }));
@@ -18409,7 +18439,7 @@ async function rotateHookCmd(positional, flags, layout) {
     console.log(`\n  ${c.dim("nothing rotated")}\n`);
     return 1;
   }
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/hooks/${enc(flow)}/rotate`, { method: "POST" });
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/hooks/${enc(flow)}/rotate`, { method: "POST" });
   console.log(`\n  ${c.green("✓")} ${c.bold(new URL(r.path, url).toString())}`);
   console.log(`  ${c.dim("the new URL — a credential; give it to whatever posts to this flow")}\n`);
   return 0;
@@ -18446,7 +18476,7 @@ function printEvalResult(result) {
  * POST with the result itself (older ones) is read as before.
  */
 async function remoteEvalRun(url, flags, ws, name) {
-  const path = `/v1/workspaces/${enc(ws)}/evals/${enc(name)}/run`;
+  const path = `/v1/projects/${enc(ws)}/evals/${enc(name)}/run`;
   const started = await remoteCall(url, flags, path, { method: "POST", body: JSON.stringify({ async: true }) }, { seconds: explicitTimeout(flags) ?? 900 });
   if (!started?.started) return started;
   console.log(`  ${c.dim(`run ${started.runId}`)}`);
@@ -18483,7 +18513,7 @@ async function remoteEvalsCmd(name, flags, layout) {
     if (typeof flags.run !== "string" || !flags.run.trim()) throw new Error("--run takes the run id the eval printed — `foldrun eval <name> --to <ws> --run <id>`");
     if (!name) throw new Error("--run reads one eval's run — name it: `foldrun eval <name> --to <ws> --run <id>`");
   }
-  const { evals = [] } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals`);
+  const { evals = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals`);
   const named = evals.filter((e) => !name || e.name === name);
   if (!named.length) {
     throw new Error(name ? `no eval "${name}" in ${ws} — it has ${evals.map((e) => e.name).join(", ") || "none"}` : `no evals in ${ws} on ${url}`);
@@ -18499,7 +18529,7 @@ async function remoteEvalsCmd(name, flags, layout) {
     console.log(`\n  ${c.bold(info.name)} ${c.dim(`${info.cases?.length ?? "?"} cases · ${ws}`)}`);
     // --run <id>: that run's verdict, run nothing (GET …/run?run=).
     if (typeof flags.run === "string") {
-      const view = await remoteEvalRunView(url, flags, `/v1/workspaces/${enc(ws)}/evals/${enc(info.name)}/run`, flags.run);
+      const view = await remoteEvalRunView(url, flags, `/v1/projects/${enc(ws)}/evals/${enc(info.name)}/run`, flags.run);
       if (view.state === "running") {
         console.log(`  ${c.dim(`run ${flags.run} is still running, since ${view.startedAt}`)}`);
         failed++;
@@ -18512,7 +18542,7 @@ async function remoteEvalsCmd(name, flags, layout) {
     }
     // --last: what the platform has, run nothing (GET …/run).
     if (flags.last === true) {
-      const state = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals/${enc(info.name)}/run`);
+      const state = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals/${enc(info.name)}/run`);
       if (state.running) console.log(`  ${c.dim(`running since ${state.startedAt} — no result yet`)}`);
       if (state.error) {
         console.log(`  ${c.red("✗")} the last run could not finish — ${state.error}`);
@@ -18565,7 +18595,7 @@ function printGrade(g) {
 async function evalTrendsCmd(flags, layout) {
   const url = platformFor(flags, "eval trends");
   const ws = platformWorkspace(flags, layout, "eval trends");
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals/trends`);
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals/trends`);
   const trends = r.trends ?? [];
   const worse = trends.some((t) => t.delta != null && t.delta < 0);
   if (flags.json === true) {
@@ -18614,7 +18644,7 @@ async function evalGradesCmd(name, flags, layout) {
   if (flags.days !== undefined) q.set("days", String(flags.days));
   if (typeof flags.status === "string") q.set("status", flags.status);
   if (flags.limit !== undefined) q.set("limit", String(flags.limit));
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals/${enc(name)}/grades${q.size ? `?${q}` : ""}`);
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals/${enc(name)}/grades${q.size ? `?${q}` : ""}`);
   if (flags.json) {
     console.log(JSON.stringify(r, null, 2));
     return r.summary?.failed ? 1 : 0;
@@ -18641,7 +18671,7 @@ async function evalGradeCmd(name, flags, layout) {
   }
   const url = platformFor(flags, "eval grade");
   const ws = platformWorkspace(flags, layout, `eval grade ${name}`);
-  const g = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals/${enc(name)}/grade`, { method: "POST", body: JSON.stringify({ run: flags.run.trim() }) });
+  const g = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals/${enc(name)}/grade`, { method: "POST", body: JSON.stringify({ run: flags.run.trim() }) });
   if (flags.json) console.log(JSON.stringify(g, null, 2));
   else {
     console.log("");
@@ -18691,7 +18721,7 @@ async function evalCompareCmd(name, flags, layout) {
   if (!name) throw new Error("which eval? `foldrun eval compare <eval> --models haiku,sonnet --to <workspace>`");
   const url = platformFor(flags, "eval compare");
   const ws = platformWorkspace(flags, layout, `eval compare ${name}`);
-  const base = `/v1/workspaces/${enc(ws)}/evals/${enc(name)}/compare`;
+  const base = `/v1/projects/${enc(ws)}/evals/${enc(name)}/compare`;
   if (flags.list === true) {
     const r = await remoteCall(url, flags, base);
     if (flags.json) return console.log(JSON.stringify(r, null, 2)), 0;
@@ -18839,7 +18869,7 @@ async function proposalsCmd(positional, flags, layout) {
   const id = positional[1];
   if (verb === "show" || verb === "apply" || verb === "dismiss") {
     if (!id) throw new Error(`which proposal? \`foldrun proposals ${verb} <id> --to ${ws}\``);
-    const p = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/proposals/${enc(id)}`);
+    const p = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/proposals/${enc(id)}`);
     if (verb === "show") {
       if (flags.json) return console.log(JSON.stringify(p, null, 2)), 0;
       console.log(`\n  ${c.bold(p.id)} ${PROPOSAL_LABEL[p.status] ?? p.status} · ${p.eval} · ${c.dim(`${String(p.createdAt).slice(0, 16).replace("T", " ")} · ${p.by === "auto" ? "opened after repeated failures" : `asked by ${p.by}`}`)}`);
@@ -18871,7 +18901,7 @@ async function proposalsCmd(positional, flags, layout) {
         return 1;
       }
     }
-    const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/proposals/${enc(id)}`, { method: "POST", body: JSON.stringify({ action: verb }) });
+    const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/proposals/${enc(id)}`, { method: "POST", body: JSON.stringify({ action: verb }) });
     if (flags.json) console.log(JSON.stringify(r, null, 2));
     else console.log(`\n  ${c.green(PROPOSAL_LABEL[r.status] ?? r.status)} ${r.id}${r.applied?.length ? c.dim(` — wrote ${r.applied.join(", ")}`) : ""}\n`);
     return 0;
@@ -18880,7 +18910,7 @@ async function proposalsCmd(positional, flags, layout) {
   const q = new URLSearchParams();
   if (typeof flags.status === "string") q.set("status", flags.status);
   if (typeof flags.eval === "string") q.set("eval", flags.eval);
-  const { proposals = [] } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/proposals${q.size ? `?${q}` : ""}`);
+  const { proposals = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/proposals${q.size ? `?${q}` : ""}`);
   if (flags.json) return console.log(JSON.stringify(proposals, null, 2)), 0;
   if (!proposals.length) {
     console.log(`\n  ${c.dim(`no proposed fixes in ${ws}`)}\n`);
@@ -18905,7 +18935,7 @@ async function evalImproveCmd(name, flags, layout) {
   if (!name) throw new Error("which eval? `foldrun eval improve <eval> --to <workspace>`");
   const url = platformFor(flags, "eval improve");
   const ws = platformWorkspace(flags, layout, `eval improve ${name}`);
-  const p = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals/${enc(name)}/improve`, { method: "POST", body: "{}" });
+  const p = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals/${enc(name)}/improve`, { method: "POST", body: "{}" });
   const say = flags.json ? (s) => console.error(s) : (s) => console.log(s);
   say(`\n  ${c.dim(`proposal ${p.id} — the assistant is drafting it from ${p.failures?.length ?? 0} failure(s)`)}`);
   if (flags.wait === false || flags["no-wait"] === true) {
@@ -18916,7 +18946,7 @@ async function evalImproveCmd(name, flags, layout) {
   const deadline = Date.now() + (explicitTimeout(flags) ?? 300) * 1000;
   for (;;) {
     await new Promise((r) => setTimeout(r, Number(process.env.FOLDRUN_EVAL_POLL_MS) || 4000));
-    const now = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/proposals/${enc(p.id)}`);
+    const now = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/proposals/${enc(p.id)}`);
     if (now.status !== "drafting") return proposalsCmd(["show", p.id], flags, layout).then(() => (now.status === "ready" ? 0 : 1));
     if (Date.now() > deadline) {
       if (flags.json) console.log(JSON.stringify(now, null, 2));
@@ -18935,7 +18965,7 @@ async function promoteCmd(runId, flags, layout) {
   if (!runId) throw new Error('which run? `foldrun promote <run-id> --eval <name> --expect "contains: …"`');
   const ws = await workspaceOfRun(url, flags, layout, runId);
   const expect = many(flags.expect);
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}/promote`, {
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}/promote`, {
     method: "POST",
     body: JSON.stringify({
       ...(typeof flags.eval === "string" ? { evalName: flags.eval } : {}),
@@ -18988,7 +19018,7 @@ async function bulkCmd(action, flags) {
   }
   const names = typeof flags.to === "string" ? [flags.to] : await remoteWorkspaceNames(url, flags);
   const plans = await pool(names, 8, async (ws) => {
-    const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action, ...filter, dryRun: true }) });
+    const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action, ...filter, dryRun: true }) });
     return { ws, ids: r.matched ?? [] };
   });
   return bulkApply(action, plans, filter.from, flags, url);
@@ -19048,7 +19078,7 @@ async function bulkApply(action, plans, from, flags, url) {
   for (const { ws, ids: all } of plans.filter((x) => x.ids.length)) {
     for (let i = 0; i < all.length; i += 100) {
       const ids = all.slice(i, i + 100);
-      const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/bulk`, {
+      const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/bulk`, {
         method: "POST",
         body: JSON.stringify({ action, runIds: ids, ...(action === "rerun" ? { from: filter.from } : {}) }),
       });
@@ -19073,11 +19103,11 @@ async function runRmCmd(runId, flags, layout) {
   const url = platformFor(flags, "runs rm");
   if (!runId) throw new Error("which run? `foldrun runs rm <run-id>` — `foldrun runs` lists them");
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`);
+  const run = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}`);
   const live = run.status !== "completed" && run.status !== "failed";
   const what = `run ${runId} (${run.flow} in ${ws}, ${run.status}) — its record and archived outputs${live ? "; it is still going and is stopped first" : ""}. The ledger line stays`;
   if (!(await sureToDelete(flags, "runs rm", what))) return 1;
-  await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`, { method: "DELETE" });
+  await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}`, { method: "DELETE" });
   console.log(`\n  ${c.green("✓")} ${runId} deleted from ${ws}\n`);
   return 0;
 }
@@ -19097,7 +19127,7 @@ async function runsRmUntilCmd(ids, flags) {
   const until = untilInstant(flags.until);
   const names = typeof flags.to === "string" ? [flags.to] : await remoteWorkspaceNames(url, flags);
   const plans = await pool(names, 8, async (ws) => {
-    const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action: "delete", until, dryRun: true }) });
+    const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action: "delete", until, dryRun: true }) });
     return { ws, count: (Array.isArray(r.matched) ? r.matched.length : 0) + (Number(r.remaining) || 0) };
   });
   const total = plans.reduce((n, p) => n + p.count, 0);
@@ -19118,7 +19148,7 @@ async function runsRmUntilCmd(ids, flags) {
   console.log();
   for (const p of plans.filter((x) => x.count)) {
     for (let round = 0; round < 10_000; round++) {
-      const r = await remoteCall(url, flags, `/v1/workspaces/${enc(p.ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action: "delete", until }) });
+      const r = await remoteCall(url, flags, `/v1/projects/${enc(p.ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action: "delete", until }) });
       deleted += r.succeeded ?? 0;
       for (const x of (r.runs ?? []).filter((x) => !x.ok)) {
         bad++;
@@ -19142,7 +19172,7 @@ async function runsRmManyCmd(ids, flags, layout) {
   const unique = [...new Set(ids)];
   const runs = await pool(unique, 4, async (id) => {
     const ws = await workspaceOfRun(url, flags, layout, id);
-    const run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(id)}`);
+    const run = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(id)}`);
     return { id, ws, run };
   });
   console.log();
@@ -19161,9 +19191,9 @@ async function runsRmManyCmd(ids, flags, layout) {
       /** @type {any} */
       let r;
       try {
-        r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action: "delete", runIds: ids }) });
+        r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action: "delete", runIds: ids }) });
       } catch (err) {
-        // Refused whole (a 403 without workspace:manage): every run it carried.
+        // Refused whole (a 403 without project:manage): every run it carried.
         for (const id of ids) console.log(`  ${c.red("✗")} ${ws} ${id}${c.dim(` — ${explain(err)}`)}`);
         bad += ids.length;
         continue;
@@ -19295,7 +19325,7 @@ async function exportCmd(positional, flags, layout) {
   const kind = typeof flags.flow === "string" ? "flow" : typeof flags.agent === "string" ? "agent" : "workspace";
   const name = kind === "flow" ? flags.flow : kind === "agent" ? flags.agent : null;
   const qs = name ? `?kind=${kind}&name=${enc(name)}` : "";
-  const { bytes, name: served } = await remoteBytes(url, flags, `/v1/workspaces/${enc(ws)}/export${qs}`, `export ${name ? `${kind} ${name} from ` : ""}${ws}`);
+  const { bytes, name: served } = await remoteBytes(url, flags, `/v1/projects/${enc(ws)}/export${qs}`, `export ${name ? `${kind} ${name} from ` : ""}${ws}`);
   return writeDownload(bytes, served ?? (name ? `${ws}-${kind}-${name}.zip` : `${ws}.zip`), flags, name ? `${ws} · ${kind} ${name}` : ws);
 }
 
@@ -19326,7 +19356,7 @@ async function importCmd(positional, flags, layout) {
   const send = async (query) => {
     const res = await remoteFetch(
       url,
-      `/v1/workspaces/${enc(ws)}/import${query}`,
+      `/v1/projects/${enc(ws)}/import${query}`,
       { method: "POST", body: bytes, headers: { "content-type": "application/zip" } },
       { token, seconds: timeoutSeconds(flags) },
     );
@@ -19480,7 +19510,7 @@ async function skillImportRun(url, flags, where, src, io) {
     // One call per route, each written out: what the dashboard's coverage scan reads (surface-coverage).
     const init = { method: "POST", body: bytes, headers: { "content-type": "application/zip", ...(attachments ? { "foldrun-version": ATTACHMENTS_API } : {}) } };
     const res = "ws" in where
-      ? await remoteFetch(url, `/v1/workspaces/${enc(where.ws)}/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) })
+      ? await remoteFetch(url, `/v1/projects/${enc(where.ws)}/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) })
       : await remoteFetch(url, `/v1/library/skills/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) });
     const text = await res.text();
     /** @type {any} */
@@ -20037,7 +20067,7 @@ async function pushPacked(url, flags, ws, packed, /** @type {AbortSignal | undef
   const token = await renewedToken(url, flags);
   const res = await remoteFetch(
     url,
-    `/v1/workspaces/${enc(ws)}/snapshots`,
+    `/v1/projects/${enc(ws)}/snapshots`,
     { method: "POST", body: packed.archive, headers: { "content-type": "application/gzip" }, ...(signal ? { signal } : {}) },
     { token, seconds: timeoutSeconds(flags) },
   );
@@ -20094,7 +20124,7 @@ async function runPatch(url, flags, ws, run, agentFlag) {
   const agents = [...new Set(agentsOf(run).filter((s) => !s.subagentOf).map((s) => s.agent))];
   const agent = typeof agentFlag === "string" ? agentFlag : agents.length === 1 ? agents[0] : null;
   if (!agent) throw new Error(`run ${run.id} has steps by ${agents.join(", ")} — say whose patch with --agent <name>`);
-  const archive = (rel) => `/v1/workspaces/${enc(ws)}/runs/${enc(run.id)}/archive?agent=${enc(agent)}&path=${enc(rel)}`;
+  const archive = (rel) => `/v1/projects/${enc(ws)}/runs/${enc(run.id)}/archive?agent=${enc(agent)}&path=${enc(rel)}`;
   let meta;
   try {
     const { bytes } = await remoteBytes(url, flags, archive("snapshot.json"), `${agent}/snapshot.json in ${run.id}`);
@@ -20738,7 +20768,7 @@ async function reportPatchCmd(runId, flags, layout) {
   if (!runId) throw new Error("`foldrun report <run-id> patch` — which run?");
   const url = platformFor(flags, "report patch");
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`);
+  const run = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}`);
   if (isLive(run)) throw new Error(`run ${runId} is still ${run.status} — the patch is made when it ends (\`foldrun logs ${runId} --to ${ws} --follow\`)`);
   const p = await runPatch(url, flags, ws, run, flags.agent);
   if (p.status === "unchanged") {
@@ -20985,7 +21015,7 @@ export const CODER_AGENTS_BEFORE = [CODER_AGENT_24NOV, CODER_AGENT_27NOV, CODER_
 /** @param {boolean} [chosen] picked as "+ New project" from the list: made without asking again */
 async function ensureCodeProject(url, flags, ws, agent, chosen = false, /** @type {any} */ by = null) {
   try {
-    await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}`);
+    await remoteCall(url, flags, `/v1/projects/${enc(ws)}`);
     return false;
   } catch (err) {
     if (!(err instanceof HttpError && err.status === 404)) throw err;
@@ -20996,7 +21026,7 @@ async function ensureCodeProject(url, flags, ws, agent, chosen = false, /** @typ
   console.log(`  ${c.dim(sessionWords("foldrun code can make it — blank, with a coder agent (agents/coder/agent.md: tools [write, code], model sonnet) to edit like any other."))}`);
   if (!chosen && !bypassYes(by, `create ${ws}?`) && !(await confirmed(flags, "foldrun code", `create ${ws}? [y/N] `))) throw new Error(`nothing created — \`foldrun workspaces new ${ws} --platform\` makes it, or name one that exists with --to`);
   try {
-    await remoteCall(url, flags, "/v1/workspaces", { method: "POST", body: JSON.stringify({ name: ws, template: true, ifAbsent: true }) });
+    await remoteCall(url, flags, "/v1/projects", { method: "POST", body: JSON.stringify({ name: ws, template: true, ifAbsent: true }) });
   } catch (err) {
     if (!(err instanceof HttpError && err.status === 409)) throw err;
     return false; // made meanwhile: used as it is
@@ -21009,7 +21039,7 @@ async function ensureCodeProject(url, flags, ws, agent, chosen = false, /** @typ
 /** @type {Set<string>} */
 const coderLooked = new Set();
 async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {any} */ by = null) {
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/agents`);
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents`);
   if ((r.agents ?? []).some((a) => a.name === agent)) {
     // A coder still exactly as an earlier foldrun code made it gets what was
     // added since (the language rule, owner 24 Nov 2026); one a person
@@ -21018,9 +21048,9 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
     if (agent === "coder" && !coderLooked.has(key)) {
       coderLooked.add(key);
       try {
-        const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${encodeURIComponent("agents/coder/agent.md")}`);
+        const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=${encodeURIComponent("agents/coder/agent.md")}`);
         if (CODER_AGENTS_BEFORE.includes(got?.content) && typeof got.sha256 === "string") {
-          await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: CODER_AGENT, message: "foldrun code: the coder brought up to date (model by family; the person's language; koder's mark)", ifMatch: got.sha256 }) });
+          await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: CODER_AGENT, message: "foldrun code: the coder brought up to date (model by family; the person's language; koder's mark)", ifMatch: got.sha256 }) });
         } else if (typeof got?.content === "string" && typeof got.sha256 === "string") {
           // A coder a person edited keeps their edits; only a model: on a
           // retired tier word (fast, default, max) is moved to its family,
@@ -21051,7 +21081,7 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
               }
             })();
             if (same) {
-              await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: next, message: `foldrun code: model ${was} → ${family} (tier words retired)`, ifMatch: got.sha256 }) });
+              await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: next, message: `foldrun code: model ${was} → ${family} (tier words retired)`, ifMatch: got.sha256 }) });
               console.log(`  ${c.dim(`agents/coder/agent.md: model ${plainText(was)} → ${family} (fast, default and max are no longer model names)`)}`);
             } else {
               console.log(`  ${c.amber("!")} ${c.dim(`agents/coder/agent.md says model ${plainText(was)}, no longer a model name — edit that file to say ${family} (by hand: the line is more than a plain value)`)}`);
@@ -21074,7 +21104,7 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
   // session, or someone while this one waited for the yes — is used, never
   // written over (Codex).
   try {
-    await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, {
+    await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, {
       method: "PUT",
       body: JSON.stringify({ path: "agents/coder/agent.md", content: CODER_AGENT, message: "foldrun code: the coder agent", ifMatch: null }),
     });
@@ -21111,7 +21141,7 @@ async function messagesForTurn(s, interactive) {
   delete s.messagesOnlyYes;
   let waiting = [];
   try {
-    const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
+    const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
     waiting = Array.isArray(got?.messages) ? got.messages : [];
   } catch {
     return [];
@@ -21187,7 +21217,7 @@ async function codeTurn(s, task, include = []) {
     if (!cancel.runId || cancel.stop !== "none") return;
     cancel.stop = "inflight";
     tt.event("cloud_stop", { runId: cancel.runId });
-    cancel.stopPromise = remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(cancel.runId)}/stop`, { method: "POST", body: "{}" }).then(
+    cancel.stopPromise = remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(cancel.runId)}/stop`, { method: "POST", body: "{}" }).then(
       () => (cancel.stop = "acked"),
       (err) => {
         cancel.stop = "none";
@@ -21383,7 +21413,7 @@ async function codeTurn(s, task, include = []) {
     if (cancel.asked) stop(); // pressed while the run was being started
     s.lastRun = runId;
     console.log(`${taggedLine(`  ${c.grey("◆")}`, `${started.test ? "a test turn — " : ""}the agent is on it · Ctrl-C stops it`, c.grey, "", "cloud")}\n`);
-    run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`);
+    run = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}`);
     seen = new Map();
     open = new Map();
     const view = { skipResult: true, quiet: flags.verbose !== true };
@@ -21449,7 +21479,7 @@ async function codeTurn(s, task, include = []) {
         console.log(`    ${c.dim(sessionWords(`not answered — the agent waits for it; \`foldrun answer ${sayData(runId)} --question ${sayData(String(q.id))} "…"\` answers it from another terminal`))}`);
         return;
       }
-      await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}/answer`, {
+      await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}/answer`, {
         method: "POST",
         body: JSON.stringify({ question: q.id, answer: answer || "(no answer given — decide yourself if it is safe to, or say plainly what you need)" }),
       });
@@ -21509,7 +21539,7 @@ async function codeTurn(s, task, include = []) {
       await asking;
     }
     if (isLive(run)) {
-      run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}`);
+      run = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}`);
       printNew(run, seen, open, view);
     }
     dropHeldReply(run, seen, open);
@@ -21794,7 +21824,7 @@ export async function resolvePending(s, mode) {
     console.log(`  ${c.amber("!")} ${c.grey(`a cloud start was left without its answer — the platform started run ${id} for it`)}`);
     let run;
     try {
-      run = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(id)}`);
+      run = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(id)}`);
     } catch (err) {
       console.log(`    ${c.grey(sessionWords(`it could not be read now (${sayData(explain(err))}) — foldrun report ${sayData(id)} --to ${sayData(ws)}`))}\n`);
       continue;
@@ -21934,7 +21964,7 @@ async function showRecap(s, url, flags, o = {}) {
     const last = Array.isArray(s.transcript) && s.transcript.length ? s.transcript.at(-1) : null;
     // A cloud conversation taken up with nothing of it here (/resume): its last run on the platform says how it ended.
     if (!last && s.mode !== "local" && !kept.agent) {
-      const got = await bounded(remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(String(s.ws))}/runs?context=${encodeURIComponent(String(s.context))}&limit=1`, {}, { seconds: 4, retry: false }).catch(() => null), 5_000, "recap: the conversation's last run", null);
+      const got = await bounded(remoteCall(url, flags, `/v1/projects/${encodeURIComponent(String(s.ws))}/runs?context=${encodeURIComponent(String(s.context))}&limit=1`, {}, { seconds: 4, retry: false }).catch(() => null), 5_000, "recap: the conversation's last run", null);
       const run = Array.isArray(got?.runs) ? got.runs[0] : null;
       if (run && runContextId(run) === s.context) {
         // Its last request, when the run says it; never the conversation's name, which is its first request or a
@@ -21950,7 +21980,7 @@ async function showRecap(s, url, flags, o = {}) {
     const read = await bounded(
       Promise.all(open.map(async (/** @type {any} */ j) => {
         try {
-          const run = await remoteCall(url, flags, `/v1/workspaces/${encodeURIComponent(j.ws || String(s.ws))}/runs/${encodeURIComponent(j.id)}`, {}, { seconds: 4, retry: false });
+          const run = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(j.ws || String(s.ws))}/runs/${encodeURIComponent(j.id)}`, {}, { seconds: 4, retry: false });
           const status = String(run?.status ?? "unknown");
           if (!recapJobShown(j.state, status)) return null;
           return { agent: j.agent || "cloud job", task: j.task, status, summary: typeof run?.summary === "string" ? run.summary : null };
@@ -22469,7 +22499,7 @@ async function cloudAgentNames(/** @type {any} */ s) {
   /** @type {string[]} */
   let names = [];
   try {
-    const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/agents`);
+    const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/agents`);
     names = (Array.isArray(got?.agents) ? got.agents : []).map((/** @type {any} */ a) => String(a?.name ?? "")).filter((/** @type {string} */ n) => /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(n));
   } catch {
     return [];
@@ -22493,7 +22523,7 @@ async function cloudAgentNames(/** @type {any} */ s) {
  */
 export async function runCloudSub(s, job, signal, h) {
   const { url, flags, ws } = s;
-  const base = `/v1/workspaces/${enc(ws)}`;
+  const base = `/v1/projects/${enc(ws)}`;
   /** @type {string | null} */
   let id = null;
   let unsure = false;
@@ -22674,8 +22704,8 @@ async function doctorBlock(/** @type {any} */ s, /** @type {string} */ url, /** 
     lines.push(bad("platform", `${plainText(url)} — ${plainText(explain(err))}`));
   }
   try {
-    await remoteCall(url, flags, `/v1/workspaces/${enc(s.ws)}`);
-    const agents = (await remoteCall(url, flags, `/v1/workspaces/${enc(s.ws)}/agents`))?.agents;
+    await remoteCall(url, flags, `/v1/projects/${enc(s.ws)}`);
+    const agents = (await remoteCall(url, flags, `/v1/projects/${enc(s.ws)}/agents`))?.agents;
     const there = Array.isArray(agents) && agents.some((/** @type {any} */ a) => a?.name === s.agent);
     lines.push(there ? ok("project", `${plainText(s.ws)} with the agent ${plainText(s.agent)} — your sign-in reaches it`) : bad("project", `${plainText(s.ws)} has no agent ${plainText(s.agent)} — turns in the cloud need it`));
   } catch (err) {
@@ -22738,7 +22768,7 @@ export async function compactCloud(s, keep) {
   const startStop = new AbortController();
   /** @type {{ runId: string | null, asked: boolean, stopP: Promise<boolean> | null }} */
   const st = { runId: null, asked: false, stopP: null };
-  const runPath = () => `/v1/workspaces/${enc(ws)}/runs/${enc(String(st.runId))}`;
+  const runPath = () => `/v1/projects/${enc(ws)}/runs/${enc(String(st.runId))}`;
   /** The stop request, sent once; resolves true when the platform took it. */
   const stopRun = () => {
     if (!st.runId) return Promise.resolve(false);
@@ -24265,7 +24295,7 @@ async function jobsUsage(s, jobs, url, flags, ws, ms = 4_000) {
   // Each answer is used as it comes: an estimate in dollars once prices are in, in credits once the rate is (Codex).
   const priced = Promise.all([rates.then(() => { for (const x of local) said(x); }), credit.then(() => { for (const x of local) said(x); })]);
   const clouds = jobs.filter((j) => j.place === "cloud" && j.id).map((j) =>
-    remoteCall(url, quiet, `/v1/workspaces/${encodeURIComponent(ws)}/runs/${encodeURIComponent(j.id)}`, {}, { seconds: 3, retry: false }).then(async (run) => {
+    remoteCall(url, quiet, `/v1/projects/${encodeURIComponent(ws)}/runs/${encodeURIComponent(j.id)}`, {}, { seconds: 3, retry: false }).then(async (run) => {
       const r = /** @type {any} */ (run);
       if (!r) return;
       const usd = typeof r.chargedUsd === "number" ? r.chargedUsd : typeof r.estimatedUsd === "number" ? r.estimatedUsd : agentsOf(r).reduce((n, /** @type {any} */ x) => n + (Number(x?.costUsd) || 0), 0);
@@ -24744,7 +24774,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
   let about = list.failed ? `other models: Esc, then /model <id> · the list of models could not be read (${list.failed})` : list.own ?? "";
   if (!want && codeInteractive && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
     // A list to choose from, as Claude Code's /model (19 Nov 2026).
-    const cur = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(file)}`).catch(() => null);
+    const cur = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=${enc(file)}`).catch(() => null);
     let now = frontmatterModel(String(cur?.content ?? "")) ?? "sonnet";
     // A family in any case is that family: Enter on the ticked one writes nothing.
     if (MODEL_CHOICES.some((x) => x.v === now.toLowerCase())) now = now.toLowerCase();
@@ -24788,7 +24818,7 @@ async function codeModel(url, flags, ws, agent, want, s) {
   if (!CODE_MODEL.test(want)) throw new Error(`"${want}" is not a model — sonnet, opus, fable, haiku, a pinned version (opus-5.5) or a model id`);
   // fast, default and max are no longer model names (FOL-753): said with the family to write.
   await refuseRetiredModel(want);
-  const at = `/v1/workspaces/${enc(ws)}/source`;
+  const at = `/v1/projects/${enc(ws)}/source`;
   /** @type {{ content?: string, sha256?: string }} */
   let cur;
   try {
@@ -25249,7 +25279,7 @@ async function ownProviderBlock(/** @type {any} */ url, /** @type {any} */ flags
     }
   };
   // The project's AGENTS.md, else its project.md (the runner's order, core readAgentsMdKeys; Codex), then the account's.
-  for (const at of [`/v1/workspaces/${enc(ws)}/source?path=AGENTS.md`, `/v1/workspaces/${enc(ws)}/source?path=project.md`, "/v1/account/agents-md"]) {
+  for (const at of [`/v1/projects/${enc(ws)}/source?path=AGENTS.md`, `/v1/projects/${enc(ws)}/source?path=project.md`, "/v1/account/agents-md"]) {
     if (at.endsWith("project.md") && projectHad) continue;
     const text = await read(at);
     // An AGENTS.md that is there, empty or not, is the project's file: project.md is then not read.
@@ -25401,7 +25431,7 @@ async function turnSkillMessage(s, skill, body, args) {
 /** The agent's effort as its file says now, or null when the file cannot be read. */
 async function agentEffort(/** @type {any} */ url, /** @type {any} */ flags, /** @type {string} */ ws, /** @type {string} */ agent) {
   try {
-    const cur = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(`agents/${agent}/agent.md`)}`);
+    const cur = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=${enc(`agents/${agent}/agent.md`)}`);
     return (await frontmatterEffort(String(cur?.content ?? ""), (await modelNames()).resolveEffort)) ?? "default";
   } catch {
     return null;
@@ -25448,7 +25478,7 @@ export function dropFrontmatterKey(/** @type {string} */ raw, /** @type {string}
  */
 async function codeEffort(url, flags, ws, agent, want, s) {
   const file = `agents/${agent}/agent.md`;
-  const at = `/v1/workspaces/${enc(ws)}/source`;
+  const at = `/v1/projects/${enc(ws)}/source`;
   /** @type {{ content?: string, sha256?: string }} */
   let cur;
   try {
@@ -25620,7 +25650,7 @@ function withoutFrontKey(text, key) {
  */
 async function codeSecond(url, flags, ws, agent, want, s) {
   const file = `agents/${agent}/agent.md`;
-  const at = `/v1/workspaces/${enc(ws)}/source`;
+  const at = `/v1/projects/${enc(ws)}/source`;
   /** @type {{ content?: string, sha256?: string }} */
   let cur;
   try {
@@ -25980,7 +26010,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
  */
 async function pickProject(url, flags, dir, guess) {
   // A list that cannot be read stops here: never a quiet "+ New project" (Codex).
-  const got = await remoteCall(url, flags, "/v1/workspaces");
+  const got = await remoteCall(url, flags, "/v1/projects");
   /** @type {string[]} */
   const names = (Array.isArray(got?.workspaces) ? got.workspaces : []).map((w) => (typeof w === "string" ? w : w?.name)).filter((n) => typeof n === "string");
   const rows = Math.max(3, Math.min(15, (process.stdout.rows || 24) - 9));
@@ -27112,7 +27142,7 @@ export async function registerSessionOwner(s) {
   const context = s.context;
   const asked = (async () => {
     try {
-      const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(context)}/owner`, { method: "POST", body: "{}", signal: AbortSignal.timeout(8000) });
+      const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(context)}/owner`, { method: "POST", body: "{}", signal: AbortSignal.timeout(8000) });
       // The session is this person's on the platform: its cloud turns may be started as its own (FOL-466).
       /** @type {any} */ (s).registeredAs = context;
       return { ok: true, created: !!(got && typeof got === "object" && /** @type {any} */ (got).created) };
@@ -27157,7 +27187,7 @@ async function sessionSendCall(/** @type {any} */ s, /** @type {unknown} */ inpu
   if ("problem" in msg) return { text: msg.problem, isError: true };
   const { to, text } = msg;
   try {
-    await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(to)}/messages`, { method: "POST", body: JSON.stringify({ text, from: s.context, outside: sessionOutside(s) }), signal });
+    await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(to)}/messages`, { method: "POST", body: JSON.stringify({ text, from: s.context, outside: sessionOutside(s) }), signal });
     // Answered by the agent itself: the turn's answer does not go to it a second time (FOL-345).
     if (s.turnSentTo instanceof Set) s.turnSentTo.add(to);
     // In this session's own transcript, as a line of the thread with that session (FOL-307).
@@ -27184,7 +27214,7 @@ async function localMessagesBlock(/** @type {any} */ s) {
   delete s.messagesOnlyYes;
   let waiting = [];
   try {
-    const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
+    const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
     waiting = Array.isArray(got?.messages) ? got.messages : [];
   } catch {
     return "";
@@ -27311,8 +27341,8 @@ export async function platformTrust(/** @type {any} */ s, /** @type {string} */ 
   if (s.localOnly === true) return "";
   const call = (/** @type {string} */ holder, /** @type {string} */ peer) =>
     act === "grant"
-      ? remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(holder)}/trust`, { method: "POST", body: JSON.stringify({ with: peer, direction: "both" }) })
-      : remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(holder)}/trust?with=${enc(peer)}&direction=both`, { method: "DELETE" });
+      ? remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(holder)}/trust`, { method: "POST", body: JSON.stringify({ with: peer, direction: "both" }) })
+      : remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(holder)}/trust?with=${enc(peer)}&direction=both`, { method: "DELETE" });
   try {
     await call(s.context, other);
   } catch (err) {
@@ -27337,7 +27367,7 @@ async function platformKeepsTrust(/** @type {any} */ s) {
   const local = (Array.isArray(s.trusted) ? s.trusted : []).map((/** @type {any} */ e) => e?.context).filter((/** @type {unknown} */ x) => typeof x === "string");
   if (!local.length) return true;
   try {
-    const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/trust`, { signal: AbortSignal.timeout(8000) });
+    const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/trust`, { signal: AbortSignal.timeout(8000) });
     const grants = Array.isArray(got?.grants) ? got.grants : [];
     const has = (/** @type {string} */ d, /** @type {string} */ id) => grants.some((/** @type {any} */ g) => g?.direction === d && g?.with === id);
     return local.every((/** @type {string} */ id) => has("in", id) && has("out", id));
@@ -27392,7 +27422,7 @@ async function replyToSenders(/** @type {any} */ s, /** @type {any[]} */ carried
   for (const other of to) {
     if (sentTo.has(other)) continue;
     try {
-      await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(other)}/messages`, { method: "POST", body: JSON.stringify({ text: replyText(String(s.context), answer), from: s.context, outside: sessionOutside(s) }) });
+      await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(other)}/messages`, { method: "POST", body: JSON.stringify({ text: replyText(String(s.context), answer), from: s.context, outside: sessionOutside(s) }) });
       sayUnder("  ", `↩ the answer went back to ${plainText(other)} · /sessions ${plainText(other)} shows the thread`, c.grey);
     } catch (err) {
       sayUnder("  ", `✗ the answer could not go back to ${plainText(other)} (${plainText(explain(err))}) · /sessions send ${plainText(other)} <text> sends one`, c.grey);
@@ -27410,7 +27440,7 @@ async function replyToSenders(/** @type {any} */ s, /** @type {any[]} */ carried
  */
 async function holdLocalMessages(/** @type {any} */ s, /** @type {any[]} */ fresh, say = (/** @type {string} */ line) => console.log(sessionWords(line))) {
   try {
-    const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages/take`, { method: "POST", body: JSON.stringify({ ids: fresh.map((m) => m.id) }) });
+    const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/messages/take`, { method: "POST", body: JSON.stringify({ ids: fresh.map((m) => m.id) }) });
     const ids = new Set((Array.isArray(got?.taken) ? got.taken : []).map((/** @type {any} */ m) => m?.id));
     const taken = fresh.filter((m) => ids.has(m.id));
     if (taken.length < fresh.length) say(`  ${c.dim(`${fresh.length - taken.length} of them had been taken by another turn meanwhile — left out`)}`);
@@ -27431,7 +27461,7 @@ async function settleLocalMessages(/** @type {any} */ s, { last = true } = {}) {
   const reached = s.turnRead === true;
   const settle = (async () => {
     // The token is kept until the platform has it: a failed write is tried again at the turn's end (Codex).
-    await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages/take`, { method: "POST", body: JSON.stringify({ hold: held.hold, outcome: reached ? "used" : "freed" }) });
+    await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/messages/take`, { method: "POST", body: JSON.stringify({ hold: held.hold, outcome: reached ? "used" : "freed" }) });
     if (s.turnHold === held) delete s.turnHold;
     // Not read by the model: they wait again, and this session offers them again.
     if (!reached) for (const id of held.ids) s.shownMessages?.delete(id);
@@ -27459,7 +27489,7 @@ async function settleMidHold(/** @type {any} */ s, /** @type {{ hold: string | n
   if (!entry.hold) return;
   for (let i = 0; i < 2; i++) {
     try {
-      await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages/take`, { method: "POST", body: JSON.stringify({ hold: entry.hold, outcome }) });
+      await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/messages/take`, { method: "POST", body: JSON.stringify({ hold: entry.hold, outcome }) });
       return;
     } catch {
       /* tried once more, then left to lapse */
@@ -27480,7 +27510,7 @@ export async function cloudConversations(/** @type {any} */ s) {
   /** @type {any[]} */
   let sessions = [];
   try {
-    const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions?limit=50`);
+    const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions?limit=50`);
     sessions = (Array.isArray(got?.sessions) ? got.sessions : []).filter((/** @type {any} */ x) => typeof x?.context === "string");
   } catch {
     return [...kept];
@@ -27515,7 +27545,7 @@ export async function cloudConversations(/** @type {any} */ s) {
  */
 async function nameOnPlatform(/** @type {any} */ s, /** @type {string} */ name) {
   try {
-    await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}`, { method: "PATCH", body: JSON.stringify({ name }) });
+    await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}`, { method: "PATCH", body: JSON.stringify({ name }) });
     return null;
   } catch (err) {
     if (err instanceof HttpError && err.status === 404) return "kept on this computer (this platform keeps no conversation names yet)";
@@ -27536,7 +27566,7 @@ async function renameProjectFromSession(/** @type {any} */ s, /** @type {string}
     return;
   }
   try {
-    const r = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}`, { method: "PATCH", body: JSON.stringify({ name: to }) });
+    const r = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}`, { method: "PATCH", body: JSON.stringify({ name: to }) });
     const now = typeof r?.name === "string" ? r.name : to;
     s.ws = now;
     console.log(`  ${c.green("✓")} ${c.dim(`the project is now ${plainText(now)} — this session goes on there`)}`);
@@ -27703,7 +27733,7 @@ function countCloudJob(s, r, at) {
  */
 export function stopCloudPool(s, pool, at, reason = "person") {
   const leaveDetached = reason === "turn-end" || reason === "turn-failure";
-  const base = `/v1/workspaces/${enc(s.ws)}`;
+  const base = `/v1/projects/${enc(s.ws)}`;
   // Each job once: a job started after an earlier stop (its start was on its way) is stopped by the next call.
   const live = pool.jobs.filter((x) => !x.done && !pool.stopped.has(x.id) && !x.stopSent && !(x.detached && leaveDetached));
   for (const r of live) {
@@ -27783,7 +27813,7 @@ async function cloudRoom(/** @type {any} */ s) {
 export async function startCloudJobs(s, job, signal, h) {
   const { url, flags, ws, dir } = s;
   const agent = job.folder ? String(s.agent) : String(job.agent);
-  const base = `/v1/workspaces/${enc(ws)}`;
+  const base = `/v1/projects/${enc(ws)}`;
   const { pool } = h;
   // FOL-648: a detached job is not stopped by the turn's end or failure, only by the person (Ctrl-C, /exit).
   const detach = job.detach === true;
@@ -28062,7 +28092,7 @@ function cloudRunSeer(url, flags, signal, onRetry) {
 async function watchCloudJob(s, r, turnSignal, h) {
   const signal = r.detached && r.ctl ? r.ctl.signal : turnSignal;
   const { url, flags, ws } = s;
-  const base = `/v1/workspaces/${enc(ws)}`;
+  const base = `/v1/projects/${enc(ws)}`;
   const t0 = Date.now();
   /** @param {import("./code-cloud-jobs.mjs").CloudResult} res */
   const deliver = (res) => {
@@ -31786,7 +31816,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // one project when it has exactly one, said on stderr; otherwise the names, and how to choose — never a bare
   // "which project?" (found 4 Dec 2026, koder -p in a new folder).
   if (!ws && !guess && flags.to === undefined) {
-    const got = /** @type {any} */ (await remoteCall(url, flags, "/v1/workspaces"));
+    const got = /** @type {any} */ (await remoteCall(url, flags, "/v1/projects"));
     const names = (Array.isArray(got?.workspaces) ? got.workspaces : []).map((/** @type {any} */ w) => (typeof w === "string" ? w : w?.name)).filter((/** @type {unknown} */ n) => typeof n === "string");
     if (names.length === 1) {
       ws = /** @type {string} */ (names[0]);
@@ -32964,7 +32994,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     };
     followShared({
       open: (/** @type {string | undefined} */ last, /** @type {boolean | undefined} */ afterDrop, /** @type {AbortSignal | undefined} */ sig) =>
-        remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true }),
+        remoteStream(s.url, flagsNow, `/v1/projects/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true }),
       onState: (/** @type {any} */ st) => {
         const before = w.last;
         w.last = st;
@@ -33014,7 +33044,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // reopens it, /resume), the one for the session's own team is found, or made from this window's.
     const flagsNow = given ?? (await teamFlags(s.url, pinnedFlags(s.flags ?? {}, /** @type {any} */ (s).account), account));
     const pinNow = /** @type {any} */ (flagsNow)[PINNED] ?? /** @type {any} */ (s).account;
-    const read = `/v1/workspaces/${enc(project)}/shared-agent?limit=20`;
+    const read = `/v1/projects/${enc(project)}/shared-agent?limit=20`;
     const state = await remoteCall(s.url, flagsNow, read);
     // Known good: the old one is let go now, and the quiet watch from outside too (the session itself shows it all).
     stopFollowing();
@@ -33038,7 +33068,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // You entered it: your join, told to every member the first time, and your last look (FOL-688). While you are in
     // it, what it shows you is seen: the look moves forward at most once a minute. A platform without the route: nothing.
     let lookedAt = 0;
-    const seenPath = `/v1/workspaces/${enc(project)}/shared-agent/seen`;
+    const seenPath = `/v1/projects/${enc(project)}/shared-agent/seen`;
     const look = (join = false) => {
       if (s.shared !== mine || (!join && Date.now() - lookedAt < 60_000)) return;
       lookedAt = Date.now();
@@ -33091,7 +33121,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     };
     followShared({
       open: (/** @type {string | undefined} */ last, /** @type {boolean | undefined} */ afterDrop, /** @type {AbortSignal | undefined} */ sig) =>
-        remoteStream(s.url, flagsNow, `/v1/workspaces/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true }),
+        remoteStream(s.url, flagsNow, `/v1/projects/${enc(project)}/shared-agent/stream`, { method: "GET", lastEventId: last, signal: sig ?? ctrl.signal, afterDrop: afterDrop === true }),
       onState: (/** @type {any} */ st) => { mine.state = st; view.state(st); look(); },
       onLive: (/** @type {any} */ e) => view.live(e),
       onDown: (/** @type {number} */ secs) => sharedPrint(c.dim(`  the live view has been down ${secs}s \u2014 reconnecting`)),
@@ -33140,7 +33170,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         await ensureCodeAgent(s.url, turnFlags, sh.project, "coder");
         sh.coderChecked = true;
       }
-      const answer = await remoteCall(s.url, turnFlags, `/v1/workspaces/${enc(sh.project)}/shared-agent`, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
+      const answer = await remoteCall(s.url, turnFlags, `/v1/projects/${enc(sh.project)}/shared-agent`, { method: "POST", body: JSON.stringify({ prompt, request }), headers: { "idempotency-key": request } });
       if (answer?.queued) sh.view.queued(answer, sh.state);
     } catch (err) {
       if (/** @type {any} */ (err)?.moved) {
@@ -33793,7 +33823,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       try {
-        await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/sessions/${enc(m[1])}/messages`, { method: "POST", body: JSON.stringify({ text: m[2].trim(), from: s.context, outside: sessionOutside(s) }) });
+        await remoteCall(url, flags, `/v1/projects/${enc(ws)}/sessions/${enc(m[1])}/messages`, { method: "POST", body: JSON.stringify({ text: m[2].trim(), from: s.context, outside: sessionOutside(s) }) });
         console.log(`  ${c.green("✓")} sent to ${plainText(m[1])} ${c.dim("— it waits until that session's person includes it in a turn")}\n`);
       } catch (err) {
         console.log(`  ${c.red("✗")} ${plainText(explain(err))}\n`);
@@ -33817,7 +33847,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         // What the platform keeps for this session (FOL-466): what its cloud turns go by.
         if (verb !== "untrust" && s.localOnly !== true) {
           try {
-            const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/sessions/${enc(s.context)}/trust`);
+            const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/sessions/${enc(s.context)}/trust`);
             const grants = Array.isArray(got?.grants) ? got.grants.filter((/** @type {any} */ g) => typeof g?.with === "string" && SESSION_ID.test(g.with)) : [];
             const ins = grants.filter((/** @type {any} */ g) => g.direction === "in").map((/** @type {any} */ g) => g.with);
             const outs = grants.filter((/** @type {any} */ g) => g.direction === "out").map((/** @type {any} */ g) => g.with);
@@ -33863,7 +33893,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       /** @type {string | undefined} */
       let sender;
       try {
-        const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/sessions/${enc(s.context)}/messages?with=${enc(id)}&limit=200`);
+        const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/sessions/${enc(s.context)}/messages?with=${enc(id)}&limit=200`);
         // Only what was taken into a turn here (a person said yes to it), and only when one sign-in sent it all:
         // a message still waiting is unseen, and two sign-ins sending as the session pin neither (Codex).
         const ins = (got?.with === id && Array.isArray(got?.messages) ? got.messages : []).filter((/** @type {any} */ m) => m?.direction === "in" && typeof m?.sender === "string" && m.sender && (m.run || m.usedLocally));
@@ -33896,7 +33926,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       try {
-        const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/sessions/${enc(s.context)}/messages?with=${enc(rest)}`);
+        const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/sessions/${enc(s.context)}/messages?with=${enc(rest)}`);
         if (got?.with !== rest) {
           console.log(`  ${c.dim("this platform does not show threads yet (it answered with this session's messages instead) — /sessions read lists what was sent here")}\n`);
           continue;
@@ -33909,7 +33939,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     if (name === "#messages") {
       try {
-        const got = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
+        const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
         const list = Array.isArray(got?.messages) ? got.messages : [];
         if (!list.length) console.log(`  ${c.dim(`nothing waiting — others send here with /sessions send ${s.context} <text>`)}\n`);
         else console.log(`${list.map(sessionMessageLine).join("\n")}\n  ${c.dim("your next message asks whether to include them (a trusted session's come in without asking) · /sessions <id> shows the thread with one, answers included")}\n`);
@@ -34229,7 +34259,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (!shown) say(`no number ${stopAt[1]} in the last list — /sessions jobs lists what runs now`);
         else if (!pick) say(`${clipLine(plainText(shown.label))} has already finished`);
         else if (pick.place === "cloud" && pick.id) {
-          const ok = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(pick.id)}/stop`, { method: "POST", body: "{}" }).then(() => true, (err) => (say(`the platform did not take the stop for ${pick.id}: ${plainText(explain(err))}`), false));
+          const ok = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(pick.id)}/stop`, { method: "POST", body: "{}" }).then(() => true, (err) => (say(`the platform did not take the stop for ${pick.id}: ${plainText(explain(err))}`), false));
           if (ok) console.log(`  ${c.amber("■")} ${c.grey(`${pick.id} was told to stop — ${clipLine(plainText(pick.label))}`)}`);
         } else if (pick.stop) {
           pick.stop();
@@ -36141,7 +36171,7 @@ function takeMessagesYes(/** @type {any} */ s) {
 async function messagesAtPrompt(/** @type {any} */ s) {
   let waiting = [];
   try {
-    const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
+    const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
     waiting = Array.isArray(got?.messages) ? got.messages : [];
   } catch (err) {
     console.log(`  ${c.dim(`the messages could not be read: ${plainText(explain(err))}`)}\n`);
@@ -36188,7 +36218,7 @@ function watchMessages(s, sayRaw, o = {}) {
     busy = true;
     try {
       o.tick?.();
-      const got = await remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
+      const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
       if (stopped) return;
       const waiting = (Array.isArray(got?.messages) ? got.messages : []).filter((/** @type {any} */ m) => typeof m?.id === "string" && !(s.shownMessages instanceof Set && s.shownMessages.has(m.id)));
       // Idle compaction: a message only stops it. Nothing is said or marked said, so the next prompt shows it.
@@ -36812,7 +36842,7 @@ async function newMessageWaiting(s) {
   if (!s?.url || !s?.ws || !s?.context || s.headless) return false;
   try {
     const got = await Promise.race([
-      remoteCall(s.url, s.flags, `/v1/workspaces/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`),
+      remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`),
       new Promise((r) => setTimeout(() => r(null), 3_000).unref()),
     ]);
     // An answer that is not a list of messages (a timeout, a malformed body) is unknown: the commit is cancelled.
@@ -37232,7 +37262,7 @@ async function reportGetCmd(runId, spec, flags, layout) {
   const agent = spec.slice(0, slash);
   const rel = spec.slice(slash + 1);
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const { bytes } = await remoteBytes(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}/archive?agent=${enc(agent)}&path=${enc(rel)}`, `${spec} in ${runId}`);
+  const { bytes } = await remoteBytes(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}/archive?agent=${enc(agent)}&path=${enc(rel)}`, `${spec} in ${runId}`);
   return writeDownload(bytes, path.basename(rel), flags, `${runId} · ${spec}`);
 }
 
@@ -37248,7 +37278,7 @@ async function runsOutputsCmd(args, flags, layout) {
   }
   const url = platformFor(flags, "runs outputs");
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const answer = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}/files`);
+  const answer = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}/files`);
   if (flags.json === true) {
     console.log(JSON.stringify(answer, null, 2));
     return 0;
@@ -37411,7 +37441,7 @@ async function observeCmd(flags) {
   const [obs, account] = await Promise.all([
     pool(names, 8, async (ws) => {
       try {
-        return await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/observe?days=${since}`);
+        return await remoteCall(url, flags, `/v1/projects/${enc(ws)}/observe?days=${since}`);
       } catch (err) {
         if (one) throw err;
         unreachable.push([ws, explain(err)]);
@@ -38140,7 +38170,7 @@ async function billingVerbCmd(positional, flags) {
 async function workspaceDefaults(url, flags, ws) {
   let content = "";
   try {
-    ({ content } = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=AGENTS.md`));
+    ({ content } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=AGENTS.md`));
   } catch (err) {
     if (!(err instanceof HttpError && err.status === 404)) throw err;
   }
@@ -38184,15 +38214,15 @@ async function workspaceCmd(positional, flags, layout) {
     const d = await workspaceDefaults(url, flags, ws);
     aboveOn = await accountEnforces(url, flags);
     show({ description: typeof d.description === "string" ? d.description : "", timezone: d.timezone ?? null, budget: d.budget ?? null, notify: d.notify ?? null, networkEnforce: d.network_enforce === true, compute: computeOfFile(d.compute) }, ws);
-    const halt = await pauseState(remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/pause`));
+    const halt = await pauseState(remoteCall(url, flags, `/v1/projects/${enc(ws)}/pause`));
     if (halt) console.log(`  paused       ${halt.paused ? c.red(`${halt.paused.scope === "account" ? "by the account: " : ""}${pauseLine(halt.paused)}`) : c.dim("no")}`);
     console.log(`\n  ${c.dim(`foldrun workspace set timezone Australia/Sydney --to ${ws} · set budget 20/week · set notify email you@example.com · set name <new> · clear budget`)}\n`);
     return 0;
   }
   if (verb === "pause" || verb === "resume") {
     return pauseCmd(flags, verb, `workspace ${ws}`, {
-      post: (body) => remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/pause`, { method: "POST", body }),
-      del: () => remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/pause`, { method: "DELETE" }),
+      post: (body) => remoteCall(url, flags, `/v1/projects/${enc(ws)}/pause`, { method: "POST", body }),
+      del: () => remoteCall(url, flags, `/v1/projects/${enc(ws)}/pause`, { method: "DELETE" }),
     });
   }
   if (verb !== "set" && verb !== "clear") throw new Error(`unknown project verb "${verb}" — set <key> <value>, clear <key>, pause, resume (bare: show them)`);
@@ -38235,7 +38265,7 @@ async function workspaceCmd(positional, flags, layout) {
       return 1;
     }
   }
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}`, { method: "PATCH", body: JSON.stringify(patch) });
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}`, { method: "PATCH", body: JSON.stringify(patch) });
   const turnedOff = key === "network_enforce" && patch.network_enforce !== true;
   if (turnedOff) aboveOn = await accountEnforces(url, flags);
   if (r.defaults) show(r.defaults, r.name ?? ws);
@@ -38253,7 +38283,7 @@ async function notifyCmd(positional, flags, layout) {
   if (positional[0] !== "test") throw new Error("`foldrun notify test --to <workspace>` — sends one test notification to whatever that project's notify: resolves to");
   const url = platformFor(flags, "notify test");
   const ws = platformWorkspace(flags, layout, "notify test");
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/notify/test`, { method: "POST" });
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/notify/test`, { method: "POST" });
   console.log(`\n  ${r.ok ? c.green("✓") : c.red("✗")} ${c.bold(r.destination ?? "?")}  ${c.dim(ws)}`);
   console.log(`  ${r.ok ? c.dim(r.detail) : r.detail}\n`);
   return r.ok ? 0 : 1;
@@ -38278,13 +38308,13 @@ async function webhooksCmd(positional, flags, layout) {
   {
     // A flag it does not read is refused, never ignored: a misspelt
     // --subscriptions read another log, and a --dry-run on redeliver sent.
-    const read = new Set(["subscription", "to", "workspace", "json", "quiet", "url", "token", "profile", "account", "timeout", "help",
+    const read = new Set(["subscription", "to", "project", "json", "quiet", "url", "token", "profile", "account", "timeout", "help",
       ...(verb === "deliveries" ? ["failed", "status", "event", "limit", "offset"] : [])]);
     const unread = Object.keys(flags).filter((k) => !read.has(k));
     if (unread.length) throw new Error(`\`foldrun webhooks ${verb}\` does not read ${unread.map((k) => `--${k}`).join(", ")}`);
   }
-  if (flags.subscription !== undefined && flags.to !== undefined) {
-    throw new Error("--subscription <id> or --to <project>, not both: a subscription's log is the account's, across its projects");
+  if (flags.subscription !== undefined && (flags.to !== undefined || flags.project !== undefined)) {
+    throw new Error("--subscription <id> or a project (--to / --project), not both: a subscription's log is the account's, across its projects");
   }
   const url = platformFor(flags, `webhooks ${verb}`);
   // --subscription <id>: an account subscription's log, not a project's notify:.
@@ -38293,7 +38323,8 @@ async function webhooksCmd(positional, flags, layout) {
     throw new Error("--subscription <id> — the ids are in `foldrun webhooks subscriptions`");
   }
   const sub = typeof flags.subscription === "string" ? flags.subscription : null;
-  const ws = sub ? null : platformWorkspace(flags, layout, `webhooks ${verb}`);
+  const project = typeof flags.project === "string" && /^[^./\\][^/\\]*$/.test(flags.project) ? flags.project : undefined;
+  const ws = sub ? null : platformWorkspace({ ...flags, to: flags.to ?? project }, layout, `webhooks ${verb}`);
   const where = sub ? `--subscription ${sub}` : `--to ${ws}`;
   if (verb === "redeliver") {
     const id = positional[1];
@@ -38301,7 +38332,7 @@ async function webhooksCmd(positional, flags, layout) {
     // One literal path per kind: each is a route the API's surface test reads.
     const r = sub
       ? await remoteCall(url, flags, `/v1/webhooks/${enc(sub)}/deliveries/${enc(id)}/redeliver`, { method: "POST" })
-      : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/notify/deliveries/${enc(id)}/redeliver`, { method: "POST" });
+      : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/notify/deliveries/${enc(id)}/redeliver`, { method: "POST" });
     const a = r.attempt ?? {};
     if (flags.json === true) {
       console.log(JSON.stringify(r, null, 2));
@@ -38320,7 +38351,7 @@ async function webhooksCmd(positional, flags, layout) {
   if (Number(flags.offset) > 0) q.set("offset", String(Math.floor(Number(flags.offset))));
   const r = sub
     ? await remoteCall(url, flags, `/v1/webhooks/${enc(sub)}/deliveries?${q}`)
-    : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/notify/deliveries?${q}`);
+    : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/notify/deliveries?${q}`);
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
@@ -38731,7 +38762,7 @@ async function historyCmd(positional, flags, layout) {
   const ws = lib ? null : platformWorkspace(flags, layout, "history");
   const file = lib ? lib.path : positional[0];
   // Each route written out where it is called, so the API-surface check sees both.
-  const get = (query) => (lib ? remoteCall(url, flags, `/v1/library/${enc(lib.kind)}/history?${query}`) : remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/history?${query}`));
+  const get = (query) => (lib ? remoteCall(url, flags, `/v1/library/${enc(lib.kind)}/history?${query}`) : remoteCall(url, flags, `/v1/projects/${enc(ws)}/history?${query}`));
   const where = lib ? `the ${lib.kind} library` : ws;
   const again = lib ? `foldrun history ${lib.kind}/${lib.path ?? "<path>"} --library --id <revision>` : `foldrun history --id <revision> --to ${ws}`;
   if (typeof flags.id === "string") {
@@ -38915,7 +38946,7 @@ async function restoreCmd(positional, flags) {
   const ws = positional[0];
   if (!ws) throw new Error("`foldrun restore <workspace> --to <revision|time|3d> [--dry-run]`");
   if (typeof flags.to !== "string" || !flags.to.trim()) throw new Error("--to <revision, date or age> — the point to restore to, e.g. --to 2026-09-28T14:00 or --to 3d");
-  const base = `/v1/workspaces/${enc(ws)}/restore`;
+  const base = `/v1/projects/${enc(ws)}/restore`;
   const plan = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify({ to: flags.to, dryRun: true }) });
   console.log(`\n  ${c.bold(ws)} → ${c.bold(revShort(plan.to.id ?? plan.to.sha))}  ${c.dim(`${when(plan.to.at)} · ${plan.to.by} · ${firstLine(plan.to.message, 60)}`)}`);
   if (plan.noop) {
@@ -39025,7 +39056,7 @@ async function flowEditCmd(flags, layout, { flow, what, label, compute, bodies }
     // second write can never land on a file someone else changed between.
     let seen = raw;
     for (const { body, after } of bodies(raw, meta)) {
-      await remoteCall(desk.url, flags, `/v1/workspaces/${enc(desk.ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ ...body, expect: textSha(seen) }) });
+      await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ ...body, expect: textSha(seen) }) });
       seen = after;
     }
     console.log(`${added.length ? "\n" : ""}  ${c.green("✓")} ${rel} ${c.dim(`in ${desk.ws} — a revision on the platform, as the dashboard writes it`)}\n`);
@@ -39189,7 +39220,7 @@ async function flowComputeCmd(positional, flags, layout) {
       console.log(`\n  ${c.bold(flow)} ${c.dim(`in ${ws}`)} — would send compute ${JSON.stringify(asked)} (merged over what the flow says)\n  ${c.dim("--dry-run: nothing sent")}\n`);
       return 0;
     }
-    const d = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ compute: asked }) });
+    const d = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/flows/${enc(flow)}`, { method: "PATCH", body: JSON.stringify({ compute: asked }) });
     console.log(`\n  ${c.green("✓")} ${c.bold(flow)} ${c.dim(`in ${ws}`)} — each run may hold ${computeText(d.flow?.compute, "no cap of its own")}\n`);
     return 0;
   }
@@ -39254,7 +39285,7 @@ async function flowFilterCmd(positional, flags, layout) {
   if (namesPlatform(flags)) {
     const url = platformFor(flags, "flow filter");
     const ws = platformWorkspace(flags, layout, "flow filter");
-    answer = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/flows/${enc(flow)}/filter`, { method: "POST", body: JSON.stringify({ payload }) });
+    answer = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/flows/${enc(flow)}/filter`, { method: "POST", body: JSON.stringify({ payload }) });
   } else {
     const desk = await openDesk(flags, layout, `flow filter ${flow}`, flow);
     const rel = await flowFileOf(desk, flow);
@@ -39388,7 +39419,7 @@ async function flowDraftCmd(positional, flags, layout) {
   const ws = platformWorkspace(flags, layout, "flow draft");
   const existing = typeof flags.flow === "string" ? flags.flow : undefined;
   console.log(`\n  ${c.dim(`drafting in ${ws}${existing ? ` (redraft of ${existing})` : ""} — one model call, charged like a step…`)}`);
-  const d = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/flows/draft`, { method: "POST", body: JSON.stringify({ description, ...(existing ? { flow: existing } : {}) }) }, { seconds: Math.max(timeoutSeconds(flags), 180) });
+  const d = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/flows/draft`, { method: "POST", body: JSON.stringify({ description, ...(existing ? { flow: existing } : {}) }) }, { seconds: Math.max(timeoutSeconds(flags), 180) });
   /** @type {{ path: string, content: string, before: string | null, sha256?: string | null }[]} */
   const files = d.files ?? [];
   if (d.notes) console.log(`\n  ${d.notes}`);
@@ -39421,7 +39452,7 @@ async function flowDraftCmd(positional, flags, layout) {
   const message = `drafted with AI: ${description.replace(/\s+/g, " ").slice(0, 80)}`;
   for (const f of files) {
     try {
-      await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: f.path, content: f.content, message, ifMatch: f.sha256 ?? null }) });
+      await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: f.path, content: f.content, message, ifMatch: f.sha256 ?? null }) });
       console.log(`  ${c.green("✓")} ${f.path}`);
     } catch (err) {
       console.log(`  ${c.red("✗")} ${f.path} — ${err instanceof Error ? err.message : err}`);
@@ -39433,11 +39464,11 @@ async function flowDraftCmd(positional, flags, layout) {
 }
 
 /** `foldrun assistant history` — your kept conversations, newest first
- *  (`--q` searches them, `--workspace` narrows to one, `--json`). */
+ *  (`--q` searches them, `--project` narrows to one, `--json`). */
 async function assistantHistoryCmd(url, flags) {
   const q = new URLSearchParams();
   if (typeof flags.q === "string" && flags.q.trim()) q.set("q", flags.q.trim());
-  if (typeof flags.workspace === "string") q.set("workspace", flags.workspace);
+  if (typeof flags.project === "string") q.set("workspace", flags.project);
   if (typeof flags.limit === "string") q.set("limit", flags.limit);
   const d = await remoteCall(url, flags, `/v1/assistant/conversations${q.size ? `?${q}` : ""}`);
   const list = d.conversations ?? [];
@@ -39545,7 +39576,7 @@ async function assistantCmd(positional, flags, layout) {
       d = await remoteCall(
         url,
         flags,
-        `/v1/workspaces/${enc(ws)}/assistant`,
+        `/v1/projects/${enc(ws)}/assistant`,
         // --page: what the dashboard sends as the page you are on ("flows — daily.md").
         { method: "POST", body: JSON.stringify({ messages, files: files.map(({ path: p, content }) => ({ path: p, content })), ...(conversation ? { conversation } : {}), ...(typeof flags.page === "string" && flags.page.trim() ? { page: flags.page.trim() } : {}) }) },
         { seconds: Math.max(timeoutSeconds(flags), 300) },
@@ -39593,7 +39624,7 @@ async function assistantCmd(positional, flags, layout) {
     // ifAbsent: the server refuses a name that exists (409) rather than
     // deploying over it — atomically, where a list-then-create could race.
     try {
-      await remoteCall(url, flags, "/v1/workspaces", { method: "POST", body: JSON.stringify({ name, template: true, ifAbsent: true }) });
+      await remoteCall(url, flags, "/v1/projects", { method: "POST", body: JSON.stringify({ name, template: true, ifAbsent: true }) });
     } catch (err) {
       if (err instanceof HttpError && err.status === 409) {
         console.log(`  ${c.red("✗")} a project called ${name} exists — nothing created\n`);
@@ -39618,7 +39649,7 @@ async function assistantCmd(positional, flags, layout) {
     const message = `written with the assistant: ${note.replace(/\s+/g, " ").slice(0, 80)}`;
     for (const f of [...files]) {
       try {
-        await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: f.path, content: f.content, message, ifMatch: f.sha256 ?? null }) });
+        await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: f.path, content: f.content, message, ifMatch: f.sha256 ?? null }) });
         console.log(`  ${c.green("✓")} ${f.path}`);
         files = files.filter((x) => x.path !== f.path);
         issues = issues.filter((i) => !(i.where === f.path || i.where.startsWith(`${f.path}:`)));
@@ -39743,7 +39774,7 @@ async function historyRestoreCmd(positional, flags, layout) {
   const where = lib ? `the ${lib.kind} library` : ws;
   const rev = lib
     ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}/history?id=${enc(flags.id)}&path=${enc(file)}`)
-    : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/history?id=${enc(flags.id)}&path=${enc(file)}`);
+    : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/history?id=${enc(flags.id)}&path=${enc(file)}`);
   const f = (rev.files ?? [])[0];
   if (!f) throw new Error(`revision ${flags.id} did not touch ${shown}`);
   if (f.after === null || f.after === undefined) throw new Error(lib ? `revision ${flags.id} deleted ${shown} — \`foldrun library rm ${shown}\` does that` : `revision ${flags.id} deleted ${file} — \`foldrun source rm ${file} --to ${ws}\` does that`);
@@ -39753,7 +39784,7 @@ async function historyRestoreCmd(positional, flags, layout) {
   try {
     current = lib
       ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}?path=${enc(file)}`)
-      : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source?path=${enc(file)}`);
+      : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=${enc(file)}`);
   } catch (err) {
     // The library answers a missing file with 400 "not found: …"; any other refusal is said.
     if (!(err instanceof HttpError && (err.status === 404 || (lib && err.status === 400 && /not found/.test(`${err.message} ${JSON.stringify(err.body ?? "")}`))))) throw err;
@@ -39779,7 +39810,7 @@ async function historyRestoreCmd(positional, flags, layout) {
   // says so when today's checks would refuse it, as the dashboard does (FOL-57).
   // ifMatch: the file as read above; one changed since is refused (409), library and project alike.
   const put = { method: "PUT", body: JSON.stringify({ path: file, content: f.after, message: `restored ${label} from Versions`, ifMatch: current.sha256 ?? null }) };
-  const saved = lib ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}`, put) : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/source`, put);
+  const saved = lib ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}`, put) : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, put);
   console.log(`  ${c.green("✓")} ${shown} ${c.dim(`reads as it did at ${label} — a new version; what it said before is still in Versions`)}\n`);
   for (const i of (saved?.issues ?? []).filter((x) => x.level === "error")) console.log(`  ${c.amber("!")} ${c.dim("does not pass today's checks:")} ${i.where} — ${i.message}`);
   return 0;
@@ -40812,13 +40843,13 @@ async function findCmd(positional, flags) {
 /** `foldrun workspaces demo` — "Try the demo pipeline": the demo workspace, made on the platform. */
 /**
  * `foldrun workspaces show <name>` — what is deployed in one workspace (GET
- * /v1/workspaces/<name>): its agents, its flows and how they fire, and its
+ * /v1/projects/<name>): its agents, its flows and how they fire, and its
  * files, counted by top-level folder.
  */
 async function workspacesShowCmd(name, flags) {
   const url = platformFor(flags, "workspaces show");
   if (!name) throw new Error("which project? `foldrun workspaces show <name>`");
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(name)}`);
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(name)}`);
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
@@ -40862,7 +40893,7 @@ async function evalNewCmd(name, flags, layout) {
   const url = platformFor(flags, "eval new");
   const ws = platformWorkspace(flags, layout, `eval new ${name}`);
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) throw new Error(`"${name}" is not an eval name — kebab-case only, e.g. researcher-quality`);
-  const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/evals`, { method: "POST", body: JSON.stringify({ name }) });
+  const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/evals`, { method: "POST", body: JSON.stringify({ name }) });
   console.log(`\n  ${c.green("created")} eval ${c.bold(name)} in ${ws} ${c.dim(`on ${url}`)}`);
   console.log(`    ${c.dim(r.path ?? `evals/${name}.md`)}`);
   console.log(`\n  ${c.dim(`its cases are placeholders: foldrun source cat ${r.path ?? `evals/${name}.md`} --to ${ws}, then foldrun eval ${name} --to ${ws}`)}\n`);
@@ -40992,7 +41023,7 @@ async function teamGitCmd(positional, flags) {
 
 /**
  * `foldrun workspace repo` — the project's linked repository (FOL-767,
- * /v1/workspaces/<ws>/repo). `link <connection> <owner/name> [--branch b]`
+ * /v1/projects/<ws>/repo). `link <connection> <owner/name> [--branch b]`
  * links it (checked with GitHub or GitLab first; the default branch when
  * none is given), `unlink` removes the link. Nothing deploys on a push yet.
  */
@@ -41000,7 +41031,7 @@ async function workspaceRepoCmd(positional, flags, layout) {
   const url = platformFor(flags, "workspace repo");
   const ws = platformWorkspace(flags, layout, "workspace repo");
   const [verb, a, b, ...more] = positional;
-  const route = `/v1/workspaces/${enc(ws)}/repo`;
+  const route = `/v1/projects/${enc(ws)}/repo`;
   if (!verb) {
     const { link } = await remoteCall(url, flags, route);
     if (flags.json === true) {
@@ -41306,7 +41337,7 @@ async function teamInvitesCmd(positional, flags) {
 
 async function workspacesDemoCmd(flags) {
   const url = platformFor(flags, "workspaces demo");
-  const r = await remoteCall(url, flags, "/v1/workspaces", { method: "POST", body: JSON.stringify({ demo: true }) });
+  const r = await remoteCall(url, flags, "/v1/projects", { method: "POST", body: JSON.stringify({ demo: true }) });
   console.log(`\n  ${c.green("✓")} ${c.bold(r.name)} ${c.dim(`on ${url} — ${r.agents} agents, ${r.flows} flow${r.flows === 1 ? "" : "s"}`)}`);
   console.log(`  ${c.dim(`foldrun flow show <flow> --to ${r.name} · foldrun flow run <flow> --to ${r.name} --test · foldrun pull ${r.name}`)}\n`);
   return 0;
@@ -41321,7 +41352,7 @@ async function reportLiveCmd(runId, flags, layout) {
   const url = platformFor(flags, "report live");
   if (!runId) throw new Error("`foldrun report <run-id> live [--agent <name>]`");
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  const base = `/v1/workspaces/${enc(ws)}/runs/${enc(runId)}/live`;
+  const base = `/v1/projects/${enc(ws)}/runs/${enc(runId)}/live`;
   if (flags.follow === true) return reportLiveFollow(url, flags, ws, runId, typeof flags.agent === "string" ? flags.agent : null);
   const { agents = {} } = await remoteCall(url, flags, base);
   const names = Object.keys(agents);
@@ -41373,7 +41404,7 @@ async function reportLiveCmd(runId, flags, layout) {
 async function reportLiveFollow(url, flags, ws, runId, agent) {
   if (flags.file === "-") throw new Error("--follow saves each new frame over a file: --file - is for one frame (drop --follow)");
   if (typeof flags.file === "string" && !agent) throw new Error("--file names one file: add --agent <name> (without it, each agent's frames go to <run>-<agent>.jpg)");
-  const target = new URL(`/v1/workspaces/${enc(ws)}/runs/${enc(runId)}/live/stream`, url);
+  const target = new URL(`/v1/projects/${enc(ws)}/runs/${enc(runId)}/live/stream`, url);
   if (agent) target.searchParams.set("agent", agent);
   const IDLE_MS = 45_000; // three missed keepalives
   /** Files this follow made: the first write of each makes it (refusing what is there, unless --force), and every
@@ -41580,10 +41611,10 @@ async function vocabularyCmd(flags, layout, workspace) {
     await checkPlatformSite(flags);
     const url = platformFor(flags, "workspace vocabulary");
     ws = platformWorkspace(flags, layout, "workspace vocabulary");
-    v = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/vocabulary`);
+    v = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/vocabulary`);
   } else {
     if (!api?.projectVocabulary) throw new Error("Local vocabulary needs a newer @foldrun/core. Update foldrun or use --to <project> for the deployed vocabulary.");
-    const dir = layout.workspaces.includes(flags.workspace) ? workspace : localDeskDir(layout);
+    const dir = layout.workspaces.includes(flags.project) ? workspace : localDeskDir(layout);
     ws = path.basename(dir);
     const tenant = layout.workspacesDir && api.installationDataRoot(layout.accountRoot) ? path.basename(layout.accountRoot) : "default";
     let galleryDir;
@@ -41671,7 +41702,7 @@ async function connectionsCmd(url, flags, ws) {
     console.log();
     return 0;
   }
-  const v = ws === null ? await remoteCall(url, flags, "/v1/account/connections") : await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/connections`);
+  const v = ws === null ? await remoteCall(url, flags, "/v1/account/connections") : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/connections`);
   if (flags.json === true) {
     console.log(JSON.stringify(v, null, 2));
     return 0;
@@ -41817,11 +41848,11 @@ async function a2aCmd(positional, flags, layout) {
   throw new Error(`a2a: unknown verb "${verb}" — ls, publish, unpublish, card, call, status, cancel`);
 }
 
-/** GET /v1/workspaces/<ws>/a2a — what a workspace serves over A2A. */
+/** GET /v1/projects/<ws>/a2a — what a workspace serves over A2A. */
 async function a2aView(flags, layout, what) {
   const url = platformFor(flags, what);
   const ws = platformWorkspace(flags, layout, what);
-  return { url, ws, view: await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/a2a`) };
+  return { url, ws, view: await remoteCall(url, flags, `/v1/projects/${enc(ws)}/a2a`) };
 }
 
 const a2aStateWord = (s) => printable(s).replace(/^TASK_STATE_/, "").toLowerCase().replace(/_/g, "-");
@@ -42589,7 +42620,7 @@ export async function run(command, positional, flags, workspace, layout) {
         throw new Error("`foldrun check --to <workspace> --online` — the online checks (OSV, remote MCP tool text) run on the platform, against the deployed copy");
       }
       if (flags.online === true && (flags.json === true || (typeof flags.format === "string" && flags.format !== "text"))) {
-        throw new Error("--online prints text; for JSON ask the API: GET /v1/workspaces/<ws>/check?online=1");
+        throw new Error("--online prints text; for JSON ask the API: GET /v1/projects/<ws>/check?online=1");
       }
       // --to names a workspace on a PLATFORM, so there is nothing local to
       // check and the folder this terminal stands in is beside the point.

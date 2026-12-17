@@ -24,7 +24,7 @@ async function pair(opts: { apiMe?: () => unknown; appMe?: () => unknown; apiVer
   let app: Fake;
   const urls = () => ({ version: "v1", api: "2026-10-26", urls: { api: api.url, app: app.url } });
   app = await serve({ ...loginRoutes(), "/v1/version": urls, "/v1/me": opts.appMe ?? (() => me), "POST /v1/auth/name": () => ({ ok: true }) });
-  api = await serve({ ...loginRoutes(), "/v1/version": opts.apiVersion ?? urls, "/v1/me": opts.apiMe ?? (() => me), "/v1/workspaces": () => ({ workspaces: [] }) });
+  api = await serve({ ...loginRoutes(), "/v1/version": opts.apiVersion ?? urls, "/v1/me": opts.apiMe ?? (() => me), "/v1/projects": () => ({ workspaces: [] }) });
   return { api, app, close: () => (api.close(), app.close()) };
 }
 

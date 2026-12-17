@@ -20,7 +20,7 @@ const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S
 
 
 const ID = "b".repeat(64);
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const RUN_ID = "run-code-1";
 
 const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { encoding: "utf8" });
@@ -69,7 +69,7 @@ function platform(opts: { agents?: string[]; status?: string; meta?: unknown; pa
   let agents = opts.agents ?? ["coder"];
   return serve({
     [`GET ${WS}`]: () => (exists ? { name: "desk" } : failing(404, { error: "workspace not found" })),
-    ["POST /v1/workspaces"]: () => {
+    ["POST /v1/projects"]: () => {
       if (exists) return failing(409, { error: "a workspace called desk exists — nothing was changed" });
       exists = true;
       agents = [];
@@ -220,7 +220,7 @@ test("code --to a project that is not there: asked, refused with no terminal; wi
 
   const yes = await at(s.url, "code", d, "--to", "desk", "--task", "greet", "--yes");
   assert.equal(yes.code, 0, yes.out);
-  const made = JSON.parse(s.seen.find((x) => x.method === "POST" && x.url === "/v1/workspaces")!.body);
+  const made = JSON.parse(s.seen.find((x) => x.method === "POST" && x.url === "/v1/projects")!.body);
   assert.deepEqual(made, { name: "desk", template: true, ifAbsent: true }, "created only if absent: never over one made meanwhile");
   assert.match(yes.out, /✓ created desk/);
   assert.doesNotMatch(yes.out, /has no coder agent yet/, "one question, not two");
@@ -1040,5 +1040,5 @@ test("droppedConnection: socket failures yes; an abort, an HTTP answer or anythi
   assert.ok(!droppedConnection(Object.assign(new Error("aborted"), { name: "AbortError" })));
   assert.ok(!droppedConnection(Object.assign(new Error("could not reach x"), { status: 500 })));
   assert.ok(!droppedConnection(new Error("workspace not found")));
-  assert.ok(droppedConnection(new Error("api.foldrun.dev did not answer GET /v1/workspaces/x/runs/y within 30s — FOLDRUN_TIMEOUT=<seconds> allows longer")), "the CLI's own timeout (Codex)");
+  assert.ok(droppedConnection(new Error("api.foldrun.dev did not answer GET /v1/projects/x/runs/y within 30s — FOLDRUN_TIMEOUT=<seconds> allows longer")), "the CLI's own timeout (Codex)");
 });

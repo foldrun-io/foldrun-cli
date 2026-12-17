@@ -12,7 +12,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { serve, raw, signIn } from "./fake-platform.ts";
 import { lastHereLine } from "../src/code-session.mjs";
 
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const CLI = path.join(import.meta.dirname, "..", "bin", "foldrun.mjs");
 const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { encoding: "utf8" });
 
@@ -50,7 +50,7 @@ for (const first of [true, false]) test(`a model call the relay gives up on keep
   const bodies: any[] = [];
   let calls = 0;
   const s = await serve({
-    "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }),
+    "GET /v1/projects": () => ({ workspaces: [{ name: "desk" }] }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),

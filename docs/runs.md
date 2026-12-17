@@ -222,7 +222,7 @@ wrong — a failed tool call before the agent's error line, before the failed
 agent — and highlights it; **expand all** shows every call.
 
 `foldrun report <run-id> --tree` prints the same tree in the terminal, with
-`← what went wrong` on that line, and `GET /v1/workspaces/<ws>/runs/<id>/trace`
+`← what went wrong` on that line, and `GET /v1/projects/<ws>/runs/<id>/trace`
 answers it as JSON. Runs from before 19 Oct 2026 have no model calls on
 record; their tool calls sit under the agent.
 
@@ -517,7 +517,7 @@ not changed — so you can try a fix on the real input before writing it in.
 The new run says where it came from (`rerunOf`). From the terminal:
 `foldrun rerun <run-id> --from <n> --instruction "…"`.
 
-**Stop and re-run in bulk.** `POST /v1/workspaces/<ws>/runs/bulk` applies
+**Stop and re-run in bulk.** `POST /v1/projects/<ws>/runs/bulk` applies
 one of those two actions to every run a small filter names — statuses, a
 flow, a time window, or an explicit list of ids. It is the tool for the
 morning when one broken thing failed seventy runs. A call naming no filter is
@@ -551,7 +551,7 @@ last section is the delivery log, which answers the separate and earlier
 question of whether a request arrived at all and was authentic — a bad token
 never reaches a flow rule, so it appears there and nowhere else.
 
-`GET /v1/workspaces/<ws>/triggers` is the same thing as JSON.
+`GET /v1/projects/<ws>/triggers` is the same thing as JSON.
 
 ## Handoffs
 
@@ -840,7 +840,7 @@ laptop having to stay open.
 A shared turn is not steered, answered, approved or re-run through the run
 routes, and only an admin of the project opens the run itself; everyone else
 reads it through the history and its live stream. Routes:
-`/v1/workspaces/<p>/shared-agent` and `…/shared-agent/stream` ([API](api)).
+`/v1/projects/<p>/shared-agent` and `…/shared-agent/stream` ([API](api)).
 On a platform without the stream, koder and `send` read the history every
 4 seconds instead.
 It needs the platform's sandboxes (`FOLDRUN_RUN_ISOLATION=k8s`).
@@ -1049,7 +1049,7 @@ Sooner is yours to decide:
 - the whole account: close it (Settings → General → Close this account); the platform team then
   deletes its data.
 
-Deleting needs an admin (`workspace:manage`). What the charge was stays on
+Deleting needs an admin (`project:manage`). What the charge was stays on
 the ledger — money is not deleted because a trace was.
 
 What is **not** the run record, and so not deleted with it: the files a run

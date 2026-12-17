@@ -82,7 +82,7 @@ export function brandWords(text, brand) {
   // `account model use foldrun --provider <p>` takes the brand's id as the same value (commands.mjs).
   t = t.replace(/\buse foldrun(?= --provider)/g, `use ${brand.id}`);
   // A name a flag or verb takes (a project, a profile, an agent) is an identifier: kept as written (Codex).
-  t = t.replace(/((?:--to|--workspace|--project|--profile|--agent)[ =]|\b(?:pull|use) )([^\s`'",;)]+)/g, (m, lead, id) => (/foldrun/i.test(id) ? `${lead}\u0001${kept.push(id) - 1}\u0002` : m));
+  t = t.replace(/((?:--to|--project|--profile|--agent)[ =]|\b(?:pull|use) )([^\s`'",;)]+)/g, (m, lead, id) => (/foldrun/i.test(id) ? `${lead}\u0001${kept.push(id) - 1}\u0002` : m));
   // koder's own help head names both brands; a CloudAgent person reads only theirs.
   t = t.replaceAll("(foldrun, CloudAgent)", `(${brand.name})`);
   t = t.replace(/\bnpm (?:i|install) -g foldrun(?:@[\w.-]+)?/g, brand.install);

@@ -59,17 +59,17 @@ test("the detached text for a script's turn says where to look and that the job 
 
 const fake = async (ids: string[], hold: Promise<void>) =>
   serve({
-    "POST /v1/workspaces/desk/agents/coder/run": (() => {
+    "POST /v1/projects/desk/agents/coder/run": (() => {
       let k = 0;
       return () => ({ ok: true, runId: ids[k++] });
     })(),
     ...Object.fromEntries(
       ids.flatMap((id) => [
-        [`GET /v1/workspaces/desk/runs/${id}`, async (_b: any, q: URLSearchParams) => {
+        [`GET /v1/projects/desk/runs/${id}`, async (_b: any, q: URLSearchParams) => {
           if (q.get("wait")) await hold;
           return { id, status: "completed", steps: [{ result: "Report: done." }] };
         }],
-        [`POST /v1/workspaces/desk/runs/${id}/stop`, () => ({ ok: true })],
+        [`POST /v1/projects/desk/runs/${id}/stop`, () => ({ ok: true })],
       ]),
     ),
   } as any);

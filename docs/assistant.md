@@ -78,7 +78,7 @@ setting, it tells you what and where, and you make that change.
 
 When you ask for a new project, or describe a separate desk or pipeline,
 it proposes one: a name and what it is for, with a **Create project**
-button. Creating it needs `workspace:manage` (admin or owner). The project
+button. Creating it needs `project:manage` (admin or owner). The project
 starts blank, with only its `AGENTS.md`. The dashboard then opens it, and the
 conversation carries on there: the assistant writes the new project's
 agents, flows, tools and skills for you to save.
@@ -140,7 +140,7 @@ saying so, not a timeout; that provider still serves the project's runs.
 
 ## Who can use it, and what it costs
 
-You need to be able to edit the project (`workspace:write`: editor,
+You need to be able to edit the project (`project:write`: editor,
 admin or owner). Viewers do not see the button enabled.
 
 Each reply is one model call that may use several tools, on the same models
@@ -168,6 +168,6 @@ saves on yes. With no message, in a terminal, it is a conversation.
 `foldrun assistant history` lists your kept conversations and
 `--conversation <id>` carries one on. See [CLI](cli).
 
-The route is `POST /v1/workspaces/<ws>/assistant`. It writes nothing and
+The route is `POST /v1/projects/<ws>/assistant`. It writes nothing and
 returns the proposals for you to save with the source PUT. See
 [API](api#assistant).

@@ -26,7 +26,7 @@ const limited = () => raw(JSON.stringify({ error: "rate limit: this API key may 
 
 test("the API version this CLI was built for goes out on every call", async () => {
   assert.match(API_VERSION, /^\d{4}-\d{2}-\d{2}$/);
-  const s = await serve({ "/v1/workspaces": () => WORKSPACES, "/v1/workspaces/blog-desk/runs/run-live": () => running, "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => ({ ok: true, runId: "run-live", status: "failed" }) });
+  const s = await serve({ "/v1/projects": () => WORKSPACES, "/v1/projects/blog-desk/runs/run-live": () => running, "POST /v1/projects/blog-desk/runs/run-live/stop": () => ({ ok: true, runId: "run-live", status: "failed" }) });
   const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -40,9 +40,9 @@ test("the API version this CLI was built for goes out on every call", async () =
 test("a 429 is waited out once, and the retry reuses the same Idempotency-Key", async () => {
   let n = 0;
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-live": () => running,
-    "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => (++n === 1 ? limited() : { ok: true, runId: "run-live", status: "failed" }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-live": () => running,
+    "POST /v1/projects/blog-desk/runs/run-live/stop": () => (++n === 1 ? limited() : { ok: true, runId: "run-live", status: "failed" }),
   });
   const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
   s.close();
@@ -54,9 +54,9 @@ test("a 429 is waited out once, and the retry reuses the same Idempotency-Key", 
 
 test("a second 429 is a clear message, not a loop", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-live": () => running,
-    "POST /v1/workspaces/blog-desk/runs/run-live/stop": limited,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-live": () => running,
+    "POST /v1/projects/blog-desk/runs/run-live/stop": limited,
   });
   const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
   s.close();
@@ -89,9 +89,9 @@ const busy = (code = "busy_account", after = 0) =>
 test("a busy door is waited out until it opens, the same request and the same key, and it says so", async () => {
   let n = 0;
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-live": () => running,
-    "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => (++n <= 3 ? busy(n === 2 ? "busy_install" : "busy_account", 0) : { ok: true, runId: "run-live", status: "failed" }),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-live": () => running,
+    "POST /v1/projects/blog-desk/runs/run-live/stop": () => (++n <= 3 ? busy(n === 2 ? "busy_install" : "busy_account", 0) : { ok: true, runId: "run-live", status: "failed" }),
   });
   const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
   s.close();
@@ -109,10 +109,10 @@ test("a busy door's retry sends the very same body, not an empty or changed one"
   const failed = { id: "run-old", flow: "publish", status: "failed", startedAt: "2026-09-25T00:00:00.000Z", finishedAt: "2026-09-25T00:05:00.000Z", steps: [{ agent: "writer", status: "completed" }, { agent: "publisher", status: "failed" }] };
   let n = 0;
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-old": () => failed,
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-old": () => failed,
     // Goes through only for the body first sent; any other body never does.
-    "POST /v1/workspaces/blog-desk/runs/run-old/rerun": (body) => (body !== sent ? failing(400, { error: "not the body that was sent" }) : ++n <= 2 ? busy("busy_account", 0) : { ok: true, runId: "run-new", from: "run-old", steps: 2 }),
+    "POST /v1/projects/blog-desk/runs/run-old/rerun": (body) => (body !== sent ? failing(400, { error: "not the body that was sent" }) : ++n <= 2 ? busy("busy_account", 0) : { ok: true, runId: "run-new", from: "run-old", steps: 2 }),
   });
   const r = await at(s.url, "rerun", "run-old", "--from", "2", "--instruction", "only the fix", "--to", "blog-desk");
   s.close();
@@ -127,9 +127,9 @@ test("a busy door's retry sends the very same body, not an empty or changed one"
 
 test("a door that asks for longer than the budget is not waited, and the message says when to send it, not that it waited", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-live": () => running,
-    "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => busy("busy_install", 600),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-live": () => running,
+    "POST /v1/projects/blog-desk/runs/run-live/stop": () => busy("busy_install", 600),
   });
   const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
   s.close();
@@ -149,9 +149,9 @@ test("a Retry-After past a minute is waited as sent, inside the budget (FOL-477 
 
 test("a door that stays busy ends with a message that says nothing was started, not a rate-limit loop", async () => {
   const s = await serve({
-    "/v1/workspaces": () => WORKSPACES,
-    "/v1/workspaces/blog-desk/runs/run-live": () => running,
-    "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => busy("busy_account", 0),
+    "/v1/projects": () => WORKSPACES,
+    "/v1/projects/blog-desk/runs/run-live": () => running,
+    "POST /v1/projects/blog-desk/runs/run-live/stop": () => busy("busy_account", 0),
   });
   const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
   s.close();
@@ -165,9 +165,9 @@ test("FOLDRUN_BUSY_WAIT=0 asks only once", async () => {
   process.env.FOLDRUN_BUSY_WAIT = "0";
   try {
     const s = await serve({
-      "/v1/workspaces": () => WORKSPACES,
-      "/v1/workspaces/blog-desk/runs/run-live": () => running,
-      "POST /v1/workspaces/blog-desk/runs/run-live/stop": () => busy("busy_account", 1),
+      "/v1/projects": () => WORKSPACES,
+      "/v1/projects/blog-desk/runs/run-live": () => running,
+      "POST /v1/projects/blog-desk/runs/run-live/stop": () => busy("busy_account", 1),
     });
     const r = await at(s.url, "stop", "run-live", "--to", "blog-desk", "--yes");
     s.close();

@@ -18,7 +18,7 @@ const report = {
 };
 
 test("one row per flow: fired vs started, each reason with its count, and a quarantine is loud", async () => {
-  const s = await serve({ "/v1/workspaces/rank-desk/triggers": () => report });
+  const s = await serve({ "/v1/projects/rank-desk/triggers": () => report });
   const r = await at(s.url, "triggers", "--to", "rank-desk");
   s.close();
   assert.equal(r.code, 1, "a flow switched off is worth a non-zero exit");
@@ -33,7 +33,7 @@ test("one row per flow: fired vs started, each reason with its count, and a quar
 });
 
 test("--since widens the window, and a quiet workspace says so", async () => {
-  const s = await serve({ "/v1/workspaces/rank-desk/triggers": () => ({ days: 30, flows: [], events: [], deliveries: [] }) });
+  const s = await serve({ "/v1/projects/rank-desk/triggers": () => ({ days: 30, flows: [], events: [], deliveries: [] }) });
   const r = await at(s.url, "triggers", "--since", "30", "--to", "rank-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -47,7 +47,7 @@ test("trigger: websocket — each held connection's state, the next try, a refus
     { flow: "events", protocol: "sse", url: "https://example.com/events", state: "reconnecting", since: "2026-12-03T01:00:00.000Z", nextTryAt: "2026-12-03T01:02:03.000Z", lastError: "HTTP 503 from the event stream" },
     { flow: "ticks", protocol: "websocket", url: "wss://x.example/", state: "refused", reason: "not-priced", since: "2026-12-03T01:00:00.000Z" },
   ];
-  const s = await serve({ "/v1/workspaces/rank-desk/triggers": () => ({ days: 7, flows: [], events: [], deliveries: [], sockets }) });
+  const s = await serve({ "/v1/projects/rank-desk/triggers": () => ({ days: 7, flows: [], events: [], deliveries: [], sockets }) });
   const r = await at(s.url, "triggers", "--to", "rank-desk");
   s.close();
   assert.equal(r.code, 0, r.out);

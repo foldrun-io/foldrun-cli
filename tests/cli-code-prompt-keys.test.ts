@@ -36,7 +36,7 @@ test("newlineKeys: every new-line key in a read becomes end-of-line, \\, Enter, 
 async function platform(d: string, opts: { write?: boolean } = {}) {
   const bodies: any[] = [];
   const s = await serve({
-    "GET /v1/workspaces": () => ({ workspaces: [{ name: "desk" }] }),
+    "GET /v1/projects": () => ({ workspaces: [{ name: "desk" }] }),
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),

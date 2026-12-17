@@ -19,7 +19,7 @@ const foldrun = (cwd: string, ...args: string[]) =>
 
 function account(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-import-"));
-  const r = foldrun(root, "init", "acct", "--workspace", "blog");
+  const r = foldrun(root, "init", "acct", "--project", "blog");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return path.join(root, "acct");
 }

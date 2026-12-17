@@ -8,7 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { raw } from "./fake-platform.ts";
 import { hasPty } from "./pty-support.ts";
 
-export const WS = "/v1/workspaces/desk";
+export const WS = "/v1/projects/desk";
 
 export function repo(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-shared-pty-"));

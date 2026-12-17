@@ -46,8 +46,8 @@ async function slowPlatform(files: Map<string, Map<string, string>>) {
       inFlight--;
       res.setHeader("content-type", "application/json");
       const send = (o: unknown) => res.end(JSON.stringify(o));
-      if (url.pathname === "/v1/workspaces") return send({ workspaces: [...files.keys()].map((name) => ({ name })) });
-      const m = /^\/v1\/workspaces\/([^/]+)\/source$/.exec(url.pathname);
+      if (url.pathname === "/v1/projects") return send({ workspaces: [...files.keys()].map((name) => ({ name })) });
+      const m = /^\/v1\/projects\/([^/]+)\/source$/.exec(url.pathname);
       if (m) {
         const own = files.get(m[1]) ?? new Map();
         const rel = url.searchParams.get("path");

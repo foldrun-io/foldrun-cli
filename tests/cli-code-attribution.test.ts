@@ -9,7 +9,7 @@ import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { serve, raw } from "./fake-platform.ts";
 import { typer } from "./pty-type.ts";
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 const ID = "c".repeat(64);
 const RUN = "run-sess-1";
 const PATCH = "diff --git a/a.txt b/a.txt\nindex 7898192..422c2b7 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n";

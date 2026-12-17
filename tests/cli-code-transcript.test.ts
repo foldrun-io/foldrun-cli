@@ -17,7 +17,7 @@ import { typer } from "./pty-type.ts";
 
 const ESC = "\u001b";
 const strip = (s: string) => s.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
-const WS = "/v1/workspaces/desk";
+const WS = "/v1/projects/desk";
 import { hasPty } from "./pty-support.ts";
 
 // ---------------------------------------------------------------- the band function

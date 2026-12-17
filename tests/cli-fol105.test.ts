@@ -47,10 +47,10 @@ test("login and whoami name the credentials file FOLDRUN_HOME chose, not ~/.fold
 function platform(accountOn: boolean, workspaceOn: boolean) {
   let wsOn = workspaceOn;
   return serve({
-    "/v1/workspaces/blog-desk/source": () => ({ path: "AGENTS.md", content: wsOn ? "---\nnetwork_enforce: true\n---\n" : "---\nname: blog-desk\n---\n" }),
-    "/v1/workspaces/blog-desk/pause": () => ({ paused: null }),
+    "/v1/projects/blog-desk/source": () => ({ path: "AGENTS.md", content: wsOn ? "---\nnetwork_enforce: true\n---\n" : "---\nname: blog-desk\n---\n" }),
+    "/v1/projects/blog-desk/pause": () => ({ paused: null }),
     "/v1/account": () => ({ defaults: { networkEnforce: accountOn } }),
-    "PATCH /v1/workspaces/blog-desk": (b) => {
+    "PATCH /v1/projects/blog-desk": (b) => {
       wsOn = JSON.parse(b).network_enforce === true;
       return { ok: true, name: "blog-desk", renamed: false, defaults: { timezone: null, budget: null, notify: null, networkEnforce: wsOn }, brokeWebhooks: [] };
     },
@@ -82,8 +82,8 @@ test("off under an account that does not: no warning, and the view says it is th
 
 test("a key that may not read the account still shows the workspace (the account's value unknown)", async () => {
   const s = await serve({
-    "/v1/workspaces/blog-desk/source": () => ({ path: "AGENTS.md", content: "---\nname: blog-desk\n---\n" }),
-    "/v1/workspaces/blog-desk/pause": () => ({ paused: null }),
+    "/v1/projects/blog-desk/source": () => ({ path: "AGENTS.md", content: "---\nname: blog-desk\n---\n" }),
+    "/v1/projects/blog-desk/pause": () => ({ paused: null }),
     "/v1/account": () => ({ __status: 403, body: { error: "this key is scoped to workspaces" } }),
   });
   const view = await at(s.url, "workspace", "--to", "blog-desk");

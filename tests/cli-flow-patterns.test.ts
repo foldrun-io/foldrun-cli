@@ -46,7 +46,7 @@ const agent = (name: string, extra = "", description = `The ${name}.`) =>
 /** An account with one workspace holding the flow above and its agents. */
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-patterns-")), "acme");
-  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--workspace", "main"], { encoding: "utf8", env: ENV });
+  spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
   const ws = path.join(root, "workspaces/main");
   fs.rmSync(path.join(ws, "flows"), { recursive: true, force: true });
   fs.rmSync(path.join(ws, "agents"), { recursive: true, force: true });
@@ -259,11 +259,11 @@ function platformDesk() {
   return {
     files,
     routes: {
-      "/v1/workspaces/blog-desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
-      "/v1/workspaces/blog-desk": () => ({ name: "blog-desk" }),
-      "PATCH /v1/workspaces/blog-desk/flows/publish": () => ({ ok: true }),
-      "PATCH /v1/workspaces/blog-desk/agents/writer": () => ({ ok: true, changed: true }),
-      "PATCH /v1/workspaces/blog-desk/agents/bare": () => ({ ok: true, changed: true }),
+      "/v1/projects/blog-desk/source": (_b: string, q: URLSearchParams) => (q.get("path") ? { path: q.get("path"), content: files[q.get("path")!] } : { files: Object.keys(files) }),
+      "/v1/projects/blog-desk": () => ({ name: "blog-desk" }),
+      "PATCH /v1/projects/blog-desk/flows/publish": () => ({ ok: true }),
+      "PATCH /v1/projects/blog-desk/agents/writer": () => ({ ok: true, changed: true }),
+      "PATCH /v1/projects/blog-desk/agents/bare": () => ({ ok: true, changed: true }),
     },
   };
 }
@@ -304,8 +304,8 @@ test("agent link --to posts the description first, then the list edit", async ()
   assert.equal(r.code, 0, r.out);
   const patches = s.seen.filter((x) => x.method === "PATCH").map((x) => [x.url, JSON.parse(x.body)]);
   assert.deepEqual(patches, [
-    ["/v1/workspaces/blog-desk/agents/bare", { set: { key: "description", value: "Checks facts." } }],
-    ["/v1/workspaces/blog-desk/agents/writer", { list: { key: "subagents", name: "bare", action: "add" } }],
+    ["/v1/projects/blog-desk/agents/bare", { set: { key: "description", value: "Checks facts." } }],
+    ["/v1/projects/blog-desk/agents/writer", { list: { key: "subagents", name: "bare", action: "add" } }],
   ]);
 });
 
