@@ -454,7 +454,7 @@ const HELP = `foldrun — agents are just folders
   foldrun storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   foldrun storage ls --all  every project's storage, as the account's Storage page: a block per project, busiest first ([prefix], --json)
   foldrun runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
-  foldrun billing           the account's balance and its recent ledger entries (--limit <n>)
+  foldrun billing           balance, welcome credits left and their expiry, recent ledger entries (--limit <n>)
   foldrun billing statement [YYYY-MM]  a month of the ledger (--csv for the file, --file <path> to save it)
   foldrun billing invoices  the plan's tax invoices from Stripe (number, date, amount, status, link) and every credit purchase with its receipt (--json)
   foldrun billing wallet    burn, runway, auto top-up — also set auto-top-up --threshold <usd> --amount <usd> | off, set email <address>
