@@ -249,14 +249,17 @@ function run(args: string[], extraEnv: Record<string, string> = {}): Promise<{ o
   });
 }
 
-// FOLDRUN_TIMEOUT=0.25 makes the stream's idle clock one second.
+// Allow the initial loopback POST time to complete under suite load.
 // FOLDRUN_FOLLOW_BACKOFF_MS=0: a reconnect does not wait (FOL-563).
-const QUICK = { FOLDRUN_TIMEOUT: "0.25", FOLDRUN_FOLLOW_BACKOFF_MS: "0" };
+const QUICK = { FOLDRUN_TIMEOUT: "2", FOLDRUN_FOLLOW_BACKOFF_MS: "0" };
+
+// The idle clock uses four times the environment timeout. --timeout keeps HTTP requests on their own clock.
+const SHORT_IDLE = { ...QUICK, FOLDRUN_TIMEOUT: "0.25" };
 
 test("a stream that goes quiet is reconnected, and the lines already printed are not printed again", async () => {
   const p = await fakePlatform(["stall", "finish"]);
   try {
-    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--timeout", "2", "--url", p.url, "--token", "k"], SHORT_IDLE);
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /went quiet for 1s; reconnecting · attempt 1/);
     assert.equal(p.connections(), 2);
@@ -270,7 +273,7 @@ test("a stream that goes quiet is reconnected, and the lines already printed are
 test("a run that cannot be seen past the budget is given up on, with where to look, and is not stopped (FOL-563)", async () => {
   // The stream answers once, then is refused every time; every status read fails (FOL-579: the stream is tried between
   // reads, and a stream that answered would be contact — so it must fail too for sight to be lost).
-  const p = await fakePlatform(["stall", ...Array(200).fill("503")], { readsFail: true });
+  const p = await fakePlatform(["eof", ...Array(200).fill("503")], { readsFail: true });
   try {
     const started = Date.now();
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BACKOFF_MS: "100", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
@@ -330,7 +333,7 @@ test("R6-4. a 503 or 429 when the stream is reopened is retried inside the budge
 });
 
 test("R6-5. a backoff that uses up the budget ends the watch: no status read after the deadline", async () => {
-  const p = await fakePlatform(["stall", "finish"], { reads: ["500"] });
+  const p = await fakePlatform(["eof", "finish"], { reads: ["500"] });
   try {
     const started = Date.now();
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BACKOFF_MS: "5000", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
@@ -346,9 +349,9 @@ test("R6-5. a backoff that uses up the budget ends the watch: no status read aft
 });
 
 test("R6-5. a run read that comes back after the deadline does not resume the watch", async () => {
-  const p = await fakePlatform(["stall", "finish"], { reads: ["slow"], slowMs: 200 });
+  const p = await fakePlatform(["eof", "finish"], { reads: ["slow"], slowMs: 1600 });
   try {
-    // The stream goes quiet at 1 s, the read starts then and answers at about 1.2 s: past the 1.1 s budget.
+    // EOF starts the read immediately. Its answer falls between the 1.1 s follow budget and the 2 s HTTP timeout.
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BUDGET_MS: "1100" });
     assert.notEqual(r.code, 0, r.out);
     // The read is ended at the deadline (R7-2), so its late answer is never seen.
@@ -362,7 +365,8 @@ test("R6-5. a run read that comes back after the deadline does not resume the wa
 });
 
 test("R6-6. a 200 that is not the run (a proxy's HTML page) is neither contact nor a finished run: it is read again", async () => {
-  const p = await fakePlatform(["stall", "finish"], { reads: ["html", "html"] });
+  // EOF triggers the status read immediately.
+  const p = await fakePlatform(["eof", "finish"], { reads: ["html"] });
   try {
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
     assert.equal(r.code, 0, r.out);
@@ -377,10 +381,10 @@ test("R6-6. a 200 that is not the run (a proxy's HTML page) is neither contact n
 });
 
 test("R7-1. a wait after a live run read that uses up the budget ends the watch: the stream is not reopened past the deadline", async () => {
-  const p = await fakePlatform(["stall", "finish"]);
+  const p = await fakePlatform(["eof", "finish"]);
   try {
     const started = Date.now();
-    // Quiet at 1 s; the read says running (contact); the 5 s backoff is cut to the 1.5 s left, and then the deadline.
+    // After EOF the read says running (contact); the 5 s backoff is cut to the 1.5 s left, and then the deadline.
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BACKOFF_MS: "5000", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
     assert.notEqual(r.code, 0, r.out);
     assert.match(r.out, /lost sight of r1 for \d+s while it is still running/);
@@ -395,7 +399,7 @@ test("R7-1. a wait after a live run read that uses up the budget ends the watch:
 });
 
 test("R7-2. a status read is one GET: a 503 with Retry-After is not retried by the transport past the deadline", async () => {
-  const p = await fakePlatform(["stall", "finish"], { reads: ["503-after"] });
+  const p = await fakePlatform(["eof", "finish"], { reads: ["503-after"] });
   try {
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], { ...QUICK, FOLDRUN_FOLLOW_BACKOFF_MS: "5000", FOLDRUN_FOLLOW_BUDGET_MS: "1500" });
     assert.notEqual(r.code, 0, r.out);
@@ -553,7 +557,7 @@ test("R9-3. a stream answered 503 whose body stalls is closed before the reconne
 test("R7-3. a stream that sends only heartbeats goes quiet: comments are not run frames", async () => {
   const p = await fakePlatform(["heartbeat", "finish"]);
   try {
-    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--timeout", "2", "--url", p.url, "--token", "k"], SHORT_IDLE);
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /went quiet for 1s; reconnecting · attempt 1/);
     assert.equal(p.reads(), 1, "the run was read");
@@ -582,7 +586,7 @@ test("R7-3. an open stream is ended at the budget's deadline, counted from the l
 });
 
 test("R7-4. a run read with a status the platform never sends is a bad read, retried, not the end of the watch", async () => {
-  const p = await fakePlatform(["stall", "finish"], { reads: ["unknown"] });
+  const p = await fakePlatform(["eof", "finish"], { reads: ["unknown"] });
   try {
     const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
     assert.equal(r.code, 0, r.out);
@@ -670,7 +674,7 @@ test("R8-3. a request clock that is not whole milliseconds (1.001 s) is sent, no
 test("a run that finished while the stream was quiet is reported from the record, not waited on", async () => {
   const p = await fakePlatform(["stall"], { liveFor: 0 });
   try {
-    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", p.url, "--token", "k"], QUICK);
+    const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--timeout", "2", "--url", p.url, "--token", "k"], SHORT_IDLE);
     assert.equal(r.code, 0, r.out);
     assert.equal(p.connections(), 1, "no reconnect for a run that is over");
     assert.match(r.out, /✓.*completed/);
