@@ -41,6 +41,7 @@ const platform = () =>
   serve({
     "/v1/workspaces/desk": () => ({ name: "desk" }),
     "/v1/workspaces/other": () => ({ name: "other" }),
+    "/v1/skills": () => ({ data: [], next_page: null }),
     "/v1/workspaces/desk/source": () => ({ files: ["AGENTS.md"] }),
     "/v1/workspaces/other/source": () => ({ files: ["OTHER.md"] }),
   });
@@ -60,6 +61,11 @@ test("use checks the project, keeps it on the profile, and a command without --t
   assert.match(ls.out, /AGENTS\.md/);
   assert.match(ls.err, /project desk \(foldrun workspaces use\)/);
   assert.ok(s.seen.some((r) => r.url === "/v1/workspaces/desk/source"));
+
+  assert.equal((await run(h, ["library", "skills", "ls"])).code, 0);
+  assert.equal(s.seen.at(-1)!.headers["anthropic-workspace-id"], "desk");
+  assert.equal((await run(h, ["library", "skills", "ls", "--team"])).code, 0);
+  assert.equal(s.seen.at(-1)!.headers["anthropic-workspace-id"], undefined);
 
   const shown = await run(h, ["workspaces", "use", "--json"]);
   assert.deepEqual(JSON.parse(shown.out), { profile: "acme", url: s.url, workspace: "desk" });
@@ -263,9 +269,9 @@ test("deployed vocabulary asks for agent scopes and retries older platforms in t
     globalThis.fetch = async (url, init) => {
       if (String(url) !== "https://api.example/v1/workspaces/desk/vocabulary") throw new Error("unexpected URL: " + url);
       const version = new Headers(init.headers).get("foldrun-version");
-      const expected = calls++ === 0 ? "2026-12-17" : "2026-12-14";
+      const expected = calls++ === 0 ? "2026-12-18" : "2026-12-14";
       if (version !== expected) throw new Error("unexpected pin: " + version);
-      if (process.env.OLDER_PLATFORM && version === "2026-12-17") {
+      if (process.env.OLDER_PLATFORM && version === "2026-12-18") {
         return Response.json({ type: "error", error: { type: "invalid_request_error", message: "unknown API version", code: "unknown_api_version", known: ["2026-12-14"] } }, { status: 400 });
       }
       const scripts = ["scripts/edit.py"];

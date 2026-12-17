@@ -637,7 +637,7 @@ command in a fresh foldrun sandbox with no network, charged at the compute
 prices ([Using the API](api-usage#server-tool-code-in-a-cloud-sandbox)). In
 a run, an agent's own `code` grant is unchanged. `foldrun code` on this
 computer offers `code_run` to the model when web is in the cloud and the
-account has it (beta); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
+account has it (on for every account unless the operator turned it off); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
 
 ### Video — `video`
 
@@ -2352,7 +2352,9 @@ Two of them work when a person starts the skill in koder with
   `$0`, `$1`… (or `$ARGUMENTS[0]`…) one word each, counted from 0 and split
   as a shell splits words (`"two words"` is one), `$name` the word
   `arguments:` names. `${CLAUDE_SKILL_DIR}` is the skill's folder and
-  `${CLAUDE_PROJECT_DIR}` the project's. When nothing in the skill takes
+  `${CLAUDE_PROJECT_DIR}` the project's. koder fills `${CLAUDE_EFFORT}` with
+  the level the model and provider support for this turn. For example,
+  `/model effort xhigh` can run as `high`. If the model uses its default, the variable stays as written. When nothing in the skill takes
   what was typed, it is added at the end as `ARGUMENTS: …`. `\$` keeps a
   `$` as written.
 - `disallowed-tools:` turns tools off for the turn the skill starts:
@@ -2441,8 +2443,9 @@ Who wrote it does not matter; every import is reviewed the same way:
    which foldrun never runs) are shown in plain words and need your OK.
 3. **Converted.** `${CLAUDE_SKILL_DIR}/x` becomes the path the skill will
    have here (`workspace/skills/<name>/x`, or the library's); a Codex
-   `agents/openai.yaml` is kept as it is (foldrun reads it); each change is
-   listed with its reason.
+   `agents/openai.yaml` is kept as it is (foldrun reads it). Each change is
+   listed with its reason. Binary attachments such as images, PDFs and zip
+   files keep their original bytes. Only text files get substitutions.
 4. **Installed on your confirm**, into `skills/<name>/` or
    `library/skills/<name>/`, as one revision (History undoes it), with a
    small `.import.json` beside it saying where it came from. Nothing is

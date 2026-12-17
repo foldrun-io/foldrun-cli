@@ -268,7 +268,7 @@ it runs: `/v1/extract`, a stored file's text, `file_extract` on
 `/v1/messages`, an agent's `extract_text`, a run's inputs, and the images and
 PDFs a key set to `media: text` has read before its model calls (since 16 Dec
 2026; it was free). Tools spend credits even when Claude calls them on
-`/v1/messages`. A failed call costs nothing.
+`/v1/messages`. A failed call costs nothing except for code, which is charged for its time once it starts.
 
 | Tool | Price |
 |---|---|
@@ -277,7 +277,7 @@ PDFs a key set to `media: text` has read before its model calls (since 16 Dec
 | web browse | $0.002 a browser-minute, one minute at least |
 | extract | $0.001 a page, $0.003 a page read by OCR, $0.006 a minute of audio or video, as the extraction service counted them; the same file again is free ([Files to text](extract.md#what-it-costs)) |
 | docs | $0.002 a look-up that answered (`docs_read` on `/v1/messages`, `/v1/docs`); foldrun's own docs (`library: "foldrun"`) free |
-| code | at the compute prices: the vCPU and GiB the sandbox held (small: 1 vCPU, 1 GiB, 2 GiB disk) × the seconds its command ran, rounded up to a whole second (`code_run` on `/v1/messages`, `POST /v1/code`) |
+| code | The sandbox size × seconds at the compute prices. Execution time rounds up to whole seconds for `code_run`, `POST /v1/code` and `code_execution`. A reusable `code_execution` container also accrues idle time after each call. |
 
 **extract** holds the most a file can cost before it is read (the pages,
 those that may need OCR, its length, as the extraction service measures them)
@@ -292,6 +292,12 @@ the charge. A call that never started is free. One cut off after it started is
 charged the seconds it was seen to run. On the Usage page it is the
 **Code sandboxes** meter: the seconds charged and their credits. The
 operator's compute waiver covers it; a models waiver does not.
+
+For [Anthropic's code execution](api-usage#server-tool-anthropics-code-execution),
+each bash or file call reserves credits for its time limit plus 300 seconds.
+The call pays for its execution and the idle seconds that follow it, up to
+300, until the next call is sent or the container ends. That includes idle
+time after the last call. Startup is free and the unused credits are released.
 
 When a request returns `402 credits_empty`, check `balances.credits` and
 `needs` in the [API error](api#errors). A positive balance can be too low

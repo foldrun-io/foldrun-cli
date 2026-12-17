@@ -72,7 +72,7 @@ Errors are Anthropic's error body, the one `/v1` answers with (API version
 (413), `rate_limit_error` (429, with `Retry-After` and `error.retry_after`),
 `api_error` (5xx). Anything more a refusal carries — a `code` to branch on
 (`waiting_cap`, `unknown_api_version`), a `runId`, the `issues` a deploy
-found — sits inside `error`. The current CLI sends `2026-12-17`.
+found — sits inside `error`. The current CLI sends `2026-12-18`.
 A caller pinned before `2026-11-22` (CLIs released before 16 Dec 2026 pin `2026-10-01`),
 and a browser (the dashboard and the sign-in pages), get
 the older `{ "error": "...", ... }` with the same status and the same fields
@@ -213,16 +213,48 @@ api workspaces/$WS/flows/publish/run -X POST   # start a flow
 
 | Route | Methods | |
 |---|---|---|
-| `/v1/workspaces/<ws>/source?path=` | GET, PUT, PATCH, DELETE | GET: one file (`{ path, content, sha256 }`), or the tree with no `path`. PUT `{path, content, message?, ifMatch?, check?}` writes one file (a revision, `message` its note) and answers `{ ok, path, sha256, issues }`, the deploy's checks for that file as saved. With `check: true` (what the dashboard editor sends) a file with an error a deploy would refuse is refused with `422` and the `issues`, nothing written; warnings never refuse; with `ifMatch` — the `sha256` a GET returned — it is refused with `409` and nothing written if the file has changed since; `ifMatch: null` says the caller saw no file there, and is refused the same way once one exists (History's restore and the AI draft's save send it, the draft's new files as `null`). PATCH `{from, to}` moves one. DELETE `{path}` removes a file or folder. A write names a project that exists — to one that does not it is `404`, and nothing is made (make it with `POST /v1/workspaces`, a deploy or an import); the same holds for every route that writes a file: agents, evals, flows, assets, settings. The body carries the path on writes — a `?path=` there is a `400`. A change to a policy key of the project's `AGENTS.md` (`budget`, `compute`, `notify`, `network_enforce`, `telemetry`, `alerts`, `owner`, `judge`, `timezone`) needs `workspace:manage` — `403` naming the key, nothing written ([Team and access](team-and-access#a-projects-policy-is-an-admins)) |
-| | PUT | write (`path`, `content`, optional `message` — recorded on the revision, as `foldrun source put --message` sends it) |
+| `/v1/workspaces/<ws>/source?path=` | GET, PUT, PATCH, DELETE | GET: one file (`{ path, content, encoding?, sha256 }`), or the tree with no `path`. PUT `{path, content, encoding?, message?, ifMatch?, check?}` writes one file (a revision, `message` its note) and answers `{ ok, path, sha256, issues }`, the deploy's checks for that file as saved. With `check: true` (what the dashboard editor sends) a file with an error a deploy would refuse is refused with `422` and the `issues`, nothing written; warnings never refuse; with `ifMatch` — the `sha256` a GET returned — it is refused with `409` and nothing written if the file has changed since; `ifMatch: null` says the caller saw no file there, and is refused the same way once one exists (History's restore and the AI draft's save send it, the draft's new files as `null`). PATCH `{from, to}` moves one. DELETE `{path}` removes a file or folder. A write names a project that exists — to one that does not it is `404`, and nothing is made (make it with `POST /v1/workspaces`, a deploy or an import); the same holds for every route that writes a file: agents, evals, flows, assets, settings. The body carries the path on writes — a `?path=` there is a `400`. A change to a policy key of the project's `AGENTS.md` (`budget`, `compute`, `notify`, `network_enforce`, `telemetry`, `alerts`, `owner`, `judge`, `timezone`) needs `workspace:manage` — `403` naming the key, nothing written ([Team and access](team-and-access#a-projects-policy-is-an-admins)) |
+| | PUT | write (`path`, `content`, optional `encoding` and `message` — recorded on the revision, as `foldrun source put --message` sends it) |
 | | PATCH | move (`from`, `to`) |
 | | DELETE | remove (`path`) |
-| `/v1/workspaces/<ws>/source/share` | POST | **Move to shared**: a skill, tool, script, knowledge or memory file into the account library and out of the project, in one call — `path` (`skills/x/SKILL.md`, `tools/x/tool.md` or the folder moves the whole folder), `overwrite` (replace library files already there; `409` otherwise), `dryRun` (what would move, nothing written). Everything is checked first: a folder holding a file the library cannot hold (an image, a binary), one too large or with broken frontmatter is refused `409` and nothing changes. `{ ok, kind, unit, files: [{ from, to, replaces }], moved }`. Account-wide callers with `instructions:write` (an admin), as for the library itself. Hooks are refused. Idempotent |
+| `/v1/workspaces/<ws>/source/share` | POST | **Move to shared**: a skill, tool, script, knowledge or memory file into the account library and out of the project, in one call — `path` (`skills/x/SKILL.md`, `tools/x/tool.md` or the folder moves the whole folder), `overwrite` (replace library files already there; `409` otherwise), `dryRun` (what would move, nothing written). Binary attachments in a skill move byte for byte. If the library cannot accept a file because of its type, size or broken frontmatter, the move fails with `409` and nothing changes. `{ ok, kind, unit, files: [{ from, to, replaces }], moved }`. Account-wide callers with `instructions:write` (an admin), as for the library itself. Hooks are refused. Idempotent |
 
-Editing one file at a time. For a whole tree, deploy. The files this door
-writes are text: markdown, and a script's or a register's own formats —
+Use PUT for one file and deploy for a whole tree. For UTF-8 text, omit
+`encoding`. Supported text formats include Markdown,
 `.py`, `.sh`, `.js`, `.ts`, `.rb`, `.sql`, `.txt`, `.json`, `.yaml`, `.toml`,
 `.env`, `.csv`, `.tsv`.
+
+**Skill attachments require `Foldrun-Version: 2026-12-18`.** Send the header
+on source, library and gallery reads, on writes that include `encoding`, and
+on both the review and apply requests for a skill archive with attachments.
+An older server returns `400` for the unknown version. Never retry those
+requests with an earlier date. The `capabilities.skillAttachments` flag from
+`GET /v1/version` is a hint. During an upgrade another server may handle the write.
+
+With an earlier pin or an unversioned CLI request, source and library listings
+and gallery responses omit attachments. A direct source or library GET for one
+returns `400`. Without an explicit `Foldrun-Version: 2026-12-18` or later,
+the server also returns `400` for encoded writes to source, library, deploy
+and skill import, including previews.
+
+An older or unversioned CLI deploy keeps attachments it omits. If it sends an
+attachment path as text, the preview reports an issue and the deploy returns
+`422`. Update the CLI and deploy again. With the new version, a replacement
+deploy can remove attachments by leaving them out.
+
+For a skill attachment, GET and PUT use `encoding: "base64"` with the file's
+bytes in `content`. The source listing includes attachments. For example,
+a PUT to `/v1/workspaces/<ws>/source` can send
+`{ "path": "skills/brand/sample.bin", "content": "AP8=", "encoding": "base64" }`.
+For `/v1/library/skills`, use the same body with `"path": "brand/sample.bin"`.
+Both routes hash the decoded bytes. A source PUT returns the SHA-256 of the
+saved file, including any trailing whitespace or newline changes the text
+writer made. You can use it directly as the next `ifMatch`. Source PATCH can
+rename an attachment to another attachment path. DELETE removes it.
+Use standard base64 with padding and no whitespace. PUT returns `400` for
+a missing encoding on an attachment, invalid base64, any other encoding,
+or encoded content outside a skill
+attachment. Keep `SKILL.md` and scripts as text.
 
 ## Deploy
 
@@ -233,6 +265,20 @@ writes are text: markdown, and a script's or a register's own formats —
   "commit": "abc123", "force": false, "dryRun": false,
   "expectRemoved": ["storage/old-report.md"] }
 ```
+
+Each skill attachment in `files` can use the same `"encoding": "base64"` and
+`content` as a source PUT. Omit `encoding` for text. Send
+`Foldrun-Version: 2026-12-18` on the dry run and the deploy to prevent older
+servers from saving the base64 string as text.
+
+The 10 MB limit counts decoded attachment bytes and UTF-8 text bytes.
+The JSON request can be up to 16 MB to allow for base64 and file paths.
+Skill import previews also report decoded sizes. A restore preview shows
+each changed attachment's size and SHA-256. If a snapshot predates attachment
+tracking or its scan skipped an attachment, restoring it keeps attachments
+missing from the snapshot. A deploy or restore stops before replacing files
+if a new path conflicts with a preserved path, including differences in case
+or a file used as a folder.
 
 Returns `{ ok, applied, commit, added, updated, removed, preserved }`; with `dryRun: true`, `{ ok, applied: false, added, updated, removed, issues, blockedBy }` and nothing is written. Over 10 MB is `413`. **`422` with
 `ok:false` is a refusal, not a transport failure** — read `issues`. A project
@@ -524,7 +570,7 @@ what it cost → fix the markdown → `deploy` → `rerun`.
 
 ## Storage — project files agents produce
 
-**A request body is at most 10 MB.** Anything larger is refused with `413`
+**A storage request body is at most 10 MB.** Anything larger is refused with `413`
 before it reaches a route — it is never passed on cut short. Larger files go
 through `POST /v1/workspaces/<ws>/storage/upload-url`, which returns a signed
 URL to PUT the bytes to directly.
@@ -555,6 +601,33 @@ For a request example, prices and limits, see [Message Batches](api-usage.md#mes
 | `/v1/messages/batches/<id>` | GET, DELETE | Read the batch status and request counts. DELETE removes an ended batch and its results. |
 | `/v1/messages/batches/<id>/cancel` | POST | Cancel pending requests. Requests already running can finish. |
 | `/v1/messages/batches/<id>/results` | GET | Download the ended batch as a `.jsonl` file with one result per `custom_id`. |
+
+## Skills — Anthropic's Skills API
+
+Use the beta SDK's `client.beta.skills` with your API host and key. Send the key in `x-api-key` or as a Bearer token. A single-project key uses its project by default. For any other key, set `anthropic-workspace-id` to the project name. Project reads need `workspace:read` and writes need `workspace:write`. Add `?scope=team` to any operation to use the shared Skills library. Team reads require account-wide read access and writes require account-wide `instructions:write`.
+
+| Route | Methods | |
+|---|---|---|
+| `/v1/skills` | GET, POST | List skills or create one from a multipart folder. Creation accepts optional `display_title` and repeated `files[]` parts. Each filename includes its top directory, such as `house-style/SKILL.md` or `house-style/references/examples.md`. |
+| `/v1/skills/<id>` | GET, DELETE | Read the skill or delete it and its published versions. DELETE returns `{id, type: "skill_deleted"}`. |
+| `/v1/skills/<id>/versions` | GET, POST | List versions newest first or publish a complete replacement folder using `files[]`. An omitted companion file is removed from the live skill. Both upload routes accept an Idempotency-Key. |
+| `/v1/skills/<id>/versions/<version>` | GET, DELETE | Read or delete one version. DELETE returns `{id: "skver_…", type: "skill_version_deleted"}`. Deleting the current version restores the preceding published files. Deleting the last leaves a skill with `latest_version: null` until you publish again or delete the skill. |
+
+Both lists return `{data, next_page}`. Pass a non-null `next_page` back as `page`. The default `limit` is 20 and the maximum is 1000. The skills list accepts `source=custom` and `source=anthropic`. The latter returns an empty list.
+
+Skill objects contain `type: "skill"`, `id`, `display_title`, `latest_version`, `source: "custom"`, `created_at` and `updated_at`. A version contains `type: "skill_version"`, its own `id`, `skill_id`, `version`, `name`, `description`, `directory` and `created_at`. Use the `version` string in the route. Timestamps use RFC 3339.
+
+Upload UTF-8 source files under one kebab-case directory. Its `SKILL.md` frontmatter needs a matching `name` and a non-empty `description`. The server runs the source checks before publishing. Project files can be up to 5 MiB each. Team files also have the Library editor’s 524,288-character limit. The entire multipart request can be up to 10 MiB. The live files appear on the project's Skills page or in the team Library. Existing source skills can be listed and versioned through the same routes. Treat version strings as opaque. Published versions use a timestamp-based number. Source edits captured before a publication use a content hash. Versions are listed from project or team source history. An authored skill that has never been published has an empty version list until its source is captured. IDs are scoped to the selected shelf and survive project renames.
+
+For example, this creates a project skill from the local `house-style` directory. The multipart filename preserves the folder path.
+
+```sh
+curl "$API_HOST/v1/skills" \
+  -H "x-api-key: $API_KEY" \
+  -H "anthropic-workspace-id: $PROJECT" \
+  -F 'display_title=House style' \
+  -F 'files[]=@house-style/SKILL.md;filename=house-style/SKILL.md'
+```
 
 ## Files — Anthropic's Files API
 
@@ -751,10 +824,10 @@ Reads return which secrets exist, never their values.
 | `/v1/avatars/<kind>/<id>` | GET, PUT, DELETE | a picture for a `user` (their own id), a `workspace` (its name) or the `account` (the tenant). PUT the bytes of a PNG, JPEG or WebP under 1 MB; a person sets their own, an admin a project's or the account's. GET needs a signed-in tenant — a project's picture, a caller who may open that project (403 otherwise) — and is privately cached for a year — the URL's `?v=` changes with the picture |
 | `/v1/account/search?q=` | GET | find anything in the account by name — projects, agents, flows, tools, skills, knowledge, memory, runs (by id, flow or headline); ranked, at most six per kind. The dashboard's Find palette reads it |
 | `/v1/schedule` | GET, POST | GET: every scheduled flow with `valid` (the cron parses) and `upcoming` (the next three fires). POST: tick the scheduler now for this account alone — its due cron, `once:` and watch flows go now (they were due anyway); `workspace:manage` over every project; returns `{ ok, fired }`. An impossible cron (`0 0 30 2 *`) is `valid` with `upcoming: []` |
-| `/v1/library/<kind>?path=` | GET, POST, PUT, DELETE | account-level shared documents (`name`, `content`, `path`, `template`); GET `?path=` answers `{ path, content, sha256 }`; PUT takes `message` (what the version is called in Versions) and `ifMatch` (the `sha256` GET answered: a file changed since is refused with 409; `null`: refused if the file exists); DELETE `{ path }` removes one file or folder — `.` (the whole shelf) is refused. GET needs a key, app or member with every project (a caller limited to some projects is refused with 403, as for a write: [team and access](team-and-access#instructions-are-an-admins)); POST, PUT and DELETE need `instructions:write` (an admin with every project) |
+| `/v1/library/<kind>?path=` | GET, POST, PUT, DELETE | GET needs a key, app or member with every project (a caller limited to some projects is refused with 403, as for a write: [team and access](team-and-access#instructions-are-an-admins)). GET `?path=` returns `{ path, content, encoding?, sha256 }`. PUT takes `{ path, content, encoding?, message?, ifMatch? }`. Both use `encoding: "base64"` for skill attachments and hash the decoded bytes. Omit `encoding` for text. `message` names the version. See [Source](#source--the-files-themselves) for examples and validation. Set `ifMatch` to the hash from GET to reject changes since that read, or to `null` to create only. A mismatch returns `409`. POST creates a shared document from `name` and an optional `template`. DELETE `{ path }` removes one file or folder and refuses `.` (the whole shelf). POST, PUT and DELETE need `instructions:write` (an admin with every project; [team and access](team-and-access#instructions-are-an-admins)) |
 | `/v1/library/<kind>/history` | GET | the versions of the team library's files, newest first, in the shape of a project's `/history`: `?path=` narrows to one file on that shelf (`aweger/tool.md`), `?id=<revision>` returns one version with each file's `before`, `after` and line `diff` (`&path=` narrows it to that file; a version that touched no file on this shelf is 404), `limit` 1–500, default 100; without `?path=` the list is this shelf's versions among the latest 5,000 of the library's shared history (name the file for older ones). Paths are shelf-relative. A file past 256 KB is kept as a size note, not its text, and is not restorable. Restoring one is a PUT of its text to `/v1/library/<kind>` with `ifMatch`, so the restore is itself a version. Like the shelf, it takes every project: 403 for a caller limited to some |
 | `/v1/library/skills/import` | POST | import one skill into the account library (`library/skills/<name>/`): the same body, query and answers as `/v1/workspaces/<ws>/import?kind=skill`; needs `instructions:write` |
-| `/v1/library/gallery` | GET, POST | GET (a caller limited to some projects is refused with 403): every tool and skill the platform ships to every account, whole (`tools: [{ name, kind, title, description, files: [{ kind, file, content }], installed }]`, `kind` being `tools`, `skills` or `scripts`, `installed` being `current`, `differs` or null for this account's own copy) — what `foldrun gallery` reads and lays down on a laptop. POST: update an installed gallery tool or skill to the version the platform ships (`tool`, its name) — written through the revision log, so the previous copy is one revision back; needs `instructions:write` |
+| `/v1/library/gallery` | GET, POST | GET (a caller limited to some projects is refused with 403): every tool and skill the platform ships to every account, whole (`tools: [{ name, kind, title, description, files: [{ kind, file, content, encoding? }], installed }]`, `kind` being `tools`, `skills` or `scripts`, `installed` being `current`, `differs` or null for this account's own copy) — what `foldrun gallery` reads and lays down on a laptop. POST: update an installed gallery tool or skill to the version the platform ships (`tool`, its name) — written through the revision log, so the previous copy is one revision back; needs `instructions:write` |
 
 ## Roles
 
@@ -809,7 +882,7 @@ What a platform runs, and what changed. See [Versions and releases](versions).
 
 | Route | Methods | |
 |---|---|---|
-| `/v1/version` | GET | open, but only the name is open: without a key, a session or the scraper's token (`FOLDRUN_METRICS_TOKEN`) it answers `{ version, api, urls }` and nothing else. With one of them — a key of any role — `{ version, released_at, build, api, components: { core, platform, web, docs, infra, cli }, packages: { core, cli }, browsers, browser_versions, urls }` (the same fields as before). `urls` is `{ api, app }`: where this install answers programs — keys, the CLI, Claude Code, for the platform and for models (`FOLDRUN_PUBLIC_API_URL`) — and where people sign in (`FOLDRUN_PUBLIC_URL`); either is `null` when the install has no address of its own for it, and then the one it was reached at answers both. `foldrun login` moves a machine's calls to `urls.api`. `version` is `vYYYY.MM.DD.N` (`dev` on an install the deploy did not build); `components` are short commit shas (`cli` is the CLI commit released alongside); `packages.cli` is that CLI's npm version; `api` is the API contract's date version; `browsers` is the engines the runner image was built with (its `/opt/browser/engines.json`, read by the deploy — see [Engines](tools#engines)), `null` when the deploy did not say; `browser_versions` is their versions where the manifest has a dotted one (`{ chromium: "153.0.8010.12", chrome: "154.0.8037.58", lightpanda: "0.4.1" }`), which `foldrun check` compares with a pinned `user_agent`, `null` when none. `urls.gateway` is where a key's model calls go (`ANTHROPIC_BASE_URL`) for this caller. To a caller in Iran, where the country's filter freezes big connections to little-known names, `urls.api` and `urls.gateway` are the API's front there, `urls.fronts` lists every front (exact `https` origins), and `notice` is the operator's notice `{ id, message, action, command, expires }` — see [Notices](#notices). `Cache-Control: no-store` |
+| `/v1/version` | GET | Without a key, a session or the scraper's token (`FOLDRUN_METRICS_TOKEN`) it answers `{ version, api, urls, capabilities }`. `skillAttachments` hints at base64 support (send `Foldrun-Version: 2026-12-18` on the request itself) and `skillEffort` indicates that the runner fills the skill’s effort after fitting it to the model. With one of them — a key of any role — `{ version, released_at, build, api, capabilities, components: { core, platform, web, docs, infra, cli }, packages: { core, cli }, browsers, browser_versions, urls }`. `urls` is `{ api, app }`: where this install answers programs — keys, the CLI, Claude Code, for the platform and for models (`FOLDRUN_PUBLIC_API_URL`) — and where people sign in (`FOLDRUN_PUBLIC_URL`); either is `null` when the install has no address of its own for it, and then the one it was reached at answers both. `foldrun login` moves a machine's calls to `urls.api`. `version` is `vYYYY.MM.DD.N` (`dev` on an install the deploy did not build); `components` are short commit shas (`cli` is the CLI commit released alongside); `packages.cli` is that CLI's npm version; `api` is the API contract's date version; `browsers` is the engines the runner image was built with (its `/opt/browser/engines.json`, read by the deploy — see [Engines](tools#engines)), `null` when the deploy did not say; `browser_versions` is their versions where the manifest has a dotted one (`{ chromium: "153.0.8010.12", chrome: "154.0.8037.58", lightpanda: "0.4.1" }`), which `foldrun check` compares with a pinned `user_agent`, `null` when none. `urls.gateway` is where a key's model calls go (`ANTHROPIC_BASE_URL`) for this caller. To a caller in Iran, where the country's filter freezes big connections to little-known names, `urls.api` and `urls.gateway` are the API's front there, `urls.fronts` lists every front (exact `https` origins), and `notice` is the operator's notice `{ id, message, action, command, expires }` — see [Notices](#notices). `Cache-Control: no-store` |
 | `/v1/support/enter` | POST | hosted installs only: opens a support view the platform operator started from the operator console. Body `{ ticket }`, the one-minute signed ticket the console minted; accepted only from this app's own page (another `Origin` is `403`). A ticket that has expired or is not valid is `400`; one already used, or for a view that has ended, is `409`. Answers `{ ok: true, next: "/dashboard" }` and sets the support session cookie; a customer session already in the browser is kept aside and comes back when the view ends |
 | `/v1/support/exit` | POST | hosted installs only: ends the support view this browser holds, clears its cookie, puts a kept-aside customer session back, and answers `{ ok: true, next }`, `next` being the account's page in the operator console (or `/dashboard` where the install has none). Body `{ account }` optional, used when the view's cookie has already expired. Recorded in the audit log (`support.ended`) |
 | `/v1/changelog?limit=` | GET | `{ version, api, releases: [{ version, released_at, previous, components, notes }] }`. `api` is the API's own changelog: `{ current, supportMonths, versions: [{ version, changes }], deprecations: [{ route, deprecatedAt, sunsetAt, link }] }` — every version a caller may pin, newest first, with the breaking changes it introduced, and the routes on their way out. `releases` newest first — 10 by default, at most 50. `notes` is `{ features, fixes, docs, other }`, each a list of `{ repo, sha, subject }` grouped from commit subjects, or `null` when the deploy could not read what changed. Needs a key or a session |

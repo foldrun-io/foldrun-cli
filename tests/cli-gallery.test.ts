@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { serve, at, cli } from "./fake-platform.ts";
 
+const logo = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
 const gallery = {
   tools: [
     {
@@ -33,6 +34,7 @@ const gallery = {
       files: [
         { kind: "skills", file: "modern-website/SKILL.md", content: "---\nname: modern-website\ndescription: build sites\n---\n" },
         { kind: "skills", file: "modern-website/references/stack.md", content: "# stack\n" },
+        { kind: "skills", file: "modern-website/assets/logo.png", content: logo.toString("base64"), encoding: "base64" },
       ],
       installed: null,
     },
@@ -58,7 +60,9 @@ test("gallery pull lays the shelf down per platform, as <kind>/<file>", async ()
   s.close();
   assert.equal(r.code, 0, r.out);
   const dir = path.join(home, "gallery", new URL(s.url).host);
-  assert.match(r.out, /2 gallery tools and 1 skills, 5 files/);
+  assert.equal(s.seen[0].headers["foldrun-version"], "2026-12-18");
+  assert.match(r.out, /2 gallery tools and 1 skills, 6 files/);
+  assert.deepEqual(fs.readFileSync(path.join(dir, "skills/modern-website/assets/logo.png")), logo);
   assert.equal(fs.readFileSync(path.join(dir, "skills/modern-website/references/stack.md"), "utf8"), "# stack\n");
   assert.equal(fs.readFileSync(path.join(dir, "tools/web/run.mjs"), "utf8"), "console.log('page')\n");
   assert.ok(fs.existsSync(path.join(dir, "tools/sql/tool.md")));

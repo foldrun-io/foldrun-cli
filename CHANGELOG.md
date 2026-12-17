@@ -12,6 +12,32 @@ edited by a person.
 
 <!-- releases -->
 
+## [68.1.0] — 2026-12-16
+
+### New in the public API
+
+- `foldrun library skills ls`
+- the `--source` flag
+- the `--title` flag
+
+- feat(skills): foldrun library skills — the Skills API from the CLI (S1) (#815) ([bedcb6c](https://github.com/foldrun-io/foldrun-cli/commit/bedcb6c))
+
+## [68.0.0] — 2026-12-16
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 66.0.0, a new major. (7cd406a)
+
+### deps
+
+- @foldrun/core 66.0.0 ([7cd406a](https://github.com/foldrun-io/foldrun-cli/commit/7cd406a))
+
+## [67.2.1] — 2026-12-16
+
+### deps
+
+- @foldrun/core 65.0.1 ([bd7ce55](https://github.com/foldrun-io/foldrun-cli/commit/bd7ce55))
+
 ## [67.2.0] — 2026-12-16
 
 ### New in the public API
