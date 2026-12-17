@@ -617,7 +617,7 @@ trace, what it could not read and what it used instead.
 
 ### Triggers
 
-On the dashboard, a project's **Triggers** page has **New trigger**: pick a
+On the dashboard, the project's **Flows → Triggers** tab has **New trigger**: pick a
 flow, then say how it starts (manually, on a schedule, or when a URL is
 posted). A flow whose trigger is one of the others below is set in its file;
 the dialog says so and links to the flow. An editor or above sees the button.
@@ -692,7 +692,7 @@ addresses may be reached:
   minute (past it the connection is closed and opened again after the
   wait); at most 30 runs a minute started per flow, and at most 20
   messages waiting to become runs, one at a time (past either a message
-  starts nothing and the Triggers page lists it as throttled — nothing
+  starts nothing and the **Flows → Triggers** tab lists it as throttled — nothing
   queues without bound).
 - A secret's value that the far end sends back in a message is replaced by
   its name before the run, the filter or the log sees it. A secret shorter
@@ -709,7 +709,7 @@ not sell it**: `foldrun check` and `foldrun deploy` warn
 connection is opened. An account that cannot pay is refused the same way
 until it can.
 
-The flow's trigger card and the Triggers page show each connection as the
+The flow's trigger card and the **Flows → Triggers** tab show each connection as the
 platform last saw it: connected, reconnecting and when it tries next,
 refused and why (not priced, no funds, a field or a secret it cannot fill),
 messages and runs, and the last error with secrets masked. `foldrun
@@ -787,7 +787,7 @@ place for one that must stop a forgery before anything runs.
 requests posts for drafts, bot pushes and label changes alike; without a
 filter each one is a run whose first agent only says "not this one". With
 one, a delivery that does not match starts nothing — no sandbox, no model
-call — and the Triggers page lists it as *did not match the filter*, with the
+call — and the **Flows → Triggers** tab lists it as *did not match the filter*, with the
 condition that held it back.
 
 ```yaml

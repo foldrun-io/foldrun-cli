@@ -67,7 +67,7 @@ foldrun a2a ls --to sales                    # what the workspace serves, and it
 foldrun a2a unpublish lead-finder --to sales
 ```
 
-The project's **Triggers** page, section **Outside agents (A2A)** (and
+The project's **Flow endpoints → A2A** tab (and
 `GET /v1/projects/<ws>/a2a`), lists every
 flow that says `a2a:`, its card and endpoint URLs, the project's A2A keys and
 the newest tasks with the key that asked. Its **Publish a flow** button

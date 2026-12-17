@@ -22,8 +22,10 @@ Only three things:
   **Read N doc sections** lists them.
 - **This project's files**: its `AGENTS.md`, agents, flows, skills,
   tools, hooks, knowledge, evals and scripts, plus the account library and
-  the account's `AGENTS.md`. It never reads `state/`, `storage/` or
-  secrets.
+  the account's `AGENTS.md`. It lists project files by page and reads them in
+  sections, including state and memory. It opens stored files through the file
+  store. The vault, staged credentials and stored files marked as holding a
+  secret are excluded.
 - **This project's runs**, when you ask about one: each agent's status,
   verify, errors and result, and one agent's work in full. Run records are
   redacted as they are written, so no secret value is in them.

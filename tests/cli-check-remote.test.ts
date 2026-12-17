@@ -10,6 +10,9 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { serve, at, cli } from "./fake-platform.ts";
 
 const agent = (name: string) => `---
@@ -47,12 +50,13 @@ trigger: manual
 };
 
 test("a clean deployed workspace checks green, and says it checked the deployed copy", async () => {
-  const s = await serve(deployed(clean));
+  const s = await serve({ ...deployed(clean), "/v1/projects/rank-desk/check": () => ({ coverage: { read: 3, total: 4 } }) });
   const r = await at(s.url, "check", "--to", "rank-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /rank-desk\s+the deployed copy on http/);
   assert.match(r.out, /4 files/);
+  assert.match(r.out, /Server scan read 3 of 4 project files/);
   assert.match(r.out, /✓ 2 agents · 1 flows/);
   assert.match(r.out, /checked what is deployed, not this folder — rank-desk · http/);
 });
@@ -114,6 +118,7 @@ test("--online (FOL-58) asks the platform for the network checks, prints them an
       assert.equal(q.get("online"), "1");
       return {
         findings: [{ rule: "supply-chain/known-vulnerability", level: "warn", file: "agents/tracker/agent.md", line: 5, message: "runtime package requests==2.19.0 has 2 known advisories: GHSA-x, PYSEC-y — upgrade it", fingerprint: "f" }],
+        coverage: { read: 6, total: 8 },
         online: { problems: ["mcpServers.crm: needs a credential — its tools were not checked"], sources: [] },
         rescan: { checkedAt: "2026-10-18T00:00:00.000Z", findings: 1, pending: 0, problems: [] },
       };
@@ -126,6 +131,7 @@ test("--online (FOL-58) asks the platform for the network checks, prints them an
   s.close();
   assert.equal(r.code, 0, `a warning is not an error by default:\n${r.out}`);
   assert.match(r.out, /online checks/);
+  assert.match(r.out, /Server scan read 6 of 8 project files/);
   assert.match(r.out, /agents\/tracker\/agent\.md:5\s+runtime package requests==2\.19\.0 has 2 known advisories/);
   assert.match(r.out, /not checked: mcpServers\.crm: needs a credential/);
   assert.match(r.out, /the daily rescan last ran 2026-10-18/);
@@ -133,4 +139,28 @@ test("--online (FOL-58) asks the platform for the network checks, prints them an
   assert.equal(local.code, 1);
   assert.match(local.out, /foldrun check --to <workspace> --online/);
   assert.doesNotMatch(narrowed.out, /requests==2\.19\.0/, "--rule narrows the online findings too");
+});
+
+test("remote check coverage counts unread project files", async () => {
+  const { checkCoverageLine } = await import("../src/commands.mjs");
+  assert.equal(checkCoverageLine({ read: 6, total: 8 }), "Server scan read 6 of 8 project files.");
+});
+
+test("an empty online result is qualified when the server skipped files", async t => {
+  const { run } = await import("../src/commands.mjs");
+  const root = mkdtempSync(join(tmpdir(), "foldrun-online-check-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const workspace = join(root, "rank-desk");
+  mkdirSync(workspace);
+  const routes = deployed(clean);
+  t.mock.method(globalThis, "fetch", async (input: string | URL) => {
+    const { pathname, searchParams } = new URL(input);
+    if (pathname.endsWith("/check")) return Response.json({ findings: [], online: { problems: [] }, coverage: { read: 3, total: 4 } });
+    const route = routes[pathname as keyof typeof routes];
+    return route ? Response.json(route("", searchParams)) : new Response(null, { status: 404 });
+  });
+  const log = t.mock.method(console, "log", () => {});
+  const code = await run("check", [], { to: "rank-desk", url: "https://platform.test", token: "k", online: true }, workspace, undefined);
+  assert.equal(code, 0);
+  assert.ok(log.mock.calls.some(call => call.arguments.join(" ").includes("nothing found in what could be checked")));
 });

@@ -169,7 +169,7 @@ that is running.
   over A2A is told the agent is busy.
 - **A trigger that fires into it is skipped, not delayed.** A schedule's
   fire, a watched page's change, a debounced burst, a chained or storage
-  trigger: each is written on the project's Triggers page as
+  trigger: each is written on the project's **Flows → Triggers** tab as
   *too many runs waiting*, with the sentence, and the flow waits for its
   next fire. (A webhook's sender retries; nothing else does.)
 - **A threshold, not a ceiling.** The limit is checked when a new run is

@@ -544,10 +544,10 @@ waited out, a throttled trigger, a flow switched off after a bad week, an
 already had its most runs waiting (*too many runs waiting* —
 [how many runs may wait](budgets-and-billing#how-many-runs-may-wait)).
 
-The Triggers page on each project records all of it: one row per flow
+The **Flows → Triggers** tab in each project records all of it: one row per flow
 saying how often its trigger fired, how often that became a run, and what
-the difference was, with the key in the flow file that decided each one. Its
-last section is the delivery log, which answers the separate and earlier
+the difference was, with the key in the flow file that decided each one. The
+delivery log in **Flow endpoints → Deliveries** answers the earlier
 question of whether a request arrived at all and was authentic — a bad token
 never reaches a flow rule, so it appears there and nowhere else.
 
