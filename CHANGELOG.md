@@ -12,6 +12,23 @@ edited by a person.
 
 <!-- releases -->
 
+## [73.0.0] — 2026-12-17
+
+### Breaking changes
+
+- callers of /v1/workspaces/... move to /v1/projects/...; scripts using --workspace use --project. (ecf9540)
+- the `--workspace` flag is gone (it was never deprecated)
+
+### New in the public API
+
+- the `--project` flag
+
+- test(stream): separate request and idle timing in the R6 stream tests (#826) ([12c518f](https://github.com/foldrun-io/foldrun-cli/commit/12c518f))
+
+### api
+
+- project routes at /v1/projects, project:* scopes, --project (R1a) (#823) ([ecf9540](https://github.com/foldrun-io/foldrun-cli/commit/ecf9540))
+
 ## [72.0.0] — 2026-12-17
 
 ### Breaking changes
