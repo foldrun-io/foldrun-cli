@@ -3,6 +3,7 @@
 
 import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, sharedNotices, stripQuotes, readJoined, rememberJoined, parseJoinCode } from "./shared-session.mjs";
 import { writeExact, writeControl, writeFrame, writeBand, writePreview, bandRows, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent, ACCENT_NAMES } from "./terminal.mjs";
+import teamShelfPaths from "./team-shelf-paths.json" with { type: "json" };
 import dns from "node:dns";
 import fs from "node:fs";
 import http from "node:http";
@@ -990,11 +991,11 @@ async function platformLibrary(flags) {
     return { url, tools: new Set(), skills: new Set(), warning: `${url} is the platform but this machine is not signed in — library tools there cannot be seen` };
   }
   const names = async (kind) => {
-    const res = await remoteFetch(url, `/v1/library/${kind}`, {
+    const res = await remoteFetch(url, teamShelfPath(kind), {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(8_000),
     });
-    if (!res.ok) throw new Error(`/v1/library/${kind} → HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`${teamShelfPath(kind)} → HTTP ${res.status}`);
     const body = /** @type {any} */ (await res.json());
     return new Set((body.entries ?? []).map((e) => e.name).filter(Boolean));
   };
@@ -2287,8 +2288,8 @@ async function uploadFile(rel, bytes) {
 // A cached step back for this origin must not silently truncate a pull.
 // An individual text read can still use the older contract.
 async function attachmentRead(target) {
-  if (target.pathname === "/v1/library/gallery") return true;
-  const shelf = target.pathname === "/v1/library/skills";
+  if (target.pathname === "/v1/team/gallery") return true;
+  const shelf = target.pathname === "/v1/team/skills";
   if (!shelf && !/^\/v1\/projects\/[^/]+\/source$/.test(target.pathname)) return false;
   const rel = target.searchParams.get("path");
   if (!rel) return true;
@@ -2333,7 +2334,7 @@ async function useGallery(flags) {
   if (!url) return;
   const dir = galleryCacheDir(url);
   try {
-    const body = await remoteCall(url, { ...flags, quiet: true }, "/v1/library/gallery", {}, { seconds: 15 });
+    const body = await remoteCall(url, { ...flags, quiet: true }, "/v1/team/gallery", {}, { seconds: 15 });
     if (Array.isArray(body.tools) && body.tools.length) writeGalleryCache(dir, body.tools);
   } catch (err) {
     if (fs.existsSync(dir)) console.error(c.dim(`  gallery: using the copy from ${fs.readFileSync(path.join(dir, ".fetched"), "utf8").trim()} (${err instanceof Error ? err.message.split("\n")[0] : err})`));
@@ -2348,11 +2349,11 @@ async function galleryCmd(positional, flags) {
   const [verb, name] = positional;
   if (verb === "upgrade") {
     if (!name) throw new Error("which one? `foldrun gallery upgrade <tool or skill>` — `foldrun gallery` lists them");
-    const body = await remoteCall(url, flags, "/v1/library/gallery", { method: "POST", body: JSON.stringify({ tool: name }) });
+    const body = await remoteCall(url, flags, "/v1/team/gallery", { method: "POST", body: JSON.stringify({ tool: name }) });
     console.log(`\n  ${c.green("upgraded")} ${c.bold(name)} ${c.dim(`in the account library to the gallery's current version (${body.path}) — the previous copy is one revision back`)}\n`);
     return 0;
   }
-  const body = await remoteCall(url, flags, "/v1/library/gallery");
+  const body = await remoteCall(url, flags, "/v1/team/gallery");
   const tools = body.tools ?? [];
   if (verb === "pull") {
     const dir = galleryCacheDir(url);
@@ -10178,17 +10179,24 @@ async function remoteWorkspaceFiles(url, flags, ws, isSourcePath) {
 /** How many reads of one listing go out at once: well under the API's per-credential window. */
 const READ_WIDTH = 8;
 
+async function teamShelfListing(url, flags, kind, init = {}) {
+  const route = teamShelfPath(kind);
+  const listing = await remoteCall(url, flags, route, init);
+  if (!Array.isArray(listing?.entries)) throw new Error(`${route} did not return a team shelf listing`);
+  return listing;
+}
+
 /** Every library file on the platform, as {kind, path, content}. */
 async function remoteLibrary(url, flags, kinds) {
   const perKind = await Promise.all(
     kinds.map(async (kind) => {
       let entries;
       try {
-        ({ entries } = await remoteCall(url, flags, `/v1/library/${kind}`));
+        ({ entries } = await teamShelfListing(url, flags, kind));
       } catch (err) {
-        // A version refusal must not look like an empty skills shelf.
-        if (kind === "skills" && err?.status === 400) throw err;
-        return []; // an older platform without this kind
+        if (err?.status === 404) return null; // an older platform without this kind
+        if (err?.status === 403) return []; // a project-scoped key cannot read the library
+        throw err;
       }
       /** @type {{ kind: string, path: string }[]} */
       const todo = [];
@@ -10206,12 +10214,13 @@ async function remoteLibrary(url, flags, kinds) {
         for (const one of wanted) todo.push({ kind, path: one });
       }
       return pool(todo, READ_WIDTH, async ({ kind, path: one }) => {
-        const file = await remoteCall(url, flags, `/v1/library/${kind}?path=${encodeURIComponent(one)}`);
+        const file = await remoteCall(url, flags, `${teamShelfPath(kind)}?path=${encodeURIComponent(one)}`);
         return { kind, path: one, content: fileContent(file) };
       });
     }),
   );
-  return perKind.flat();
+  if (perKind.every(files => files === null)) throw new Error(NO_TEAM_SHELVES);
+  return perKind.flatMap(files => files ?? []);
 }
 
 /** The workspaces the platform holds, by name. */
@@ -10338,6 +10347,21 @@ async function deployAccount(layout, flags, only) {
 
   console.log(`\n  ${c.bold(url ? url : tenant)} ${c.dim(`← ${tree.root}`)}`);
 
+  // A mixed account deploy must discover an older route layout before its first project write.
+  if (url && tree.workspaces.length && tree.library.length) {
+    const kinds = new Set(tree.library.map(file => file.kind));
+    await Promise.all([...kinds].map(async kind => {
+      // A text-only deploy needs only the basic listing. Binary writes need the attachment contract.
+      const binary = tree.library.some(file => file.kind === kind && file.encoding);
+      try {
+        await teamShelfListing(url, flags, kind, { headers: { "foldrun-version": binary ? ATTACHMENTS_API : "" } });
+      } catch (err) {
+        if (!dry || err?.status !== 403) throw err;
+        console.warn(`  Cannot preview the shared ${kind} shelf with this key. Continuing with the project preview.`);
+      }
+    }));
+  }
+
   let worst = 0;
   for (const ws of tree.workspaces) {
     // --to renames the destination. Only when there is one thing to name: a
@@ -10347,7 +10371,7 @@ async function deployAccount(layout, flags, only) {
     worst = Math.max(worst, code);
   }
 
-  // The library, file by file: /v1/library/<kind> writes one path at a time,
+  // The library, file by file: /v1/<kind> writes one path at a time,
   // which is the only endpoint there is. Locally it goes straight through the
   // same writer the dashboard uses, so a revision is recorded either way.
   if (tree.library.length) {
@@ -10355,7 +10379,7 @@ async function deployAccount(layout, flags, only) {
       console.log(`  ${c.dim(`library · ${tree.library.length} files (not sent — dry run)`)}`);
     } else if (url) {
       for (const f of tree.library) {
-        await remoteCall(url, flags, `/v1/library/${f.kind}`, {
+        await remoteCall(url, flags, teamShelfPath(f.kind), {
           method: "PUT",
           headers: attachmentHeaders(f),
           body: JSON.stringify({ path: f.path, content: f.content, encoding: f.encoding }),
@@ -19611,7 +19635,7 @@ async function skillImportRun(url, flags, where, src, io) {
     const init = { method: "POST", body: bytes, headers: { "content-type": "application/zip", ...(attachments ? { "foldrun-version": ATTACHMENTS_API } : {}) } };
     const res = "ws" in where
       ? await remoteFetch(url, `/v1/projects/${enc(where.ws)}/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) })
-      : await remoteFetch(url, `/v1/library/skills/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) });
+      : await remoteFetch(url, `/v1/team/skills/import?${qs}`, init, { token, seconds: timeoutSeconds(flags) });
     const text = await res.text();
     /** @type {any} */
     let body = {};
@@ -38858,12 +38882,12 @@ async function flagsCmd(positional, flags) {
 async function historyCmd(positional, flags, layout) {
   const url = platformFor(flags, "history");
   // `--library`: the team library's versions, a file named <kind>/<path> as
-  // `foldrun library cat` names it (GET /v1/library/<kind>/history).
+  // `foldrun library cat` names it (GET /v1/<kind>/history).
   const lib = flags.library === true ? libraryHistoryTarget(positional[0], "history") : null;
   const ws = lib ? null : platformWorkspace(flags, layout, "history");
   const file = lib ? lib.path : positional[0];
   // Each route written out where it is called, so the API-surface check sees both.
-  const get = (query) => (lib ? remoteCall(url, flags, `/v1/library/${enc(lib.kind)}/history?${query}`) : remoteCall(url, flags, `/v1/projects/${enc(ws)}/history?${query}`));
+  const get = (query) => (lib ? remoteCall(url, flags, `${teamShelfPath(enc(lib.kind))}/history?${query}`) : remoteCall(url, flags, `/v1/projects/${enc(ws)}/history?${query}`));
   const where = lib ? `the ${lib.kind} library` : ws;
   const again = lib ? `foldrun history ${lib.kind}/${lib.path ?? "<path>"} --library --id <revision>` : `foldrun history --id <revision> --to ${ws}`;
   if (typeof flags.id === "string") {
@@ -39879,7 +39903,7 @@ async function historyRestoreCmd(positional, flags, layout) {
   const shown = lib ? `${lib.kind}/${lib.path}` : spec;
   const where = lib ? `the ${lib.kind} library` : ws;
   const rev = lib
-    ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}/history?id=${enc(flags.id)}&path=${enc(file)}`)
+    ? await remoteCall(url, flags, `${teamShelfPath(enc(lib.kind))}/history?id=${enc(flags.id)}&path=${enc(file)}`)
     : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/history?id=${enc(flags.id)}&path=${enc(file)}`);
   const f = (rev.files ?? [])[0];
   if (!f) throw new Error(`revision ${flags.id} did not touch ${shown}`);
@@ -39889,7 +39913,7 @@ async function historyRestoreCmd(positional, flags, layout) {
   let current = { content: null, sha256: null };
   try {
     current = lib
-      ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}?path=${enc(file)}`)
+      ? await remoteCall(url, flags, `${teamShelfPath(enc(lib.kind))}?path=${enc(file)}`)
       : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=${enc(file)}`);
   } catch (err) {
     // The library answers a missing file with 400 "not found: …"; any other refusal is said.
@@ -39916,7 +39940,7 @@ async function historyRestoreCmd(positional, flags, layout) {
   // says so when today's checks would refuse it, as the dashboard does (FOL-57).
   // ifMatch: the file as read above; one changed since is refused (409), library and project alike.
   const put = { method: "PUT", body: JSON.stringify({ path: file, content: f.after, message: `restored ${label} from Versions`, ifMatch: current.sha256 ?? null }) };
-  const saved = lib ? await remoteCall(url, flags, `/v1/library/${enc(lib.kind)}`, put) : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, put);
+  const saved = lib ? await remoteCall(url, flags, teamShelfPath(enc(lib.kind)), put) : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, put);
   console.log(`  ${c.green("✓")} ${shown} ${c.dim(`reads as it did at ${label} — a new version; what it said before is still in Versions`)}\n`);
   for (const i of (saved?.issues ?? []).filter((x) => x.level === "error")) console.log(`  ${c.amber("!")} ${c.dim("does not pass today's checks:")} ${i.where} — ${i.message}`);
   return 0;
@@ -39931,7 +39955,8 @@ async function scheduleTickCmd(flags) {
   return 0;
 }
 
-const LIBRARY_KINDS_CLI = ["skills", "tools", "hooks", "knowledge", "memory"];
+const NO_TEAM_SHELVES = "This platform does not serve the team shelf API. Update the platform or use a matching CLI.";
+const LIBRARY_KINDS_CLI = Object.keys(teamShelfPaths);
 
 /** The SDK's Skills API on the project or team shelf. Lists return one page
  * so the same cursor works in a script and in the SDK.
@@ -40013,6 +40038,11 @@ async function librarySkillsCmd(url, args, flags) {
  * <kind>/<path>` — the account's shared shelf on the platform, as the Library
  * page lists, edits and deletes it. `deploy` still pushes the whole of it.
  */
+function teamShelfPath(kind) {
+  if (!LIBRARY_KINDS_CLI.includes(kind)) throw new Error(`unknown team shelf: ${kind}`);
+  return teamShelfPaths[kind];
+}
+
 async function libraryCmd(positional, flags) {
   const url = platformFor(flags, "library");
   if (positional[0] === "skills") return librarySkillsCmd(url, positional.slice(1), flags);
@@ -40030,10 +40060,11 @@ async function libraryCmd(positional, flags) {
     // Listing everything, a kind an older platform does not have yet (hooks
     // before 11 Oct 2026) is left out rather than failing the whole list;
     // asked for by name, it fails with the platform's own answer.
-    const lists = await Promise.all(kinds.map((k) => remoteCall(url, flags, `/v1/library/${k}`).catch((err) => {
-      if (spec) throw err;
+    const lists = await Promise.all(kinds.map((k) => teamShelfListing(url, flags, k).catch((err) => {
+      if (spec || err?.status !== 404) throw err;
       return null;
     })));
+    if (lists.every(list => list === null)) throw new Error(NO_TEAM_SHELVES);
     console.log();
     lists.forEach((l, n) => {
       if (!l) return;
@@ -40046,7 +40077,7 @@ async function libraryCmd(positional, flags) {
   }
   if (verb === "cat") {
     const { kind, rel } = split(spec);
-    const file = await remoteCall(url, flags, `/v1/library/${kind}?path=${enc(rel)}`);
+    const file = await remoteCall(url, flags, `${teamShelfPath(kind)}?path=${enc(rel)}`);
     writeExact(fileContent(file) ?? "");
     return 0;
   }
@@ -40057,25 +40088,25 @@ async function libraryCmd(positional, flags) {
     if (input === 0 && process.stdin.isTTY) throw new Error("what goes in it? --file <path>, or pipe it in");
     const bytes = fs.readFileSync(input);
     const file = await uploadFile(`${kind}/${rel}`, bytes);
-    await remoteCall(url, flags, `/v1/library/${kind}`, { method: "PUT", headers: attachmentHeaders(file), body: JSON.stringify({ path: rel, ...file }) });
+    await remoteCall(url, flags, teamShelfPath(kind), { method: "PUT", headers: attachmentHeaders(file), body: JSON.stringify({ path: rel, ...file }) });
     console.log(`\n  ${c.green("✓")} library/${kind}/${rel} ${c.dim(`${humanBytes(bytes.length)} — every project in the account sees it`)}\n`);
     return 0;
   }
   if (verb === "new") {
-    // A shared page's New (POST /v1/library/<kind>): the platform writes
+    // A shared page's New (POST /v1/<kind>): the platform writes
     // the template — a blank one, a tool of a transport, or a gallery entry
     // under this name (--template).
     const { kind, rel: name } = split(spec);
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) throw new Error(`"${name}" is not a name — kebab-case only, e.g. skills/house-style`);
     const body = { name, ...(typeof flags.template === "string" ? { template: flags.template } : {}), ...(typeof flags.language === "string" ? { language: flags.language } : {}) };
-    const r = await remoteCall(url, flags, `/v1/library/${kind}`, { method: "POST", body: JSON.stringify(body) });
+    const r = await remoteCall(url, flags, teamShelfPath(kind), { method: "POST", body: JSON.stringify(body) });
     console.log(`\n  ${c.green("✓")} library/${kind}/${r.path ?? name} ${c.dim("— every project in the account sees it")}\n`);
     return 0;
   }
   if (verb === "rm") {
     const { kind, rel } = split(spec);
     if (!(await sureToDelete(flags, "library rm", `library/${kind}/${rel} — every project that names it loses it`))) return 1;
-    await remoteCall(url, flags, `/v1/library/${kind}`, { method: "DELETE", body: JSON.stringify({ path: rel }) });
+    await remoteCall(url, flags, teamShelfPath(kind), { method: "DELETE", body: JSON.stringify({ path: rel }) });
     console.log(`\n  ${c.green("✓")} removed library/${kind}/${rel}\n`);
     return 0;
   }

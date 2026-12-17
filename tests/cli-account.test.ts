@@ -238,17 +238,18 @@ function fakePlatform(): Promise<Fake> {
         if (url.pathname === "/v1/projects") {
           return send({ workspaces: [...workspaces.keys()].map((name) => ({ name })) });
         }
-        m = /^\/v1\/library\/([^/]+)$/.exec(url.pathname);
+        m = /^\/v1\/(team\/skills|tools|hooks|memory|knowledge)$/.exec(url.pathname);
         if (m) {
-          const kind = library.get(m[1]) ?? new Map<string, string>();
+          const shelf = m[1] === "team/skills" ? "skills" : m[1];
+          const kind = library.get(shelf) ?? new Map<string, string>();
           if (req.method === "PUT") {
             kind.set(json.path, json.content);
-            library.set(m[1], kind);
+            library.set(shelf, kind);
             return send({ ok: true });
           }
           const rel = url.searchParams.get("path");
           if (rel) return send({ path: rel, content: kind.get(rel) ?? "" });
-          return send({ kind: m[1], entries: [...kind.keys()].map((p) => ({ name: p.replace(/\.md$/, ""), path: p })) });
+          return send({ kind: shelf, entries: [...kind.keys()].map((p) => ({ name: p.replace(/\.md$/, ""), path: p })) });
         }
         res.statusCode = 404;
         send({ error: "nope" });

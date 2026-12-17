@@ -322,12 +322,12 @@ test("history --library lists a library file's versions, and restore writes one 
   const now = "---\nname: aweger\n---\nnow\n";
   const then = "---\nname: aweger\n---\nthen\n";
   const s = await serve({
-    "/v1/library/tools/history": (_b, q) =>
+    "/v1/tools/history": (_b, q) =>
       q.get("id")
         ? { id: q.get("id"), at: "2026-12-01T00:00:00Z", by: "matt", commit: null, files: [{ path: q.get("path"), before: "x", after: then, diff: [] }] }
         : { revisions: [{ id: "r-lib-1", at: "2026-12-01T00:00:00Z", by: "matt", message: "saved aweger", commit: null, paths: ["aweger/tool.md"] }] },
-    "/v1/library/tools": (_b, q) => ({ path: q.get("path"), content: now, sha256: sha(now) }),
-    "PUT /v1/library/tools": () => ({ ok: true }),
+    "/v1/tools": (_b, q) => ({ path: q.get("path"), content: now, sha256: sha(now) }),
+    "PUT /v1/tools": () => ({ ok: true }),
   });
   const list = await at(s.url, "history", "tools/aweger/tool.md", "--library");
   const yes = await at(s.url, "history", "restore", "tools/aweger/tool.md", "--library", "--id", "r-lib-1", "--yes");
@@ -335,17 +335,17 @@ test("history --library lists a library file's versions, and restore writes one 
   s.close();
   assert.equal(list.code, 0, list.out);
   assert.match(list.out, /r-lib-1[\s\S]*saved aweger[\s\S]*aweger\/tool\.md/);
-  assert.equal(s.seen.find((x) => x.url === "/v1/library/tools/history" && !x.query.get("id"))!.query.get("path"), "aweger/tool.md", "the path is on the shelf, as every library route takes it");
+  assert.equal(s.seen.find((x) => x.url === "/v1/tools/history" && !x.query.get("id"))!.query.get("path"), "aweger/tool.md", "the path is on the shelf, as every library route takes it");
   assert.equal(yes.code, 0, yes.out);
-  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/library/tools", body: { path: "aweger/tool.md", content: then, message: "restored r-lib-1 from Versions", ifMatch: sha(now) } }]);
+  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/tools", body: { path: "aweger/tool.md", content: then, message: "restored r-lib-1 from Versions", ifMatch: sha(now) } }]);
   assert.equal(bad.code, 1);
   assert.match(bad.out, /kind is skills \| tools/);
 });
 
 test("history restore --library refuses a version the history kept only as a size note", async () => {
   const s = await serve({
-    "/v1/library/tools/history": (_b, q) => ({ id: q.get("id"), at: "2026-12-01T00:00:00Z", by: "matt", commit: null, files: [{ path: q.get("path"), before: "x", after: "[300000 bytes — too large to keep inline]", diff: [] }] }),
-    "/v1/library/tools": () => ({ content: "now", sha256: "x" }),
+    "/v1/tools/history": (_b, q) => ({ id: q.get("id"), at: "2026-12-01T00:00:00Z", by: "matt", commit: null, files: [{ path: q.get("path"), before: "x", after: "[300000 bytes — too large to keep inline]", diff: [] }] }),
+    "/v1/tools": () => ({ content: "now", sha256: "x" }),
   });
   const r = await at(s.url, "history", "restore", "tools/big/run.mjs", "--library", "--id", "r1", "--yes");
   s.close();
@@ -365,14 +365,14 @@ test("schedule tick POSTs the tick and says what fired", async () => {
   assert.deepEqual(writes(s).map((w) => w.url), ["/v1/schedule"]);
 });
 
-test("library ls / cat / put / rm go to /v1/library/<kind>", async () => {
+test("library ls / cat / put / rm go to /v1/<kind>", async () => {
   const s = await serve({
-    "/v1/library/skills": (_b, q) => (q.get("path") ? { path: q.get("path"), content: "# house style\n" } : { kind: "skills", entries: [{ name: "house-style", description: "How we write." }] }),
-    "/v1/library/tools": () => ({ entries: [] }),
-    "/v1/library/knowledge": () => ({ entries: [] }),
-    "/v1/library/memory": () => ({ entries: [] }),
-    "PUT /v1/library/skills": () => ({ ok: true }),
-    "DELETE /v1/library/skills": () => ({ ok: true }),
+    "/v1/team/skills": (_b, q) => (q.get("path") ? { path: q.get("path"), content: "# house style\n" } : { kind: "skills", entries: [{ name: "house-style", description: "How we write." }] }),
+    "/v1/tools": () => ({ entries: [] }),
+    "/v1/knowledge": () => ({ entries: [] }),
+    "/v1/memory": () => ({ entries: [] }),
+    "PUT /v1/team/skills": () => ({ ok: true }),
+    "DELETE /v1/team/skills": () => ({ ok: true }),
   });
   const ls = await at(s.url, "library");
   const cat = await at(s.url, "library", "cat", "skills/house-style/SKILL.md");
@@ -390,8 +390,8 @@ test("library ls / cat / put / rm go to /v1/library/<kind>", async () => {
   assert.equal(rm.code, 0, rm.out);
   assert.equal(bad.code, 1);
   assert.deepEqual(writes(s), [
-    { method: "PUT", url: "/v1/library/skills", body: { path: "house-style/SKILL.md", content: "# new\n" } },
-    { method: "DELETE", url: "/v1/library/skills", body: { path: "house-style" } },
+    { method: "PUT", url: "/v1/team/skills", body: { path: "house-style/SKILL.md", content: "# new\n" } },
+    { method: "DELETE", url: "/v1/team/skills", body: { path: "house-style" } },
   ]);
 });
 
