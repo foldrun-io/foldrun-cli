@@ -13689,9 +13689,9 @@ async function localBrowseDefaults(s) {
  * FOLDRUN_CODE_RESOURCES, else the answer kept for this computer, else — at a terminal, once per computer — one
  * question; a script with none of them runs as before, with no limit. null on a core without the module. Throws on a
  * flag or FOLDRUN_CODE_RESOURCES it cannot read (FOL-330: a flag that did nothing said nothing).
- * @param {boolean} asking @param {Record<string, any>} flags
+ * @param {Record<string, any>} flags @param {boolean} asking
  */
-async function computerBudget(asking, flags = {}) {
+async function computerBudget(flags, asking) {
   // Named at run time: a core from before FOL-240 has no such module, and the session then runs as before.
   const spec = "@foldrun/core/local-resources";
   const R = /** @type {any} */ (await import(spec).catch(() => null));
@@ -13718,18 +13718,26 @@ async function computerBudget(asking, flags = {}) {
     if (!("problem" in got)) return { R, computer, budget: got.budget, source: "kept for this computer" };
   }
   if (!asking) return { R, computer, budget: { cpu: null, memoryMi: null }, source: "no limit (a script, nothing kept)" };
+  return { R, computer };
+}
+
+/** Ask for a missing computer preference once the project is known. */
+async function chooseComputerBudget(s, current) {
+  if (!current || current.budget) return current;
+  const { R, computer } = current;
+  const { limit } = await koderResourceCaps(s, R);
   const figure = (/** @type {string} */ ch) => {
-    const b = R.budgetFor(ch, computer);
-    return b.cpu === null ? sessionWords("as today: foldrun may use all of it", flags) : `${R.formatCpu(b.cpu)}, ${R.formatMi(b.memoryMi)}`;
+    const b = withinProjectBudget(R.budgetFor(ch, computer), limit);
+    return b.cpu === null ? sessionWords("as today: foldrun may use all of it", s.flags) : `${R.formatCpu(b.cpu)}, ${R.formatMi(b.memoryMi)}`;
   };
   const answer = await pickOne({
-    title: sessionWords("How much of this computer may foldrun use?", flags),
+    title: sessionWords("How much of this computer may foldrun use?", s.flags),
     subtitle: `this computer: ${R.formatCpu(computer.cores)}, ${R.formatMi(computer.memoryMi)} — for every session, its agents and their commands · asked once · /permissions resources changes it`,
     choices: [
       { v: "light", name: "Light", note: figure("light") },
       { v: "balanced", name: "Balanced", note: figure("balanced") },
       { v: "most", name: "Most", note: figure("most") },
-      { v: "none", name: "No limit", note: figure("none") },
+      { v: "none", name: limit ? "No computer limit" : "No limit", note: figure("none") },
     ],
     tick: "balanced",
   });
@@ -13739,12 +13747,27 @@ async function computerBudget(asking, flags = {}) {
   return { R, computer, budget: R.budgetFor(answer, computer), source: "kept for this computer" };
 }
 
-/** The parent configuration for this laptop turn's resource request. */
-async function koderResourceCaps(s) {
+/** The platform resolves the account and project ceilings even for a project-scoped key. */
+async function koderResourceCaps(s, R) {
+  const key = `${readerOf(s)}\n${s.url}\n${s.ws}`;
+  const held = s.resourceCaps;
+  if (held?.key === key && Date.now() - held.at < 30_000) return held;
+  const at = Date.now();
   const { resourceSizeCeiling: size } = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}`);
-  if (size === null) return [];
-  if (size === "small" || size === "large" || size === "heavy") return [{ size }];
-  throw new Error("this platform did not report the project's resource ceiling");
+  if (size !== null && size !== "small" && size !== "large" && size !== "heavy") {
+    throw new Error("this platform did not report the project's resource ceiling");
+  }
+  const limit = size === null ? null : (await R.agentAsks({ size })).ask;
+  const caps = { key, at, size, limit };
+  s.resourceCaps = caps;
+  return caps;
+}
+
+/** Apply the project ceiling to a computer choice without changing the kept preference. */
+function withinProjectBudget(budget, limit) {
+  if (!limit) return budget;
+  const lower = (value, cap) => cap == null ? value : Math.min(value ?? cap, cap);
+  return { cpu: lower(budget.cpu, limit.cpu), memoryMi: lower(budget.memoryMi, limit.memoryMi) };
 }
 
 /** The resources report: this computer, the budget, what the agent asks, what is in force and how it is held. @param {any} s */
@@ -13758,23 +13781,24 @@ async function resourcesReport(s) {
   } catch {
     /* the agent's file could not be read: what it asks is not known */
   }
-  let parents;
+  let caps;
   try {
-    parents = await koderResourceCaps(s);
+    caps = await koderResourceCaps(s, R);
   } catch (err) {
     return [`resource limits could not be read: ${plainText(explain(err)).split("\n")[0]}`];
   }
-  const asked = await R.agentAsks(front, parents);
+  const asked = await R.agentAsks(front, caps.size ? [{ size: caps.size }] : []);
   // On a Mac, memory is watched (sampled) and CPU held by priority while the session works here (FOL-240); Linux
   // holds neither yet (its cgroup is a later step).
-  // With no limit chosen on this computer, foldrun holds nothing here: the agent's ask is shown, not put in force.
-  const unlimited = ![budget.cpu, budget.memoryMi, s.resCeiling?.cpu, s.resCeiling?.memoryMi].some((v) => typeof v === "number");
-  const rows = R.resolveLocal({ budget, session: s.resCeiling ?? null, ask: unlimited ? null : asked.ask, held: { cpu: s.mode === "local" && process.platform === "darwin" ? "by priority" : "not yet held", memory: s.mode === "local" && memorySampled() ? "sampled" : "not yet held" } });
+  const allowed = withinProjectBudget(budget, caps.limit);
+  const unlimited = ![allowed.cpu, allowed.memoryMi, s.resCeiling?.cpu, s.resCeiling?.memoryMi].some((v) => typeof v === "number");
+  const rows = R.resolveLocal({ budget: allowed, session: s.resCeiling ?? null, ask: unlimited ? null : asked.ask, held: { cpu: s.mode === "local" && process.platform === "darwin" ? "by priority" : "not yet held", memory: s.mode === "local" && memorySampled() ? "sampled" : "not yet held" } });
   const fig = (/** @type {string} */ k, /** @type {number | null} */ v) => (v === null ? "no limit" : k === "cpu" ? R.formatCpu(v) : R.formatMi(v));
   const others = R.readHolds(path.join(configDir(), "resources")).filter((/** @type {any} */ h) => h.pid !== process.pid);
   const out = [
     `this computer  ${R.formatCpu(computer.cores)}, ${R.formatMi(computer.memoryMi)}`,
     `allowed        ${fig("cpu", budget.cpu)}, ${fig("memory", budget.memoryMi)} (${r.source})${s.resCeiling ? ` · this session: ${fig("cpu", s.resCeiling.cpu)}, ${fig("memory", s.resCeiling.memoryMi)}` : ""}`,
+    ...(caps.limit ? [`project ceiling ${fig("cpu", caps.limit.cpu)}, ${fig("memory", caps.limit.memoryMi)}`] : []),
     `${s.agent} asks${" ".repeat(Math.max(1, 11 - String(s.agent).length))}${asked.ask ? `${fig("cpu", asked.ask.cpu)}, ${fig("memory", asked.ask.memoryMi)} (its size:/resources:)` : "nothing (no size: or resources:)"}${asked.problems.length ? ` — ${asked.problems.join("; ")}` : ""}`,
     ...rows.map((/** @type {any} */ x) => `${x.resource === "cpu" ? "cpu in force  " : "memory in force"} ${fig(x.resource, x.inForce)}${x.over ? ` — it asks ${fig(x.resource, x.asked)}, more than allowed here` : ""} · ${x.held}`),
     `other sessions ${others.length ? `${others.length} open on this computer, drawing on the same budget` : "none open"}`,
@@ -31975,8 +31999,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
   }
   if (asking && flags.local !== true && !onlyHere && flags.cloud !== true && !(continuing && chosen?.mode)) console.log(`  ${c.dim("works")}  ${mode === "cloud" ? c.cyan("in the cloud") : localOnly ? c.green("on this computer only") : c.green("on this computer, agents in the cloud")}\n`);
-  // CPU and memory on this computer (FOL-240): what it allows foldrun, asked once per computer at a terminal.
-  const resources = mode === "local" ? await computerBudget(asking, flags) : null;
+  const computerChoice = mode === "local" ? await computerBudget(flags, asking) : null;
   const engine = "foldrun";
   const guess = (() => {
     try {
@@ -32040,6 +32063,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const resumed = last && (last.url === undefined || last.url === url) && (last.agent === undefined || last.agent === agent) && (last.mode ?? "cloud") === mode && (mode !== "local" || last.engine === engine) ? last : null;
   if (flags.continue === true && !resumed && typeof flags.context !== "string") console.log(`  ${c.dim("no earlier conversation of this folder to continue — starting a fresh one")}`);
   const s = { url, flags, ws, agent, dir, mode, context: typeof flags.context === "string" ? flags.context : resumed?.context ?? newContext(), notes: /** @type {string[]} */ ([]), engine: mode === "local" ? engine : undefined };
+  // The computer's preference is asked once (FOL-240), with the selected project's figures in the menu.
+  const resources = await chooseComputerBudget(s, computerChoice);
   void registerSessionOwner(s);
   // Crash reports (owner, 4 Dec 2026): this session's crashes belong to the platform and the account it is signed in
   // to, as the platform names it (/v1/me) — never a label, two API keys share one (Codex). Bound and the waiting ones
@@ -32066,14 +32091,16 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   })().catch(() => {});
   // This computer's budget (FOL-240), and this session's record of what it holds, so every open session draws on one.
   /** @type {any} */ (s).resources = resources;
+  const localAllowance = () => {
+    const { resources: r, resourceCaps, resCeiling } = /** @type {any} */ (s);
+    return r ? withinProjectBudget(withinProjectBudget(r.budget, resourceCaps?.limit), resCeiling ?? null) : null;
+  };
   const holdNow = () => {
     const r = /** @type {any} */ (s).resources;
     if (!r) return;
     /** @type {any} */ (s).releaseHold?.();
-    const c = /** @type {any} */ (s).resCeiling;
-    const low = (/** @type {number | null} */ a, /** @type {number | null | undefined} */ b) => (a === null ? (b ?? null) : b === null || b === undefined ? a : Math.min(a, b));
     try {
-      /** @type {any} */ (s).releaseHold = r.R.recordHold(path.join(configDir(), "resources"), { folder: dir, cpu: low(r.budget.cpu, c?.cpu), memoryMi: low(r.budget.memoryMi, c?.memoryMi) });
+      /** @type {any} */ (s).releaseHold = r.R.recordHold(path.join(configDir(), "resources"), { folder: dir, ...localAllowance() });
     } catch {
       /* a record that cannot be written is not a reason to stop: /permissions resources shows it */
     }
@@ -32082,29 +32109,19 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   process.once("exit", () => /** @type {any} */ (s).releaseHold?.());
   // The memory watchdog (FOL-240 slice 2): sampled, over everything foldrun started for this session but the person's
   // own commands; the limit in force is read at each sample, so /permissions resources changes it at once.
-  const anyLimit = () => {
-    const r = /** @type {any} */ (s).resources;
-    return Boolean(r) && [r.budget?.cpu, r.budget?.memoryMi, /** @type {any} */ (s).resCeiling?.cpu, /** @type {any} */ (s).resCeiling?.memoryMi].some((v) => typeof v === "number");
+  const watchBudget = () => {
+    const allowed = localAllowance();
+    if (!allowed || allowed.cpu === null && allowed.memoryMi === null) return null;
+    return withinProjectBudget(allowed, /** @type {any} */ (s).resAsk);
   };
   const watchLimit = () => {
-    const r = /** @type {any} */ (s).resources;
     // macOS first (owner, 25 Nov 2026), then Linux the same way, sampled with ps (1 Dec 2026); a cgroup is a later slice.
-    if (!r || s.mode !== "local" || !memorySampled()) return null;
-    // The agent's ask counts only while some limit is set here, the same test as the gate and the report (Codex).
-    if (!anyLimit()) return null;
-    const vals = [r.budget.memoryMi, /** @type {any} */ (s).resCeiling?.memoryMi, /** @type {any} */ (s).resAsk?.memoryMi].filter((v) => typeof v === "number");
-    return vals.length ? Math.min(...vals) : null;
+    return s.mode === "local" && memorySampled() ? watchBudget()?.memoryMi ?? null : null;
   };
   // CPU, the same way (FOL-240): by priority — the busiest command moves to the background band, never stopped.
   // The same limit as memory: the lowest of the computer's allowance, this session's ceiling and the agent's ask.
   const cpuOn = () => Boolean(/** @type {any} */ (s).resources) && s.mode === "local" && process.platform === "darwin";
-  const watchCpu = () => {
-    if (!cpuOn()) return null;
-    if (!anyLimit()) return null;
-    const r = /** @type {any} */ (s).resources;
-    const vals = [r.budget.cpu, /** @type {any} */ (s).resCeiling?.cpu, /** @type {any} */ (s).resAsk?.cpu].filter((v) => typeof v === "number");
-    return vals.length ? Math.min(...vals) : null;
-  };
+  const watchCpu = () => cpuOn() ? watchBudget()?.cpu ?? null : null;
   const watchdog = (await import("./code-watchdog.mjs")).startWatchdog({
     limitMi: watchLimit,
     limitCpu: watchCpu,
@@ -32133,25 +32150,35 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     /** @type {any} */ (s).releaseHold?.();
   });
   // What the agent's own size:/resources: ask, read once a session (FOL-240): an ask over what this computer allows
-  // runs at the lower figure only after a yes — never smaller in silence; a script is refused, not asked. With no
-  // limit chosen on this computer ("No limit" / off) foldrun holds nothing here, the agent's ask included, and its
-  // fields are not read at all. Every way into a laptop turn passes here: the prompt, /where, /resume, -p, stream-json.
+  // runs at the lower figure only after a yes. A script is refused. With no project or computer limit, the
+  // agent's fields are skipped. Every local turn passes here, including -p and stream-json.
   const resourceGate = async () => {
-    const r = /** @type {any} */ (s).resources;
-    const limited = r && [r.budget?.cpu, r.budget?.memoryMi, /** @type {any} */ (s).resCeiling?.cpu, /** @type {any} */ (s).resCeiling?.memoryMi].some((v) => typeof v === "number");
-    if (!limited || /** @type {any} */ (s).resAskRead) return true;
+    const state = /** @type {any} */ (s);
+    const r = state.resources;
+    if (!r) return true;
+    let caps;
+    try {
+      caps = await koderResourceCaps(s, r.R);
+    } catch (err) {
+      console.log(`  ${c.amber("■")} ${c.grey(`not run — resource limits could not be read (${plainText(explain(err)).split("\n")[0]}); try again`)}`);
+      return false;
+    }
+    const allowed = localAllowance();
+    if (!allowed || allowed.cpu === null && allowed.memoryMi === null) return true;
+    const askKey = `${caps.key}\n${caps.size}`;
+    if (state.resAskRead === askKey) return true;
+    holdNow();
     const atTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY) && typeof flags.task !== "string" && !s.headless;
     let front = {};
-    let parents;
     try {
-      [front, parents] = await Promise.all([projectFront(s, `agents/${s.agent}/agent.md`), koderResourceCaps(s)]);
+      front = await projectFront(s, `agents/${s.agent}/agent.md`);
     } catch (err) {
       // Not known is not "asks nothing": this turn waits, and the next one reads it again (Codex).
       console.log(`  ${c.amber("■")} ${c.grey(`not run — this agent's size: and resources: could not be read (${plainText(explain(err)).split("\n")[0]}); try again`)}`);
       return false;
     }
-    const ask = (await r.R.agentAsks(front, parents)).ask;
-    const rows = r.R.resolveLocal({ budget: r.budget, session: /** @type {any} */ (s).resCeiling ?? null, ask });
+    const ask = (await r.R.agentAsks(front, caps.size ? [{ size: caps.size }] : [])).ask;
+    const rows = r.R.resolveLocal({ budget: allowed, ask });
     const over = rows.filter((/** @type {any} */ x) => x.over);
     let byYes = false;
     if (over.length) {
@@ -32168,7 +32195,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     /** @type {any} */ (s).resAsk = ask;
     // A bypass yes is not kept (Codex): after bypass ends the agent's size is asked about again.
-    if (!byYes) /** @type {any} */ (s).resAskRead = true;
+    if (!byYes) state.resAskRead = askKey;
     return true;
   };
 
@@ -32856,7 +32883,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // Work here draws on this computer's budget (FOL-240), however the session came to work here — a start, /where,
     // /resume, a one-off turn: taken up, and recorded, before the turn (Codex).
     if (where === "local") {
-      if (!(/** @type {any} */ (s).resources)) /** @type {any} */ (s).resources = await computerBudget(Boolean(process.stdin.isTTY && process.stdout.isTTY) && typeof flags.task !== "string", flags);
+      if (!(/** @type {any} */ (s).resources)) /** @type {any} */ (s).resources = await chooseComputerBudget(s, await computerBudget(flags, Boolean(process.stdin.isTTY && process.stdout.isTTY) && typeof flags.task !== "string"));
       if (!(/** @type {any} */ (s).releaseHold)) holdNow();
       if (!(await resourceGate())) return;
     }
@@ -35363,7 +35390,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       // as a start here would refuse it (Codex, FOL-240).
       if (moving && to === "local" && !s.resources) {
         try {
-          s.resources = await computerBudget(Boolean(process.stdin.isTTY && process.stdout.isTTY), flags);
+          s.resources = await chooseComputerBudget(s, await computerBudget(flags, Boolean(process.stdin.isTTY && process.stdout.isTTY)));
         } catch (err) {
           if (jobsBefore) s.localOnly = true;
           else delete s.localOnly;
@@ -35564,6 +35591,18 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const got = r.R.parseBudget(`${m[1].toLowerCase()}=${m[2]}`, r.computer);
       if ("problem" in got) {
         say(got.problem);
+        continue;
+      }
+      try {
+        const { limit } = await koderResourceCaps(s, r.R);
+        const bounded = withinProjectBudget(got.budget, limit);
+        const cpu = m[1].toLowerCase() === "cpu";
+        if (cpu ? bounded.cpu !== got.budget.cpu : bounded.memoryMi !== got.budget.memoryMi) {
+          say(`the project's ceiling is ${cpu ? r.R.formatCpu(limit.cpu) : r.R.formatMi(limit.memoryMi)}`);
+          continue;
+        }
+      } catch (err) {
+        say(`resource limits could not be read: ${plainText(explain(err)).split("\n")[0]}`);
         continue;
       }
       /** @type {any} */ (s).resCeiling = { ...(/** @type {any} */ (s).resCeiling ?? {}), ...(m[1].toLowerCase() === "cpu" ? { cpu: got.budget.cpu } : { memoryMi: got.budget.memoryMi }) };

@@ -1395,7 +1395,7 @@ test("CPU and memory on this computer (FOL-240): asked once at the start, shown 
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await serve({
-    [`GET ${WS}`]: () => ({ name: "desk" }),
+    [`GET ${WS}`]: () => ({ name: "desk", resourceSizeCeiling: null }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-r240/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\nsize: heavy\n---\nYou code.\n" } : { content: "" }),

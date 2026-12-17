@@ -73,8 +73,10 @@ export function serve(
           return;
         }
         const bad = answer && typeof answer === "object" && "__status" in answer;
+        // Project details explicitly report the inherited ceiling, including for uncapped projects.
+        const project = req.method === "GET" && /^\/v1\/projects\/[^/]+$/.test(url) && answer && typeof answer.name === "string";
         res.writeHead(bad ? answer.__status : 200, { "content-type": "application/json" });
-        res.end(JSON.stringify(bad ? answer.body : answer));
+        res.end(JSON.stringify(bad ? answer.body : project ? { resourceSizeCeiling: null, ...answer } : answer));
         });
       });
     });

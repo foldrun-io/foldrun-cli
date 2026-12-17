@@ -152,12 +152,18 @@ test("a project-scoped coding session reads its resource ceiling through the sel
     [`GET ${project}/source`]: () => ({ content: "---\nsize: heavy\n---\n" }),
     "GET /v1/team/agents-md": () => failing(403, { error: "this key is limited to one project" }),
   });
-  const t = onTerminal(["code", selected, "--local", "--to", "other", "--resources", "cpu=1,memory=1Gi", "--url", s.url, "--token", "k"],
+  const t = onTerminal(["code", selected, "--local", "--to", "other", "--no-resources", "--url", s.url, "--token", "k"],
     home, { COLUMNS: "200", FOLDRUN_CODE_RESOURCES: "", FOLDRUN_RUNNER_CPUS_SMALL: "0.5" }, invocation);
   try {
-    const at = await t.until(/\w ❯ /, 0, 30_000);
+    let at = await t.until(/\w ❯ /, 0, 30_000);
     t.send("/permissions resources\r");
-    await t.until(/coder asks +0\.5 cores?/, at);
+    at = await t.until(/project ceiling 0\.5 cores, 1 GiB[\s\S]*coder asks +0\.5 cores[\s\S]*memory in force 1 GiB/, at);
+    t.send("/permissions resources memory 2Gi\r");
+    at = await t.until(/the project's ceiling is 1 GiB/, at);
+    t.send("/permissions resources memory 512Mi\r");
+    at = await t.until(/this session: memory 512Mi/, at);
+    t.send("/permissions resources\r");
+    await t.until(/memory in force 512 MiB/, at);
     assert.ok(s.seen.some(r => r.url === project));
     assert.ok(!s.seen.some(r => r.url === "/v1/team/agents-md"));
     t.send("/quit\r");
