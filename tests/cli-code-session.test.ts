@@ -3144,7 +3144,7 @@ test("--local with no bought credits: says so in one line before any key is made
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/need bought credits — this account has none: \S+\/dashboard\/billing\r?\n/, at);
+      at = await t.until(/need credits — this account has none: \S+\/dashboard\/billing\r?\n/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       await t.done;

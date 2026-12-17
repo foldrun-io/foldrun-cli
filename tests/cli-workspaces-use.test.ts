@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { serve } from "./fake-platform.ts";
+import { API_VERSION } from "../src/commands.mjs";
 
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 
@@ -269,9 +270,9 @@ test("deployed vocabulary asks for agent scopes and retries older platforms in t
     globalThis.fetch = async (url, init) => {
       if (String(url) !== "https://api.example/v1/projects/desk/vocabulary") throw new Error("unexpected URL: " + url);
       const version = new Headers(init.headers).get("foldrun-version");
-      const expected = calls++ === 0 ? "2026-12-21" : "2026-12-14";
+      const expected = calls++ === 0 ? "${API_VERSION}" : "2026-12-14";
       if (version !== expected) throw new Error("unexpected pin: " + version);
-      if (process.env.OLDER_PLATFORM && version === "2026-12-21") {
+      if (process.env.OLDER_PLATFORM && version === "${API_VERSION}") {
         return Response.json({ type: "error", error: { type: "invalid_request_error", message: "unknown API version", code: "unknown_api_version", known: ["2026-12-14"] } }, { status: 400 });
       }
       const scripts = ["scripts/edit.py"];

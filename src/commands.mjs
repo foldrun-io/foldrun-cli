@@ -2565,8 +2565,9 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved, previ
   const token = await renewedToken(url, flags);
   const endpoint = `${url.replace(/\/+$/, "")}/v1/projects/${encodeURIComponent(workspace)}/deploy`;
 
-  // Omission can delete an attachment even in a text-only deploy. Negotiate
-  // afresh on preview, then apply exactly the contract the user reviewed.
+  // Encoded deploys require the attachment contract. A text-only preview
+  // starts on the CLI's current version and may negotiate. Apply uses the
+  // contract the user reviewed.
   let res, version;
   try {
     const encoded = files.some((f) => f.encoding);
@@ -3242,8 +3243,8 @@ const USER_AGENT = `foldrun-cli/${CLI_VERSION} (koder from foldrun.io; +https://
 const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder from foldrun.io" };
 
 /**
- * The HTTP API version this CLI was written against, sent as
- * `Foldrun-Version` on every call. A platform that moves its API on keeps
+ * The CLI's default HTTP API contract for `Foldrun-Version`.
+ * A platform that moves its API on keeps
  * answering this CLI in the shape it reads (foldrun-docs/api-usage.md).
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
@@ -12348,29 +12349,14 @@ async function billingCmd(flags) {
   /** @type {any} */
   const sub = body.enabled ? await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null) : null;
   const p = sub?.plan && sub.plan.status === "active" ? sub.plan : null;
-  // The plan's credit, in the wallet as money (FOL-585): spent first, then
-  // what was topped up; an older platform does not send it.
-  /** @type {{ usd: number, usedUsd: number, leftUsd: number, endsAt: string } | null} */
-  // /v1/billing's own figures first (Codex): the platform adds them up, the
-  // CLI does not; the plan's view is for an older platform that sends none.
   const credit = body.planCredit && typeof body.planCredit.usd === "number" ? body.planCredit : p && sub?.allowance?.credit && typeof sub.allowance.credit.usd === "number" ? sub.allowance.credit : null;
-  const wallet = typeof body.totalUsd === "number" ? body.totalUsd : balance + (credit ? credit.leftUsd : 0);
-  console.log(`\n  ${wallet > 0 ? c.green("✓") : c.red("✗")} wallet ${c.bold(usd(wallet))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
-  // Which pot pays what (FOL-753 M3): plan credit pays Claude, top-ups pay
-  // the rest; an older platform, or the older rule, sends null.
+  const credits = typeof body.paysFrom?.creditsUsd === "number" ? body.paysFrom.creditsUsd : balance;
+  console.log(`\n  ${credits > 0 ? c.green("✓") : c.red("✗")} credits ${c.bold(usd(credits))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
   const claudeOnly = body.paysFrom && Array.isArray(body.paysFrom.plan);
-  // The top-ups' own balance when the platform sends it (the wallet's total
-  // holds grants too; Codex review).
-  const topped = claudeOnly ? (typeof body.paysFrom.toppedUpUsd === "number" ? body.paysFrom.toppedUpUsd : null) : balance;
-  const spendable = body.paysFrom?.creditsUsd;
-  const toppedText = typeof spendable === "number" ? `spendable credits ${usd(spendable)}` : topped === null ? "top-ups" : `topped up ${usd(topped)}`;
   // `top-up` takes dollars; its least shown in both where credits are on.
   const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${fmtUsd(body.paysFrom.minTopUpUsd, 2)}${rate ? ` = ${moneyAt(body.paysFrom.minTopUpUsd, rate)}` : ""})` : "";
   if (credit) {
-    console.log(`    plan credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· ${claudeOnly ? "pays for Claude · " : ""}${usd(credit.usedUsd)} spent · unused credit ends ${String(credit.endsAt).slice(0, 10)}`)}`);
-    console.log(`    ${toppedText} ${c.dim(claudeOnly ? "· pays for tools, cloud runs, storage past the plan and other models, plus Claude past the plan" : "· spent after the plan credit")}`);
-  } else if (claudeOnly) {
-    console.log(`    ${toppedText} ${c.dim("· pay for tools, cloud runs, storage and models other than Claude")}`);
+    console.log(`    subscription credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· Claude messages · ${usd(credit.usedUsd)} spent · resets ${String(credit.endsAt).slice(0, 10)}`)}`);
   }
   // The easy way to add money, always beside the wallet (owner, 10 Dec 2026:
   // "we should see the wallet and an easy way to top up").
@@ -22218,12 +22204,10 @@ export function usageBlock(/** @type {any} */ u) {
   const cr = u?.credits && typeof u.credits === "object" ? u.credits : {};
   const lines = [];
   const plan = typeof cr.plan?.name === "string" && cr.plan.name.trim() ? plainText(oneLine(cr.plan.name).trim().slice(0, 60)) : null;
-  lines.push(row("plan", plan ? `${plan}${cr.plan?.paysForTokens === false ? " — model calls are paid from the balance" : ""}` : "not told by the platform"));
   const resets = typeof cr.plan?.resetsAt === "string" && Number.isFinite(Date.parse(cr.plan.resetsAt)) ? ` — resets ${cr.plan.resetsAt.slice(0, 10)}` : "";
-  const ofPlan = usd(cr.pots?.planUsd);
-  if (ofPlan) lines.push(row("plan credit", `${ofPlan} left${resets}`));
+  lines.push(row("plan", plan ? `${plan}${resets}` : "not told by the platform"));
   const bought = usd(cr.pots?.boughtUsd);
-  if (bought) lines.push(row("bought credit", `${bought} left`));
+  if (bought) lines.push(row("credits", `${bought} left`));
   lines.push(row("", "foldrun usage has the tables: by project, by model, by day"));
   return `${lines.join("\n")}\n`;
 }
@@ -26688,7 +26672,7 @@ async function walletReady(/** @type {any} */ s, /** @type {string | null} */ ti
   if (now && now.room && (!tier || now.covers[tier])) return true;
   // With neither credits nor allowance, keep the option to wait for a reset.
   if (now && tier && now.covers[tier] && now.freeAt && s.idleCompacting !== true) s.allowanceStop = { sent: false };
-  console.log(`  ${c.red("✗")} ${c.white("the agent's model calls need bought credits — this account has none:")} ${billing}\n`);
+  console.log(`  ${c.red("✗")} ${c.white("the agent's model calls need credits — this account has none:")} ${billing}\n`);
   return false;
 }
 
@@ -37893,7 +37877,7 @@ function usagePeriodQuery(flags) {
 
 /**
  * `foldrun usage meters [--since <day>] [--until <day>]` — what the period
- * used by meter: the two credit pots, compute and storage and network with
+ * used by meter: credits, compute and storage and network with
  * quantity, rate and credits, the plan fee, each step size, and tokens by
  * provider and model with your own key at 0 billed (the Usage page's
  * Compute and Tokens tabs; GET /v1/team/usage?from&to).
@@ -37910,8 +37894,7 @@ async function usageMetersCmd(flags) {
   console.log(`\n  ${c.bold("meters")}  ${c.dim(`${u.period?.from} to ${u.period?.to}, at today's rates`)}`);
   const cr = u.credits;
   if (cr) {
-    const planCredits = typeof cr.pots.planUsd === "number" ? `${c.dim("plan credits")} ${creditsText(cr.pots.planUsd / cr.usdPerCredit)}  ` : "";
-    console.log(`  ${planCredits}${c.dim("bought credits")} ${creditsText(cr.pots.boughtUsd / cr.usdPerCredit)}${cr.plan ? `  ${c.dim(`on ${cr.plan.name}${cr.plan.resetsAt ? `, next ${String(cr.plan.resetsAt).slice(0, 10)}` : ""}`)}` : ""}`);
+    console.log(`  ${c.dim("credits")} ${creditsText(cr.pots.boughtUsd / cr.usdPerCredit)}${cr.plan ? `  ${c.dim(`on ${cr.plan.name}${cr.plan.resetsAt ? `, next ${String(cr.plan.resetsAt).slice(0, 10)}` : ""}`)}` : ""}`);
   }
   // A platform that keeps traffic each way also sends the deprecated
   // both-ways row for older readers: show each way, not both.
@@ -38019,8 +38002,7 @@ async function usageRatesCmd(flags) {
     for (const [name, rate, per] of [["vCPU", r.vcpuUsdPerHour, "vCPU-hour"], ["RAM", r.ramUsdPerGibHour, "GiB-hour"], ["step disk", r.diskUsdPerGibMonth, "GiB-month"], ["storage over the plan", r.storageUsdPerGbMonth, "GB-month"], ...(r.networkInUsdPerGb !== undefined ? [["traffic in", r.networkInUsdPerGb, "GB received"], ["traffic out", r.networkOutUsdPerGb ?? 0, "GB sent"]] : [["network", r.networkUsdPerGb, "GB, in and out"]])]) {
       console.log(`  ${pad(name, 22)} $${rate} per ${pad(per, 16)} ${c.dim(`${credits(rate)} credits`)}`);
     }
-    // One wallet (FOL-384): the account's terms say whether plan credit pays tokens too.
-    console.log(`  ${c.dim(`tokens on foldrun's models: the provider's price × ${r.margin}, ${d.plan?.paysForTokens ? "from the wallet, plan credits first" : "from bought credits only"}`)}`);
+    console.log(`  ${c.dim(`tokens on foldrun's models: the provider's price × ${r.margin}`)}`);
   }
   if (d.plan) console.log(`\n  ${c.bold("your plan")}  ${d.plan.name}${d.plan.status ? c.dim(` (${d.plan.status})`) : ""} · ${d.plan.storageGb} GB stored · up to ${d.plan.computeAtOnce.vcpu} vCPU · ${d.plan.computeAtOnce.memGiB} GiB at once, on shared machines`);
   if (cat) {
@@ -38155,14 +38137,9 @@ async function billingVerbCmd(positional, flags) {
     if (!sub) {
       const w = await remoteCall(url, flags, "/v1/billing/wallet");
       const s = w.summary ?? {};
-      // The plan's credit in the wallet (FOL-585): the wallet is it plus
-      // what was topped up; while some is left there is no runway guess.
       const pc = s.planCredit && typeof s.planCredit.leftUsd === "number" ? s.planCredit : null;
-      console.log(`\n  ${c.bold("wallet")}  ${usd(pc ? s.totalUsd ?? s.balanceUsd + pc.leftUsd : s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
-      if (pc) {
-        console.log(`  plan credit  ${usd(pc.leftUsd)} left${pc.usd ? ` of ${usd(pc.usd)} · ${usd(pc.usedUsd)} spent` : ""} ${c.dim(`· unused credit ends ${String(pc.endsAt).slice(0, 10)}${pc.nextUsd ? `, then ${usd(pc.nextUsd)} more when the plan renews` : ""}`)}`);
-        console.log(`  topped up    ${usd(s.balanceUsd)} ${c.dim("· spent after the plan credit")}`);
-      }
+      console.log(`\n  ${c.bold("credits")}  ${usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
+      if (pc) console.log(`  subscription credit  ${usd(pc.leftUsd)} left${pc.usd ? ` of ${usd(pc.usd)} · ${usd(pc.usedUsd)} spent` : ""} ${c.dim(`· Claude messages · ends ${String(pc.endsAt).slice(0, 10)}`)}`);
       console.log(`  ${c.dim(`burn ${usd(s.burnPerDayUsd)}/day · 7d ${usd(s.spend7dUsd)} · 30d ${usd(s.spend30dUsd)} · month to date ${usd(s.monthToDateUsd)}`)}`);
       if (s.daysLeft != null) console.log(`  ${s.daysLeft < 7 ? c.amber("!") : c.dim("·")} ${c.dim(`about ${Math.round(s.daysLeft)} days left at this burn${s.emptyOn ? ` — empty on ${s.emptyOn.slice(0, 10)}` : ""}${s.suggestedTopUpUsd && s.burnPerDayUsd > 0 ? `; ${usd(s.suggestedTopUpUsd)} covers about ${Math.floor(s.suggestedTopUpUsd / s.burnPerDayUsd)} days` : ""}`)}`);
       const a = w.autoTopUp;
