@@ -12,6 +12,33 @@ edited by a person.
 
 <!-- releases -->
 
+## [69.0.0] — 2026-12-17
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 67.0.0, a new major. (d83fbee)
+
+### New in the public API
+
+- `foldrun gateway batches create`
+- `foldrun gateway batches list`
+- `foldrun gateway batches show`
+- `foldrun gateway batches cancel`
+- `foldrun gateway batches delete`
+- `foldrun gateway batches results`
+- the `--before-id` flag
+- the `--after-id` flag
+
+- feat(gateway): foldrun gateway batches (Message Batches) (#813) ([d5179e1](https://github.com/foldrun-io/foldrun-cli/commit/d5179e1))
+
+### deps
+
+- @foldrun/core 67.0.0 ([d83fbee](https://github.com/foldrun-io/foldrun-cli/commit/d83fbee))
+
+### fix
+
+- skill attachments as bytes (API 2026-12-18), state/memory skills on deploy, koder ${CLAUDE_EFFORT} (#812) ([473e58c](https://github.com/foldrun-io/foldrun-cli/commit/473e58c))
+
 ## [68.1.0] — 2026-12-16
 
 ### New in the public API
