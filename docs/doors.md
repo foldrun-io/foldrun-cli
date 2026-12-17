@@ -76,7 +76,7 @@ What starts a flow on its own (a schedule, a watch) is under the project's
 
 ## A2A
 
-`/a2a/<account>/<ws>/flows/<flow>`, an A2A key. A2A 1.0 (JSON-RPC binding). For other agents. Serves flows published with `a2a:`.
+`/v1/inbound/<id>`, an A2A key. A2A 1.0 (JSON-RPC binding). For other agents. Serves flows published with `a2a:`.
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|
@@ -88,7 +88,7 @@ What starts a flow on its own (a schedule, a watch) is under the project's
 
 ## Webhook
 
-`POST /v1/hooks/<account>/<ws>/<flow>`, the flow's hook token. Standard Webhooks (signatures), HTTP. For a system that sends events: GitHub, Stripe, a form. A flow with `trigger: webhook`.
+`POST /v1/inbound/<id>`, the flow's hook token. Standard Webhooks (signatures), HTTP. For a system that sends events: GitHub, Stripe, a form. A flow with `trigger: webhook`.
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|
@@ -100,7 +100,7 @@ What starts a flow on its own (a schedule, a watch) is under the project's
 
 ## Email
 
-`POST /v1/inbox/<account>/<ws>/<flow>` from a mail provider's inbound parse, the flow's token. JSON or inbound-parse form. A flow with `trigger: email`.
+`POST /v1/inbound/<id>` from a mail provider's inbound parse, the flow's token. JSON or inbound-parse form. A flow with `trigger: email`.
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|

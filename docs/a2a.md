@@ -170,8 +170,8 @@ or **API keys**, kind **A2A key**: the project, the published
 flows it may call, and how many tasks it may have open at once. The key is
 shown once.
 
-- It opens `/a2a/<account>/<workspace>/…` for its flows and nothing else.
-  Every `/v1` platform route refuses it (`403`): not runs, not source, not approvals,
+- It reads the cards at `/a2a/<id>` and calls their `/v1/inbound/<id>` endpoints.
+  The management API refuses it (`403`): not runs, not source, not approvals,
   not storage, not secrets.
 - A flow must be both **named by the key** and **published**. A key is
   minted for published flows only (since 5 Nov 2026 — publish first, then
@@ -210,7 +210,7 @@ for one partner or system, and a key it owns is the project's:
   or makes, rotates or revokes its keys: signed in, or their own `foldrun
   login`. An API key made by hand, an app or the setup door is refused.
 - Today its keys are A2A keys, held to everything above (published flows,
-  `maxTasks`, `/a2a` only).
+  `maxTasks`, A2A discovery, cards and inbound RPC).
 
 ```sh
 foldrun keys service add acme --to sales
@@ -232,9 +232,9 @@ the flow's page and `foldrun a2a card` show them whole.
 
 | | |
 |---|---|
-| `GET /a2a/<account>/<ws>/flows/<flow>/.well-known/agent-card.json` | the agent card: name, description, examples, the endpoint, `streaming: true`, `pushNotifications: false`, and the bearer scheme. With a key that names the flow, or without one when `public_card: true` |
-| `POST /a2a/<account>/<ws>/flows/<flow>` | the JSON-RPC endpoint |
-| `GET /a2a/<account>/<ws>` | the flows this key may call here, each with its card and endpoint — a convenience index, not an A2A operation |
+| `GET /a2a/<id>` | the agent card: name, description, examples, the endpoint, `streaming: true`, `pushNotifications: false`, and the bearer scheme. With a key that names the flow, or without one when `public_card: true` |
+| `POST /v1/inbound/<id>` | the JSON-RPC endpoint |
+| `GET /a2a` | the flows this key may call here, each with its card and endpoint — a convenience index, not an A2A operation |
 
 Every call sends the key as `Authorization: Bearer fr_a2a_…` and the protocol
 version as `A2A-Version: 1.0` (or `?A2A-Version=1.0`). A request without the
@@ -243,8 +243,10 @@ header is A2A 0.3, which is not served: it is answered
 
 Send a request:
 
+Set `AGENT_RPC_URL` to the URL in the card’s `supportedInterfaces` list.
+
 ```sh
-curl -sS https://foldrun.example.com/a2a/acme/sales/flows/lead-finder \
+curl -sS "$AGENT_RPC_URL" \
   -H "authorization: Bearer $A2A_KEY" \
   -H "a2a-version: 1.0" \
   -H "content-type: application/json" \
@@ -277,7 +279,7 @@ The answer is the task:
 Then poll it until it ends, or follow it live ([streaming](#streaming)):
 
 ```sh
-curl -sS https://foldrun.example.com/a2a/acme/sales/flows/lead-finder \
+curl -sS "$AGENT_RPC_URL" \
   -H "authorization: Bearer $A2A_KEY" -H "a2a-version: 1.0" -H "content-type: application/json" \
   -d '{"jsonrpc":"2.0","id":2,"method":"GetTask","params":{"id":"6f0c…"}}'
 ```
@@ -332,7 +334,7 @@ streams open at once; one more is `-32000` with reason `TOO_MANY_STREAMS`,
 and nothing starts.
 
 ```sh
-curl -N https://foldrun.example.com/a2a/acme/sales/flows/lead-finder \
+curl -N "$AGENT_RPC_URL" \
   -H "authorization: Bearer $A2A_KEY" -H "a2a-version: 1.0" \
   -H "content-type: application/json" -H "accept: text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"SendStreamingMessage","params":{"message":{"messageId":"req-002","role":"ROLE_USER","parts":[{"text":"Dentists, please."}]}}}'
@@ -511,10 +513,7 @@ Ended tasks are kept 90 days.
   away.
 - **Left as they are** (FOL-112 N7, N8): one key can hold up to its
   `maxTasks` runs waiting in the approvals queue — `maxTasks` bounds it; give
-  a partner's key a small one. A card URL carries the account and project
-  names (`/a2a/<account>/<ws>/…`) — treat them as disclosed to every key
-  holder, and to everyone when `public_card: true`; name a project you
-  publish from accordingly.
+  a partner's key a small one. A card URL carries an opaque ID.
 - **A public card is metadata only**: the name, description and examples you
   wrote, the endpoint and the auth scheme — never agents, flow lines or files.
   It never lets anyone call the flow. Anonymous card reads are rate-limited.

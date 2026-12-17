@@ -8572,7 +8572,7 @@ function noticeLine(/** @type {any} */ n) {
  *   keys revoke <id>                 it stops working; it stays listed as revoked
  *   keys delete <id>                 revoked (if live) and gone from the list
  *   keys create <label> --expires 90d  it stops working in 90 days (30d, 365d, never)
- *   keys create <label> --a2a --to <ws> --flows a,b [--max-tasks N]  a key for an outside agent: /a2a only
+ *   keys create <label> --a2a --to <ws> --flows a,b [--max-tasks N]  a key for an outside agent: discovery (GET /a2a) and the granted flows’ cards and inbound RPC endpoints
  *   keys create <label> --a2a --to <ws> --flows a,b --service <name>  …owned by the project's service account: it outlives you (90 days at most)
  *   keys service ls|add|disable|rm [<name>] --to <ws>  the project's service accounts (disable/rm revoke their keys)
  *   keys create <label> --gateway   a coding agent's key (Claude Code): the gateway only, paid by the foldrun plan, then the account's own terms.
@@ -8854,12 +8854,12 @@ async function findServiceAccount(url, flags, workspace, nameOrId) {
 
 /**
  * `foldrun keys create <label> --a2a --to <ws> --flows a,b [--max-tasks N]` —
- * a key for an OUTSIDE agent: it opens /a2a/<account>/<ws>/… for those
+ * a key for an OUTSIDE agent: it opens /a2a/<id> for those
  * flows (each also published with a2a:) and no platform route.
  */
 async function keysCreateA2a(url, label, flags) {
   if (flags.role !== undefined || flags.workspaces !== undefined) {
-    throw new Error("an A2A key takes --to <workspace> and --flows, not --role or --workspaces — it opens /a2a only, for that project's flows");
+    throw new Error("an A2A key takes --to <workspace> and --flows, not --role or --workspaces — it grants discovery (GET /a2a) and access to the granted flows’ cards and inbound RPC endpoints");
   }
   if (typeof flags.to !== "string" || !flags.to) throw new Error("which project? `foldrun keys create <label> --a2a --to <workspace> --flows <flow,…>`");
   const flows = typeof flags.flows === "string" ? [...new Set(flags.flows.split(",").map((f) => f.trim()).filter(Boolean))] : [];
@@ -8889,7 +8889,7 @@ async function keysCreateA2a(url, label, flags) {
   );
   if (made.key == null) return lostSecret(made.id);
   console.log(`  ${made.key}\n`);
-  console.log(`  ${c.dim(`Shown once. The outside agent sends it as its bearer token; it opens /a2a only. Try it: ${A2A_KEY_ENV}=<key> foldrun a2a call <card-url> "…" — \`foldrun a2a ls --to ${flags.to}\` has the card URLs. \`foldrun keys revoke ${made.id}\` ends it.`)}\n`);
+  console.log(`  ${c.dim(`Shown once. The outside agent sends it as its bearer token. GET /a2a lists the granted flows and their card URLs. The key opens those cards and inbound RPC endpoints. Try it: ${A2A_KEY_ENV}=<key> foldrun a2a call <card-url> "…". \`foldrun keys revoke ${made.id}\` ends it.`)}\n`);
   if (service) console.log(`  ${c.dim(`It belongs to ${service.name}, a service account of ${flags.to}: it keeps working when you leave. Rotate it before ${made.expiresAt ? made.expiresAt.slice(0, 10) : "it ends"} (\`${ownExe()} keys rotate ${made.id}\`).`)}\n`);
   return 0;
 }
@@ -16574,7 +16574,7 @@ const HOOK_SAMPLE = {
   "tool.after": { tool: { name: "Bash", input: { command: "ls" }, result: "agent.md\n" } },
   "agent.before": { prompt: "Find three sources." },
   "agent.after": { reply: "Done." },
-  "webhook.before": { method: "POST", url: "https://example.com/v1/hooks/acme/sales/inbound?token=test", headers: { "content-type": "application/json" }, body: '{"event":"test"}', secrets: {} },
+  "webhook.before": { method: "POST", url: "https://example.com/v1/inbound/webhook_example", headers: { "content-type": "application/json" }, body: '{"event":"test"}', secrets: {} },
   "run.before": { door: "rest", account: "acme", project: "sales", target: { kind: "flow", name: "leads" }, caller: { kind: "person", id: "u_1", email: "ana@example.com" }, task: "Find three leads.", taskTruncated: false, inputs: [], test: true },
   // The platform's hooks — the dashboard's Test samples (foldrun-web server/hooks.ts), so both test the same.
   "approval.before": { account: "acme", project: "sales", run_id: "run-test", target: { kind: "flow", name: "leads" }, gate: { kind: "approve", agent: "publisher", at: 3 }, decision: "approve", by: { email: "bo@example.com", role: "editor", via: "by a human" }, startedBy: "ana@example.com", note: "Looks right.", test: true },
@@ -17027,7 +17027,7 @@ async function doorTestHere(def, event, where) {
   const secrets = {};
   for (const [k, v] of Object.entries(event.secrets ?? {})) if (typeof v === "string") secrets[k] = v;
   const req = door.doorRequest(
-    { method: String(event.method ?? "POST").toUpperCase(), url: String(event.url ?? "https://example.com/v1/hooks/test"), headers, body: Buffer.from(typeof event.body === "string" ? event.body : "") },
+    { method: String(event.method ?? "POST").toUpperCase(), url: String(event.url ?? "https://example.com/v1/inbound/webhook_example"), headers, body: Buffer.from(typeof event.body === "string" ? event.body : "") },
     secrets,
   );
   return printDoorAnswer(def.name, await door.runDoorHook(def, req), where);
@@ -18387,7 +18387,7 @@ async function flowHookCmd(positional, flags, layout) {
   const r = await remoteCall(url, flags, `/v1/workspaces/${enc(ws)}/hooks/${enc(flow)}`);
   const full = r.url ?? new URL(r.path, url).toString();
   if (flags.json) {
-    console.log(JSON.stringify({ flow, url: full, path: r.path }));
+    console.log(JSON.stringify({ flow, url: full, path: r.path, headerPath: r.headerPath, token: r.token }));
     return 0;
   }
   console.log(`\n  ${c.bold(full)}`);
@@ -42001,12 +42001,12 @@ function a2aKey(flags) {
 
 /** A card address, checked: http(s), no user:password in it. */
 function a2aCardUrl(value, what) {
-  if (typeof value !== "string" || !value) throw new Error(`which agent? \`foldrun a2a ${what}\` takes the agent card's URL (…/.well-known/agent-card.json)`);
+  if (typeof value !== "string" || !value) throw new Error(`which agent? \`foldrun a2a ${what}\` takes the agent card's URL (/a2a/<id> for a published flow)`);
   let u;
   try {
     u = new URL(value);
   } catch {
-    throw new Error(`"${value}" is not a URL — \`foldrun a2a ${what}\` takes the agent card's address (…/.well-known/agent-card.json)`);
+    throw new Error(`"${value}" is not a URL — \`foldrun a2a ${what}\` takes the agent card's address (/a2a/<id> for a published flow)`);
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error(`${u.protocol} is not a web address — an A2A card is at https://…`);
   if (u.username || u.password) throw new Error("the card URL holds a user name or password — the key goes in $FOLDRUN_A2A_KEY, never in a URL");

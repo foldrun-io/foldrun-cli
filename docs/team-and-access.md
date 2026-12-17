@@ -213,8 +213,7 @@ switches between them; the CLI stores each as a named profile. See
 An **A2A key** is a key of its own kind, for an outside agent calling your
 published flows over [A2A](a2a): one project, the flows it names, and how
 many tasks it may have open (`foldrun keys create partner --a2a --to leads
---flows lead-finder`, or the API keys page). It opens only `/a2a/…` — every `/v1`
-route refuses it — so it can never read runs, change files, approve a gate or
+--flows lead-finder`, or the API keys page). It opens the agent’s card and its inbound RPC endpoint. The management API refuses it, so it can never read runs, change files, approve a gate or
 answer a question. It expires, is revoked and rotated like any key, and a
 rotated one keeps the tasks its predecessor made.
 
