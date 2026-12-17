@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at, failing } from "./fake-platform.ts";
 
-const PLAN = { id: "pro", name: "Pro", feeUsd: 25, creditsPerMonth: 0, rollover: false, rolloverCapCredits: 0, storageGb: 10, computeAtOnce: { vcpu: 4, memGiB: 8 }, lane: "normal", paysForTokens: false };
+const PLAN = { id: "pro", name: "Pro", feeUsd: 25, creditsPerMonth: 0, storageGb: 10, computeAtOnce: { vcpu: 4, memGiB: 8 }, lane: "normal", paysForTokens: true };
 const USAGE = {
   tenant: "acme",
   period: { from: "2026-11-01", to: "2026-11-07", basis: "consumption" },
@@ -38,14 +38,14 @@ const USAGE = {
   billed: { totalCredits: 88.4, waived: [] },
 };
 
-test("usage meters: pots, each meter with quantity, rate and credits, the plan fee, sizes and tokens by model", async () => {
+test("usage meters: credits, each meter with quantity, rate and credits, the plan fee, sizes and tokens by model", async () => {
   const s = await serve({ "/v1/team/usage": () => USAGE });
   const r = await at(s.url, "usage", "meters");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "GET");
   assert.match(r.out, /2026-11-01 to 2026-11-07/);
-  assert.match(r.out, /bought credits 500/);
+  assert.match(r.out, /^  credits 500\b/m);
   assert.doesNotMatch(r.out, /plan credits|NaN/);
   assert.match(r.out, /vCPU +3\.5 vCPU-hour +at 6 credits per vCPU-hour +21 credits/);
   assert.match(r.out, /storage +12 GB +at 10 credits per GB-month +20 credits \(10 GB included, 2 over\)/);

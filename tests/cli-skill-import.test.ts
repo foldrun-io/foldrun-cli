@@ -1,4 +1,3 @@
-import { API_VERSION } from "../src/commands.mjs";
 // `foldrun import` of a skill (owner, 14 Dec 2026; foldrun-infra docs/skill-import-plan.md):
 // a folder, a .skill, claude:<name>, codex:<name>; the review shown, refused on a blocking
 // finding, applied only with the digest that was reviewed.
@@ -11,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serve, cli, failing } from "./fake-platform.ts";
+import { API_VERSION } from "../src/commands.mjs";
 import { skillSource, listSkillHome, skillRoots, namesHoldSkill, skillBytes, oneLine } from "../src/skill-source.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cli-skill-import-"));
@@ -773,9 +773,9 @@ test("only text-only skill imports can step back, for both review and apply", as
   const { h, claude } = home();
   const archive = path.join(h, "pdf-tidy.skill");
   const folder = path.join(claude, "pdf-tidy");
-  const refuse = () => failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] });
+  const refuse = (version: string) => failing(400, { error: `unknown API version ${version}`, code: "unknown_api_version", known: ["2026-12-16"] });
   const route = "POST /v1/projects/desk/import";
-  const legacy = await serve({ [route]: (_b, _q, headers) => headers["foldrun-version"] === "2026-12-16" ? review() : refuse() });
+  const legacy = await serve({ [route]: (_b, _q, headers) => headers["foldrun-version"] === "2026-12-16" ? review() : refuse(API_VERSION) });
   try {
     const r = await run(legacy.url, h, "import", "claude:pdf-tidy", "--to", "desk", "--dry-run");
     assert.equal(r.code, 0, r.out);
@@ -787,7 +787,7 @@ test("only text-only skill imports can step back, for both review and apply", as
   fs.writeFileSync(archive, await skillBytes({ kind: "folder", dir: folder }));
   for (const library of [true, false]) {
     const platform = await serve({
-      [library ? "POST /v1/team/skills/import" : route]: (_b, q) => q.has("dryRun") ? review() : refuse(),
+      [library ? "POST /v1/team/skills/import" : route]: (_b, q) => q.has("dryRun") ? review() : refuse("2026-12-18"),
     });
     try {
       const r = await run(platform.url, h, "import", library ? archive : "claude:pdf-tidy", ...(library ? ["--library"] : ["--to", "desk"]), "--yes");

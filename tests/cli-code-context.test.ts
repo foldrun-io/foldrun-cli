@@ -880,9 +880,9 @@ test("a goal's verdict line is said once (FOL-675): the answer drops it, the goa
 test("/usage: the plan and what is left, only what the platform answered", () => {
   const plain = (x: string) => x.replace(/\x1b\[[0-9;]*m/g, "");
   const full = plain(usageBlock({ credits: { pots: { planUsd: 872.941, boughtUsd: 50 }, plan: { name: "Scale", paysForTokens: false, resetsAt: "2026-12-13T15:33:54.587Z" } } }));
-  assert.match(full, /plan\s+Scale — model calls are paid from the balance/);
-  assert.match(full, /plan credit\s+\$872\.94 left — resets 2026-12-13/);
-  assert.match(full, /bought credit\s+\$50\.00 left/);
+  assert.match(full, /plan\s+Scale — resets 2026-12-13/);
+  assert.doesNotMatch(full, /plan credit|872/);
+  assert.match(full, /credits\s+\$50\.00 left/);
   const none = plain(usageBlock({}));
   assert.match(none, /plan\s+not told by the platform/);
   assert.doesNotMatch(none, /\$/, "no number is made up");

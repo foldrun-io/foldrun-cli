@@ -442,7 +442,7 @@ const HELP = `foldrun — agents are just folders
   foldrun usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
   foldrun usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   foldrun usage compute     cores, GiB and disk its running agents may hold — the account, each project, each live run — what they hold now, and the agents waiting for room (--json)
-  foldrun usage meters      what the period used, meter by meter: vCPU, RAM, sandbox disk, storage, network with quantity, rate and credits, the plan fee, each sandbox size, the two credit pots, and tokens by provider and model — your own key at 0 credits (--since <day>, --until <day>, --json)
+  foldrun usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
   foldrun usage rates       what each meter costs this account, its plan and the plans on offer, and the price list for foldrun's models (--json)
   foldrun usage budget      spend against each cap — the account's and each project's budget:, what is spent in its window (today, this week, this month) and how close it is (--to <workspace> for one, --json)
   foldrun schedule          every flow that fires on a clock, its cron line and the next times (--to <workspace>)

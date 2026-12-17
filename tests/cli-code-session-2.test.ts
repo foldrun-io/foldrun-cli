@@ -157,7 +157,7 @@ test("--local on a foldrun Pro plan whose tier the plan does not pay for: the wa
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/need bought credits — this account has none: \S+\/dashboard\/billing\r?\n/, at);
+      at = await t.until(/need credits — this account has none: \S+\/dashboard\/billing\r?\n/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       await t.done;
@@ -192,7 +192,7 @@ test("the allowance is used and the wallet empty before a turn: the open session
     try {
       let at = await t.until(/\w ❯ /);
       t.send("say hello\r");
-      at = await t.until(/model calls need bought credits/, at);
+      at = await t.until(/model calls need credits/, at);
       at = await t.until(/wait here and carry on at [^\n]*, in \ds\? \[y\/N\]/, at);
       assert.equal(asked.length, 0, "nothing is sent before the reset");
       t.send("y\r");

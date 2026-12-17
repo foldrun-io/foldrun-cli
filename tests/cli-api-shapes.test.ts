@@ -1,4 +1,4 @@
-// The CLI asks for API 2026-12-18 and reads its answers in that shape and in
+// The CLI asks for API 2026-12-21 and reads its answers in that shape and in
 // the older ones a platform may still answer in. The shapes below are what
 // production answered on 16 Dec 2026 for each version (GET …/runs,
 // …/usage/compute, /v1/schedule, a 404, an unknown Foldrun-Version).
@@ -13,7 +13,7 @@ import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent,
 
 const envelope = (type: string, message: string, extra: Record<string, unknown> = {}) => ({ type: "error", error: { type, message, ...extra } });
 
-test("the CLI pins the API version that carries skill attachments", () => {
+test("the CLI pins the API version that carries paysFrom.creditsUsd", () => {
   assert.equal(API_VERSION, "2026-12-21");
   assert.ok(OLDEST_API_VERSION < API_VERSION);
 });
@@ -76,6 +76,8 @@ test("a refusal reads the same flat or in the envelope", () => {
 
 test("an older platform is asked in the newest version it knows that the CLI still reads", () => {
   assert.equal(fallbackVersion(["2026-10-01", "2026-11-22", "2026-12-13"]), "2026-12-13");
+  assert.equal(fallbackVersion(["2026-12-18", "2026-12-19", "2026-12-20"]), "2026-12-20");
+  assert.equal(fallbackVersion(["2026-12-18", "2026-12-19"], "2026-12-20"), "2026-12-19");
   assert.equal(fallbackVersion(["2026-01-15"]), null, "older than anything the CLI reads: refused, not half-read");
   assert.equal(fallbackVersion(["2026-12-14", "2026-12-16"]), "2026-12-16");
   assert.equal(fallbackVersion([]), null);

@@ -1,4 +1,3 @@
-import { API_VERSION } from "../src/commands.mjs";
 // Two ways the CLI once acted when a person only asked a question, or did
 // not mean it (2026-09-30):
 //
@@ -17,6 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serve, cli, failing } from "./fake-platform.ts";
+import { API_VERSION } from "../src/commands.mjs";
 
 function flatWorkspace(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-deploy-safety-"));
@@ -167,7 +167,7 @@ test("a 409 (removals changed since the yes) is shown and refused without a term
   }
 });
 
-test("a platform older than the CLI's API version: the deploy itself steps back to a version it knows, and deploys", async () => {
+test("a text-only deploy preview can step back from the current contract on an older platform", async () => {
   const older = "2026-12-13";
   const versions: string[] = [];
   const fake = await serve({
@@ -185,7 +185,7 @@ test("a platform older than the CLI's API version: the deploy itself steps back 
     const r = await run(flatWorkspace(), fake.url);
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /deployed/);
-    assert.equal(versions[0], (await import("../src/commands.mjs")).API_VERSION, "asked first in the CLI's own version");
+    assert.equal(versions[0], API_VERSION, "text-only preview starts on the CLI's current contract");
     assert.deepEqual(versions.slice(1), [older, older], "preview and apply use the negotiated date");
     assert.doesNotMatch(r.out, /older than the CLI|unknown API version/);
   } finally {
@@ -244,7 +244,7 @@ test("deploy and pull carry project and library skill attachments as bytes", asy
     "PUT /v1/team/skills": (body) => { shared = JSON.parse(body); return { ok: true }; },
     "/v1/projects": (_body, _q, headers) => headers["foldrun-version"] === "2026-12-16"
       ? { workspaces: [{ name: "blog-desk" }] }
-      : failing(400, { error: "unknown API version 2026-12-18", code: "unknown_api_version", known: ["2026-12-16"] }),
+      : failing(400, { error: `unknown API version ${API_VERSION}`, code: "unknown_api_version", known: ["2026-12-16"] }),
     "/v1/projects/blog-desk/source": (_, q) => q.has("path") ? project : { files: [rel] },
     "GET /v1/team/skills": (_, q) => q.has("path") ? shared : { entries: shared ? [{ path: shared.path }] : [] },
   });
@@ -303,7 +303,8 @@ test("a downgrade during identity lookup cannot change the apply or the next pro
   try {
     const r = await run(account, fake.url, "--yes");
     assert.equal(r.code, 0, r.out);
-    assert.ok(fake.seen.some((x) => x.url === "/v1/me" && x.headers["foldrun-version"] === "2026-12-16"));
+    const identity = fake.seen.filter((x) => x.url === "/v1/me");
+    assert.deepEqual(identity.slice(0, 2).map((x) => x.headers["foldrun-version"]), [API_VERSION, "2026-12-16"]);
     const calls = fake.seen.filter((x) => x.url.endsWith("/deploy"));
     assert.deepEqual(calls.map((x) => JSON.parse(x.body).dryRun), [true, false, true, false]);
     for (const call of calls) assert.equal(call.headers["foldrun-version"], API_VERSION);
