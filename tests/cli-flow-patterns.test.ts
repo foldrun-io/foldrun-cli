@@ -64,13 +64,40 @@ function desk(): { root: string; ws: string } {
 }
 const flowOf = (ws: string) => fs.readFileSync(path.join(ws, "flows/publish.md"), "utf8");
 
+test("flow add review and its new-step aliases reject the loop-only judge flag", () => {
+  const { root, ws } = desk();
+  try {
+    for (const pattern of ["review", "evaluator", "critic"]) {
+      const result = run(root, "flow", "add", "publish", pattern, "--worker", "writer", "--critic", "editor", "--judge", "cites sources");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /review does not accept --judge/);
+      assert.equal(flowOf(ws), FLOW);
+    }
+  } finally {
+    fs.rmSync(path.dirname(root), { recursive: true, force: true });
+  }
+});
+
 // Every palette block: the CLI's flags, and the edit the canvas would post.
 const CASES: [string, string[], any][] = [
   ["chain", ["--agent", "fixer", "--instruction", "check it", "--after", "1"], { op: "insert", target: "fixer", instruction: "check it", at: { rail: 1 } }],
   ["step (chain's alias), last by default", ["--agent", "fixer"], { op: "insert", target: "fixer", at: { rail: 3 } }],
   ["parallel", ["--agent", "fixer", "--group", "2"], { op: "insert", target: "fixer", at: { column: 1 } }],
+  ["parallel (last agent wins with --group)", ["--agent", "writer", "--agent", "fixer", "--group", "2"], { op: "insert", target: "fixer", at: { column: 1 } }],
   ["router", ["--agent", "researcher", "--instruction", "reply BUG or DOCS", "--cases", "BUG=writer,DOCS=editor", "--else", "fixer", "--after", "3"],
     { op: "router", router: "researcher", instruction: "reply BUG or DOCS", rail: 3, cases: [{ value: "BUG", target: "writer" }, { value: "DOCS", target: "editor" }], else: "fixer" }],
+  ["parallel (new group)", ["--agent", "writer=Draft", "--agent", "editor=Review", "--agent", "fixer"],
+    { op: "parallel", rail: 3, targets: [{ target: "writer", instruction: "Draft" }, { target: "editor", instruction: "Review" }, { target: "fixer" }] }],
+  ["route (preceding group)", ["--case", "BUG=writer", "--case", "DOC=editor", "--case", "Q=fixer", "--case", "OTHER=researcher"],
+    { op: "router", rail: 3, cases: [{ value: "BUG", target: "writer" }, { value: "DOC", target: "editor" }, { value: "Q", target: "fixer" }, { value: "OTHER", target: "researcher" }] }],
+  ["review", ["--worker", "writer", "--critic", "editor", "--criterion", "Check sources"],
+    { op: "review", rail: 3, worker: "writer", critic: "editor", criticInstruction: "Check sources.", until: "APPROVED", loop: 2 }],
+  ["evaluator (legacy)", ["--at", "editor", "--loop", "2"],
+    { op: "options", step: 2, set: { loop: "2", until: "APPROVED" } }],
+  ["ensemble", ["--candidate", "writer=Brief", "--candidate", "writer=Detailed", "--judge", "editor", "--rubric", "Cite sources", "--mode", "combine"],
+    { op: "compare", rail: 3, candidates: [{ target: "writer", instruction: "Brief" }, { target: "writer", instruction: "Detailed" }], judge: "editor", judgeInstruction: "Cite sources", mode: "combine" }],
+  ["delegate", ["--coordinator", "researcher", "--worker", "writer", "--worker", "fixer", "--instruction", "Plan", "--summary", "editor"],
+    { op: "workers", rail: 3, coordinator: "researcher", roster: ["writer", "fixer"], instruction: "Plan", summary: { target: "editor" } }],
   ["fan-out", ["--at", "2", "--each", "lines", "--max", "5"], { op: "options", step: 1, set: { each: "lines", max: "5" } }],
   ["loop", ["--at", "editor", "--loop", "2", "--until", "SHIP", "--judge", "cites every source"], { op: "options", step: 2, set: { loop: "2", until: "SHIP", verify: "judge: cites every source" } }],
   ["approval", ["--at", "3"], { op: "approve", step: 2, on: true }],
@@ -94,13 +121,51 @@ for (const [label, args, edit] of CASES) {
   });
 }
 
-test("--off takes a pattern back off, to the byte", () => {
+test("a router rejects mixed branch flag spellings before writing", () => {
+  const { root, ws } = desk();
+  const r = run(root, "flow", "add", "publish", "router", "--case", "BUG=writer", "--cases", "OTHER=editor");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr + r.stdout, /use either repeated --case or one --cases list/);
+  assert.equal(flowOf(ws), FLOW);
+});
+
+test("a router rejects a missing value between repeated --case flags", () => {
+  const { root, ws } = desk();
+  const r = run(root, "flow", "add", "publish", "router", "--case", "BUG=writer", "--case", "--case", "DOC=editor");
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr + r.stdout, /router: --case needs outcome=agent/);
+  assert.equal(flowOf(ws), FLOW);
+});
+
+test("a router starting an empty flow needs a deciding agent", () => {
+  const { root, ws } = desk();
+  const raw = "---\nname: publish\ntrigger: manual\n---\n";
+  fs.writeFileSync(path.join(ws, "flows/publish.md"), raw);
+  const args = ["flow", "add", "publish", "router", "--case", "BUG=writer"];
+  const refused = run(root, ...args);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr + refused.stdout, /preceding group is not eligible/);
+  assert.equal(flowOf(ws), raw);
+  const added = run(root, ...args, "--agent", "researcher");
+  assert.equal(added.status, 0, added.stderr + added.stdout);
+  assert.equal(flowOf(ws), applyPatternEdit(raw, {
+    op: "router", rail: 0, router: "researcher", cases: [{ value: "BUG", target: "writer" }],
+  }));
+});
+
+test("--off removes rules from existing steps and flow rm removes inserted steps", () => {
   const { root, ws } = desk();
   run(root, "flow", "add", "publish", "ask", "--at", "1", "--question", "Which?");
   run(root, "flow", "add", "publish", "approval", "--at", "2");
   assert.equal(run(root, "flow", "add", "publish", "ask", "--at", "1", "--off").status, 0);
   assert.equal(run(root, "flow", "add", "publish", "approval", "--at", "2", "--off").status, 0);
   assert.equal(flowOf(ws), FLOW);
+  const added = run(root, "flow", "add", "publish", "chain", "--agent", "fixer");
+  assert.equal(added.status, 0, added.stderr + added.stdout);
+  assert.match(flowOf(ws), /4\. \[\[fixer\]\]/);
+  const removed = run(root, "flow", "rm", "publish", "--at", "fixer", "--yes");
+  assert.equal(removed.status, 0, removed.stderr + removed.stdout);
+  assert.doesNotMatch(flowOf(ws), /\[\[fixer\]\]/);
 });
 
 test("--dry-run prints the diff and writes nothing", () => {
@@ -151,10 +216,10 @@ test("a value the grammar cannot read is refused in the parser's words", () => {
 
 test("usage errors name what is missing", () => {
   const { root } = desk();
-  assert.match(run(root, "flow", "add", "publish").stderr, /the patterns are chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow/);
+  assert.match(run(root, "flow", "add", "publish").stderr, /the patterns are chain, parallel, router, fan-out, loop, review, compare, workers, approval, ask, wait, rescue, command, subflow/);
   assert.match(run(root, "flow", "add", "publish", "teleport").stderr, /"teleport" is not a pattern/);
   assert.match(run(root, "flow", "add", "publish", "ask", "--question", "x").stderr, /which agent\? --at <n>, --at <agent>, --at <agent>#<n> or --at "<n> · <agent>" — publish has 1 · researcher, 2 · writer, 3 · editor/);
-  assert.match(run(root, "flow", "add", "publish", "parallel", "--agent", "fixer").stderr, /--group <1-3>/);
+  assert.match(run(root, "flow", "add", "publish", "parallel", "--agent", "fixer").stderr, /repeat --agent at least twice, or give --group/);
   assert.match(run(root, "flow", "add", "nope", "chain", "--agent", "fixer").stderr, /no flow "nope"/);
 });
 
@@ -373,4 +438,30 @@ test("flow add and flow set refuse a retry mapping on a subflow call", () => {
   assert.notEqual(set.status, 0);
   assert.match(set.stdout + set.stderr, /set retry on the relevant agent line inside the child flow/);
   assert.equal(flowOf(ws), before);
+});
+
+
+test("a review dry-run previews both groups without writing", () => {
+  const { root, ws } = desk();
+  const r = run(root, "flow", "add", "publish", "critic", "--worker", "writer", "--critic", "editor", "--dry-run");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /loop: 2/);
+  assert.match(r.stdout, /until: APPROVED/);
+  assert.equal(flowOf(ws), FLOW);
+});
+
+const dashboardModel = new URL("../../foldrun-web/components/flow-pattern-model.ts", import.meta.url);
+
+test("the review CLI writes the dashboard sheet's exact Markdown", { skip: !fs.existsSync(dashboardModel) }, async () => {
+  const { newPatternDraft, patternPayload } = await import(dashboardModel.href);
+  const { root, ws } = desk();
+  const result = run(root, "flow", "add", "publish", "review", "--after", "1", "--worker", "writer",
+    "--instruction", "Draft", "--critic", "editor", "--criterion", "Check citations");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const draft = newPatternDraft(1, true);
+  draft.primary = { target: "writer", instruction: "Draft" };
+  draft.secondary = { target: "editor", instruction: "Check citations" };
+  const edit = patternPayload("review", 1, draft, { preceding: true, eligible: [], hasNext: true });
+  assert.ok(edit);
+  assert.equal(flowOf(ws), applyPatternEdit(FLOW, edit));
 });

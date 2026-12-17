@@ -348,7 +348,7 @@ const HELP = `foldrun — agents are just folders
   foldrun agent network <agent>  the sites its sandbox may reach; set the level (open, trusted, none, inherit) and --add / --remove <site> (repeatable)
   foldrun agent import <workspace>/<agent>  copy an agent you already have in another project into this one — its agent.md, own skills and scripts, not its memory (--as <name>, --project <name>; --to <ws> on the platform)
   foldrun agent import --list  what could be imported into a deployed project: every other project you can read, and its agents (--to, --json)
-  foldrun flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, approval, ask, wait, rescue, command, subflow (chain, parallel, subflow: key=value sets the new line's rules, as flow set. Set retry mappings on agent lines, including inside a child flow) — diff shown, checked, --dry-run
+  foldrun flow add <flow> <pattern> [key=value …]  one canvas block as a markdown edit: chain, parallel, router, fan-out, loop, review, compare, workers, approval, ask, wait, rescue, command, subflow (chain, parallel --group, subflow: key=value sets the new line's rules, as flow set. Set retry mappings on agent lines, including inside a child flow) — diff shown, checked, --dry-run
   foldrun flow rm <flow> --at <n|agent>  take one agent out of the flow (its rules too); groups renumber, agent file untouched — says what else changes, diff, checked, asks (--yes), --dry-run
   foldrun flow rm <flow> --at 2,4  take several out in one revision (one write, or one PATCH with --to), as the canvas's multi-select delete
   foldrun flow dup <flow> --at <n|agent>  copy one agent's line (marker and rules) directly under it, in parallel with it — diff, checked, --dry-run
@@ -636,9 +636,16 @@ Options
   --after <n>               flow add, flow move, flow paste: put the new group after the nth (0 = first); --before <n> before it (flow add); default last
   --group <n>               flow add, flow move, flow paste: the group a line joins, in parallel
   --at <n|agent>            flow add, flow rm, flow dup, flow set, flow move, flow copy: where a pattern goes on (or what is taken out, copied, edited, moved) — named as the flow page names it: its place (1 = the first; agents side by side share one), "3 · writer", the agent's name, or writer#2 for its second line
-  --cases <V=agent,…>       flow add: a router's branches, e.g. BUG=bugs,DOCS=docs; --else <agent> when none matches
+  --cases <V=agent,…>       flow add: a router's branches, e.g. BUG=bugs,DOCS=docs. Use --else <agent> when none matches
+  --case <V=agent>          flow add router: repeat for each branch, or use --cases. Omit --agent to use an eligible preceding group
+  --worker <agent>          flow add review: the writer. --critic <agent> reviews using --criterion "<text>"
+  --candidate <agent>       flow add compare: repeat 2–4 times with --judge <agent> --rubric "<text>" --mode pick|combine
+  --coordinator <agent>     flow add workers: repeat --worker 1–5 times. --summary <agent> adds synthesis
+  --summary-instruction "<text>"  flow add workers: what the summarizing agent should return
+                            flow add parallel: repeat --agent to create one group. Use --group with one --agent to join an existing group
   --each <e>                flow add: lines, items or "rows of <path>"; --max <n> caps it (1-20)
-  --loop <n>                flow add: extra cycles, 1-5 (default 3); --until <MARKER> ends it (default APPROVED); --judge "<claim>" adds verify: judge:
+  --loop <n>                flow add: extra cycles, 1-5 (loop defaults to 3, review to 2); --until <MARKER> ends it (default APPROVED)
+  --judge "<claim>"         flow add loop: adds a verify: judge: check to the step
   --question "<text>"       flow add: the ask a person gets before the agent starts; answer: which question of several (its id)
   --wait <span|event>       flow add: 90s, 30m, 4h, 3d or event
   --on-fail <agent>         flow add: who takes the job over when it fails
@@ -842,6 +849,7 @@ const BOOLEAN_FLAGS = new Set(["asyncapi", "fixed-tools", "stream", "ws", "rotat
 const REPEATABLE = new Set(["tag", "expect", "header", "site", "add", "remove", "rule", "authorize-param", "example", "accept-risk"]);
 /** Flags that become a list only when given more than once (FOL-163 `--file`). */
 const LIST_WHEN_REPEATED = new Set(["file"]);
+const FLOW_ADD_REPEATABLE = new Set(["agent", "case", "candidate", "worker"]);
 // `--wait` is a switch everywhere but `flow add <flow> wait`, where it takes
 // a span: `--wait 30m`, `--wait event`. Only a value that reads as one is
 // taken, so `invoke x --wait` and friends are as they were.
@@ -887,10 +895,19 @@ for (let i = 0; i < rest.length; i++) {
   else if (BOOLEAN_FLAGS.has(name) || next === undefined || next.startsWith("--")) value = true;
   else value = rest[++i];
   if (REPEATABLE.has(name) && typeof value === "string") flags[name] = [...(Array.isArray(flags[name]) ? flags[name] : []), value];
-  // Given twice, a list; once, a string as ever — so `--file` stays one path
-  // for the commands that read one, and invoke / agent run take several.
+  // Keep every occurrence of a flow slot, including a missing value, so
+  // the pattern can reject it. Single-value patterns collapse the list below.
+  else if (command === "flow" && FLOW_ADD_REPEATABLE.has(name) && flags[name] !== undefined) flags[name] = [...(Array.isArray(flags[name]) ? flags[name] : [flags[name]]), value];
+  // `--file` stays one path for commands that read one.
   else if (LIST_WHEN_REPEATED.has(name) && typeof value === "string" && flags[name] !== undefined && flags[name] !== true) flags[name] = [...(Array.isArray(flags[name]) ? flags[name] : [flags[name]]), value];
   else flags[name] = value;
+}
+// Other flow commands and single-agent patterns keep the last repeated flag.
+if (command === "flow") {
+  for (const key of FLOW_ADD_REPEATABLE) {
+    const repeatable = positional[0] === "add" && (key !== "agent" || (positional[2] === "parallel" && flags.group === undefined));
+    if (!repeatable && Array.isArray(flags[key])) flags[key] = flags[key].at(-1);
+  }
 }
 // The same test as login's dispatch: a site named, a site login (above).
 if (command === "login" && !askedHelp) await updateNow(positional.length > 0);

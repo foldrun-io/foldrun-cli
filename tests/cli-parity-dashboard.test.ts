@@ -1025,6 +1025,9 @@ test("flow add chain takes the new line's rules as key=value, as the page's + do
   const wrong = run(root, ["flow", "add", "publish", "ask", "--at", "1", "--question", "Which?", "retry=2"]);
   assert.equal(wrong.status, 1);
   assert.match(wrong.stderr, /set its other rules with `foldrun flow set publish/);
+});
+
+test("flow add chain sends the new line's key=value rules in the platform edit", async () => {
   const d = platformDesk();
   const s = await serve(d.routes);
   const p = await at(s.url, "flow", "add", "publish", "--to", "blog-desk", "chain", "--agent", "editor", "timeout=600");
