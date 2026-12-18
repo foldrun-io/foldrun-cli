@@ -12074,7 +12074,7 @@ async function scheduleCmd(flags) {
   // Soonest first: the question is almost always "what happens next".
   rows.sort((a, b) => ((a.upcoming?.[0] ?? "9") < (b.upcoming?.[0] ?? "9") ? -1 : 1));
   const w = {
-    workspace: Math.max(...rows.map((r) => (r.project ?? r.workspace).length)),
+    workspace: Math.max(...rows.map((r) => (r.project ?? r.workspace ?? "").length)),
     flow: Math.max(...rows.map((r) => r.flow.length)),
     schedule: Math.max(...rows.map((r) => r.schedule.length)),
   };
@@ -12083,7 +12083,7 @@ async function scheduleCmd(flags) {
   for (const r of rows) {
     const next = (r.upcoming ?? [])[0];
     console.log(
-      `  ${r.valid ? c.green("✓") : c.red("✗")} ${pad((r.project ?? r.workspace), w.workspace)}  ${c.bold(pad(r.flow, w.flow))}  ${pad(r.schedule, w.schedule)}  ` +
+      `  ${r.valid ? c.green("✓") : c.red("✗")} ${pad(r.project ?? r.workspace ?? "", w.workspace)}  ${c.bold(pad(r.flow, w.flow))}  ${pad(r.schedule, w.schedule)}  ` +
         `${c.dim(`${r.timezone} · ${agentCount(r)} step${agentCount(r) === 1 ? "" : "s"}`)}`,
     );
     if (!r.valid) {
