@@ -238,7 +238,7 @@ telemetry:
     authorization: ${OTEL_TOKEN}             # a vault secret, by name
 ```
 
-In the organization's `AGENTS.md` (Settings → Policies → Observability → *Send runs to your
+In the organization's `AGENTS.md` (Settings → Defaults & policies → Observability → *Send runs to your
 tracing*, or `foldrun organization telemetry set <url> --header
 authorization='${OTEL_TOKEN}'`), or a project's, which replaces the
 organization's whole. Every run that finishes is sent as one trace. Resource
@@ -1045,7 +1045,7 @@ Sooner is yours to decide:
 - everything that started before a date: `foldrun runs rm --until 30d`
   (or `--until 2026-08-01`, `--to <project>`, `--dry-run`), which is
   `POST …/runs/bulk { action: "delete", until }` — finished runs only;
-- the whole organization: close it (Organization → General → Close organization); the platform operator then
+- the whole organization: close it (Settings → Advanced → Close this organization); the platform operator then
   deletes its data.
 
 Deleting needs an admin (`project:manage`). What the charge was stays on

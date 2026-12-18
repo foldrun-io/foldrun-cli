@@ -12,7 +12,7 @@ and no ceiling can spend in an hour what a month was meant to.
 | **a run** | `budget: 6` in a flow's frontmatter | a checkpoint between groups: when the run reaches the budget, the next group waits for a person’s decision. An agent already in flight finishes |
 | **a project, over time** | `budget: 60` in the project's `AGENTS.md`, or Settings | new runs refuse until the window turns |
 | **the organization, over time** | `budget: 500` in the organization's `AGENTS.md`, or Settings | the same, for everything |
-| **runs at once** | `concurrency: 3` in the organization's `AGENTS.md`, or Settings → Policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
+| **runs at once** | `concurrency: 3` in the organization's `AGENTS.md`, or Settings → Defaults & policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
 | **the queue lane** | the plan's lane (`high` \| `normal` \| `low`; with [plan limits](#plan-limits) on, the plan's fast lane is `high` and every other plan's `normal`); `priority: low` in the organization's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, organizations take turns, weighted by lane — high 3, normal 2, low 1: every organization's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an organization with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
 | **compute at once** | the plan's cores, memory and disk. The organization, project and flow can lower these values through `compute:` ([four levels](#compute-at-four-levels)). | what all the running sandboxes may hold together. Each sandbox is also sized to fit every applicable cap. If other sandboxes hold the remaining capacity, the next agent [waits for room](#waiting-for-room). `foldrun usage compute` shows each pool and what it holds. The hosted platform and Kubernetes enforce the shared pools. A Docker install applies CPU and memory limits to each sandbox. |
 | **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | an agent whose sandbox would not fit, or whose organization already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
@@ -62,7 +62,7 @@ level only narrows the one above it; a sandbox must fit all of them.
 
 | level | where | what it caps |
 |---|---|---|
-| **organization** | the plan (or the install's `FOLDRUN_ACCOUNT_*`); `compute:` in the organization's `AGENTS.md`, Settings → Policies → Governance or `foldrun organization set compute` lowers it | everything the organization's running sandboxes hold together |
+| **organization** | the plan (or the install's `FOLDRUN_ACCOUNT_*`); `compute:` in the organization's `AGENTS.md`, Settings → Defaults & policies → Governance or `foldrun organization set compute` lowers it | everything the organization's running sandboxes hold together |
 | **project** | `compute:` in the project's `AGENTS.md`, its Settings → Policies → Governance, or `foldrun project set compute … --to <ws>` | what that project's running sandboxes hold together |
 | **run** | `compute:` in the flow, the flow's card, or `foldrun flow compute <flow> …` | what one run of the flow holds at once across the agents working side by side — each run has its own |
 | **sandbox** | the agent's `compute: {vcpu, memory, disk}`; the plan's (or install's `FOLDRUN_STEP_MAX_*`) most for one sandbox — on foldrun's hosted platform an organization without a plan, or whose plan sets none, gets the entry plan's | one agent's sandbox |
@@ -106,7 +106,7 @@ sandbox may wait for Kubernetes to place it.
   still running waits beside it. A wait is not a try: it spends none of
   its `retry:`, and a stop ends it like any other.
 - **Seen.** The run page says *Waiting for room to start*, why, and since
-  when; Settings → Policies → Governance and `foldrun usage compute` list every
+  when; Settings → Defaults & policies → Governance and `foldrun usage compute` list every
   waiting agent, oldest first (`waiting` in `GET /v1/organization/usage/compute`).
 - **Told.** After an hour (`FOLDRUN_ROOM_ALERT_MIN`) the project's
   `notify:` hears of it once, as event `room`, with what to change: ask for
@@ -176,7 +176,7 @@ that is running.
   `wait:`, or back for room — so the count can pass the limit for a while;
   new runs are refused until it falls below. Two starts in the same instant
   may both take the last place.
-- **Seen.** Settings → Policies → Governance and `foldrun usage compute`
+- **Seen.** Settings → Defaults & policies → Governance and `foldrun usage compute`
   show *N of M runs waiting for their turn* (`runsWaiting` in
   `GET /v1/organization/usage/compute`).
 
@@ -410,7 +410,7 @@ limited and every figure reads "not set".
 | **organizations you own** | organizations one person owns; counted when an organization is handed to them (the largest plan among their organizations decides) |
 | **members** | people in the organization, with invites still waiting counted when a new one is sent |
 | **projects** | projects in the organization |
-| **API keys** | live keys made on purpose (dashboard, `foldrun keys create`, gateway and A2A keys); a `foldrun login` key is your sign-in on one computer and is never counted, and rotating a key is never refused |
+| **API keys** | live keys made on purpose (dashboard or `foldrun keys create`, including keys with model access and A2A keys); a `foldrun login` key is your sign-in on one computer and is never counted, and rotating a key does not count against the key limit |
 | **scheduled flows** | flows with `trigger: schedule` across the organization's projects |
 | **shortest schedule** | the closest two fires of one schedule may be, in minutes |
 | **publish over A2A** | whether flows may be published to outside agents |
@@ -720,11 +720,11 @@ for the owner. Its look is set once in Stripe's own Dashboard, under
 Settings → Billing → Customer portal. The subscription itself is paid from
 the balance, not billed by Stripe.
 
-**Your data, and leaving.** Settings → Your data gives the owner one JSON
+**Your data, and leaving.** Settings → Advanced → Take a copy gives the owner one JSON
 file with the organization's projects, members, an index of every run and the
 whole ledger (`GET /v1/organization/export`). The same place holds **Close
 organization**: type the organization's name and it is suspended at once — no new
-runs, schedules stop firing, its gateway keys are refused and the agents
+runs, schedules stop firing, its model-enabled keys are refused at the gateway and the agents
 already running can no longer call a model, a tool or the network — while the platform operator settles the last
 invoice and any refund. Nothing is deleted by the request itself; people can
 still sign in and take the copy.

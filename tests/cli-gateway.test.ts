@@ -1,11 +1,10 @@
-// `foldrun keys create --gateway` and `keys ls` for a gateway key (10 Nov
-// 2026): a coding agent's key (Claude Code), against a fake platform.
+// Model-enabled API keys, older Claude Code keys and the gateway CLI.
 //
 //   node --test tests/cli-gateway.test.ts
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { API_VERSION } from "../src/commands.mjs";
+import { API_VERSION, run } from "../src/commands.mjs";
 import { serve, at, cli, raw, failing } from "./fake-platform.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -21,46 +20,6 @@ import path from "node:path";
   process.env.PATH = [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter);
 }
 
-test("keys create --gateway posts { purpose: gateway, credential: account, capUsd, dailyUsd } and prints the key once, with the Claude Code lines", async () => {
-  const s = await serve({
-    "POST /v1/keys": () => ({ ok: true, key: "mda_gwsecret", id: "g1", prefix: "mda_gwsecre", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: 5, expiresAt: "2027-02-08T00:00:00Z", gatewayUrl: "https://gateway.example.test" }),
-  });
-  const r = await at(s.url, "keys", "create", "laptop", "--gateway", "--cap", "20", "--daily", "5");
-  s.close();
-  assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "laptop", purpose: "gateway", credential: "account", capUsd: 20, dailyUsd: 5, expires: "90d" });
-  assert.match(r.out, /✓ laptop\s+g1\s+gateway · Claude Code · your plan, then your organization's terms · \$0\.00 of \$20\.00 · \$0\.00 of \$5\.00 today/);
-  assert.equal(r.out.split("mda_gwsecret").length - 1, 1, "the key is printed once");
-  assert.match(r.out, /export ANTHROPIC_BASE_URL=https:\/\/gateway\.example\.test/);
-  assert.match(r.out, /export ANTHROPIC_AUTH_TOKEN=<key>/, "the auth token: an API key makes Claude Code ask, with No preselected");
-  assert.doesNotMatch(r.out, /ANTHROPIC_API_KEY/);
-  assert.match(r.out, /"statusLine": \{ "type": "command", "command": "koder gateway status-line" \}/);
-  assert.match(r.out, /opens the gateway only/);
-});
-
-test("keys create --gateway refuses, before any request, a bad limit or a role; no limit is the plan's key", async () => {
-  const s = await serve({ "POST /v1/keys": () => ({ ok: true }) });
-  const bad = await at(s.url, "keys", "create", "x", "--gateway", "--cap", "-3");
-  const role = await at(s.url, "keys", "create", "x", "--gateway", "--cap", "5", "--role", "admin");
-  const both = await at(s.url, "keys", "create", "x", "--gateway", "--a2a", "--cap", "5");
-  const bare = await at(s.url, "keys", "create", "x", "--gateway", "--daily", "5", "--expires");
-  s.close();
-  for (const r of [bad, role, both, bare]) assert.equal(r.code, 1, r.out);
-  assert.match(bare.out, /--expires needs a span/, "a bare --expires is not read as 90 days (Codex review)");
-  assert.match(bad.out, /--cap takes a number of dollars/);
-  assert.equal(s.seen.length, 0, "refused before any request");
-  // No limit (28 Nov 2026): a plan-first key, no amounts sent — the platform's billing decides.
-  const p = await serve({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_plan", id: "g1", purpose: "gateway", credential: "account", walletUsd: null, capUsd: null, dailyUsd: null, gatewayUrl: "https://gw.example.test" }) });
-  const plain = await at(p.url, "keys", "create", "x", "--gateway");
-  p.close();
-  assert.equal(plain.code, 0, plain.out);
-  assert.deepEqual(JSON.parse(p.seen[0].body), { label: "x", purpose: "gateway", credential: "account", expires: "90d" });
-  assert.match(plain.out, /your plan, then your organization's terms/);
-  assert.match(role.out, /not --role/);
-  assert.match(both.out, /--a2a or --gateway, not both/);
-  assert.equal(s.seen.length, 0);
-});
-
 test("keys ls shows a gateway key's limits and what it has spent", async () => {
   const s = await serve({
     "/v1/keys": () => ({
@@ -71,60 +30,13 @@ test("keys ls shows a gateway key's limits and what it has spent", async () => {
   const r = await at(s.url, "keys", "ls");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /gateway · Claude Code · \$3\.42 of \$20\.00 · \$1\.27 of \$5\.00 today/);
+  assert.match(r.out, /Claude Code key \(older kind\) · \$3\.42 of \$20\.00 · \$1\.27 of \$5\.00 today/);
   assert.doesNotMatch(r.out, /all (?:projects|workspaces)/, "no all-projects scope is shown");
-});
-
-test("--gateway is a switch: a word after it is not swallowed as its value", async () => {
-  const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "mda_x", id: "g2", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 5, dailyUsd: null, gatewayUrl: null }) });
-  const r = await at(s.url, "keys", "create", "--gateway", "laptop", "--cap", "5");
-  s.close();
-  assert.equal(r.code, 0, r.out);
-  assert.equal(JSON.parse(s.seen[0].body).label, "laptop");
-  assert.match(r.out, /not set on this platform yet/, "no gateway URL yet: said so");
-});
-
-test("one kind of key (2 Dec 2026): --login and --plan are deprecated, change nothing and say so; a key with limits is the one kind too; keys ls still names an older login key", async () => {
-  const s = await serve({
-    "POST /v1/keys": (body: string) => {
-      const b = JSON.parse(body);
-      return { ok: true, key: "fr_gw_one", id: "g3", purpose: "gateway", credential: "account", walletUsd: null, capUsd: b.capUsd ?? null, dailyUsd: null, gatewayUrl: "https://gateway.example.test" };
-    },
-    "/v1/keys": () => ({ keys: [{ id: "g9", prefix: "mda_login123", label: "old", role: "viewer", workspaces: null, purpose: "gateway", gateway: { capUsd: null, dailyUsd: null, credential: "login" }, createdAt: "2026-11-10T00:00:00Z", revokedAt: null, expiresAt: null, lastUsedAt: null }], gatewayUrl: null }),
-  });
-  const r = await at(s.url, "keys", "create", "mine", "--gateway", "--login", "--plan", "max");
-  const capped = await at(s.url, "keys", "create", "partner", "--gateway", "--cap", "5");
-  const odd = await at(s.url, "keys", "create", "big", "--gateway", "--login", "--plan", "ultra");
-  const planAlone = await at(s.url, "keys", "create", "p", "--gateway", "--plan", "max");
-  const loginCap = await at(s.url, "keys", "create", "lc", "--gateway", "--login", "--cap", "5");
-  const held = await at(s.url, "keys", "create", "cust", "--gateway", "--require-customer", "--cap", "5");
-  const ls = await at(s.url, "keys", "ls");
-  s.close();
-  assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "mine", purpose: "gateway", credential: "account", expires: "90d" }, "no login credential, no plan sent");
-  assert.match(r.out, /--login and --plan are deprecated and changed nothing/);
-  assert.match(r.out, /your plan, then your organization's terms/);
-  assert.equal(capped.code, 0, capped.out);
-  assert.deepEqual(JSON.parse(s.seen[1].body), { label: "partner", purpose: "gateway", credential: "account", capUsd: 5, expires: "90d" });
-  assert.equal(odd.code, 1);
-  assert.match(odd.out, /--plan is pro or max/);
-  assert.match(capped.out, /bind only calls that name an end customer/, "a subscriber's own key does not hold a cap: said before it is made");
-  assert.equal(planAlone.code, 0, planAlone.out);
-  assert.deepEqual(JSON.parse(s.seen[2].body), { label: "p", purpose: "gateway", credential: "account", expires: "90d" });
-  assert.match(planAlone.out, /--plan is deprecated and changed nothing/);
-  assert.equal(loginCap.code, 0, loginCap.out);
-  assert.deepEqual(JSON.parse(s.seen[3].body), { label: "lc", purpose: "gateway", credential: "account", capUsd: 5, expires: "90d" }, "the cap is kept, --login dropped");
-  assert.match(loginCap.out, /--login is deprecated and changed nothing/);
-  assert.equal(held.code, 0, held.out);
-  assert.deepEqual(JSON.parse(s.seen[4].body), { label: "cust", purpose: "gateway", credential: "account", requireCustomer: true, capUsd: 5, expires: "90d" });
-  assert.doesNotMatch(held.out, /bind only calls that name an end customer/);
-  assert.equal(s.seen.filter((x) => x.method === "POST").length, 5, "the odd --plan was refused before any request");
-  assert.match(ls.out, /gateway · Claude Code · pro plan · not billed per call/, "an older login key is still described");
 });
 
 test("keys set changes the tiers named, keeps the rest, and clears with - or --clear", async () => {
   const s = await serve({
-    "/v1/keys": () => ({ keys: [{ id: "g5", prefix: "mda_g5", label: "laptop", role: "viewer", workspaces: null, purpose: "gateway", gateway: { capUsd: 5, dailyUsd: null, models: { haiku: "deepseek/deepseek-v4" } }, createdAt: "2026-11-10T00:00:00Z", revokedAt: null }], gatewayUrl: null }),
+    "/v1/keys": () => ({ keys: [{ id: "g5", prefix: "mda_g5", label: "laptop", role: "viewer", workspaces: null, gateway: { capUsd: 5, dailyUsd: null, models: { haiku: "deepseek/deepseek-v4" } }, createdAt: "2026-11-10T00:00:00Z", revokedAt: null }], gatewayUrl: null }),
     "PATCH /v1/keys/g5": (body: string) => ({ ok: true, id: "g5", models: JSON.parse(body).models }),
   });
   const set = await at(s.url, "keys", "set", "g5", "--sonnet", "openai/gpt-6");
@@ -144,36 +56,58 @@ test("keys set changes the tiers named, keeps the rest, and clears with - or --c
   assert.match(none.out, /which tier/);
 });
 
-test("keys --help names --gateway", async () => {
-  const k = await cli(["keys", "--help"]);
-  assert.match(k.out, /--gateway/);
+test("keys help shows model access and the retired gateway option refuses before issuing a key", async () => {
+  const help = await cli(["keys", "--help"]);
+  assert.match(help.out, /--model-access --claude-code/);
+  assert.doesNotMatch(help.out, /--gateway\b/);
+  const result = await cli(["keys", "create", "laptop", "--gateway", "--url", "http://127.0.0.1:1", "--token", "k"]);
+  assert.equal(result.code, 1, result.out);
+  assert.match(result.out, /--gateway has been retired.*--model-access/);
 });
 
 // `--claude-code` (11 Nov 2026): the key goes straight into Claude Code's
 // user settings, so nothing is copied by hand. CLAUDE_CONFIG_DIR points the
 // CLI at a temporary folder here.
 
-const gw = () => ({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }) });
+const gw = () => ({ "POST /v1/keys": () => ({ ok: true, key: "fr_api_cc_secret", id: "g9", role: "viewer", workspaces: [], modelAccess: { walletUsd: null, capUsd: 20, dailyUsd: null }, gatewayUrl: "https://gateway.example.test" }) });
 const inDir = (url: string, dir: string, ...args: string[]) => cli([...args, "--url", url, "--token", "k"], { env: { CLAUDE_CONFIG_DIR: dir } });
 
-test("keys create --gateway --claude-code writes the URL and key into a new Claude Code settings file, readable only by you", async () => {
+test("keys create --model-access --claude-code writes the URL and key into a new Claude Code settings file, readable only by you", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
-  const s = await serve(gw());
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cc-home-"));
-  const r = await cli(["keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code", "--url", s.url, "--token", "k"], { env: { CLAUDE_CONFIG_DIR: dir, FOLDRUN_HOME: home } });
-  s.close();
-  assert.equal(r.code, 0, r.out);
+  const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, FOLDRUN_HOME: process.env.FOLDRUN_HOME };
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: dir, FOLDRUN_HOME: home });
+  const fetch = t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    assert.equal(url.pathname, "/v1/keys");
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(String(init.body)), { label: "laptop", role: "viewer", workspaces: [], expires: "90d", modelAccess: { capUsd: 20 } });
+    return Response.json(gw()["POST /v1/keys"]());
+  });
+  const output = t.mock.method(console, "log", () => {});
+  const flags = { "model-access": true, "claude-code": true, cap: "20", url: "https://app.example.test", token: "k" };
+  assert.equal(await run("keys", ["create", "laptop"], flags, undefined, undefined), 0);
+  assert.equal(fetch.mock.callCount(), 1);
+  const out = output.mock.calls.map((call) => call.arguments.join(" ")).join("\n");
   const file = path.join(dir, "settings.json");
   // FOL-402: what was written is recorded, so a later move of the address knows it is ours — never the key itself.
   const record = JSON.parse(fs.readFileSync(path.join(home, "claude-code.json"), "utf8"));
   assert.equal(record.settings, path.resolve(file));
   assert.equal(record.baseUrl, "https://gateway.example.test");
-  assert.doesNotMatch(JSON.stringify(record), /fr_gw_cc_secret/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_gw_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
-  assert.match(r.out, /statusLine: koder gateway status-line/);
+  assert.doesNotMatch(JSON.stringify(record), /fr_api_cc_secret/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.match(out, /bind only calls that name an end customer/);
+  assert.match(out, /statusLine: koder gateway status-line/);
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.match(r.out, /Claude Code now runs on it/);
-  assert.doesNotMatch(r.out, /export ANTHROPIC_API_KEY/, "no lines to copy when the file was written");
+  assert.match(out, /Claude Code now runs on it/);
+  assert.doesNotMatch(out, /export ANTHROPIC_API_KEY/, "no lines to copy when the file was written");
   assert.equal(fs.existsSync(`${file}.before-foldrun`), false, "no backup of a file that was not there");
 });
 
@@ -183,17 +117,75 @@ test("--claude-code keeps every other setting, drops a competing ANTHROPIC_API_K
   const before = JSON.stringify({ model: "opus", permissions: { allow: ["Bash(ls)"] }, env: { FOO: "1", ANTHROPIC_API_KEY: "sk-old", ANTHROPIC_BASE_URL: "https://old.example" } }, null, 2);
   fs.writeFileSync(file, before);
   const s = await serve(gw());
-  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
     model: "opus",
     permissions: { allow: ["Bash(ls)"] },
-    env: { FOO: "1", ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_gw_cc_secret" },
+    env: { FOO: "1", ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" },
     statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 },
   });
   assert.equal(fs.readFileSync(`${file}.before-foldrun`, "utf8"), before);
   assert.match(r.out, /removed from that env block: ANTHROPIC_API_KEY/);
+});
+
+test("--claude-code accepts explicit project and role grants, and revokes a key returned with broader defaults", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cc-home-"));
+  const previous = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, FOLDRUN_HOME: process.env.FOLDRUN_HOME };
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: dir, FOLDRUN_HOME: home });
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const file = path.join(dir, "settings.json");
+  const made = gw()["POST /v1/keys"]();
+  const fetch = t.mock.method(globalThis, "fetch", async (_url: URL, init: RequestInit) => {
+    const asked = JSON.parse(String(init.body));
+    if (init.method === "DELETE") {
+      assert.deepEqual(asked, { id: made.id });
+      return Response.json({ ok: true });
+    }
+    return Response.json(asked.label === "broad" ? { ...made, role: "editor", workspaces: null }
+      : { ...made, role: asked.role, workspaces: asked.workspaces });
+  });
+  const output = t.mock.method(console, "log", () => {});
+  const create = (label: string, scope: { role?: string; to?: string } = {}) => run("keys", ["create", label], {
+    "model-access": true, "claude-code": true, url: "https://app.example.test", token: "k", ...scope,
+  }, undefined, undefined);
+  await assert.rejects(create("broad"), /unexpected permissions.*revoked/);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(output.mock.callCount(), 0);
+  assert.equal(fetch.mock.calls[1].arguments[1]?.method, "DELETE");
+  await assert.rejects(create("invalid", { role: "typo" }), /--role must be viewer, editor or admin/);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(await create("scoped", { role: "editor", to: "desk" }), 0);
+  assert.deepEqual(JSON.parse(String(fetch.mock.calls[2].arguments[1]?.body)), { label: "scoped", role: "editor", expires: "90d", workspaces: ["desk"], modelAccess: {} });
+  assert.ok(fs.existsSync(file));
+});
+
+test("model key creation warns about spending limits that apply only to customer calls on subscriptions", async (t) => {
+  const output = t.mock.method(console, "log", () => {});
+  const warned = () => output.mock.calls.some((call) => call.arguments.join(" ").includes("bind only calls that name an end customer"));
+  let expectWarning = false;
+  t.mock.method(globalThis, "fetch", async () => {
+    assert.equal(warned(), expectWarning, "warn before creating the key");
+    return Response.json(gw()["POST /v1/keys"]());
+  });
+  for (const [limit, amount] of [["cap", "20"], ["daily", "5"], ["wallet", "5"], ["wallet", "0"]] as const) {
+    for (const required of [false, true]) {
+      output.mock.resetCalls();
+      expectWarning = !required && amount !== "0";
+      const flags = { "model-access": true, "require-customer": required, [limit]: amount, url: "https://app.example.test", token: "k" };
+      assert.equal(await run("keys", ["create", "laptop"], flags, undefined, undefined), 0);
+      assert.equal(warned(), expectWarning);
+    }
+  }
 });
 
 test("--claude-code moves the status line written before (foldrun gateway status-line) to koder's, keeping the rest of it", async () => {
@@ -201,14 +193,14 @@ test("--claude-code moves the status line written before (foldrun gateway status
   const file = path.join(dir, "settings.json");
   fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 30, padding: 1 } }));
   const s = await serve(gw());
-  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).statusLine, { type: "command", command: "koder gateway status-line", refreshInterval: 30, padding: 1 });
   // Someone else's status line is theirs: untouched.
   fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: "my-line" } }));
   const s2 = await serve(gw());
-  const r2 = await inDir(s2.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const r2 = await inDir(s2.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s2.close();
   assert.equal(r2.code, 0, r2.out);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).statusLine, { type: "command", command: "my-line" });
@@ -219,25 +211,25 @@ test("--claude-code refuses a settings file it cannot safely rewrite, before any
   const file = path.join(dir, "settings.json");
   fs.writeFileSync(file, "{ not json");
   const s = await serve(gw());
-  const broken = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const broken = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   fs.writeFileSync(file, JSON.stringify({ env: ["x"] }));
-  const badEnv = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const badEnv = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   const noGateway = await inDir(s.url, dir, "keys", "create", "laptop", "--claude-code");
   const a2a = await inDir(s.url, dir, "keys", "create", "bot", "--a2a", "--to", "ws", "--flows", "f", "--claude-code");
   s.close();
   for (const r of [broken, badEnv, noGateway, a2a]) assert.equal(r.code, 1, r.out);
-  assert.match(a2a.out, /--claude-code goes with --gateway/, "an A2A key is not made with it (Codex review)");
+  assert.match(a2a.out, /--claude-code requires --model-access/, "an A2A key is not made with it (Codex review)");
   assert.match(broken.out, /not valid JSON.*no key was made/);
   assert.match(badEnv.out, /"env" that is not an object/);
-  assert.match(noGateway.out, /--claude-code goes with --gateway/);
+  assert.match(noGateway.out, /--claude-code requires --model-access/);
   assert.equal(s.seen.length, 0, "nothing was minted");
   assert.equal(fs.readFileSync(file, "utf8"), JSON.stringify({ env: ["x"] }), "the file is untouched");
 });
 
 test("--claude-code on a platform with no gateway URL writes nothing and says so", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
-  const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_x", id: "g8", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 5, dailyUsd: null, gatewayUrl: null }) });
-  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "5", "--claude-code");
+  const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "fr_gw_x", id: "g8", role: "viewer", workspaces: [], modelAccess: { walletUsd: null, capUsd: 5, dailyUsd: null }, gatewayUrl: null }) });
+  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "5", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(fs.existsSync(path.join(dir, "settings.json")), false);
@@ -249,7 +241,7 @@ test("--claude-code refuses a settings folder it cannot write, before any key is
   fs.writeFileSync(path.join(dir, "settings.json"), "{}");
   fs.chmodSync(dir, 0o500);
   const s = await serve(gw());
-  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   fs.chmodSync(dir, 0o700);
   assert.equal(r.code, 1, r.out);
@@ -263,12 +255,12 @@ test("--claude-code writes from the file as it is after the key is made, so a ch
   fs.writeFileSync(file, JSON.stringify({ model: "opus" }));
   const s = await serve({ "POST /v1/keys": () => {
     fs.writeFileSync(file, JSON.stringify({ model: "sonnet", theme: "dark" }));
-    return { ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" };
+    return { ok: true, key: "fr_api_cc_secret", id: "g9", role: "viewer", workspaces: [], modelAccess: { walletUsd: null, capUsd: 20, dailyUsd: null }, gatewayUrl: "https://gateway.example.test" };
   } });
-  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_gw_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
 });
 
 test("--claude-code: a file broken after the key is made is left alone, and the lines to copy are printed", async () => {
@@ -277,9 +269,9 @@ test("--claude-code: a file broken after the key is made is left alone, and the 
   fs.writeFileSync(file, "{}");
   const s = await serve({ "POST /v1/keys": () => {
     fs.writeFileSync(file, "{ broken");
-    return { ok: true, key: "fr_gw_cc_secret", id: "g9", purpose: "gateway", credential: "account", walletUsd: null, capUsd: 20, dailyUsd: null, gatewayUrl: "https://gateway.example.test" };
+    return { ok: true, key: "fr_api_cc_secret", id: "g9", role: "viewer", workspaces: [], modelAccess: { walletUsd: null, capUsd: 20, dailyUsd: null }, gatewayUrl: "https://gateway.example.test" };
   } });
-  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /The key was made, but Claude Code's settings were not written/);
@@ -292,7 +284,7 @@ test("--claude-code keeps a status line of the person's own and says how to add 
   const file = path.join(dir, "settings.json");
   fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: "~/bin/my-line" } }));
   const s = await serve(gw());
-  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--gateway", "--cap", "20", "--claude-code");
+  const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).statusLine, { type: "command", command: "~/bin/my-line" });
@@ -490,35 +482,6 @@ test("gateway with no subcommand says what it does", async () => {
   assert.match(r.out, /gateway status-line/);
 });
 
-test("keys create --gateway --organization posts credential account with its wallet budget and says plan first", async () => {
-  const s = await serve({
-    "POST /v1/keys": (body: string) => {
-      const b = JSON.parse(body);
-      return { ok: true, key: "fr_gw_acct", id: "a1", purpose: "gateway", credential: "account", walletUsd: b.walletUsd, capUsd: null, dailyUsd: 50, gatewayUrl: "https://gateway.example.test" };
-    },
-  });
-  const withWallet = await at(s.url, "keys", "create", "laptop", "--gateway", "--organization", "--daily", "50", "--wallet", "15");
-  const planOnly = await at(s.url, "keys", "create", "desk", "--gateway", "--organization", "--daily", "50");
-  s.close();
-  assert.equal(withWallet.code, 0, withWallet.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "laptop", purpose: "gateway", credential: "account", walletUsd: 15, dailyUsd: 50, expires: "90d" });
-  assert.match(withWallet.out, /plan first · credits \$0\.00 of \$15\.00/);
-  assert.equal(JSON.parse(s.seen[1].body).walletUsd, undefined, "no --wallet: no amount sent — the platform's billing decides (28 Nov 2026)");
-  assert.match(planOnly.out, /your plan, then your organization's terms/);
-});
-
-test("--wallet needs no --account any more (one kind of key); a bad --wallet is refused before any request", async () => {
-  const s = await serve({ "POST /v1/keys": (body: string) => ({ ok: true, key: "fr_gw_w", id: "w1", purpose: "gateway", credential: "account", walletUsd: JSON.parse(body).walletUsd, capUsd: null, dailyUsd: 5, gatewayUrl: "https://gateway.example.test" }) });
-  const bad = await at(s.url, "keys", "create", "x", "--gateway", "--organization", "--daily", "5", "--wallet", "-1");
-  assert.equal(bad.code, 1, bad.out);
-  assert.match(bad.out, /--wallet is a number of dollars from 0/);
-  assert.equal(s.seen.length, 0);
-  const lone = await at(s.url, "keys", "create", "x", "--gateway", "--daily", "5", "--wallet", "3");
-  s.close();
-  assert.equal(lone.code, 0, lone.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "x", purpose: "gateway", credential: "account", walletUsd: 3, dailyUsd: 5, expires: "90d" });
-});
-
 test("keys set <id> --wallet <usd> sends walletUsd alone; keys ls shows an account key's credits against its budget", async () => {
   const s = await serve({
     "PATCH /v1/keys/a1": (body: string) => ({ ok: true, id: "a1", walletUsd: JSON.parse(body).walletUsd }),
@@ -536,30 +499,16 @@ test("keys set <id> --wallet <usd> sends walletUsd alone; keys ls shows an accou
   assert.match(ls.out, /plan first · credits \$4\.50 of \$20\.00/);
 });
 
-test("--account or --wallet without --gateway, and keys set --wallet with another change, are refused before any request", async () => {
+test("older key flags or --wallet without --model-access, and keys set --wallet with another change, are refused before any request", async () => {
   const s = await serve({ "POST /v1/keys": () => ({ ok: true }), "PATCH /v1/keys/a1": () => ({ ok: true }) });
   const noGw = await at(s.url, "keys", "create", "x", "--organization");
   const walletOnly = await at(s.url, "keys", "create", "x", "--wallet", "3");
   const both = await at(s.url, "keys", "set", "a1", "--customer", "required", "--wallet", "0");
   s.close();
   for (const r of [noGw, walletOnly, both]) assert.equal(r.code, 1, r.out);
-  assert.match(noGw.out, /add --gateway/);
+  assert.match(noGw.out, /retired.*--model-access/);
   assert.match(both.out, /set the wallet budget on its own/);
   assert.equal(s.seen.length, 0);
-});
-
-test("keys create --gateway --account on a platform that ignores the kind: the key it made is revoked and never shown", async () => {
-  const s = await serve({
-    "POST /v1/keys": () => ({ ok: true, key: "fr_gw_plain", id: "p1", purpose: "gateway", capUsd: null, dailyUsd: 50, gatewayUrl: "https://gateway.example.test" }),
-    "DELETE /v1/keys": () => ({ ok: true }),
-  });
-  const r = await at(s.url, "keys", "create", "x", "--gateway", "--organization", "--daily", "50", "--wallet", "5");
-  s.close();
-  assert.equal(r.code, 1, r.out);
-  assert.doesNotMatch(r.out, /fr_gw_plain/, "the key is never printed");
-  assert.match(r.out, /does not make plan-first keys at those limits/);
-  const del = s.seen.find((x) => x.method === "DELETE");
-  assert.deepEqual(JSON.parse(del!.body), { id: "p1" });
 });
 
 test("keys set --wallet succeeds only when the platform confirms the budget (an explicit 0 included)", async () => {
@@ -602,7 +551,7 @@ test("keys create --model-access posts modelAccess on an API key, prints its lim
   z.close();
   for (const x of [stray, mixed]) assert.equal(x.code, 1, x.out);
   assert.match(stray.out, /add --model-access/);
-  assert.match(mixed.out, /goes on an API key/);
+  assert.match(mixed.out, /--gateway has been retired/);
   assert.equal(z.seen.length, 0, "refused before any request");
 });
 
@@ -777,4 +726,12 @@ test("a batch write refused for its API version retries in the supported version
   assert.deepEqual(s.seen.map(req => req.headers["foldrun-version"]), [API_VERSION, supported]);
   assert.ok(s.seen[0].headers["idempotency-key"]);
   assert.equal(s.seen[0].headers["idempotency-key"], s.seen[1].headers["idempotency-key"]);
+});
+
+test("keys create --a2a relays the API's publication instructions", async (t) => {
+  const message = "This project has no flows published over A2A. Publish a flow with a2a: { publish: true } in its frontmatter, or run foldrun a2a publish <flow> --to smoke.";
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ error: message }, { status: 400 }));
+  const flags = { a2a: true, to: "smoke", flows: "check", url: "https://app.example.test", token: "k" };
+  await assert.rejects(run("keys", ["create", "bot"], flags, undefined, undefined), (error: Error) => error.message.includes(message));
+  assert.equal(fetch.mock.callCount(), 1);
 });

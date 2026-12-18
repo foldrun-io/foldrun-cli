@@ -7,7 +7,7 @@ listed on the **API keys** page where you can revoke it.
 | App | Browser approval | Existing API key |
 |---|---|---|
 | CLI | Run `foldrun login`. Its key is labelled `cli · <machine>` and lasts 90 days. The CLI renews it while in use. | Run `foldrun login --token <key>`. Create a key on the **API keys** page or with `foldrun keys create <label>`. |
-| Claude Desktop | Choose **Interactive sign-in**. Its key is labelled `Claude Desktop` and lasts 30 days. | Choose **Static API key** and paste a key from `foldrun keys create <label> --gateway`. |
+| Claude Desktop | Choose **Interactive sign-in**. Its key is labelled `Claude Desktop` and lasts 30 days. | Choose **Static API key** and paste a key from `foldrun keys create <label> --model-access --role viewer --to <project>`. This key also grants read access to the selected Project on the platform. |
 
 A key issued by sign-in carries your role and Project access. An
 Organization owner's key has the admin role. The approval page shows
@@ -25,7 +25,11 @@ SSH, see [CLI sign-in](cli#signing-in).
 
 Open **Developer → Configure Third-Party Inference…**, choose
 **Gateway**, and set **Gateway base URL** to `https://api.foldrun.io`.
-Choose **Interactive sign-in** under **Credential kind**.
+
+For a key you created with the scoped command above, choose **Static API key**
+under **Credential kind**, paste the key, and apply the changes.
+
+For browser approval, choose **Interactive sign-in** under **Credential kind**.
 
 Claude Desktop uses the OAuth device grant. It shows a code and opens
 the dashboard with that code already filled in. [Sign in to the dashboard](dashboard-sign-in)

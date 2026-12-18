@@ -629,6 +629,26 @@ test("the start box and /status name the same session, and /status says where it
   }
 });
 
+test("/model second refuses Anthropic when an operator-backed family is the primary model before the first turn", async (t) => {
+  const { codeSecond } = await import("../src/commands.mjs");
+  const fetchModel = t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
+    assert.ok(!init?.method || init.method === "GET", "a same-provider choice must never be saved");
+    const pathname = new URL(String(url)).pathname;
+    if (pathname === `${WS}/source`) {
+      return Response.json({ content: "---\nmodel: sonnet\ntools: [read]\n---\nYou code.\n", sha256: "sha-0" });
+    }
+    assert.equal(pathname, "/v1/organization/model");
+    return Response.json({ runsOn: "platform", foldrunModels: { platformCatalogue: true, catalog: [
+      { id: "anthropic/claude-sonnet-5-5", provider: "anthropic", model: "claude-sonnet-5-5", available: true, api: { available: true } },
+    ] } });
+  });
+  await assert.rejects(
+    codeSecond("https://foldrun.example", { token: "fixture" }, "desk", "coder", "anthropic/claude-sonnet-5-5", { mode: "cloud" }),
+    /same provider as this agent's model/,
+  );
+  assert.equal(fetchModel.mock.callCount(), 2);
+});
+
 test("/model second (FOL-418): another provider's model for tools: [debate, review], written as second_model: and the tools in one save; none takes all three away", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
@@ -1248,6 +1268,40 @@ test("frontmatterModel reads model: as YAML does, without a parser for the usual
   assert.equal(read('model: "4o"'), "4o", "a quoted id starting with a digit");
   assert.equal(read('name: coder\nenv: {NOTE: "start}\nmodel: opus\nend: text"}'), null, "inside a quoted string of a flow map");
   assert.equal(read('"mo\\u0064el": opus'), "opus", "an escaped key");
+});
+
+test("operator-backed cloud models include the catalogue and preserve the Claude families", async () => {
+  const { catalogModel, modelListFrom, modelRows } = await import("../src/commands.mjs");
+  const ergo = { id: "bedrock/us.amazon.ergo-1.0", model: "us.amazon.ergo-1.0", provider: "bedrock", providerTitle: "Amazon Bedrock", aliases: ["ergo"], available: true, payer: "wallet top-ups" };
+  const gpt = { id: "openai/gpt-6-luna", model: "gpt-6-luna", provider: "openai", providerTitle: "OpenAI", available: true, payer: "wallet top-ups" };
+  const claude = { id: "anthropic/claude-sonnet-4-5", model: "claude-sonnet-4-5", provider: "anthropic", available: true };
+  const foldrunModels = { platformCatalogue: true, catalog: [ergo, gpt, claude] };
+  const answer = { runsOn: "platform", ownKeys: false, foldrunModels };
+  const { cat } = modelListFrom(answer, "cloud");
+  assert.equal(cat?.route, "anthropic");
+  assert.equal(catalogModel("ergo", cat), ergo.id);
+  for (const pin of ["sonnet-4.5-20250929", "claude-sonnet-4-5-20250929", "anthropic/claude-sonnet-4-5-20250929"]) {
+    assert.equal(catalogModel(pin, cat), pin);
+  }
+  const retired = modelListFrom({ ...answer, foldrunModels: { ...foldrunModels, catalog: [{ ...claude, available: false, reason: "retired" }] } }, "cloud").cat;
+  assert.throws(() => catalogModel("sonnet-4.5-20250929", retired), /retired/);
+  const refused = modelListFrom({ ...answer, foldrunModels: { ...foldrunModels, refused: "billing hold" } }, "cloud").cat;
+  assert.throws(() => catalogModel("sonnet", refused), /billing hold/);
+  assert.throws(() => catalogModel(claude.id, refused), /billing hold/);
+  const reason = "anthropic is not offered on this platform";
+  const withdrawn = modelListFrom({ ...answer, foldrunModels: {
+    ...foldrunModels, catalog: [{ ...claude, available: false }], providers: [{ name: "anthropic", available: false, reason }],
+  } }, "cloud").cat;
+  assert.throws(() => catalogModel("sonnet", withdrawn), /anthropic is not offered/);
+  assert.match(modelRows("sonnet", withdrawn).choices.find((row) => row.v === "sonnet")?.note ?? "", /anthropic is not offered/);
+  const { choices } = modelRows("sonnet", cat);
+  assert.match(choices.find((row) => row.v === "sonnet")?.note ?? "", /Anthropic.*credits/);
+  assert.match(choices.find((row) => row.v === ergo.id)?.note ?? "", /Amazon Bedrock.*wallet top-ups/);
+  assert.match(choices.find((row) => row.v === gpt.id)?.note ?? "", /OpenAI.*wallet top-ups/);
+  const empty = modelListFrom({ ...answer, foldrunModels: { ...foldrunModels, catalog: [{ ...ergo, available: false, reason: "top up first" }] } }, "cloud").cat;
+  assert.throws(() => catalogModel("ergo", empty), /top up first/);
+  assert.equal(modelListFrom({ ...answer, foldrunModels: { ...foldrunModels, platformCatalogue: undefined } }, "cloud").cat, null);
+  assert.equal(modelListFrom({ ...answer, runsOn: "organization" }, "cloud").cat, null);
 });
 
 test("modelListFrom: who pays and what blocks a model, only in the platform's words; why there is no list (owner's yes, 9 Dec 2026)", async () => {

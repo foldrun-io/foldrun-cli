@@ -95,3 +95,33 @@ test("a saved baseline still hides unchanged ../../storage findings", () => {
     fs.rmSync(path.dirname(dir), { recursive: true, force: true });
   }
 });
+
+test("check warns on the option line and suppresses only the annotated option", async (t) => {
+  const core = await import("@foldrun/core");
+  const { scanRule } = await import("@foldrun/core/scan");
+  // The npm pin predates this rule. Cross-repo CI exercises it with the
+  // core checkout that provides the inventory and scanner.
+  if (!("projectPaths" in core) || !scanRule("paths/missing")) {
+    const { dependencies } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    assert.equal(dependencies["@foldrun/core"], "80.0.0", "the new core pin must provide the path checker");
+    return t.skip("core 80.0.0 predates paths/missing and the project inventory");
+  }
+  const dir = workspace("project/storage/queu.csv");
+  try {
+    fs.mkdirSync(path.join(dir, "storage"));
+    fs.writeFileSync(path.join(dir, "storage/queue.csv"), "name\nAna\n");
+    const result = foldrun("check", dir, "--local", "--rule", "paths/missing", "--json");
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const { findings } = JSON.parse(result.stdout);
+    assert.deepEqual(findings.map((finding: { line: number }) => finding.line), [6, 8]);
+    assert.ok(findings.every((finding: { rule: string; level: string; message: string }) =>
+      finding.rule === "paths/missing" && finding.level === "warn" && finding.message.includes("project/storage/queue.csv")));
+    const file = path.join(dir, "flows/weekly.md");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("   verify:", "   <!-- foldrun-ignore paths/missing: created during the run -->\n   verify:"));
+    const ignored = foldrun("check", dir, "--local", "--rule", "paths/missing", "--json");
+    assert.equal(ignored.status, 0, ignored.stdout + ignored.stderr);
+    assert.deepEqual(JSON.parse(ignored.stdout).findings.map((finding: { line: number }) => finding.line), [9]);
+  } finally {
+    fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+  }
+});

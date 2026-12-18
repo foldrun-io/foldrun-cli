@@ -93,7 +93,7 @@ ALTER TABLE "api_keys" DROP COLUMN "label";
 |---|---|
 | The sidebar's foot | `foldrun v2026.10.01.3`, linking to What's new |
 | **What's new** (`/dashboard/whats-new`) | every recent release, newest first, with what changed in each — grouped Features, Fixes, Docs and Other |
-| **Settings → About** | the version, when it was released, the API version, and each component's commit |
+| **Settings → General → About foldrun** | the version, when it was released, the API version, and each component's commit |
 | `GET /v1/version` | the same as JSON; without a key it names only the version and the API date, the rest needs a key or a session — see the [API reference](api#versions) |
 | `GET /v1/changelog` | the release notes as JSON, with a key |
 | Any `/v1` response | the `X-Foldrun-Version`, `X-Foldrun-Api` and `X-Foldrun-Cli` headers |

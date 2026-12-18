@@ -272,7 +272,7 @@ run whose charge has not yet been recorded is kept until it is. `0` keeps a
 record for ever. An install without a database keeps its audit log in a
 file, numbered by line, and does not prune it.
 
-Closing the organization (Organization → General → Close organization) suspends it at once and tells the
+Closing the organization (Settings → Advanced → Close this organization) suspends it at once and tells the
 platform operator, who settle the last invoice and delete the organization's data:
 its records, files, keys and sessions. Nothing is charged after the close:
 a plan stops renewing at once, and a renewal charge already on its way to

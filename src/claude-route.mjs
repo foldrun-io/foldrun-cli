@@ -1,6 +1,6 @@
 // Moving Claude Code to the address that works (FOL-402, 27 Nov 2026).
 //
-// `foldrun keys create --gateway --claude-code` writes Claude Code's
+// `foldrun keys create --model-access --claude-code` writes Claude Code's
 // settings.json and, beside foldrun's own files, an ownership record
 // (claude-code.json): which settings file, which address and which key it
 // wrote. `foldrun gateway status-line` — which Claude Code runs every

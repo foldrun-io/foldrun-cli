@@ -5,7 +5,7 @@ different things:
 
 | | What it brings back | Who does it | How far back |
 |---|---|---|---|
-| **A project's history** | its agents, flows, knowledge, skills, tools — the markdown | you, from Settings → Backups, `foldrun restore` or the API | every change it ever had |
+| **A project's history** | its agents, flows, knowledge, skills, tools — the markdown | you, from Settings → Advanced → Backups, `foldrun restore` or the API | every change it ever had |
 | **A database dump before a migration** | the database: people, API keys, the ledger and every balance, the queue, the audit log | the platform operator, when you ask | the last 10 deploys that changed the schema |
 
 A revision containing loose scripts or an agent’s `scripts:` field fails restore validation. Recover the complete files from the live project source or a backup before migrating the programs and grants. History shows at most 262,144 characters of each before or after value and can silently truncate a longer program. For a text file missing from the live project, request a restore preview with its revision ID and `dryRun: true`. In its file diff, join the `text` of the `same` and `add` entries, in order, with newlines to recover the revision’s version.
@@ -46,7 +46,7 @@ is the pre-migration dump, if you want the same for yours: it needs `age` and
 
 ## Seeing your snapshots
 
-Settings → **Backups** and `foldrun backups` list the archives recorded for
+Settings → Advanced → **Backups** and `foldrun backups` list the archives recorded for
 your organization. With the nightly job gone, nothing new is added to that list:
 it ends at the last nightly run, on 7 October 2026.
 
@@ -123,7 +123,7 @@ replaces a volume and a database every organization shares, and the key that ope
 sealed half of the archive is deliberately not on the server, so it is done
 by the platform operator rather than by a button.
 
-Settings → Backups → **Request a restore**: what (run records, `state/`,
+Settings → Advanced → Backups → **Request a restore**: what (run records, `state/`,
 storage, or everything), which project (or all), the time you want back,
 optionally the snapshot, and a note. The request is recorded, mailed to the
 platform operator and written to the audit log (`backup.restore_requested`); the

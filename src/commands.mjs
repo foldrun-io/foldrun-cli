@@ -1268,7 +1268,7 @@ function sourcePathOf(workspace, file) {
 /** Everything check finds in one workspace, narrowed by the flags. Findings
  *  about the account library carry `account: true` and paths from the
  *  account root, where they live — not from this workspace. */
-async function checkWorkspace(workspace, flags, opts, checkLibraryScripts = true, remoteFindings = []) {
+async function checkWorkspace(workspace, flags, opts, checkLibraryScripts = true, remoteFindings = undefined) {
   const { problems, summary, outwardTools } = await checkProblems(workspace, flags);
   const scan = await scanCore();
   const { libraryDir, libraryScriptCheckFiles } = await core();
@@ -1298,13 +1298,17 @@ async function checkWorkspace(workspace, flags, opts, checkLibraryScripts = true
       // an unreadable account AGENTS.md is reported by its own check
     }
     const linked = localSkillSources(workspace, bundleDirs(workspace, "skills"), files);
-    const ordinary = scan.scanFiles(files, { outwardTools, accountNetwork: accountCaps?.network, accountCaps, accountCapsFile, scopeName: path.basename(workspace) });
+    const api = /** @type {typeof import("@foldrun/core") & { projectPaths?: (dir: string) => { paths: string[], complete: boolean } }} */ (await core());
+    // The temporary copy made by --to contains source only.
+    const pathInventory = remoteFindings === undefined ? api.projectPaths?.(workspace) : undefined;
+    const ordinary = scan.scanFiles(files, { outwardTools, accountNetwork: accountCaps?.network, accountCaps, accountCapsFile, scopeName: path.basename(workspace),
+      projectPaths: pathInventory?.complete ? [...pathInventory.paths, ...files.map(f => f.path)] : undefined });
     const local = scan.scanFiles(linked, { only: ["config"] });
     for (const f of [...ordinary, ...local]) {
       findings.push({ ...f, where: `${f.file}${f.line ? `:${f.line}` : ""}` });
     }
   }
-  findings.push(...remoteFindings);
+  findings.push(...(remoteFindings ?? []));
   findings = findings.map((f) => {
     if (f.account) return f;
     const file = sourcePathOf(workspace, f.file);
@@ -3209,6 +3213,7 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
 const ORGANIZATION_API = "2026-12-24";
+const ORGANIZATION_CONNECTIONS_API = "2026-12-26";
 export const API_VERSION = ORGANIZATION_API;
 
 /** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
@@ -3400,9 +3405,10 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   const method = (init.method ?? "GET").toUpperCase();
   const needsAttachments = method === "GET" && await attachmentRead(target);
+  const organizationConnections = method === "GET" && target.pathname === "/v1/organization/connections";
   const headers = {
     "user-agent": USER_AGENT,
-    "foldrun-version": needsAttachments ? ATTACHMENTS_API : versionFor(target.origin),
+    "foldrun-version": organizationConnections ? ORGANIZATION_CONNECTIONS_API : needsAttachments ? ATTACHMENTS_API : versionFor(target.origin),
     ...(WRITE_METHODS.has(method) ? { "idempotency-key": crypto.randomUUID() } : {}),
     ...(token ? { authorization: `Bearer ${token}` } : {}),
     ...(init.headers ?? {}),
@@ -6540,7 +6546,7 @@ async function secretWorkspacesCmd(args, flags, url, layout) {
   }
   const workspaces = flags.all === true ? null : flags.none === true ? [] : named;
   // --if-projects a,b (or all, or none): the list read before. Refused (409)
-  // when another admin changed it since, as Settings → Secrets → Connections does.
+  // when another admin changed it since, as Settings → Secrets & connections → Connections does.
   /** @type {{ ifWorkspaces?: string[] | null }} */
   const guard = {};
   if (flags["if-projects"] !== undefined) {
@@ -6562,7 +6568,7 @@ function siteFlags(flags) {
 }
 
 /**
- * Whether the far end still accepts a secret, as Settings → Secrets → Connections says
+ * Whether the far end still accepts a secret, as Settings → Secrets & connections → Connections says
  * it: accepted, refused (with when it last worked), the host's own failure,
  * or never used — which is not the same as working.
  */
@@ -7313,12 +7319,28 @@ function authorizeParams(flags) {
   return out;
 }
 
-/** --provider is deprecated: a runner keeps no provider list. Said once,
- *  on stderr, so a script reading stdout is not disturbed. */
-function warnProviderDeprecated(flags) {
-  if (flags.provider !== undefined) {
-    console.error(c.dim("  --provider is deprecated — pass the provider's --issuer (its metadata fills the URLs), or its own --authorize-url and --token-url, and any --authorize-param it documents"));
+/** The hosted catalogue is shared with the dashboard. An older install
+ *  that has no catalogue and local connections use the bundled core data. */
+async function oauthPresetFor(provider, url, flags) {
+  if (provider === undefined) return undefined;
+  if (typeof provider !== "string" || !provider.trim()) throw new Error("--provider needs a preset name, for example github");
+  const id = provider.trim().toLowerCase();
+  if (url) {
+    try {
+      const { providers } = await remoteCall(url, flags, "/v1/oauth/presets");
+      if (!Array.isArray(providers)) throw new Error("the platform returned an invalid OAuth provider catalogue");
+      const preset = providers.find((item) => item.id === id);
+      if (!preset) throw new Error(`unknown provider "${id}" — one of ${providers.map((item) => item.id).join(", ")}`);
+      return preset;
+    } catch (err) {
+      if (err.status !== 404) throw err;
+    }
   }
+  const { OAUTH_PRESETS } = await core();
+  if (!Object.hasOwn(OAUTH_PRESETS, id)) {
+    throw new Error(`unknown provider "${id}" — one of ${Object.keys(OAUTH_PRESETS).join(", ")}`);
+  }
+  return OAUTH_PRESETS[id];
 }
 
 /** `--token-auth basic|post|none` (or the RFC names) — how the app proves
@@ -7367,28 +7389,23 @@ function showPublicJwk(jwk) {
 
 async function connect(positional, flags) {
   const name = positional[0];
-  if (!name) throw new Error("usage: foldrun connect NAME --authorize-url <url> --token-url <url> [--authorize-param name=value …] [--scopes …] [--token-auth basic|post|none] [--project <name>] [--new-client]");
+  if (!name) throw new Error("usage: foldrun connect NAME [--provider <name> | --issuer <url> | --authorize-url <url> --token-url <url>] [--scopes …] [--project <name>] [--new-client]");
   if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error(`secret name "${name}" must be UPPER_SNAKE_CASE`);
-  const { OAUTH_PRESETS } = await core();
-
-  const providerName = flags.provider;
-  warnProviderDeprecated(flags);
-  const preset = providerName ? OAUTH_PRESETS[providerName] : undefined;
-  if (providerName && !preset) {
-    throw new Error(`unknown provider "${providerName}" — one of ${Object.keys(OAUTH_PRESETS).join(", ")}, or pass --authorize-url and --token-url`);
-  }
-  let authorizeUrl = flags["authorize-url"] ?? preset?.authorize_url;
-  let tokenUrl = flags["token-url"] ?? preset?.token_url;
-  // --issuer: the provider's metadata fills whichever URL was not given
-  // (RFC 8414), and the callback's `iss` is checked against it (RFC 9207).
+  // Resolve the destination before OAuth begins, including which catalogue to use.
+  const url = flags.local === true ? undefined : remoteUrl(flags);
+  const preset = await oauthPresetFor(flags.provider, url, flags);
+  const providerName = typeof flags.provider === "string" ? flags.provider.trim().toLowerCase() : undefined;
   if (flags.issuer !== undefined && typeof flags.issuer !== "string") throw new Error("--issuer is the provider's https issuer URL");
-  const issuer = typeof flags.issuer === "string" ? flags.issuer : undefined;
+  // Explicit URLs override the preset. An explicit issuer supplies its own
+  // endpoints, so it can also be used with a self-hosted provider.
+  const issuer = flags.issuer ?? (!flags["authorize-url"] && !flags["token-url"] ? preset?.issuer : undefined);
+  let authorizeUrl = flags["authorize-url"] ?? (!issuer ? preset?.authorize_url : undefined);
+  let tokenUrl = flags["token-url"] ?? (!issuer ? preset?.token_url : undefined);
   if (flags["revoke-url"] !== undefined && (typeof flags["revoke-url"] !== "string" || !/^https:\/\//.test(flags["revoke-url"]))) throw new Error("--revoke-url is the provider's https revocation endpoint");
 
   // Where the result goes: the platform when one is named or signed in,
   // this machine's vault otherwise. Decided before the browser opens, so a
   // consent is never spent on a store that then refuses it.
-  const url = flags.local === true ? undefined : remoteUrl(flags);
   // Signed in (and the token renewed) before the browser opens.
   if (url) await renewedToken(url, flags);
   const workspaceName = flags.to ?? (flags.project ? path.basename(path.resolve(flags.project)) : undefined);
@@ -7445,8 +7462,8 @@ async function connect(positional, flags) {
   const extra = { ...(preset?.authorize_extra ?? {}), ...authorizeParams(flags) };
 
   const clientId = flags["client-id"] ?? env("OAUTH_CLIENT_ID") ?? (await promptVisible("  client_id: "));
-  const pkce = flags["no-pkce"] !== true;
-  let tokenAuth = await tokenAuthFlag(flags);
+  const pkce = flags["no-pkce"] !== true && preset?.pkce !== false;
+  let tokenAuth = (await tokenAuthFlag(flags)) ?? preset?.token_auth;
   const { oauthTokenRequest, readTokenResponse, tokenAuthProblem, discoverOAuth, isSecureUrl, generateClientKey, generateDpopKey, dpopProof } = await core();
   // --dpop: this connection's own key (RFC 9449); the exchange and every
   // refresh carry proofs, and the token is bound to it.
@@ -7480,6 +7497,7 @@ async function connect(positional, flags) {
     tokenAuth ??= discovered.token_auth;
     console.log(`  ${c.dim(`read ${discovered.metadata_url}`)}`);
   }
+  if (preset && !device && !isSecureUrl(authorizeUrl)) throw new Error("the provider preset needs an https authorize URL");
   if (!isSecureUrl(tokenUrl)) {
     throw new Error("token URL must be https — a refresh token over http is a leaked one");
   }
@@ -7487,7 +7505,7 @@ async function connect(positional, flags) {
   // Before the browser opens: a consent is never spent on a client that
   // cannot then authenticate (Basic with no secret, none with one).
   // How the app signs in at the token URL, PAR and the exchange alike.
-  const signer = { client_id: clientId, ...(clientSecret ? { client_secret: clientSecret } : {}), ...(tokenAuth ? { token_auth: tokenAuth } : {}), ...(tokenAuth === "private_key_jwt" ? keyFields : {}) };
+  const signer = { client_id: clientId, ...(clientSecret ? { client_secret: clientSecret } : {}), ...(tokenAuth ? { token_auth: tokenAuth } : {}), ...(tokenAuth === "private_key_jwt" ? keyFields : {}), ...(preset?.token_format === "json" ? { token_format: /** @type {const} */ ("json") } : {}) };
   const authProblem = tokenAuthProblem(signer);
   if (authProblem) throw new Error(authProblem);
   const scopes = flags.scopes ?? preset?.scopes_example ?? "";
@@ -7511,6 +7529,7 @@ async function connect(positional, flags) {
   // it, and then the app needs that value registered too.
   const port = Number(flags.port ?? env("FOLDRUN_CONNECT_PORT") ?? CONNECT_PORT);
   const redirectUri = `http://localhost:${port}/callback`;
+  if (preset?.docs_url) console.log(`  ${c.dim(`OAuth setup: ${plainText(preset.docs_url)}`)}`);
   if (preset?.hint) console.log(`\n  ${c.dim(preset.hint)}`);
   console.log(`\n  Register this redirect URL on the ${providerName ?? "provider"} app once — it is the same for every developer:\n    ${c.bold(redirectUri)}\n`);
 
@@ -8615,19 +8634,11 @@ function noticeLine(/** @type {any} */ n) {
  *   keys create <label> --a2a --to <ws> --flows a,b [--max-tasks N]  a key for an outside agent: discovery (GET /a2a) and the granted flows’ cards and inbound RPC endpoints
  *   keys create <label> --a2a --to <ws> --flows a,b --service <name>  …owned by the project's service account: it outlives you (90 days at most)
  *   keys service ls|add|disable|rm [<name>] --to <ws>  the project's service accounts (disable/rm revoke their keys)
- *   keys create <label> --gateway   a coding agent's key (Claude Code): the gateway only, paid by the foldrun plan, then the account's own terms.
- *                                    One kind of key, whatever made it (2 Dec 2026): the dashboard, `foldrun login` and the setup script make the same
- *   keys create <label> --gateway --cap <usd> [--daily <usd>]  …held to limits of its own: a key that serves end customers, or an
- *                                    account not on a plan (a subscriber's own key has no dollar limit at the gateway)
- *   keys create <label> --gateway --wallet <usd>   …bought credits up to --wallet once the plan is used (0: the plan only)
- *   keys set <id> --wallet <usd>     an account key's wallet budget (or an API key's, with model access)
+ *   keys set <id> --wallet <usd>     a model-enabled key's wallet budget
  *   keys set <id> --media text|as-is  text: images and PDFs in its model calls read into text first (FOL-268)
- *   keys create <label> --model-access [--daily <usd>] [--cap <usd>] [--wallet <usd>]  one API key for the platform AND
- *                                    foldrun's models (CI, `foldrun code` with FOLDRUN_TOKEN): the plan first, then
- *                                    bought credits up to --wallet (0, the default); admin of every project only
- *   (--organization, --login and --plan are deprecated and change nothing: every gateway key is the one kind)
- *   keys create <label> --gateway --claude-code   …and write it into Claude Code's settings (its status line too)
- *   keys set <id> --opus|--sonnet|--haiku <provider/model>  which model each Claude Code tier runs on (a gateway key; `-` clears one, --clear all)
+ *   keys create <label> --model-access [--daily <usd>] [--cap <usd>] [--wallet <usd>]  one API key for the platform and models
+ *   keys create <label> --model-access --claude-code   also set up Claude Code on this machine
+ *   keys set <id> --opus|--sonnet|--haiku <provider/model>  which model each Claude Code tier runs on
  *   keys rotate <id> [--grace 1h]      a new key, same label/role/scope; the old
  *                                      one ends now, or when the grace runs out.
  *                                      A key already rotated is refused (409):
@@ -8653,10 +8664,10 @@ async function keysCmd(positional, flags) {
       const what = k.scope
         ? "deploy key · opens nothing since the platform's git went — revoke it"
         : k.purpose === "gateway"
-          ? gatewayLine(k.gateway)
+          ? ["Claude Code key (older kind)", gatewayLine(k.gateway)].filter(Boolean).join(" · ")
         : k.purpose === "a2a"
           ? `A2A · ${k.a2a?.workspace ?? "?"} · ${(k.a2a?.flows ?? []).join(",")}${k.a2a?.maxTasks ? ` · up to ${k.a2a.maxTasks} open` : ""}`
-          : `${k.role ?? "admin"} · ${k.workspaces ? k.workspaces.join(",") || "no projects" : "all projects"}${k.gateway ? ` · models: ${gatewayLine(k.gateway).replace(/^gateway · Claude Code · /, "")}` : ""}`;
+          : `${k.role ?? "admin"} · ${k.workspaces ? k.workspaces.join(",") || "no projects" : "all projects"}${k.gateway ? ` · models: ${gatewayLine(k.gateway)}` : ""}`;
       const expired = !k.revokedAt && k.expiresAt && Date.parse(k.expiresAt) <= Date.now();
       const state = k.revokedAt ? c.red("revoked") : expired ? c.red("expired") : c.green("live");
       // A key `foldrun login` minted lasts 90 days and renews itself while
@@ -8673,24 +8684,28 @@ async function keysCmd(positional, flags) {
     return 0;
   }
   if (verb === "create" || verb === "new") {
+    if (Object.keys(flags).some((f) => f === "gateway" || f.startsWith("gateway="))) {
+      throw new Error("--gateway has been retired. Create an API key with --model-access. Add --claude-code to set up Claude Code.");
+    }
     if (!arg) throw new Error("what is the key for? foldrun keys create <label>");
-    if (flags.a2a === true && flags.gateway === true) throw new Error("--a2a or --gateway, not both");
     // `--service=acme` is not read as --service (the parser takes `--flag value`): refused, never a person's key minted instead (Codex).
     if (Object.keys(flags).some((f) => f.startsWith("service="))) throw new Error("write --service <name>, not --service=<name>");
     // A service account owns A2A keys only: without --a2a this would mint a person's wider key (Codex).
     if (flags.service !== undefined && flags.a2a !== true) throw new Error("--service goes with --a2a: a service account's key is an A2A key — keys create <label> --a2a --to <project> --flows <flow,…> --service <name>");
-    if (flags["claude-code"] === true && flags.gateway !== true) throw new Error("--claude-code goes with --gateway: only a gateway key runs Claude Code");
-    // An A2A key's caller is one outside agent: requiring a customer is for
-    // API and gateway keys (Codex review: never silently dropped).
-    if (flags.a2a === true && flags["require-customer"] === true) throw new Error("--require-customer is for API and gateway keys, not --a2a");
-    // An account key's flags are a gateway key's: never dropped on another kind (Codex review).
-    if (flags["model-access"] === true && (flags.gateway === true || flags.a2a === true)) throw new Error("--model-access goes on an API key — a gateway key's limits are --cap and --daily");
-    if (flags.gateway !== true && flags.organization === true) throw new Error("--organization makes a gateway key: add --gateway");
-    if (flags.gateway !== true && flags["model-access"] !== true && (flags.wallet !== undefined || flags.daily !== undefined || flags.cap !== undefined)) throw new Error("--wallet, --daily and --cap are model limits: add --model-access (an API key that may also call models) or --gateway");
+    if (flags["claude-code"] === true && flags["model-access"] !== true) throw new Error("--claude-code requires --model-access");
+    if (flags.a2a === true && flags["require-customer"] === true) throw new Error("--require-customer is for API keys, not --a2a");
+    if (flags["model-access"] === true && flags.a2a === true) throw new Error("--model-access goes on an API key");
+    if (["organization", "login", "plan"].some((f) => flags[f] !== undefined)) throw new Error("the older Claude Code key flags have been retired. Create an API key with --model-access.");
+    if (flags["model-access"] !== true && (flags.wallet !== undefined || flags.daily !== undefined || flags.cap !== undefined)) throw new Error("--wallet, --daily and --cap are model limits: add --model-access");
     if (flags.a2a === true) return keysCreateA2a(url, arg, flags);
-    if (flags.gateway === true) return keysCreateGateway(url, arg, flags);
+    const configureClaude = flags["claude-code"] === true;
     const body = { label: arg };
     if (typeof flags.role === "string") body.role = flags.role;
+    if (configureClaude) {
+      if (flags.role !== undefined && !["viewer", "editor", "admin"].includes(flags.role)) throw new Error("--role must be viewer, editor or admin");
+      body.role = flags.role ?? "viewer";
+      body.workspaces = [];
+    }
     // --expires 30d|90d|365d|never (--forever is never); unsaid, 90 days —
     // the dashboard's default since it was built, and the CLI's since
     // 5 Nov 2026: a key that ends is a key that cannot leak forever.
@@ -8720,13 +8735,24 @@ async function keysCmd(positional, flags) {
       const capUsd = usdFlag(flags.cap, "--cap");
       // No amount is the normal grant (28 Nov 2026): the plan, then the account's own terms.
       body.modelAccess = { ...(dailyUsd !== undefined ? { dailyUsd } : {}), ...(capUsd !== undefined ? { capUsd } : {}), ...(flags.wallet !== undefined ? { walletUsd: walletFlag(flags.wallet) } : {}) };
+      if (!body.requireCustomer && (dailyUsd !== undefined || capUsd !== undefined || (body.modelAccess.walletUsd ?? 0) > 0)) {
+        console.log(`\n  ${c.dim("On an organization on its subscription, --cap, --daily and a --wallet above 0 bind only calls that name an end customer; add --require-customer for a key held to them on every call.")}`);
+      }
     }
+    // Check the settings before issuing a key, then re-read before writing.
+    if (configureClaude) preflightClaudeSettings();
     const made = await remoteCall(url, flags, "/v1/keys", { method: "POST", body: JSON.stringify(body) });
     // Asked for model access, told nothing of it: a platform from before
     // one key made a platform key — revoked, never handed out as more.
     if (body.modelAccess && !made?.modelAccess) {
       await remoteCall(url, flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: made.id }) }).catch(() => {});
-      throw new Error(`the platform made ${made.id} without model access — it was revoked; this platform does not give API keys model access yet (\`foldrun keys create <label> --gateway\` makes a model-only key)`);
+      throw new Error(`the platform made ${made.id} without model access — it was revoked; this platform does not give API keys model access yet`);
+    }
+    if (configureClaude && (made.role !== body.role ||
+        (Array.isArray(body.workspaces) && (!Array.isArray(made.workspaces) || made.workspaces.some((name) => !body.workspaces.includes(name)))))) {
+      const revoked = await remoteCall(url, flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: made.id }) })
+        .then(() => true, () => false);
+      throw new Error(`the platform made ${made.id} with unexpected permissions; ${revoked ? "the key was revoked" : "revoke it with keys revoke " + made.id}. Claude Code's settings were not written.`);
     }
     // Asked to scope it, told it is not scoped: never hand that key out.
     if (Array.isArray(body.workspaces) && made.workspaces === null) {
@@ -8737,6 +8763,7 @@ async function keysCmd(positional, flags) {
     if (made.key == null) return lostSecret(made.id);
     console.log(`  ${made.key}\n`);
     console.log(`  ${c.dim(ownSays("Shown once. FOLDRUN_TOKEN=<key> uses it; `" + ownExe() + " keys revoke " + keepData(made.id) + "` ends it."))}\n`);
+    if (configureClaude) installClaudeKey(url, made);
     return 0;
   }
   if (verb === "revoke" || verb === "rm") {
@@ -8936,7 +8963,7 @@ async function keysCreateA2a(url, label, flags) {
 
 /**
  * `foldrun keys set <id> --sonnet openai/gpt-6 [--opus …] [--haiku …]` — a
- * gateway key's model map: which model each Claude Code tier runs on with
+ * model-enabled key's model map: which model each Claude Code tier runs on with
  * that key. The tiers named change; the rest stay. `-` clears one tier,
  * `--clear` every one. PATCH /v1/keys/<id> { models }.
  */
@@ -8951,7 +8978,7 @@ async function keysSetModels(url, id, flags) {
     const { keys = [] } = await remoteCall(url, flags, "/v1/keys");
     const key = keys.find((k) => k.id === id);
     if (!key) throw new Error(`no key ${id} — \`foldrun keys ls\` lists them`);
-    if (key.purpose !== "gateway") throw new Error(`${id} is not a gateway key — only a gateway key has a model map`);
+    if (!key.gateway || key.scope || key.purpose === "a2a") throw new Error(`${id} has no model access — a model grant is required to set a model map`);
     const next = { ...(key.gateway?.models ?? {}) };
     for (const t of named) {
       if (flags[t] === "-") delete next[t];
@@ -8975,16 +9002,16 @@ function modelsLine(m) {
 /** How `keys ls` describes a gateway key: its limits, and what it has spent. */
 function gatewayLine(g) {
   const map = modelsLine(g?.models);
-  const tail = map ? ` · ${map}` : "";
-  if (g?.credential === "login") return `gateway · Claude Code · ${g.plan === "max" ? "max" : "pro"} plan · not billed per call${tail}`;
+  if (g?.credential === "login") return [`${g.plan === "max" ? "max" : "pro"} plan`, "not billed per call", map].filter(Boolean).join(" · ");
   const usd = (n) => fmtUsd(Number(n ?? 0), 2);
-  const parts = ["gateway · Claude Code"];
+  const parts = [];
   // An account key: the plan first, then bought credits up to its budget.
   if (g?.credential === "account") parts.push(g.walletUsd === null || g.walletUsd === undefined || g.walletUsd >= 100000 ? "your plan, then your organization's terms" : g.walletUsd ? `plan first · credits ${usd(g.walletSpentUsd)} of ${usd(g.walletUsd)}` : "plan only");
   if (g?.capUsd != null) parts.push(`${usd(g.spentUsd)} of ${usd(g.capUsd)}`);
   else if (g?.spentUsd != null) parts.push(`${usd(g.spentUsd)} spent`);
   if (g?.dailyUsd != null) parts.push(`${usd(g.todayUsd)} of ${usd(g.dailyUsd)} today`);
-  return parts.join(" · ") + tail;
+  if (map) parts.push(map);
+  return parts.join(" · ");
 }
 
 /** An API key's model access, in a few words: its limits, the plan first. */
@@ -9012,53 +9039,8 @@ function usdFlag(v, name) {
   return n;
 }
 
-/**
- * `foldrun keys create <label> --gateway [--cap <usd>] [--daily <usd>]` — a
- * key for a CODING agent (Claude Code, or any tool that takes an Anthropic
- * base URL and key): paid by the foldrun plan, then the account's own terms,
- * through the gateway; it opens no platform route. One kind of key (owner,
- * 2 Dec 2026: "one api key to every where disregarding where it was generated
- * from"): always the account credential. An admin of every workspace mints it.
- */
-async function keysCreateGateway(url, label, flags) {
-  if (flags.role !== undefined || flags.projects !== undefined || flags.to !== undefined || flags.flows !== undefined) {
-    throw new Error("a gateway key takes --cap and --daily, not --role, --projects, --to or --flows — it opens the gateway only, never the API");
-  }
-  // --login and --plan made a second kind of key on the account's Claude plan; --organization
-  // asked for the plan-first kind. Since 2 Dec 2026 there is one kind, so all three
-  // are deprecated and change nothing (a script that passes them keeps working).
-  const oldKind = ["organization", "login", "plan"].filter((f) => flags[f] !== undefined);
-  if (flags.plan !== undefined && flags.plan !== "pro" && flags.plan !== "max") throw new Error(`--plan is pro or max — got ${JSON.stringify(flags.plan)}`);
-  const capUsd = usdFlag(flags.cap, "--cap");
-  const dailyUsd = usdFlag(flags.daily, "--daily");
-  // No limit is the normal key (owner, 28 Nov 2026): the foldrun plan pays, then the account's own terms
-  // (the next plan, or the wallet) — the platform's to decide. --cap and --daily stay for a tighter key.
-  // --claude-code: read Claude Code's settings BEFORE minting, so a file we
-  // could not safely rewrite stops here with nothing made.
-  const claude = flags["claude-code"] === true ? preflightClaudeSettings() : null;
-  // The one kind (FOL-208's account key): the foldrun plan pays first; bought
-  // credits on the account's terms, or only up to --wallet (0: the plan alone).
-  const body = { label, purpose: "gateway", credential: "account" };
-  if (flags.wallet !== undefined) body.walletUsd = walletFlag(flags.wallet);
-  // --require-customer (FOL-168): every call must send x-foldrun-customer.
-  if (flags["require-customer"] === true) body.requireCustomer = true;
-  if (capUsd !== undefined) body.capUsd = capUsd;
-  if (dailyUsd !== undefined) body.dailyUsd = dailyUsd;
-  if (flags.forever === true && flags.expires !== undefined) throw new Error("--forever or --expires <span>, not both");
-  // As for an API key: a bare --expires is refused, never read as 90 days (Codex review).
-  if (flags.expires !== undefined && typeof flags.expires !== "string") throw new Error("--expires needs a span: 30d, 90d, 365d or never");
-  body.expires = flags.forever === true ? "never" : typeof flags.expires === "string" ? flags.expires : "90d";
-  // A subscriber's own key has no dollar limit at the gateway (platform 674603d): an amount
-  // asked for here binds only calls for an end customer there. Said before the key is made.
-  const amounts = capUsd !== undefined || dailyUsd !== undefined || (body.walletUsd !== undefined && body.walletUsd > 0);
-  if (amounts && flags["require-customer"] !== true) console.log(`\n  ${c.dim("On an organization on its subscription, --cap, --daily and a --wallet above 0 bind only calls that name an end customer; add --require-customer for a key held to them on every call.")}`);
-  if (oldKind.length) console.log(`\n  ${c.dim(`${oldKind.map((f) => `--${f}`).join(" and ")} ${oldKind.length === 1 ? "is" : "are"} deprecated and changed nothing: every gateway key is one kind now, paid by your plan, then your organization's own terms`)}`);
-  const made = await remoteCall(url, flags, "/v1/keys", { method: "POST", body: JSON.stringify(body) });
-  // Asked for an account key: never show or install one of another kind.
-  if ((await checkAccountKey(url, flags, made)) === "revoked") throw new Error(OTHER_KIND);
-  console.log(`\n  ${c.green("✓")} ${c.bold(label)}  ${c.dim(made.id)}  ${c.dim(gatewayLine({ capUsd: made.capUsd ?? null, dailyUsd: made.dailyUsd ?? null, spentUsd: 0, todayUsd: 0, credential: made.credential, plan: made.plan, walletUsd: made.walletUsd, walletSpentUsd: 0 }))}${made.expiresAt ? c.dim(`  expires ${made.expiresAt.slice(0, 10)}`) : ""}\n`);
-  if (made.key == null) return lostSecret(made.id);
-  console.log(`  ${made.key}\n`);
+/** Configure Claude Code with the model-enabled API key just issued. */
+function installClaudeKey(url, made) {
   // A front the CLI's own list does not approve is never written beside the key (FOL-402).
   if (made.gatewayUrl) made.gatewayUrl = modelOrigin(url, made.gatewayUrl);
   const base = made.gatewayUrl ?? "<the gateway URL — not set on this platform yet>";
@@ -9067,7 +9049,7 @@ async function keysCreateGateway(url, label, flags) {
   // exists says so and falls back to the lines to copy.
   /** @type {{ file: string, dropped: string[], backup: string | null, statusLine: "added" | "kept" | "theirs" } | null} */
   let done = null;
-  if (claude && made.gatewayUrl) {
+  if (made.gatewayUrl) {
     try { done = writeClaudeSettings(readClaudeSettings(), made.gatewayUrl, made.key); }
     catch (e) { console.log(`  ${c.yellow(`The key was made, but Claude Code's settings were not written: ${e.message}`)}\n`); }
   }
@@ -9080,7 +9062,7 @@ async function keysCreateGateway(url, label, flags) {
     else console.log(`    ${c.dim(`statusLine: ${shownStatusLine()} — the key's spend under Claude Code's input box`)}`);
     console.log(`    ${c.dim("Start a new claude session; /status shows the gateway. Claude Desktop is set in its own Developer → Configure Third-Party Inference.")}\n`);
   } else {
-    if (claude && !made.gatewayUrl) console.log(`  ${c.yellow("This platform has no gateway URL yet, so Claude Code's settings were not written.")}\n`);
+    if (!made.gatewayUrl) console.log(`  ${c.yellow("This platform has no gateway URL yet, so Claude Code's settings were not written.")}\n`);
     console.log(`  ${c.dim("Shown once. Point Claude Code at it:")}\n`);
     // ANTHROPIC_AUTH_TOKEN, not ANTHROPIC_API_KEY: Claude Code asks about a
     // "custom API key" with No preselected, and No leaves the gateway unused.
@@ -9089,8 +9071,6 @@ async function keysCreateGateway(url, label, flags) {
     console.log(`  ${c.dim(`The key's spend under Claude Code's input box: add to ~/.claude/settings.json`)}`);
     console.log(`    "statusLine": { "type": "command", "command": "${shownStatusLine()}" }\n`);
   }
-  console.log(`  ${c.dim(ownSays(`It opens the gateway only. \`${ownExe()} keys ls\` shows it; \`${ownExe()} keys revoke ${keepData(made.id)}\` ends it.`))}\n`);
-  return 0;
 }
 
 /** The files a koder session's hooks may be named in (code-hooks.mjs hookFiles; tests/code-hooks.test.ts holds the
@@ -9206,7 +9186,7 @@ function claudeSettingsFile() {
   return claudeSettingsPath(process.env);
 }
 
-/** Read Claude Code's settings for `keys create --gateway --claude-code`,
+/** Read Claude Code's settings for `keys create --model-access --claude-code`,
  *  refusing anything we could not rewrite without losing what is there: a
  *  file that is not a JSON object, or an env that is not one. */
 function readClaudeSettings() {
@@ -9661,7 +9641,7 @@ async function statusLineRoute(/** @type {Record<string, string | undefined>} */
  * The gateway and key come from --url / --key, FOLDRUN_GATEWAY_URL /
  * FOLDRUN_GATEWAY_KEY, ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN (what Claude
  * Code hands its commands), or the env block of ~/.claude/settings.json that
- * `keys create --gateway --claude-code` wrote.
+ * `keys create --model-access --claude-code` wrote.
  */
 async function talkCmd(flags) {
   const started = Date.now();
@@ -9724,10 +9704,10 @@ export function talkEndpoint(env = process.env, flags = {}, settingsFile = path.
   const pick = (...vals) => vals.map((v) => (typeof v === "string" ? v.trim() : "")).find(Boolean) ?? "";
   const base = pick(flags.url, env.FOLDRUN_GATEWAY_URL, env.ANTHROPIC_BASE_URL, settings.ANTHROPIC_BASE_URL).replace(/\/+$/, "");
   const key = pick(flags.key, env.FOLDRUN_GATEWAY_KEY, env.ANTHROPIC_AUTH_TOKEN, env.ANTHROPIC_API_KEY, settings.ANTHROPIC_AUTH_TOKEN, settings.ANTHROPIC_API_KEY);
-  if (!base) throw new Error("no foldrun gateway set — make a key with `foldrun keys create <label> --gateway --claude-code`, or pass --url and --key");
+  if (!base) throw new Error("no foldrun gateway set — make a key with `foldrun keys create <label> --model-access --claude-code`, or pass --url and --key");
   if (!/^https?:\/\//.test(base)) throw new Error(`the gateway URL must start with https:// (got ${base})`);
   if (/(^|\.)anthropic\.com$/.test(new URL(base).hostname)) throw new Error("ANTHROPIC_BASE_URL points at Anthropic, not a foldrun gateway — /talk sends recordings to foldrun");
-  if (!key) throw new Error("no gateway key set (ANTHROPIC_AUTH_TOKEN) — `foldrun keys create <label> --gateway --claude-code` makes one");
+  if (!key) throw new Error("no API key set (ANTHROPIC_AUTH_TOKEN) — `foldrun keys create <label> --model-access --claude-code` makes one");
   return { base, key };
 }
 
@@ -16684,11 +16664,12 @@ async function checkRemote(flags, layout) {
     process.env.FOLDRUN_WORKSPACE = dir;
     process.env.FOLDRUN_ACCOUNT = root;
     // The baseline belongs to the folder it was written in, not to a temp copy.
-    const platformCheck = await remoteCall(url, { ...flags, quiet: true }, `/v1/projects/${enc(ws)}/check?rule=tool/scripts-field`, {}, { seconds: 15 }).catch(() => undefined);
-    const libraryFindings = (platformCheck?.findings ?? []).filter(f => f.rule === "tool/scripts-field" && f.file?.startsWith("library/"))
-      .map(f => ({ ...f, account: true, where: f.line ? f.file + ":" + f.line : f.file }));
-    if (!platformCheck) console.error("  The deployed library could not be checked.");
-    const code = await check(dir, { ...flags, "no-baseline": true }, libraryFindings);
+    const platformCheck = await remoteCall(url, { ...flags, quiet: true }, `/v1/projects/${enc(ws)}/check?rule=tool/scripts-field,paths/missing`, {}, { seconds: 15 }).catch(() => undefined);
+    const remoteFindings = (platformCheck?.findings ?? []).filter(f =>
+      f.rule === "paths/missing" || f.rule === "tool/scripts-field" && f.file?.startsWith("library/"))
+      .map(f => ({ ...f, account: f.file.startsWith("library/"), where: f.line ? f.file + ":" + f.line : f.file }));
+    if (!platformCheck) console.error("  The deployed library and paths could not be checked.");
+    const code = await check(dir, { ...flags, "no-baseline": true }, remoteFindings);
     if (flags.online !== true && checkOptions(flags).format === "text") {
       if (platformCheck?.coverage) say(`  ${checkCoverageLine(platformCheck.coverage)}`);
       if (platformCheck?.rescan?.checkedAt) say(`  ${c.dim(`the daily rescan last ran ${platformCheck.rescan.checkedAt} — new security findings go to notify:`)}`);
@@ -25126,10 +25107,10 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
 }
 
 /**
- * @typedef {{ id: string, provider: string, providerTitle: string, model: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string, secondAvailable?: boolean, secondPayer?: string | null }} CatalogModel
+ * @typedef {{ id: string, provider: string, providerTitle: string, model: string, aliases?: string[], inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string, secondAvailable?: boolean, secondPayer?: string | null }} CatalogModel
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
- * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, refused?: string | null, accountRefused?: string | null, anthropicRefused?: string | null }} ProxyCatalog
+ * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, familyPayer?: string, refused?: string | null, accountRefused?: string | null, anthropicRefused?: string | null }} ProxyCatalog
  * @typedef {{ cat: ProxyCatalog | null, failed: string | null, own: string | null, none?: boolean, ownKeys?: boolean }} ModelList
  *   `cat` null: no list to check names against (`failed` says why it could not be read; `own` that the turn's names go
  *   to the account's own provider key as written).
@@ -25183,11 +25164,12 @@ const rowText = (/** @type {unknown} */ t) => plainText(String(t ?? "")).replace
 export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud", onPlan = false) {
   const fm = r?.foldrunModels;
   const rows = Array.isArray(fm?.models) ? fm.models : fm?.catalog;
+  const operatorCloud = mode !== "local" && r?.runsOn === "platform" && fm?.platformCatalogue === true;
   // In the cloud an account on its own key sends a name to its own endpoint as written: no list stands for it.
   // An answer that says nothing of runsOn is read on, as a list or its absence (Codex).
   // An answer that says nothing of how the account's models run in the cloud: a list stands for nothing there (Codex).
   if (mode !== "local" && fm && Array.isArray(rows) && typeof r?.runsOn !== "string") return { cat: null, failed: null, own: "the platform did not say how this organization's models run: names are kept unchecked", ownKeys: r?.ownKeys !== false };
-  if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription") {
+  if (mode !== "local" && typeof r?.runsOn === "string" && r.runsOn !== "foldrun" && r.runsOn !== "subscription" && !operatorCloud) {
     if (["organization", "account"].includes(r.runsOn)) return { cat: null, failed: null, own: "this organization runs on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
     if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
     // A route this koder does not know: names unchecked, nothing said to fail (Codex).
@@ -25236,17 +25218,9 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
   const refused = said(fm.refused);
-  // On this computer too a subscriber's Claude call may go on its login, not the refused keys (Codex).
-  // Only an account on its subscription sends Claude to its login (platform onSubscription, which an explicitly chosen
-  // supply provider turns off; modelSupplyFor): every other call, Anthropic's too, is on the refused keys (Codex).
-  // On this computer the login serves a subscriber's Claude only where own keys are off (gateway-door; Codex).
-  // The operator's credential (runsOn "platform") is not foldrun's models: its Claude is the gateway's to admit (a
-  // platform that is not foldrun's own refuses foldrun's models while its operator serves Claude; Codex).
-  // From this computer every call goes through foldrun's gateway (an account's own cloud key too: localKeyFor), so
-  // only a subscription's login or the operator's credential, where own keys are off, is not on foldrun's keys (Codex).
-  // The operator's key is admitted on the account's standing too (gateway admitCall), so its Claude rows are refused
-  // with it; a platform that is not foldrun's own lists no rows to refuse (Codex).
-  const onFoldrunKeys = mode === "local" ? !(r.runsOn === "subscription" && r.ownKeys === false) : r.runsOn === "foldrun";
+  // The model door checks account standing on metered Claude calls using the operator's credential.
+  // A subscriber's own Claude login can still serve its plan where the route uses it directly.
+  const onFoldrunKeys = mode === "local" ? !(r.runsOn === "subscription" && r.ownKeys === false) : r.runsOn === "foldrun" || operatorCloud;
   const governs = (/** @type {any} */ m) => m.provider !== "anthropic" || onFoldrunKeys;
   // A second opinion goes on the platform's key whatever the login, so the refusal is its refusal (Codex).
   if (refused) catalog = catalog.map((/** @type {any} */ m) => (governs(m) ? { ...m, available: false, secondAvailable: false, reason: m.available === true ? refused : (said(m.reason) ?? (mode === "local" ? null : providerReason[m.provider]) ?? refused) } : { ...m, secondAvailable: false }));
@@ -25258,7 +25232,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     payer: m.payUnknown ? null : said(m.payer) ?? (typeof m.covered === "boolean" ? (m.covered ? "plan credit" : "pay as you go") : null),
     // On this computer a provider's reason only when it is withdrawn (not offered), which the API shares; a missing tier
     // map is the cloud steps' (Codex).
-    blocked: m.available === true ? null : said(m.reason) ?? (m.local ? (providerReason[m.provider] && /is not offered on this platform/.test(String(providerReason[m.provider])) ? providerReason[m.provider] : null) : providerReason[m.provider] ?? null),
+    blocked: m.available === true ? null : said(m.reason) ?? (m.local ? (providerReason[m.provider] && /is not offered on this platform/.test(String(providerReason[m.provider])) ? providerReason[m.provider] : null) : said(m.cloudReason) ?? providerReason[m.provider] ?? null),
   }));
   /** @type {ProxyCatalog["tiers"]} */
   const tiers = {};
@@ -25279,7 +25253,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // The provider a bare Claude pin (opus-5.5) runs on: the account's supply in the cloud, Anthropic on its
   // subscription; on this computer Anthropic, where the gateway sends a bare Claude id (on the subscription's login
   // where own keys are off, which the rows above already say; Codex).
-  const route = mode === "local" ? "anthropic" : r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
+  const route = mode === "local" || operatorCloud || r.runsOn === "subscription" ? "anthropic" : r.runsOn === "foldrun" && typeof r.supply === "string" ? r.supply : null;
   // The account refused foldrun's models on the route a pin would take here, kept for a pin with no row (Codex).
   // A pin or family on the operator's credential: refused with the account, unless the refusal is only that this
   // install is not foldrun's own (Codex).
@@ -25291,10 +25265,10 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // The account's own provider in the cloud not to be had (withdrawn, its key gone): a family and a bare pin follow
   // it, so they are refused with its reason; a model named with another provider still runs (modelSupplyFor; Codex).
   const supplyRow = mode !== "local" && r.runsOn === "foldrun" && typeof r.supply === "string" ? (Array.isArray(fm.providers) ? fm.providers : []).find((/** @type {any} */ x) => x?.name === r.supply) : undefined;
-  // On this computer the route is Anthropic: withdrawn there, the same (Codex).
-  const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : mode === "local" && anthropicWithdrawn && !(r.runsOn === "subscription" && r.ownKeys === false) ? said(anthropicRow.reason) : null;
+  // Anthropic withdrawal also applies to aliases on the operator's cloud route.
+  const routeDown = supplyRow && supplyRow.available === false ? said(supplyRow.reason) ?? `${rowText(r.supply)} is not available` : (mode === "local" || operatorCloud) && anthropicWithdrawn && !(r.runsOn === "subscription" && r.ownKeys === false) ? said(anthropicRow.reason) : null;
   // The account's refusal as sent, for a family whose tier is another provider's (no login serves that; Codex).
-  return { cat: { catalog, tiers, route, refused: pinRefused ?? routeDown, accountRefused: refused, anthropicRefused: pinRefused }, failed: noList ? "the platform sent no model list" : null, own: null, ownKeys: r.ownKeys !== false };
+  return { cat: { catalog, tiers, route, ...(operatorCloud ? { familyPayer: "credits" } : {}), refused: pinRefused ?? routeDown, accountRefused: refused, anthropicRefused: pinRefused }, failed: noList ? "the platform sent no model list" : null, own: null, ownKeys: r.ownKeys !== false };
 }
 
 /** The tier each family's alias runs on at a provider whose map names no id of the family's own (core
@@ -25304,6 +25278,19 @@ const SUPPLY_TIER_OF_FAMILY = { fable: "max", opus: "max", sonnet: "default", ha
 /** What a family runs here, when the platform's map says: the family's own entry (cloud, resolved as the runner
  *  does), else its tier's (this computer's code tiers). */
 const familyRuns = (/** @type {{ v: string, tier: string | null }} */ t, /** @type {ProxyCatalog | null | undefined} */ cat) => cat?.tiers?.[t.v] ?? (t.tier ? cat?.tiers?.[t.tier] : undefined);
+
+/** Whether a row declares this alias. @param {CatalogModel} model @param {string} name */
+const catalogueAlias = (model, name) => Array.isArray(model.aliases) && model.aliases.some((alias) => typeof alias === "string" && alias.toLowerCase() === name);
+
+/** Anthropic prices dated snapshots at the base model's rate (platform snapshotBase). */
+function catalogueSnapshotBase(/** @type {string | null | undefined} */ provider, /** @type {string} */ model) {
+  return provider === "anthropic" ? model.replace(/[-@]20\d{6}$/, "") : model;
+}
+
+/** The exact model wins over its base price row. */
+const catalogueModelAt = (/** @type {CatalogModel[]} */ models, /** @type {string} */ provider, /** @type {string} */ id) =>
+  models.find((m) => m.provider === provider && m.model.toLowerCase() === id)
+  ?? models.find((m) => m.provider === provider && m.model.toLowerCase() === catalogueSnapshotBase(provider, id));
 
 /** The catalogue row a saved or typed name runs as, without refusing: a family through the map, a short pin as its
  *  full Claude id, an id (a provider's other names too), a provider's own id one provider has. */
@@ -25319,18 +25306,21 @@ function catalogEntry(/** @type {string} */ want, /** @type {ProxyCatalog | null
     // A bare pin stays on the route's provider; no known route, no row to quote.
     const route = cat?.route;
     const full = `claude-${pin[1].toLowerCase()}-${pin[2]}${pin[3] ? `-${pin[3]}` : ""}${pin[4] ? `-${pin[4]}` : ""}`;
-    return route ? catalog.find((m) => m.provider === route && m.model.toLowerCase() === full) : undefined;
+    return route ? catalogueModelAt(catalog, route, full) : undefined;
   }
   const lower = want.toLowerCase();
   const slash = lower.indexOf("/");
   const asked = slash > 0 ? `${/** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lower.slice(0, slash)] ?? lower.slice(0, slash)}/${lower.slice(slash + 1)}` : lower;
   // The platform's own id as it sent it first (`kimi/k3`), then its provider's other names (Codex).
   const exact = catalog.find((m) => m.id.toLowerCase() === lower) ?? catalog.find((m) => m.id.toLowerCase() === asked);
-  if (exact || slash > 0) return exact;
+  if (exact) return exact;
+  if (slash > 0) return catalogueModelAt(catalog, asked.slice(0, slash), asked.slice(slash + 1));
+  const alias = catalog.find((m) => catalogueAlias(m, lower));
+  if (alias) return alias;
   // A saved bare name runs where the runner sends it (core namedSupplyModel): a known prefix names its provider
   // (gpt-… OpenAI), else it stays on the route's provider (a Claude id too; Codex); no known route, no row to quote.
   const by = modelPrefixProvider(lower) ?? cat?.route;
-  return by ? catalog.find((m) => m.provider === by && m.model.toLowerCase() === lower) : undefined;
+  return by ? catalogueModelAt(catalog, by, lower) : undefined;
 }
 
 /** The provider a bare model name's prefix names, as core's prefixProvider (model-supply.ts) reads it. */
@@ -25428,7 +25418,7 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     const prov = sl > 0 ? /** @type {Record<string, string>} */ (PROVIDER_ALIASES)[lw.slice(0, sl)] ?? lw.slice(0, sl) : modelPrefixProvider(lw);
     // A row of its own says its own reason, below; this is for a name with none (Codex).
     // A bare name one provider lists is that row (resolved below), not the route's (Codex).
-    const listed = cat?.catalog.some((m) => m.id.toLowerCase() === lw || m.id.toLowerCase() === `${prov}/${sl > 0 ? lw.slice(sl + 1) : lw}` || (sl < 0 && !onRoutePin(want) && m.model.toLowerCase() === lw));
+    const listed = cat?.catalog.some((m) => m.id.toLowerCase() === lw || m.id.toLowerCase() === `${prov}/${sl > 0 ? lw.slice(sl + 1) : lw}` || (sl < 0 && !onRoutePin(want) && (m.model.toLowerCase() === lw || catalogueAlias(m, lw))));
     // A bare name on the route too, with no row (Codex).
     const why = listed ? null : prov || onRouteName(want) ? routeRefusal(want, cat) : null;
     if (why) throw new Error(`${want} is not available here: ${why} — pick another with /model`);
@@ -25461,10 +25451,10 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
   // The full spelling with no provider (claude-opus-5-5) runs where the short pin does, on the route: its row there
   // decides, and one another provider lists is kept as typed, never moved to that provider (Codex).
   if (onRoutePin(want) && cat.route) {
-    const m = cat.catalog.find((x) => x.provider === cat.route && x.model.toLowerCase() === lower);
+    const m = catalogueModelAt(cat.catalog, cat.route, lower);
     if (m && !m.available) throw new Error(`${want} runs ${m.id} here, which is not available${m.blocked ? `: ${m.blocked}` : ""} — pick another with /model`);
     // Written as the platform spells it: a full Claude id goes to the provider as written (core resolveModel; Codex).
-    if (m) return m.model;
+    if (m) return m.model.toLowerCase() === lower ? m.model : want;
     // Only another provider lists it: the bare id would go to the route's provider, which does not; its qualified id
     // is said instead (Codex).
     notOnRoute(want, lower, cat);
@@ -25479,11 +25469,18 @@ export function catalogModel(/** @type {string} */ want, /** @type {ProxyCatalog
     if (!exact.available) throw new Error(`${exact.id} is not available here${exact.blocked ? `: ${exact.blocked}` : ""} — pick another with /model`);
     return exact.id;
   }
+  const snapshot = catalogEntry(want, cat);
+  const model = slash > 0 ? asked.slice(slash + 1) : lower;
+  const base = catalogueSnapshotBase(snapshot?.provider, model);
+  if (snapshot && base !== model && snapshot.model.toLowerCase() === base) {
+    if (!snapshot.available) throw new Error(`${want} runs ${snapshot.id} here, which is not available${snapshot.blocked ? `: ${snapshot.blocked}` : ""} — pick another with /model`);
+    return want;
+  }
   // A provider's own id, with no provider: its catalogue id when one
   // provider has it. Never past a provider written out — `openai/x` is not
   // DeepSeek's `x` (Codex review).
   if (slash < 0) {
-    const bare = cat.catalog.filter((m) => m.model.toLowerCase() === lower);
+    const bare = cat.catalog.filter((m) => m.model.toLowerCase() === lower || catalogueAlias(m, lower));
     if (bare.length === 1 && bare[0].available) return bare[0].id;
     // The same check as the id written out and the row chosen from the list, its reason with it (Codex).
     if (bare.length === 1) throw new Error(`${bare[0].id} is not available here${bare[0].blocked ? `: ${bare[0].blocked}` : ""} — pick another with /model`);
@@ -25813,7 +25810,7 @@ export function modelRows(now, cat) {
     const routeRefused = routeRefusal(t.v, cat);
     // The route's refusal first, as /model <family> says it first (Codex).
     const blocked = routeRefused ? `not usable here: ${routeRefused}` : sure && m && !m.available ? `not usable here${m.blocked ? `: ${m.blocked}` : ""}` : "";
-    return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", sure ? m?.payer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
+    return { v: t.v, name: t.name, note: ["latest", runs ? plainText(runs.model) : "", cat?.familyPayer ? "Anthropic" : "", sure ? m?.payer ?? cat?.familyPayer ?? "" : "", blocked, what].filter(Boolean).join(" · "), ...(m && price(m) ? { more: price(m) } : {}) };
   });
   // Grouped by provider, in the order the platform lists the providers' first models; each in its own order.
   const order = [...new Set(catalog.map((m) => m.provider))];
@@ -25888,7 +25885,7 @@ function withoutFrontKey(text, key) {
  * @param {string} url @param {any} flags @param {string} ws @param {string} agent @param {string} want @param {any} s
  * @returns {Promise<boolean>} whether the file changed
  */
-async function codeSecond(url, flags, ws, agent, want, s) {
+export async function codeSecond(url, flags, ws, agent, want, s) {
   const file = `agents/${agent}/agent.md`;
   const at = `/v1/projects/${enc(ws)}/source`;
   /** @type {{ content?: string, sha256?: string }} */
@@ -25926,7 +25923,9 @@ async function codeSecond(url, flags, ws, agent, want, s) {
   const firstEntry = (firstFamily ? familyRuns(firstFamily, cat) : undefined) ?? (firstTier ? cat?.tiers?.[firstTier] : undefined) ?? catalogEntry(firstModel, cat) ?? cat?.catalog.find((m) => m.model === firstId) ?? cat?.catalog.find((m) => m.id === firstModel || m.model === firstModel);
   // A tier the list does not map (a local session off a plan): the model the last message ran on.
   const served = typeof s?.model === "string" && s.model ? (providerOfName(s.model) ?? (/^claude/i.test(s.model) ? "anthropic" : null)) : null;
-  const firstProvider = firstEntry?.provider ?? providerOfName(firstModel) ?? (firstModel.includes("/") ? firstModel.split("/")[0] : served);
+  const familyProvider = firstFamily && s?.mode !== "local" ? cat?.route : null;
+  const firstProvider = firstEntry?.provider ?? providerOfName(firstModel) ?? familyProvider
+    ?? (firstModel.includes("/") ? firstModel.split("/")[0] : served);
   /** @type {string | null} */
   let model = null;
   /** @type {("debate" | "review")[]} */
@@ -26338,25 +26337,6 @@ async function localKeyFor(s, cancel) {
   // agent's commands get localEnv(), which has no FOLDRUN_* in it.
   return { id: s.signInModels.id, key: s.signInModels.token, gatewayUrl: s.signInModels.url, kind: "sign-in" };
 }
-
-/** A key made as an account key must come back as one, with the wallet
- *  budget and limits asked for: any other is revoked before it is shown,
- *  used or kept (Codex). "ok" — it is the one asked for; "revoked" — it was
- *  not, and is gone. Throws, naming the key, when it could not be revoked. */
-async function checkAccountKey(url, flags, made) {
-  // Plan-first is all the CLI asks for: what the key may spend is the platform's to say (28 Nov 2026).
-  if (made?.credential === "account") return "ok";
-  const id = made?.id ? String(made.id) : "";
-  // No id to revoke: nothing is claimed as cleaned up (Codex).
-  if (!id) throw new Error("this platform made another kind of key (not plan-first, or not at the limits asked) and did not say which — check foldrun keys ls and remove it there");
-  try {
-    await remoteCall(url, flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id }) });
-  } catch {
-    throw new Error(`this platform made another kind of key (not plan-first, or not at the limits asked), and revoking it failed — remove it yourself: foldrun keys rm ${id}`);
-  }
-  return "revoked";
-}
-const OTHER_KIND = "this platform does not make plan-first keys at those limits — the key it made instead was revoked, nothing else changed";
 
 /**
  * What the gateway said, to the person — its own words, not a guess from a
@@ -38195,7 +38175,7 @@ async function usageRatesCmd(flags) {
 /**
  * `foldrun usage compute` — the cores and GiB the account's running steps
  * may hold together and in one step, what they hold now, and the steps
- * waiting for room (Settings → Policies → Governance, GET /v1/organization/usage/compute).
+ * waiting for room (Settings → Defaults & policies → Governance, GET /v1/organization/usage/compute).
  */
 async function usageComputeCmd(flags) {
   const url = platformFor(flags, "usage compute");
@@ -40253,7 +40233,7 @@ async function libraryCmd(positional, flags) {
 
 /**
  * `foldrun secrets clients [add <name> | rm <name>]` — the OAuth apps saved on
- * the platform (Settings → Secrets → Connections), which a consent runs from without
+ * the platform (Settings → Secrets & connections → Connections), which a consent runs from without
  * anyone typing a client id again. The client secret is never shown.
  */
 async function oauthClientsCmd(positional, flags) {
@@ -40288,17 +40268,16 @@ async function oauthClientsCmd(positional, flags) {
   }
   if (verb === "add") {
     if (!name || !/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error("`foldrun secrets clients add <name> --authorize-url … --token-url … --client-id … [--authorize-param name=value …] [--scopes …] [--token-auth basic|post|none]` — the name in kebab-case");
-    warnProviderDeprecated(flags);
-    const { OAUTH_PRESETS } = await core();
-    const preset = flags.provider ? OAUTH_PRESETS[flags.provider] : undefined;
-    if (flags.provider && !preset) throw new Error(`unknown provider "${flags.provider}" — one of ${Object.keys(OAUTH_PRESETS).join(", ")}, or pass --authorize-url and --token-url`);
-    let authorize_url = flags["authorize-url"] ?? preset?.authorize_url;
-    let token_url = flags["token-url"] ?? preset?.token_url;
-    if ((!authorize_url || !token_url) && typeof flags.issuer !== "string") throw new Error("--issuer (the provider's issuer URL, its metadata fills the rest), or --authorize-url and --token-url — the provider's own addresses, from its OAuth docs");
+    const preset = await oauthPresetFor(flags.provider, url, flags);
+    if (flags.issuer !== undefined && (typeof flags.issuer !== "string" || !/^https:\/\/[^?#]+$/.test(flags.issuer))) throw new Error("--issuer is the provider's https issuer URL, no query or fragment");
+    const issuer = flags.issuer ?? (!flags["authorize-url"] && !flags["token-url"] ? preset?.issuer : undefined);
+    let authorize_url = flags["authorize-url"] ?? (!issuer ? preset?.authorize_url : undefined);
+    let token_url = flags["token-url"] ?? (!issuer ? preset?.token_url : undefined);
+    if ((!authorize_url || !token_url) && !issuer) throw new Error("--issuer (the provider's issuer URL, its metadata fills the rest), or --authorize-url and --token-url — the provider's own addresses, from its OAuth docs");
     const authorize_extra = { ...(preset?.authorize_extra ?? {}), ...authorizeParams(flags) };
     const client_id = flags["client-id"] ?? env("OAUTH_CLIENT_ID") ?? (await promptVisible("  client_id: "));
-    const pkce = flags["no-pkce"] !== true;
-    let token_auth = await tokenAuthFlag(flags);
+    const pkce = flags["no-pkce"] !== true && preset?.pkce !== false;
+    let token_auth = (await tokenAuthFlag(flags)) ?? preset?.token_auth;
     const certAuth = token_auth === "tls_client_auth" || token_auth === "self_signed_tls_client_auth";
     const keyFields = certAuth ? undefined : assertionKeyFlags(flags);
     const certFields = certAuth ? certAuthFlags(flags) : undefined;
@@ -40306,15 +40285,14 @@ async function oauthClientsCmd(positional, flags) {
     const client_secret = token_auth === "private_key_jwt" || certAuth ? "" : flags["client-secret"] ?? env("OAUTH_CLIENT_SECRET") ?? (await promptHidden(`  client_secret${pkce ? " (empty for a public app)" : ""}: `));
     if (!client_id) throw new Error("client_id is required");
     if (!client_secret && token_auth !== "private_key_jwt" && !certAuth && !pkce) throw new Error("an app with no client_secret needs PKCE — drop --no-pkce");
-    if (flags.issuer !== undefined && (typeof flags.issuer !== "string" || !/^https:\/\/[^?#]+$/.test(flags.issuer))) throw new Error("--issuer is the provider's https issuer URL, no query or fragment");
     /** @type {any} */
     let found = null;
-    if (typeof flags.issuer === "string") {
+    if (issuer) {
       // The platform reads the metadata (POST /v1/oauth/discover, through its
       // SSRF guard) — the same call the Connections form's Discover makes.
       ({ config: found } = await remoteCall(url, flags, "/v1/oauth/discover", {
         method: "POST",
-        body: JSON.stringify({ issuer: flags.issuer, has_secret: !!client_secret, ...(pkce ? {} : { pkce: false }), ...(token_auth ? { token_auth } : {}) }),
+        body: JSON.stringify({ issuer, has_secret: !!client_secret, ...(pkce ? {} : { pkce: false }), ...(token_auth ? { token_auth } : {}) }),
       }));
       authorize_url ??= found.authorize_url;
       token_url ??= found.token_url;
@@ -40327,8 +40305,9 @@ async function oauthClientsCmd(positional, flags) {
       authorize_url, token_url, client_id, client_secret: client_secret ?? "", scopes: flags.scopes ?? preset?.scopes_example ?? "",
       ...(Object.keys(authorize_extra).length ? { authorize_extra } : {}),
       ...(pkce ? {} : { pkce: false }),
-      ...(typeof flags.issuer === "string" ? { issuer: flags.issuer } : {}),
+      ...(issuer ? { issuer } : {}),
       ...(token_auth ? { token_auth } : {}),
+      ...(preset?.token_format === "json" ? { token_format: "json" } : {}),
       ...(found ? { iss_parameter: found.iss_parameter === true } : {}),
       ...(revocation_url ? { revocation_url } : {}),
       ...(found?.device_url ? { device_url: found.device_url } : {}),
@@ -41984,7 +41963,10 @@ async function connectionsCmd(url, flags, ws) {
     console.log(JSON.stringify(v, null, 2));
     return 0;
   }
-  const where = (r) => (ws === null && r.project ? c.dim(`[${r.project}] `) : "");
+  const where = (r) => {
+    if (r.project === null || (ws !== null && r.file?.startsWith("library/"))) return c.dim("[Organization (all projects)] ");
+    return ws === null && r.project ? c.dim(`[${r.project}] `) : "";
+  };
   const who = (agents) => (agents.length ? agents.join(", ") : c.dim("no agent yet"));
   const section = (title, rows, line) => {
     console.log(`\n  ${c.bold(title)} ${c.dim(`(${rows.length})`)}`);
@@ -43003,6 +42985,7 @@ export async function run(command, positional, flags, workspace, layout) {
     case "probe":
       return probeCmd(positional[0], flags);
     case "connect":
+      if (flags.provider !== undefined && (flags.mcp !== undefined || flags.client !== undefined)) throw new Error("--provider selects a preset for a new app; use it without --client or --mcp");
       if (flags.mcp !== undefined) {
         if (!/^[A-Z][A-Z0-9_]*$/.test(positional[0] ?? "")) throw new Error("`foldrun connect NAME --mcp <server URL>` — NAME in UPPER_SNAKE_CASE, the secret the grant becomes");
         return connectMcp(positional[0], flags);
