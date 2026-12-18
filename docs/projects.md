@@ -145,21 +145,41 @@ The routes are `GET /v1/projects/<ws>/export` and
 
 ### Move a project
 
-In **Project Settings → General**, the **Move project** card: choose a destination organization
-and select **Preview move**. Both organizations require an admin or owner
-with access to every project. The preview leaves the project and both
-organizations unchanged. Sending and accepting offers comes later.
+In **Project Settings → General**, the **Move project** card: choose an organization you
+administer and select **Preview move** to check impact, blockers and capacity.
+When offers are enabled, select **Send offer**. You can also enter the exact
+organization ID or the verified email of its owner. If the owner has several
+organizations, they receive a private request to give you the exact ID. The
+sender's receipt stays **Requested** until a decision is made.
 
-The preview shows what would move, what would stay with the source, and
-which grants, keys, links or connections would need replacing. It lists
-blockers such as active or parked runs, shared turns, pending deliveries,
-unsettled charges and records that have no move rule. It also checks the
-destination's project slots, name availability and estimated storage.
-Storage that exceeds the included allowance is billed.
+An owner or admin with access to every project must act for each organization.
+The recipient switches to the destination organization and opens **Inbox →
+Incoming offers** to review the impact and accept or decline. Acceptance needs
+a fresh sign-in. If the destination already uses the project name, its admin
+can propose a new name. The source admin confirms it in **Inbox → Sent
+offers**, then the destination admin accepts. If the reviewed impact changes,
+open the review again. A changed review can require a new name proposal and
+confirmation.
 
-From your own `foldrun login`, run
-`foldrun project move --project <name> --to-organization <id> --preview`.
-Add `--json` for the API report.
+Offers expire after seven days if still awaiting a decision. Statuses are
+**Requested**, **Awaiting name confirmation**, **Accepted, awaiting the move**,
+**Declined**, **Cancelled**, and **Expired**. The source admin can cancel in
+Project Settings or the Inbox. Acceptance records consent. Copy and cutover are
+a later release, so the source project continues to run under its current
+organization. The review shows retained history, billing that stays with the
+original payer, and integrations that need reconnecting, including
+[Secrets](secrets) and [A2A](a2a).
+
+From your own `foldrun login`:
+
+```sh
+foldrun project move --project <name> --to-organization <id> --preview
+foldrun project move --project <name> --to-organization <id>
+foldrun project move --project <name> --owner-email <email>
+foldrun project move status <id>
+```
+
+Add `--json` for the API report or receipt. Accept offers in the dashboard.
 
 ## `AGENTS.md` — context and defaults
 

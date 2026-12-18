@@ -91,6 +91,20 @@ sees and changes only its own projects' secrets and connections: not
 another project's, and not the organization-level ones, which belong to
 everyone's projects at once.
 
+## Receiving project move offers
+
+When project move offers are enabled, switch to the receiving organization
+and open **Inbox → Incoming offers**. Owners and admins with access to every
+project can review the source project, what transfers, what must be
+reconnected, and how many members would have access under the destination's
+current grants. Sign in again before accepting if your session is older than
+15 minutes. You can decline or propose a different project name. The sender
+confirms a new name before you accept.
+
+Project offers expire after seven days while awaiting a decision. Acceptance
+records consent for a later cutover. See [Move a project](projects#move-a-project)
+for the sender's steps and the status of an offer.
+
 ## Invites
 
 An invite carries a role, a project scope, and usually an email address it

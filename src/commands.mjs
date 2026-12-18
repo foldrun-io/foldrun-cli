@@ -3217,7 +3217,7 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
 const ORGANIZATION_API = "2026-12-24";
-export const API_VERSION = "2026-12-27";
+export const API_VERSION = "2026-12-28";
 
 /** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
  *  platform that answers only older ones is refused, not half-read. */
@@ -38445,18 +38445,53 @@ async function workspaceDefaults(url, flags, ws) {
   }
 }
 
-/** Preview the organization move with the same target lookup as Project Settings. */
+const projectMoveFlags = new Set(["project", "to-organization", "owner-email", "preview", "json", "url", "token", "profile", "quiet", "timeout"]);
+
+/** Send, preview or read a project move using the current organization profile. */
 async function projectMoveCmd(positional, flags) {
-  if (flags.preview !== true) throw new Error("Sending project move offers is not available yet. Use --preview.");
   const project = flags.project;
   const target = flags["to-organization"];
-  if (positional.length || flags.to !== undefined || typeof project !== "string" || !project.trim()
-      || typeof target !== "string" || !target.trim()) {
-    throw new Error("Usage: foldrun project move --project <name> --to-organization <id> --preview [--json]");
+  const email = flags["owner-email"];
+  const preview = flags.preview === true;
+  const status = positional[0] === "status";
+  const hasText = (value) => typeof value === "string" && value.trim().length > 0;
+  const id = positional[1];
+  const validStatus = status && positional.length === 2 && hasText(id)
+    && project === undefined && target === undefined && email === undefined && !preview;
+  const validWrite = !positional.length && hasText(project)
+    && ((hasText(target) && email === undefined) || (!preview && target === undefined && hasText(email)));
+  if (Object.keys(flags).some((flag) => !projectMoveFlags.has(flag)) || (!validStatus && !validWrite)) {
+    throw new Error("Usage: foldrun project move --project <name> (--to-organization <id> | --owner-email <email>) [--preview] [--json], or foldrun project move status <id> [--json]");
   }
   await checkPlatformSite(flags);
-  const moveFlags = pinnedFlags(flags, undefined, "stopped the project move preview");
+  const moveFlags = pinnedFlags(flags, undefined, "stopped the project move");
   const url = platformFor(moveFlags, "project move");
+  if (!preview) {
+    const receipt = status
+      ? await remoteCall(url, moveFlags, `/v1/organization/project-moves/${enc(id)}`)
+      : await remoteCall(url, moveFlags, `/v1/projects/${enc(project)}/move`, {
+        method: "POST",
+        body: JSON.stringify({ to: target === undefined ? { ownerEmail: email } : { organizationId: target } }),
+      });
+    const statuses = {
+      requested: "Requested", awaiting_name_confirmation: "Awaiting name confirmation", accepted: "Accepted, awaiting the move",
+      declined: "Declined", cancelled: "Cancelled", expired: "Expired",
+    };
+    if (!hasText(receipt?.id) || !Object.hasOwn(statuses, receipt?.status ?? "")
+        || !hasText(receipt?.expiresAt) || !Number.isFinite(Date.parse(receipt.expiresAt))
+        || (status ? receipt.id !== id || !hasText(receipt.project) : receipt.status !== "requested")) {
+      throw new Error("Unexpected platform response for project move receipt.");
+    }
+    if (flags.json === true) console.log(JSON.stringify(receipt, null, 2));
+    else {
+      console.log(`${plainText(receipt.id)} · ${statuses[receipt.status]}`);
+      if (status) console.log(`Project: ${plainText(receipt.project)}`);
+      if (receipt.status === "requested" || receipt.status === "awaiting_name_confirmation") {
+        console.log(`Offer expires: ${plainText(receipt.expiresAt)}`);
+      }
+    }
+    return 0;
+  }
   const destinations = await remoteCall(url, moveFlags, `/v1/projects/${enc(project)}/move/targets?q=${enc(target)}`);
   const organizations = destinations?.organizations;
   if (!Array.isArray(organizations) || !organizations.every((organization) =>
@@ -38496,7 +38531,6 @@ async function projectMoveCmd(positional, flags) {
   console.log(storage.projectedBytes === null ? "    Storage estimate unavailable" :
     `    Storage after move: ${storage.projectedBytes} bytes${storage.includedBytes === null ? "" : ` · ${storage.includedBytes} bytes included`}`);
   if (storage.withinAllowance === false) console.log("    Storage above the included allowance is billed.");
-  console.log("  Sending the offer comes later.");
   return 0;
 }
 

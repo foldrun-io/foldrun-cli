@@ -490,7 +490,9 @@ const HELP = `foldrun — agents are just folders
   foldrun organization connections  the same for every project you may see, each row naming its project (--json); --in: the organization's ways in
   foldrun organization model     what agents run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in foldrun code)
   foldrun project         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
-  foldrun project move --project <name> --to-organization <id> --preview [--json]  preview what a move would affect and check destination capacity (sending offers comes later)
+  foldrun project move --project <name> --to-organization <id> --preview [--json]  preview impact and capacity
+  foldrun project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
+  foldrun project move status <id> [--json]  read a move receipt
   foldrun project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
   foldrun project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   foldrun project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
@@ -698,7 +700,8 @@ Options
   --case <name>             promote: the case's name
   --tag <t>                 invoke, flow run: a label on the run — repeatable, sent as tags
   --inputs <set>            invoke, flow run: the task is a saved input set (evals/<flow>-inputs.md, or an eval case for the flow)
-  --to-organization <id>    project move: an organization where you are an admin or owner
+  --to-organization <id>    project move: exact destination organization ID
+  --owner-email <email>    project move: verified email address of the destination owner
   --preview                 storage cat: the platform reads the file and prints what is in it; project move: show impact and destination capacity
   --lang <fa|en|auto>       text, storage text: the language to read it in (OCR and speech; default auto)
   --ocr <auto|always|never>  text, storage text: read the page images too — auto does it where a page has no text layer
