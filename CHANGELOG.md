@@ -12,6 +12,21 @@ edited by a person.
 
 <!-- releases -->
 
+## [76.2.0] — 2026-12-18
+
+### New in the public API
+
+- `foldrun project move status`
+- the `--owner-email` flag
+
+### deps
+
+- @foldrun/core 82.3.0 ([95dba3d](https://github.com/foldrun-io/foldrun-cli/commit/95dba3d))
+
+### feat
+
+- move a project to another organization, slice 2 — offers and consent (behind the "Project move offers" setting, off by default) (#862) ([fc89c18](https://github.com/foldrun-io/foldrun-cli/commit/fc89c18))
+
 ## [76.1.0] — 2026-12-18
 
 ### New in the public API
