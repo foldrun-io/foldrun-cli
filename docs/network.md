@@ -251,9 +251,10 @@ The list is refused when any one of three says so:
 
 Each only switches it on. A project cannot turn off what its organization
 turned on, and nothing in an organization turns off the install's. Settings →
-Policies → Guardrail, on the organization's and a project's Settings, has the switch, and so does
-`foldrun organization set network_enforce on` / `foldrun project set
-network_enforce on --to <project>`.
+Defaults & policies → Guardrail has the organization switch. Project Settings →
+Policies → Guardrail has the project switch. The CLI commands are
+`foldrun organization set network_enforce on` and
+`foldrun project set network_enforce on --to <project>`.
 
 Until one of them says so, the proxy only **reports**: a site off the list
 is allowed, and the trace names it once per agent in a run —

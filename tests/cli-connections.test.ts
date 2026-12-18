@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at } from "./fake-platform.ts";
+import { run } from "../src/commands.mjs";
 
 const project = {
   remotes: [{ name: "checker", card: "https://agents.example.com/.well-known/agent-card.json", origin: "https://agents.example.com", secret: "CHECKER_KEY", agents: ["a"], file: "agents/a/agent.md" }],
@@ -35,13 +36,13 @@ test("workspace connections: one GET, each door with what it reaches and who use
 });
 
 test("account connections name each project; --json is the document", async () => {
-  const team = { remotes: [{ ...project.remotes[0], project: "ops" }], mcpServers: [], apis: [], sites: [] };
+  const team = { remotes: [{ ...project.remotes[0], project: "ops" }], mcpServers: [{ ...project.mcpServers[0], project: null }], apis: [], sites: [] };
   const s = await serve({ "/v1/organization/connections": () => team });
   const r = await at(s.url, "organization", "connections");
   const j = await at(s.url, "organization", "connections", "--json");
   s.close();
   assert.match(r.out, /\[ops\] checker/);
-  assert.match(r.out, /MCP servers \(0\)\n\s+none/);
+  assert.match(r.out, /\[Organization \(all projects\)\] docs/);
   assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))), team);
 });
 
@@ -104,4 +105,37 @@ test("Out lists MCP servers, then Remote agents, then APIs & services, as the da
   const r = await at(s.url, "project", "connections", "--to", "desk");
   s.close();
   assert.ok(r.out.indexOf("MCP servers") < r.out.indexOf("Remote agents") && r.out.indexOf("Remote agents") < r.out.indexOf("APIs & services"), r.out);
+});
+
+test("organization connections negotiates the shared-row version and preserves fallback labels", async (t) => {
+  const legacy = { remotes: [], apis: [], sites: [], mcpServers: [
+    { ...project.mcpServers[0], file: "library/tools/docs/tool.md", project: "ops", agents: ["helper"] },
+    { ...project.mcpServers[0], file: "library/tools/docs/tool.md", project: "desk", agents: ["researcher"] },
+  ] };
+  const current = { ...legacy, mcpServers: [{ ...legacy.mcpServers[0], project: null, agents: ["helper", "researcher"] }] };
+  const versions: (string | null)[] = [];
+  t.mock.method(globalThis, "fetch", async (input: URL | string, init?: RequestInit) => {
+    const url = new URL(input);
+    assert.equal(url.pathname, "/v1/organization/connections");
+    const version = new Headers(init?.headers).get("foldrun-version");
+    versions.push(version);
+    if (url.host === "current.example.test") return Response.json(current);
+    return version === "2026-12-26"
+      ? Response.json({ code: "unknown_api_version", known: ["2026-12-24"] }, { status: 400 })
+      : Response.json(legacy);
+  });
+  const output = t.mock.method(console, "log", () => {});
+  const flags = { url: "https://old.example.test", token: "fixture" };
+  const connections = (options: typeof flags & { json?: boolean }) => run("organization", ["connections"], options, process.cwd(), null);
+  const printed = () => output.mock.calls.map((call) => call.arguments.join(" ")).join("\n");
+  assert.equal(await connections(flags), 0);
+  assert.deepEqual(versions, ["2026-12-26", "2026-12-24"]);
+  assert.match(printed(), /\[ops\] docs[^\n]*helper/);
+  assert.match(printed(), /\[desk\] docs[^\n]*researcher/);
+  assert.doesNotMatch(printed(), /Organization \(all projects\)/);
+
+  output.mock.resetCalls();
+  assert.equal(await connections({ ...flags, url: "https://current.example.test", json: true }), 0);
+  assert.equal(versions.at(-1), "2026-12-26");
+  assert.deepEqual(JSON.parse(printed()), current);
 });

@@ -426,7 +426,7 @@ test("secrets clients ls / add / rm, and connect --client runs the consent from 
   ]);
 });
 
-test("secrets clients add: the provider's own URLs and --authorize-param, no preset needed; --provider says it is deprecated", async () => {
+test("secrets clients add: the provider's own URLs and --authorize-param, no preset needed; --provider still works", async () => {
   const s = await serve({ "POST /v1/oauth/clients": () => ({ ok: true, name: "crm" }) });
   const add = await at(s.url, "secrets", "clients", "add", "crm", "--authorize-url", "https://auth.example.com/authorize", "--token-url", "https://auth.example.com/token",
     "--client-id", "id-2", "--client-secret", "shh", "--scopes", "read", "--authorize-param", "access_type=offline", "--authorize-param", "prompt=consent");
@@ -441,7 +441,7 @@ test("secrets clients add: the provider's own URLs and --authorize-param, no pre
   assert.notEqual(bad.code, 0);
   assert.match(bad.out, /--authorize-param takes name=value/);
   assert.equal(old.code, 0, old.out);
-  assert.match(old.out, /--provider is deprecated/);
+  assert.equal(w[1].body.config.token_url, "https://oauth2.googleapis.com/token");
 });
 
 test("connect --client --scopes asks for this connection's own scopes from a saved client", async () => {

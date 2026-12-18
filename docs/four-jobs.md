@@ -79,10 +79,10 @@ a project that sets only `effort` keeps the organization's `model`.
 
 | Job | In the dashboard | In the CLI |
 |---|---|---|
-| Governance | Settings → Policies → Governance: owner, budget, deploy rules, pause, organization, API | `foldrun jobs`, `foldrun organization set governance.<field>` |
-| Guardrail | Settings → Policies → Guardrail: network enforcement; each agent's page | `foldrun check --security`, `foldrun agent network` |
-| Observability | Settings → Policies → Observability: notify, alerts, telemetry; Observe, Issues | `foldrun issues`, `foldrun organization telemetry` |
-| Evaluation | Settings → Policies → Evaluation: the judge; the Evals page | `foldrun eval --to <project>` |
+| Governance | Settings → Defaults & policies → Governance: owner, budget, deploy rules, pause, organization, API | `foldrun jobs`, `foldrun organization set governance.<field>` |
+| Guardrail | Settings → Defaults & policies → Guardrail: network enforcement; each agent's page | `foldrun check --security`, `foldrun agent network` |
+| Observability | Settings → Defaults & policies → Observability: notify, alerts, telemetry; Observe, Issues | `foldrun issues`, `foldrun organization telemetry` |
+| Evaluation | Settings → Defaults & policies → Evaluation: the judge; the Evals page | `foldrun eval --to <project>` |
 
 `foldrun jobs` prints all four; with `--to <project>`, each field's value
 there, the organization's, and how the two combine. They do not all simply

@@ -116,7 +116,7 @@ test("--online (FOL-58) asks the platform for the network checks, prints them an
   const s = await serve({
     ...deployed(clean),
     "/v1/projects/rank-desk/check": (_b: string, q: URLSearchParams) => {
-      if (q.get("rule") === "tool/scripts-field") {
+      if (q.get("rule")?.split(",").includes("tool/scripts-field")) {
         queries.add("library");
         return { findings: [] };
       }
@@ -170,4 +170,34 @@ test("an empty online result is qualified when the server skipped files", async 
   const code = await run("check", [], { to: "rank-desk", url: "https://platform.test", token: "k", online: true }, workspace, undefined);
   assert.equal(code, 0);
   assert.ok(log.mock.calls.some(call => call.arguments.join(" ").includes("nothing found in what could be checked")));
+});
+
+test("deployed path checks use platform findings and allow uploaded storage", async t => {
+  const files = { ...clean, "flows/weekly.md": clean["flows/weekly.md"].replace(
+    "2. [[writer]]", "   verify: file: project/storage/queue.csv\n2. [[writer]]",
+  ) };
+  const { run } = await import("../src/commands.mjs");
+  const root = mkdtempSync(join(tmpdir(), "foldrun-remote-path-check-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const routes = deployed(files);
+  let findings: unknown[] = [];
+  const askedRules: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string | URL) => {
+    const { pathname, searchParams } = new URL(input);
+    if (pathname.endsWith("/check")) {
+      askedRules.push(...(searchParams.get("rule")?.split(",") ?? []));
+      return Response.json({ findings });
+    }
+    const route = routes[pathname as keyof typeof routes];
+    return route ? Response.json(route("", searchParams)) : new Response(null, { status: 404 });
+  });
+  const log = t.mock.method(console, "log", () => {});
+  const check = () => run("check", [], {
+    to: "rank-desk", url: "https://platform.test", token: "k", rule: "paths/missing", "fail-on": "warn",
+  }, root, undefined);
+  assert.equal(await check(), 0);
+  assert.ok(askedRules.includes("paths/missing"));
+  findings = [{ rule: "paths/missing", level: "warn", file: "flows/weekly.md", line: 6, message: "Missing on platform: queue.csv", fingerprint: "queue" }];
+  assert.equal(await check(), 1);
+  assert.ok(log.mock.calls.some(call => call.arguments.join(" ").includes("Missing on platform: queue.csv")));
 });

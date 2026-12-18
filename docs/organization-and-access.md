@@ -259,7 +259,7 @@ working.
 
 ## Audit log
 
-Settings → Audit log is the organization's record of what people did: sign-ins
+Settings → Security & audit → Audit log is the organization's record of what people did: sign-ins
 (and refused ones), sign-outs and session revokes, password and email
 changes, MFA turned on or off, keys minted, rotated and revoked, invites,
 joins, role and scope changes, removals and ownership transfers, secrets

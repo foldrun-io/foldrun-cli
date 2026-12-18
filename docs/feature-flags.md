@@ -5,7 +5,7 @@ the new behaviour is a decision made afterwards, by the platform operator, one
 organization or a share of organizations at a time. That decision is a feature flag.
 
 An organization cannot change its flags — with one exception, the
-[beta](#beta-features). It can see them: **Settings → Feature flags** in the
+[beta](#beta-features). It can see them: **Settings → Advanced → Feature flags** in the
 dashboard, `foldrun flags` in a terminal, or `GET /v1/organization/flags`. Each
 flag says whether it is on for this organization and why.
 
@@ -38,7 +38,7 @@ features are finished, but may still change.
 Joining or leaving is the organization's own choice, made by an admin of every
 project, and it can be undone at any time:
 
-- the dashboard: **Settings → General → Beta features**;
+- the dashboard: **Settings → Advanced → Beta features**;
 - `foldrun organization beta on` (or `off`; bare `foldrun organization beta` shows where
   it stands and the beta flags);
 - `PUT /v1/organization/beta` with `{ "beta": true }` (or `false`); `GET` answers

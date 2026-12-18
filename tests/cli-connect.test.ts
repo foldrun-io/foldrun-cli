@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 /** A port nothing holds right now, from the OS — a fixed one sat inside
  *  Linux's ephemeral range and a CI runner's own connection took it
@@ -633,4 +633,91 @@ test("secrets set --kind token-exchange: the recipe names the subject secret and
   platform.close();
   assert.equal(code, 0, out);
   assert.deepEqual(sent[0].token_exchange, { token_url: "https://auth.example/token", client_id: "tx", client_secret: "shh", subject_secret: "UPSTREAM", audience: "billing-api", scope: "invoices:read" });
+});
+
+test("connect --provider takes the hosted preset's endpoints, starter scopes and token settings", async () => {
+  let exchange: { auth?: string; body: Record<string, string> } | undefined;
+  let stored: { name: string; oauth2: { token_format: string } } | undefined;
+  const platform = await serve(async (req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/v1/oauth/presets") {
+      res.end(JSON.stringify({ providers: [{
+        id: "notion", label: "Notion", docs_url: "https://example.test/docs",
+        authorize_url: platform.url + "/authorize", token_url: platform.url + "/token",
+        scopes_example: "read", token_auth: "client_secret_basic", token_format: "json",
+        authorize_extra: { owner: "user" },
+      }] }));
+    } else if (req.url === "/token") {
+      exchange = { auth: req.headers.authorization, body: JSON.parse(await readBody(req)) };
+      res.end(JSON.stringify({ access_token: "new-token", refresh_token: "refresh" }));
+    } else if (req.url === "/v1/secrets" && req.method === "PUT") {
+      stored = JSON.parse(await readBody(req));
+      res.end("{}");
+    } else {
+      res.statusCode = 404;
+      res.end("{}");
+    }
+  });
+  try {
+    const port = await freePort();
+    const r = await runConnect(["NOTION_TOKEN", "--provider", "notion", "--port", String(port),
+      "--client-id", "app", "--client-secret", "confidential", "--url", platform.url, "--token", "test-key", "--no-browser"], {});
+    assert.equal(r.status, 0, r.out);
+    assert.equal(r.authorize.origin, platform.url);
+    assert.equal(r.authorize.searchParams.get("scope"), "read");
+    assert.equal(r.authorize.searchParams.get("owner"), "user");
+    assert.equal(exchange?.body.code, "c0de");
+    assert.match(exchange?.auth ?? "", /^Basic /);
+    assert.equal(exchange?.body.client_secret, undefined);
+    assert.equal(stored?.name, "NOTION_TOKEN");
+    assert.equal(stored?.oauth2.token_format, "json");
+    assert.doesNotMatch(r.out, /deprecated|confidential/);
+  } finally {
+    platform.close();
+  }
+});
+
+test("secrets clients add discovers and saves the hosted preset issuer", () => {
+  const issuer = "https://accounts.example.test";
+  const discovery = {
+    authorize_url: issuer + "/authorize", token_url: issuer + "/token", revocation_url: issuer + "/revoke",
+    device_url: issuer + "/device", par_url: issuer + "/par", iss_parameter: true, token_auth: "client_secret_basic",
+  };
+  const stub = `
+    import assert from "node:assert/strict";
+    const issuer = ${JSON.stringify(issuer)};
+    const discovery = ${JSON.stringify(discovery)};
+    const requests = [];
+    globalThis.fetch = async (url, init) => {
+      const route = new URL(url).pathname;
+      requests.push(route);
+      switch (route) {
+        case "/v1/oauth/presets":
+          return Response.json({ providers: [{
+            id: "google", issuer, authorize_url: issuer + "/static-authorize", token_url: issuer + "/static-token", scopes_example: "openid",
+          }] });
+        case "/v1/oauth/discover":
+          assert.equal(init.method, "POST");
+          assert.deepEqual(JSON.parse(init.body), { issuer, has_secret: true });
+          return Response.json({ config: { ...discovery, metadata_url: issuer + "/.well-known/openid-configuration" } });
+        case "/v1/oauth/clients":
+          assert.equal(init.method, "POST");
+          assert.deepEqual(JSON.parse(init.body), { name: "google", config: {
+            ...discovery, issuer, client_id: "app", client_secret: "confidential", scopes: "openid",
+          } });
+          return Response.json({ ok: true, name: "google" });
+        default:
+          throw new Error("unexpected platform call " + route);
+      }
+    };
+    process.on("exit", () => assert.deepEqual(requests, ["/v1/oauth/presets", "/v1/oauth/discover", "/v1/oauth/clients"]));
+  `;
+  const child = spawnSync(process.execPath, [
+    "--import", "data:text/javascript," + encodeURIComponent(stub), CLI, "secrets", "clients", "add", "google",
+    "--provider", "google", "--client-id", "app", "--client-secret", "confidential",
+    "--url", "https://platform.example.test", "--token", "test-key",
+  ], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" }, encoding: "utf8" });
+  assert.ifError(child.error);
+  assert.equal(child.status, 0, child.stdout + child.stderr);
+  assert.match(child.stdout, /saved google/);
 });

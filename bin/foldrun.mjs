@@ -578,11 +578,10 @@ Signing in
   foldrun keys create <label> --a2a --to <ws> --flows a,b  a key for an OUTSIDE agent: it reads their cards at /a2a/<id> and calls them at /v1/inbound/<id> (--max-tasks N open at once, default 10; --expires); shown once
   foldrun keys service ls --to <ws>   the project's service accounts: identities it owns for a partner's keys, so a key outlives the person who made it (add <name>, disable <name>, rm <name>: disable and rm revoke its keys)
   foldrun keys create <label> --a2a --to <ws> --flows a,b --service <name>   an A2A key owned by that service account, not by you (90 days at most; rotate it with keys rotate)
-  foldrun keys set <id> --sonnet openai/gpt-6   which model a gateway key runs each Claude Code tier on (--opus, --haiku; - clears one, --clear all)
-  foldrun keys set <id> --customer required|optional  whether every run (API key) or gateway call (gateway key) with it must name an end customer — create one that requires it with keys create … --require-customer
-  foldrun keys create <label> --gateway   a key for a CODING agent (Claude Code: ANTHROPIC_BASE_URL + this key) — paid by your foldrun plan, then your organization's own terms (the next plan, or the wallet); opens no platform route; an admin of every project; shown once. One kind of key, whatever made it (the dashboard, foldrun login and the setup script make the same)
-  foldrun keys create laptop --gateway --claude-code   the same, and Claude Code is set up on this machine: the URL and key go into its settings, and its status line shows the key's spend
-  foldrun keys create partner --gateway --require-customer --cap 20 [--daily 5] [--wallet 20]   a key held tighter: limits of its own, bought credits only up to --wallet (a subscriber's own key, without --require-customer, has none at the gateway)
+  foldrun keys set <id> --sonnet openai/gpt-6   which model the key runs each Claude Code tier on (--opus, --haiku; - clears one, --clear all)
+  foldrun keys set <id> --customer required|optional  whether every run or gateway call with it must name an end customer — create one that requires it with keys create … --require-customer
+  foldrun keys create laptop --model-access --claude-code   create an API key with model access and write the URL and key into Claude Code settings on this machine
+  foldrun keys create partner --model-access --role viewer --projects <one> --require-customer --cap 20 [--daily 5] [--wallet 20]   a key held tighter: a viewer in one project, limits of its own, bought credits only up to --wallet (a subscriber's own key, without --require-customer, has none at the gateway)
   foldrun keys set <id> --wallet <usd>          an organization key's wallet budget: the most bought credits may pay for its calls (0: the plan only)
   foldrun keys set <id> --media text|as-is      text: images and PDFs in its model calls are read into text by foldrun first (no image tokens); as-is (default) sends them on
   foldrun keys create ci --model-access [--daily 50] [--cap <usd>] [--wallet 5]   ONE key for the platform API and foldrun's models (/v1/messages, foldrun code with FOLDRUN_TOKEN): its role and projects as any API key, model calls paid by the plan, then the organization's own terms (or the limits given); an admin of every project
@@ -773,7 +772,7 @@ Options
   --caps <json>             run starts and evals: stricter limits, max_turns, timeout, or compute (vcpu, memory, disk)
   --from <n>                invoke, flow run, rerun: start at place n; the earlier ones are recorded as skipped (a bulk rerun defaults to 1)
   --no-browser              login, connect, billing top-up/card/plan: print the address instead of opening it
-  --provider <name>         connect: (deprecated — use --authorize-url, --token-url and --authorize-param) google, github, microsoft or linkedin
+  --provider <name>         connect, secrets clients add: OAuth provider preset (for example google, github, microsoft or figma)
   --no-pkce                 connect, secrets clients add: leave PKCE off (only for an app with a secret whose provider refuses it)
   --issuer <url>            secrets clients add: the provider's issuer, checked against the iss it sends back (RFC 9207)
   --scopes "<a b c>"        connect: space-separated scopes (default: the provider's example; with --client, the saved client's default — the connection keeps the ones asked for)
@@ -786,13 +785,11 @@ Options
   --expires <span>          keys create: when it stops working — 30d, 90d (default, as in the dashboard), 365d or never; --forever is never
   --grace <span>            keys rotate: keep the old key working for 1h or 24h while you swap the new one in (default 0: revoked now)
   --a2a                     keys create: an A2A key for an outside agent — with --to <project> and --flows a,b; --max-tasks <n> caps its open tasks (1–100, default 10)
-  --gateway                 keys create: a gateway key for Claude Code, paid by the plan, then the organization's own terms
-  --cap <usd>, --daily <usd>  keys create --gateway / --model-access: optional limits of the key's own, $0.01–$100000; on an organization on its subscription they bind only a key or call for an end customer
-  --wallet <usd>            keys create --gateway: bought credits up to --wallet once the plan is used ($0–$100000; 0: the plan only; unsaid: the organization's own terms)
+  --cap <usd>, --daily <usd>  keys create --model-access: optional limits of the key's own, $0.01–$100000; on an organization on its subscription they bind only a key or call for an end customer
+  --wallet <usd>            keys create --model-access: bought credits up to --wallet once the plan is used ($0–$100000; 0: the plan only; unsaid: the organization's own terms)
   --model-access            keys create: an API key that may also call foldrun's models — paid by the plan, then the organization's own terms
-  --organization, --login, --plan  keys create --gateway: deprecated, change nothing — every gateway key is one kind (2 Dec 2026)
-  --claude-code             keys create --gateway: also write the gateway URL and the key into Claude Code's settings (~/.claude/settings.json, or $CLAUDE_CONFIG_DIR) — nothing to copy
-  --opus, --sonnet, --haiku <model>  keys set <id>: which model that Claude Code tier runs on with a gateway key (e.g. openai/gpt-6; - clears it)
+  --claude-code             keys create --model-access: also write the gateway URL and the key into Claude Code's settings (~/.claude/settings.json, or $CLAUDE_CONFIG_DIR) — nothing to copy
+  --opus, --sonnet, --haiku <model>  keys set <id>: which model that Claude Code tier runs on with a model-enabled key (e.g. openai/gpt-6; - clears it)
   --key-env <NAME>          a2a call, a2a status, a2a cancel, a2a card: the environment variable holding the A2A key (default FOLDRUN_A2A_KEY) — a key is never taken on the command line
   --card <url>              a2a status, a2a cancel: the agent card of the agent that holds the task; agent link --remote: the https URL of its agent card
   --stream                  a2a call, a2a status: follow the task live over server-sent events (SendStreamingMessage, SubscribeToTask) when the agent's card says it streams

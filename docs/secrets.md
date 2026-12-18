@@ -16,10 +16,12 @@ foldrun secrets set STRIPE_KEY --site api.stripe.com   # bound: never in a sandb
 foldrun secrets ls
 ```
 
-Or in the dashboard under Settings → Secrets, or over the API:
+In the dashboard, use **Project Settings → Secrets** for a project secret or
+**Organization Settings → Secrets & connections** for an organization secret.
+To set the project secret over the API:
 
 ```sh
-PUT /v1/secrets   { "name": "STRIPE_KEY", "value": "sk_live_…" }
+PUT /v1/secrets?workspace=blog-desk   { "name": "STRIPE_KEY", "value": "sk_live_…" }
 ```
 
 `PUT` takes a name plus exactly one shape:
@@ -92,7 +94,7 @@ refused (409) when another admin changed it since — what Settings sends as
 `ifWorkspaces`.
 
 In the dashboard it is **Projects: all / selected** on the secret's row in
-Settings → Secrets, and on the form that adds one; over the API,
+Settings → Secrets & connections, and on the form that adds one; over the API,
 `PATCH /v1/secrets { name, workspaces }` (`null` for every project, `[]`
 for none), or `workspaces` on the `PUT` that stores the value. Given with the
 value, the two are saved in one write: the secret is never open to every
@@ -212,11 +214,13 @@ foldrun secrets sites DATAFORSEO_PASSWORD             # what it is bound to
 foldrun secrets sites DATAFORSEO_PASSWORD --clear     # unbind it
 ```
 
-Or **Bind to sites** under the secret in Settings → Secrets, or over the API:
+In the dashboard, choose **Bind to sites** under the secret in **Project Settings → Secrets**
+or **Organization Settings → Secrets & connections**, depending on where it is stored.
+For a project secret, the API equivalent is:
 
 ```sh
-PATCH /v1/secrets   { "name": "DATAFORSEO_PASSWORD", "sites": ["api.dataforseo.com"] }
-PUT   /v1/secrets   { "name": "…", "value": "…", "sites": ["api.dataforseo.com"] }   # set and bind at once
+PATCH /v1/secrets?workspace=blog-desk   { "name": "DATAFORSEO_PASSWORD", "sites": ["api.dataforseo.com"] }
+PUT   /v1/secrets?workspace=blog-desk   { "name": "…", "value": "…", "sites": ["api.dataforseo.com"] }   # set and bind at once
 ```
 
 A **remote MCP server**'s `headers:` and `url:` work the same way: bind the
@@ -274,7 +278,7 @@ secrets: GA_KEY materialised in the sandbox for bash; DATAFORSEO_PASSWORD bound 
 ## OAuth connections
 
 Some third parties are connected rather than pasted — Google, GitHub,
-anything OAuth. Settings → Secrets → Connections walks the consent flow once and stores
+anything OAuth. Settings → Secrets & connections → Connections walks the consent flow once and stores
 the result as an `oauth2` secret; the platform refreshes it. An agent names
 it in `secrets:` like any other.
 

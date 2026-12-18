@@ -414,7 +414,7 @@ test("flow pattern help matches the surfaces snapshot without a platform", async
 
 // FOL-777 (owner, 9 Dec 2026, recording CloudAgent's tutorial): lines koder writes itself outside the surfaces
 // above still said foldrun on a CloudAgent computer — the sign-in's model line and "`foldrun profiles` lists
-// them" (a computer with no saved site learns its brand only from the sign-in), `keys create --gateway`'s
+// them" (a computer with no saved site learns its brand only from the sign-in), `keys create --model-access --claude-code`'s
 // `foldrun keys ls`, the update notice's `npm i -g foldrun@latest`, and the setup script's spend line
 // ("usage not available (200)": the gateway's own "CloudAgent · …" line was not read as its own).
 async function fol777Platform() {
@@ -424,14 +424,14 @@ async function fol777Platform() {
     res.setHeader("x-foldrun-cli", "999.0.0");
     if (req.url === "/v1/version") return void res.end(JSON.stringify({ version: "v2026.12.09.1", api: "2026-11-30", urls: {} }));
     if (req.url?.startsWith("/v1/me")) return void res.end(JSON.stringify({ account: "cademo", role: "owner", brand: "cloudagent", modelsUrl: "https://models.example.test", actor: { email: "hello@foldrun.io", modelAccess: { models: ["sonnet"] } } }));
-    if (req.url === "/v1/keys" && req.method === "POST") return void res.end(JSON.stringify({ ok: true, key: "fr_gw_ca", id: "k1", purpose: "gateway", credential: "account", capUsd: null, dailyUsd: null, gatewayUrl: "https://gateway.example.test" }));
+    if (req.url === "/v1/keys" && req.method === "POST") return void res.end(JSON.stringify({ ok: true, key: "fr_api_ca", id: "k1", role: "viewer", workspaces: [], modelAccess: { capUsd: null, dailyUsd: null, walletUsd: null }, gatewayUrl: "https://gateway.example.test" }));
     if (req.url === "/v1/usage?format=line") return void res.end("CloudAgent · included in your plan\n");
     res.writeHead(404);
     res.end(JSON.stringify({ error: "not found" }));
   });
 }
 
-test("FOL-777: a CloudAgent sign-in, gateway key, update notice and spend line say no foldrun", { skip: process.platform === "win32" && "its launchers are POSIX shell scripts (Windows shims are covered by cli-koder)", timeout: 120_000 }, async () => {
+test("FOL-777: a CloudAgent sign-in, model-enabled key, update notice and spend line say no foldrun", { skip: process.platform === "win32" && "its launchers are POSIX shell scripts (Windows shims are covered by cli-koder)", timeout: 120_000 }, async () => {
   const home = tmp("koder-fol777-");
   const claude = tmp("koder-fol777-claude-");
   const p = await fol777Platform();
@@ -451,9 +451,9 @@ test("FOL-777: a CloudAgent sign-in, gateway key, update notice and spend line s
     assert.match(signIn.out, /`koder profiles` lists them, `koder use \S+` switches/);
     // What the server answered is shown as it is (an address that reads like foldrun's support stays).
     assert.match(signIn.out, /as hello@foldrun\.io \(cademo, owner\)/);
-    const key = await run(KODER, ["keys", "create", "laptop", "--gateway", "--organization", "--claude-code", "--url", p.url], { ...env, FOLDRUN_FORCE_TTY: "1", FOLDRUN_NO_UPDATE_NOTICE: "" });
+    const key = await run(KODER, ["keys", "create", "laptop", "--model-access", "--claude-code", "--url", p.url], { ...env, FOLDRUN_FORCE_TTY: "1", FOLDRUN_NO_UPDATE_NOTICE: "" });
     assert.equal(key.code, 0, key.out);
-    assert.match(key.out, /`koder keys ls` shows it; `koder keys revoke k1` ends it/);
+    assert.match(key.out, /`koder keys revoke k1` ends it/);
     // npm's copy (a checkout here): koder's own update, which says itself when it cannot; a site's install: its installer.
     // koder of ours on PATH: its own update (with neither on PATH, the brand's installer; Codex).
     assert.match(key.out, /koder 999\.0\.0 is out \(this is [\d.]+\)[^\n]* — koder update/);
@@ -468,12 +468,12 @@ test("FOL-777: a CloudAgent sign-in, gateway key, update notice and spend line s
     assert.match(signIn.out, /`koder profiles` lists them, `koder use \S+` switches/);
     // The sign-in itself says no update notice (its brand may come only from its last answer).
     assert.doesNotMatch(signIn.out, /is out/);
-    const spend = await run(KODER, ["gateway", "status-line", "--cache", "0"], { ...env, ANTHROPIC_BASE_URL: p.url, ANTHROPIC_AUTH_TOKEN: "fr_gw_ca", ANTHROPIC_API_KEY: "" });
+    const spend = await run(KODER, ["gateway", "status-line", "--cache", "0"], { ...env, ANTHROPIC_BASE_URL: p.url, ANTHROPIC_AUTH_TOKEN: "fr_api_ca", ANTHROPIC_API_KEY: "" });
     assert.match(spend.out, /^CloudAgent · included in your plan/);
     // Claude Code's status line is written as `foldrun gateway status-line` where no koder of ours comes first on
     // this computer's PATH (claude-route.mjs): what was saved, shown as saved, and so are the keys lines (Codex).
     const saved = JSON.parse(fs.readFileSync(path.join(claude, "settings.json"), "utf8"))?.statusLine?.command;
-    for (const [what, r] of [["sign-in", signIn], ["gateway key", key], ["spend line", spend]] as const) {
+    for (const [what, r] of [["sign-in", signIn], ["model-enabled key", key], ["spend line", spend]] as const) {
       const left = leftovers((saved === "foldrun gateway status-line" ? r.out.replaceAll(saved, "<saved>").replace(/`foldrun (?=keys )/g, "`<the usable command> ") : r.out).replaceAll("hello@foldrun.io", "<the server's address>").replaceAll(home, "<home>").replaceAll(claude, "<claude>").replaceAll(TMP, "<tmp>"));
       assert.deepEqual(left, [], `foldrun in the ${what}:\n${left.join("\n")}`);
     }

@@ -62,6 +62,26 @@ For this one-file form, keep `transport: script` so the runner reads the fence a
 
 For a helper used by one skill, put the command in `skills/report/SKILL.md`, for example `python3 workspace/skills/report/scripts/check.py`. Grant the agent shell access with `tools: [code]` to run that command. For an agent with no shell grant, use the callable folder tool shown above.
 
+## Use an OAuth connection
+
+In **Add API** (REST, GraphQL, WebSocket or gRPC) or **Add MCP server**, set
+**Sign-in** to **OAuth connection**. Pick a vault connection by name or
+choose **Connect a new one…**. [Connect a service](oauth#connect-a-service)
+
+The dialog writes the header reference into the tool file. If you edit the
+file by hand, use your connection name in the same header.
+
+```yaml
+headers:
+  Authorization: Bearer ${SERVICE_TOKEN}
+```
+
+The name can refer to a browser OAuth grant, client credentials, or a
+service account. The runtime puts the access token in the outgoing header.
+Bind sender-constrained tokens (DPoP or mutual TLS) to the service's host
+so the egress proxy can supply the proof or client certificate. gRPC
+supports site-bound mutual TLS tokens. DPoP-bound tokens require HTTP/1.1.
+
 ## What each tool is called
 
 One title per tool, the same in `foldrun code`, the dashboard, `foldrun runs`
@@ -480,7 +500,7 @@ prints, stdout and stderr together, is what the agent reads back.
 ---
 name: linear
 description: Read and update Linear issues when tracking project work.
-url: https://mcp.linear.app/sse
+url: https://mcp.linear.app/mcp
 headers:
   Authorization: Bearer ${LINEAR_TOKEN}
 ---
@@ -492,8 +512,9 @@ exposes reaches the agent that grants it. `mcpServers:` in an agent's own
 frontmatter is the inline spelling of the same thing.
 
 A remote server is called with MCP's Streamable HTTP transport, the one the
-current spec names; the older SSE transport, which it replaced, is not
-offered. `${NAME}` works in `url:` and `headers:` alike. A secret **bound to
+current spec names. For a server that uses the older SSE transport, add
+`type: sse` on a runtime that supports it. Core 80.0.0 uses Streamable HTTP
+for remote tool files even when they specify `type: sse`. `${NAME}` works in `url:` and `headers:` alike. A secret **bound to
 the server's host** ([Bound to sites](secrets#bound-to-sites)) never enters
 the sandbox: the sandbox's copy of the server's URL and headers holds
 `${NAME}`, and the egress proxy fills it in requests to that host and no
@@ -504,7 +525,7 @@ holds its value — bind a key you would not hand the agent.
 
 Most hosted MCP servers (an issue tracker's, a wiki's) do not take a fixed
 key: they expect the client to sign in. Connect one once from its URL —
-Settings → Secrets → Connections → **MCP server — OAuth sign-in**, or
+Settings → Secrets & connections → Connections → **MCP server — OAuth sign-in**, or
 
 ```sh
 foldrun connect LINEAR --mcp https://mcp.linear.app/mcp
@@ -515,7 +536,8 @@ authorization server, registers itself there (its client ID metadata
 document, or dynamic registration, RFC 7591), and opens the consent page.
 The token is asked for that server alone (RFC 8707), refreshed when it nears
 expiry if the server issued a refresh token, and the secret is bound to the server's host, so the sandbox holds only
-`${LINEAR}` and the egress proxy fills it. Then use it like any key:
+`${LINEAR}` and the egress proxy fills it. Select that connection under **Sign-in**
+in **Add MCP server**, or use this header when defining the server by hand.
 
 ```yaml
 ---

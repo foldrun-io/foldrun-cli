@@ -54,6 +54,7 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
+| `2026-12-25` | New Claude Code keys use `modelAccess` on an API key. Requests to create or rotate the older gateway-only kind return 400 on every pin. |
 | `2026-12-24` | Organization and project replace older names in API fields, OAuth scopes and audit actions. Earlier pins receive the legacy response fields and audit action names on supported endpoints. The renamed routes take effect for every pin. See [request fields by version](#organization-request-fields). |
 | `2026-12-23` | Eval starts can enforce launch budgets and caps. The acceptance confirms enforcement with `launchCapsHeld: true`. |
 | `2026-12-22` | Project vocabulary omits loose scripts. Earlier pins receive empty script lists. As an exception to the usual sunset policy, for every pin the loose-script library and history, script asset creation and script sharing have been removed. Use folder tools for callable programs. |
@@ -267,17 +268,15 @@ says so.
 
 ## Calling models
 
-The models are called on the gateway, in Anthropic's Messages format, with a
-**gateway key** (made on the API keys page as the *Gateway* kind, or
-`foldrun keys create <label> --gateway`). It works only at the gateway (the
-models and the gateway's own tools: browsing and, where on, running code),
-never a platform route. A key from `foldrun login` is billed the same but also
-keeps your role and projects, so give an app a gateway key. The gateway's address is shown when the key is made
-(`gatewayUrl` on `GET /v1/keys`).
+Call models and gateway tools with an **API key with model access**. In
+**API keys**, select **API key** and turn on **Also let it call
+foldrun’s models**, or run `foldrun keys create <label> --model-access`.
+Use the same key for the platform API at its assigned role and project scope.
+For Claude Code, set `ANTHROPIC_BASE_URL` to the returned `gatewayUrl` and
+`ANTHROPIC_AUTH_TOKEN` to the key, or add `--claude-code` to the command.
+Older Claude Code keys work until they expire or are revoked.
 
-There is one kind of key, whatever made it (2 Dec 2026): a key from the
-dashboard, from `foldrun keys create`, from `foldrun login` or from the setup
-script is served the same. At standard speed, your foldrun plan pays for
+At standard speed, your foldrun plan pays for
 its calls (on an organization with its Claude subscription, the subscription
 first), then the next plan or the wallet as your organization allows.
 Nothing asks a subscriber for a dollar amount. A limit of the key's own
@@ -291,9 +290,9 @@ its calls for end customers.
 | `POST /v1/messages` | a model call, whole or streamed |
 | `POST /v1/messages/batches`, `GET /v1/messages/batches` | submit [Message Batches](#message-batches) or list your organization's batches |
 | `POST /v1/messages/count_tokens` | what a request would count |
-| `GET /v1/models` | the models the key can call: on foldrun's models, only those on foldrun's price list (a model the list does not price is refused, so it is not shown); a key signed in to a Claude plan sees the whole list. Claude's models come first, as Anthropic lists them; then every other model foldrun serves that the key can call now (Bedrock, OpenAI, Gemini…), as `provider/model` — the name to send in `model` — paged together with Claude's |
+| `GET /v1/models` | lists the models the key can call. Claude entries use Anthropic's model IDs. Other catalogue models use `provider/model`, such as `bedrock/us.amazon.ergo-1.0`, and share the same pagination. When an organization key requests a list that includes the active lifecycle (the default), entries include the provider and payer, plus the Claude family when known. Catalogue entries include any aliases. Organizations on the operator's Claude credential see the catalogue models they can call, too. |
 | `GET /v1/usage` | the key's spend; for a key that sees the whole organization, also the plan (`plan`), what the wallet may still spend (`leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `Pro · 12,400 credits left · weekly cap 40%`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
-| `POST /v1/transcribe` | a recording to text (WAV, 16 kHz mono; `?lang=auto\|fa\|en`): `{text, language, model, seconds}` — what `foldrun talk` sends |
+| `POST /v1/transcribe` | a recording to text (WAV, 16 kHz mono; `?lang=auto\|fa\|en`): `{text, language, model, seconds}` — what `foldrun talk` sends. Charged per second at the extract media-minute price. With billing enabled, a missing media-minute rate returns `503` (`not_priced`). The gateway authorizes the charge before starting transcription and returns a billing refusal if authorization fails. |
 | `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
 | `POST /v1/docs` | a library's current documentation, no model: [below](#server-tool-a-librarys-current-docs) |
