@@ -452,6 +452,14 @@ are three cases, each with its own message:
 of names goes (`tools: {web: true}`), a list where one word goes. The runtime
 does not read it. The message says what the field takes.
 
+### config/unknown-model
+
+A `model:` value such as `banana` that the checker cannot recognize. Use a
+family such as `fable` or `ergo`, a pin such as `opus-5.5`, an explicit model
+ID such as `claude-opus-5-5`, or a name such as `openai/gpt-6-luna`. The
+warning appears in local check, the deployed project check, and the editor.
+It does not block a save or deploy.
+
 ### config/invalid-value
 
 *warn.* A value that does nothing, or quietly does something else:

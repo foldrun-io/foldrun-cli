@@ -1455,7 +1455,7 @@ async function checkProblems(workspace, flags = {}) {
   const T = "default";
   const P = "workspace";
   const problems = [];
-  await scanCore(); // the rule table checkRuleFor reads
+  const scanner = await scanCore(); // the rule table checkRuleFor reads
   // file:line, like every other linter — so an editor can jump to it and CI
   // can annotate the right row. Every problem carries a rule id, so --rule,
   // a foldrun-ignore, a baseline and SARIF can all name it.
@@ -1770,7 +1770,11 @@ async function checkProblems(workspace, flags = {}) {
     }
     // A spelling hint (../../storage → project/storage) is info, not a warning:
     // the old path works, and a check that cries wolf gets ignored.
-    for (const w of lintFlow(f, { agents: [...agentNames], outwardAgents, ...(reuseAgents ? { reuseAgents } : {}) })) note(w.level ?? (w.kind === "spelling" ? "info" : "warn"), `flows/${f.file}`, w.message, w.line, w.kind, w.legacyBaselineMessage);
+    for (const w of lintFlow(f, { agents: [...agentNames], outwardAgents, ...(reuseAgents ? { reuseAgents } : {}) })) {
+      // The scanner reports retry errors at the option, where ignores apply.
+      if (scanner && w.kind === "retry-option") continue;
+      note(w.level ?? (w.kind === "spelling" ? "info" : "warn"), `flows/${f.file}`, w.message, w.line, w.kind, w.legacyBaselineMessage);
+    }
   }
 
   for (const e of evals) {
@@ -8158,15 +8162,20 @@ async function whoami(flags) {
   const me = await remoteCall(url, flags, "/v1/me");
   const who = me.actor.kind === "user" ? me.actor.email : `API key ${me.actor.prefix ?? ""}… ${c.dim(`"${me.actor.label ?? ""}"${me.actor.createdBy ? ` by ${me.actor.createdBy}` : ""}`)}`;
   console.log(`\n  ${c.bold(who)}`);
-  console.log(`  platform    ${url}`);
-  if (appFor(url, flags) !== normaliseUrl(url)) console.log(`  dashboard   ${appFor(url, flags)}`);
-  console.log(`  organization     ${(me.organization ?? me.account)}${me.owner ? c.dim(`  (owner ${me.owner})`) : ""}`);
-  console.log(`  role        ${me.role}`);
-  console.log(`  projects  ${me.workspaces === null ? "all" : me.workspaces.join(", ") || "none"}`);
+  const app = appFor(url, flags);
+  const rows = [
+    ["platform", url],
+    ...(app !== normaliseUrl(url) ? [["dashboard", app]] : []),
+    ["organization", `${me.organization ?? me.account}${me.owner ? c.dim(`  (owner ${me.owner})`) : ""}`],
+    ["role", me.role],
+    ["projects", me.workspaces === null ? "all" : me.workspaces.join(", ") || "none"],
+  ];
+  const width = Math.max(...rows.map(([label]) => label.length));
+  for (const [label, value] of rows) console.log(`  ${label.padEnd(width)}  ${value}`);
   const profile = flags.token || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
   const source = flags.token ? "--token" : env("FOLDRUN_TOKEN") ? "FOLDRUN_TOKEN" : `${credentialsShown()} as "${profile?.name ?? "?"}"`;
   console.log(`  ${c.dim(`credential from ${source}`)}`);
-  if (me.notice && typeof me.notice.message === "string") console.log(`  ${c.yellow("notice")}      ${noticeLine(me.notice)}`);
+  if (me.notice && typeof me.notice.message === "string") console.log(`  ${c.yellow("notice".padEnd(width))}  ${noticeLine(me.notice)}`);
   const others = listProfiles().filter((p) => p.name !== profile?.name);
   console.log(others.length ? `  ${c.dim(`also signed in as: ${others.map((p) => p.name).join(", ")} — \`foldrun profiles\``)}\n` : "\n");
   return 0;
@@ -43150,7 +43159,7 @@ export async function run(command, positional, flags, workspace, layout) {
     case "open":
       return openCmd(positional, flags);
     default:
-      throw new Error(`unknown command "${command}" — try \`foldrun --help\``);
+      throw new Error(`unknown command "${command}" — try \`${keepData(runsAsKoder() ? "koder --help" : "foldrun --help")}\``);
   }
 }
 
