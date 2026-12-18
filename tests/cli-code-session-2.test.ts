@@ -157,7 +157,7 @@ test("--local on a foldrun Pro plan whose tier the plan does not pay for: the wa
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/need credits — this account has none: \S+\/dashboard\/billing\r?\n/, at);
+      at = await t.until(/need credits — this organization has none: \S+\/dashboard\/billing\r?\n/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       await t.done;
@@ -854,7 +854,7 @@ test("--local: `foldrun use` in another terminal mid-session does not move this 
 test("/update: its list, check, and auto-update off and on, kept for every foldrun on this computer (FOL-335)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
-  // npm, as foldrun asks it: `view foldrun version` says a newer one is out.
+  // npm offers a newer major than the platform supports.
   const npmDir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-npm-"));
   const npm = path.join(npmDir, "npm");
   fs.writeFileSync(npm, `#!${process.execPath}\nif (process.argv[2] === "view") { console.log("999.0.0"); process.exit(0); }\nprocess.exit(1);\n`, { mode: 0o755 });
@@ -863,9 +863,10 @@ test("/update: its list, check, and auto-update off and on, kept for every foldr
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\n", sha256: "x" }),
     [`GET ${WS}/sessions/code-up/messages`]: () => ({ messages: [] }),
+    "GET /v1/version": () => ({ packages: { cli: "998.0.0" } }),
     "GET /v1/me": () => ({ account: "acme", actor: { kind: "key", id: "login-1", origin: "cli-login", modelAccess: { capUsd: null, dailyUsd: 100, walletUsd: 0 } }, modelsUrl: s.url }),
   });
-  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-up", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_NPM: npm, FOLDRUN_HOME: home });
+  const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-up", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_NPM: npm, FOLDRUN_URL: s.url });
   try {
     let at = await t.until(/session\s+code-up · new[\s\S]*\w ❯ /);
     // Alone: its list; Esc changes nothing.
@@ -875,7 +876,7 @@ test("/update: its list, check, and auto-update off and on, kept for every foldr
     t.send("\x1b");
     at = await t.until(/nothing changed[\s\S]*\w ❯ /, at);
     t.send("/update check\r");
-    at = await t.until(/foldrun 999\.0\.0 is out[^\n]*a major version[^\n]*\/update now takes it · auto-update on/, at);
+    at = await t.until(/foldrun 998\.0\.0 is out[^\n]*a major version[^\n]*\/update now takes it · auto-update on/, at);
     t.send("/update auto off\r");
     at = await t.until(/auto-update off — nothing installs by itself/, at);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, "update.json"), "utf8")), { auto: false });

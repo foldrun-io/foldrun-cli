@@ -1014,7 +1014,7 @@ test("/model's list (owner's yes, 9 Dec 2026): the fold opens the models not usa
   }
 });
 
-test("/model on the account's own key in the cloud: names go to its endpoint as written — no list, nothing refused", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
+test("/model on the organization's own key in the cloud: names go to its endpoint as written — no list, nothing refused", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   let file = "---\nname: coder\nmodel: sonnet\n---\n\nYou code.\n";
@@ -1049,7 +1049,7 @@ test("/model on the account's own key in the cloud: names go to its endpoint as 
     assert.match(puts.at(-1)!.content, /^model: opus-5\.5$/m, "a pinned version as written");
     // The list says the account's key; an agent's own provider: block wins over it, and is what the list says (Codex).
     at = await alone(t, "/model", at);
-    at = await t.until(/this account runs on its own provider key: names go to it unchecked[\s\S]*Esc to cancel/, at);
+    at = await t.until(/this organization runs on its own provider key: names go to it unchecked[\s\S]*Esc to cancel/, at);
     t.send("\x1b");
     at = await t.until(/\w ❯ /, at);
     file = file.replace("model: opus-5.5", "model: opus-5.5\nprovider:\n  name: mine");
@@ -3119,7 +3119,7 @@ test("--local, cloud_jobs (FOL-382): one call starts many jobs without the folde
     assert.equal(runningAtNextCall, 5);
     const first = JSON.stringify(asked[1].messages.at(-1));
     assert.match(first, /Started 5 cloud jobs[\s\S]*#1 run run-p-1[\s\S]*#5 run run-p-5/);
-    assert.match(first, /2 steps running on the account, holding 4 of its 16 vCPU; room for about 6 more/, "the platform's room, from GET /v1/organization/usage/compute");
+    assert.match(first, /2 steps running on the organization, holding 4 of its 16 vCPU; room for about 6 more/, "the platform's room, from GET /v1/organization/usage/compute");
     // The results: summary first, one line a job, then each report.
     // As each finished: to the wait, or between calls after it — every one reaches the agent, none twice.
     const back = JSON.stringify(asked.slice(1).map((x) => x.messages.at(-1)));
@@ -3144,7 +3144,7 @@ test("--local with no bought credits: says so in one line before any key is made
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/need credits — this account has none: \S+\/dashboard\/billing\r?\n/, at);
+      at = await t.until(/need credits — this organization has none: \S+\/dashboard\/billing\r?\n/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       await t.done;

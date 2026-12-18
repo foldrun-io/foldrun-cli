@@ -30,7 +30,6 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { credentialsDir, tryFileLock } from "./credentials.mjs";
 import { writePrivate } from "./code-session.mjs";
-import { requestHere } from "./web-here.mjs";
 
 /** How long the browser has to come back. */
 export const LOGIN_MS = 5 * 60_000;
@@ -99,15 +98,15 @@ export function signInOf(/** @type {string | undefined} */ id) {
  * The fetcher for one server's sign-in: its own origin the way its traffic
  * goes (`server`), every other host https, public and never redirected.
  * @param {string} endpoint @param {typeof fetch} server
- * @param {{ requestPublic?: typeof requestHere }} [o]
+ * @param {{ requestPublic?: typeof import("./web-here.mjs").requestHere }} [o]
  */
 export function signInFetcher(endpoint, server, o = {}) {
   const own = new URL(endpoint).origin;
-  const req = o.requestPublic ?? requestHere;
   return async (/** @type {string} */ url, /** @type {RequestInit} */ init = {}) => {
     const u = new URL(url);
     if (u.origin === own) return server(url, { ...init, redirect: "error" });
     if (u.protocol !== "https:") throw new Error(`${u.host} is not https — refused`);
+    const req = o.requestPublic ?? (await import("./web-here.mjs")).requestHere;
     const headers = Object.fromEntries(new Headers(init.headers).entries());
     const r = await req(url, { method: init.method ?? "GET", ...(typeof init.body === "string" ? { body: init.body } : {}), headers, redirects: false, ...(init.signal ? { signal: init.signal } : {}) });
     const empty = [101, 204, 205, 304].includes(r.status);
