@@ -45,9 +45,10 @@ my-account/
 `foldrun init` makes exactly that on a laptop, and `foldrun new <name>` adds
 another project to it, so the folder you edit is the folder that runs. See
 [the CLI reference](cli#the-shape-of-a-folder) for the commands that act on the
-whole account — `check`, `deploy`, `pull`, `status`, `workspaces` — and for the
-one scope that has no API: the account's own `AGENTS.md` is not pushed or
-pulled, only edited in Settings.
+whole account, including `check`, `deploy`, `pull`, `status` and `workspaces`.
+Team admins with access to every project can sync the team's `AGENTS.md`
+through account deploy and pull, edit it in Settings or use the
+[team file API](api#account).
 
 A single folder with `agents/` and `flows/` at its root is still a project
 and still works everywhere; `foldrun init --flat` makes one.
@@ -149,7 +150,14 @@ The body is prose every agent in the project sees before its own prompt.
 Put the things that are true of the whole desk there: the business, the
 standing rules, what the reader is like.
 
-The frontmatter is the project's defaults:
+The frontmatter sets the project's defaults. Use the same keys in the team
+`AGENTS.md` at the account root to set team defaults.
+
+| Field | What it sets |
+| --- | --- |
+| `model` | The default [agent model](agents#which-model-and-how-hard-it-thinks) for agents and flows that leave it unset. |
+| `effort` | The default thinking effort. It accepts the same levels as [agent effort](agents#which-model-and-how-hard-it-thinks). |
+
 
 ```yaml
 ---
@@ -187,24 +195,33 @@ account's. See [Network](network#report-only-then-refuse).
 its input and output, secrets masked) or `metadata` (its name, size and time
 only). See [Runs](runs#what-a-run-records).
 
-There is an `AGENTS.md` one level up too — the account's — and the two
-compose in a way worth learning once:
+### Settings order
 
-- **Prose accumulates.** The account's body is added to every project's,
-  so a rule written at the account cannot be dropped below it.
-- **A frontmatter key replaces whole.** A project that sets `notify:`
-  replaces the account's `notify:` entirely — it does not merge into it. To
-  inherit a key, say nothing about it.
+1. **Model and effort use the closest value set.** For each field, check the
+   agent, flow, project `AGENTS.md`, then team `AGENTS.md`. If all four
+   leave it unset, the runtime uses its default. See
+   [The four jobs](four-jobs#where-each-job-shows) for how other settings combine.
+2. **Caps — the tightest wins.** A closer scope can lower a cap, and the
+   console's list of enabled models still applies.
+3. **Hooks and instructions accumulate.** The bodies of both `AGENTS.md`
+   files apply alongside the flow and agent instructions. Step hooks
+   (`tool.before`, `tool.after`, `agent.before`, `agent.after`) come from
+   the team, project and agent, in that order. A flow can enable delivery
+   hooks, start hooks and the platform hooks that support flow scope.
+   Repeated references to the same hook run it once.
+   If the team sets `hooks: [audit]` for its hook in `library/hooks/audit`
+   and the project defines a hook in `hooks/audit`, Foldrun refuses runs and deploys
+   for that project until the name conflict is resolved. See
+   [Turning one on](hooks#turning-one-on).
 
-The second rule is the one that surprises people: a project that declares
-its own `notify:` block silently stops receiving the account's default.
+In koder, `/<skill>` explicitly starts a skill for the current turn. Agents
+delegate work through `subagents:`. Foldrun ignores an imported skill's
+`context: fork` field.
 
 ### The clock, all the way down
 
-`timezone:` is the one default with levels below the project as well as
-above it, because a flow's schedule and an agent's own calendar are both real
-things to set. Nearest wins, and every level inherits the one above it unless
-it says otherwise:
+`timezone:` sets the calendar for a flow's schedule and an agent's work.
+The closest one set wins.
 
 ```
 agent frontmatter → flow frontmatter → workspace AGENTS.md →

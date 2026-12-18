@@ -596,7 +596,7 @@ stay `/permissions`. `arguments` and `disallowed-tools` are used when a
 person starts the skill in koder with `/<skill> …`; an agent reads a skill
 itself, with no arguments and no turn of its own to narrow, so for an agent
 they move to `tools:` and `disallowedTools:`. `shell` and `paths` have no
-equivalent: foldrun does not run a skill's `!` command blocks, and loads
+equivalent: execution of a skill's `!` command blocks is deferred, and foldrun loads
 skills on run tags (`when:`), not on files. See
 [Skills](tools#skills--procedure-not-capability).
 
